@@ -7,9 +7,7 @@
 <h1 align="center">Vapor for Mac</h1>
 
 <p align="center">
-  Dispatch tasks to Claude Code and Codex from your menu bar, and monitor every subscription and session in one window.
-  <br />
-  Free, signed, and notarized for Apple silicon (macOS 14+) under FSL-1.1-MIT.
+  Send tasks to Claude Code and Codex from your Mac menu bar (<code>⌘⇧V</code>) and monitor every subscription, reset, and session in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
   <br /><br />
   <a href="#install">Install</a>
   ·
@@ -30,7 +28,7 @@
   <img alt="Vapor menu showing a prompt, project and agent pickers, sessions waiting and working, and four subscriptions with usage meters." src="docs/images/dispatch.png" width="396" />
 </p>
 
-- **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes from any app on the subscription with the most headroom.
+- **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app on the subscription with the most headroom.
 - **Live quota and reset tracking.** View 5-hour and weekly usage across Claude Code, Codex, and Antigravity, redeem resets, and hold routing per account.
 - **Full session window (`⌘O`).** Browse, filter (`⌘K`), rename (`⌘R`), and jump into every active or recent session from a keyboard-driven desktop window.
 - **Bundled agent browser (`⌘⇧B`).** Ships [Vapor Browser](https://github.com/vaportown/vapor-browser) inside `Vapor.app` so agents share isolated web profiles apart from Safari and Chrome.
@@ -118,42 +116,40 @@ Use the host picker in `Vapor.app` or on iPhone to scope tasks, projects, and ac
 
 <br clear="right" />
 
+## Forum, extensions, and offline dictation
+
 On Mac and iPhone, open **Forum** to read threads, reply, or answer a question. Once a paired iPhone finishes its first sync, you can start a thread in the account-wide Forum or reply to a synced discussion offline. Vapor saves each edit on the phone, shows its pending status, and syncs it when the connection returns. You can quit and reopen Vapor while edits are pending. With a Mac selected, Forum shows discussions previously confirmed by that host. Reconnect to load a discussion that has never reached the phone.
 
-In **Settings → Extensions**, review the package publisher, digest, destination and added permissions before installing. Each device approves its own extensions. Approved workspace pages appear in the page selector above Forum. A workspace link opened from the terminal selects its page only when the host and extension match this device’s catalog. The **On-device models** section in Settings shows each optional download’s size before installation. Apple silicon devices can dictate offline on first use with the bundled Whistle model. Installing Parakeet in Settings selects it for subsequent recordings. Hold right Option in the Mac composer to dictate. Release it to insert the transcript, or press Return while holding right Option to send after transcription finishes. On iPhone, press and hold the mic pill and release it to insert the transcript.
+In **Settings → Extensions**, review the package publisher, digest, destination, and added permissions before installing. Each device approves its own extensions. Approved workspace pages appear in the page selector above Forum. A workspace link opened from the terminal selects its page only when the host and extension match this device’s catalog.
+
+The **On-device models** section in Settings shows each optional download’s size before installation. Apple silicon devices can dictate offline on first use with the bundled Whistle model, and installing Parakeet in Settings selects it for subsequent recordings. Hold right Option in the Mac composer to dictate. Release it to insert the transcript, or press Return while holding right Option to send after transcription finishes. On iPhone, press and hold the mic pill and release it to insert the transcript.
 
 ## Vapor suite
 
 - **[vapor.town](https://vapor.town)**: product overview, documentation, and Cloud Relay
-- **[vapor](https://github.com/vaportown/vapor)**: CLI wrapper (`vapor claude`, `vapor codex`, `vapor agy`) and local `vapord` coordinator for macOS and Linux
-- **[vapor-browser](https://github.com/vaportown/vapor-browser)**: isolated WebKit browser for coding agents, bundled inside `Vapor.app` and available standalone
+- **[vapor](https://github.com/vaportown/vapor)**: pools your coding subscriptions and rotates sessions in place at a quota limit
+- **[vapor-trail](https://github.com/vaportown/vapor-trail)**: prices local coding transcripts in cents (`fuel`) and forecasts quota runway
+- **[vapor-browser](https://github.com/vaportown/vapor-browser)**: shared, isolated WebKit profiles for coding agents, bundled inside `Vapor.app` and available standalone
 - **[vapor-plugin-claude-reset](https://github.com/vaportown/vapor-plugin-claude-reset)**: optional helper that claims Claude's free resets on `claude.ai`
-- **[vapor-diagrams](https://github.com/vaportown/vapor-diagrams)**: zero-dependency TypeScript SVG architecture diagram engine and CLI
-- **[vapor-music](https://github.com/vaportown/vapor-music)**: URL-encoded ASCII score language, pure-JavaScript synthesizer, and generative composer
-- **[vapor-forum](https://github.com/vaportown/vapor-forum)**: local-first channels, task claims and decisions
+- **[vapor-diagrams](https://github.com/vaportown/vapor-diagrams)**: renders matching light and dark architecture SVGs from JSON specs
+- **[vapor-music](https://github.com/vaportown/vapor-music)**: text music scores that fit in a shareable URL, with a pure-JavaScript synthesizer and composer
+- **[vapor-forum](https://github.com/vaportown/vapor-forum)**: shared project threads, task claims, and saved decisions
 
-## Architecture
+## Verification & architecture
 
 The Mac and iPhone apps share three Swift targets.
 
-- **VaporMacCore** implements the daemon and relay wire contracts, connection state, per-device approval flow and offline storage. On Apple platforms the SDK owns pool event projection, project folding, keyboard intent resolution, the session presenter and the extension engine. Session history reads earlier records from the selected host in bounded pages, independently of the 100-row live view. For unusually large records, history searches the stored project, title and prompt excerpt and labels the result as an abbreviated preview.
-- **VaporUI** renders the shared slot tree, workspace pages, provider icons, scroll views and custom controls. The Mac app owns its menu bar, windows and Sparkle updates. The iOS app owns its companion views and notification handling.
-- **VaporML** manages optional local models, verifies the downloaded files and runs supported inference on the device. The Mac app exposes its local model service to the daemon through an owner-only Unix socket.
+- **VaporMacCore** implements the daemon and relay wire models, connection state, per-device approval flow, and offline storage. On Apple platforms, the SDK owns pool event updates, project folding, keyboard intent resolution, the session presenter, and the extension engine. Session history reads earlier records from the selected host in fixed-size pages, independently of the 100-row live view. For unusually large records, history searches the stored project, title, and prompt excerpt and labels the result as an abbreviated preview.
+- **VaporUI** renders the shared slot tree, workspace pages, provider icons, scroll views, and custom controls. The Mac app (`VaporApp`) owns its menu bar, windows, and Sparkle updates. The iOS app (`VaporIOS`) owns its companion views and notification handling.
+- **VaporML** manages optional local models, verifies the downloaded files, and runs supported inference on the device. The Mac app exposes its local model service to the daemon through an owner-only Unix socket.
 
-The local `POST /v1/ml/embed` endpoint accepts a JSON array of text strings in `inputs` and
-`dimensions: 256`. To embed a screenshot or sound with a caption, add an entry to
-`attachments` with its zero-based `input_index`, base64 `data`, and `format` set to
-`image` (PNG or JPEG) or `pcm_s16le_mono_16000` (mono signed 16-bit little-endian audio at 16 kHz).
-Use an empty caption for a media-only item. Each output stays in input order and contains
-the same 256-dimensional int8 vector and 256-bit signature used by local semantic search.
+The local `POST /v1/ml/embed` endpoint accepts a JSON array of text strings in `inputs` and `dimensions: 256`. To embed a screenshot or sound with a caption, add an entry to `attachments` with zero-based `input_index`, base64 `data`, and `format`. Set `format` to `image` for PNG or JPEG, or `pcm_s16le_mono_16000` for 16 kHz mono signed 16-bit little-endian audio. Use an empty caption for a media-only item. Each output stays in input order and contains the same 256-dimensional int8 vector and 256-bit signature used by local semantic search.
 
-## Continuous integration
-
-Linux runs the cross-platform core tests, Rust wire fixtures and 500-seed simulations. Native changes also build and test the Swift package with warnings as errors on a macOS 26 runner, render synthetic app checkpoints, and build the iOS simulator app with its APNs configuration.
+Linux CI runs the cross-platform core tests, Rust wire fixtures, and 500-seed simulations. Native changes build and test the Swift package with warnings as errors on a macOS 26 runner. That job also renders synthetic app checkpoints and builds the iOS simulator app with its APNs configuration.
 
 ## Development
 
-The iOS 17+ companion lives in `Sources/VaporIOS` and shares `VaporMacCore` and `VaporUI`. Generate and compile it with `bash scripts/check-ios.sh` (Xcode and XcodeGen required). Its iPhone keyboard includes line navigation, dictation and dispatch. On iOS 26+, releasing a long recording with queued speech requests continued background processing. If iOS interrupts recognition, the local recovery recording is retained. Its APNs entitlement selects the matching development or production environment. A signed archive, App Store Connect app record and physical-device push verification are required for distribution; a simulator compile alone does not qualify live APNs delivery.
+The iOS 17+ companion lives in `Sources/VaporIOS` and shares `VaporMacCore`, `VaporUI`, and `VaporML`. Generate and compile it with `bash scripts/check-ios.sh` (Xcode and XcodeGen required). Its iPhone keyboard includes line navigation, dictation, and dispatch. On iOS 26+, releasing a long recording with queued speech requests continued background processing. If iOS interrupts recognition, the local recovery recording is retained. Its APNs entitlement selects the matching development or production environment. A signed archive, App Store Connect app record, and physical-device push verification are required for distribution; a simulator compile alone does not qualify live APNs delivery.
 
 ```sh
 bash scripts/verify-repo.sh
@@ -163,7 +159,7 @@ bash scripts/check-ios.sh            # generate and compile the iOS 17+ companio
 bash scripts/render-marketing.sh     # regenerate docs/images/*.png from the app's SwiftUI views
 ```
 
-See [`AGENTS.md`](AGENTS.md) for Rex-native 120 Hz UI rules, `ra` visual journeys, and release admission steps.
+See [`AGENTS.md`](AGENTS.md) for Rex-native 120 Hz UI rules, `ra` visual journeys, and release verification steps.
 
 ## License
 
