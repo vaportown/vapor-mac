@@ -79,6 +79,17 @@ jobs:
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           echo "TOOLCHAINS=${TOOLCHAINS:-}" >> "$GITHUB_ENV"
           xcrun xcodebuild -showComponent MetalToolchain -json > "$RUNNER_TEMP/vapor-metal-component.json"
+          # Resolve tools before tracing. A translated xcrun can miss utilities
+          # in this component even when it can invoke the Metal compiler.
+          metallib="$(xcrun --sdk macosx --find metallib)"
+          metal_bin="$(dirname "$metallib")"
+          for tool in metal metallib metal-validate metal-vtool; do
+            if [[ ! -x "$metal_bin/$tool" ]]; then
+              echo "Missing Apple Metal tool: $metal_bin/$tool" >&2
+              exit 1
+            fi
+          done
+          echo "VAPOR_CODEQL_METAL_BIN=$metal_bin" >> "$GITHUB_ENV"
           xcodebuild -version
           xcrun swift --version
           xcrun --sdk macosx --show-sdk-version

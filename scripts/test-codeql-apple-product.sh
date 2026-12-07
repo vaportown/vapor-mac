@@ -3,13 +3,20 @@ set -euo pipefail
 check="$(dirname "$0")/check-codeql-apple-product.sh"
 # shellcheck source=scripts/apple-toolchain.sh
 source "$(dirname "$0")/apple-toolchain.sh"
+if [[ -z "${VAPOR_CODEQL_METAL_BIN:-}" ]]; then
+  metallib="$(xcrun --sdk macosx --find metallib)"
+  VAPOR_CODEQL_METAL_BIN="$(dirname "$metallib")"
+  export VAPOR_CODEQL_METAL_BIN
+fi
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 printf 'int main(void) { return 0; }\n' > "$fixture/main.c"
 printf '#include <metal_stdlib>\nkernel void probe(device uint *r [[buffer(0)]], uint index [[thread_position_in_grid]]) { r[index] = index; }\n' > "$fixture/probe.metal"
 for sdk in macosx iphoneos; do
-  xcrun --sdk "$sdk" metal -c "$fixture/probe.metal" -o "$fixture/$sdk.air"
-  xcrun --sdk "$sdk" metallib "$fixture/$sdk.air" -o "$fixture/$sdk.metallib"
+  case "$sdk" in macosx) target=air64-apple-macos14.0 ;; iphoneos) target=air64-apple-ios17.0 ;; esac
+  sdk_path="$(xcrun --sdk "$sdk" --show-sdk-path)"
+  "$VAPOR_CODEQL_METAL_BIN/metal" -target "$target" -isysroot "$sdk_path" -c "$fixture/probe.metal" -o "$fixture/$sdk.air"
+  "$VAPOR_CODEQL_METAL_BIN/metallib" "$fixture/$sdk.air" -o "$fixture/$sdk.metallib"
 done
 mac_shader="$fixture/macosx.metallib"
 device_shader="$fixture/iphoneos.metallib"

@@ -3,6 +3,7 @@ set -euo pipefail
 binary=${1:?Expected an Apple executable}
 platform=${2:?Expected the Apple platform}
 shader=${3:?Expected the bundled Metal library}
+metal_bin=${VAPOR_CODEQL_METAL_BIN:?Expected the selected Apple Metal tools directory}
 case "$platform" in MACOS|IOS) ;; *) echo "Unsupported platform: $platform" >&2; exit 2 ;; esac
 
 python3 - "$binary" "$shader" <<'PY'
@@ -40,8 +41,8 @@ if [[ ! -f "$shader" || ! -s "$shader" ]]; then
 fi
 /usr/bin/file "$shader"
 /usr/bin/stat -f 'Metal library size: %z bytes' "$shader"
-xcrun metal-validate "$shader"
-shader_platform="$(xcrun metal-vtool --show "$shader" | awk '$1 == "Platform" { print $2 }')"
+"$metal_bin/metal-validate" "$shader"
+shader_platform="$("$metal_bin/metal-vtool" --show "$shader" | awk '$1 == "Platform" { print $2 }')"
 if [[ "$shader_platform" != "$platform" ]]; then
   echo "Metal library platform <$shader_platform> must be $platform." >&2
   exit 1
