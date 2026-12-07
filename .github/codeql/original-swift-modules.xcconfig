@@ -1,0 +1,7 @@
+// The Swift extractor recognizes an imported module by its compiler output path.
+// When Xcode copies it into Products, the extractor also reads the binary declarations.
+// Each analysis builds one architecture and SDK in its own derived data directory.
+PER_ARCH_MODULE_FILE_DIR = $(VAPOR_SWIFT_MODULE_DIR)
+PER_SLICE_MODULE_FILE_DIR = $(VAPOR_SWIFT_MODULE_DIR)
+SWIFT_INSTALL_MODULE = NO
+SWIFT_INCLUDE_PATHS = "$(VAPOR_SWIFT_MODULE_DIR)" $(inherited)

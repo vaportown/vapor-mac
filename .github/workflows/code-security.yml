@@ -164,10 +164,12 @@ jobs:
           set -euo pipefail
           # Direct Xcode settings reach the package compiler and its dependencies.
           # The extractor must build imported modules with its own Clang.
+          mkdir -p "$RUNNER_TEMP/macos-build/compiler-modules"
           log="$RUNNER_TEMP/mac-build.log"
           if ! EXTERNAL_TOOLCHAINS_DIR="$VAPOR_CODEQL_METAL_REGISTRY" xcodebuild -onlyUsePackageVersionsFromResolvedFile -verbose -jobs 2 \
               -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/.build" \
               -scheme Vapor -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/macos-build" \
+              -xcconfig "$GITHUB_WORKSPACE/.github/codeql/original-swift-modules.xcconfig" VAPOR_SWIFT_MODULE_DIR="$RUNNER_TEMP/macos-build/compiler-modules" \
               ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO \
               "TOOLCHAINS=$TOOLCHAINS \$(inherited)" "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build > "$log" 2>&1; then
             tail -n 120 "$log"
@@ -182,9 +184,11 @@ jobs:
         working-directory: ios
         run: |
           set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/iphoneos-build/compiler-modules"
           EXTERNAL_TOOLCHAINS_DIR="$VAPOR_CODEQL_METAL_REGISTRY" xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -jobs 2 -project VaporIOS.xcodeproj \
             -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/.build" \
             -scheme VaporIOS -configuration Debug -destination 'generic/platform=iOS' \
+            -xcconfig "$GITHUB_WORKSPACE/.github/codeql/original-swift-modules.xcconfig" VAPOR_SWIFT_MODULE_DIR="$RUNNER_TEMP/iphoneos-build/compiler-modules" \
             -derivedDataPath "$RUNNER_TEMP/iphoneos-build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
             SWIFT_ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO \
             "TOOLCHAINS=$TOOLCHAINS \$(inherited)" "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build
@@ -205,9 +209,10 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
           CODEQL: ${{ steps.codeql.outputs.codeql-path }}
         run: |
+          python3 scripts/check-codeql-module-imports.py "$RUNNER_TEMP/$PLATFORM-build"
           python3 scripts/check-codeql-coverage.py swift "$RUNNER_TEMP/apple-swift-sarif" "$RUNNER_TEMP/apple-codeql" \
             --platform "$PLATFORM" --package-build "$RUNNER_TEMP/$PLATFORM-build"
-          python3 scripts/check-codeql-semantics.py "$CODEQL" "$RUNNER_TEMP/apple-codeql/swift"
+          python3 scripts/check-codeql-semantics.py "$CODEQL" "$RUNNER_TEMP/apple-codeql/swift" "$PLATFORM"
       - name: Bundle the analyzed Swift database
         if: success() || (failure() && steps.verify.outcome == 'failure')
         env:
@@ -293,7 +298,7 @@ jobs:
         run: |
           python3 scripts/check-codeql-coverage.py swift "$RUNNER_TEMP/swiftpm-sarif" "$RUNNER_TEMP/swiftpm-codeql" \
             --platform macos --swiftpm-build .build/x86_64-apple-macosx/debug
-          python3 scripts/check-codeql-semantics.py "$CODEQL" "$RUNNER_TEMP/swiftpm-codeql/swift"
+          python3 scripts/check-codeql-semantics.py "$CODEQL" "$RUNNER_TEMP/swiftpm-codeql/swift" macos
       - name: Bundle the analyzed Swift database
         if: success() || (failure() && steps.verify.outcome == 'failure')
         env:
