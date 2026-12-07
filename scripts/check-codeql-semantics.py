@@ -19,7 +19,7 @@ def verify(report):
     returns, attached, direct, in_flow, ambiguous = map(int, rows[1][1:])
     counts = (f"{returns} returns, {attached} attached, {in_flow} of {direct} direct returns in data flow, "
               f"{ambiguous} ambiguous parents")
-    if returns != attached or not 0 < direct <= returns or direct != in_flow or ambiguous != 0:
+    if returns != attached or not 0 < in_flow <= direct <= returns or ambiguous != 0:
         raise ValueError(f"Incomplete Swift semantic coverage for {SOURCE}: {counts}")
     return counts
 

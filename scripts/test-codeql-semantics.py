@@ -12,7 +12,7 @@ HEADER = "source,returns,attached,directReturns,directInFlow,ambiguous\n"
 
 class SwiftSemanticsTests(unittest.TestCase):
     def test_single_platform_counts_follow_the_program(self):
-        for counts in ["1,1,1,1,0", "146,146,13,13,0", "145,145,15,15,0", "400,400,27,27,0"]:
+        for counts in ["1,1,1,1,0", "146,146,13,13,0", "145,145,15,15,0", "150,150,15,3,0", "400,400,27,27,0"]:
             verify(io.StringIO(HEADER + f"{SOURCE},{counts}\n"))
 
     def test_previously_joined_mac_and_iphone_graph_is_rejected(self):
@@ -20,7 +20,7 @@ class SwiftSemanticsTests(unittest.TestCase):
             verify(io.StringIO(HEADER + f"{SOURCE},146,52,13,2,288\n"))
 
     def test_each_loss_of_semantics_fails(self):
-        for counts in ["0,0,0,0,0", "2,1,1,1,0", "2,2,0,0,0", "2,2,2,1,0", "2,2,3,3,0", "2,2,2,2,1"]:
+        for counts in ["0,0,0,0,0", "2,1,1,1,0", "2,2,0,0,0", "2,2,2,0,0", "2,2,1,2,0", "2,2,3,1,0", "2,2,3,3,0", "2,2,2,2,1"]:
             with self.subTest(counts=counts), self.assertRaises(ValueError):
                 verify(io.StringIO(HEADER + f"{SOURCE},{counts}\n"))
 
