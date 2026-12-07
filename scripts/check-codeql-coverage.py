@@ -29,8 +29,8 @@ def read_results(language, sarif, root):
     [run] = json.loads(sarif_path.read_text())['runs']
     if run['tool']['driver']['name'] != 'CodeQL':
         raise ValueError('Expected CodeQL results')
-    if language == 'swift' and 'incrementalMode' in run.get('properties', {}):
-        raise ValueError('Expected a full Swift security analysis')
+    if 'incrementalMode' in run.get('properties', {}):
+        raise ValueError(f'Expected a full {language} security analysis')
     if not run['invocations'] or not all(i.get('executionSuccessful') is True for i in run['invocations']):
         raise ValueError(f'Unsuccessful {language} security query invocation')
     rules = {rule['id'] for tool in (run['tool']['driver'], *run['tool'].get('extensions', []))

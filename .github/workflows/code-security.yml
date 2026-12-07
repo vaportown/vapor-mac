@@ -20,6 +20,8 @@ jobs:
     name: Analyze Python
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:

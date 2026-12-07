@@ -56,15 +56,16 @@ class AppleCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'missing typed extraction'):
             verify(self.run_data, self.root, self.root, 'macos')
 
-    def test_dependency_analysis_on_pull_requests_covers_unchanged_code(self):
-        workflow = Path(__file__).resolve().parents[1] / '.github/workflows/code-security.yml'
-        for job in ('swift', 'swiftpm'):
-            header = workflow.read_text().split(f'\n  {job}:\n', 1)[1].split('\n    steps:\n', 1)[0]
+    def test_pull_requests_use_full_security_analyses_for_both_languages(self):
+        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/code-security.yml').read_text()
+        for job in ('python', 'swift', 'swiftpm'):
+            header = workflow.split(f'\n  {job}:\n', 1)[1].split('\n    steps:\n', 1)[0]
             self.assertIn('\n      CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"\n', header + '\n')
         report = {'runs': [{'tool': {'driver': {'name': 'CodeQL'}}, 'properties': {'incrementalMode': 'diff-informed'}}]}
-        (self.root / 'swift.sarif').write_text(json.dumps(report))
-        with self.assertRaisesRegex(ValueError, 'full Swift security analysis'):
-            coverage['read_results']('swift', self.root, self.root)
+        (self.root / 'results.sarif').write_text(json.dumps(report))
+        for language in ('python', 'swift'):
+            with self.subTest(language=language), self.assertRaisesRegex(ValueError, 'full .* security analysis'):
+                coverage['read_results'](language, self.root, self.root)
 
     def test_archived_source_must_equal_checkout(self):
         (self.root / self.sources[-1]).write_text('import Foundation\n// changed\n')
