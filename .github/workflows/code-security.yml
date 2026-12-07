@@ -76,6 +76,7 @@ jobs:
           source scripts/apple-toolchain.sh
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           echo "TOOLCHAINS=${TOOLCHAINS:-}" >> "$GITHUB_ENV"
+          xcrun xcodebuild -showComponent MetalToolchain -json > "$RUNNER_TEMP/vapor-metal-component.json"
           xcodebuild -version
           xcrun swift --version
           xcrun --sdk macosx --show-sdk-version
@@ -104,11 +105,28 @@ jobs:
           xcodegen generate --spec project.yml
           mkdir -p VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
           cp ../Package.resolved VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
-          xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -jobs 2 -project VaporIOS.xcodeproj \
+          # Swift Build registers external toolchains in its own build service.
+          # Without the registry, an instrumented build selects Xcode's Metal shim.
+          registry="$(python3 - "$TOOLCHAINS" "$RUNNER_TEMP/vapor-metal-component.json" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          component = json.loads(Path(sys.argv[2]).read_text())
+          if component["toolchainIdentifier"] != sys.argv[1]:
+              raise SystemExit("The selected Metal toolchain changed")
+          print(component["toolchainSearchPath"])
+          PY
+          )"
+          test -d "$registry"
+          EXTERNAL_TOOLCHAINS_DIR="$registry" xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -jobs 2 -project VaporIOS.xcodeproj \
             -scheme VaporIOS -configuration Debug -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/ios-build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
-            "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build
-          test "$(xcrun lipo -archs "$RUNNER_TEMP/ios-build/Build/Products/Debug-iphoneos/Vapor.app/Vapor")" = arm64
+            "TOOLCHAINS=$TOOLCHAINS \$(inherited)" "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build
+          app="$RUNNER_TEMP/ios-build/Build/Products/Debug-iphoneos/Vapor.app"
+          test "$(xcrun lipo -archs "$app/Vapor")" = arm64
+          xcrun vtool -show-build "$app/Vapor" | grep -Eq 'platform +IOS$'
+          test -s "$app/mlx-swift_Cmlx.bundle/default.metallib"
           df -h .
       - name: Run the default Swift query suite
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
