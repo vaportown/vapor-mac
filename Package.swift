@@ -77,7 +77,8 @@ targets.append(
 targets.append(
     .target(
         name: "VaporUI",
-        dependencies: ["VaporMacCore", "VaporML"]
+        dependencies: ["VaporMacCore", "VaporML"],
+        resources: [.process("Resources")]
     )
 )
 targets.append(
@@ -103,7 +104,7 @@ targets.append(
     )
 )
 targets.append(.testTarget(name: "VaporMLTests", dependencies: ["VaporML", "VaporMacCore", "ClefHalfPrecision"]))
-targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp"]))
+targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML"]))
 #endif
 
 // Keep diagnostics strict on shipped Swift sources and their tests. Passing

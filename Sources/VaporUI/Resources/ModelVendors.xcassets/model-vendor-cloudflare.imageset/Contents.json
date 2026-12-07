@@ -1,0 +1,16 @@
+{
+  "info": {
+    "version": 1,
+    "author": "vapor"
+  },
+  "images": [
+    {
+      "filename": "cloudflare.svg",
+      "idiom": "universal"
+    }
+  ],
+  "properties": {
+    "template-rendering-intent": "template",
+    "preserves-vector-representation": true
+  }
+}

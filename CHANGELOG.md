@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.11.6
+
+- See who publishes each on-device model in Settings on Mac and iPhone. Hover over the model name on Mac or use VoiceOver to hear the publisher.
+
 ## 0.11.5
 
 - Open in Rex switches to the session and its pane. Allow Vapor to control Rex when macOS asks.

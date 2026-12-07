@@ -1,0 +1,15 @@
+{
+  "info": {
+    "version": 1,
+    "author": "vapor"
+  },
+  "images": [
+    {
+      "filename": "thinking-machines.png",
+      "idiom": "universal"
+    }
+  ],
+  "properties": {
+    "template-rendering-intent": "original"
+  }
+}
