@@ -65,6 +65,8 @@ jobs:
     name: Trace and analyze the Mac and iPhone apps
     runs-on: macos-26 # cost-lint: native-surface
     timeout-minutes: 180
+    env:
+      CODEQL_ACTION_FILE_COVERAGE_ON_PRS: "true"
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -90,16 +92,22 @@ jobs:
           build-mode: manual
           threads: 2
           db-location: ${{ runner.temp }}/apple-codeql
+      - name: Check Apple executable inspection under the tracer
+        run: bash scripts/test-codeql-apple-product.sh
       - name: Trace the Mac executable and its package graph
         run: |
           set -euo pipefail
           source scripts/apple-toolchain.sh
           # The extractor replays modules with its own Clang. Let each compiler
           # build its modules instead of passing Apple's precompiled modules to it.
-          vapor_swift_build --product Vapor --force-resolved-versions --jobs 2 -Xswiftc -j2 --disable-sandbox \
-            -Xxcbuild SWIFT_ENABLE_EXPLICIT_MODULES=NO -Xxcbuild CLANG_ENABLE_EXPLICIT_MODULES=NO
-          products="$(vapor_swift_build --show-bin-path)"
-          test "$(xcrun lipo -archs "$products/Vapor")" = arm64
+          target=(--arch arm64 -Xxcbuild SWIFT_ENABLE_EXPLICIT_MODULES=NO -Xxcbuild CLANG_ENABLE_EXPLICIT_MODULES=NO)
+          vapor_swift_build "${target[@]}" --product Vapor --force-resolved-versions --jobs 2 -Xswiftc -j2 --disable-sandbox
+          if ! products="$(vapor_swift_build "${target[@]}" --show-bin-path)"; then
+            echo "SwiftBuild could not locate its arm64 product directory: <$products>" >&2
+            exit 1
+          fi
+          echo "SwiftBuild product directory: <$products>"
+          bash scripts/check-codeql-apple-product.sh "$products/Vapor" MACOS "$products/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
           df -h .
       - name: Trace the iPhone device app and its package graph
         working-directory: ios
@@ -121,16 +129,17 @@ jobs:
           print(component["toolchainSearchPath"])
           PY
           )"
-          test -d "$registry"
+          if [[ ! -d "$registry" ]]; then
+            echo "Registered Metal toolchain directory is missing: $registry" >&2
+            exit 1
+          fi
           EXTERNAL_TOOLCHAINS_DIR="$registry" xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -jobs 2 -project VaporIOS.xcodeproj \
             -scheme VaporIOS -configuration Debug -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/ios-build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
             SWIFT_ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO \
             "TOOLCHAINS=$TOOLCHAINS \$(inherited)" "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build
           app="$RUNNER_TEMP/ios-build/Build/Products/Debug-iphoneos/Vapor.app"
-          test "$(xcrun lipo -archs "$app/Vapor")" = arm64
-          xcrun vtool -show-build "$app/Vapor" | grep -Eq 'platform +IOS$'
-          test -s "$app/mlx-swift_Cmlx.bundle/default.metallib"
+          bash ../scripts/check-codeql-apple-product.sh "$app/Vapor" IOS "$app/mlx-swift_Cmlx.bundle/default.metallib"
           df -h .
       - name: Run the default Swift query suite
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5

@@ -36,6 +36,8 @@ The code-security workflow scans pull requests, pushes to `main` and a weekly sc
 
 For a scan failure, inspect the compile and extraction steps before retrying. A failed upload can be rerun from the same workflow run while the verified SARIF artifacts are retained. Check both processed language results against the matching commit before releasing.
 
+The security build selects arm64 explicitly because the CodeQL tracer can run tools under Rosetta. SwiftBuild and Xcode build imported modules implicitly so the extractor can compile them with its own Clang. For iPhone, the workflow also registers the selected Apple Metal toolchain with Xcode's build service. The product check prints the executable path, Mach-O architecture, platform and bundled shader size for each app.
+
 ## Architecture and Linux-first CI
 
 - **`VaporMacCore`** (`Sources/VaporMacCore/`) is UI-free and Linux-compatible. On Apple platforms the Rust SDK owns live connections, shared projections and the durable paired replica. All wire models, reducers, formatters, discovery helpers, and `FlightRecorder` live here and are tested on Linux CI (`swift test --filter VaporMacCoreTests`) alongside `budgets.json` latency and duration gates.
