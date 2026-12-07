@@ -34,8 +34,16 @@ if ! awk -v expected="$platform" '$1 == "platform" && $2 == expected { found = 1
   echo "The arm64 slice must target $platform." >&2
   exit 1
 fi
-if [[ ! -s "$shader" ]]; then
-  echo "Missing or empty bundled Metal library at $shader" >&2
+if [[ ! -f "$shader" || ! -s "$shader" ]]; then
+  echo "Missing or empty regular Metal library at $shader" >&2
   exit 1
 fi
+/usr/bin/file "$shader"
 /usr/bin/stat -f 'Metal library size: %z bytes' "$shader"
+xcrun metal-validate "$shader"
+shader_platform="$(xcrun metal-vtool --show "$shader" | awk '$1 == "Platform" { print $2 }')"
+if [[ "$shader_platform" != "$platform" ]]; then
+  echo "Metal library platform <$shader_platform> must be $platform." >&2
+  exit 1
+fi
+echo "Verified Metal library for $shader_platform"

@@ -1,11 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 check="$(dirname "$0")/check-codeql-apple-product.sh"
+# shellcheck source=scripts/apple-toolchain.sh
+source "$(dirname "$0")/apple-toolchain.sh"
 fixture="$(mktemp -d)"
 trap 'rm -rf "$fixture"' EXIT
 printf 'int main(void) { return 0; }\n' > "$fixture/main.c"
-printf 'product fixture\n' > "$fixture/nonempty"
+printf '#include <metal_stdlib>\nkernel void probe(device uint *r [[buffer(0)]], uint index [[thread_position_in_grid]]) { r[index] = index; }\n' > "$fixture/probe.metal"
+for sdk in macosx iphoneos; do
+  xcrun --sdk "$sdk" metal -c "$fixture/probe.metal" -o "$fixture/$sdk.air"
+  xcrun --sdk "$sdk" metallib "$fixture/$sdk.air" -o "$fixture/$sdk.metallib"
+done
+mac_shader="$fixture/macosx.metallib"
+device_shader="$fixture/iphoneos.metallib"
+printf 'product fixture\n' > "$fixture/text"
 : > "$fixture/empty"
+head -c 64 "$mac_shader" > "$fixture/truncated"
 for arch in arm64 x86_64; do
   xcrun --sdk macosx clang -arch "$arch" -mmacosx-version-min=14.0 "$fixture/main.c" -o "$fixture/$arch"
 done
@@ -15,9 +25,9 @@ xcrun --sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator "$fixtur
 xcrun --sdk macosx clang -arch arm64 -mmacosx-version-min=14.0 -c "$fixture/main.c" -o "$fixture/object"
 
 for mac in arm64 universal; do
-  bash "$check" "$fixture/$mac" MACOS "$fixture/nonempty"
+  bash "$check" "$fixture/$mac" MACOS "$mac_shader"
 done
-bash "$check" "$fixture/device" IOS "$fixture/nonempty"
+bash "$check" "$fixture/device" IOS "$device_shader"
 expect_rejection() {
   if bash "$check" "$@" > "$fixture/rejection.log" 2>&1; then
     echo "Accepted an invalid product: $*" >&2
@@ -25,11 +35,15 @@ expect_rejection() {
   fi
   cat "$fixture/rejection.log"
 }
-expect_rejection "$fixture/x86_64" MACOS "$fixture/nonempty"
-expect_rejection "$fixture/device" MACOS "$fixture/nonempty"
-expect_rejection "$fixture/simulator" IOS "$fixture/nonempty"
-expect_rejection "$fixture/object" MACOS "$fixture/nonempty"
-expect_rejection "$fixture/missing" MACOS "$fixture/nonempty"
+expect_rejection "$fixture/x86_64" MACOS "$mac_shader"
+expect_rejection "$fixture/device" MACOS "$device_shader"
+expect_rejection "$fixture/simulator" IOS "$device_shader"
+expect_rejection "$fixture/object" MACOS "$mac_shader"
+expect_rejection "$fixture/missing" MACOS "$mac_shader"
 expect_rejection "$fixture/arm64" MACOS "$fixture/missing"
 expect_rejection "$fixture/arm64" MACOS "$fixture/empty"
-echo "Apple product verifier passed thin, universal and physical-device fixtures and seven refusals."
+expect_rejection "$fixture/arm64" MACOS "$fixture"
+expect_rejection "$fixture/arm64" MACOS "$fixture/text"
+expect_rejection "$fixture/arm64" MACOS "$fixture/truncated"
+expect_rejection "$fixture/device" IOS "$mac_shader"
+echo "Apple product verifier passed thin, universal and physical-device fixtures and eleven refusals."
