@@ -100,12 +100,20 @@ jobs:
           RA_WALK_DIR: ${{ runner.temp }}/home-preview
         run: bash scripts/replay-home.sh
 
+      - name: Open and recover the packaged Vapor menu bar panel
+        env:
+          RA_WALK_DIR: ${{ runner.temp }}/home-preview/menu-bar
+        run: bash scripts/replay-menu-bar.sh "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
+
       - name: Save synthetic native Home checkpoints
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: home-preview
-          path: ${{ runner.temp }}/home-preview/*.png
+          path: |
+            ${{ runner.temp }}/home-preview/*.png
+            ${{ runner.temp }}/home-preview/menu-bar/*.png
+            ${{ runner.temp }}/home-preview/menu-bar/events.jsonl
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
 

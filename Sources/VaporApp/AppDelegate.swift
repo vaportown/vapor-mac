@@ -27,15 +27,36 @@ final class FloatingPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// AppKit can accept an order request while WindowServer keeps the panel off screen.
+    func isPresented(on screen: NSScreen?) -> Bool {
+        guard isVisible, isOnActiveSpace, occlusionState.contains(.visible),
+              alphaValue > 0, !isMiniaturized, !NSApp.isHidden, windowNumber > 0,
+              let screen, screen.visibleFrame.contains(NSPoint(x: frame.midX, y: frame.midY)) else { return false }
+        guard let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(windowNumber)) as? [[String: Any]],
+              let window = windows.first,
+              window[kCGWindowIsOnscreen as String] as? Bool == true,
+              (window[kCGWindowAlpha as String] as? Double ?? 0) > 0,
+              let bounds = window[kCGWindowBounds as String] as? [String: Any],
+              let rect = CGRect(dictionaryRepresentation: bounds as CFDictionary),
+              let display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+        else { return false }
+        return CGDisplayBounds(display.uint32Value).contains(CGPoint(x: rect.midX, y: rect.midY))
+    }
 }
 
 @main
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    #if DEBUG
+    private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested)
+    #else
     private let store = PoolStore()
+    #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
     private var statusItem: NSStatusItem?
     private var panel: FloatingPanel?
+    private var panelPresentation: Task<Void, Never>?
     private var previousFrontmostApp: NSRunningApplication?
     /// The last other app that was in front, so closing the main window can hand the
     /// screen back to it instead of leaving this app in front with nothing to show.
@@ -181,7 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.lastNotificationClick = Date()
             self.pendingReopen?.cancel()
             self.pendingReopen = nil
-            self.showPanel(focusPrompt: false)
+            self.showPanel(source: "notification")
         }
 
         if let front = NSWorkspace.shared.frontmostApplication,
@@ -204,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         // The panel closes on a click anywhere else. Clicks in other apps come through
         // the global monitor; a click in this app's own main window never does.
         inAppClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-            if let self, let panel = self.panel, panel.isVisible,
+            if let self, self.panel?.isVisible == true || self.panelPresentation != nil,
                let window = event.window, window === self.mainWindowController?.window {
                 self.closePanel(reason: "click_main_window", restoreFocus: false)
             }
@@ -318,6 +339,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             return nil
         }
+        #if DEBUG
+        MenuBarJourney.startIfRequested(button: item.button, panel: { [weak self] in self?.panel })
+        #endif
+    }
+
+    func applicationDidHide(_ notification: Notification) {
+        if store.isPopoverOpen || panelPresentation != nil {
+            closePanel(reason: "app_hidden", restoreFocus: false)
+        }
     }
 
     /// Opening the app again while it runs (Finder, Spotlight, the Dock) shows the main
@@ -342,7 +372,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     // MARK: - Main window
 
-    private func showMainWindow(pane: MainPane? = nil, selecting taskId: String? = nil) {
+    private func showMainWindow(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
         if !NSApp.isActive,
            let front = NSWorkspace.shared.frontmostApplication,
            front.processIdentifier != ProcessInfo.processInfo.processIdentifier
@@ -350,7 +380,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             lastOtherFrontmostApp = front
         }
         // The panel gives way without handing focus back to the app behind it.
-        if panel?.isVisible == true {
+        if store.isPopoverOpen || panel?.isVisible == true || panelPresentation != nil {
             closePanel(reason: "open_app", restoreFocus: false)
         }
         let controller = mainWindowController ?? MainWindowController(
@@ -367,7 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self?.mainWindowDidClose()
         }
         mainWindowController = controller
-        controller.show(pane: pane, selecting: taskId)
+        controller.show(pane: pane, selecting: taskId, on: screen)
     }
 
     /// With its window closed the app is a menu bar app again and has nothing in front.
@@ -520,28 +550,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func handleGlobalHotkey() {
         // The file chooser belongs to the open panel; closing the panel under it would
         // strand it.
-        guard let panel, !store.isChoosingFiles else { return }
-        if panel.isVisible && (panel.isKeyWindow || NSApplication.shared.isActive) {
+        if revealAttachmentChooser() { return }
+        guard let panel else { showMainWindow(pane: .newSession); return }
+        if panel.isPresented(on: panel.screen) && (panel.isKeyWindow || NSApplication.shared.isActive) {
             closePanel(reason: "hotkey")
             return
         }
         store.page = .pool
-        showPanel(focusPrompt: true)
+        showPanel(source: "hotkey", focusPrompt: true)
     }
 
     @objc private func togglePanel(_ sender: AnyObject?) {
-        guard let panel, !store.isChoosingFiles else { return }
         guard toggleGate.allow(at: ProcessInfo.processInfo.systemUptime) else { return }
+        if revealAttachmentChooser() { return }
+        let anchor = panelAnchor(for: NSApp.currentEvent)
         // Option-click goes straight to the main window.
         if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
-            showMainWindow()
+            showMainWindow(on: anchor?.screen)
             return
         }
-        if panel.isVisible {
+        if panel?.isPresented(on: anchor?.screen) == true {
             closePanel(reason: "icon")
         } else {
-            showPanel(focusPrompt: false)
+            showPanel(source: "icon", anchor: anchor)
         }
+    }
+
+    private func revealAttachmentChooser() -> Bool {
+        guard let chooser = store.attachmentChooser else { return false }
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        NSApp.activate(ignoringOtherApps: true)
+        chooser.makeKeyAndOrderFront(nil)
+        return true
     }
 
     /// The menu bar icon's frame on screen, a little generous, so a click that lands on its
@@ -553,27 +593,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return frame.insetBy(dx: -4, dy: -6)
     }
 
-    private func showPanel(focusPrompt: Bool = false) {
-        guard let panel else { return }
+    private typealias PanelAnchor = (screen: NSScreen, point: NSPoint, hitArea: CGRect?)
+
+    private func panelAnchor(for event: NSEvent? = nil) -> PanelAnchor? {
+        let screens = NSScreen.screens
+        let mouse = event?.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
+        let button = statusItemScreenFrame
+        // With separate Spaces the system can deliver a click through the button on a different display.
+        if let event, [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp].contains(event.type),
+           let screen = screens.first(where: { $0.frame.contains(mouse) }),
+           mouse.y >= min(screen.visibleFrame.maxY, screen.frame.maxY - NSStatusBar.system.thickness) {
+            if let button, button.contains(mouse) {
+                return (screen, NSPoint(x: button.midX, y: screen.visibleFrame.maxY), button)
+            }
+            let width = statusItem?.button?.bounds.width ?? NSStatusBar.system.thickness
+            let hitArea = CGRect(x: mouse.x - width, y: screen.frame.maxY - NSStatusBar.system.thickness - 6,
+                                 width: 2 * width, height: NSStatusBar.system.thickness + 6)
+            return (screen, NSPoint(x: mouse.x, y: screen.visibleFrame.maxY), hitArea)
+        }
+        if let button, let screen = screens.first(where: { $0.frame.contains(NSPoint(x: button.midX, y: button.midY)) }) {
+            return (screen, NSPoint(x: button.midX, y: min(button.midY, screen.visibleFrame.maxY)), button)
+        }
+        guard let screen = screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return nil }
+        return (screen, NSPoint(x: screen.visibleFrame.midX, y: screen.visibleFrame.maxY), nil)
+    }
+
+    private func showPanel(source: String, focusPrompt: Bool = false, anchor suppliedAnchor: PanelAnchor? = nil) {
+        panelPresentation?.cancel()
+        guard let panel, let anchor = suppliedAnchor ?? panelAnchor() else {
+            showMainWindow(pane: focusPrompt ? .newSession : nil)
+            return
+        }
         if let front = NSWorkspace.shared.frontmostApplication,
            front.processIdentifier != ProcessInfo.processInfo.processIdentifier {
             previousFrontmostApp = front
         }
-        positionPanel(panel)
-        // Use non-activating key panel ordering (Raycast/Spotlight style) so underlying
-        // terminals/editors never lose active-application appearance or dim/fade on screen.
+        store.recordPanelEvent("panel_requested", detail: source)
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        positionPanel(panel, at: anchor)
+        panel.makeKeyAndOrderFront(nil)
         panel.orderFrontRegardless()
-        panel.makeKey()
-        store.recordPanelEvent("panel_opened", detail: focusPrompt ? "hotkey" : "icon")
         store.setPopoverOpen(true)
-        installClickOutsideMonitor()
+        installClickOutsideMonitor(anchor: anchor.hitArea)
         if focusPrompt {
             store.shouldFocusPrompt = true
+        }
+        panelPresentation = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(150))
+            guard let self, !Task.isCancelled else { return }
+            if !self.store.isChoosingFiles, !panel.isPresented(on: anchor.screen) {
+                self.store.recordPanelEvent("panel_retry", detail: source)
+                NSApp.activate(ignoringOtherApps: true)
+                panel.makeKeyAndOrderFront(nil)
+                panel.orderFrontRegardless()
+                try? await Task.sleep(for: .milliseconds(200))
+                guard !Task.isCancelled else { return }
+            }
+            self.panelPresentation = nil
+            // The chooser can now cover the panel because the user opened it successfully.
+            guard !self.store.isChoosingFiles else { return }
+            if panel.isPresented(on: anchor.screen) {
+                self.store.recordPanelEvent("panel_opened", detail: source)
+            } else {
+                self.store.recordPanelEvent("panel_recovery", detail: "main_window")
+                self.showMainWindow(pane: focusPrompt ? .newSession : nil, on: anchor.screen)
+            }
         }
     }
 
     private func closePanel(reason: String = "request", restoreFocus: Bool = true) {
-        if panel?.isVisible == true {
+        panelPresentation?.cancel()
+        panelPresentation = nil
+        if panel?.isVisible == true || store.isPopoverOpen {
             store.recordPanelEvent("panel_closed", detail: reason)
         }
         isClosingPanel = true
@@ -594,41 +685,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         previousFrontmostApp = nil
     }
 
-    private func positionPanel(_ panel: FloatingPanel) {
+    private func positionPanel(_ panel: FloatingPanel, at anchor: PanelAnchor) {
         let panelWidth = VaporTheme.panelWidth
         let panelHeight = VaporTheme.panelHeight
         let screenMargin: CGFloat = 10
         let menuBarGap: CGFloat = 6
 
-        if let button = statusItem?.button,
-           let buttonWindow = button.window {
-            let buttonRectInWindow = button.convert(button.bounds, to: nil)
-            let buttonScreenRect = buttonWindow.convertToScreen(buttonRectInWindow)
-            let targetScreen = buttonWindow.screen ?? NSScreen.main
-            let visible = targetScreen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-
-            var originX = buttonScreenRect.midX - (panelWidth / 2.0)
-            originX = min(originX, visible.maxX - panelWidth - screenMargin)
-            originX = max(originX, visible.minX + screenMargin)
-
-            var originY = buttonScreenRect.minY - menuBarGap - panelHeight
-            originY = max(originY, visible.minY + screenMargin)
-
-            panel.setFrame(
-                NSRect(x: originX.rounded(), y: originY.rounded(), width: panelWidth, height: panelHeight),
-                display: true
-            )
-        } else if let visible = NSScreen.main?.visibleFrame {
-            let originX = visible.midX - (panelWidth / 2.0)
-            let originY = visible.maxY - panelHeight - 40
-            panel.setFrame(
-                NSRect(x: originX.rounded(), y: originY.rounded(), width: panelWidth, height: panelHeight),
-                display: true
-            )
-        }
+        let visible = anchor.screen.visibleFrame
+        let x = max(visible.minX + screenMargin, min(anchor.point.x - panelWidth / 2, visible.maxX - panelWidth - screenMargin))
+        let y = min(visible.maxY - menuBarGap - panelHeight,
+                    max(visible.minY + screenMargin, anchor.point.y - menuBarGap - panelHeight))
+        panel.setFrame(NSRect(x: x.rounded(), y: y.rounded(), width: panelWidth, height: panelHeight), display: true)
     }
 
-    private func installClickOutsideMonitor() {
+    private func installClickOutsideMonitor(anchor: CGRect?) {
         removeClickOutsideMonitor()
         outsidePress = OutsidePressTracker()
         // A click in another app closes the panel when the button comes up, so a file can
@@ -639,9 +709,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown]
         ) { [weak self] event in
             let type = event.type
-            let location = NSEvent.mouseLocation
+            let location = event.cgEvent?.unflippedLocation ?? NSEvent.mouseLocation
             MainActor.assumeIsolated {
-                guard let self, let panel = self.panel, panel.isVisible else { return }
+                guard let self, let panel = self.panel, panel.isVisible || self.panelPresentation != nil else { return }
                 let pressEvent: OutsidePressTracker.Event
                 switch type {
                 case .leftMouseDown: pressEvent = .leftDown(location)
@@ -652,12 +722,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 let decision = self.outsidePress.handle(
                     pressEvent,
                     panel: panel.frame,
-                    anchor: self.statusItemScreenFrame
+                    anchor: anchor
                 )
                 // A file chooser opened from the panel is this app's own window in
                 // another process; a click in it is not a click away from the panel.
                 guard decision == .close, !self.store.isChoosingFiles else { return }
-                self.closePanel(reason: "click_outside")
+                self.closePanel(reason: "click_outside", restoreFocus: false)
             }
         }
     }

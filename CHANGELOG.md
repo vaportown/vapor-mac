@@ -2,12 +2,16 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
-## 0.11.4
+## 0.11.5
 
 - Accounts show the email each login is signed in as, including Claude profiles.
 - Rest the pointer on an account to see every quota window, when it resets and why it is not taking work. A used-up window now says when it resets, and its account's dot turns red.
 - Right Option starts dictation only when held on its own for a moment, so ⌥⌫ and other shortcuts no longer start the microphone.
 - A long prompt no longer overlaps its attachments.
+
+## 0.11.4
+
+- Click the menu bar icon to open Vapor on the display you clicked, including after a hidden launch. If macOS cannot display the panel, Vapor opens its main window.
 
 ## 0.11.3
 
