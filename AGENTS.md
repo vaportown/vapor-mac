@@ -32,7 +32,7 @@ The iOS release target can be linked for real arm64 devices without installing o
 
 ## Security scanning
 
-The code-security workflow scans pull requests, pushes to `main` and a weekly schedule. The Swift job traces the arm64 Mac executable and iPhone device target into one database. Every tracked Swift file under `Sources` and `Vendor` must match the archived bytes and appear in typed extraction. The Linux job analyzes Python. Both verify the accepted default query IDs before separate publish jobs send results to GitHub's `/language:swift` and `/language:python` categories. New default queries run automatically. Keep the rule baselines aligned with the approved suite when GitHub retires or renames a query.
+The code-security workflow scans pull requests, pushes to `main` and a weekly schedule. The Swift job traces the arm64 Mac executable and iPhone device target into one database. Every tracked Swift file under `Sources` and `Vendor` must match the archived bytes and appear in typed extraction. The Linux job analyzes Python. Both verify the accepted default query IDs before separate publish jobs send results to GitHub's `/language:swift` and `/language:python` categories. Trusted main publishers also refresh the public CodeQL database for each language and compare the downloaded archive with its verified bundle. New default queries run automatically. Keep the rule baselines aligned with the approved suite when GitHub retires or renames a query.
 
 For a scan failure, inspect the compile and extraction steps before retrying. A failed upload can be rerun from the same workflow run while the verified SARIF artifacts are retained. Check both processed language results against the matching commit before releasing.
 

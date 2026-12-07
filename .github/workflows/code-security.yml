@@ -24,9 +24,11 @@ jobs:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - id: codeql
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: python
+          db-location: ${{ runner.temp }}/python-codeql
           build-mode: none
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
@@ -36,6 +38,20 @@ jobs:
           upload-database: false
       - name: Check the default Python query suite
         run: python3 scripts/check-codeql-coverage.py python "$RUNNER_TEMP/python-sarif"
+      - name: Bundle the verified python database
+        env:
+          CODEQL: ${{ steps.codeql.outputs.codeql-path }}
+        run: bash scripts/stage-codeql-database.sh "$CODEQL" "$RUNNER_TEMP/python-codeql/python" python "$RUNNER_TEMP/python-database.zip"
+      - name: Retain the default-branch python database for publication
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: python-security-database
+          path: ${{ runner.temp }}/python-database.zip
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
       - name: Stage the verified Python results
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -66,7 +82,8 @@ jobs:
           xcrun --sdk iphoneos --show-sdk-version
           df -h .
           command -v xcodegen >/dev/null || brew install xcodegen
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - id: codeql
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: swift
           build-mode: manual
@@ -103,6 +120,20 @@ jobs:
           upload-database: false
       - name: Verify typed extraction and default security results
         run: python3 scripts/check-codeql-coverage.py swift "$RUNNER_TEMP/apple-swift-sarif" "$RUNNER_TEMP/apple-codeql"
+      - name: Bundle the verified swift database
+        env:
+          CODEQL: ${{ steps.codeql.outputs.codeql-path }}
+        run: bash scripts/stage-codeql-database.sh "$CODEQL" "$RUNNER_TEMP/apple-codeql/swift" swift "$RUNNER_TEMP/swift-database.zip"
+      - name: Retain the default-branch swift database for publication
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: swift-security-database
+          path: ${{ runner.temp }}/swift-database.zip
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
       - name: Stage the verified Swift results
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

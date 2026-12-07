@@ -29,3 +29,15 @@ jobs:
           sarif_file: ${{ runner.temp }}/verified-results
           category: /language:${{ inputs.language }}
           wait-for-processing: true
+      - name: Download the default-branch database
+        if: github.ref == 'refs/heads/main' && github.repository == 'vaportown/vapor-mac'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ inputs.language }}-security-database
+          path: ${{ runner.temp }}/verified-database
+      - name: Refresh the downloadable database for the current main commit
+        if: github.ref == 'refs/heads/main' && github.repository == 'vaportown/vapor-mac'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANGUAGE: ${{ inputs.language }}
+        run: bash scripts/publish-codeql-database.sh
