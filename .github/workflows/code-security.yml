@@ -1,0 +1,139 @@
+name: Code security analysis
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '27 7 * * 3'
+  workflow_dispatch:
+
+concurrency:
+  group: code-security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Analyze Python
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: python
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:python
+          output: ${{ runner.temp }}/python-sarif
+          upload: never
+          upload-database: false
+      - name: Check the default Python query suite
+        run: python3 scripts/check-codeql-coverage.py python "$RUNNER_TEMP/python-sarif"
+      - name: Stage the verified Python results
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: python-security-results
+          path: ${{ runner.temp }}/python-sarif/*.sarif
+          overwrite: true
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
+
+  swift:
+    name: Trace and analyze the Mac and iPhone apps
+    runs-on: macos-26 # cost-lint: native-surface
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Check the Apple SDKs, toolchains and available disk
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          source scripts/apple-toolchain.sh
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          echo "TOOLCHAINS=${TOOLCHAINS:-}" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun swift --version
+          xcrun --sdk macosx --show-sdk-version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h .
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: swift
+          build-mode: manual
+          threads: 2
+          db-location: ${{ runner.temp }}/apple-codeql
+      - name: Trace the Mac executable and its package graph
+        run: |
+          set -euo pipefail
+          source scripts/apple-toolchain.sh
+          vapor_swift_build --product Vapor --force-resolved-versions --jobs 2 -Xswiftc -j2 --disable-sandbox
+          products="$(vapor_swift_build --show-bin-path)"
+          xcrun lipo -verify_arch arm64 "$products/Vapor"
+          df -h .
+      - name: Trace the iPhone device app and its package graph
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          xcodegen generate --spec project.yml
+          mkdir -p VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+          cp ../Package.resolved VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -jobs 2 -project VaporIOS.xcodeproj \
+            -scheme VaporIOS -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ios-build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build
+          xcrun lipo -verify_arch arm64 "$RUNNER_TEMP/ios-build/Build/Products/Debug-iphoneos/Vapor.app/Vapor"
+          df -h .
+      - name: Run the default Swift query suite
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:swift
+          threads: 2
+          output: ${{ runner.temp }}/apple-swift-sarif
+          upload: never
+          upload-database: false
+      - name: Verify typed extraction and default security results
+        run: python3 scripts/check-codeql-coverage.py swift "$RUNNER_TEMP/apple-swift-sarif" "$RUNNER_TEMP/apple-codeql"
+      - name: Stage the verified Swift results
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: swift-security-results
+          path: ${{ runner.temp }}/apple-swift-sarif/*.sarif
+          overwrite: true
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
+
+  publish:
+    name: Publish verified ${{ matrix.language }} alerts
+    needs: [swift, python]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [swift, python]
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ matrix.language }}-security-results
+          path: ${{ runner.temp }}/verified-results
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/verified-results
+          category: /language:${{ matrix.language }}
+          wait-for-processing: true

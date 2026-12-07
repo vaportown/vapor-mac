@@ -30,6 +30,12 @@ Apple targets use SwiftPM 6.2+ package traits to link only FluidAudio speech rec
 
 The iOS release target can be linked for real arm64 devices without installing on one. Run `bash scripts/check-ios.sh Release device` on the `mac-native` lane to validate the device SDK slice, Metal kernels, third-party notices and production APNs configuration. Use `bash scripts/check-ios.sh Debug` for the simulator app consumed by journeys.
 
+## Security scanning
+
+The code-security workflow scans pull requests, pushes to `main` and a weekly schedule. The Swift job traces the arm64 Mac executable and iPhone device target into one database. Every tracked Swift file under `Sources` and `Vendor` must match the archived bytes and appear in typed extraction. The Linux job analyzes Python. Both verify the accepted default query IDs before separate publish jobs send results to GitHub's `/language:swift` and `/language:python` categories. New default queries run automatically. Keep the rule baselines aligned with the approved suite when GitHub retires or renames a query.
+
+For a scan failure, inspect the compile and extraction steps before retrying. A failed upload can be rerun from the same workflow run while the verified SARIF artifacts are retained. Check both processed language results against the matching commit before releasing.
+
 ## Architecture and Linux-first CI
 
 - **`VaporMacCore`** (`Sources/VaporMacCore/`) is UI-free and Linux-compatible. On Apple platforms the Rust SDK owns live connections, shared projections and the durable paired replica. All wire models, reducers, formatters, discovery helpers, and `FlightRecorder` live here and are tested on Linux CI (`swift test --filter VaporMacCoreTests`) alongside `budgets.json` latency and duration gates.
