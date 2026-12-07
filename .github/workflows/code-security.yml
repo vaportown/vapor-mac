@@ -112,28 +112,22 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
 
-  publish:
-    name: Publish verified ${{ matrix.language }} alerts
-    needs: [swift, python]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  publish-python:
+    name: Publish verified python alerts
+    needs: python
+    uses: ./.github/workflows/publish-security-results.yml
     permissions:
       contents: read
       security-events: write
-    strategy:
-      fail-fast: false
-      matrix:
-        language: [swift, python]
-    steps:
-      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
-        with:
-          name: ${{ matrix.language }}-security-results
-          path: ${{ runner.temp }}/verified-results
-      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          sarif_file: ${{ runner.temp }}/verified-results
-          category: /language:${{ matrix.language }}
-          wait-for-processing: true
+    with:
+      language: python
+
+  publish-swift:
+    name: Publish verified swift alerts
+    needs: swift
+    uses: ./.github/workflows/publish-security-results.yml
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      language: swift
