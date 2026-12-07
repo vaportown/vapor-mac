@@ -18,12 +18,15 @@ final class ModelVendorIconTests: XCTestCase {
         XCTAssertNil(ModelVendor.lookup("unlisted-model"))
 
         for asset in assets.sorted() {
-            let image = try XCTUnwrap(ModelVendor.bundle.image(forResource: asset), asset)
-            let cgImage = try XCTUnwrap(image.cgImage(forProposedRect: nil, context: nil, hints: nil), asset)
-            let bitmap = NSBitmapImageRep(cgImage: cgImage)
+            XCTAssertNotNil(ModelVendor.bundle.image(forResource: asset), asset)
+            let mark = Image(decorative: asset, bundle: ModelVendor.bundle)
+                .resizable().scaledToFit().frame(width: 16, height: 16)
+            let renderer = ImageRenderer(content: mark)
+            renderer.scale = 2
+            let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage, asset))
             var samples: [NSColor] = []
-            for y in stride(from: 0, to: bitmap.pixelsHigh, by: max(1, bitmap.pixelsHigh / 32)) {
-                for x in stride(from: 0, to: bitmap.pixelsWide, by: max(1, bitmap.pixelsWide / 32)) {
+            for y in 0..<bitmap.pixelsHigh {
+                for x in 0..<bitmap.pixelsWide {
                     if let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
                         samples.append(color)
                     }
