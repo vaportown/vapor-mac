@@ -641,7 +641,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         panelPresentation = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(150))
             guard let self, !Task.isCancelled else { return }
-            if !panel.isPresented(on: anchor.screen) {
+            if !self.store.isChoosingFiles, !panel.isPresented(on: anchor.screen) {
                 self.store.recordPanelEvent("panel_retry", detail: source)
                 NSApp.activate(ignoringOtherApps: true)
                 panel.makeKeyAndOrderFront(nil)
@@ -650,6 +650,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 guard !Task.isCancelled else { return }
             }
             self.panelPresentation = nil
+            // The chooser can now cover the panel because the user opened it successfully.
+            guard !self.store.isChoosingFiles else { return }
             if panel.isPresented(on: anchor.screen) {
                 self.store.recordPanelEvent("panel_opened", detail: source)
             } else {
