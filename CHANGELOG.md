@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.12.0
+
+- Open Missions in Sessions to create a standing brief, set its fuel allowance and decide when it should return. Inspect each pass, answer a linked Forum question, pause work or add fuel on the owning host.
+- Preview model routing for a project and open an agent session to discuss your preferences on that host.
+
 ## 0.11.7
 
 - See who publishes each on-device model in Settings on Mac and iPhone. Hover over the model name on Mac or use VoiceOver to hear the publisher.
