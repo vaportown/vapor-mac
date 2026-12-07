@@ -78,7 +78,7 @@ jobs:
           source scripts/apple-toolchain.sh
           vapor_swift_build --product Vapor --force-resolved-versions --jobs 2 -Xswiftc -j2 --disable-sandbox
           products="$(vapor_swift_build --show-bin-path)"
-          xcrun lipo -verify_arch arm64 "$products/Vapor"
+          test "$(xcrun lipo -archs "$products/Vapor")" = arm64
           df -h .
       - name: Trace the iPhone device app and its package graph
         working-directory: ios
@@ -91,7 +91,7 @@ jobs:
             -scheme VaporIOS -configuration Debug -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/ios-build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
             "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build
-          xcrun lipo -verify_arch arm64 "$RUNNER_TEMP/ios-build/Build/Products/Debug-iphoneos/Vapor.app/Vapor"
+          test "$(xcrun lipo -archs "$RUNNER_TEMP/ios-build/Build/Products/Debug-iphoneos/Vapor.app/Vapor")" = arm64
           df -h .
       - name: Run the default Swift query suite
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
