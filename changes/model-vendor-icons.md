@@ -1,1 +1,0 @@
-- See who publishes each on-device model in Settings on Mac and iPhone. Hover over the model name on Mac or use VoiceOver to hear the publisher.
