@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.11.5
+
+- Open in Rex switches to the session and its pane. Allow Vapor to control Rex when macOS asks.
+
 ## 0.11.4
 
 - Click the menu bar icon to open Vapor on the display you clicked, including after a hidden launch. If macOS cannot display the panel, Vapor opens its main window.
