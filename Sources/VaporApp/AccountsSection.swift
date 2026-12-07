@@ -19,6 +19,8 @@ struct AccountsSection: View {
     }
     @State private var refresh = 0
     @State private var pendingForceRemove: (id: String, activeSessions: UInt32)?
+    @State private var hoveredAccount: String?
+    @State private var shownDetail: String?
 
     var body: some View {
         let accounts = store.state.filteredAccounts
@@ -80,26 +82,36 @@ struct AccountsSection: View {
                     .padding(.horizontal, VaporTheme.horizontalMargin)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(accounts, id: \.hostIdentity) { account in
-                        accountRow(account)
+                    ForEach(Array(accounts.enumerated()), id: \.element.hostIdentity) { index, account in
+                        // The last rows open their card upwards so the list never clips it.
+                        accountRow(account, detailAbove: index >= 3 && index >= accounts.count - 3)
+                            .zIndex(shownDetail == account.hostIdentity ? 1 : 0)
                     }
                     InlineAddAccountSection(store: store, isExpanded: $store.isInlineAddExpanded)
                 }
                 .padding(.horizontal, VaporTheme.horizontalMargin)
             }
         }
+        .zIndex(shownDetail == nil ? 0 : 1)
+        .task(id: accounts.map(\.id)) { await store.loadClaudeEmails() }
+        .task(id: hoveredAccount) {
+            guard let hoveredAccount else { return shownDetail = nil }
+            // A short rest before the first card; moving between rows then follows at once.
+            if shownDetail == nil {
+                do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            }
+            shownDetail = hoveredAccount
+        }
         .task(id: read) {
             if let read { await store.refreshTrailRunways(for: read.meters) }
         }
     }
 
-    private func accountRow(_ account: AccountRecord) -> some View {
+    private func accountRow(_ account: AccountRecord, detailAbove: Bool) -> some View {
         let hasUsage = account.usage?.fiveHour != nil || account.usage?.weekly != nil
         let login = store.connectionMode.isLocalLoopback ? store.trailRunways.nativeLogin(for: account, at: store.nowSecs) : nil
-        let generic = ["Antigravity (local)", "Codex (default)", "Codex (env)", "Codex (local)"].contains(account.label)
-        let managed = store.connectionMode.isLocalLoopback ? store.trailRunways.managedLabel(for: account, at: store.nowSecs) : nil
-        let title = managed ?? (generic ? (login?.email ?? account.label) : account.label)
-        let cleanTitle = AccountDisplayFormatter.cleanLabel(title)
+        let title = store.accountTitle(account)
+        let usedUp = AccountPresentation.isUsedUp(account, now: store.nowSecs)
         let isSystemSource = AccountDisplayFormatter.isSystemLogin(account.label)
 
         return VStack(alignment: .leading, spacing: 3) {
@@ -112,13 +124,13 @@ struct AccountsSection: View {
                 .frame(width: 14, alignment: .center)
 
                 HStack(spacing: 6) {
-                    Text(cleanTitle)
+                    Text(title)
                         .font(VaporFont.regular(12))
-                        .foregroundStyle(VaporTheme.ink)
+                        .foregroundStyle(usedUp ? VaporTheme.inkMuted : VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.middle)
 
-                    readinessLabel(account.readiness, showsText: !hasUsage)
+                    readinessLabel(account.readiness, usedUp: usedUp, showsText: !hasUsage)
 
                     if account.activeSessions > 0 {
                         Text("\(account.activeSessions) active")
@@ -130,7 +142,6 @@ struct AccountsSection: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .help(account.label)
 
                 if store.canQualifyAccount(account) {
                     Button(store.verifyingAccount == account.id ? "Verifying…" : "Verify account") {
@@ -152,6 +163,7 @@ struct AccountsSection: View {
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
                         .disabled(store.isBusy)
+                        .fixedSize()
                     }
                 } else if detailed, hasUsage {
                     EmptyView()
@@ -301,6 +313,21 @@ struct AccountsSection: View {
                 }
                 .fixedSize()
             }
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { hoveredAccount = account.hostIdentity }
+                else if hoveredAccount == account.hostIdentity { hoveredAccount = nil }
+            }
+            .overlay(alignment: detailAbove ? .top : .bottom) {
+                if !detailed, shownDetail == account.hostIdentity {
+                    AccountHoverCard(account: account, title: title, plan: login?.plan, now: store.nowSecs)
+                        .alignmentGuide(detailAbove ? .top : .bottom) { size in
+                            detailAbove ? size[.bottom] + 4 : size[.top] - 4
+                        }
+                        .allowsHitTesting(false)
+                }
+            }
+            .zIndex(1)
 
             if detailed {
                 let groups = account.usage?.groups.count ?? 0
@@ -371,14 +398,16 @@ struct AccountsSection: View {
     }
 
     /// Status dot, plus a word when the row has no usage meters to say the same thing.
-    private func readinessLabel(_ readiness: AccountReadiness, showsText: Bool = true) -> some View {
-        let color: Color = switch readiness {
+    private func readinessLabel(_ readiness: AccountReadiness, usedUp: Bool, showsText: Bool = true) -> some View {
+        var color: Color = switch readiness {
         case .ready: VaporTheme.ok
         case .limited: VaporTheme.warn
         case .held: VaporTheme.inkSubtle
         case .signedOut: VaporTheme.err
         case .unknown: VaporTheme.inkSubtle
         }
+        if usedUp, !readiness.isHeld, readiness != .signedOut { color = VaporTheme.err }
+        let dot = color
 
         func labelText(_ now: UInt64) -> String? {
             switch readiness {
@@ -400,7 +429,7 @@ struct AccountsSection: View {
 
         return HStack(spacing: 4) {
             Circle()
-                .fill(color)
+                .fill(dot)
                 .frame(width: 5, height: 5)
             if showsText || readiness.isHeld || readiness == .signedOut {
                 LiveClock(store: store) { now in
@@ -408,7 +437,7 @@ struct AccountsSection: View {
                         Text(text)
                             .font(VaporFont.regular(10.5))
                             .monospacedDigit()
-                            .foregroundStyle(color)
+                            .foregroundStyle(dot)
                             .lineLimit(1)
                     }
                 }
@@ -473,5 +502,52 @@ struct AccountsSection: View {
             }
         }
         .padding(.vertical, 6)
+    }
+}
+
+/// Compact card shown while the pointer rests on an account: who it is, every quota
+/// window in words, and why it is or is not taking work.
+struct AccountHoverCard: View {
+    let account: AccountRecord
+    let title: String
+    let plan: String?
+    let now: UInt64
+
+    var body: some View {
+        let nickname = AccountDisplayFormatter.cleanLabel(account.label)
+        let repeats = nickname == title || nickname == account.provider.displayName
+        let heading = [account.provider.displayName, repeats ? nil : nickname, plan]
+            .compactMap { $0 }.joined(separator: " · ")
+        let status: String = if account.readiness.isReady {
+            AccountPresentation.isUsedUp(account, now: now) ? "No new sessions until it resets." : "Ready for new sessions."
+        } else {
+            AccountAvailability.recovery(for: account, now: now) ?? "Not taking new sessions."
+        }
+
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).foregroundStyle(VaporTheme.ink)
+            Text(heading).foregroundStyle(VaporTheme.inkSubtle)
+            if let usage = account.usage {
+                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 2) {
+                    ForEach(AccountPresentation.lines(for: usage, now: now)) { line in
+                        GridRow {
+                            Text(line.label).foregroundStyle(VaporTheme.inkMuted)
+                            Text(line.value).foregroundStyle(line.exhausted ? VaporTheme.err : VaporTheme.ink)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            Text(status).foregroundStyle(VaporTheme.inkMuted)
+        }
+        .font(VaporFont.regular(10.5))
+        .monospacedDigit()
+        .lineLimit(2)
+        .padding(9)
+        .frame(width: 270, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(VaporTheme.fieldBg))
+        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(VaporTheme.rule, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
     }
 }
