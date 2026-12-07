@@ -52,6 +52,11 @@ jobs:
             echo "run_mac=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # The tag build compiles a version-only release commit in full.
+          if python3 scripts/cut-release.py --version-only "$BASE_SHA"; then
+            echo "run_mac=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [[ -n "$(git diff --name-only "$BASE_SHA"...HEAD -- Sources Tests Resources Vendor ios Package.swift Package.resolved scripts .github)" ]]; then
             echo "run_mac=true" >> "$GITHUB_OUTPUT"
           else
@@ -117,15 +122,71 @@ jobs:
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
 
-      - name: Install XcodeGen for the iOS companion
-        run: command -v xcodegen >/dev/null || brew install xcodegen
-
-      - name: Build iOS companion and verify APNs configuration
-        run: bash scripts/check-ios.sh
-
       - name: Save SwiftPM build cache
         if: github.ref == 'refs/heads/main' && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .build
           key: macos-26-spm-${{ hashFiles('Package.swift', 'Package.resolved') }}
+
+  ios-compile:
+    name: iOS companion build
+    needs: detect-mac-changes
+    if: needs.detect-mac-changes.outputs.run_mac == 'true'
+    runs-on: macos-26 # cost-lint: native-surface
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Restore compiled iOS dependencies
+        id: cache-restore
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: dist/ios-Debug
+          key: macos-26-ios-arm64-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          restore-keys: |
+            macos-26-ios-arm64-
+
+      - name: Discard the cached app so every check reads a fresh product
+        run: |
+          rm -rf dist/ios-Debug/Build/Products/Debug-iphonesimulator/Vapor.app \
+            dist/ios-Debug/Build/Intermediates.noindex/VaporIOS.build
+
+      - name: Install XcodeGen for the iOS companion
+        run: command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Build iOS companion and verify APNs configuration
+        run: bash scripts/check-ios.sh
+
+      - name: Save compiled iOS dependencies
+        if: github.ref == 'refs/heads/main' && steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: dist/ios-Debug
+          key: macos-26-ios-arm64-${{ hashFiles('Package.swift', 'Package.resolved') }}
+
+  required:
+    name: Required
+    if: always()
+    needs: [core-linux, detect-mac-changes, macos-compile, ios-compile]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every build result
+        env:
+          CORE: ${{ needs.core-linux.result }}
+          DETECT: ${{ needs.detect-mac-changes.result }}
+          RUN_MAC: ${{ needs.detect-mac-changes.outputs.run_mac }}
+          MAC: ${{ needs.macos-compile.result }}
+          IOS: ${{ needs.ios-compile.result }}
+        run: |
+          set -euo pipefail
+          echo "core=$CORE detect=$DETECT run_mac=$RUN_MAC mac=$MAC ios=$IOS"
+          [[ "$CORE" == success && "$DETECT" == success ]]
+          if [[ "$RUN_MAC" == false ]]; then
+            [[ "$MAC" == skipped && "$IOS" == skipped ]]
+          else
+            [[ "$MAC" == success && "$IOS" == success ]]
+          fi
