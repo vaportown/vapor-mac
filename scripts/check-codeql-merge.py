@@ -1,4 +1,6 @@
 """Check that GitHub's CodeQL merger preserves the verified Swift reports."""
+from __future__ import annotations
+
 import argparse
 from collections import Counter
 from dataclasses import dataclass
@@ -60,6 +62,8 @@ class References:
 @dataclass
 class Report:
     version: str
+    column_kind: str | None
+    uri_bases: set
     descriptors: set
     suite: set
     invocations: Counter
@@ -68,7 +72,14 @@ class Report:
 
 
 def report(path, required):
-    [run] = json.loads(path.read_text())['runs']
+    referenced_bases = set()
+
+    def collect_uri_base(obj):
+        if 'uriBaseId' in obj:
+            referenced_bases.add(obj['uriBaseId'])
+        return obj
+
+    [run] = json.loads(path.read_text(), object_hook=collect_uri_base)['runs']
     refs = References(run)
     if (refs.driver['name'] != 'CodeQL' or run['automationDetails']['id'] != '/language:swift/'
             or 'incrementalMode' in run.get('properties', {})):
@@ -76,6 +87,15 @@ def report(path, required):
     invocations = run['invocations']
     if not invocations or not all(i.get('executionSuccessful') is True for i in invocations):
         raise ValueError(f'Unsuccessful Swift analysis in {path}')
+
+    column_kind = run.get('columnKind')
+    if ('columnKind' in run or run['results']) and column_kind not in ('utf16CodeUnits', 'unicodeCodePoints'):
+        raise ValueError(f'Missing or invalid Swift columnKind in {path}')
+    # An originally unbound base must remain unbound. A definition from another
+    # input would otherwise redirect its relative locations, including nested bases.
+    uri_bases = {base: None for base in referenced_bases}
+    for base, location in run.get('originalUriBaseIds', {}).items():
+        uri_bases[base] = signature(refs.normalize({'artifactLocation': location})['artifactLocation'])
 
     descriptors = set()
     rule_ids = set()
@@ -99,7 +119,8 @@ def report(path, required):
     def records(rows):
         return Counter(signature(refs.normalize(row)) for row in rows)
 
-    return Report(refs.driver['semanticVersion'], descriptors, suite, records(invocations), records(run['results']),
+    return Report(refs.driver['semanticVersion'], column_kind, set(uri_bases.items()), descriptors, suite,
+                  records(invocations), records(run['results']),
                   records(run.get('properties', {}).get('metricResults', [])))
 
 
@@ -113,16 +134,19 @@ def verify(merged, inputs):
     if not required:
         raise ValueError('The default Swift rule baseline is empty')
     actual = report(merged, required)
-    expected = Report(actual.version, set(), actual.suite, Counter(), Counter(), Counter())
+    expected = Report(actual.version, actual.column_kind, set(), set(), actual.suite, Counter(), Counter(), Counter())
     for path in inputs:
         source = report(path, required)
         if source.version != expected.version or source.suite != expected.suite:
             raise ValueError(f'CodeQL version or Swift default suite differs in {path}')
+        if source.column_kind is not None and source.column_kind != actual.column_kind:
+            raise ValueError(f'Merged Swift columnKind differs from {path}')
+        expected.uri_bases.update(source.uri_bases)
         expected.descriptors.update(source.descriptors)
         expected.invocations.update(source.invocations)
         expected.findings.update(source.findings)
         expected.metrics.update(source.metrics)
-    for field in ('descriptors', 'invocations', 'findings', 'metrics'):
+    for field in ('uri_bases', 'descriptors', 'invocations', 'findings', 'metrics'):
         if getattr(actual, field) != getattr(expected, field):
             raise ValueError(f'Merged Swift {field} differ from the verified inputs')
     print(f'Verified {len(inputs)} Swift reports, {sum(actual.invocations.values())} invocations, '

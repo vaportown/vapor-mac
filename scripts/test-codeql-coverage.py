@@ -158,11 +158,13 @@ class MergedResultsTests(unittest.TestCase):
                      'rules': [{'id': rule} for rule in self.rules]}
         run = {'tool': {'driver': {'name': 'CodeQL', 'semanticVersion': '2.27.6'}, 'extensions': [component]},
                'automationDetails': {'id': '/language:swift/'},
-               'artifacts': [{'location': {'uri': 'Sources/Shared.swift'}}],
+               'columnKind': 'utf16CodeUnits',
+               'artifacts': [{'location': {'uri': 'Sources/Shared.swift', 'uriBaseId': '%SRCROOT%'}}],
                'invocations': [{'executionSuccessful': True, 'workingDirectory': {'uri': graph}}
                                for graph in invocations],
                'results': [{'ruleId': self.rules[0], 'rule': {'id': self.rules[0], 'index': 0, 'toolComponent': {'index': 0}},
-                            'message': {'text': alert}, 'locations': [{'physicalLocation': {'artifactLocation': {'index': 0}}}],
+                            'message': {'text': alert}, 'locations': [{'physicalLocation': {
+                                'artifactLocation': {'index': 0}, 'region': {'startLine': 2, 'startColumn': 4}}}],
                             'partialFingerprints': {'primaryLocationLineHash': alert}} for alert in alerts]}
         path = self.root / filename
         self.save(path, run)
@@ -177,6 +179,47 @@ class MergedResultsTests(unittest.TestCase):
             self.verify(self.merged, self.graphs)
             merged_three = self.write('three', ['mac', 'package', 'phone'], ['shared', 'shared', 'device'])
             self.verify(merged_three, self.graphs[:3])
+
+    def test_column_units_apply_to_text_results_and_may_be_omitted_for_empty_inputs(self):
+        for path in [*self.graphs, self.merged]:
+            run = json.loads(path.read_text())['runs'][0]
+            if run['results']:
+                run['columnKind'] = 'unicodeCodePoints'
+            else:
+                del run['columnKind']
+            self.save(path, run)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.verify(self.merged, self.graphs)
+        for kind in ['utf16CodeUnits', 'invalid', None]:
+            run = json.loads(self.merged.read_text())['runs'][0]
+            if kind is None:
+                del run['columnKind']
+            else:
+                run['columnKind'] = kind
+            self.save(self.merged, run)
+            with self.subTest(kind=kind), self.assertRaisesRegex(ValueError, 'columnKind'):
+                self.verify(self.merged, self.graphs)
+
+    def test_nested_uri_bases_remain_bound_to_their_original_workspace(self):
+        roots = {'%SRCROOT%': {'uri': 'src/', 'uriBaseId': 'PROJECT'}, 'PROJECT': {'uri': 'file:///workspace/'}}
+        for path in [*self.graphs, self.merged]:
+            run = json.loads(path.read_text())['runs'][0]
+            run['originalUriBaseIds'] = dict(roots)
+            # Compatible graphs may also carry their own disjoint named directories.
+            if path in (self.graphs[0], self.merged):
+                run['originalUriBaseIds']['EXTRA'] = {'uri': 'tools/', 'uriBaseId': 'PROJECT'}
+            self.save(path, run)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.verify(self.merged, self.graphs)
+        for binding in [{'uri': 'file:///different-workspace/'}, None]:
+            run = json.loads(self.graphs[0].read_text())['runs'][0]
+            if binding is None:
+                del run['originalUriBaseIds']['PROJECT']
+            else:
+                run['originalUriBaseIds']['PROJECT'] = binding
+            self.save(self.graphs[0], run)
+            with self.subTest(binding=binding), self.assertRaisesRegex(ValueError, 'uri_bases'):
+                self.verify(self.merged, self.graphs)
 
     def test_missing_extra_or_substituted_graph_and_alert(self):
         for ids, alerts in [(['mac', 'phone', 'package'], ['shared', 'shared', 'device']),
