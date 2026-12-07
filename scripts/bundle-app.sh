@@ -188,12 +188,13 @@ fi
 # The ASR-only FluidAudio dependency disables its TTS trait and G2P lexicon.
 # The Hub bundle has tokenizer defaults and Crypto ships its Apple privacy manifest.
 PRODUCT_DIR="$(dirname "$BINARY_PATH")"
-for bundle in VaporMac_VaporApp VaporMac_VaporML VaporMac_BonsaiEngine VaporMac_ClefFlash VaporMac_WhistleEngine swift-transformers_Hub swift-crypto_Crypto; do
+for bundle in VaporMac_VaporApp VaporMac_VaporUI VaporMac_VaporML VaporMac_BonsaiEngine VaporMac_ClefFlash VaporMac_WhistleEngine swift-transformers_Hub swift-crypto_Crypto; do
   source_bundle="$PRODUCT_DIR/$bundle.bundle"
   [[ -d "$source_bundle" ]] || source_bundle="$PRODUCT_DIR/../Resources/$bundle.bundle"
   [[ -d "$source_bundle" ]] || { echo "Missing SwiftPM resources: $bundle.bundle" >&2; exit 1; }
   ditto "$source_bundle" "$OUT_PATH/Contents/Resources/$bundle.bundle"
 done
+test -s "$OUT_PATH/Contents/Resources/VaporMac_VaporUI.bundle/Contents/Resources/Assets.car"
 whistle_resources="$OUT_PATH/Contents/Resources/VaporMac_WhistleEngine.bundle/Contents/Resources"
 for resource in whistle.cact Whistle-NOTICES.txt; do
   cmp "$ROOT_DIR/Vendor/WhistleEngine/Resources/$resource" "$whistle_resources/$resource"

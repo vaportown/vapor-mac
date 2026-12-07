@@ -1,0 +1,9 @@
+Model publisher marks
+
+The Google and Cloudflare SVGs come from LobeHub's Lobe Icons collection.
+See LobeHub-LICENSE.txt for the MIT license and copyright notice.
+
+PrismML, Moondream, and Thinking Machines Lab provide the PNG marks used to
+identify their models. Each brand mark belongs to its respective owner.
+Source URLs, content hashes, and model credits are in
+model-vendor-icons.json.

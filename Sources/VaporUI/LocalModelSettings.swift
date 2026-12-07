@@ -13,8 +13,7 @@ public struct LocalModelSettings: View {
             VaporSectionHeader("On-device models")
             ForEach(models) { model in
                 HStack {
-                    Text(model.id).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)
-                        .lineLimit(2)
+                    LocalModelLabel(modelID: model.id)
                     Spacer()
                     if model.installed {
                         Text("Installed").foregroundStyle(VaporTheme.inkMuted)

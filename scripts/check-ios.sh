@@ -37,6 +37,7 @@ cmp "$ROOT_DIR/Vendor/WhistleEngine/Resources/whistle.cact" "$PRODUCT/VaporMac_W
 cmp "$ROOT_DIR/Vendor/WhistleEngine/Resources/Whistle-NOTICES.txt" "$PRODUCT/VaporMac_WhistleEngine.bundle/Whistle-NOTICES.txt"
 test -s "$PRODUCT/mlx-swift_Cmlx.bundle/default.metallib"
 test -s "$PRODUCT/VaporMac_VaporML.bundle/model-catalog.json"
+test -s "$PRODUCT/VaporMac_VaporUI.bundle/Assets.car"
 python3 - "$PRODUCT/Info.plist" "$CONFIGURATION" <<'PY'
 import plistlib, sys
 with open(sys.argv[1], 'rb') as f:

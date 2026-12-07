@@ -1,0 +1,94 @@
+{
+  "vendors": [
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "models": [
+        "clef-flash-9b"
+      ],
+      "evidence": [
+        "https://huggingface.co/FluidInference/clef-flash-coreml/blob/c1b8fdae2ec1bcc643af30aa801d42ad4df216e1/README.md"
+      ],
+      "source": "https://raw.githubusercontent.com/lobehub/lobe-icons/5034719d101444e1e5931831bdc1a858c9111f8a/packages/static-svg/icons/cloudflare.svg",
+      "sha256": "78f8973dad59f8af7c4042ef6be451d809a4e14bdb2151a75a76b4e0811fd22f",
+      "file": "cloudflare.svg"
+    },
+    {
+      "id": "google",
+      "name": "Google",
+      "models": [
+        "embeddinggemma-2",
+        "gemma-4-26b-a4b",
+        "gemma-4-e2b",
+        "gemma-4-e4b"
+      ],
+      "evidence": [
+        "https://huggingface.co/mlx-community/embeddinggemma-2-4bit/blob/8ab839e127cb8cb305edd71fb7a02c82f2d49ab3/README.md",
+        "https://huggingface.co/mlx-community/gemma-4-26B-A4B-it-4bit/blob/0d77464eeb233a2da68ebf9d7dc4edaac7db956d/README.md",
+        "https://huggingface.co/mlx-community/gemma-4-E2B-it-4bit/blob/238767527555cb75a05732a84dff5d6ba0dd6809/README.md",
+        "https://huggingface.co/mlx-community/gemma-4-E4B-it-4bit/blob/475b9088d29754a3379866cf5aeb6b41acd313c2/README.md"
+      ],
+      "source": "https://raw.githubusercontent.com/lobehub/lobe-icons/5034719d101444e1e5931831bdc1a858c9111f8a/packages/static-svg/icons/google.svg",
+      "sha256": "c4bb45d362cb0a98b33b1f2fb424db2a5cd95a90e1043ae4e387de81a5e64951",
+      "file": "google.svg"
+    },
+    {
+      "id": "mkzero",
+      "name": "mkzero",
+      "models": [
+        "cerebellum-2b"
+      ],
+      "evidence": [
+        "https://huggingface.co/mkzero/Cerebellum-2B-BF16/blob/cb6c24e39549776d3ed193e9f969e188b83494b4/README.md",
+        "https://github.com/mkeco/Cerebellum-2B/tree/ac6236218f37d368d75068497d56fa66c78c42a9/assets"
+      ],
+      "fallbackReason": "The project publishes benchmark graphics. Its author uses personal avatars.",
+      "initials": "mk"
+    },
+    {
+      "id": "moondream",
+      "name": "Moondream",
+      "models": [
+        "parakeet-ultra"
+      ],
+      "evidence": [
+        "https://huggingface.co/FluidInference/parakeet-ultra-coreml/blob/95eaa59a39d4394f047a4dc5cce480388a60d1b6/README.md",
+        "https://huggingface.co/moondream/parakeet-ultra",
+        "https://moondream.ai/"
+      ],
+      "source": "https://moondream.ai/images/moondream_logo_color.png",
+      "sha256": "4b83056572f558dfbf9e93b51c52402d15ca20c4cfa338495d7793fc6bd0ffaa",
+      "file": "moondream.png",
+      "appearance": "original"
+    },
+    {
+      "id": "prismml",
+      "name": "PrismML",
+      "models": [
+        "bonsai-image"
+      ],
+      "evidence": [
+        "https://huggingface.co/prism-ml/bonsai-image-ternary-4B-mlx-2bit/blob/2c24c81b934a658ba5590cf39088ba929985b4a8/README.md",
+        "https://prismml.com/"
+      ],
+      "source": "https://cdn.prod.website-files.com/697a3312d33c2cc715ec3899/69cc265e2bd7afe8b30d9ca8_fav-light-192.png",
+      "sha256": "9d86ec7264d5d1871fe378c37a2a1eec5e2e9861fc5c80f6993f6c48d26a6573",
+      "file": "prismml.png"
+    },
+    {
+      "id": "thinking-machines",
+      "name": "Thinking Machines Lab",
+      "models": [
+        "inkling-2-mini"
+      ],
+      "evidence": [
+        "https://huggingface.co/mlx-community/Inkling-2-Mini-4bit/blob/9c0e2960609ba7cb40daf92c6f7bf8ed56e1dd62/README.md",
+        "https://thinkingmachines.ai/"
+      ],
+      "source": "https://thinkingmachines.ai/images/apple-touch-icon.png",
+      "sha256": "ef907e01669290064ce1db3d7902203fb2786dc110d2c496a8a02ad912d32e7e",
+      "file": "thinking-machines.png",
+      "appearance": "original"
+    }
+  ]
+}
