@@ -447,15 +447,18 @@ struct AccountsSection: View {
 
     @ViewBuilder
     private var discoveryStatus: some View {
-        if LocalDaemonDiscovery.needsAccountDiscoveryUpdate(store.daemonVersion) {
+        if let update = store.daemonUpdateMessage {
             HStack(alignment: .top, spacing: 8) {
-                Text("Update to vapord \(LocalDaemonDiscovery.pinnedRelease) to check which local logins are signed in. Restart vapord when sessions finish.")
+                Text(update)
                     .font(VaporFont.regular(11))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 2)
-                Button("Update daemon") { store.installLocalDaemon() }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                if store.connectionMode.isLocalLoopback, let version = store.daemonVersion,
+                   LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version) {
+                    Button("Update daemon") { store.installLocalDaemon(updating: version) }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                }
             }
             .padding(.bottom, 5)
         }

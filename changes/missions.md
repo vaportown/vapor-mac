@@ -1,0 +1,2 @@
+- Open Missions in Sessions to create a standing brief, set its fuel allowance and decide when it should return. Inspect each pass, answer a linked Forum question, pause work or add fuel on the owning host.
+- Preview model routing for a project and open an agent session to discuss your preferences on that host.

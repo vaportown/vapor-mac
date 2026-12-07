@@ -17,7 +17,14 @@ struct MainWindowView: View {
             let viewport = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(geo.size.width))
 
             ZStack(alignment: .topLeading) {
-                if model.showsSessionHistory {
+                if model.showsMissions {
+                    VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
+                                          projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired,
+                                          seed: model.missionSeed, close: { model.showsMissions = false; model.missionSeed = nil }) { task in
+                        Task { await store.focusTask(task) }
+                    }.padding(.top, model.titlebarHeight)
+                        .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
+                } else if model.showsSessionHistory {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) {
                         model.showsSessionHistory = false
                     }.padding(.top, model.titlebarHeight)

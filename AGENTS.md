@@ -158,4 +158,8 @@ The visible scroll timing test uses 100 synthetic sessions in the real compact M
 
 ## Rust SDK parity
 
-Apple builds resolve the immutable Rust XCFramework pinned by `Resources/Builtins/app-core-release.json`. Run `python3 scripts/check-app-core-sdk.py --release` after any pin update to check the generated Swift bindings, surface tokens and redistributable notices against the same GitHub release.
+Apple builds resolve the immutable Rust XCFramework declared in `Package.swift`. When updating the SDK, change its URL and checksum in the manifest and its release record in `Resources/Builtins/app-core-release.json`. Run `python3 scripts/check-app-core-sdk.py --release` to verify both pins, generated Swift bindings, surface tokens, and notices against the same GitHub release.
+
+## Mission journeys
+
+Run the pinned `ra map` and `ra walk missions` through the same `mac-ui` placement as `main-window-sessions`. The shared Mission views render a synthetic host ledger, an unconfirmed command, the fuel-share upgrade notice and a Forum answer received while an older host waits for fuel. The iPhone equivalents run in `ios-cloud-state-recovery` on the documented dedicated simulator runner. `MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.

@@ -80,7 +80,7 @@ for swift_file in sorted((root / "Sources").rglob("*.swift")):
 # Core screens use the same Rex interaction primitives on every Apple surface.
 screens = list((root / "Sources/VaporApp/MainWindow").glob("*View.swift"))
 screens += list((root / "Sources/VaporIOS").glob("*.swift"))
-screens += [root / "Sources/VaporUI/VaporForumWorkspaceView.swift"]
+screens += [root / "Sources/VaporUI" / name for name in ("VaporForumWorkspaceView.swift", "VaporMissionWorkspace.swift")]
 stock_control = re.compile(r"\b(Menu|NSMenu|NSPopover|Picker|NSPopUpButton|TabView|List|Form|ScrollView)\s*[({]|\.contextMenu\b")
 for swift_file in screens:
     for number, line in enumerate(swift_file.read_text().splitlines(), 1):

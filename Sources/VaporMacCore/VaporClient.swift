@@ -299,13 +299,14 @@ public struct VaporClient: Sendable {
     public func buildForumAnswerQuestionRequest(
         questionId: String,
         payload: ForumAnswerRequest,
-        hostId: String? = nil
+        hostId: String? = nil,
+        project: String? = nil
     ) throws -> URLRequest {
         let encoded = Self.encodePathSegment(questionId)
         return try buildRequest(
             method: "POST",
             path: "/v1/forum/questions/\(encoded)/answer",
-            queryItems: hostQuery(hostId),
+            queryItems: hostQuery(hostId) + (project.map { [URLQueryItem(name: "project", value: $0)] } ?? []),
             body: JSONEncoder().encode(payload)
         )
     }
@@ -624,10 +625,11 @@ public struct VaporClient: Sendable {
     public func answerForumQuestion(
         questionId: String,
         payload: ForumAnswerRequest,
-        hostId: String? = nil
+        hostId: String? = nil,
+        project: String? = nil
     ) async throws -> ForumQuestion {
         try await executeDecoded(
-            buildForumAnswerQuestionRequest(questionId: questionId, payload: payload, hostId: hostId)
+            buildForumAnswerQuestionRequest(questionId: questionId, payload: payload, hostId: hostId, project: project)
         )
     }
 
@@ -673,7 +675,7 @@ public struct VaporClient: Sendable {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    private func executeRaw(_ request: URLRequest, responseLimit: Int? = nil) async throws -> Data {
+    func executeRaw(_ request: URLRequest, responseLimit: Int? = nil) async throws -> Data {
         #if canImport(VaporCoreBindings)
         if useNativeTransport, let path = nativePath(for: request) {
             let options = SurfaceRequestOptions(responseLimit: UInt32(responseLimit ?? 24 * 1024 * 1024),

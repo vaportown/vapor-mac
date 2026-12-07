@@ -8,6 +8,12 @@ import VaporUI
 struct IOSTasksView: View {
     let store: IOSPoolStore
     @State private var showHistory = false
+    @State private var showMissions = false
+    @State private var missionSeed: TaskRecord?
+    private var missionsOnline: Bool {
+        if case .connected(true) = store.state.connection { return !store.state.subscriptionRequired }
+        return false
+    }
     @State private var showNewTaskSheet = false
     private var inspectedTask: TaskRecord? {
         visibleTasks.first { $0.hostIdentity == store.inspectedTaskIdentity }
@@ -30,12 +36,24 @@ struct IOSTasksView: View {
         GeometryReader { geometry in
             let regular = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(geometry.size.width)) == .regular
             HStack(spacing: 0) {
-                if !showHistory && (regular || (!showNewTaskSheet && inspectedTask == nil)) {
+                if !showMissions && !showHistory && (regular || (!showNewTaskSheet && inspectedTask == nil)) {
                     sessionList(width: regular ? CGFloat(VaporSurfaceTokens.sidebarPoints) : geometry.size.width)
                         .frame(width: regular ? CGFloat(VaporSurfaceTokens.sidebarPoints) : geometry.size.width)
                 }
-                if !showHistory && regular { Rectangle().fill(VaporTheme.rule).frame(width: 1) }
-                if showHistory {
+                if !showMissions && !showHistory && regular { Rectangle().fill(VaporTheme.rule).frame(width: 1) }
+                if showMissions {
+                    VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
+                                          projects: store.state.projects, online: missionsOnline,
+                                          seed: missionSeed, close: { showMissions = false; missionSeed = nil }) { task in
+                        Task {
+                            do {
+                                _ = try await store.client.focusTask(id: task.id, hostId: task.hostId)
+                                store.inspectedTaskIdentity = task.hostIdentity
+                                showMissions = false
+                            } catch { store.errorMessage = error.localizedDescription }
+                        }
+                    }.id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
+                } else if showHistory {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) { showHistory = false }
                         .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
                 } else if showNewTaskSheet {
@@ -43,6 +61,7 @@ struct IOSTasksView: View {
                 } else if let task = inspectedTask {
                     IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
                                        nowSecs: store.nowSecs, onDismissTask: { Task { await store.dismissTask(task) } },
+                                       onMission: { missionSeed = task; showMissions = true },
                                        onClose: { store.inspectedTaskIdentity = nil })
                 } else if regular {
                     Text("Select a session").font(VaporFont.regular(13)).foregroundStyle(VaporTheme.inkMuted)
@@ -129,6 +148,9 @@ struct IOSTasksView: View {
             .onKeyPress { key in handleListKey(key, width: width) }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Missions") { missionSeed = nil; showMissions = true }
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     connectionPill
                 }
@@ -509,6 +531,7 @@ private struct IOSTaskDetailSheet: View {
     let hostName: String?
     let nowSecs: UInt64
     let onDismissTask: () -> Void
+    let onMission: () -> Void
 
     let onClose: () -> Void
     @State private var copiedSession = false
@@ -606,6 +629,7 @@ private struct IOSTaskDetailSheet: View {
                     VaporSessionSlot(.sessionDetailFooter, task: task, onAction: { id in
                         if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
                     })
+                    Button("Make this a Mission", action: onMission).buttonStyle(VaporActionButtonStyle(variant: .secondary))
                     Button("Dismiss Task") {
                         onDismissTask()
                         onClose()

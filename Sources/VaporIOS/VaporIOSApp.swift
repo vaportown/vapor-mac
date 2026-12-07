@@ -83,7 +83,14 @@ struct VaporIOSApp: App {
         return VStack(spacing: 0) {
             Group {
                 switch store.selectedTab {
-                case .tasks: IOSTasksView(store: store)
+                case .tasks:
+                    #if DEBUG
+                    if store.isPreview, let scene = IOSPreviewScenario.current?.missionScene {
+                        MissionJourneyView(scene) { valid in IOSPreview.writeCheckpoint(store, missionReady: valid) }
+                    } else { IOSTasksView(store: store) }
+                    #else
+                    IOSTasksView(store: store)
+                    #endif
                 case .pool: IOSPoolView(store: store)
                 case .hosts: IOSHostsView(store: store)
                 case .forum: IOSForumPage(store: store).id(store.state.selectedHostId)

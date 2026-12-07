@@ -37,6 +37,14 @@ private final class CloudRecoveryProtocol: URLProtocol, @unchecked Sendable {
 
 final class CloudRecoveryTests: XCTestCase {
     @MainActor
+    func testRelayProtocolVersionDoesNotOfferAHostInstaller() {
+        let (store, session) = makeStore(cloud: true)
+        defer { session.invalidateAndCancel() }
+        store.daemonVersion = "1"
+        XCTAssertNil(store.daemonUpdateMessage)
+    }
+
+    @MainActor
     func testCloudRetryChecksActualCloudBillingDespiteSavedLoopbackEndpoint() async throws {
         CloudRecoveryProtocol.fixture.reset(active: false)
         let (store, session) = makeStore(cloud: true)

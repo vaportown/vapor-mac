@@ -239,6 +239,11 @@ enum SnapshotRenderer {
                 store.state.accounts = []
                 return AnyView(makeRoot(store: store))
             }),
+            ("54-onboarding-prerelease-host.png", {
+                let store = makeStore(nowSecs: baseNow, page: .pool, tab: .home, tasks: [], browserTabs: [], daemonVersion: "0.8.0-beta.1")
+                store.state.accounts = []
+                return AnyView(makeRoot(store: store))
+            }),
             ("12-recovery-claim-reset-signin.png", {
                 let store = makeStore(nowSecs: baseNow, page: .pool, tab: .home, tasks: [], browserTabs: [])
                 store.showNotice(
@@ -491,6 +496,17 @@ enum SnapshotRenderer {
             try renderPNG(view: spec.makeView(), to: fileURL, size: spec.size)
             writtenPaths.append(fileURL.path)
         }
+        #if DEBUG
+        let missionScenes: [(String, MissionJourneyView.Scene)] = [
+            ("50-mission-detail.png", .detail), ("51-mission-retry.png", .recovery), ("53-mission-pool-update.png", .poolUpdate),
+            ("55-mission-answer-received.png", .answerReceived),
+        ]
+        for (file, scene) in missionScenes {
+            let url = dirURL.appendingPathComponent(file)
+            try renderPNG(view: MissionJourneyView(scene).preferredColorScheme(.dark), to: url, size: NSSize(width: 420, height: 680))
+            writtenPaths.append(url.path)
+        }
+        #endif
         writtenPaths.append(contentsOf: try renderMainWindowChrome(to: dirURL, baseNow: baseNow))
         return writtenPaths
     }

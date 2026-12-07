@@ -2,10 +2,15 @@
 import Foundation
 import UIKit
 import VaporMacCore
+import VaporUI
 
 enum IOSPreviewScenario: String, CaseIterable {
     case onboarding
     case tasks
+    case missionDetail = "mission-detail"
+    case missionRecovery = "mission-recovery"
+    case missionPoolUpdate = "mission-pool-update"
+    case missionAnswerReceived = "mission-answer-received"
     case sessionDetail = "session-detail"
     case voiceComposer = "voice-composer"
     case composerKeyboard = "composer-keyboard"
@@ -18,6 +23,16 @@ enum IOSPreviewScenario: String, CaseIterable {
 
     static var current: IOSPreviewScenario? {
         ProcessInfo.processInfo.environment["VAPOR_IOS_PREVIEW_SCENARIO"].flatMap(Self.init(rawValue:))
+    }
+
+    var missionScene: MissionJourneyView.Scene? {
+        switch self {
+        case .missionDetail: .detail
+        case .missionRecovery: .recovery
+        case .missionPoolUpdate: .poolUpdate
+        case .missionAnswerReceived: .answerReceived
+        default: nil
+        }
     }
 }
 
@@ -89,10 +104,13 @@ enum IOSPreview {
         }
     }
 
-    static func writeCheckpoint(_ store: IOSPoolStore, voiceComposerReady: Bool? = nil, forumReady: Bool? = nil) {
+    static func writeCheckpoint(_ store: IOSPoolStore, voiceComposerReady: Bool? = nil, forumReady: Bool? = nil, missionReady: Bool? = nil) {
         guard let scenario = IOSPreviewScenario.current else { return }
         let valid: Bool
         switch scenario {
+        case .missionDetail, .missionRecovery, .missionPoolUpdate, .missionAnswerReceived:
+            guard let missionReady else { return }
+            valid = missionReady && store.selectedTab == .tasks && store.state.selectedHostId == "studio"
         case .offlineForumEdit, .offlineForumReopened:
             guard let forumReady else { return }
             valid = forumReady && store.selectedTab == .forum && store.isSignedIn

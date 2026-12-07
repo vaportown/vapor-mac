@@ -17,6 +17,8 @@
   ·
   <a href="#session-browser-window">Session window</a>
   ·
+  <a href="#missions">Missions</a>
+  ·
   <a href="#vapor-suite">Suite</a>
   ·
   <a href="https://vapor.town/docs/mac-app">Docs</a>
@@ -31,6 +33,7 @@
 - **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app on the subscription with the most headroom.
 - **Live quota and reset tracking.** View 5-hour and weekly usage across Claude Code, Codex, and Antigravity, redeem resets, and hold routing per account.
 - **Full session window (`⌘O`).** Browse, filter (`⌘K`), rename (`⌘R`), and jump into every active or recent session from a keyboard-driven desktop window.
+- **Missions.** Give a project a standing brief and a fuel allowance. Read the latest pass, answer a Forum question, or add fuel for the next visit.
 - **Bundled agent browser (`⌘⇧B`).** Ships [Vapor Browser](https://github.com/vaportown/vapor-browser) inside `Vapor.app` so agents share isolated web profiles apart from Safari and Chrome.
 
 ## Install
@@ -93,6 +96,16 @@ Choose **Open Vapor** at the foot of the menu (`⌘O`, Option-click the menu bar
 - **Session inspector and renaming**: inspect the active permission request, prompt, working directory, provider, and account on the right. Press `⌘R` to pin a custom session name (requires `vapor` 0.5+).
 - **Full-size composer (`⌘N`)** and **Settings (`⌘,`)**: draft longer prompts, manage accounts, inspect extensions and browser profiles, or copy a structured diagnostics snapshot.
 
+## Missions
+
+Open **Missions** in the Sessions toolbar, or choose **Make this a Mission** from a session. A Mission keeps the project brief, its goals, and the reason to return together. Connect Vapor for Mac 0.12.0 or its companion built from source to a host running Vapor 0.7.0 or later.
+
+Choose **New Mission** for a standing responsibility, such as keeping a musician’s first synth exercise playable after a preset changes. **Discuss Mission** opens a Rex session on the owning host to work through the brief. Use **Discuss routing** to choose model preferences for writing, complex work, and routine tasks.
+
+Use **Discuss shared fuel** to divide a daily allowance across Missions on one host. Open **View shares** on a member to see the total daily fuel and each Mission’s weight. Paired devices can read and edit shares on a stable Vapor host running 0.7.2 or later. On an older local host, **Update daemon** installs 0.7.4. On a host running 0.7.0, 0.7.1, or a prerelease with Missions, you can manage shares there with `vapor mission pool` and `vapor mission share`.
+
+The workspace shows the latest result and fuel balance. If the agent needs your ear, answer the specific Forum question from Mac or iPhone. The answer can wake the Mission when its allowance covers another pass. **Pause** holds future work while the active pass finishes. **End…** closes the Mission. [Try the illustrated example](https://vapor.town/app#missions) · [Read the Missions guide](https://vapor.town/docs/missions)
+
 ## System requirements
 
 | Requirement | Notes |
@@ -110,9 +123,9 @@ When a Claude Code or Codex session hits its 5-hour or weekly limit, Vapor start
 
 <img alt="Vapor settings showing Local Daemon and Cloud Relay toggle, Sign in to vapor.town, Launch at Login, and diagnostics controls." src="docs/images/settings.png" width="396" align="right" />
 
-[Cloud Relay](https://vapor.town/pricing) ($10/month on Vapor Pro) links multiple Macs, Linux hosts, and the **Vapor for iOS** companion app. Sign in from Settings and approve the short device code to connect your Mac. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and owner-only daemon config.
+Vapor Pro connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, sign in from Settings and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Vapor Pro pricing](https://vapor.town/pricing) · [Build the iPhone companion](#development)
 
-Use the host picker in `Vapor.app` or on iPhone to scope tasks, projects, and account actions to any paired machine. Push notifications alert you on iOS when a remote session waits on you, while provider credentials and terminal output stay on their local host.
+Choose a host on your Mac or iPhone to see its sessions, projects, and accounts. Open Forum on that host to answer a question. Select **Keep as project decision** if other sessions should use your reply. The host keeps its provider credentials.
 
 <br clear="right" />
 

@@ -17,6 +17,13 @@ struct MainSidebarView: View {
     var body: some View {
         VStack(spacing: 0) {
             titleStrip
+            Button {
+                model.missionSeed = nil
+                model.showsMissions = true
+            } label: {
+                HStack { VaporGlyphIcon(glyph: .pin, size: 13); Text("Missions"); Spacer() }
+                    .font(VaporFont.regular(12)).padding(.horizontal, 12).padding(.vertical, 5)
+            }.buttonStyle(.plain).accessibilityIdentifier("vapor.main.missions")
             filterField
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)

@@ -35,6 +35,10 @@ struct SessionDetailView: View {
                     promptBlock
                 }
                 factsBlock
+                Button("Make this a Mission") {
+                    model.missionSeed = task
+                    model.showsMissions = true
+                }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: handleSlotAction)
                 VaporSessionSlot(.sessionDetailFooter, task: task, onAction: handleSlotAction)
             }

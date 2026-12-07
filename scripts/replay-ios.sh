@@ -109,6 +109,10 @@ for pair in \
     'composer-keyboard:09-ios-composer-keyboard' \
     'offline-forum-edit:10-ios-offline-forum-edit' \
     'offline-forum-reopened:11-ios-offline-forum-reopened' \
+    'mission-detail:12-ios-mission-detail' \
+    'mission-recovery:13-ios-mission-recovery' \
+    'mission-pool-update:14-ios-mission-pool-update' \
+    'mission-answer-received:15-ios-mission-answer-received' \
     'pool:03-ios-selected-host-pool' \
     'subscription-expired:04-ios-subscription-recovery' \
     'auth-expired:05-ios-sign-in-recovery' \

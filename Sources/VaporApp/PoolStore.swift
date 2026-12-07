@@ -1775,8 +1775,18 @@ final class PoolStore {
         }
     }
 
-    func installLocalDaemon() {
+    var daemonUpdateMessage: String? {
+        // Relay health reports the Worker's protocol version. A paired host reports capability errors on its own requests.
+        guard !connectionMode.isCloudRelay else { return nil }
+        return LocalDaemonDiscovery.updateMessage(for: daemonVersion)
+    }
+
+    func installLocalDaemon(updating expectedVersion: String? = nil) {
         guard connectionMode.isLocalLoopback else { return }
+        if let expectedVersion {
+            guard daemonVersion == expectedVersion,
+                  LocalDaemonDiscovery.needsAccountDiscoveryUpdate(expectedVersion) else { return }
+        }
         do {
             try TerminalLauncher.launchScript(
                 LocalDaemonDiscovery.installScript(),

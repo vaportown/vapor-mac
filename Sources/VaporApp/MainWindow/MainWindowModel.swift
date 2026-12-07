@@ -52,6 +52,8 @@ enum MainWindowMetrics {
 @MainActor
 @Observable
 final class MainWindowModel {
+    var showsMissions = false
+    var missionSeed: TaskRecord?
     var showsSessionHistory = false
     var pane: MainPane = .sessions
     var settingsSection: MainSettingsSection = .accounts

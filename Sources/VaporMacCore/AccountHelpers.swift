@@ -283,26 +283,52 @@ public enum AccountDisplayFormatter {
 
 /// Fixed-path local `vapord` discovery and macOS App Translocation / DMG mount detection.
 public enum LocalDaemonDiscovery {
-    /// The `vapor`/`vapord` release this app is built against. Its tag is immutable, so the
+    /// The `vapor`/`vapord` release this app installs. Its tag is immutable, so the
     /// installer script and the checksummed archive it fetches can't change under users.
-    public static let pinnedRelease = "v0.6.7"
+    public static let pinnedRelease = "v0.7.4"
     public static let installCommand = "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/\(pinnedRelease)/scripts/install.sh | VAPOR_VERSION=\(pinnedRelease) sh"
 
+    private struct HostVersion: Sendable {
+        let number: (Int, Int, Int)
+        let isPrerelease: Bool
+
+        init?(_ value: String?) {
+            guard let value, value.utf8.count <= 128,
+                  let match = value.wholeMatch(of: #/(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*))?(?:\+[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?/#),
+                  let major = Int(match.1), let minor = Int(match.2), let patch = Int(match.3),
+                  // Cloud Relay compares version components as JavaScript safe integers.
+                  max(major, minor, patch) <= 9_007_199_254_740_991 else { return nil }
+            number = (major, minor, patch)
+            isPrerelease = match.4 != nil
+        }
+
+        func meets(_ minimum: (Int, Int, Int)) -> Bool {
+            number > minimum || (number == minimum && !isPrerelease)
+        }
+
+        var supportsPairedFuel: Bool { !isPrerelease && meets((0, 7, 2)) }
+    }
+
+    private static let installerVersion = HostVersion(String(pinnedRelease.dropFirst()))
+
     public static func needsAccountDiscoveryUpdate(_ version: String?) -> Bool {
-        meetsMinimum(version, String(pinnedRelease.dropFirst())) == false
+        guard let current = HostVersion(version), let installerVersion else { return false }
+        return !current.supportsPairedFuel && current.number <= installerVersion.number
+    }
+
+    public static func updateMessage(for version: String?) -> String? {
+        guard let version else { return nil }
+        let current = HostVersion(version)
+        if current?.supportsPairedFuel == true { return nil }
+        guard needsAccountDiscoveryUpdate(version) else {
+            return "Managing shared fuel from a paired device requires a stable Vapor host 0.7.2 or later. Use vapor mission pool and vapor mission share directly on this host."
+        }
+        let feature = current?.meets((0, 7, 0)) == true ? "view shared fuel from a paired device" : "run Missions on this host"
+        return "Update to vapord \(pinnedRelease) to \(feature). Restart vapord after active sessions finish."
     }
 
     public static func supportsAccountDiscovery(_ version: String?) -> Bool? {
-        meetsMinimum(version, "0.6.6")
-    }
-
-    private static func meetsMinimum(_ version: String?, _ minimum: String) -> Bool? {
-        guard let version else { return nil }
-        let numeric = version.split(separator: "-").first.map(String.init) ?? version
-        guard numeric.split(separator: ".").count == 3,
-              numeric.split(separator: ".").allSatisfy({ UInt($0) != nil }) else { return nil }
-        return numeric.compare(minimum, options: .numeric) != .orderedAscending
-            && !(version.contains("-") && numeric == minimum)
+        HostVersion(version)?.meets((0, 6, 6))
     }
 
     /// Self-deleting zsh script launched in Terminal.app to install `vapor` & `vapord`.

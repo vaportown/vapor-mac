@@ -342,6 +342,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         if textView?.hasMarkedText() == true {
             return event
         }
+        // The Mission workspace owns its menus and text editing while it covers Sessions.
+        if model.showsMissions { return event }
         if model.showsSessionHistory {
             if event.keyCode == MainWindowKeys.escapeKey && textView?.isEditable != true { model.showsSessionHistory = false; return nil }
             return event

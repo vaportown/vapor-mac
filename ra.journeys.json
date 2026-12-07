@@ -189,6 +189,11 @@
           "image": "52-onboarding-update-daemon.png"
         },
         {
+          "action": "Connect to a prerelease host newer than the Mac installer.",
+          "expect": "Home explains how to manage shared fuel on the host. The Update daemon action stays hidden.",
+          "image": "54-onboarding-prerelease-host.png"
+        },
+        {
           "action": "Connect to a fresh vapord with zero accounts.",
           "expect": "Home identifies Claude Code, Codex, and Antigravity as discoverable providers. Sync accounts and Add account are available below the composer.",
           "image": "11-onboarding-empty-pool.png"
@@ -514,6 +519,26 @@
           "action": "Begin a new synthetic device approval.",
           "expect": "The short confirmation code, browser action and Cancel fit the phone.",
           "image": "06-ios-device-approval.png"
+        },
+        {
+          "action": "Inspect the onboarding Mission on Mac Studio.",
+          "expect": "The standing brief, linked Forum question, and fuel balance appear above the shared daily allowance. The onboarding Mission has two shares and the guides Mission has one.",
+          "image": "12-ios-mission-detail.png"
+        },
+        {
+          "action": "Return to the same Mission after the host disconnects before acknowledging Pause.",
+          "expect": "The pending change offers Retry the same change. The last confirmed ledger revision stays visible.",
+          "image": "13-ios-mission-recovery.png"
+        },
+        {
+          "action": "Choose View shares on the phone while the selected Mac runs Vapor 0.7.0.",
+          "expect": "The Mission stays open. The notice names the required host update and both commands you can run on the Mac. Earlier allocation weights are cleared.",
+          "image": "14-ios-mission-pool-update.png"
+        },
+        {
+          "action": "Reopen the synth guide Mission after answering its Forum question on another device.",
+          "expect": "The phone shows Forum answer received, the preset Lantern and the negative fuel balance returned by the older host.",
+          "image": "15-ios-mission-answer-received.png"
         }
       ],
       "run": [
@@ -530,7 +555,47 @@
         "scripts/replay-ios.sh",
         "Sources/VaporIOS/IOSPromptEditor.swift",
         "Sources/VaporIOS/IOSForumPage.swift",
-        "Sources/VaporMacCore/PairedOfflineWorkspace.swift"
+        "Sources/VaporMacCore/PairedOfflineWorkspace.swift",
+        "Sources/VaporUI/VaporMissionWorkspace.swift",
+        "Sources/VaporUI/MissionJourneyView.swift"
+      ]
+    },
+    "missions": {
+      "title": "Inspect a Mission and recover an unconfirmed change",
+      "start": "macOS 14+, full Xcode and the mac-ui host-run lane. Actual shared Mission views render a synthetic host ledger. MissionWireTests verify request identity and scope.",
+      "steps": [
+        {
+          "action": "Inspect the onboarding Mission on Mac Studio.",
+          "expect": "The standing brief, linked Forum question, and fuel balance appear above the shared daily allowance. The onboarding Mission has two shares and the guides Mission has one.",
+          "image": "50-mission-detail.png"
+        },
+        {
+          "action": "Return to the same Mission after the host disconnects before acknowledging Pause.",
+          "expect": "The pending change offers Retry the same change. The last confirmed ledger revision stays visible.",
+          "image": "51-mission-retry.png"
+        },
+        {
+          "action": "Choose View shares on a paired Mac Studio that runs Vapor 0.7.0.",
+          "expect": "The Mission stays open. The notice names the required host update and both commands you can run on Mac Studio. Earlier allocation weights are cleared.",
+          "image": "53-mission-pool-update.png"
+        },
+        {
+          "action": "Reopen the synth guide Mission after answering its Forum question on another device.",
+          "expect": "The Mac shows Forum answer received, the preset Lantern and the negative fuel balance returned by the older host.",
+          "image": "55-mission-answer-received.png"
+        }
+      ],
+      "run": [
+        "bash",
+        "scripts/replay-home.sh"
+      ],
+      "sources": [
+        "Sources/VaporUI/VaporMissionWorkspace.swift",
+        "Sources/VaporUI/MissionWorkspaceModel.swift",
+        "Sources/VaporUI/MissionJourneyView.swift",
+        "Sources/VaporMacCore/Missions.swift",
+        "Tests/VaporMacCoreTests/MissionWireTests.swift",
+        "Tests/VaporAppTests/MissionRecoveryTests.swift"
       ]
     }
   }

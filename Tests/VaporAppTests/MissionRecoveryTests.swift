@@ -1,0 +1,445 @@
+import Foundation
+import XCTest
+import VaporMacCore
+@testable import VaporUI
+
+private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
+    final class Host: @unchecked Sendable {
+        private let lock = NSLock()
+        private var writes: [Data] = []
+        private var revision = 2
+        private var grants = 0
+        private var pageLimit: Int?
+        private var explicitCursor = true
+        private var requests: [(Int, String?)] = []
+        private var poolNeedsUpdate = false
+        enum QuestionRead { case unanswered, answered, expired, otherHost, otherProject, otherQuestion }
+        private var questionRead: QuestionRead?
+        private var questionReads = 0
+        func question(_ response: QuestionRead) { lock.withLock { questionRead = response } }
+        func questionReadCount() -> Int { lock.withLock { questionReads } }
+        static let poolUpdateMessage = "Remote fuel pools require a stable Vapor host 0.7.2 or later. Update the selected host or run vapor mission pool and vapor mission share directly on it."
+
+        func paging(maximum: Int, explicit: Bool) {
+            lock.withLock { pageLimit = maximum; explicitCursor = explicit; requests = [] }
+        }
+        func seenLimits() -> [Int] { lock.withLock { requests.map(\.0) } }
+        func seenCursors() -> [String?] { lock.withLock { requests.map(\.1) } }
+
+        func reset() { lock.withLock { writes = []; revision = 2; grants = 0; pageLimit = nil; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0 } }
+        func evidence() -> ([Data], Int) { lock.withLock { (writes, grants) } }
+
+        private var reportedHost = "studio"
+
+        func report(host: String) { lock.withLock { reportedHost = host } }
+        func requirePoolUpdate(_ required: Bool) { lock.withLock { poolNeedsUpdate = required } }
+
+        private func payload(_ request: URLRequest) throws -> Data {
+            if let data = request.httpBody { return data }
+            guard let stream = request.httpBodyStream else { throw URLError(.badURL) }
+            stream.open()
+            defer { stream.close() }
+            var bytes = [UInt8](repeating: 0, count: 4096)
+            var data = Data()
+            while true {
+                let count = stream.read(&bytes, maxLength: bytes.count)
+                guard count >= 0 else { throw URLError(.networkConnectionLost) }
+                if count == 0 { return data }
+                data.append(contentsOf: bytes.prefix(count))
+            }
+        }
+
+        func respond(_ request: URLRequest) throws -> (Int, Data) {
+            try lock.withLock {
+                guard let url = request.url else { throw VaporClientError.invalidURL }
+                if url.lastPathComponent == "dispatch" {
+                    let input = try JSONDecoder().decode(DispatchRequest.self, from: payload(request))
+                    guard input.hostId == "studio", let project = input.project, let cwd = input.cwd else { throw VaporClientError.invalidURL }
+                    let task = TaskRecord(id: "talk", prompt: input.prompt, title: "Shared fuel", provider: .codex, cwd: cwd,
+                                          project: project, rexSession: "app", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: reportedHost)
+                    return (200, try JSONEncoder().encode(DispatchResponse(task: task)))
+                }
+                guard URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(
+                    URLQueryItem(name: "host_id", value: "studio")) == true else { throw VaporClientError.invalidURL }
+                func row() -> [String: Any] {
+                    if questionRead != nil {
+                        // Vapor 0.7.3 list and detail after a 500-fuel pass on a 400-fuel balance.
+                        return ["id":"welcome", "host":"studio", "revision":5, "status":"active", "pending_wake":false,
+                                "balance_microfuel": -99_965_278, "goals":[], "next_work_class":"complex",
+                                "brief":["title":"Keep the synth guide playable", "project":"app", "cwd":"/work/app",
+                                         "instructions":"Repair the sample project", "work_class":"taste", "daily_microfuel":200_000_000,
+                                         "estimate_microfuel":200_000_000, "capacity_microfuel":400_000_000,
+                                         "wake":["kind":"question", "question_id":"q-preset"]]]
+                    }
+                    return ["id":"welcome", "host":"studio", "revision":revision, "status":"active",
+                     "funding_pool":"studio-days", "balance_microfuel": 100 + 10 * grants, "pending_wake":false, "goals":[],
+                     "brief":["title":"Review onboarding", "project":"app", "cwd":"/work/app", "instructions":"Check the welcome screen.",
+                              "work_class":"taste", "daily_microfuel":10, "estimate_microfuel":10, "capacity_microfuel":150, "wake":["kind":"manual"]]]
+                }
+                if let pageLimit {
+                    let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+                    let after = query.first { $0.name == "after" }?.value
+                    let limit = Int(query.first { $0.name == "limit" }?.value ?? "") ?? -1
+                    requests.append((limit, after))
+                    guard limit <= pageLimit else { return (413, Data()) }
+                    let next = after == nil ? "m1" : "m2"
+                    let isHistory = url.lastPathComponent == "passes"
+                    var mission = row()
+                    mission["id"] = next
+                    let pass: [String:Any] = ["id":next, "mission_id":"welcome", "started_at_secs":4, "reserved_microfuel":10,
+                                              "launch_claimed":false, "estimated_settlement":false, "routes":[]]
+                    var payload: [String:Any] = ["host":"studio", isHistory ? "passes" : "missions":after == "m2" ? [] : [isHistory ? pass : mission]]
+                    if explicitCursor { payload["next_cursor"] = after == nil ? next as Any : NSNull() }
+                    return (200, try JSONSerialization.data(withJSONObject: payload))
+                }
+                let result: Any
+                switch url.lastPathComponent {
+                case "q-preset":
+                    questionReads += 1
+                    guard let questionRead, url.path == "/api/relay/v1/forum/questions/q-preset",
+                          request.value(forHTTPHeaderField: "Authorization") == "Bearer preview",
+                          URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains(
+                            URLQueryItem(name: "project", value: "app")) == true else { return (403, Data()) }
+                    if questionRead == .expired { return (401, Data()) }
+                    var question: [String: Any] = ["id": questionRead == .otherQuestion ? "other" : "q-preset",
+                        "project": questionRead == .otherProject ? "docs" : "app", "audience":"owner", "author":"mission",
+                        "question":"Which preset opens the guide?", "created_at_secs":12, "updated_at_secs":23]
+                    if questionRead != .unanswered {
+                        question["answer"] = "Lantern"
+                        question["promoted_decision_id"] = "decision-1"
+                    }
+                    result = ["host": questionRead == .otherHost ? "other" : "studio", "question":question]
+                case "studio-days":
+                    if poolNeedsUpdate {
+                        let error = ["error": ["code": "HOST_UPDATE_REQUIRED", "message": Self.poolUpdateMessage]]
+                        return (409, try JSONSerialization.data(withJSONObject: error))
+                    }
+                    result = ["host":reportedHost, "id":"studio-days", "revision":3, "daily_microfuel":90_000_000,
+                              "weights":["welcome":2, "config_dir":1, "transcript_path":3]]
+                case "missions": result = ["host":"studio", "missions":[row()]]
+                case "welcome": result = row()
+                case "docs":
+                    var other = row()
+                    other["id"] = "docs"
+                    var brief = other["brief"] as! [String: Any]
+                    brief["project"] = "docs"
+                    brief["cwd"] = "/work/docs"
+                    other["brief"] = brief
+                    result = other
+                case "passes": result = ["host":"studio", "passes":[]]
+                case "commands":
+                    let body = try payload(request)
+                    let input = try JSONSerialization.jsonObject(with: body) as? [String: Any]
+                    guard input?["expected_revision"] as? Int == 2, input?["mission_id"] as? String == "welcome",
+                          (input?["action"] as? [String:Any])?["kind"] as? String == "grant" else { throw URLError(.badURL) }
+                    if writes.isEmpty {
+                        writes.append(body)
+                        grants += 1
+                        revision += 1
+                        throw URLError(.networkConnectionLost)
+                    }
+                    guard writes.first == body else { return (409, Data(#"{"error":"Mission revision changed."}"#.utf8)) }
+                    writes.append(body)
+                    result = row()
+                default: return (404, Data())
+                }
+                return (200, try JSONSerialization.data(withJSONObject: result))
+            }
+        }
+    }
+
+    static let host = Host()
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        do {
+            let (status, bytes) = try Self.host.respond(request)
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: ["Content-Type":"application/json"])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: bytes)
+            client?.urlProtocolDidFinishLoading(self)
+        } catch { client?.urlProtocol(self, didFailWithError: error) }
+    }
+    override func stopLoading() {}
+}
+
+@MainActor
+final class MissionRecoveryTests: XCTestCase {
+    func testLostAcknowledgementReopensAndRetriesOriginalGrant() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        MissionTestProtocol.host.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .local(.defaultLocal), session: session)
+        let journal = MissionCommandJournal(root: root)
+        let first = MissionWorkspaceModel(client: client, host: "studio", journal: journal)
+        let concurrent = MissionWorkspaceModel(client: client, host: "studio", journal: journal)
+        try await first.open("welcome")
+        try await concurrent.open("welcome")
+        first.issue(.init(.grant, microfuel: 10))
+        try await finish(first)
+        XCTAssertNotNil(first.pending)
+        XCTAssertNotNil(first.alert)
+        concurrent.issue(.init(.pause))
+        try await finish(concurrent)
+        XCTAssertEqual(concurrent.pending, first.pending)
+        XCTAssertEqual(MissionTestProtocol.host.evidence().0.count, 1)
+        let second = MissionWorkspaceModel(client: client, host: "studio", journal: MissionCommandJournal(root: root))
+        try await second.list()
+        XCTAssertEqual(second.pending, first.pending)
+        second.retry()
+        try await finish(second)
+        let (writes, grants) = MissionTestProtocol.host.evidence()
+        XCTAssertEqual(writes.count, 2)
+        XCTAssertEqual(writes.first, writes.last)
+        XCTAssertEqual(grants, 1)
+        XCTAssertNil(second.pending)
+        XCTAssertNil(second.alert)
+        XCTAssertEqual(second.current?.revision, 3)
+        XCTAssertEqual(second.current?.balanceMicrofuel, 110)
+        let stale = MissionWorkspaceModel(client: client, host: "studio", journal: journal)
+        stale.pending = .init(missionId: "welcome", host: "studio", expectedRevision: 2, action: .init(.grant, microfuel: 10))
+        stale.retry()
+        try await finish(stale)
+        XCTAssertNil(stale.pending)
+        XCTAssertEqual(stale.alert, "Mission revision changed. Reload the Mission before making another change.")
+        XCTAssertEqual(MissionTestProtocol.host.evidence().1, 1)
+    }
+
+    func testShortModernAndLegacyPagesRetryAtTheSameCursor() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .local(.defaultLocal), session: session)
+        let server = MissionTestProtocol.host
+        defer { server.reset() }
+        server.paging(maximum: 5, explicit: true)
+        let first = try await client.missions(host: "studio")
+        XCTAssertEqual(first.missions.map(\.id), ["m1"])
+        XCTAssertEqual(first.nextCursor, "m1")
+        XCTAssertEqual(server.seenLimits(), [20, 10, 5])
+        XCTAssertEqual(server.seenCursors(), [nil, nil, nil])
+        let last = try await client.missions(host: "studio", after: first.nextCursor)
+        XCTAssertEqual(last.missions.map(\.id), ["m2"])
+        XCTAssertNil(last.nextCursor)
+        XCTAssertEqual(Array(server.seenCursors().suffix(3)), ["m1", "m1", "m1"])
+
+        server.paging(maximum: 1, explicit: false)
+        let older = try await client.missionPasses(host: "studio", mission: "welcome")
+        XCTAssertEqual(older.passes.map(\.id), ["m1"])
+        XCTAssertEqual(older.nextCursor, "m1")
+        XCTAssertEqual(server.seenLimits(), [20, 10, 5, 2, 1])
+        let second = try await client.missionPasses(host: "studio", mission: "welcome", after: older.nextCursor)
+        XCTAssertEqual(second.nextCursor, "m2")
+        let end = try await client.missionPasses(host: "studio", mission: "welcome", after: second.nextCursor)
+        XCTAssertNil(end.nextCursor)
+        XCTAssertTrue(end.passes.isEmpty)
+
+        server.paging(maximum: 0, explicit: true)
+        do {
+            _ = try await client.missions(host: "studio", after: "m1")
+            XCTFail("Should report an oversized individual record")
+        } catch VaporClientError.httpError(let status, let message) {
+            XCTAssertEqual(status, 413)
+            XCTAssertTrue(message.contains("owning host"))
+        }
+        XCTAssertEqual(server.seenCursors(), Array(repeating: "m1", count: 5))
+    }
+
+    func testProjectAndMissionSwitchDiscardPrivateInputsWhileRefreshKeepsThem() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        MissionTestProtocol.host.reset()
+        let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal), session: session), host: "studio")
+        try await model.open("welcome")
+        let task = TaskRecord(id: "t", prompt: "Discuss app", title: "Interview", provider: .codex, cwd: "/work/app",
+                              project: "app", rexSession: "app", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2)
+        model.notes = "App interview notes"
+        model.interview = task
+        model.grant = "40"
+        model.eventId = "app-review"
+        model.showingGrant = true
+        try await model.open("welcome")
+        XCTAssertEqual(model.notes, "App interview notes")
+        XCTAssertEqual(model.interview, task)
+        try await model.open("docs")
+        XCTAssertEqual(model.notes, "")
+        XCTAssertNil(model.interview)
+        XCTAssertEqual(model.grant, "")
+        XCTAssertEqual(model.eventId, "")
+        XCTAssertFalse(model.showingGrant)
+        model.edit(nil, seed: nil, project: nil)
+        model.draft.project = "app"
+        model.interview = task
+        model.notes = "App workspace"
+        model.draft.cwd = "/work/other"
+        XCTAssertNil(model.interview)
+        XCTAssertEqual(model.notes, "")
+    }
+
+    func testAnsweredForumWakeOnOlderHostRecoversWithoutChangingTheMissionRevision() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let server = MissionTestProtocol.host
+        server.reset()
+        server.question(.unanswered)
+        let client = VaporClient(mode: .cloudRelay(baseURL: .init(string: "https://relay.example/api/relay")!, token: "preview"), session: session)
+        let model = MissionWorkspaceModel(client: client, host: "studio")
+        try await model.list()
+        let row = try XCTUnwrap(model.rows.first)
+        XCTAssertEqual(MissionWorkspaceModel.state(row), "Linked Forum question")
+        XCTAssertEqual(server.questionReadCount(), 0)
+
+        try await model.open("welcome")
+        let mission = try XCTUnwrap(model.current)
+        XCTAssertEqual(MissionWorkspaceModel.state(mission, question: model.linkedQuestion), "Waiting for a Forum answer")
+        // The owner answers in Forum, without changing the 0.7.3 Mission revision.
+        for invalid in [MissionTestProtocol.Host.QuestionRead.expired, .otherHost, .otherProject, .otherQuestion] {
+            server.question(invalid)
+            model.work { try await model.refreshLive("welcome") }
+            try await finish(model)
+            XCTAssertNotNil(model.alert)
+            XCTAssertNil(model.linkedQuestion)
+            XCTAssertEqual(model.current, mission)
+            XCTAssertEqual(MissionWorkspaceModel.state(mission, question: model.linkedQuestion), "Linked Forum question")
+        }
+        server.question(.answered)
+        model.work { try await model.refreshLive("welcome") }
+        try await finish(model)
+        XCTAssertNil(model.alert)
+        let question = try XCTUnwrap(model.linkedQuestion)
+        XCTAssertEqual(question.answer, "Lantern")
+        XCTAssertEqual(question.keptDecisionId, "decision-1")
+        XCTAssertEqual(MissionWorkspaceModel.state(mission, question: question), "Forum answer received")
+        XCTAssertEqual(model.current?.revision, row.revision)
+        let count = server.questionReadCount()
+        try await model.refreshLive("welcome")
+        XCTAssertEqual(server.questionReadCount(), count)
+
+        func changed(_ values: [String: Any]) throws -> VaporMission {
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: MissionWire.encode(mission)) as? [String: Any])
+            return try MissionWire.decode(VaporMission.self, from: JSONSerialization.data(withJSONObject: payload.merging(values) { _, new in new }))
+        }
+        for (fields, expected): ([String: Any], String) in [
+            // A later checkpoint can name the same question after its answer already woke a pass.
+            (["pending_wake":false, "balance_microfuel":199_840_000], "Forum answer received"),
+            (["pending_wake":true], "Waiting for fuel"),
+            (["pending_wake":true, "balance_microfuel":200_000_000], "Ready for a pass"),
+            (["pending_wake":true, "active_run_id":"next"], "Pass admitted"),
+            (["status":"paused", "pending_wake":true], "Paused"),
+            (["status":"ended", "pending_wake":true], "Ended")
+        ] {
+            XCTAssertEqual(MissionWorkspaceModel.state(try changed(fields), question: question), expected)
+        }
+    }
+
+    func testSavedOversizeRelayChangeCanBeReplacedWithoutAHostWrite() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        MissionTestProtocol.host.reset()
+        let client = VaporClient(mode: .cloudRelay(baseURL: .init(string: "https://relay.example")!, token: "preview"), session: session)
+        let journal = MissionCommandJournal(root: root)
+        let model = MissionWorkspaceModel(client: client, host: "studio", journal: journal)
+        let original = try await client.mission(host: "studio", id: "welcome")
+        var huge = original.brief
+        huge.instructions = String(repeating: "\"", count: 33_000)
+        let rejected = MissionCommand(missionId: original.id, host: "studio", expectedRevision: 2, action: .init(.edit, brief: huge))
+        try await journal.reserve(rejected, mode: client.mode)
+        try await model.list()
+        XCTAssertEqual(model.pending, rejected)
+        model.retry()
+        try await finish(model)
+        XCTAssertNil(model.pending)
+        XCTAssertTrue(model.alert?.contains("64 KiB") == true)
+        XCTAssertEqual(MissionTestProtocol.host.evidence().0.count, 0)
+        let next = MissionCommand(missionId: original.id, host: "studio", expectedRevision: 2, action: .init(.grant, microfuel: 10))
+        try await journal.reserve(next, mode: client.mode)
+        let recovered = try await journal.pending(client.mode, host: "studio")
+        XCTAssertEqual(recovered, next)
+    }
+
+    func testSharedFuelReadAndInterviewStayOnSelectedHost() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let fixture = MissionTestProtocol.host
+        fixture.reset()
+        let client = VaporClient(mode: .cloudRelay(baseURL: .init(string: "https://relay.example")!, token: "preview"), session: session)
+        let model = MissionWorkspaceModel(client: client, host: "studio")
+        try await model.open("welcome")
+        try await model.readFuelShares()
+        XCTAssertEqual(model.fuelPool?.dailyMicrofuel, 90_000_000)
+        XCTAssertEqual(model.fuelPool?.weights, ["welcome": 2, "config_dir": 1, "transcript_path": 3])
+        fixture.requirePoolUpdate(true)
+        model.work { try await model.readFuelShares() }
+        try await finish(model)
+        XCTAssertEqual(model.alert, MissionTestProtocol.Host.poolUpdateMessage)
+        XCTAssertNil(model.fuelPool)
+        XCTAssertEqual(model.current?.id, "welcome")
+        fixture.requirePoolUpdate(false)
+        model.work { try await model.readFuelShares() }
+        try await finish(model)
+        XCTAssertNil(model.alert)
+        XCTAssertEqual(model.fuelPool?.weights.count, 3)
+        model.interview(.sharedFuel, notes: "Preserve the guides", project: "app", cwd: "/work/app")
+        try await finish(model)
+        XCTAssertEqual(model.interview?.hostId, "studio")
+        XCTAssertTrue(model.interview?.prompt.contains("welcome") == true)
+        XCTAssertTrue(model.interview?.prompt.contains("vapor mission share") == true)
+        fixture.report(host: "other")
+        do { try await model.readFuelShares(); XCTFail("Displayed another host’s pool") }
+        catch VaporClientError.invalidResponse {}
+        XCTAssertNil(model.fuelPool)
+        model.interview(.sharedFuel, notes: "", project: "app", cwd: "/work/app")
+        try await finish(model)
+        XCTAssertNil(model.interview)
+        XCTAssertNotNil(model.alert)
+        fixture.report(host: "studio")
+        try await model.readFuelShares()
+        XCTAssertEqual(model.fuelPool?.revision, 3)
+        XCTAssertTrue(fixture.evidence().0.isEmpty)
+    }
+
+    func testEditingPreservesSpareCapacityScopeAndSourceSession() throws {
+        let json = #"""
+        {"id":"welcome","host":"studio","revision":2,"status":"active","balance_microfuel":400,"goals":[],"pending_wake":false,
+        "funding_pool":"design","brief":{"title":"Welcome","instructions":"Review the first session.","project":"app","cwd":"/work/app",
+        "work_class":"taste","source_task_id":"task-14","daily_microfuel":40,"capacity_microfuel":80,"estimate_microfuel":15,
+        "spare_capacity":{"interactive_reserve_microfuel":120,"within_secs":3600},"wake":{"kind":"event","key":"design-review"}}}
+        """#
+        let record = try MissionWire.decode(VaporMission.self, from: Data(json.utf8))
+        var edit = MissionDraft(record: record)
+        XCTAssertEqual(try edit.brief(), record.brief)
+        edit.title = "Watch the first five minutes"
+        let saved = try edit.brief()
+        XCTAssertEqual(saved.sourceTaskId, "task-14")
+        XCTAssertEqual(saved.spareCapacity, record.brief.spareCapacity)
+        XCTAssertEqual(saved.wake.key, "design-review")
+        XCTAssertEqual(saved.dailyMicrofuel, record.brief.dailyMicrofuel)
+        let session = TaskRecord(id: "task-22", prompt: "Check the checkout.", title: "Check checkout", provider: .codex,
+                                 cwd: "/work/shop", project: "shop", rexSession: "shop", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2)
+        let derived = MissionDraft(seed: session)
+        XCTAssertEqual(derived.sourceTaskId, session.id)
+        XCTAssertEqual(derived.cwd, session.cwd)
+        XCTAssertEqual(derived.instructions, session.prompt)
+    }
+
+    private func finish(_ model: MissionWorkspaceModel) async throws {
+        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        while model.busy && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertFalse(model.busy)
+    }
+}

@@ -36,6 +36,14 @@ def main():
         raise SystemExit("Invalid Rust SDK release tag")
     if not re.fullmatch(r"[0-9a-f]{40}", pin["source_commit"]):
         raise SystemExit("Invalid Rust SDK source commit")
+    manifest = (ROOT / "Package.swift").read_text()
+    declaration = re.search(
+        r'\.binaryTarget\(\s*name:\s*"CVaporAppCore",\s*url:\s*"([^"]+)",\s*checksum:\s*"([^"]+)"\s*\)',
+        manifest,
+    )
+    archive_url = f"https://github.com/vaportown/vapor/releases/download/{pin['tag']}/VaporAppCore.xcframework.zip"
+    if declaration is None or declaration.groups() != (archive_url, pin["archive_sha256"]):
+        raise SystemExit("SwiftPM binary target differs from Rust SDK release pin")
     if options.release:
         repo = "repos/vaportown/vapor"
         metadata = github_metadata(repo + "/releases/tags/" + pin["tag"])
