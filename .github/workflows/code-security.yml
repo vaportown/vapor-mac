@@ -1,0 +1,216 @@
+name: Code security analysis
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '27 7 * * 3'
+  workflow_dispatch:
+
+concurrency:
+  group: code-security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Analyze Python
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - id: codeql
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: python
+          db-location: ${{ runner.temp }}/python-codeql
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:python
+          output: ${{ runner.temp }}/python-sarif
+          upload: never
+          upload-database: false
+      - name: Check the default Python query suite
+        run: python3 scripts/check-codeql-coverage.py python "$RUNNER_TEMP/python-sarif"
+      - name: Bundle the verified python database
+        env:
+          CODEQL: ${{ steps.codeql.outputs.codeql-path }}
+        run: bash scripts/stage-codeql-database.sh "$CODEQL" "$RUNNER_TEMP/python-codeql/python" python "$RUNNER_TEMP/python-database.zip"
+      - name: Retain the default-branch python database for publication
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: python-security-database
+          path: ${{ runner.temp }}/python-database.zip
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+      - name: Stage the verified Python results
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: python-security-results
+          path: ${{ runner.temp }}/python-sarif/*.sarif
+          overwrite: true
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
+
+  swift:
+    name: Trace and analyze the Mac and iPhone apps
+    runs-on: macos-26-intel # cost-lint: native-surface
+    timeout-minutes: 180
+    env:
+      CODEQL_ACTION_FILE_COVERAGE_ON_PRS: "true"
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Check the Apple SDKs, toolchains and available disk
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          source scripts/apple-toolchain.sh
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          echo "TOOLCHAINS=${TOOLCHAINS:-}" >> "$GITHUB_ENV"
+          xcrun xcodebuild -showComponent MetalToolchain -json > "$RUNNER_TEMP/vapor-metal-component.json"
+          # Resolve tools before tracing. A translated xcrun can miss utilities
+          # in this component even when it can invoke the Metal compiler.
+          metallib="$(xcrun --sdk macosx --find metallib)"
+          metal_bin="$(dirname "$metallib")"
+          for tool in metal metallib metal-validate metal-vtool; do
+            if [[ ! -x "$metal_bin/$tool" ]]; then
+              echo "Missing Apple Metal tool: $metal_bin/$tool" >&2
+              exit 1
+            fi
+          done
+          echo "VAPOR_CODEQL_METAL_BIN=$metal_bin" >> "$GITHUB_ENV"
+          # Swift Build registers external toolchains in its own build service.
+          # Without the registry, an instrumented build selects Xcode's Metal shim.
+          registry="$(python3 - "$TOOLCHAINS" "$RUNNER_TEMP/vapor-metal-component.json" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          component = json.loads(Path(sys.argv[2]).read_text())
+          if component["toolchainIdentifier"] != sys.argv[1]:
+              raise SystemExit("The selected Metal toolchain changed")
+          print(component["toolchainSearchPath"])
+          PY
+          )"
+          if [[ ! -d "$registry" ]]; then
+            echo "Registered Metal toolchain directory is missing: $registry" >&2
+            exit 1
+          fi
+          echo "VAPOR_CODEQL_METAL_REGISTRY=$registry" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun swift --version
+          xcrun --sdk macosx --show-sdk-version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h .
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Resolve the pinned Mac package graph with Xcode
+        run: |
+          set -euo pipefail
+          mkdir -p .swiftpm/xcode/package.xcworkspace/xcshareddata/swiftpm
+          cp Package.resolved .swiftpm/xcode/package.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          xcodebuild -onlyUsePackageVersionsFromResolvedFile -scheme Vapor -configuration Debug \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/mac-build" -resolvePackageDependencies
+      - id: codeql
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: swift
+          build-mode: manual
+          threads: 2
+          db-location: ${{ runner.temp }}/apple-codeql
+      - name: Check Apple executable inspection under the tracer
+        run: bash scripts/test-codeql-apple-product.sh
+      - name: Trace the Mac executable and its package graph
+        run: |
+          set -euo pipefail
+          # Direct Xcode settings reach the package compiler and its dependencies.
+          # The extractor must build imported modules with its own Clang.
+          log="$RUNNER_TEMP/mac-build.log"
+          if ! EXTERNAL_TOOLCHAINS_DIR="$VAPOR_CODEQL_METAL_REGISTRY" xcodebuild -onlyUsePackageVersionsFromResolvedFile -verbose -jobs 2 \
+              -scheme Vapor -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/mac-build" \
+              ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO \
+              "TOOLCHAINS=$TOOLCHAINS \$(inherited)" "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build > "$log" 2>&1; then
+            tail -n 120 "$log"
+            exit 1
+          fi
+          python3 scripts/check-codeql-mac-driver.py "$log" Sources/VaporApp
+          products="$RUNNER_TEMP/mac-build/Build/Products/Debug"
+          bash scripts/check-codeql-apple-product.sh "$products/Vapor" MACOS "$products/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+          df -h .
+      - name: Trace the iPhone device app and its package graph
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          xcodegen generate --spec project.yml
+          mkdir -p VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+          cp ../Package.resolved VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          EXTERNAL_TOOLCHAINS_DIR="$VAPOR_CODEQL_METAL_REGISTRY" xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -jobs 2 -project VaporIOS.xcodeproj \
+            -scheme VaporIOS -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ios-build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            SWIFT_ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO \
+            "TOOLCHAINS=$TOOLCHAINS \$(inherited)" "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build
+          app="$RUNNER_TEMP/ios-build/Build/Products/Debug-iphoneos/Vapor.app"
+          bash ../scripts/check-codeql-apple-product.sh "$app/Vapor" IOS "$app/mlx-swift_Cmlx.bundle/default.metallib"
+          df -h .
+      - name: Run the default Swift query suite
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:swift
+          threads: 2
+          output: ${{ runner.temp }}/apple-swift-sarif
+          upload: never
+          upload-database: false
+      - name: Verify typed extraction and default security results
+        run: python3 scripts/check-codeql-coverage.py swift "$RUNNER_TEMP/apple-swift-sarif" "$RUNNER_TEMP/apple-codeql"
+      - name: Bundle the verified swift database
+        env:
+          CODEQL: ${{ steps.codeql.outputs.codeql-path }}
+        run: bash scripts/stage-codeql-database.sh "$CODEQL" "$RUNNER_TEMP/apple-codeql/swift" swift "$RUNNER_TEMP/swift-database.zip"
+      - name: Retain the default-branch swift database for publication
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: swift-security-database
+          path: ${{ runner.temp }}/swift-database.zip
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+          compression-level: 0
+      - name: Stage the verified Swift results
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: swift-security-results
+          path: ${{ runner.temp }}/apple-swift-sarif/*.sarif
+          overwrite: true
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
+
+  publish-python:
+    name: Publish verified python alerts
+    needs: python
+    uses: ./.github/workflows/publish-security-results.yml
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      language: python
+
+  publish-swift:
+    name: Publish verified swift alerts
+    needs: swift
+    uses: ./.github/workflows/publish-security-results.yml
+    permissions:
+      contents: read
+      security-events: write
+    with:
+      language: swift

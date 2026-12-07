@@ -1,0 +1,43 @@
+name: Publish verified security results
+
+on:
+  workflow_call:
+    inputs:
+      language:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  publish:
+    name: Ingest ${{ inputs.language }} results
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ inputs.language }}-security-results
+          path: ${{ runner.temp }}/verified-results
+      - uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: ${{ runner.temp }}/verified-results
+          category: /language:${{ inputs.language }}
+          wait-for-processing: true
+      - name: Download the default-branch database
+        if: github.ref == 'refs/heads/main' && github.repository == 'vaportown/vapor-mac'
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: ${{ inputs.language }}-security-database
+          path: ${{ runner.temp }}/verified-database
+      - name: Refresh the downloadable database for the current main commit
+        if: github.ref == 'refs/heads/main' && github.repository == 'vaportown/vapor-mac'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LANGUAGE: ${{ inputs.language }}
+        run: bash scripts/publish-codeql-database.sh
