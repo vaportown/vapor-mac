@@ -56,24 +56,48 @@ class AppleCoverageTests(unittest.TestCase):
 
 
 class MacDriverTests(unittest.TestCase):
-    driver = 'builtin-SwiftDriver -- /usr/bin/swiftc -module-name VaporApp -target arm64-apple-macos14.0'
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.log = self.root / 'build.log'
+        self.file_list = self.root / 'Vapor.SwiftFileList'
+        self.sources = {self.root / 'Sources/VaporApp/Main.swift', self.root / 'Sources/VaporApp/View.swift'}
+        self.file_list.write_text('\n'.join(str(path) for path in self.sources))
+        self.driver = f'builtin-SwiftDriver -- /usr/bin/swiftc -module-name Vapor -target arm64-apple-macos14.0 @"{self.file_list}"'
+        self.verify = runpy.run_path(str(Path(__file__).with_name('check-codeql-mac-driver.py')))['check']
 
     def check(self, text):
-        verify_driver = runpy.run_path(str(Path(__file__).with_name('check-codeql-mac-driver.py')))['check']
-        with tempfile.TemporaryDirectory() as directory:
-            log = Path(directory) / 'build.log'
-            log.write_text(text)
-            with contextlib.redirect_stdout(io.StringIO()):
-                verify_driver(log, 'VaporApp')
+        self.log.write_text(text)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.verify(self.log, self.sources)
 
-    def test_mac_compiler_and_implicit_modules(self):
-        self.check(self.driver)
+    def test_product_and_target_module_names_compile_the_same_files(self):
+        for module in ('Vapor', 'VaporApp'):
+            self.check(self.driver.replace('-module-name Vapor ', f'-module-name {module} '))
 
-    def test_wrong_product_target_and_explicit_module_work(self):
-        for text in (self.driver.replace('arm64', 'x86_64'), self.driver.replace('VaporApp', 'Helper'),
-                     self.driver + ' -explicit-module-build', self.driver + '\nPrecompileModule Foundation'):
+    def test_wrong_target_and_explicit_module_work(self):
+        for text in (self.driver.replace('arm64', 'x86_64'), self.driver + ' -explicit-module-build',
+                     self.driver + '\nPrecompileModule Foundation', self.driver + '\nclang -cc1 -emit-pcm'):
             with self.subTest(text=text), self.assertRaises(ValueError):
                 self.check(text)
+
+    def test_missing_or_substituted_entry_point(self):
+        view = self.root / 'Sources/VaporApp/View.swift'
+        other = self.root / 'Sources/Other/Main.swift'
+        for files in ([view], [view, other]):
+            with self.subTest(files=files), self.assertRaisesRegex(ValueError, 'No Mac driver compiled every shipping source'):
+                self.file_list.write_text('\n'.join(str(path) for path in files))
+                self.check(self.driver)
+
+    def test_two_partial_drivers_cannot_substitute_for_the_shipping_target(self):
+        main, view = sorted(self.sources)
+        second = self.root / 'Helper.SwiftFileList'
+        self.file_list.write_text(str(main))
+        second.write_text(str(view))
+        helper = self.driver.replace('-module-name Vapor ', '-module-name Helper ').replace(str(self.file_list), str(second))
+        with self.assertRaisesRegex(ValueError, 'No Mac driver compiled every shipping source'):
+            self.check(self.driver + '\n' + helper)
 
 
 if __name__ == '__main__':
