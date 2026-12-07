@@ -36,7 +36,7 @@ The code-security workflow scans pull requests, pushes to `main` and a weekly sc
 
 For a scan failure, inspect the compile and extraction steps before retrying. A failed upload can be rerun from the same workflow run while the verified SARIF artifacts are retained. Check both processed language results against the matching commit before releasing.
 
-The security build selects arm64 explicitly because the CodeQL tracer can run tools under Rosetta. SwiftBuild and Xcode build imported modules implicitly so the extractor can compile them with its own Clang. For iPhone, the workflow also registers the selected Apple Metal toolchain with Xcode's build service. The product check prints the executable path, Mach-O architecture, platform and bundled shader size for each app.
+The security build uses the standard Intel Mac runner and cross-compiles both products for arm64. Xcode builds the same Mac package scheme and the iPhone project with implicit modules so the extractor can compile imports with its own Clang. The Mac check inspects the actual Swift driver invocations. Both builds register the selected Apple Metal toolchain with Xcode's build service. The product check prints the executable path, Mach-O architecture, platform and bundled shader size for each app.
 
 ## Architecture and Linux-first CI
 

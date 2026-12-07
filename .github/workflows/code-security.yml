@@ -63,7 +63,7 @@ jobs:
 
   swift:
     name: Trace and analyze the Mac and iPhone apps
-    runs-on: macos-26 # cost-lint: native-surface
+    runs-on: macos-26-intel # cost-lint: native-surface
     timeout-minutes: 180
     env:
       CODEQL_ACTION_FILE_COVERAGE_ON_PRS: "true"
@@ -74,7 +74,7 @@ jobs:
       - name: Check the Apple SDKs, toolchains and available disk
         run: |
           set -euo pipefail
-          test "$(uname -m)" = arm64
+          test "$(uname -m)" = x86_64
           source scripts/apple-toolchain.sh
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           echo "TOOLCHAINS=${TOOLCHAINS:-}" >> "$GITHUB_ENV"
@@ -90,43 +90,6 @@ jobs:
             fi
           done
           echo "VAPOR_CODEQL_METAL_BIN=$metal_bin" >> "$GITHUB_ENV"
-          xcodebuild -version
-          xcrun swift --version
-          xcrun --sdk macosx --show-sdk-version
-          xcrun --sdk iphoneos --show-sdk-version
-          df -h .
-          command -v xcodegen >/dev/null || brew install xcodegen
-      - id: codeql
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
-        with:
-          languages: swift
-          build-mode: manual
-          threads: 2
-          db-location: ${{ runner.temp }}/apple-codeql
-      - name: Check Apple executable inspection under the tracer
-        run: bash scripts/test-codeql-apple-product.sh
-      - name: Trace the Mac executable and its package graph
-        run: |
-          set -euo pipefail
-          source scripts/apple-toolchain.sh
-          # The extractor replays modules with its own Clang. Let each compiler
-          # build its modules instead of passing Apple's precompiled modules to it.
-          target=(--arch arm64 -Xxcbuild SWIFT_ENABLE_EXPLICIT_MODULES=NO -Xxcbuild CLANG_ENABLE_EXPLICIT_MODULES=NO)
-          vapor_swift_build "${target[@]}" --product Vapor --force-resolved-versions --jobs 2 -Xswiftc -j2 --disable-sandbox
-          if ! products="$(vapor_swift_build "${target[@]}" --show-bin-path)"; then
-            echo "SwiftBuild could not locate its arm64 product directory: <$products>" >&2
-            exit 1
-          fi
-          echo "SwiftBuild product directory: <$products>"
-          bash scripts/check-codeql-apple-product.sh "$products/Vapor" MACOS "$products/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
-          df -h .
-      - name: Trace the iPhone device app and its package graph
-        working-directory: ios
-        run: |
-          set -euo pipefail
-          xcodegen generate --spec project.yml
-          mkdir -p VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
-          cp ../Package.resolved VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
           # Swift Build registers external toolchains in its own build service.
           # Without the registry, an instrumented build selects Xcode's Metal shim.
           registry="$(python3 - "$TOOLCHAINS" "$RUNNER_TEMP/vapor-metal-component.json" <<'PY'
@@ -144,7 +107,54 @@ jobs:
             echo "Registered Metal toolchain directory is missing: $registry" >&2
             exit 1
           fi
-          EXTERNAL_TOOLCHAINS_DIR="$registry" xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -jobs 2 -project VaporIOS.xcodeproj \
+          echo "VAPOR_CODEQL_METAL_REGISTRY=$registry" >> "$GITHUB_ENV"
+          xcodebuild -version
+          xcrun swift --version
+          xcrun --sdk macosx --show-sdk-version
+          xcrun --sdk iphoneos --show-sdk-version
+          df -h .
+          command -v xcodegen >/dev/null || brew install xcodegen
+      - name: Resolve the pinned Mac package graph with Xcode
+        run: |
+          set -euo pipefail
+          mkdir -p .swiftpm/xcode/package.xcworkspace/xcshareddata/swiftpm
+          cp Package.resolved .swiftpm/xcode/package.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          xcodebuild -onlyUsePackageVersionsFromResolvedFile -scheme Vapor -configuration Debug \
+            -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/mac-build" -resolvePackageDependencies
+      - id: codeql
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: swift
+          build-mode: manual
+          threads: 2
+          db-location: ${{ runner.temp }}/apple-codeql
+      - name: Check Apple executable inspection under the tracer
+        run: bash scripts/test-codeql-apple-product.sh
+      - name: Trace the Mac executable and its package graph
+        run: |
+          set -euo pipefail
+          # Direct Xcode settings reach the package compiler and its dependencies.
+          # The extractor must build imported modules with its own Clang.
+          log="$RUNNER_TEMP/mac-build.log"
+          if ! EXTERNAL_TOOLCHAINS_DIR="$VAPOR_CODEQL_METAL_REGISTRY" xcodebuild -onlyUsePackageVersionsFromResolvedFile -verbose -jobs 2 \
+              -scheme Vapor -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/mac-build" \
+              ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO \
+              "TOOLCHAINS=$TOOLCHAINS \$(inherited)" "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build > "$log" 2>&1; then
+            tail -n 120 "$log"
+            exit 1
+          fi
+          python3 scripts/check-codeql-mac-driver.py "$log" VaporApp
+          products="$RUNNER_TEMP/mac-build/Build/Products/Debug"
+          bash scripts/check-codeql-apple-product.sh "$products/Vapor" MACOS "$products/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+          df -h .
+      - name: Trace the iPhone device app and its package graph
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          xcodegen generate --spec project.yml
+          mkdir -p VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
+          cp ../Package.resolved VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+          EXTERNAL_TOOLCHAINS_DIR="$VAPOR_CODEQL_METAL_REGISTRY" xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -jobs 2 -project VaporIOS.xcodeproj \
             -scheme VaporIOS -configuration Debug -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/ios-build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
             SWIFT_ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO \

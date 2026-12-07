@@ -55,5 +55,26 @@ class AppleCoverageTests(unittest.TestCase):
             verify(self.run_data, self.root, self.root)
 
 
+class MacDriverTests(unittest.TestCase):
+    driver = 'builtin-SwiftDriver -- /usr/bin/swiftc -module-name VaporApp -target arm64-apple-macos14.0'
+
+    def check(self, text):
+        verify_driver = runpy.run_path(str(Path(__file__).with_name('check-codeql-mac-driver.py')))['check']
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'build.log'
+            log.write_text(text)
+            with contextlib.redirect_stdout(io.StringIO()):
+                verify_driver(log, 'VaporApp')
+
+    def test_mac_compiler_and_implicit_modules(self):
+        self.check(self.driver)
+
+    def test_wrong_product_target_and_explicit_module_work(self):
+        for text in (self.driver.replace('arm64', 'x86_64'), self.driver.replace('VaporApp', 'Helper'),
+                     self.driver + ' -explicit-module-build', self.driver + '\nPrecompileModule Foundation'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.check(text)
+
+
 if __name__ == '__main__':
     unittest.main()
