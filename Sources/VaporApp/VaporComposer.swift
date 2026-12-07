@@ -291,14 +291,34 @@ enum DictationHoldEvent: Equatable {
     case ended(submit: Bool)
 }
 
+/// Right Option is also how people type ⌥⌫ and ⌥ arrows, so pressing it only arms dictation.
+/// The microphone starts once the key has been held alone for `activationDelay`.
 struct DictationKeyHold {
+    static let activationDelay: Duration = .milliseconds(350)
+
+    /// Down and alone, microphone not yet started.
+    private(set) var armed = false
+    /// Listening.
     private(set) var held = false
     private var submit = false
 
     mutating func optionChanged(key: UInt16, flags: NSEvent.ModifierFlags) -> DictationHoldEvent? {
-        guard key == 61 else { return nil }
+        guard key == 61 else {
+            armed = false
+            return nil
+        }
         if held { return end() }
-        guard flags.contains(.option) else { return nil }
+        if armed {
+            armed = false
+            return nil
+        }
+        armed = flags.contains(.option) && flags.intersection([.command, .control, .shift]).isEmpty
+        return nil
+    }
+
+    mutating func activate() -> DictationHoldEvent? {
+        guard armed else { return nil }
+        armed = false
         held = true
         return .began
     }
@@ -310,6 +330,7 @@ struct DictationKeyHold {
     }
 
     mutating func end(cancelSubmission: Bool = false) -> DictationHoldEvent? {
+        armed = false
         guard held else { return nil }
         let shouldSubmit = submit && !cancelSubmission
         held = false
@@ -337,6 +358,7 @@ final class VaporComposerTextView: NSTextView {
     var onMoveToWindow: (() -> Void)?
     var onRightOptionHoldChange: ((DictationHoldEvent) -> Void)?
     private var dictationHold = DictationKeyHold()
+    private var dictationArming: Task<Void, Never>?
 
     private enum AttachmentDrag {
         case files
@@ -417,6 +439,8 @@ final class VaporComposerTextView: NSTextView {
     /// ⌘↩ and the editing shortcuts an Edit menu would normally route. Returns true when the event was consumed.
     /// Nothing is handled while an input method is composing: the event then belongs to it.
     private func handleCommandKey(_ event: NSEvent) -> Bool {
+        // Any other key means Right Option is being used as a modifier, not to talk.
+        if event.type == .keyDown, !Self.isReturn(event) || !dictationHold.held { cancelDictationHold() }
         guard event.type == .keyDown, !hasMarkedText() else { return false }
         let flags = event.modifierFlags.intersection(Self.commandModifiers)
         if Self.isReturn(event) {
@@ -472,8 +496,18 @@ final class VaporComposerTextView: NSTextView {
 
     override func flagsChanged(with event: NSEvent) {
         // Right Option (`keyCode == 61`) hold-to-speak live dictation inside floating panel & main window.
-        if isEditable || dictationHold.held, let transition = dictationHold.optionChanged(key: event.keyCode, flags: event.modifierFlags) {
-            onRightOptionHoldChange?(transition)
+        if isEditable || dictationHold.held {
+            dictationArming?.cancel()
+            if let transition = dictationHold.optionChanged(key: event.keyCode, flags: event.modifierFlags) {
+                onRightOptionHoldChange?(transition)
+            }
+            if dictationHold.armed {
+                dictationArming = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: DictationKeyHold.activationDelay)
+                    guard !Task.isCancelled, let self, let transition = self.dictationHold.activate() else { return }
+                    self.onRightOptionHoldChange?(transition)
+                }
+            }
         }
         super.flagsChanged(with: event)
     }
@@ -696,6 +730,7 @@ final class VaporComposerTextView: NSTextView {
     }
 
     @objc func cancelDictationHold() {
+        dictationArming?.cancel()
         if let transition = dictationHold.end(cancelSubmission: true) { onRightOptionHoldChange?(transition) }
     }
 
@@ -1247,6 +1282,9 @@ struct VaporComposer: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        // A short panel must shrink the list below, never the prompt: squeezed, the
+        // attachment chips draw over the field's border and the controls under it.
+        .fixedSize(horizontal: false, vertical: true)
         .overlay {
             if showsDropHighlight, isDropTargeted {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)

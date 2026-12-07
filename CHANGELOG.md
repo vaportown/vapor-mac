@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.11.4
+
+- Accounts show the email each login is signed in as, including Claude profiles.
+- Rest the pointer on an account to see every quota window, when it resets and why it is not taking work. A used-up window now says when it resets, and its account's dot turns red.
+- Right Option starts dictation only when held on its own for a moment, so ⌥⌫ and other shortcuts no longer start the microphone.
+- A long prompt no longer overlaps its attachments.
+
 ## 0.11.3
 
 - Install vapord 0.6.7 from Accounts to check signed-in status when syncing local logins. Managed Codex accounts can continue to verify on vapord 0.6.6 during the update.

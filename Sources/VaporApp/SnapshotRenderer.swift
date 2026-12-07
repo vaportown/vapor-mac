@@ -451,6 +451,30 @@ enum SnapshotRenderer {
                 ]
                 return AnyView(makeRoot(store: store))
             }),
+            ("22-composer-long-prompt-attachment.png", {
+                let store = makeStore(
+                    nowSecs: baseNow,
+                    page: .pool,
+                    tab: .home,
+                    tasks: sampleNeedsYouTasks(nowSecs: baseNow),
+                    dispatchPrompt: Array(repeating: "Keep typing until the prompt has to scroll inside itself.", count: 14).joined(separator: "\n"),
+                    selectedProject: "vapor-mac"
+                )
+                store.composerAttachments = [
+                    ComposerAttachment(kind: .image, path: "/tmp/vapor/pasted.png", displayName: "Pasted image"),
+                ]
+                return AnyView(makeRoot(store: store))
+            }),
+            ("23-account-hover-cards.png", {
+                AnyView(VStack(alignment: .leading, spacing: 10) {
+                    ForEach(sampleAccounts(nowSecs: baseNow), id: \.id) { account in
+                        AccountHoverCard(account: account, title: account.label, plan: nil, now: baseNow)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(VaporTheme.panelBg))
+            }),
             ("20-menu-bar-badge.png", {
                 AnyView(menuBarBadgeSheet())
             }),
