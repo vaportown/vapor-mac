@@ -10,6 +10,7 @@ if [[ "$current_main" != "$GITHUB_SHA" ]]; then
   echo "A newer main commit owns the public database update."
   exit 0
 fi
+python3 "$(dirname "$0")/check-codeql-database.py" "$archive" "$LANGUAGE" "$GITHUB_SHA"
 archive_size="$(wc -c < "$archive" | tr -d '[:space:]')"
 verify_published() {
   local metadata

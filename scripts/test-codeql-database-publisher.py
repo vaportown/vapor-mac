@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 
 class DatabasePublicationTests(unittest.TestCase):
@@ -24,7 +25,8 @@ class DatabasePublicationTests(unittest.TestCase):
             'curl': '''echo posted >> "$RUNNER_TEMP/posts"
               case "$MODE" in
                 success|lost) cp "$RUNNER_TEMP/verified-database/swift-database.zip" "$RUNNER_TEMP/remote.zip" ;;
-                corrupt) printf 'wrong' > "$RUNNER_TEMP/remote.zip" ;;
+                corrupt) cp "$RUNNER_TEMP/verified-database/swift-database.zip" "$RUNNER_TEMP/remote.zip"
+                         printf x | dd of="$RUNNER_TEMP/remote.zip" conv=notrunc 2>/dev/null ;;
               esac
               [[ "$MODE" != lost ]]''',
             'sleep': 'exit 0',
@@ -35,11 +37,26 @@ class DatabasePublicationTests(unittest.TestCase):
             file.chmod(0o700)
         directory = self.root / 'verified-database'
         directory.mkdir()
-        (directory / 'swift-database.zip').write_bytes(b'right')
+        self.archive = directory / 'swift-database.zip'
         self.sha = 'a' * 40
+        self.write_archive('swift', self.sha)
         self.environment = dict(os.environ, GITHUB_REPOSITORY='vaportown/vapor-mac', GITHUB_REF='refs/heads/main',
                                 CURRENT_MAIN=self.sha, GITHUB_SHA=self.sha, GH_TOKEN='fixture-token', LANGUAGE='swift',
                                 RUNNER_TEMP=str(self.root), PATH=str(binary) + os.pathsep + os.environ['PATH'])
+
+    def write_archive(self, actual_language, actual_sha):
+        with ZipFile(self.archive, 'w') as archive:
+            archive.writestr('swift/codeql-database.yml', 'metadata')
+            archive.writestr('swift/src.zip', b'source archive')
+            archive.writestr('swift/.dbinfo', '<db><primaryLanguage>' + actual_language + '</primaryLanguage>'
+                             + '<creationMetadata><sha>' + actual_sha + '</sha></creationMetadata></db>')
+
+    def test_wrong_internal_language_or_stale_source_is_never_published(self):
+        for language, sha in [('python', self.sha), ('swift', 'b' * 40)]:
+            with self.subTest(language=language, sha=sha):
+                self.write_archive(language, sha)
+                self.assertNotEqual(self.publish('success'), 0)
+                self.assertFalse((self.root / 'posts').exists())
 
     def publish(self, mode):
         script = Path(__file__).with_name('publish-codeql-database.sh')

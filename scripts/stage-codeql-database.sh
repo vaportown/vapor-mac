@@ -7,9 +7,6 @@ archive=$4
 case "$language" in swift|python) ;; *) exit 2 ;; esac
 "$codeql" database cleanup "$database" --cache-cleanup=clear
 "$codeql" database bundle "$database" --name="$language" --output="$archive"
-python3 - "$archive" "$language" <<'PY'
-import sys, zipfile
-with zipfile.ZipFile(sys.argv[1]) as archive:
-    for member in ('codeql-database.yml', 'src.zip'):
-        assert archive.getinfo(f'{sys.argv[2]}/{member}').file_size > 0
-PY
+source_sha="$(git rev-parse HEAD)"
+test "$source_sha" = "$GITHUB_SHA"
+python3 "$(dirname "$0")/check-codeql-database.py" "$archive" "$language" "$source_sha"
