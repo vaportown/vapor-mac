@@ -7,6 +7,10 @@ All notable changes to Vapor for Mac are documented in this file.
 - Open Missions in Sessions to create a standing brief, set its fuel allowance and decide when it should return. Inspect each pass, answer a linked Forum question, pause work or add fuel on the owning host.
 - Preview model routing for a project and open an agent session to discuss your preferences on that host.
 
+## 0.11.5
+
+- Open in Rex switches to the session and its pane. Allow Vapor to control Rex when macOS asks.
+
 ## 0.11.4
 
 - Click the menu bar icon to open Vapor on the display you clicked, including after a hidden launch. If macOS cannot display the panel, Vapor opens its main window.
