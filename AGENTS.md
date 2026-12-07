@@ -24,7 +24,7 @@ All coding and writing agents must read and obey synced [`WRITING.md`](WRITING.m
 - A release is a version bump on `main`: `Sources/VaporMacCore/Models.swift` (`VaporMacVersion.current`, `buildNumber`), `ios/project.yml` (`MARKETING_VERSION`, `CURRENT_PROJECT_VERSION`), and a `## X.Y.Z` entry in `CHANGELOG.md`. `scripts/verify-repo.sh` fails if the iOS and Mac versions differ.
 - Push the `vX.Y.Z` tag on the merged commit. `.github/workflows/release.yml` calls the shared `vaportown/.github` workflow at a pinned SHA; it signs, notarizes, and publishes an immutable GitHub release and the Sparkle appcast. Bump that SHA through a reviewed PR, never back to `@main`.
 - The bundled browser comes only from `Resources/Builtins/browser-release.json`. To move it, update the pin (version, source commit, and asset digest) and `LocalBrowserDiscovery.pinnedVersion` together; `scripts/stage-browser-release.py` admits the release and `scripts/verify-embedded-browser.py` checks the shipped bytes.
-- After the release run passes, install the zip to `/Applications`, relaunch, and check codesign, Gatekeeper, and `vapor doctor`.
+- After the release run passes, install the zip to `/Applications` and launch it with `open -g /Applications/Vapor.app`. This starts the menu bar app in the background and leaves its windows available. Check codesign, Gatekeeper, and `vapor doctor`. For menu bar changes, verify the signed app's status button shows an onscreen window on the dedicated UI runner.
 
 Apple targets use SwiftPM 6.2+ package traits to link only FluidAudio speech recognition. The Foundation-only client remains available to the Swift 6.0 Linux CI image through its versioned manifest.
 
@@ -124,6 +124,12 @@ Give it `SCRIPT=steps.json` and the app drives its own window (`Sources/VaporApp
 These journeys require macOS and render offscreen with activation prohibited. They inspect the Needs you, Working, and Ready sections, long project labels, many sessions with a multiline composer, attachment chips, finished-only history, the searchable project picker with worktrees, the menu bar count badge, and daemon-offline recovery affordances; they do not exercise network or click behavior. Run the scenario-server + `agent-desktop` harness above in the `mac-ui` lane for typing a two-line prompt (Return makes a new line and the field grows), keyboard dispatch with a task-row and Needs you assertion on Home, tab closing, inline Add account, and Settings navigation. No native UI harness may run directly on the owner's screen.
 
 The browser journey uses the shipping Home view with synthetic open tabs, an empty browser, stopped and missing installation states, and a recoverable error. The persistent browser open action (`vapor.browser.open`) stays available when `vapord` is offline; clicking a tab row shows that specific tab. `BrowserOpenTests` exercise typed `listTabs` -> `openTab` (only when empty) -> `showWindow` RPC, service-start failure, installer recovery, and repeated-click protection using a mock `URLSession` and injected process callbacks. Run headless native tests with full Xcode selected: `bash scripts/check-apple.sh` under `host-run --lane=mac-native --mode=heavy`. The journey requires the `mac-ui` lane even though its windows are never ordered onscreen; do not add `--local` to bypass placement.
+
+The `menu-bar-click-recovery` journey presses the registered status button while Vapor is hidden and the daemon is offline. It checks the panel on its display, dismisses it with a second click and Escape, then checks main-window recovery if the panel cannot stay ordered. CI runs the journey against the packaged debug app.
+
+```bash
+host-run --lane=mac-ui --mode=heavy --label=vapor-menu-bar --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk menu-bar-click-recovery
+```
 
 ## iOS view journey
 

@@ -87,6 +87,40 @@
         "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },
+    "menu-bar-click-recovery": {
+      "title": "Open Vapor from the menu bar after a hidden launch",
+      "start": "macOS with a logged-in WindowServer on the mac-ui lane. Uses the registered AppKit status button with a disconnected local fixture.",
+      "steps": [
+        {
+          "action": "Press the menu bar icon while Vapor is hidden and the daemon is offline.",
+          "expect": "Home appears below the menu bar and stays visible on the same display.",
+          "image": "01-open-hidden-app.png"
+        },
+        {
+          "action": "Press the icon again, reopen it, and press Escape.",
+          "expect": "Both dismissals leave the panel closed."
+        },
+        {
+          "action": "Press the icon and interrupt panel ordering through both presentation attempts.",
+          "expect": "The main Vapor window opens and shows its contents.",
+          "image": "02-recovered-main-window.png"
+        },
+        {
+          "action": "Close the recovery window, make the panel transparent, and press the menu bar icon again.",
+          "expect": "Vapor opens a visible main window even though the transparent panel was ordered in.",
+          "image": "03-transparent-panel-recovery.png"
+        }
+      ],
+      "run": [
+        "bash",
+        "scripts/replay-menu-bar.sh"
+      ],
+      "sources": [
+        "Sources/VaporApp/AppDelegate.swift",
+        "Sources/VaporApp/MenuBarJourney.swift",
+        "scripts/replay-menu-bar.sh"
+      ]
+    },
     "needs-you-badge": {
       "title": "Notice from the menu bar that a session needs you",
       "start": "Same offscreen runner. The badge is drawn only for sessions the daemon reports as waiting on a named request (permission, question, sign-in, limit or error).",

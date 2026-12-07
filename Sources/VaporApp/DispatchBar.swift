@@ -298,12 +298,12 @@ struct DispatchBar: View {
         chooser.allowsMultipleSelection = true
         chooser.prompt = "Attach"
         chooser.message = "Attach files, images or folders to the prompt"
-        store.isChoosingFiles = true
+        store.attachmentChooser = chooser
         let host = NSApp.keyWindow
         NSApp.activate(ignoringOtherApps: true)
         chooser.begin { response in
             Task { @MainActor in
-                store.isChoosingFiles = false
+                store.attachmentChooser = nil
                 if response == .OK {
                     let picked = ComposerAttachmentStore.importFileURLs(chooser.urls)
                     for attachment in picked

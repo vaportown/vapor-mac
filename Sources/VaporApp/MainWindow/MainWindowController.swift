@@ -72,7 +72,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     // MARK: - Showing
 
     /// Brings the window forward, optionally on a pane or a session.
-    func show(pane: MainPane? = nil, selecting taskId: String? = nil) {
+    func show(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
         let window = self.window ?? makeWindow()
         self.window = window
 
@@ -110,6 +110,16 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             // so New session cannot sit under the window buttons.
             model.windowButtonsInset = 78
             Self.measureChrome(window, into: model)
+        }
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+        if screen != nil, !window.isOnActiveSpace, !window.styleMask.contains(.fullScreen) {
+            window.collectionBehavior.insert(.moveToActiveSpace)
+        }
+        if let screen, !screen.visibleFrame.contains(NSPoint(x: window.frame.midX, y: window.frame.midY)),
+           !window.styleMask.contains(.fullScreen) {
+            var frame = window.frame
+            frame.origin = NSPoint(x: screen.visibleFrame.midX - frame.width / 2, y: screen.visibleFrame.midY - frame.height / 2)
+            window.setFrame(window.constrainFrameRect(frame, to: screen), display: false)
         }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

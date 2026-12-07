@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.11.4
+
+- Click the menu bar icon to open Vapor on the display you clicked, including after a hidden launch. If macOS cannot display the panel, Vapor opens its main window.
+
 ## 0.11.3
 
 - Install vapord 0.6.7 from Accounts to check signed-in status when syncing local logins. Managed Codex accounts can continue to verify on vapord 0.6.6 during the update.

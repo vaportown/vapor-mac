@@ -71,7 +71,8 @@ final class PoolStore {
     /// Bumped to ask the prompt field to take keyboard focus.
     var promptFocusRequest = 0
     /// A system file chooser is open: the panel must stay up while the person uses it.
-    var isChoosingFiles = false
+    var attachmentChooser: NSOpenPanel?
+    var isChoosingFiles: Bool { attachmentChooser != nil }
     var selectedProject: String?
     var selectedProvider: ProviderKind = .claude
     var shouldFocusPrompt = false
