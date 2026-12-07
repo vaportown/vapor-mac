@@ -9,7 +9,7 @@ def verify(build):
     if not {"VaporUI", "VaporMacCore", "VaporML"} <= modules.keys():
         raise ValueError("Missing compiler output for a shared shipping module")
     imports = {}
-    for response in (build / "Build/Intermediates.noindex").rglob("*-emit-module.d"):
+    for response in (build / "Build/Intermediates.noindex").rglob("*emit-module.d"):
         # The compiler writes a Make rule for the module and again for its documentation.
         # Only the module rule is needed. Parse escaped paths just as the compiler wrote them.
         for rule in response.read_text().splitlines():

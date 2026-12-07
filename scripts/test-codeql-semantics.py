@@ -64,7 +64,9 @@ class SwiftSemanticsTests(unittest.TestCase):
             for module in ["VaporUI", "VaporMacCore", "VaporML"]:
                 output = originals / f"{module}.swiftmodule"
                 output.write_bytes(b"swift module")
-                (records / f"{module}-emit-module.d").write_text(f"{output} : source.swift\n")
+                # Xcode and standalone Swift drivers use different separators.
+                separator = "." if module == "VaporML" else "-"
+                (records / f"{module}{separator}emit-module.d").write_text(f"{output} : source.swift\n")
             ui_deps = records / "VaporUI-emit-module.d"
             core = originals / "VaporMacCore.swiftmodule"
             line = f"{originals}/VaporUI.swiftmodule : {core} {originals}/VaporML.swiftmodule\n"
