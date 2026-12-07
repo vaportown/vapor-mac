@@ -908,7 +908,8 @@ public enum RexFocusHelper {
     ///
     /// Rex's `show` takes a session object or a session's label, not an id: a bare
     /// `show "session:…"` fails. So the session is looked up by the id vapord reports,
-    /// then by its label, and if neither is found Rex is at least brought forward. A
+    /// then by its label, and if neither works Rex is brought forward and the script
+    /// raises the error so the caller can report it. A
     /// daemon older than 0.5 sends no label and puts the label in the session field,
     /// which the second step covers.
     public static func appleScript(session: String, label: String?) -> String {
@@ -932,12 +933,30 @@ public enum RexFocusHelper {
             lines.append("\(indent)show \"\(name)\"")
         }
         if id.isEmpty {
-            lines += ["    on error", "        activate", "    end try"]
+            lines += [
+                "    on error errMsg number errNum",
+                "        activate",
+                "        error errMsg number errNum",
+                "    end try",
+            ]
         } else {
-            lines += ["        on error", "            activate", "        end try", "    end try"]
+            lines += [
+                "        on error errMsg number errNum",
+                "            activate",
+                "            error errMsg number errNum",
+                "        end try",
+                "    end try",
+            ]
         }
         lines.append("end tell")
         return lines.joined(separator: "\n")
+    }
+
+    /// What to tell the person when the script fails. -1743 is macOS refusing Automation.
+    public static func failureMessage(errorCode: Int) -> String {
+        errorCode == -1743
+            ? "Allow Vapor to control Rex in System Settings, Privacy & Security, Automation."
+            : "Rex could not switch to that session."
     }
 
     /// Makes text safe inside an AppleScript double-quoted string.

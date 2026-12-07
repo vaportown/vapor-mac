@@ -91,6 +91,12 @@ for swift_file in screens:
         if ".sheet(" in code and swift_file.name != "OnboardingSignInView.swift":
             errors.append(f"{swift_file}:{number}: retain navigation in the responsive surface")
 
+# The hardened app needs both to send Apple events; without them Open in Rex cannot pick a session.
+if "com.apple.security.automation.apple-events" not in (root / "Resources/Vapor.entitlements").read_text():
+    errors.append("Resources/Vapor.entitlements: missing the Apple events entitlement")
+if "NSAppleEventsUsageDescription" not in (root / "scripts/bundle-app.sh").read_text():
+    errors.append("scripts/bundle-app.sh: missing NSAppleEventsUsageDescription")
+
 if errors:
     print("verify-repo FAILED:", file=sys.stderr)
     for err in errors:
