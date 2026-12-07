@@ -94,7 +94,10 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/apple-toolchain.sh
-          vapor_swift_build --product Vapor --force-resolved-versions --jobs 2 -Xswiftc -j2 --disable-sandbox
+          # The extractor replays modules with its own Clang. Let each compiler
+          # build its modules instead of passing Apple's precompiled modules to it.
+          vapor_swift_build --product Vapor --force-resolved-versions --jobs 2 -Xswiftc -j2 --disable-sandbox \
+            -Xxcbuild SWIFT_ENABLE_EXPLICIT_MODULES=NO -Xxcbuild CLANG_ENABLE_EXPLICIT_MODULES=NO
           products="$(vapor_swift_build --show-bin-path)"
           test "$(xcrun lipo -archs "$products/Vapor")" = arm64
           df -h .
@@ -122,6 +125,7 @@ jobs:
           EXTERNAL_TOOLCHAINS_DIR="$registry" xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -jobs 2 -project VaporIOS.xcodeproj \
             -scheme VaporIOS -configuration Debug -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/ios-build" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO \
+            SWIFT_ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO \
             "TOOLCHAINS=$TOOLCHAINS \$(inherited)" "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build
           app="$RUNNER_TEMP/ios-build/Build/Products/Debug-iphoneos/Vapor.app"
           test "$(xcrun lipo -archs "$app/Vapor")" = arm64
