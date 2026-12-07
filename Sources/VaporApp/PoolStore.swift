@@ -252,6 +252,8 @@ final class PoolStore {
     private var syncUsageTask: Task<Void, Never>?
     private var lastUsageSyncAttemptSecs: UInt64 = 0
     var trailRunways = TrailRunways()
+    /// Claude account id to the email its local profile is signed in as.
+    var claudeEmails: [String: String] = [:]
     private var trailRead: UUID?
     private var usageSyncOperation: UUID?
     private var browserRefreshGeneration: UInt64 = 0
@@ -1273,6 +1275,7 @@ final class PoolStore {
             let result = try? await activeClient.fetchLocalTrailRunways()
             guard current() else { return }
             trailRunways = result ?? TrailRunways()
+            rememberEmails()
             let now = UInt64(Date().timeIntervalSince1970)
             if meters.allSatisfy({ trailRunways.hasEstimate(for: $0, at: now) }) { return }
         }
@@ -1532,6 +1535,11 @@ final class PoolStore {
         return await Task.detached { Self.restartLocalVaporDaemon().status }.value
     }
 
+    private func claimedAccountName(_ id: String) -> String {
+        guard let account = state.accounts.first(where: { $0.id == id }) else { return id }
+        return "\(account.provider.displayName) \(accountTitle(account))"
+    }
+
     func claimReset(accountId: String, hostId: String? = nil) async {
         let start = Date()
         let targetHostId = hostId ?? state.selectedHostId
@@ -1563,7 +1571,7 @@ final class PoolStore {
                 Task { await self?.claimReset(accountId: accountId, hostId: targetHostId) }
             }
             if ["restored", "submitted"].contains(resp.status) {
-                self.showNotice(VaporNotice(tone: .success, message: "Reset claimed for \(accountId)."))
+                self.showNotice(VaporNotice(tone: .success, message: "Reset claimed for \(self.claimedAccountName(accountId))."))
                 if self.state.hosts.count > 1 {
                     let delaySecs: Double = resp.status == "submitted" ? 2.5 : 0.2
                     Task { @MainActor [weak self] in

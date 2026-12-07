@@ -145,7 +145,7 @@ struct InlineAddAccountSection: View {
             if !store.connectionMode.isLocalLoopback {
                 RemoteAccountImportView()
             } else if provider == .antigravity {
-                Text("Antigravity uses this Mac’s active login. Sign in with agy, then sync accounts.")
+                Text("One Antigravity account per Mac: agy keeps a single login, so signing in to another replaces this one. Sign in with agy, then sync accounts.")
                     .font(VaporFont.regular(11))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)

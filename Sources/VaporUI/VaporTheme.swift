@@ -396,9 +396,8 @@ public struct VaporPrecisionMeter: View {
 
 // MARK: - Inline Usage Meter (one account row holds both windows)
 
-/// A quota window in ~70pt: label, a short bar and the percent used. The reset time is in
-/// the tooltip, and replaces the percent once the window is nearly spent, when it is the
-/// number that matters.
+/// A quota window in ~70pt: label, a short bar and the percent used. A spent window says
+/// when it resets instead; the row's hover card has both numbers.
 public struct VaporMiniMeter: View {
     public init(title: String, window: QuotaWindow, nowSecs: UInt64) { self.title = title; self.window = window; self.nowSecs = nowSecs }
     public let title: String
@@ -408,11 +407,8 @@ public struct VaporMiniMeter: View {
     public var body: some View {
         let fraction = window.clampedFractionUsed
         let barColor = VaporTheme.quotaColor(for: fraction)
-        let percent = Int(window.percentUsed.rounded())
-        let reset = window.resetsAtSecs.map {
-            DurationFormatter.formatResetCountdown(resetsAtSecs: $0, nowSecs: nowSecs)
-        }
-        let nearlySpent = fraction >= 0.90
+        let value = AccountPresentation.meterText(window, now: nowSecs)
+        let spent = AccountPresentation.isExhausted(window, now: nowSecs)
 
         HStack(spacing: 4) {
             Text(title)
@@ -430,20 +426,15 @@ public struct VaporMiniMeter: View {
             }
             .frame(width: 30, height: 3.5)
 
-            Text(nearlySpent ? (reset ?? "\(percent)%") : "\(percent)%")
+            Text(value)
                 .font(VaporFont.regular(10))
                 .monospacedDigit()
-                .foregroundStyle(nearlySpent ? VaporTheme.err : VaporTheme.inkMuted)
+                .foregroundStyle(spent ? VaporTheme.err : VaporTheme.inkMuted)
                 .lineLimit(1)
                 .frame(minWidth: 26, alignment: .trailing)
         }
-        .help(
-            "\(title) window · \(percent)% used" + (reset.map { " · resets in \($0)" } ?? "")
-        )
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(
-            "\(title) usage \(percent) percent" + (reset.map { ", resets in \($0)" } ?? "")
-        )
+        .accessibilityLabel("\(title) window \(spent ? "used up, " : "")\(value)")
     }
 }
 

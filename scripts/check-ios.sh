@@ -6,6 +6,7 @@ CONFIGURATION="${1:-Debug}"
 TARGET="${2:-simulator}"
 case "$CONFIGURATION" in Debug|Release) ;; *) echo "Expected Debug or Release" >&2; exit 2 ;; esac
 case "$TARGET" in
+  # Every Mac that runs these journeys is arm64; a generic build also compiles x86_64.
   simulator) PLATFORM='iOS Simulator'; SDK=iphonesimulator; BUILD_DIR="$ROOT_DIR/dist/ios-$CONFIGURATION" ;;
   device) PLATFORM=iOS; SDK=iphoneos; BUILD_DIR="$ROOT_DIR/dist/ios-device-$CONFIGURATION" ;;
   *) echo "Expected simulator or device" >&2; exit 2 ;;
@@ -29,7 +30,7 @@ mkdir -p VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
 cp "$ROOT_DIR/Package.resolved" VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -project VaporIOS.xcodeproj -scheme VaporIOS \
   -configuration "$CONFIGURATION" -destination "generic/platform=$PLATFORM" \
-  -derivedDataPath "$BUILD_DIR" CODE_SIGNING_ALLOWED=NO build
+  -derivedDataPath "$BUILD_DIR" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
 cmp "$ROOT_DIR/Resources/Builtins/VaporSwift-NOTICES.txt" "$PRODUCT/VaporSwift-NOTICES.txt"
 cmp "$ROOT_DIR/Resources/Builtins/VaporAppCore-NOTICES.txt" "$PRODUCT/VaporAppCore-NOTICES.txt"
 cmp "$ROOT_DIR/Vendor/WhistleEngine/Resources/whistle.cact" "$PRODUCT/VaporMac_WhistleEngine.bundle/whistle.cact"

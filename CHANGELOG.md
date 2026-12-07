@@ -2,10 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
-## 0.12.0
+## 0.11.6
 
-- Open Missions in Sessions to create a standing brief, set its fuel allowance and decide when it should return. Inspect each pass, answer a linked Forum question, pause work or add fuel on the owning host.
-- Preview model routing for a project and open an agent session to discuss your preferences on that host.
+- Accounts show the email each login is signed in as, including Claude profiles.
+- Rest the pointer on an account to see every quota window, when it resets and why it is not taking work. A used-up window now says when it resets, and its account's dot turns red.
+- Right Option starts dictation only when held on its own for a moment, so ⌥⌫ and other shortcuts no longer start the microphone.
+- A long prompt no longer overlaps its attachments.
 
 ## 0.11.5
 

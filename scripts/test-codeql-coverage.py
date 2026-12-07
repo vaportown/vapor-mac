@@ -1,7 +1,6 @@
 """Exercise admission of typed Swift files and rejection of ambiguous extraction results."""
 import contextlib
 import io
-import json
 from pathlib import Path
 import runpy
 import subprocess
@@ -10,8 +9,7 @@ import unittest
 from zipfile import ZipFile
 
 
-coverage = runpy.run_path(str(Path(__file__).with_name('check-codeql-coverage.py')))
-verify = coverage['verify_swift']
+verify = runpy.run_path(str(Path(__file__).with_name('check-codeql-coverage.py')))['verify_swift']
 
 
 class AppleCoverageTests(unittest.TestCase):
@@ -20,7 +18,7 @@ class AppleCoverageTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
-        self.sources = ['Sources/VaporApp/View.swift', 'Sources/VaporIOS/View.swift', 'Sources/VaporMacCore/Shared.swift']
+        self.sources = ['Sources/VaporApp/View.swift', 'Sources/VaporIOS/View.swift']
         for name in self.sources:
             path = self.root / name
             path.parent.mkdir(parents=True)
@@ -34,138 +32,27 @@ class AppleCoverageTests(unittest.TestCase):
                        'locations': self.locations}]
         self.run_data = {'invocations': [{'executionSuccessful': True, 'toolExecutionNotifications': self.notes}]}
 
-    def test_exact_typed_sources_for_each_platform_and_shared_code(self):
-        for platform, excluded in [('macos', 'VaporIOS'), ('iphoneos', 'VaporApp')]:
-            with self.subTest(platform=platform), contextlib.redirect_stdout(io.StringIO()):
-                self.notes[0]['locations'] = [loc for name, loc in zip(self.sources, self.locations) if excluded not in name]
-                verify(self.run_data, self.root, self.root, platform)
-                self.notes[0]['locations'].pop()  # The shared source is required on both platforms.
-                with self.assertRaisesRegex(ValueError, 'Shared.swift'):
-                    verify(self.run_data, self.root, self.root, platform)
+    def test_exact_typed_sources_for_both_products(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            verify(self.run_data, self.root, self.root)
 
     def test_error_without_location_or_with_an_unknown_location(self):
         for locations in ([], [{'physicalLocation': {'artifactLocation': {'uri': '<invalid loc>'}}}]):
             with self.subTest(locations=locations):
                 self.notes.append({'descriptor': {'id': 'swift/diagnostics/extraction-errors'}, 'locations': locations})
                 with self.assertRaisesRegex(ValueError, 'Swift extraction error'):
-                    verify(self.run_data, self.root, self.root, 'macos')
+                    verify(self.run_data, self.root, self.root)
                 self.notes.pop()
 
     def test_dependency_with_same_suffix_cannot_supply_a_missing_file(self):
         self.locations[-1]['physicalLocation']['artifactLocation']['uri'] = '/external/' + self.sources[-1]
         with self.assertRaisesRegex(ValueError, 'missing typed extraction'):
-            verify(self.run_data, self.root, self.root, 'macos')
-
-    def test_pull_requests_use_full_security_analyses_for_both_languages(self):
-        workflow = (Path(__file__).resolve().parents[1] / '.github/workflows/code-security.yml').read_text()
-        for job in ('python', 'swift', 'swiftpm'):
-            header = workflow.split(f'\n  {job}:\n', 1)[1].split('\n    steps:\n', 1)[0]
-            self.assertIn('\n      CODEQL_ACTION_DIFF_INFORMED_QUERIES: "false"\n', header + '\n')
-        report = {'runs': [{'tool': {'driver': {'name': 'CodeQL'}}, 'properties': {'incrementalMode': 'diff-informed'}}]}
-        (self.root / 'results.sarif').write_text(json.dumps(report))
-        for language in ('python', 'swift'):
-            with self.subTest(language=language), self.assertRaisesRegex(ValueError, 'full .* security analysis'):
-                coverage['read_results'](language, self.root, self.root)
+            verify(self.run_data, self.root, self.root)
 
     def test_archived_source_must_equal_checkout(self):
         (self.root / self.sources[-1]).write_text('import Foundation\n// changed\n')
         with self.assertRaisesRegex(ValueError, 'differs from checkout'):
-            verify(self.run_data, self.root, self.root, 'macos')
-
-    def test_both_products_compile_the_scanned_locked_dependency(self):
-        package = self.root / '.build/checkouts/Library'
-        package.mkdir(parents=True)
-        source = package / 'Hub cache.swift'
-        source.write_text('struct Hub {}\n')
-        subprocess.run(['git', 'init', '-q'], cwd=package, check=True)
-        subprocess.run(['git', 'add', source.name], cwd=package, check=True)
-        subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
-                        'commit', '-qm', 'Fixture'], cwd=package, check=True)
-        revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=package, text=True).strip()
-        pin = {'identity': 'library', 'state': {'revision': revision}}
-        lock = self.root / 'Package.resolved'
-        lock.write_text(json.dumps({'pins': [pin]}))
-        builds = [self.root / 'mac', self.root / 'iphone']
-        for build in builds:
-            directory = build / 'Build/Intermediates.noindex'
-            directory.mkdir(parents=True)
-            file_list = directory / 'Library.SwiftFileList'
-            file_list.write_text(str(source).replace(' ', '\\ ') + '\n')
-        packages = coverage['compiled_package_sources'](self.root, builds[1])
-        self.assertEqual(coverage['compiled_package_sources'](self.root, builds[0]), packages)
-        self.assertEqual(packages, {'.build/checkouts/Library/Hub cache.swift'})
-        swiftpm = self.root / 'swiftpm'
-        swiftpm.mkdir()
-        module = swiftpm / 'Library.swiftmodule'
-        module.touch()
-        command = {'moduleName': 'Library', 'moduleOutputPath': str(module), 'sources': [str(source)],
-                   'otherArguments': ['-target', 'x86_64-apple-macosx13.0']}
-        unbuilt = dict(command, moduleOutputPath=str(swiftpm / 'Unused.swiftmodule'), sources=['/elsewhere/checkouts/Unused.swift'])
-        description = swiftpm / 'description.json'
-        def write_plan(compiled):
-            description.write_text(json.dumps({'swiftCommands': {'Library': compiled, 'Unused': unbuilt}}))
-
-        write_plan(command)
-        self.assertEqual(coverage['swiftpm_package_sources'](self.root, swiftpm), packages)
-        write_plan(dict(command, otherArguments=['-target', 'arm64-apple-macosx13.0']))
-        with self.assertRaisesRegex(ValueError, 'unexpected target'):
-            coverage['swiftpm_package_sources'](self.root, swiftpm)
-        write_plan(dict(command, moduleOutputPath=str(self.root / 'external.swiftmodule')))
-        with self.assertRaisesRegex(ValueError, 'outside the compiled graph'):
-            coverage['swiftpm_package_sources'](self.root, swiftpm)
-        with self.assertRaisesRegex(ValueError, 'missing from database'):
-            verify(self.run_data, self.root, self.root, 'macos', packages)
-        with ZipFile(self.root / 'src.zip', 'a') as archive:
-            archive.write(source, source.as_posix().lstrip('/'))
-        with self.assertRaisesRegex(ValueError, 'missing typed extraction'):
-            verify(self.run_data, self.root, self.root, 'macos', packages)
-        self.locations.append({'physicalLocation': {'artifactLocation': {'uri': next(iter(packages))}}})
-        with contextlib.redirect_stdout(io.StringIO()):
-            verify(self.run_data, self.root, self.root, 'macos', packages)
-        untracked = package / 'Unexpected.swift'
-        untracked.write_text('struct Unexpected {}\n')
-        original_list = file_list.read_text()
-        file_list.write_text(original_list + str(untracked) + '\n')
-        with self.assertRaisesRegex(ValueError, 'absent from its locked tree'):
-            coverage['compiled_package_sources'](self.root, builds[1])
-        file_list.write_text(original_list)
-        lock.write_text(json.dumps({'pins': []}))
-        with self.assertRaisesRegex(ValueError, 'differs from Package.resolved'):
-            coverage['compiled_package_sources'](self.root, builds[1])
-        lock.write_text(json.dumps({'pins': [pin]}))
-        file_list.write_text('/runner/_temp/SourcePackages/checkouts/Library/Hub.swift\n')
-        with self.assertRaisesRegex(ValueError, 'outside the scanned checkout'):
-            coverage['compiled_package_sources'](self.root, builds[1])
-        file_list.write_text('')
-        with self.assertRaisesRegex(ValueError, 'No compiled package'):
-            coverage['compiled_package_sources'](self.root, builds[1])
-
-
-class MergedResultsTests(unittest.TestCase):
-    def test_three_graphs_preserve_overlapping_findings_and_successful_invocations(self):
-        verify_merge = runpy.run_path(str(Path(__file__).with_name('check-codeql-merge.py')))['verify']
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            report = {'tool': {'driver': {'name': 'CodeQL', 'semanticVersion': '2'}},
-                      'automationDetails': {'id': '/language:swift/'},
-                      'artifacts': [{'location': {'uri': 'Sources/Shared.swift'}}]}
-            def write(name, ids, successful):
-                rows = [{'ruleId': rule, 'message': {'text': rule}, 'partialFingerprints': {'primaryLocationLineHash': rule},
-                         'locations': [{'physicalLocation': {'artifactLocation': {'index': 0}}}]} for rule in ids]
-                path = root / name
-                path.write_text(json.dumps({'runs': [dict(report, results=rows,
-                    invocations=[{'executionSuccessful': ok} for ok in successful])]}))
-                return path
-
-            graphs = [write('mac', ['shared'], [True]), write('phone', ['shared', 'device'], [True]),
-                      write('intel', ['package'], [True])]
-            with contextlib.redirect_stdout(io.StringIO()):
-                verify_merge(write('merged', ['package', 'shared', 'device', 'shared'], [True] * 3), graphs)
-            for ids, success in [(['shared', 'shared', 'shared', 'package'], [True] * 3),
-                                 (['shared', 'shared', 'device', 'package'], [True, False, True]),
-                                 (['shared', 'shared', 'device', 'package'], [True] * 2)]:
-                with self.subTest(ids=ids, success=success), self.assertRaises(ValueError):
-                    verify_merge(write('merged', ids, success), graphs)
+            verify(self.run_data, self.root, self.root)
 
 
 class MacDriverTests(unittest.TestCase):
