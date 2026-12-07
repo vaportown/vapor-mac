@@ -1075,7 +1075,7 @@ final class PoolStore {
             )
             let sessionFound = !resp.rexSession.isEmpty
             if resp.needsAppActivate, isLocal, sessionFound {
-                Self.activateRex(session: resp.rexSession, label: resp.rexSessionLabel)
+                self.activateRex(session: resp.rexSession, label: resp.rexSessionLabel)
             }
             if !resp.focusedBlock {
                 if !sessionFound {
@@ -1196,14 +1196,22 @@ final class PoolStore {
         NSWorkspace.shared.activateFileViewerSelecting([revealTarget])
     }
 
-    private static func activateRex(session: String, label: String?) {
+    private func activateRex(session: String, label: String?) {
         let scriptSource = RexFocusHelper.appleScript(session: session, label: label)
         Task.detached(priority: .userInitiated) {
+            var errorInfo: NSDictionary?
             if let script = NSAppleScript(source: scriptSource) {
-                var errorInfo: NSDictionary?
                 script.executeAndReturnError(&errorInfo)
             }
+            let errorCode = errorInfo?[NSAppleScript.errorNumber] as? Int
             await MainActor.run {
+                if let errorCode {
+                    self.recorder.record(level: .warn, event: "focus_task_script", detail: "code=\(errorCode)")
+                    self.showNotice(VaporNotice(
+                        tone: .warning,
+                        message: RexFocusHelper.failureMessage(errorCode: errorCode)
+                    ))
+                }
                 let rexURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.superlogical.rex")
                     ?? {
                         let fallback = URL(fileURLWithPath: "/Applications/Rex.app")

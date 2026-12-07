@@ -265,6 +265,8 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <string>${BUILD_NUMBER}</string>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Show the session you open in Rex.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Dictate a prompt using on-device speech recognition.</string>
   <key>LSUIElement</key>

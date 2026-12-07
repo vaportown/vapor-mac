@@ -502,8 +502,9 @@ final class PoolReducerAndHelpersTests: XCTestCase {
                 on error
                     try
                         show "api"
-                    on error
+                    on error errMsg number errNum
                         activate
+                        error errMsg number errNum
                     end try
                 end try
             end tell
@@ -520,8 +521,9 @@ final class PoolReducerAndHelpersTests: XCTestCase {
             tell application "Rex"
                 try
                     show "api"
-                on error
+                on error errMsg number errNum
                     activate
+                    error errMsg number errNum
                 end try
             end tell
             """
@@ -532,6 +534,11 @@ final class PoolReducerAndHelpersTests: XCTestCase {
             RexFocusHelper.appleScript(session: #"a"b"#, label: #"x" & (do shell script "id") & ""#)
                 .contains(#"show "x\" & (do shell script \"id\") & \"""#)
         )
+    }
+
+    func testRexFocusFailureNamesTheAutomationSetting() {
+        XCTAssertTrue(RexFocusHelper.failureMessage(errorCode: -1743).contains("Automation"))
+        XCTAssertFalse(RexFocusHelper.failureMessage(errorCode: -1728).contains("Automation"))
     }
 
     func testLocalVaporCLIDiscoveryCandidatesAndLookup() {
