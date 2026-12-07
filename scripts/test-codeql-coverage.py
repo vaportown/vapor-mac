@@ -90,14 +90,21 @@ class MacDriverTests(unittest.TestCase):
                 self.file_list.write_text('\n'.join(str(path) for path in files))
                 self.check(self.driver)
 
+    def test_partial_repeat_of_a_complete_invocation(self):
+        partial = self.root / 'partial.SwiftFileList'
+        partial.write_text(str(next(iter(self.sources))))
+        repeat = self.driver.replace(str(self.file_list), str(partial))
+        self.check(self.driver + '\n' + repeat)
+
     def test_two_partial_drivers_cannot_substitute_for_the_shipping_target(self):
         main, view = sorted(self.sources)
         second = self.root / 'Helper.SwiftFileList'
         self.file_list.write_text(str(main))
         second.write_text(str(view))
-        helper = self.driver.replace('-module-name Vapor ', '-module-name Helper ').replace(str(self.file_list), str(second))
-        with self.assertRaisesRegex(ValueError, 'No Mac driver compiled every shipping source'):
-            self.check(self.driver + '\n' + helper)
+        for name in ('Helper', 'Vapor'):
+            helper = self.driver.replace('-module-name Vapor ', f'-module-name {name} ').replace(str(self.file_list), str(second))
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, 'No Mac driver compiled every shipping source'):
+                self.check(self.driver + '\n' + helper)
 
 
 if __name__ == '__main__':

@@ -16,7 +16,7 @@ def tracked_swift_sources(directory):
 def check(log, expected):
     explicit_flags = {'-explicit-module-build', '-explicit-swift-module-map-file', '-emit-pcm'}
     modules = set()
-    matched = {}
+    matched = []
     with log.open(errors='replace') as lines:
         for line in lines:
             if (line.lstrip().startswith(('PrecompileModule ', 'SwiftExplicitDependency'))
@@ -34,12 +34,12 @@ def check(log, expected):
             for path in lists:
                 inputs.update(Path(name.strip('"')).resolve() for name in path.read_text().splitlines() if name)
             if overlap := expected & inputs:
-                matched[module] = overlap
+                matched.append(overlap)
                 paths = ', '.join(str(path) for path in lists)
                 print(f'{module}: {len(overlap)}/{len(expected)} tracked inputs in {paths}')
 
-    if expected not in matched.values():
-        closest = max(matched.values(), key=len, default=set())
+    if expected not in matched:
+        closest = max(matched, key=len, default=set())
         missing = sorted(str(path) for path in expected - closest)
         raise ValueError(f'No Mac driver compiled every shipping source; missing {missing}. Modules: {sorted(modules)}')
     print(f'Verified {len(modules)} arm64 macOS modules and one driver with all {len(expected)} shipping Swift sources')
