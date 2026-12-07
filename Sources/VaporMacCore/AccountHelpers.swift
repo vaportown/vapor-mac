@@ -285,17 +285,22 @@ public enum AccountDisplayFormatter {
 public enum LocalDaemonDiscovery {
     /// The `vapor`/`vapord` release this app is built against. Its tag is immutable, so the
     /// installer script and the checksummed archive it fetches can't change under users.
-    public static let pinnedRelease = "v0.6.6"
+    public static let pinnedRelease = "v0.6.7"
     public static let installCommand = "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/\(pinnedRelease)/scripts/install.sh | VAPOR_VERSION=\(pinnedRelease) sh"
 
-    public static func needsAccountDiscoveryUpdate(_ version: String?) -> Bool { supportsAccountDiscovery(version) == false }
+    public static func needsAccountDiscoveryUpdate(_ version: String?) -> Bool {
+        meetsMinimum(version, String(pinnedRelease.dropFirst())) == false
+    }
 
     public static func supportsAccountDiscovery(_ version: String?) -> Bool? {
+        meetsMinimum(version, "0.6.6")
+    }
+
+    private static func meetsMinimum(_ version: String?, _ minimum: String) -> Bool? {
         guard let version else { return nil }
         let numeric = version.split(separator: "-").first.map(String.init) ?? version
         guard numeric.split(separator: ".").count == 3,
               numeric.split(separator: ".").allSatisfy({ UInt($0) != nil }) else { return nil }
-        let minimum = String(pinnedRelease.dropFirst())
         return numeric.compare(minimum, options: .numeric) != .orderedAscending
             && !(version.contains("-") && numeric == minimum)
     }

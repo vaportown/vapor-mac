@@ -420,7 +420,7 @@ struct AccountsSection: View {
     private var discoveryStatus: some View {
         if LocalDaemonDiscovery.needsAccountDiscoveryUpdate(store.daemonVersion) {
             HStack(alignment: .top, spacing: 8) {
-                Text("Managed logins need vapord \(LocalDaemonDiscovery.pinnedRelease). After updating, restart vapord when sessions finish.")
+                Text("Update to vapord \(LocalDaemonDiscovery.pinnedRelease) to check which local logins are signed in. Restart vapord when sessions finish.")
                     .font(VaporFont.regular(11))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)

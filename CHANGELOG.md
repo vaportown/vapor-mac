@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.11.3
+
+- Install vapord 0.6.7 from Accounts to check signed-in status when syncing local logins. Managed Codex accounts can continue to verify on vapord 0.6.6 during the update.
+
 ## 0.11.2
 
 - Discover Claude Code, Codex, and Antigravity logins when a new local pool connects. Sync accounts again after signing in to see which seats were added, already known, or unavailable.
