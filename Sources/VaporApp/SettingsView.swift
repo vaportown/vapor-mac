@@ -80,12 +80,12 @@ struct SettingsView: View {
                             )
 
                         HStack(spacing: 8) {
-                            Button("Save & Reconnect") {
+                            Button("Save & reconnect") {
                                 saveURL()
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
 
-                            Button("Reset Default") {
+                            Button("Reset default") {
                                 urlDraft = DaemonEndpoint.defaultLocal.rawString
                                 saveURL()
                             }
@@ -163,7 +163,7 @@ struct SettingsView: View {
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                             .disabled(store.isBusy || !isConnected)
 
-                            Button("Copy Diagnostics") {
+                            Button("Copy diagnostics") {
                                 copyDiagnostics()
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -171,7 +171,7 @@ struct SettingsView: View {
                         }
 
                         HStack(spacing: 8) {
-                            Button("Check for Updates...") {
+                            Button("Check for updates...") {
                                 onCheckForUpdates()
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))

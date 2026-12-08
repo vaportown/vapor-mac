@@ -3,5 +3,7 @@
     "account": 16,
     "task": 8
   },
-  "verified": []
+  "verified": [
+    "naming.session.sense"
+  ]
 }

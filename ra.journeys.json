@@ -220,7 +220,7 @@
         },
         {
           "action": "Open a harness row overflow menu.",
-          "expect": "Connect Reset Browser, Pause Routing, and Remove harness appear at full width with zero text truncation.",
+          "expect": "Connect reset browser, Pause routing, and Remove harness appear at full width with zero text truncation.",
           "image": "14-account-menu-open.png"
         },
         {

@@ -160,11 +160,11 @@ struct AddAccountView: View {
                 let inlineCmd = plan.terminalCommand
 
                 HStack(spacing: 8) {
-                    Button("Open Terminal to Sign In") {
+                    Button("Open Terminal to sign in") {
                         guard store.connectionMode.isLocalLoopback else { return }
                         do {
                             try TerminalLauncher.launch(plan: plan)
-                            statusMessage = "Complete sign-in in Terminal, then click Verify & Add."
+                            statusMessage = "Complete sign-in in Terminal, then click Verify & add to pool."
                         } catch {
                             statusMessage = error.localizedDescription
                         }
@@ -172,14 +172,14 @@ struct AddAccountView: View {
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted))
                     .disabled(isLabelEmpty)
 
-                    Button(copied ? "Copied" : "Copy Cmd") {
+                    Button(copied ? "Copied" : "Copy command") {
                         copyToClipboard(inlineCmd)
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                     .disabled(isLabelEmpty)
                 }
 
-                Button("Verify & Add to Pool") {
+                Button("Verify & add to pool") {
                     Task { await verifyAndAdd(plan: plan) }
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .accent))

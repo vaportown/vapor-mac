@@ -225,7 +225,7 @@ struct AccountsSection: View {
                                 menuItems.append(
                                     VaporMenuItem(
                                         id: "check-reset.\(account.id)",
-                                        title: "Check for Reset",
+                                        title: "Check for reset",
                                         glyph: .refresh,
                                         action: {
                                             Task { await store.claimReset(accountId: account.id, hostId: accountHostId) }
@@ -254,8 +254,8 @@ struct AccountsSection: View {
                             if let sibling, let siblingHostId = sibling.hostId {
                                 let hostName = store.state.hosts.first(where: { $0.hostId == siblingHostId })?.name ?? siblingHostId
                                 let title = sibling.usage?.earnedResetAvailable == true
-                                    ? "Claim Reset via \(hostName)"
-                                    : "Check Reset via \(hostName)"
+                                    ? "Claim reset via \(hostName)"
+                                    : "Check reset via \(hostName)"
                                 menuItems.append(
                                     VaporMenuItem(
                                         id: "sibling-reset.\(account.id).\(siblingHostId)",
@@ -271,13 +271,13 @@ struct AccountsSection: View {
                         let pauseItem: VaporMenuItem = account.readiness.isHeld
                             ? VaporMenuItem(
                                 id: "unhold.\(account.id)",
-                                title: "Resume Routing",
+                                title: "Resume routing",
                                 glyph: .play,
                                 action: { Task { await store.unholdAccount(id: account.id, hostId: account.hostId ?? account.pinnedHost) } }
                             )
                             : VaporMenuItem(
                                 id: "hold.\(account.id)",
-                                title: "Pause Routing",
+                                title: "Pause routing",
                                 glyph: .pause,
                                 action: { Task { await store.holdAccount(id: account.id, hostId: account.hostId ?? account.pinnedHost) } }
                             )

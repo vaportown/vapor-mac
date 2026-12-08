@@ -259,13 +259,13 @@ enum SnapshotRenderer {
                     items: [
                         VaporMenuItem(
                             id: "signin-reset.claude:work",
-                            title: "Connect Reset Browser",
+                            title: "Connect reset browser",
                             glyph: .key,
                             action: {}
                         ),
                         VaporMenuItem(
                             id: "hold.claude:work",
-                            title: "Pause Routing",
+                            title: "Pause routing",
                             glyph: .pause,
                             action: {}
                         ),

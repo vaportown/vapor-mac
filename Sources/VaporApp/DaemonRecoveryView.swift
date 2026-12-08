@@ -74,7 +74,7 @@ struct DaemonRecoveryView: View {
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                         }
                     } else {
-                        Text("Install vapor & vapord locally to manage your pool of harnesses.")
+                        Text("Install vapor & vapord locally to manage your harnesses.")
                             .font(VaporFont.regular(12.5))
                             .foregroundStyle(VaporTheme.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)

@@ -67,11 +67,11 @@ Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://gith
   </tr>
   <tr>
     <td><img alt="The add-harness form: Claude or Codex, an optional nickname, and a Sign In button." src="docs/images/add-account.png" /></td>
-    <td><img alt="A harness menu: Connect Reset Browser, Pause Routing, and Remove harness. Another harness shows Claim Reset." src="docs/images/account-menu.png" /></td>
+    <td><img alt="A harness menu: Connect reset browser, Pause routing, and Remove harness. Another harness shows Claim Reset." src="docs/images/account-menu.png" /></td>
   </tr>
   <tr>
     <td><strong>Add harnesses.</strong> <em>Sync harnesses</em> adds the provider logins signed in on disk. <em>Add harness</em> creates an isolated config folder for another Claude or Codex login and opens the provider's sign-in.</td>
-    <td><strong>Claim resets and hold harnesses.</strong> Harnesses with a banked Codex reset or an eligible Claude reset display <em>Claim Reset</em>. <em>Pause Routing</em> holds new sessions off a harness.</td>
+    <td><strong>Claim resets and hold harnesses.</strong> Harnesses with a banked Codex reset or an eligible Claude reset display <em>Claim Reset</em>. <em>Pause routing</em> holds new sessions off a harness.</td>
   </tr>
 </table>
 

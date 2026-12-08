@@ -29,7 +29,7 @@ public struct MissionJourneyView: View {
             let mission = try MissionWire.decode(VaporMission.self, from: Data(payload.utf8))
             let question = scene == .answerReceived
                 ? #"{"id":"q-preset","project":"sample","audience":"owner","author":"mission","question":"Which preset opens the guide?","answer":"Lantern","answered_by":"owner","promoted_decision_id":"decision-1","created_at_secs":12,"updated_at_secs":23}"#
-                : #"{"id":"q-23","project":"app","audience":"owner","author":"designer","question":"Can people try the app before connecting an account?","created_at_secs":12,"updated_at_secs":12}"#
+                : #"{"id":"q-23","project":"app","audience":"owner","author":"designer","question":"Can people try the app before they sign in?","created_at_secs":12,"updated_at_secs":12}"#
             model.current = mission
             model.rows = [mission]
             model.loaded = true
