@@ -288,6 +288,44 @@ public enum LocalDaemonDiscovery {
     public static let pinnedRelease = "v0.7.7"
     public static let installCommand = "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/\(pinnedRelease)/scripts/install.sh | VAPOR_VERSION=\(pinnedRelease) sh"
 
+    /// Run the same destination check in Terminal and when the user copies the update
+    /// command. The running daemon keeps its old version until its sessions finish.
+    public static var updateCommand: String {
+        #"""
+        (
+          set -eu
+          dir="${VAPOR_INSTALL_DIR:-$HOME/.local/bin}"
+          ready=0
+          for name in vapor vapord; do
+            bin="$dir/$name"
+            if [ ! -e "$bin" ] && [ ! -L "$bin" ]; then continue; fi
+            version=$("$bin" --version) || { echo "Cannot verify $bin. Check the staged installation." >&2; exit 1; }
+            relation=$(printf '%s\n' "$version" | awk -v name="$name" -v target="\#(pinnedRelease.dropFirst())" '
+              NF == 2 && $1 == name && $2 ~ /^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*)?([+][A-Za-z0-9-]+([.][A-Za-z0-9-]+)*)?$/ {
+                core=$2; sub(/[-+].*/, "", core)
+                split(core, actual, "[.]"); split(target, pin, "[.]")
+                for (i=1; i<=3; i++) {
+                  if (actual[i]+0 > pin[i]+0) { print "newer"; next }
+                  if (actual[i]+0 < pin[i]+0) { print "older"; next }
+                }
+                print (substr($2, length(core)+1, 1) == "-" ? "older" : "current")
+              }')
+            case "$relation" in
+              newer) echo "$bin already contains $version. Keep the newer installation and restart vapord after active sessions finish."; exit 0 ;;
+              current) ready=$((ready+1)) ;;
+              older) ;;
+              *) echo "Cannot verify the version of $bin. Check the staged installation." >&2; exit 1 ;;
+            esac
+          done
+          if [ "$ready" -eq 2 ]; then
+            echo "Vapor \#(pinnedRelease) is installed. Restart vapord after active sessions finish."
+          else
+            \#(installCommand)
+          fi
+        )
+        """#
+    }
+
     private struct HostVersion: Sendable {
         let number: (Int, Int, Int)
         let isPrerelease: Bool
@@ -339,18 +377,21 @@ public enum LocalDaemonDiscovery {
     }
 
     /// Self-deleting zsh script launched in Terminal.app to install `vapor` & `vapord`.
-    public static func installScript() -> String {
-        """
-        #!/bin/zsh -l
-        trap 'rm -f "$0"' EXIT
-        set -euo pipefail
-        echo "Installing Vapor daemon (vapord)..."
+    public static func installScript(updating: Bool = false) -> String {
+        let command = updating ? updateCommand : """
         \(installCommand)
         if [[ ! -e "$HOME/Library/LaunchAgents/town.vapor.vapord.plist" ]] &&
            ! launchctl print "gui/$(id -u)/town.vapor.vapord" >/dev/null 2>&1 &&
            ! curl --fail --silent --max-time 2 http://127.0.0.1:7845/v1/health >/dev/null; then
-            "$HOME/.local/bin/vapor" daemon install
+            "${VAPOR_INSTALL_DIR:-$HOME/.local/bin}/vapor" daemon install
         fi
+        """
+        return """
+        #!/bin/zsh -l
+        trap 'rm -f "$0"' EXIT
+        set -euo pipefail
+        echo "Installing Vapor daemon (vapord)..."
+        \(command)
         """ + "\n"
     }
 

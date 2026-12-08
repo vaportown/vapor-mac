@@ -1832,7 +1832,7 @@ final class PoolStore {
         }
         do {
             try TerminalLauncher.launchScript(
-                LocalDaemonDiscovery.installScript(),
+                LocalDaemonDiscovery.installScript(updating: expectedVersion != nil),
                 prefix: "vapor-daemon-install"
             )
             recorder.record(level: .info, event: "install_local_daemon", detail: "launched_terminal_script")
@@ -1843,7 +1843,7 @@ final class PoolStore {
                     message: error.localizedDescription,
                     primaryAction: VaporNoticeAction(label: "Copy Command") {
                         NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(LocalDaemonDiscovery.installCommand, forType: .string)
+                        NSPasteboard.general.setString(expectedVersion == nil ? LocalDaemonDiscovery.installCommand : LocalDaemonDiscovery.updateCommand, forType: .string)
                     }
                 )
             )
