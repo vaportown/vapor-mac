@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.12.4
+
+- The menu bar panel is one page. The Activity tab, its copy in Settings, and the footer's browser button are gone; `⌘⇧B` still opens Vapor Browser.
+- Attachments stay on one line in the prompt field. Chips shorten to "Image", then to an icon, then to a count, so they no longer wrap over the project picker.
+- The `⌘↩` hint sits in the prompt field beside the attachments, and images have a picture icon.
+
 ## 0.12.3
 
 - Record your own shortcut for opening Vapor in Settings under Shortcut. Command-Shift-V stays the default, a new shortcut works as soon as you record it, and Restore default and Turn off shortcut sit beside it. If macOS refuses a shortcut, Settings says so and Vapor keeps the shortcut that works.
