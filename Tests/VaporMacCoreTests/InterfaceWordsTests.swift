@@ -32,6 +32,14 @@ final class InterfaceWordsTests: XCTestCase {
     ]
 
     static let retired = #"\b([Aa]ccounts?|ACCOUNTS?|[Tt]asks?|TASKS?|[Ss]eats?|SEATS?)\b"#
+    // Compiled once: the scan checks many strings.
+    static let retiredPattern = try! NSRegularExpression(pattern: retired)
+
+    /// Finds the lines worth reading closely: one that holds the letters of a retired word
+    /// in any case, or one that opens or closes a multi-line literal. Every other line
+    /// holds no retired word and changes nothing about the lines after it.
+    static let worthReading = try! NSRegularExpression(
+        pattern: #"\"\"\"|account|task|seat"#, options: [.caseInsensitive])
 
     func testInterfaceTextSaysHarnessAndSession() throws {
         let root = URL(fileURLWithPath: #filePath)
@@ -47,7 +55,7 @@ final class InterfaceWordsTests: XCTestCase {
             if Self.excludedPaths.contains(where: { path.hasPrefix($0) }) { continue }
             scanned += 1
             let source = try String(contentsOf: file, encoding: .utf8)
-            for (line, text) in Self.readableText(in: source) where Self.usesRetiredWord(text) {
+            for (line, text) in Self.retiredUses(in: source) {
                 found.append("\(path):\(line): \(text)")
             }
         }
@@ -74,6 +82,23 @@ final class InterfaceWordsTests: XCTestCase {
         XCTAssertEqual(texts(##"let q = #"{"q":"Which account?"}"#"##), [#"{"q":"Which account?"}"#])
         XCTAssertEqual(texts("let s = \"\"\"\n    Sync your accounts\n    \\(task.id)\n    \"\"\"\nText(\"Done\")"),
                        ["Sync your accounts", "Done"])
+        // The cheap scan agrees with the full one, line numbers included.
+        let sample = """
+            Text("Done")
+            Text("Add account") // Text("Old task")
+            // Text("No seats")
+            let help = \"\"\"
+                Sync your Tasks
+                \\(task.id) is fine
+                \"\"\"
+            .accessibilityIdentifier("vapor.accounts.inlineAdd")
+            Button("Dismiss Task") {}; Text("Verify this SEAT")
+            """
+        let full = Self.readableText(in: sample).filter { Self.usesRetiredWord($0.1) }
+        XCTAssertEqual(full.map(\.1), ["Add account", "Sync your Tasks", "Dismiss Task", "Verify this SEAT"])
+        XCTAssertEqual(full.map(\.0), [2, 5, 9, 9])
+        XCTAssertEqual(Self.retiredUses(in: sample).map(\.1), full.map(\.1))
+        XCTAssertEqual(Self.retiredUses(in: sample).map(\.0), full.map(\.0))
         XCTAssertTrue(Self.usesRetiredWord("No active tasks"))
         XCTAssertTrue(Self.usesRetiredWord("Verify this seat"))
         XCTAssertFalse(Self.usesRetiredWord("Revoke this device in your vapor.town account."))
@@ -85,7 +110,29 @@ final class InterfaceWordsTests: XCTestCase {
         if kept.contains(text) { return false }
         var rest = text
         for phrase in keptPhrases { rest = rest.replacingOccurrences(of: phrase, with: "") }
-        return rest.range(of: retired, options: .regularExpression) != nil
+        return retiredPattern.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)) != nil
+    }
+
+    /// The readable text in a source file that uses a retired word, with its line number.
+    /// It gives what `readableText` filtered by `usesRetiredWord` gives, and reads closely
+    /// only the lines `worthReading` finds, so a scan of every source file stays cheap.
+    static func retiredUses(in source: String) -> [(Int, String)] {
+        let whole = NSString(string: source)
+        var results: [(Int, String)] = []
+        var inBlock = false
+        var next = 0
+        for match in worthReading.matches(in: source, range: NSRange(location: 0, length: whole.length)) {
+            // Several matches on one line read that line once.
+            guard match.range.location >= next else { continue }
+            let range = whole.lineRange(for: match.range)
+            next = range.location + range.length
+            let line = whole.substring(with: range).trimmingCharacters(in: .newlines)
+            for text in read(line: line, inBlock: &inBlock) where usesRetiredWord(text) {
+                let number = whole.substring(to: range.location).components(separatedBy: "\n").count
+                results.append((number, text))
+            }
+        }
+        return results
     }
 
     /// Each piece of string-literal text in a source file with its line number, outside
@@ -96,22 +143,26 @@ final class InterfaceWordsTests: XCTestCase {
         var results: [(Int, String)] = []
         var inBlock = false
         for (index, line) in source.components(separatedBy: "\n").enumerated() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if inBlock {
-                if trimmed.hasPrefix("\"\"\"") { inBlock = false; continue }
-                let text = stripInterpolations(trimmed)
-                if isReadable(text) { results.append((index + 1, text)) }
-                continue
-            }
-            if trimmed.hasPrefix("//") { continue }
-            if let open = line.range(of: "\"\"\"") {
-                if line[open.upperBound...].range(of: "\"\"\"") == nil { inBlock = true }
-                for text in literals(in: String(line[..<open.lowerBound])) { results.append((index + 1, text)) }
-                continue
-            }
-            for text in literals(in: line) { results.append((index + 1, text)) }
+            for text in read(line: line, inBlock: &inBlock) { results.append((index + 1, text)) }
         }
         return results
+    }
+
+    /// The readable text on one source line. `inBlock` says whether the line sits inside a
+    /// multi-line literal, and is updated when the line opens or closes one.
+    static func read(line: String, inBlock: inout Bool) -> [String] {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        if inBlock {
+            if trimmed.hasPrefix("\"\"\"") { inBlock = false; return [] }
+            let text = stripInterpolations(trimmed)
+            return isReadable(text) ? [text] : []
+        }
+        if trimmed.hasPrefix("//") { return [] }
+        if let open = line.range(of: "\"\"\"") {
+            if line[open.upperBound...].range(of: "\"\"\"") == nil { inBlock = true }
+            return literals(in: String(line[..<open.lowerBound]))
+        }
+        return literals(in: line)
     }
 
     static func isReadable(_ text: String) -> Bool {
