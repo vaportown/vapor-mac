@@ -130,6 +130,45 @@ final class SessionGridTests: XCTestCase {
         XCTAssertEqual(marks.sessions["studio:t1"]?.hostId, "studio")
     }
 
+    func testAMarkMadeOnThisMacNeverAppliesToAnotherMacsSessionWithTheSameId() {
+        var marks = SessionMarks(localHostId: "studio")
+        let local = task("t1")
+        marks.update(local, nowMs: 1) { $0.pinned = true }
+        XCTAssertEqual(marks.sessions["t1"]?.hostId, "studio", "the local mark records this Mac")
+        XCTAssertTrue(marks.isPinned(local))
+        XCTAssertTrue(marks.isPinned(task("t1", host: "studio")), "the same session seen over the relay")
+        XCTAssertFalse(marks.isPinned(task("t1", host: "laptop")), "another Mac's session with the same id")
+        // A mark from before this Mac's host was known stays with this Mac only.
+        var older = SessionMarks(sessions: ["t2": SessionMark(taskId: "t2", hostId: nil, sessionId: nil, pinned: true)],
+                                 localHostId: "studio")
+        XCTAssertTrue(older.isPinned(task("t2", host: "studio")))
+        XCTAssertFalse(older.isPinned(task("t2", host: "laptop")))
+        older.update(task("t2", host: "laptop"), nowMs: 2) { $0.archivedAtMs = 2 }
+        XCTAssertEqual(older.sessions["laptop:t2"]?.hostId, "laptop", "an edit there makes that Mac its own mark")
+        XCTAssertNil(older.sessions["t2"]?.archivedAtMs)
+    }
+
+    func testTheIndexAnswersLikeTheStoredKeyOnMixedIds() {
+        var rng = SplitMix(seed: 0xB0A7)
+        for localHost in [nil, "h0"] as [String?] {
+            var marks = SessionMarks(localHostId: localHost)
+            for n in 0..<120 {
+                let host = [nil, "h0", "h1", "h2"][Int(rng.next() % 4)]
+                let key = host.map { "\($0):s\(n % 40)" } ?? "s\(n % 40)"
+                marks.sessions[key] = SessionMark(taskId: "s\(n % 40)", hostId: host, sessionId: nil,
+                                                  title: PersonTitle(text: key, setAtMs: 1))
+            }
+            let lookup = SessionMarks.Lookup(marks)
+            for id in 0..<45 {
+                for host in [nil, "h0", "h1", "h3"] as [String?] {
+                    let t = task("s\(id)", host: host)
+                    XCTAssertEqual(lookup.title(for: t), marks.storedKey(for: t).flatMap { marks.sessions[$0]?.title?.text },
+                                   "\(host ?? "-"):s\(id) with local host \(localHost ?? "-")")
+                }
+            }
+        }
+    }
+
     func testAMarkWithNothingLeftIsDropped() {
         let t = task("a")
         var marks = SessionMarks()
@@ -274,9 +313,9 @@ final class SessionGridTests: XCTestCase {
         XCTAssertNil(SessionMarksFile.location(arguments: ["Vapor"], environment: [:], isTesting: true, defaultURL: real))
         XCTAssertEqual(SessionMarksFile.location(arguments: ["Vapor"], environment: env, isTesting: false, defaultURL: real)?.path,
                        "/tmp/m.json")
-        XCTAssertEqual(SessionMarksFile.location(arguments: ["Vapor"], environment: ["VAPOR_MAC_STATE_PATH": "/tmp/s/state.json"],
-                                                 isTesting: false, defaultURL: real)?.path, "/tmp/s/session-marks.json",
-                       "a scenario run keeps its marks beside its own state")
+        XCTAssertNil(SessionMarksFile.location(arguments: ["Vapor"], environment: ["VAPOR_MAC_STATE_PATH": "/tmp/s/state.json"],
+                                               isTesting: false, defaultURL: real),
+                     "a diagnostics run with its own state keeps its marks in memory")
         let plain = SessionMarksFile.location(arguments: ["Vapor"], environment: ["VAPOR_MAC_MARKS_PATH": " "], isTesting: false,
                                               defaultURL: { URL(fileURLWithPath: "/default/session-marks.json") })
         XCTAssertEqual(plain?.path, "/default/session-marks.json")
@@ -296,7 +335,7 @@ final class SessionGridTests: XCTestCase {
 
     // MARK: - Project colours
 
-    // spec[verify ui.chip.first-seen-order] spec[verify ui.chip.colour-stable]
+    // spec[verify ui.chip.first-seen-order]
     func testProjectsTakeSlotsInFirstSeenOrderAndKeepThem() {
         let now: Int64 = 100 * 86_400_000
         var rows: [String: ProjectColour] = [:]

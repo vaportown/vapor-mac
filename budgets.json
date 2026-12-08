@@ -15,10 +15,10 @@
       "note": "p99 PoolReducer.reduce() latency across 1,000 mixed snapshot/limitHit/resetEligible events (ratcheted 250 -> 50 -> 35 us; measured 7.29 us)."
     },
     "grid_arrange_ms_p99": {
-      "max": 10,
+      "max": 3,
       "unit": "ms",
-      "goal": 4,
-      "note": "p99 time to filter and arrange the session grid for 1,000 sessions with 100 marks, what the grid recomputes on each change of the session list (first value; measured 2.5 ms on an Apple silicon debug build). Frame times while scrolling are not measured offscreen."
+      "goal": 1,
+      "note": "p99 of 101 samples: filter and arrange 30 sessions and read each cell's title, pin, and archive state, against 600 stored marks (the reads a grid evaluation makes on each change). A read that scanned the stored marks per cell would cost tens of ms. Measured CI_FIGURE ms on CI Linux. Frame times while scrolling are not measured offscreen."
     }
   }
 }

@@ -10,14 +10,22 @@ final class SessionMarksLocationTests: XCTestCase {
         ["Vapor", "--render-snapshots", "/tmp/out"],
     ]
 
-    func testRenderAndJourneyRunsResolveNoFile() {
-        for arguments in renderRuns {
-            XCTAssertNil(SessionMarksStore.appURL(arguments: arguments, environment: [:]))
-            XCTAssertNil(SessionMarksStore.appURL(arguments: arguments,
-                                                  environment: ["VAPOR_MAC_MARKS_PATH": "/tmp/marks.json"]))
+    /// Each mode the app can start in, decided with the test switch off, so the answers
+    /// are the app's and not the test runner's.
+    func testEachLaunchModeGetsTheRightFile() {
+        let real = URL(fileURLWithPath: "/real/session-marks.json")
+        func resolve(_ arguments: [String], _ environment: [String: String]) -> String? {
+            SessionMarksFile.location(arguments: arguments, environment: environment, isTesting: false, defaultURL: { real })?.path
         }
-        XCTAssertNil(SessionMarksStore.appURL(arguments: ["Vapor"], environment: ["VAPOR_MAC_MENU_BAR_JOURNEY": "/tmp/out"]))
-        XCTAssertNil(SessionMarksStore.appURL(arguments: ["Vapor"], environment: [:]), "a test run is never given the real file")
+        for arguments in renderRuns {
+            XCTAssertNil(resolve(arguments, [:]))
+            XCTAssertNil(resolve(arguments, ["VAPOR_MAC_MARKS_PATH": "/tmp/marks.json"]))
+        }
+        XCTAssertNil(resolve(["Vapor"], ["VAPOR_MAC_MENU_BAR_JOURNEY": "/tmp/out"]))
+        XCTAssertNil(resolve(["Vapor"], ["VAPOR_MAC_STATE_PATH": "/tmp/state.json"]))
+        XCTAssertEqual(resolve(["Vapor"], ["VAPOR_MAC_STATE_PATH": "/tmp/state.json", "VAPOR_MAC_MARKS_PATH": "/tmp/m.json"]), "/tmp/m.json")
+        XCTAssertEqual(resolve(["Vapor"], [:]), real.path, "only a plain run uses the real file")
+        XCTAssertNil(SessionMarksFile.location(arguments: ["Vapor"], environment: [:], isTesting: true, defaultURL: { real }))
     }
 
     @MainActor

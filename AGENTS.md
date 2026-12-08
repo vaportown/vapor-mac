@@ -76,6 +76,7 @@ The security build uses the standard Intel Mac runner and cross-compiles both pr
 - **CLI health check**: Run `vapor doctor --json` to inspect `vapord`, `vapor-browser`, and local profile health.
 - **Flight Recorder JSONL**: `VaporApp` appends structured `FlightEvent` records (`ts`, `level`, `event`, `detail`, `ms`) to `~/Library/Logs/vapor-mac.jsonl` (auto-truncated at 2 MB). Override the path with `VAPOR_MAC_LOG_PATH`.
 - **On-demand `SIGUSR1` state dump**: Send `kill -USR1 <vapor-pid>` to atomically write a `DiagnosticsSnapshot` to `~/Library/Logs/vapor-mac-state.json` (or `VAPOR_MAC_STATE_PATH`). Users can also click **Copy diagnostics** in Settings (`vapor.settings.copyDiagnostics`).
+- **Session marks file**: the grid's pins, order, archive, typed names, and project colours live in `~/Library/Application Support/Vapor/session-marks.json`. `VAPOR_MAC_MARKS_PATH` names another file. Setting `VAPOR_MAC_STATE_PATH` alone moves only the state dump: that run keeps its marks in memory and never touches the marks file. Renders (`--render-snapshots`, `--render-marketing`), the menu bar journey, and tests never read or write a marks file. Every script that starts the app sets `VAPOR_MAC_MARKS_PATH` to its own output folder.
 - **In-memory endpoint overrides**: Set `VAPOR_DAEMON_URL` and `VAPOR_BROWSER_URL` to point `Vapor` at a mock or staging server without mutating `UserDefaults`.
 
 ## Automated UI dogfooding (`agent-desktop`)

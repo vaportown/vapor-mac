@@ -58,6 +58,11 @@ final class PoolStore {
 
     var state = PoolState() {
         didSet {
+            // Marks made on this Mac record its host, so they never match another Mac's
+            // session with the same id. Only the local daemon says which host is this Mac.
+            if connectionMode.isLocalLoopback, state.hosts.count == 1, marks.localHostId != state.hosts[0].hostId {
+                marks.localHostId = state.hosts[0].hostId
+            }
             // A dispatched session can arrive by event or refresh before its HTTP reply:
             // link it to its queued row right away so the two never show side by side.
             // Free once dispatched sessions are done, and never reads `oldValue`, which

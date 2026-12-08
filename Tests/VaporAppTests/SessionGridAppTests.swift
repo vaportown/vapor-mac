@@ -26,10 +26,11 @@ final class SessionGridAppTests: XCTestCase {
         XCTAssertEqual(GridMenu.items(task: task, store: s, model: model, section: .archived).map(\.title), ["Unarchive"])
     }
 
-    // spec[verify session.panel.open]
     func testAClickOpensThePanelAtOnceAndArrowsAfterTheyRest() async throws {
         let s = store()
         let model = MainWindowModel(defaults: nil)
+        var resume: (() -> Void)?
+        model.panelWait = { await withCheckedContinuation { continuation in resume = { continuation.resume() } } }
         let first = try XCTUnwrap(model.drawn(s).first)
         model.select(first.hostIdentity, store: s)
         XCTAssertEqual(model.panelSelection, first.hostIdentity)
@@ -38,11 +39,23 @@ final class SessionGridAppTests: XCTestCase {
         let second = try XCTUnwrap(model.selection)
         XCTAssertNotEqual(second, first.hostIdentity)
         XCTAssertEqual(model.panelSelection, first.hostIdentity, "the panel waits while the arrows move")
-        try await Task.sleep(for: .milliseconds(400))
+        for _ in 0..<50 where resume == nil { await Task.yield() }
+        let rest = try XCTUnwrap(resume)
+        resume = nil
+        rest()
+        for _ in 0..<50 where model.panelSelection != second { await Task.yield() }
         XCTAssertEqual(model.panelSelection, second)
+
+        // Command-R right after an arrow shows the field in the panel at once.
+        model.moveSelection(by: 1, store: s, across: true)
+        let third = try XCTUnwrap(model.selectedTask(s))
+        model.beginRename(third, store: s)
+        XCTAssertEqual(model.panelSelection, third.hostIdentity)
 
         model.selection = nil
         XCTAssertNil(model.panelSelection)
+        for _ in 0..<50 where resume == nil { await Task.yield() }
+        resume?()
     }
 
     func testUnpinReturnsTheCellToTheEndOfSessions() throws {

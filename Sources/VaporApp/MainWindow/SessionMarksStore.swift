@@ -6,7 +6,8 @@ import VaporMacCore
 /// colours. Kept in `session-marks.json` (see `SessionMarksFile.location`), never sent to
 /// the daemon, so nothing here can end, rename on the host, or delete a session.
 ///
-/// Two app processes may share the file (a build from source beside the installed app).
+/// This file is a stopgap: slice 13.4 replaces it with synced rows in the daemon's store.
+/// Until then, two app processes may share it (a build from source beside the installed app).
 /// Each change re-reads the file first when another process wrote it since, then applies
 /// only this change on top and writes the whole file atomically. So neither process
 /// undoes the other's earlier changes; two changes in the same instant leave the later
@@ -14,7 +15,18 @@ import VaporMacCore
 @MainActor
 @Observable
 final class SessionMarksStore {
-    private(set) var marks: SessionMarks
+    private(set) var marks: SessionMarks {
+        didSet { lookup = SessionMarks.Lookup(marks) }
+    }
+    /// One index over the marks, rebuilt when they change, so every cell's reads are
+    /// dictionary lookups and never a scan of the stored marks. Observed, since views read
+    /// the marks through it.
+    private(set) var lookup: SessionMarks.Lookup
+    /// This Mac's host id, once the local daemon has said it.
+    var localHostId: String? {
+        get { marks.localHostId }
+        set { if marks.localHostId != newValue { marks.localHostId = newValue } }
+    }
     /// Set once when the file could not be read and was moved aside, so the window can say
     /// where the old file went. Cleared when the person dismisses it.
     var setAsidePath: String?
@@ -35,11 +47,13 @@ final class SessionMarksStore {
         self.now = now
         guard let url else {
             self.marks = marks
+            self.lookup = SessionMarks.Lookup(marks)
             self.writable = false
             return
         }
         let (loaded, outcome) = SessionMarksFile.load(from: url, now: now())
         self.marks = loaded
+        self.lookup = SessionMarks.Lookup(loaded)
         self.knownStamp = SessionMarksFile.stamp(of: url)
         switch outcome {
         case .missing, .loaded:
@@ -69,6 +83,8 @@ final class SessionMarksStore {
     /// gives the same colours. A store backed by a file refuses.
     func replaceForJourney(_ prepared: SessionMarks, now fixed: Date? = nil) {
         guard url == nil else { return }
+        var prepared = prepared
+        prepared.localHostId = marks.localHostId
         marks = prepared
         if let fixed { now = { fixed } }
     }
@@ -77,10 +93,11 @@ final class SessionMarksStore {
 
     // MARK: - Reading
 
-    func title(for task: TaskRecord) -> String { marks.title(for: task) ?? TaskPresentation.title(task) }
-    func hasPersonTitle(_ task: TaskRecord) -> Bool { marks.title(for: task) != nil || task.hasPinnedTitle }
-    func isArchived(_ task: TaskRecord) -> Bool { marks.isArchived(task) }
-    func isPinned(_ task: TaskRecord) -> Bool { marks.isPinned(task) }
+    func title(for task: TaskRecord) -> String { lookup.title(for: task) ?? TaskPresentation.title(task) }
+    func personTitle(for task: TaskRecord) -> String? { lookup.title(for: task) }
+    func hasPersonTitle(_ task: TaskRecord) -> Bool { lookup.title(for: task) != nil || task.hasPinnedTitle }
+    func isArchived(_ task: TaskRecord) -> Bool { lookup.isArchived(task) }
+    func isPinned(_ task: TaskRecord) -> Bool { lookup.isPinned(task) }
     func slot(for project: String) -> Int? { project.isEmpty ? nil : marks.projectColours[project]?.slot }
 
     // MARK: - Changing
@@ -151,7 +168,9 @@ final class SessionMarksStore {
         if writable, let url, SessionMarksFile.stamp(of: url) != knownStamp {
             let (onDisk, outcome) = SessionMarksFile.load(from: url, now: now())
             switch outcome {
-            case .loaded: base = onDisk
+            case .loaded:
+                base = onDisk
+                base.localHostId = marks.localHostId
             case .missing: break
             case .setAside(let path):
                 setAsidePath = path

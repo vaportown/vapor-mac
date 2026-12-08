@@ -71,7 +71,8 @@ final class MainWindowModel {
     /// Return asks the panel to take keyboard focus.
     var panelFocusRequest = 0
     @ObservationIgnored private var panelDelay: Task<Void, Never>?
-    static let panelDelay: Duration = .milliseconds(150)
+    /// The rest the arrow keys wait for before the panel follows (150 ms); tests inject it.
+    @ObservationIgnored var panelWait: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(150)) }
     var filter = ""
     var filterFocusRequest = 0
     var isFilterFocused = false
@@ -132,10 +133,10 @@ final class MainWindowModel {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             let matched = Set(SessionBrowser.ordered(visibleGroups(store)).map(\.hostIdentity))
-            open = SessionGrid.filter(open, query: query, matched: matched, marks: store.marks.marks)
-            ended = SessionGrid.filter(ended, query: query, matched: matched, marks: store.marks.marks)
+            open = SessionGrid.filter(open, query: query, matched: matched, lookup: store.marks.lookup)
+            ended = SessionGrid.filter(ended, query: query, matched: matched, lookup: store.marks.lookup)
         }
-        return SessionGrid.arrange(open: open, ended: ended, marks: store.marks.marks, archived: showsArchive)
+        return SessionGrid.arrange(open: open, ended: ended, lookup: store.marks.lookup, archived: showsArchive)
     }
 
     func ordered(_ store: PoolStore) -> [TaskRecord] {
@@ -158,7 +159,6 @@ final class MainWindowModel {
         return store.state.filteredTasks.first { $0.hostIdentity == panelSelection }
     }
 
-    /// spec[impl session.panel.open]
     /// Opens the panel on the selected cell without waiting.
     func openPanelNow() {
         panelDelay?.cancel()
@@ -224,7 +224,8 @@ final class MainWindowModel {
         // Holding an arrow passes many cells; the panel follows once the selection rests.
         panelDelay?.cancel()
         panelDelay = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.panelDelay)
+            guard let wait = self?.panelWait else { return }
+            await wait()
             guard let self, !Task.isCancelled, self.selection == next else { return }
             self.panelSelection = next
         }
@@ -326,7 +327,12 @@ final class MainWindowModel {
     /// otherwise in the panel's header.
     func beginRename(_ task: TaskRecord, store: PoolStore, inCell: Bool = false) {
         pane = .sessions
-        if !inCell { selection = task.hostIdentity }
+        if !inCell {
+            // The header holds the field, so the panel shows this session now, even
+            // within the arrow keys' delay.
+            selection = task.hostIdentity
+            openPanelNow()
+        }
         renameInCell = inCell
         renameDraft = store.marks.title(for: task)
         renamingTaskId = task.hostIdentity
@@ -350,7 +356,7 @@ final class MainWindowModel {
         let draft = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         cancelRename()
         if draft.isEmpty {
-            if store.marks.marks.title(for: task) != nil { store.marks.setTitle(task, to: nil) }
+            if store.marks.personTitle(for: task) != nil { store.marks.setTitle(task, to: nil) }
             return
         }
         guard draft != store.marks.title(for: task) else { return }

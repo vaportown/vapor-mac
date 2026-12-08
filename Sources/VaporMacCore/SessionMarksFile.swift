@@ -32,8 +32,8 @@ public enum SessionMarksFile {
     ///
     /// - A render, a journey, or a test never gets a file, whatever else is set.
     /// - `VAPOR_MAC_MARKS_PATH` names the file.
-    /// - A run with its own `VAPOR_MAC_STATE_PATH` (scenario and smoke runs) keeps its
-    ///   marks beside that state file.
+    /// - A run with its own `VAPOR_MAC_STATE_PATH` and no marks path (a diagnostics run)
+    ///   keeps its marks in memory, so the person's file is neither read nor written.
     /// - Only a plain run of the app uses `defaultURL`.
     public static func location(arguments: [String], environment: [String: String], isTesting: Bool,
                                 defaultURL: () -> URL) -> URL? {
@@ -44,9 +44,7 @@ public enum SessionMarksFile {
             return nil
         }
         if let path = value("VAPOR_MAC_MARKS_PATH") { return URL(fileURLWithPath: path) }
-        if let state = value("VAPOR_MAC_STATE_PATH") {
-            return URL(fileURLWithPath: state).deletingLastPathComponent().appendingPathComponent(fileName)
-        }
+        if value("VAPOR_MAC_STATE_PATH") != nil { return nil }
         return defaultURL()
     }
 

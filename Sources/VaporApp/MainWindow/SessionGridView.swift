@@ -635,6 +635,24 @@ private struct CellActions: ViewModifier {
                 .accessibilityAction(named: "Archive") { model.archive(task, store: store) }
                 .accessibilityAction(named: "Move earlier") { model.step(task, by: -1, store: store) }
                 .accessibilityAction(named: "Move later") { model.step(task, by: 1, store: store) }
+                .accessibilityAction(named: "Copy Prompt") {
+                    if !task.prompt.isEmpty { SessionActions.copy(task.prompt) }
+                }
+                .modifier(ControlAction(task: task, store: store))
+        }
+    }
+}
+
+/// The cell's Stop or Close in Rex button, as a VoiceOver action when it shows.
+private struct ControlAction: ViewModifier {
+    let task: TaskRecord
+    let store: PoolStore
+
+    func body(content: Content) -> some View {
+        switch TaskRowControl.control(for: task) {
+        case .stop: content.accessibilityAction(named: "Stop") { Task { await store.stopTask(task) } }
+        case .close: content.accessibilityAction(named: "Close in Rex") { Task { await store.closeTask(task) } }
+        case nil: content
         }
     }
 }

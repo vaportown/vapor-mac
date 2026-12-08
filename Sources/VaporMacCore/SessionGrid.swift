@@ -175,7 +175,12 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     /// Keyed by project name.
     public var projectColours: [String: ProjectColour]
 
-    public init(sessions: [String: SessionMark] = [:], projectColours: [String: ProjectColour] = [:]) {
+    /// This Mac's host id when known. Not stored: the app sets it from the local daemon,
+    /// and every lookup and new mark uses it (see `storedKey`).
+    public var localHostId: String?
+
+    public init(sessions: [String: SessionMark] = [:], projectColours: [String: ProjectColour] = [:], localHostId: String? = nil) {
+        self.localHostId = localHostId
         self.version = Self.currentVersion
         self.sessions = sessions
         self.projectColours = projectColours
@@ -199,38 +204,33 @@ public struct SessionMarks: Codable, Equatable, Sendable {
 
     /// Where `task`'s mark is stored. The same session can arrive as `host:id` over a relay
     /// and as a bare `id` from the local daemon; a mark written under one still applies
-    /// under the other, as long as the host ids do not disagree.
+    /// under the other. Session ids are unique only on one Mac, so a mark never crosses to
+    /// another Mac's session: `localHostId` is this Mac's host, which a bare id belongs to.
     public func storedKey(for task: TaskRecord) -> String? {
         if sessions[task.hostIdentity] != nil { return task.hostIdentity }
         var best: String?
-        for (key, mark) in sessions where Self.sameSession(mark, task) {
+        for (key, mark) in sessions where Self.sameSession(mark, task, localHostId: localHostId) {
             if best.map({ key < $0 }) ?? true { best = key }
         }
         return best
     }
 
-    static func sameSession(_ mark: SessionMark, _ task: TaskRecord) -> Bool {
-        mark.taskId == task.id && (mark.hostId == nil || task.hostId == nil || mark.hostId == task.hostId)
-    }
-
-    /// The same lookups for a whole grid at once, without scanning every mark per cell.
-    public struct Lookup {
-        private let marks: SessionMarks
-        private let byTaskId: [String: [String]]
-
-        public init(_ marks: SessionMarks) {
-            self.marks = marks
-            byTaskId = Dictionary(grouping: marks.sessions.keys.sorted(), by: { marks.sessions[$0]!.taskId })
-        }
-
-        public func mark(for task: TaskRecord) -> SessionMark? {
-            if let direct = marks.sessions[task.hostIdentity] { return direct }
-            guard let keys = byTaskId[task.id] else { return nil }
-            return keys.lazy.compactMap { marks.sessions[$0] }.first { SessionMarks.sameSession($0, task) }
+    static func sameSession(_ mark: SessionMark, _ task: TaskRecord, localHostId: String?) -> Bool {
+        guard mark.taskId == task.id else { return false }
+        switch (mark.hostId, task.hostId) {
+        case (nil, nil): return true
+        // A mark written before this Mac's host was known belongs to this Mac.
+        case (nil, let host?): return host == localHostId
+        // A bare id from the local daemon is this Mac's session; when this Mac's host is
+        // not known yet, the relay's mark is taken as this Mac's.
+        case (let host?, nil): return localHostId.map { $0 == host } ?? true
+        case let (a?, b?): return a == b
         }
     }
 
-    public func mark(for task: TaskRecord) -> SessionMark? { storedKey(for: task).flatMap { sessions[$0] } }
+    public func mark(for task: TaskRecord) -> SessionMark? {
+        storedKey(for: task).flatMap { sessions[$0] }
+    }
 
     public func title(for task: TaskRecord) -> String? { mark(for: task)?.title?.text }
 
@@ -238,18 +238,46 @@ public struct SessionMarks: Codable, Equatable, Sendable {
 
     public func isPinned(_ task: TaskRecord) -> Bool { mark(for: task)?.pinned == true }
 
-    public func gridKey(for task: TaskRecord) -> String? { mark(for: task)?.gridKey }
-
     /// Changes one session's mark, creating it on first use and dropping it when nothing
-    /// is left in it. A mark found under the session's other id stays where it is.
+    /// is left in it. A mark found under the session's other id stays where it is. A new
+    /// mark for a bare id records `localHostId`, so it cannot later match another Mac's
+    /// session with the same id.
     public mutating func update(_ task: TaskRecord, nowMs: Int64, _ change: (inout SessionMark) -> Void) {
         let key = storedKey(for: task) ?? task.hostIdentity
-        var mark = sessions[key] ?? SessionMark(taskId: task.id, hostId: task.hostId, sessionId: task.sessionId)
+        var mark = sessions[key]
+            ?? SessionMark(taskId: task.id, hostId: task.hostId ?? localHostId, sessionId: task.sessionId)
         change(&mark)
         mark.updatedAtMs = nowMs
         if mark.sessionId == nil { mark.sessionId = task.sessionId }
-        if mark.hostId == nil { mark.hostId = task.hostId }
+        if mark.hostId == nil { mark.hostId = task.hostId ?? localHostId }
         sessions[key] = mark.isEmpty ? nil : mark
+    }
+
+    /// Every lookup for a grid at once: one index by session id, built when the marks
+    /// change, so a cell's reads never scan the stored marks.
+    public struct Lookup: Sendable {
+        private let marks: SessionMarks
+        private let localHostId: String?
+        private let byTaskId: [String: [String]]
+
+        public init(_ marks: SessionMarks) {
+            self.marks = marks
+            self.localHostId = marks.localHostId
+            byTaskId = Dictionary(grouping: marks.sessions.keys.sorted(), by: { marks.sessions[$0]!.taskId })
+        }
+
+        public func mark(for task: TaskRecord) -> SessionMark? {
+            if let direct = marks.sessions[task.hostIdentity] { return direct }
+            guard let keys = byTaskId[task.id] else { return nil }
+            for key in keys {
+                if let mark = marks.sessions[key], SessionMarks.sameSession(mark, task, localHostId: localHostId) { return mark }
+            }
+            return nil
+        }
+
+        public func title(for task: TaskRecord) -> String? { mark(for: task)?.title?.text }
+        public func isArchived(_ task: TaskRecord) -> Bool { mark(for: task)?.archivedAtMs != nil }
+        public func isPinned(_ task: TaskRecord) -> Bool { mark(for: task)?.pinned == true }
     }
 }
 
@@ -359,7 +387,11 @@ public enum SessionGrid {
     /// groups them. A change of state never moves a cell within its section; a session
     /// moves from Sessions to Recent once, when it ends.
     public static func arrange(open: [TaskRecord], ended: [TaskRecord], marks: SessionMarks, archived: Bool) -> SessionGridLayout {
-        let lookup = SessionMarks.Lookup(marks)
+        arrange(open: open, ended: ended, lookup: SessionMarks.Lookup(marks), archived: archived)
+    }
+
+    /// The same, reading an index the caller already holds (the app keeps one per change of marks).
+    public static func arrange(open: [TaskRecord], ended: [TaskRecord], lookup: SessionMarks.Lookup, archived: Bool) -> SessionGridLayout {
         if archived {
             let shown = (open + ended).filter { lookup.mark(for: $0)?.archivedAtMs != nil }
             return SessionGridLayout(archived: shown.sorted {
@@ -368,14 +400,26 @@ public enum SessionGrid {
                 return a != b ? a > b : $0.hostIdentity < $1.hostIdentity
             })
         }
-        let live = { (task: TaskRecord) in lookup.mark(for: task)?.archivedAtMs == nil }
-        let isPinned = { (task: TaskRecord) in lookup.mark(for: task)?.pinned == true }
-        let pinned = (open + ended).filter { live($0) && isPinned($0) }
-        let sessions = open.filter { live($0) && !isPinned($0) }
-        let recent = ended.filter { live($0) && !isPinned($0) }.sorted {
+        // Each cell's mark is read once.
+        var pinned: [TaskRecord] = [], sessions: [TaskRecord] = [], recent: [TaskRecord] = []
+        var pinnedEnded = Set<String>()
+        for (tasks, isOpen) in [(open, true), (ended, false)] {
+            for task in tasks {
+                let mark = lookup.mark(for: task)
+                guard mark?.archivedAtMs == nil else { continue }
+                if mark?.pinned == true {
+                    pinned.append(task)
+                    if !isOpen { pinnedEnded.insert(task.hostIdentity) }
+                } else if isOpen {
+                    sessions.append(task)
+                } else {
+                    recent.append(task)
+                }
+            }
+        }
+        recent.sort {
             $0.updatedAtSecs != $1.updatedAtSecs ? $0.updatedAtSecs > $1.updatedAtSecs : $0.hostIdentity < $1.hostIdentity
         }
-        let pinnedEnded = Set(ended.filter { live($0) && isPinned($0) }.map(\.hostIdentity))
         return SessionGridLayout(pinned: personOrder(pinned, lookup: lookup), sessions: personOrder(sessions, lookup: lookup),
                                  recent: recent, pinnedEnded: pinnedEnded)
     }
@@ -389,19 +433,18 @@ public enum SessionGrid {
     }
 
     static func personOrder(_ tasks: [TaskRecord], lookup: SessionMarks.Lookup) -> [TaskRecord] {
-        let keys = Dictionary(tasks.map { ($0.hostIdentity, lookup.mark(for: $0)?.gridKey) }, uniquingKeysWith: { a, _ in a })
-        return tasks.sorted { a, b in
-            let ka = keys[a.hostIdentity] ?? nil
-            let kb = keys[b.hostIdentity] ?? nil
-            switch (ka, kb) {
-            case (nil, nil):
-                return a.createdAtSecs != b.createdAtSecs ? a.createdAtSecs > b.createdAtSecs : a.hostIdentity < b.hostIdentity
+        // Sorts small rows, read once per cell, rather than the records themselves.
+        let rows = tasks.indices.map { i in
+            (index: i, key: lookup.mark(for: tasks[i])?.gridKey, created: tasks[i].createdAtSecs, id: tasks[i].hostIdentity)
+        }
+        return rows.sorted { a, b in
+            switch (a.key, b.key) {
+            case (nil, nil): return a.created != b.created ? a.created > b.created : a.id < b.id
             case (nil, _): return true
             case (_, nil): return false
-            case let (ka?, kb?):
-                return ka != kb ? FractionalKey.precedes(ka, kb) : a.hostIdentity < b.hostIdentity
+            case let (ka?, kb?): return ka != kb ? FractionalKey.precedes(ka, kb) : a.id < b.id
             }
-        }
+        }.map { tasks[$0.index] }
     }
 
     /// The order keyboard selection walks: every cell drawn, section by section. Recent,
@@ -444,9 +487,12 @@ public enum SessionGrid {
     /// Keeps the sessions the bridge's filter matched (`matched`, by subject) and those
     /// whose title the person typed on this Mac holds every word of `query`.
     public static func filter(_ tasks: [TaskRecord], query: String, matched: Set<String>, marks: SessionMarks) -> [TaskRecord] {
+        filter(tasks, query: query, matched: matched, lookup: SessionMarks.Lookup(marks))
+    }
+
+    public static func filter(_ tasks: [TaskRecord], query: String, matched: Set<String>, lookup: SessionMarks.Lookup) -> [TaskRecord] {
         let words = query.lowercased().split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return tasks }
-        let lookup = SessionMarks.Lookup(marks)
         return tasks.filter { task in
             if matched.contains(task.hostIdentity) { return true }
             guard let title = lookup.mark(for: task)?.title?.text.lowercased() else { return false }
@@ -528,7 +574,7 @@ public enum SessionGrid {
 
 // MARK: - Project colours
 
-/// spec[impl ui.chip.project-colour] spec[impl ui.chip.first-seen-order] spec[impl ui.chip.colour-stable]
+/// spec[impl ui.chip.project-colour] spec[impl ui.chip.first-seen-order]
 /// Eight chip colours, most distinct first. Slots are 1 to 8; the app maps them to its
 /// dark and light steps.
 public enum ProjectPalette {

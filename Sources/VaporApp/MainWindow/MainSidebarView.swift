@@ -392,7 +392,7 @@ enum SessionActions {
             glyph: .edit,
             action: { model.beginRename(task, store: store) }
         ))
-        if store.marks.marks.title(for: task) != nil {
+        if store.marks.personTitle(for: task) != nil {
             // The title typed on this Mac goes; the automatic one shows again.
             items.append(VaporMenuItem(
                 id: "autoname.\(task.id)",
