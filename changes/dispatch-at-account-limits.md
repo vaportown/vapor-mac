@@ -1,0 +1,1 @@
+- Install the local Vapor update from Accounts to recover menu bar dispatches when the selected account reaches its usage limit. Restart the daemon after active sessions finish.

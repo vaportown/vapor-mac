@@ -95,23 +95,24 @@ final class AccountOnboardingTests: XCTestCase {
         XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.2-beta.1"))
         XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.3-rc.1"))
         XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.4-rc.1"))
-        XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.5-rc.1"))
+        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.5-rc.1"))
         for version in ["0.8.0-beta.1+test", "0.7.02", "0.7.2+..", "9007199254740992.0.0"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("directly on this host") == true, version)
         }
-        XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.2"))
-        XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.3"))
-        XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.4"))
-        XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.2+build.1"))
-        XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: "0.7.2+build.1"))
-        XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.12"))
+        for version in ["0.7.2", "0.7.2+build.1", "0.7.3", "0.7.4", "0.7.5", "0.7.6", "0.7.7-rc.1"] {
+            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
+            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("dispatch") == true, version)
+        }
+        for version in ["0.7.7", "0.7.7+build.1", "0.7.12"] {
+            XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
+            XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: version), version)
+        }
         XCTAssertEqual(LocalDaemonDiscovery.supportsAccountDiscovery("0.6.6"), true)
         XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: "0.6.7")?.contains("run Missions on this host") == true)
         XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: "0.7.0")?.contains("view shared fuel from a paired device") == true)
-        XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: "0.7.2"))
         XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: nil))
-        XCTAssertEqual(LocalDaemonDiscovery.installCommand, "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/v0.7.4/scripts/install.sh | VAPOR_VERSION=v0.7.4 sh")
+        XCTAssertEqual(LocalDaemonDiscovery.installCommand, "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/v0.7.7/scripts/install.sh | VAPOR_VERSION=v0.7.7 sh")
         let script = LocalDaemonDiscovery.installScript()
         XCTAssertTrue(script.contains("launchctl print"))
         XCTAssertFalse(script.contains("daemon restart"))

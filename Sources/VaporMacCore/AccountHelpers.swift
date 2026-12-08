@@ -285,7 +285,7 @@ public enum AccountDisplayFormatter {
 public enum LocalDaemonDiscovery {
     /// The `vapor`/`vapord` release this app installs. Its tag is immutable, so the
     /// installer script and the checksummed archive it fetches can't change under users.
-    public static let pinnedRelease = "v0.7.4"
+    public static let pinnedRelease = "v0.7.7"
     public static let installCommand = "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/\(pinnedRelease)/scripts/install.sh | VAPOR_VERSION=\(pinnedRelease) sh"
 
     private struct HostVersion: Sendable {
@@ -313,18 +313,25 @@ public enum LocalDaemonDiscovery {
 
     public static func needsAccountDiscoveryUpdate(_ version: String?) -> Bool {
         guard let current = HostVersion(version), let installerVersion else { return false }
-        return !current.supportsPairedFuel && current.number <= installerVersion.number
+        return !current.meets(installerVersion.number)
     }
 
     public static func updateMessage(for version: String?) -> String? {
         guard let version else { return nil }
         let current = HostVersion(version)
-        if current?.supportsPairedFuel == true { return nil }
-        guard needsAccountDiscoveryUpdate(version) else {
-            return "Managing shared fuel from a paired device requires a stable Vapor host 0.7.2 or later. Use vapor mission pool and vapor mission share directly on this host."
+        if needsAccountDiscoveryUpdate(version) {
+            let feature: String
+            if current?.meets((0, 7, 2)) == true {
+                feature = "recover a dispatch when the selected account reaches its limit"
+            } else if current?.meets((0, 7, 0)) == true {
+                feature = "view shared fuel from a paired device"
+            } else {
+                feature = "run Missions on this host"
+            }
+            return "Update to vapord \(pinnedRelease) to \(feature). Restart vapord after active sessions finish."
         }
-        let feature = current?.meets((0, 7, 0)) == true ? "view shared fuel from a paired device" : "run Missions on this host"
-        return "Update to vapord \(pinnedRelease) to \(feature). Restart vapord after active sessions finish."
+        if current?.supportsPairedFuel == true { return nil }
+        return "Managing shared fuel from a paired device requires a stable Vapor host 0.7.2 or later. Use vapor mission pool and vapor mission share directly on this host."
     }
 
     public static func supportsAccountDiscovery(_ version: String?) -> Bool? {
