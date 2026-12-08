@@ -306,8 +306,6 @@ public enum ReconnectBackoff {
 
 /// Complete client-side projection of the `vapord` pool state.
 public struct PoolState: Equatable, Sendable {
-    public static let maxActivityEntries = 100
-    public static let maxRecentActivity = maxActivityEntries
     public static let maxTrackedTasks = 100
 
     public var connection: ConnectionState
@@ -321,8 +319,6 @@ public struct PoolState: Equatable, Sendable {
     public var upgradeURL: URL?
     public var metadata: [String: String]
     public var lastSnapshotAtSecs: UInt64?
-    public var recentActivity: [ActivityEntry]
-    public var nextActivitySeq: UInt64
     public var notificationPolicy: NotificationPolicy
 
     public init(
@@ -337,8 +333,6 @@ public struct PoolState: Equatable, Sendable {
         upgradeURL: URL? = nil,
         metadata: [String: String] = [:],
         lastSnapshotAtSecs: UInt64? = nil,
-        recentActivity: [ActivityEntry] = [],
-        nextActivitySeq: UInt64 = 1,
         notificationPolicy: NotificationPolicy = NotificationPolicy()
     ) {
         self.connection = connection
@@ -352,8 +346,6 @@ public struct PoolState: Equatable, Sendable {
         self.upgradeURL = upgradeURL
         self.metadata = metadata
         self.lastSnapshotAtSecs = lastSnapshotAtSecs
-        self.recentActivity = recentActivity
-        self.nextActivitySeq = nextActivitySeq
         self.notificationPolicy = notificationPolicy
     }
 
@@ -460,11 +452,11 @@ public enum PoolReducer {
 
     /// Removes a task the person dismissed. Task IDs are only unique per Mac, so the
     /// host must match too: another Mac may have a task with the same ID.
-    public static func removeDismissedTask(state: inout PoolState, taskId: String, hostId: String?, nowSecs: UInt64) {
+    public static func removeDismissedTask(state: inout PoolState, taskId: String, hostId: String?) {
         // An exact match first; a row captured before its host was known matches leniently.
         if let idx = state.tasks.firstIndex(where: { $0.id == taskId && $0.hostId == hostId })
             ?? state.tasks.firstIndex(where: { sameTask($0, id: taskId, hostId: hostId) }) {
-            removeTask(state: &state, at: idx, nowSecs: nowSecs)
+            state.tasks.remove(at: idx)
         }
     }
 
@@ -474,21 +466,6 @@ public enum PoolReducer {
         guard task.id == id else { return false }
         guard let hostId, let taskHost = task.hostId else { return true }
         return taskHost == hostId
-    }
-
-    private static func removeTask(state: inout PoolState, at idx: Int, nowSecs: UInt64) {
-        let removed = state.tasks.remove(at: idx)
-        appendActivity(
-            to: &state,
-            entry: ActivityEntry(
-                id: "task_removed:\(removed.id):\(nowSecs)",
-                timestampSecs: nowSecs,
-                kind: "task_removed",
-                category: .tasks,
-                summary: "Dismissed \(taskDisplayTitle(removed))",
-                detail: taskDetailTag(removed)
-            )
-        )
     }
 
     /// Replaces the connected Mac host list, ordering online hosts first then alphabetically.
@@ -593,100 +570,25 @@ public enum PoolReducer {
             state.lastSnapshotAtSecs = hostId == nil ? snapshot.generatedAtSecs : max(state.lastSnapshotAtSecs ?? 0, snapshot.generatedAtSecs)
             state.connection = .connected(hasInitialSnapshot: true)
             return []
-        case .leaseAcquired, .leaseReleased, .accountUpdated, .usageObserved:
+        case .leaseAcquired, .leaseReleased, .accountUpdated, .usageObserved, .sessionStarted, .sessionEnded:
             return []
 
-        case .sessionStarted(let sessionId, let accountId, let provider, let cwd, let startedAtSecs):
-            let label = state.accountLabel(for: accountId, hostId: hostId)
-            let dirName = shortDirectoryName(cwd)
-            appendActivity(
-                to: &state,
-                entry: ActivityEntry(
-                    id: "session_started:\(sessionId):\(startedAtSecs)",
-                    timestampSecs: startedAtSecs,
-                    kind: "session_started",
-                    category: .tasks,
-                    summary: "Started \(provider.displayName) session in \(dirName)",
-                    detail: label
-                )
-            )
-            return []
-
-        case .sessionEnded(let sessionId, let accountId, let provider, _, let exitCode, _, let durationSecs):
-            let label = state.accountLabel(for: accountId, hostId: hostId)
-            let durationLabel = DurationFormatter.formatElapsed(since: 0, nowSecs: durationSecs)
-            appendActivity(
-                to: &state,
-                entry: ActivityEntry(
-                    id: "session_ended:\(sessionId):\(nowSecs)",
-                    timestampSecs: nowSecs,
-                    kind: "session_ended",
-                    category: .tasks,
-                    summary: "Ended \(provider.displayName) session (exit \(exitCode), \(durationLabel))",
-                    detail: label
-                )
-            )
-            return []
-
-        case .limitHit(let sessionId, let accountId, let provider, let reason):
-            let label = state.accountLabel(for: accountId, hostId: hostId)
-            appendActivity(
-                to: &state,
-                entry: ActivityEntry(
-                    id: "limit_hit:\(sessionId):\(accountId):\(nowSecs)",
-                    timestampSecs: nowSecs,
-                    kind: "limit_hit",
-                    category: .pool,
-                    summary: "\(provider.displayName) limit hit: \(reason)",
-                    detail: label
-                )
-            )
-
-        case .handoffCommitted(let receipt):
-            let fromLabel = state.accountLabel(for: receipt.fromAccount, hostId: hostId)
-            let toLabel = state.accountLabel(for: receipt.toAccount, hostId: hostId)
-            appendActivity(
-                to: &state,
-                entry: ActivityEntry(
-                    id: "handoff:\(receipt.sessionId):\(receipt.swapEpoch)",
-                    timestampSecs: receipt.committedAtSecs,
-                    kind: "handoff_committed",
-                    category: .pool,
-                    summary: "Rotated \(fromLabel) → \(toLabel)",
-                    detail: receipt.toProvider.displayName
-                )
-            )
-
-        case .resetEligible(let accountId, let provider, _):
-            let label = state.accountLabel(for: accountId, hostId: hostId)
-            appendActivity(
-                to: &state,
-                entry: ActivityEntry(
-                    id: "reset_eligible:\(accountId):\(nowSecs)",
-                    timestampSecs: nowSecs,
-                    kind: "reset_eligible",
-                    category: .pool,
-                    summary: "\(provider.displayName) earned reset available",
-                    detail: label
-                )
-            )
+        case .limitHit, .handoffCommitted, .resetEligible:
+            break
 
         case .taskUpdated(var task):
             let eventHost = task.hostId ?? hostId
             task.hostId = eventHost
             let existingIdx = state.tasks.firstIndex(where: { sameTask($0, id: task.id, hostId: eventHost) })
-            let previousState: TaskState?
             let previousTask: TaskRecord?
             if let idx = existingIdx {
                 guard task.updatedAtSecs >= state.tasks[idx].updatedAtSecs else {
                     return []
                 }
                 previousTask = state.tasks[idx]
-                previousState = state.tasks[idx].state
                 state.tasks[idx] = task
             } else {
                 previousTask = nil
-                previousState = nil
                 state.tasks.append(task)
             }
             state.tasks = sortAndCapTasks(state.tasks)
@@ -696,48 +598,11 @@ public enum PoolReducer {
                 hasInitialSnapshot: state.hasInitialSnapshot,
                 nowSecs: nowSecs
             )
-
-            let taskLabel = taskDisplayTitle(task)
-            let tag = taskDetailTag(task)
-            if previousState == nil {
-                appendActivity(
-                    to: &state,
-                    entry: ActivityEntry(
-                        id: "task_launched:\(task.id):\(task.updatedAtSecs)",
-                        timestampSecs: task.updatedAtSecs,
-                        kind: "task_launched",
-                        category: .tasks,
-                        summary: "Launched \(taskLabel)",
-                        detail: tag
-                    )
-                )
-            } else if previousState != task.state {
-                let verb: String? = switch task.state {
-                case .working: "Working"
-                case .waiting: task.needsYou ? "Needs you" : "Waiting"
-                case .exited: "Finished"
-                case .failed: "Failed"
-                case .launching, .idle, .unknown: nil
-                }
-                if let verb {
-                    appendActivity(
-                        to: &state,
-                        entry: ActivityEntry(
-                            id: "task_\(task.state.rawValue):\(task.id):\(task.updatedAtSecs):\(nowSecs)",
-                            timestampSecs: nowSecs,
-                            kind: "task_\(task.state.rawValue)",
-                            category: .tasks,
-                            summary: "\(verb): \(taskLabel)",
-                            detail: tag
-                        )
-                    )
-                }
-            }
             return needsYouIntent.map { [$0] } ?? []
 
         case .taskRemoved(let taskId):
             if let idx = state.tasks.firstIndex(where: { sameTask($0, id: taskId, hostId: hostId) }) {
-                removeTask(state: &state, at: idx, nowSecs: nowSecs)
+                state.tasks.remove(at: idx)
             }
             return []
 
@@ -829,71 +694,6 @@ public enum PoolReducer {
     }
     #endif
 
-    /// Clears all recorded activity entries from `state`.
-    public static func clearActivity(state: inout PoolState) {
-        state.recentActivity.removeAll()
-    }
-
-    /// Returns activity entries filtered by `category`.
-    public static func filteredActivity(
-        state: PoolState,
-        category: ActivityCategory
-    ) -> [ActivityEntry] {
-        switch category {
-        case .all:
-            return state.recentActivity
-        case .tasks, .pool:
-            return state.recentActivity.filter { $0.category == category }
-        }
-    }
-
-    private static func appendActivity(to state: inout PoolState, entry: ActivityEntry) {
-        let seq = state.nextActivitySeq
-        state.nextActivitySeq &+= 1
-        let sequenced = ActivityEntry(
-            id: "\(entry.id)#\(seq)",
-            timestampSecs: entry.timestampSecs,
-            kind: entry.kind,
-            category: entry.category,
-            summary: entry.summary,
-            detail: entry.detail
-        )
-        state.recentActivity.insert(sequenced, at: 0)
-        if state.recentActivity.count > PoolState.maxActivityEntries {
-            state.recentActivity.removeLast(state.recentActivity.count - PoolState.maxActivityEntries)
-        }
-    }
-
-    private static func taskDisplayTitle(_ task: TaskRecord) -> String {
-        let trimmedTitle = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedTitle.isEmpty {
-            return trimmedTitle
-        }
-        let firstLine = task.prompt
-            .split(whereSeparator: \.isNewline)
-            .first
-            .map(String.init)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return firstLine.isEmpty ? task.id : firstLine
-    }
-
-    private static func taskDetailTag(_ task: TaskRecord) -> String? {
-        let proj = task.project.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !proj.isEmpty {
-            return proj
-        }
-        if let accountId = task.accountId, !accountId.isEmpty {
-            return accountId
-        }
-        return nil
-    }
-
-    private static func shortDirectoryName(_ cwd: String) -> String {
-        let trimmed = cwd.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "~" }
-        let last = URL(fileURLWithPath: trimmed).lastPathComponent
-        return last.isEmpty ? trimmed : last
-    }
 }
 
 /// Pure helper for constructing safe AppleScript commands to focus a Rex session window.

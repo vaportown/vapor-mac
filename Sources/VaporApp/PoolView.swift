@@ -6,7 +6,6 @@ import VaporUI
 struct PoolView: View {
     @Bindable var store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
-    @State private var homeScrollReset = 0
     @State private var homeScrollController = VaporScrollController()
 
     var body: some View {
@@ -65,30 +64,13 @@ struct PoolView: View {
         }
     }
 
-    // MARK: - Rex-Style Bottom Bar (`38pt` tall, `0.5pt` top hairline, 2 clean tabs)
+    // MARK: - Rex-Style Bottom Bar (`38pt` tall, `0.5pt` top hairline)
 
     private var bottomBar: some View {
-        let activeCount = TaskPresentation.groups(store.state.filteredTasks).activeCount
-
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             VaporHairline()
 
             HStack(spacing: 3) {
-                bottomTabButton(
-                    tab: .home,
-                    title: "Home",
-                    activeCount: activeCount,
-                    accessibilityId: "vapor.tab.home"
-                )
-                bottomTabButton(
-                    tab: .activity,
-                    title: "Activity",
-                    activeCount: 0,
-                    accessibilityId: "vapor.tab.activity"
-                )
-
-                Spacer(minLength: 4)
-
                 // The way into the main window: every session with room to read it.
                 Button {
                     store.openMainWindow()
@@ -117,27 +99,7 @@ struct PoolView: View {
                 .accessibilityLabel("Open Vapor window")
                 .accessibilityIdentifier("vapor.main.open")
 
-                Button {
-                    Task { await store.openVaporBrowser() }
-                } label: {
-                    VaporGlyphIcon(glyph: .globe, size: 14)
-                }
-                .buttonStyle(VaporToolButtonStyle())
-                .disabled(store.isOpeningBrowser)
-                .keyboardShortcut("b", modifiers: [.command, .shift])
-                .help("Open VaporBrowser (⌘⇧B)")
-                .accessibilityLabel("Open VaporBrowser")
-                .accessibilityIdentifier("vapor.browser.open")
-
-                if canDispatch {
-                    // The keys alone: the footer also holds the browser action, and the lit
-                    // send button above says what they do.
-                    VaporKeycapGroup(tokens: [.command, .returnKey])
-                        .fixedSize()
-                        .padding(.trailing, 4)
-                        .help("Dispatch (⌘↩)")
-                        .accessibilityLabel("Dispatch with Command Return")
-                }
+                Spacer(minLength: 4)
 
                 HStack(spacing: 5) {
                     Circle()
@@ -170,54 +132,6 @@ struct PoolView: View {
         }
     }
 
-    private func bottomTabButton(
-        tab: MainTab,
-        title: String,
-        activeCount: Int,
-        accessibilityId: String
-    ) -> some View {
-        let isSelected = store.selectedTab == tab
-
-        return Button {
-            store.selectedTab = tab
-            if tab == .home {
-                homeScrollReset += 1
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(title)
-                    .font(VaporFont.regular(11))
-                    .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
-
-                if activeCount > 0 {
-                    HStack(spacing: 3) {
-                        Circle()
-                            .fill(VaporTheme.ok)
-                            .frame(width: 4.5, height: 4.5)
-                        Text("\(activeCount)")
-                            .font(VaporFont.regular(10.5))
-                            .monospacedDigit()
-                            .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
-                    }
-                }
-            }
-            .padding(.horizontal, 5.5)
-            .padding(.vertical, 3.5)
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(isSelected ? VaporTheme.tabActiveBg : Color.clear)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(!isConnected)
-        .accessibilityIdentifier(accessibilityId)
-    }
-
-    private var canDispatch: Bool {
-        DispatchBar.canDispatch(store)
-    }
-
     private func focusPromptIfNeeded() {
         guard store.shouldFocusPrompt, isConnected else { return }
         store.promptFocusRequest &+= 1
@@ -231,12 +145,7 @@ struct PoolView: View {
         if !isConnected {
             DaemonRecoveryView(store: store)
         } else {
-            switch store.selectedTab {
-            case .home:
-                homeContent
-            case .activity:
-                ActivityView(store: store)
-            }
+            homeContent
         }
     }
 
@@ -245,7 +154,7 @@ struct PoolView: View {
     private var homeContent: some View {
         let groups = TaskPresentation.groups(store.state.filteredTasks)
 
-        return VaporSmoothScrollView(scrollToTopTrigger: homeScrollReset, controller: homeScrollController) {
+        return VaporSmoothScrollView(controller: homeScrollController) {
             VStack(alignment: .leading, spacing: 0) {
                 if store.state.hosts.count > 1 {
                     hostFilterBar

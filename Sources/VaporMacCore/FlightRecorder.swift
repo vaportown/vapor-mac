@@ -49,7 +49,6 @@ public struct DiagnosticsSnapshot: Codable, Equatable, Sendable {
     public let bundlePath: String?
     public let isTranslocatedOrDMG: Bool?
     public let currentPage: String?
-    public let selectedTab: String?
     public let isPopoverOpen: Bool?
     public let isBusy: Bool?
     public let localDaemonPath: String?
@@ -78,7 +77,6 @@ public struct DiagnosticsSnapshot: Codable, Equatable, Sendable {
         bundlePath: String? = nil,
         isTranslocatedOrDMG: Bool? = nil,
         currentPage: String? = nil,
-        selectedTab: String? = nil,
         isPopoverOpen: Bool? = nil,
         isBusy: Bool? = nil,
         localDaemonPath: String? = nil,
@@ -106,7 +104,6 @@ public struct DiagnosticsSnapshot: Codable, Equatable, Sendable {
         self.bundlePath = bundlePath
         self.isTranslocatedOrDMG = isTranslocatedOrDMG
         self.currentPage = currentPage
-        self.selectedTab = selectedTab
         self.isPopoverOpen = isPopoverOpen
         self.isBusy = isBusy
         self.localDaemonPath = localDaemonPath

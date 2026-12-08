@@ -1,0 +1,3 @@
+- The menu bar panel is one page. The Activity tab, its copy in Settings, and the footer's browser button are gone; `⌘⇧B` still opens Vapor Browser.
+- Attachments stay on one line in the prompt field. Chips shorten to "Image", then to an icon, then to a count, so they no longer wrap over the project picker.
+- The `⌘↩` hint sits in the prompt field beside the attachments, and images have a picture icon.

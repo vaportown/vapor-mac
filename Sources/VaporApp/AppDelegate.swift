@@ -324,10 +324,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             // Command-Return dispatches from anywhere in the panel. With the keyboard in
             // the prompt the prompt handles it itself; this covers focus being elsewhere
-            // (after Tab, after a menu) so the footer's "Dispatch ⌘↩" is always true.
+            // (after Tab, after a menu) so the prompt's ⌘↩ hint is always true.
             let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if modifiers == [.command], event.charactersIgnoringModifiers?.lowercased() == "o" {
                 self.showMainWindow()
+                return nil
+            }
+            if modifiers == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "b" {
+                Task { await self.store.openVaporBrowser() }
                 return nil
             }
             if (event.keyCode == 36 || event.keyCode == 76), modifiers == [.command],
@@ -882,9 +886,6 @@ struct RootPopoverView: View {
                 .allowsHitTesting(false)
         )
         .onChange(of: store.page) { _, _ in
-            overlayCoordinator.dismiss()
-        }
-        .onChange(of: store.selectedTab) { _, _ in
             overlayCoordinator.dismiss()
         }
         .preferredColorScheme(.dark)

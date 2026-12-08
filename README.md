@@ -50,30 +50,28 @@ This installs `Vapor.app`, embeds [Vapor Browser](https://github.com/vaportown/v
 2. Press `⌘⇧V` from any app, type a prompt (or `@project`), and press `⌘↩` to launch a Rex pane.
 3. Click **Open Vapor** (`⌘O`) in the menu footer to filter (`⌘K`), inspect, or jump to sessions (`↩`).
 
-Press `⌘⇧B` (or click the globe icon in the footer) to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser). Install the optional [Claude reset helper](https://github.com/vaportown/vapor-plugin-claude-reset) separately if you want one-click Claude quota resets.
+Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser). Install the optional [Claude reset helper](https://github.com/vaportown/vapor-plugin-claude-reset) separately if you want one-click Claude quota resets.
 
 ## Menu bar dispatch and quotas
 
 <table>
   <tr>
-    <td width="33%"><img alt="The Home tab: one session under Needs you with its permission request, three under Working, and then the account list." src="docs/images/tasks.png" /></td>
+    <td width="33%"><img alt="The menu: one session under Needs you with its permission request, three under Working, and then the account list." src="docs/images/tasks.png" /></td>
     <td width="33%"><img alt="Four accounts, one line each, with 5-hour and weekly usage meters, and one browser tab below." src="docs/images/accounts.png" /></td>
-    <td width="33%"><img alt="The Activity tab: a limit hit, a switch to the next account, an available reset, and sessions starting and ending." src="docs/images/activity.png" /></td>
+    <td width="33%"><img alt="The Vapor Browser section listing three open tabs across the work and staging profiles." src="docs/images/browser.png" /></td>
   </tr>
   <tr>
     <td><strong>Dispatch tasks.</strong> Type a prompt, choose a project or leave it on Auto, select Claude or Codex, and press <code>⌘↩</code>. Paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>; click a row to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
     <td><strong>Monitor every subscription.</strong> One row per enrolled account shows 5-hour and weekly usage, time until reset, and active session count from Claude Code, Codex, and Antigravity.</td>
-    <td><strong>Inspect rotation history.</strong> Activity records quota limits, in-place account switches, redeemed resets, and session lifecycle events. Desktop notifications are opt-in and deduplicated.</td>
+    <td><strong>Manage agent browser tabs.</strong> When <a href="https://github.com/vaportown/vapor-browser">Vapor Browser</a> runs, the menu lists open profile tabs so you can focus or close them (`⌘⇧B`).</td>
   </tr>
   <tr>
     <td><img alt="The add-account form: Claude or Codex, an optional nickname, and a Sign In button." src="docs/images/add-account.png" /></td>
     <td><img alt="An account's menu: Connect Reset Browser, Pause Routing, and Remove Account. Another account shows Claim Reset." src="docs/images/account-menu.png" /></td>
-    <td><img alt="The Vapor Browser section listing three open tabs across the work and staging profiles." src="docs/images/browser.png" /></td>
   </tr>
   <tr>
     <td><strong>Add subscriptions.</strong> <em>Sync local</em> imports accounts signed in on disk. <em>Add account</em> creates an isolated config folder for another Claude or Codex subscription and opens vendor sign-in.</td>
     <td><strong>Claim resets and hold accounts.</strong> Accounts with a banked Codex reset or an eligible Claude reset display <em>Claim Reset</em>. <em>Pause Routing</em> holds new sessions off an account.</td>
-    <td><strong>Manage agent browser tabs.</strong> When <a href="https://github.com/vaportown/vapor-browser">Vapor Browser</a> runs, the menu lists open profile tabs so you can focus or close them (`⌘⇧B`).</td>
   </tr>
 </table>
 
@@ -81,6 +79,7 @@ Additional menu bar details:
 
 - **`⌘⇧V` global shortcut** opens and closes the menu from any app without requiring macOS Accessibility permissions. Record a different shortcut in Settings under Shortcut.
 - **Attention badge** in the menu bar displays the count of sessions waiting on you, and hides when the count is zero.
+- **Desktop notifications** report quota limits, account switches, available resets, and sessions waiting on you. They are opt-in under Settings and deduplicated.
 - **Inline `@project` targeting** selects a repository from the prompt, backed by a searchable picker that lists open Rex workspaces first.
 - **Multiline composer** expands up to ten lines (`Return` inserts a newline; `⌘↩` dispatches).
 

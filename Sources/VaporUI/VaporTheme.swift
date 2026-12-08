@@ -86,7 +86,7 @@ public enum VaporGlyph: String, Sendable {
     case external = "\u{EB14}"     // cod-link_external
     case copy = "\u{EBCC}"         // cod-copy
     case file = "\u{EA7B}"         // cod-file
-    case fileMedia = "\u{EAEA}"    // cod-file_media
+    case image = "\u{F4E5}"        // oct-image: an attached picture
     case paperclip = "\u{F4FB}"    // oct-paperclip: attach
     // Main window & Unified cross-platform surfaces
     case globe = "\u{EB01}"        // cod-globe: Vapor Browser

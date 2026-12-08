@@ -1423,49 +1423,6 @@ extension PoolEvent: Codable {
     }
 }
 
-// MARK: - Activity Log Models
-
-/// Filter category for the editorial Activity timeline.
-public enum ActivityCategory: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
-    case all
-    case tasks
-    case pool
-
-    public var displayName: String {
-        switch self {
-        case .all: return "All"
-        case .tasks: return "Tasks"
-        case .pool: return "Pool"
-        }
-    }
-}
-
-/// Compact activity entry kept in `PoolState.recentActivity` for UI display.
-public struct ActivityEntry: Identifiable, Equatable, Hashable, Sendable {
-    public let id: String
-    public let timestampSecs: UInt64
-    public let kind: String
-    public let category: ActivityCategory
-    public let summary: String
-    public let detail: String?
-
-    public init(
-        id: String,
-        timestampSecs: UInt64,
-        kind: String,
-        category: ActivityCategory = .pool,
-        summary: String,
-        detail: String? = nil
-    ) {
-        self.id = id
-        self.timestampSecs = timestampSecs
-        self.kind = kind
-        self.category = category
-        self.summary = summary
-        self.detail = detail
-    }
-}
-
 // MARK: - Vapor Browser Wire Models (127.0.0.1:7846)
 
 /// Response payload for `GET /health` on `vapor-browser`.

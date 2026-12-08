@@ -544,8 +544,7 @@ final class IOSPoolStore {
             guard !Task.isCancelled, target.mode == client.mode else { return }
             if resp.dismissed {
                 recordTaskMutation()
-                let now = UInt64(Date().timeIntervalSince1970)
-                PoolReducer.removeDismissedTask(state: &state, taskId: task.id, hostId: task.hostId, nowSecs: now)
+                PoolReducer.removeDismissedTask(state: &state, taskId: task.id, hostId: task.hostId)
             }
         } catch {
             if !Task.isCancelled, target.mode == client.mode { handleActionError(error) }
