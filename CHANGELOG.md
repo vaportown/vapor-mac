@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.12.1
+
+- Sessions whose Rex pane you close now move to a Closed section, which folds to its five most recent rows. Choose Show all to go back through older sessions. Needs Vapor 0.7.7 on the host.
+- Hover over an open session and click the close button to close its pane in Rex. A working session shows a stop button instead, which interrupts the agent and leaves the pane open.
+- Account usage cards and other hover cards now appear above everything else and are no longer cut off by the list around them.
+
 ## 0.12.0
 
 - Open Missions in Sessions to create a standing brief, set its fuel allowance and decide when it should return. Inspect each pass, answer a linked Forum question, pause work or add fuel on the owning host.
