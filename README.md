@@ -46,7 +46,7 @@ This installs `Vapor.app`, embeds [Vapor Browser](https://github.com/vaportown/v
 
 ## Quickstart
 
-1. Open `Vapor.app`, click **Start Daemon**, and click **Sync harnesses** to add the Claude Code, Codex, and Antigravity logins on this Mac.
+1. Open `Vapor.app` and follow the **Set up** checklist on Home: start the Vapor service, choose **Install Rex** (Vapor downloads Rex from Superlogical, checks its signature, and installs it in `/Applications`), and choose **Find on This Mac** to add the Claude Code, Codex, and Antigravity logins already signed in here.
 2. Press `⌘⇧V` from any app, type a prompt (or `@project`), and press `⌘↩` to launch a Rex pane.
 3. Click **Open Vapor** (`⌘O`) in the menu footer to filter (`⌘K`), inspect, or jump to sessions (`↩`).
 
@@ -112,7 +112,7 @@ The workspace shows the latest result and fuel balance. If the agent needs your 
 | **Apple silicon Mac, macOS 14+** | Native AppKit and SwiftUI dark-mode interface (120 Hz layer-backed scrolling). |
 | **Claude Code, Codex, or Antigravity** | At least one CLI installed and signed in locally. |
 | **[`vapor`](https://github.com/vaportown/vapor)** | Local `vapord` service and CLI wrapper (installed automatically with `--with-vapor`). |
-| **[Rex](https://www.superlogical.com/rex)** (for session dispatch) | Programmable terminal for 2×2 session panes; quota monitoring and `vapor claude` work without it. |
+| **[Rex](https://www.superlogical.com/rex)** (for session dispatch) | Programmable terminal for 2×2 session panes, installed from Vapor's setup checklist (Rex needs macOS 15+); quota monitoring and `vapor claude` work without it. |
 
 ## Rotation at a quota limit
 

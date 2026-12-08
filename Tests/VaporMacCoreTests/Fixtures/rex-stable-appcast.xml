@@ -1,0 +1,25 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Rex</title>
+        <item>
+            <title>1.0.0</title>
+            <pubDate>Thu, 03 Dec 2026 17:04:40 +0000</pubDate>
+            <sparkle:version>2275</sparkle:version>
+            <sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <description sparkle:format="markdown"><![CDATA[Stable 2275
+
+Rex 1.0.1 (`fd6318a2a8b1aeb29f554dc25d55aaaa8febbdb0`)
+
+[View Rex.app commit `ff68aa438266`](https://github.com/superlogical/rex-app/commit/ff68aa438266429cdf8a836ddaae3fee60a10941)
+]]></description>
+            <enclosure url="https://blob.superlogical.com/public/rex-app/stable-arm64/Rex-1.0.0-2275.dmg" length="51285022" type="application/octet-stream" sparkle:edSignature="zZ91v+KtvjBQSaNGcRUJ0CZIObygPjQpW8HQWctJAVcecm8DSAXgFQ6sB6Tgs3/FzdSd0K96/CqR5ZkkbbKVAQ=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: 9zhc4l89OnI/5xmML69Vfpnjt1NemiHHqPrEnqXQHcbmaSGHtszcCnXde7wIBKFXyYU4BN/fqtsA2N7LwLm7Ag==
+length: 1388
+-->

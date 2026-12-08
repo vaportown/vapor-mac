@@ -1,0 +1,3 @@
+- Home starts with a setup checklist on a new Mac: the Vapor service, Rex, and a first harness. Choose Install Rex and Vapor downloads Rex from Superlogical, checks its signature, puts it in Applications, and opens it.
+- Dispatching without Rex installed keeps your prompt and offers Install Rex instead of failing.
+- The prompt field says "Dispatch a session...".

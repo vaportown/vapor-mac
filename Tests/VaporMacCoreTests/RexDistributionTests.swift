@@ -1,0 +1,102 @@
+import Foundation
+import XCTest
+@testable import VaporMacCore
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+
+final class RexDistributionTests: XCTestCase {
+    private let sequoia = OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0)
+
+    func testReadsSuperlogicalsStableFeed() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "rex-stable-appcast", withExtension: "xml",
+                                                   subdirectory: "Fixtures"))
+        let releases = RexAppcast.releases(in: try Data(contentsOf: url))
+        let release = try XCTUnwrap(releases.first)
+        XCTAssertEqual(release.shortVersion, "1.0.0")
+        XCTAssertEqual(release.build, 2275)
+        XCTAssertEqual(release.length, 51_285_022)
+        XCTAssertEqual(release.minimumSystemVersion, "15.0")
+        XCTAssertEqual(release.hardwareRequirements, "arm64")
+        XCTAssertTrue(RexDistribution.isAllowed(release.url))
+        XCTAssertEqual(release.sizeLabel, "49 MB")
+        XCTAssertEqual(RexAppcast.newestInstallable(releases, os: sequoia, isArm64: true), release)
+    }
+
+    func testPicksTheNewestReleaseThisMacCanRunFromSuperlogical() {
+        func item(_ build: Int, host: String = "blob.superlogical.com", os: String = "15.0") -> String {
+            """
+            <item><sparkle:version>\(build)</sparkle:version><sparkle:shortVersionString>1.\(build)</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>\(os)</sparkle:minimumSystemVersion><sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://\(host)/Rex-\(build).dmg" length="10" sparkle:edSignature="c2ln"/></item>
+            """
+        }
+        let feed = #"<rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel>"#
+            + item(1) + item(3, host: "evil.example") + item(2) + item(4, os: "16.1") + "</channel></rss>"
+        let releases = RexAppcast.releases(in: Data(feed.utf8))
+        XCTAssertEqual(releases.map(\.build), [4, 3, 2, 1])
+        XCTAssertEqual(RexAppcast.newestInstallable(releases, os: sequoia, isArm64: true)?.build, 2)
+        XCTAssertEqual(RexAppcast.newestInstallable(
+            releases, os: OperatingSystemVersion(majorVersion: 16, minorVersion: 2, patchVersion: 0), isArm64: true)?.build, 4)
+        XCTAssertNil(RexAppcast.newestInstallable(releases, os: sequoia, isArm64: false))
+        XCTAssertNil(RexAppcast.newestInstallable(
+            releases, os: OperatingSystemVersion(majorVersion: 14, minorVersion: 7, patchVersion: 0), isArm64: true))
+        XCTAssertEqual(RexAppcast.releases(in: Data("not xml".utf8)), [])
+    }
+
+    func testTakesTheFullImageNotADeltaPatch() {
+        let feed = """
+            <rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
+            <sparkle:version>9</sparkle:version><sparkle:shortVersionString>1.9</sparkle:shortVersionString>
+            <enclosure url="https://blob.superlogical.com/Rex-9.dmg" length="100" sparkle:edSignature="ZnVsbA=="/>
+            <sparkle:deltas>
+            <enclosure url="https://blob.superlogical.com/Rex9-8.delta" sparkle:deltaFrom="8" length="7" sparkle:edSignature="ZGVsdGE="/>
+            </sparkle:deltas>
+            </item></channel></rss>
+            """
+        let release = RexAppcast.releases(in: Data(feed.utf8)).first
+        XCTAssertEqual(release?.url.lastPathComponent, "Rex-9.dmg")
+        XCTAssertEqual(release?.length, 100)
+    }
+
+    #if canImport(CryptoKit)
+    func testAcceptsOnlyTheSignedBytes() throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let publicKey = key.publicKey.rawRepresentation.base64EncodedString()
+        let archive = Data("rex disk image".utf8)
+        let release = RexRelease(shortVersion: "1.0.0", build: 1, url: URL(string: "https://dl.superlogical.com/Rex.dmg")!,
+                                 length: archive.count,
+                                 edSignature: try key.signature(for: archive).base64EncodedString())
+        XCTAssertNoThrow(try RexAppcast.verify(archive, release: release, publicKey: publicKey))
+
+        var tampered = archive
+        tampered[0] ^= 1
+        XCTAssertThrowsError(try RexAppcast.verify(tampered, release: release, publicKey: publicKey)) {
+            XCTAssertEqual($0 as? RexInstallError, .badSignature)
+        }
+        XCTAssertThrowsError(try RexAppcast.verify(archive + Data([0]), release: release, publicKey: publicKey)) {
+            XCTAssertEqual($0 as? RexInstallError, .lengthMismatch)
+        }
+        // Signed by someone else: Rex's pinned key rejects it.
+        XCTAssertThrowsError(try RexAppcast.verify(archive, release: release)) {
+            XCTAssertEqual($0 as? RexInstallError, .badSignature)
+        }
+    }
+    #endif
+
+    func testChecklistOffersTheNextStepAndGatesDispatchOnRex() {
+        let fresh = SetupChecklist(serviceReady: true, rexInstalled: false, harnessCount: 0)
+        XCTAssertEqual(fresh.next, .rex)
+        XCTAssertEqual(fresh.doneCount, 1)
+        XCTAssertFalse(fresh.canDispatch)
+
+        let withRex = SetupChecklist(serviceReady: true, rexInstalled: true, harnessCount: 0)
+        XCTAssertEqual(withRex.next, .harness)
+        XCTAssertTrue(withRex.canDispatch)
+
+        let done = SetupChecklist(serviceReady: true, rexInstalled: true, harnessCount: 2)
+        XCTAssertTrue(done.isComplete)
+        XCTAssertNil(done.next)
+        XCTAssertEqual(SetupChecklist(serviceReady: false, rexInstalled: true, harnessCount: 1).next, .service)
+    }
+}

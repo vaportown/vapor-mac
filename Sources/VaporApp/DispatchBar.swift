@@ -9,7 +9,7 @@ struct DispatchBar: View {
     static let providers: [ProviderKind] = [.claude, .codex, .antigravity]
     @Bindable var store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
-    var placeholder: String = "Dispatch a session to Rex..."
+    var placeholder: String = "Dispatch a session..."
     /// The rule under the bar that separates it from a list below.
     var showsRule = true
     @State private var isPromptFocused = false

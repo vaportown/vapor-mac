@@ -104,6 +104,15 @@ final class PoolStore {
         return Set(profiles.filter { ($0.persisted || $0.openTabs > 0) && $0.profile.hasPrefix("claude:") }.map(\.profile))
     }
     var isOpeningBrowser = false
+    /// Where Rex is installed on this Mac, refreshed when the panel opens and after an install.
+    var rexAppURL: URL?
+    /// Finds Rex on this Mac. Tests and mock daemons replace it.
+    let locateRex: () -> URL?
+    var rexInstallPhase: RexInstallPhase = .idle
+    var isSetupHidden = UserDefaults.standard.bool(forKey: PoolStore.setupHiddenKey) {
+        didSet { UserDefaults.standard.set(isSetupHidden, forKey: Self.setupHiddenKey) }
+    }
+    static let setupHiddenKey = "vapor.setup.hidden"
 
     // MARK: - Vapor Cloud Relay (`vapor.town`) State
     var useCloudRelay: Bool {
@@ -199,7 +208,7 @@ final class PoolStore {
 
     let recorder: FlightRecorder
     let browserBaseURL: URL
-    private let hasDaemonURLEnvOverride: Bool
+    let hasDaemonURLEnvOverride: Bool
     private let stateFileURL: URL
 
     var onBadgeChange: (@MainActor (PoolBadgeState) -> Void)?
@@ -277,7 +286,7 @@ final class PoolStore {
          clearCloudToken: (() -> Void)? = nil, unlinkCloudHost: ((String, DaemonEndpoint) async throws -> Void)? = nil,
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
-         localResetActions: LocalResetActions? = nil) {
+         localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil) {
         let env = environment ?? ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
         let homeDir = NSHomeDirectory()
@@ -353,6 +362,8 @@ final class PoolStore {
                 throw BrowserActionError.message("Could not start VaporBrowser. Try ‘vapor-browser service install’ in Terminal.")
             }
         }
+        self.locateRex = locateRex ?? { RexInstaller.installedURL() }
+        self.rexAppURL = self.locateRex()
         self.installBrowser = installBrowser ?? {
             guard browserURL == LocalBrowserDiscovery.defaultBaseURL else {
                 throw BrowserActionError.message("Start the configured VaporBrowser instance at \(browserURL.absoluteString), then try Open VaporBrowser again.")
@@ -996,6 +1007,7 @@ final class PoolStore {
         guard !isBusy,
               ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments)
         else { return }
+        if explainMissingRexIfNeeded() { return }
         let trimmed = ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments)
         let hasAttachments = !composerAttachments.isEmpty
         let destination = client

@@ -60,6 +60,7 @@ struct PoolView: View {
             focusPromptIfNeeded()
         }
         .onAppear {
+            store.refreshRexInstalled()
             focusPromptIfNeeded()
         }
     }
@@ -159,6 +160,8 @@ struct PoolView: View {
                 if store.state.hosts.count > 1 {
                     hostFilterBar
                 }
+                // A new Mac's first steps: the service, Rex, then a harness.
+                SetupSection(store: store)
                 // Sessions come first: what needs the person, then what is running.
                 TasksView(
                     store: store,

@@ -1,0 +1,87 @@
+import AppKit
+import Foundation
+import VaporMacCore
+
+/// First-run setup on this Mac: the Vapor service, Rex, and a first harness.
+extension PoolStore {
+    /// Setup describes this Mac, so it applies only when Vapor talks to its own service.
+    var setupChecklist: SetupChecklist? {
+        guard connectionMode.isLocalLoopback else { return nil }
+        return SetupChecklist(serviceReady: isConnected, rexInstalled: rexAppURL != nil,
+                              harnessCount: state.accounts.count)
+    }
+
+    var showsSetup: Bool {
+        guard let checklist = setupChecklist, !checklist.isComplete else { return false }
+        // Rex is required to dispatch, so its step returns even after Hide.
+        return !isSetupHidden || !checklist.rexInstalled
+    }
+
+    func refreshRexInstalled() {
+        let url = locateRex()
+        if url != rexAppURL { rexAppURL = url }
+    }
+
+    func installRex() {
+        guard !rexInstallPhase.isRunning else { return }
+        refreshRexInstalled()
+        if let rexAppURL {
+            RexInstaller.open(rexAppURL)
+            return
+        }
+        recorder.record(level: .info, event: "install_rex", detail: "start")
+        rexInstallPhase = .checking
+        Task { @MainActor in
+            do {
+                let url = try await RexInstaller.install { phase in
+                    // A late download report must not step back over a later phase or the end.
+                    if case .downloading = phase {
+                        switch self.rexInstallPhase {
+                        case .checking, .downloading: break
+                        default: return
+                        }
+                    }
+                    guard self.rexInstallPhase.isRunning else { return }
+                    self.rexInstallPhase = phase
+                }
+                rexInstallPhase = .idle
+                rexAppURL = url
+                recorder.record(level: .info, event: "install_rex", detail: "installed")
+                RexInstaller.open(url)
+                showNotice(VaporNotice(tone: .success, message: "Rex is installed. Dispatch a prompt to open it in a Rex pane."))
+            } catch {
+                let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                recorder.record(level: .error, event: "install_rex", detail: String(describing: error))
+                rexInstallPhase = .failed(message)
+                refreshRexInstalled()
+            }
+        }
+    }
+
+    func openRexDownloadPage() {
+        NSWorkspace.shared.open(RexDistribution.downloadPageURL)
+    }
+
+    /// Before a dispatch on this Mac: Rex runs every session, so without it the dispatch
+    /// would fail. Offers the install instead and keeps the prompt.
+    func explainMissingRexIfNeeded() -> Bool {
+        // With several Macs the session may run on another one, which has its own Rex.
+        // A daemon address from the environment is a mock or staging server, not this Mac.
+        guard connectionMode.isLocalLoopback, state.hosts.count <= 1, !hasDaemonURLEnvOverride else { return false }
+        refreshRexInstalled()
+        guard rexAppURL == nil else { return false }
+        recorder.record(level: .warn, event: "dispatch_blocked", detail: "rex_missing")
+        showNotice(VaporNotice(
+            tone: .warning,
+            message: "Vapor opens each session in a Rex pane, and Rex isn’t installed yet. Your prompt is kept.",
+            primaryAction: VaporNoticeAction(label: "Install Rex") { [weak self] in
+                self?.dismissNotice()
+                self?.installRex()
+            },
+            secondaryAction: VaporNoticeAction(label: "Download Page") { [weak self] in
+                self?.openRexDownloadPage()
+            }
+        ))
+        return true
+    }
+}
