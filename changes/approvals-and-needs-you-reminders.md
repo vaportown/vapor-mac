@@ -1,3 +1,0 @@
-- See what Vapor did in each session under Vapor activity: commands and edits it approved, with the model that judged each one and why, the requests it left for you, and every switch to another harness. Rows Vapor handled by itself carry the Vapor mark.
-- A session that needs you shows the request itself and why Vapor did not approve it, in the session and in its notification.
-- A needs-you notification reminds you after 10 minutes and then every 30 minutes until you open Vapor, and leaves Notification Center once the request is answered. Settings offers the Alerts style so it stays on screen.

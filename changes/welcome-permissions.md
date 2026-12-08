@@ -1,3 +1,0 @@
-- A new install opens a welcome window: what Vapor does, one-click installs for the Vapor service, Rex, and your first harness, then each permission Vapor asks for (Control Rex, Notifications, Microphone, Open at login) with why it's needed. Each row asks macOS in place, turns green as soon as you allow it, and opens the right System Settings pane if it was turned off. Vapor needs no Accessibility, Input Monitoring, or Screen Recording access.
-- Settings has a Permissions section with live status for Control Rex and Microphone, and Show Welcome to open the walkthrough again.
-- If macOS blocks Vapor from switching Rex to a session, the message has an Open Automation Settings button.

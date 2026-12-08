@@ -2,6 +2,18 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.13.0
+
+- See what Vapor did in each session under Vapor activity: commands and edits it approved, with the model that judged each one and why, the requests it left for you, and every switch to another harness. Rows Vapor handled by itself carry the Vapor mark.
+- A session that needs you shows the request itself and why Vapor did not approve it, in the session and in its notification.
+- A needs-you notification reminds you after 10 minutes and then every 30 minutes until you open Vapor, and leaves Notification Center once the request is answered. Settings offers the Alerts style so it stays on screen.
+- Home starts with a setup checklist on a new Mac: the Vapor service, Rex, and a first harness. Choose Install Rex and Vapor downloads Rex from Superlogical, checks its signature, puts it in Applications, and opens it.
+- Dispatching without Rex installed keeps your prompt and offers Install Rex instead of failing.
+- The prompt field says "Dispatch a session...".
+- A new install opens a welcome window: what Vapor does, one-click installs for the Vapor service, Rex, and your first harness, then each permission Vapor asks for (Control Rex, Notifications, Microphone, Open at login) with why it's needed. Each row asks macOS in place, turns green as soon as you allow it, and opens the right System Settings pane if it was turned off. Vapor needs no Accessibility, Input Monitoring, or Screen Recording access.
+- Settings has a Permissions section with live status for Control Rex and Microphone, and Show Welcome to open the walkthrough again.
+- If macOS blocks Vapor from switching Rex to a session, the message has an Open Automation Settings button.
+
 ## 0.12.5
 
 - Vapor for Mac and Vapor for iOS say harness for each AI subscription set up on a Mac, and session for each conversation with a harness. Look for the Harnesses section, Add harness, and Sync harnesses on the Mac, and New session and Dismiss session on iPhone.
