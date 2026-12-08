@@ -361,31 +361,41 @@
     },
     "main-window-sessions": {
       "title": "Read, find, rename and open sessions in the main window",
-      "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions; nothing is ordered on screen and no daemon is contacted. SessionBrowserTests and MainWindowKeysTests cover filtering, selection and the keyboard; clicks, typing and the hand-off to Rex need the scenario harness or a live run.",
+      "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions; nothing is ordered on screen and no daemon is contacted. SessionBrowserTests, SessionGridTests and MainWindowKeysTests cover filtering, the grid's order, selection and the keyboard; clicks, typing and the hand-off to Rex need the scenario harness or a live run.",
       "steps": [
         {
           "action": "Open the main window from the panel's Open Vapor button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.",
-          "expect": "Sessions fill the left column in Needs you, Working, Ready and Recent order. The oldest waiting session is selected; the right side shows its request in an amber card with Answer in Rex, then where it runs. The panel footer that leads here shows Open Vapor beside the browser button.",
+          "expect": "Sessions fill the window as a grid of cells: Pinned, then Sessions, then Recent grouped under Today, Yesterday and Earlier. Each cell shows its mark, name, project chip, last report and model; a session waiting on the person has an amber rim and its request as the report. Nothing is selected, so no panel opens. The panel footer that leads here shows Open Vapor beside the browser button.",
           "image": "30-main-needs-you.png"
         },
         {
+          "action": "Select a waiting session.",
+          "expect": "The grid narrows to the left and the session panel opens on the right with the request in an amber card, Answer in Rex, and where it runs. Its header has the Rex button and a close button.",
+          "image": "30a-main-needs-you-open.png"
+        },
+        {
           "action": "Select a running session with a long prompt and a name the person chose.",
-          "expect": "The strip that shares the title bar shows the name with a pin, Open in Rex as the primary action and a menu. Status, the whole prompt with Copy, and a table of project, folder, client, harness and times follow. The footer lists the keys for this pane.",
+          "expect": "The panel header shows the mark, the name with a pencil, the Rex button, the project chip, a menu and a close button. Status, the whole prompt with Copy, and a table of project, folder, client, harness and times follow. The footer lists the keys for this pane.",
           "image": "31-main-working-session.png"
         },
         {
           "action": "Type mac into the filter.",
-          "expect": "Only sessions whose name, prompt, project, folder or last report contain the word remain, still grouped, and the selection moves to the first match.",
+          "expect": "Only sessions whose name, prompt, project, folder or last report contain the word remain, still in their sections, and no panel opens until one is chosen.",
           "image": "32-main-filter.png"
         },
         {
-          "action": "Open the session's menu.",
-          "expect": "Open in Rex, Rename, Use Automatic Name (only for a name the person chose), Copy Prompt, Dispatch Again, Show in Finder and Hide from List, in a custom menu that stays inside the window.",
+          "action": "Choose the first match.",
+          "expect": "The panel opens for it beside the filtered grid.",
+          "image": "32a-main-filter-open.png"
+        },
+        {
+          "action": "Open the menu in the panel header.",
+          "expect": "Open in Rex, Rename, Use Automatic Name (only for a name the person chose), Pin, Copy Prompt, Dispatch Again, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.",
           "image": "40-main-session-menu.png"
         },
         {
           "action": "Press Command-R on the selected session.",
-          "expect": "The name becomes a focused field holding the current name; Return keeps the new name and Escape leaves it as it was.",
+          "expect": "The name in the panel header becomes a focused field holding the current name; Return keeps the new name on this Mac and Escape leaves it as it was.",
           "image": "41-main-rename.png"
         },
         {
@@ -395,7 +405,7 @@
         },
         {
           "action": "Open the window with no sessions at all.",
-          "expect": "The list explains how sessions get there and the right side offers the prompt, so the first useful action is one keystroke away.",
+          "expect": "The grid explains how sessions get there and the right side offers the prompt, so the first useful action is one keystroke away.",
           "image": "34-main-empty.png"
         },
         {
@@ -420,7 +430,7 @@
         },
         {
           "action": "Shrink the window to its minimum size.",
-          "expect": "At 360 pt the sessions list fills the window. The bottom bar offers Sessions, Pool, Forum and Settings.",
+          "expect": "At 360 pt the grid becomes one list column that fills the window. The bottom bar offers Sessions, Pool, Forum and Settings.",
           "image": "39-main-narrow.png"
         },
         {
@@ -473,7 +483,113 @@
         "Sources/VaporMacCore/MainWindowKeys.swift",
         "Sources/VaporApp/SnapshotRenderer.swift",
         "Tests/VaporMacCoreTests/SessionBrowserTests.swift",
+        "Tests/VaporMacCoreTests/MainWindowKeysTests.swift",
+        "Sources/VaporApp/MainWindow/SessionGridView.swift",
+        "Sources/VaporApp/MainWindow/SessionMarksStore.swift",
+        "Sources/VaporMacCore/SessionGrid.swift",
+        "Tests/VaporMacCoreTests/SessionGridTests.swift"
+      ]
+    },
+    "session-grid": {
+      "title": "Arrange sessions in the grid: pin, move, archive, rename and change cell size",
+      "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers order, moves, sections, colours and the marks file; MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
+      "steps": [
+        {
+          "action": "Open the main window before any session exists.",
+          "expect": "The grid says No sessions yet and how to start one; the right side offers the prompt.",
+          "image": "70-grid-empty.png"
+        },
+        {
+          "action": "Start one session.",
+          "expect": "One cell under Sessions with its mark, name, project chip, model and last report. No panel opens by itself.",
+          "image": "71-grid-one.png"
+        },
+        {
+          "action": "Open the window with twelve sessions in twelve projects, two of them pinned, one archived pair, and one named by the person.",
+          "expect": "Pinned holds the two pinned cells in the person's order; Sessions holds the rest, newest first apart from the one moved by hand. Each project chip has its own colour beside its written name, from the eight-colour palette in the order the projects were first seen. The archived pair is absent.",
+          "image": "72-grid-twelve.png"
+        },
+        {
+          "action": "Open the window with two hundred sessions.",
+          "expect": "The grid shows as many columns as fit and scrolls; Recent shows 24 ended sessions under day headings with Show more below.",
+          "image": "73-grid-two-hundred.png"
+        },
+        {
+          "action": "Click a cell.",
+          "expect": "The session panel opens on the right with today's detail: status, prompt, and details. The header has the Rex button with the tooltip Open in Rex, or disabled with Started outside Rex when no Rex pane exists.",
+          "image": "74-grid-panel.png"
+        },
+        {
+          "action": "Right-click a cell.",
+          "expect": "Rename, Open in Rex, Pin, Archive, Move Earlier, Move Later and Copy Prompt, in a custom menu that fits without scrolling.",
+          "image": "75-grid-context-menu.png"
+        },
+        {
+          "action": "Click the archive button beside New session (tooltip Show archived).",
+          "expect": "The grid shows only archived sessions, newest archived first, and a back button reads Archived with the count.",
+          "image": "76-grid-archive.png"
+        },
+        {
+          "action": "Right-click an archived cell.",
+          "expect": "Unarchive is the only item.",
+          "image": "77-grid-archive-menu.png"
+        },
+        {
+          "action": "Press Command-minus twice.",
+          "expect": "Cells shrink to the compact size: one row with mark, name, chip and report.",
+          "image": "78-grid-compact-cells.png"
+        },
+        {
+          "action": "Press Command-plus to the largest size and choose Rename from a cell's menu.",
+          "expect": "Large cells; the name in the cell becomes a focused field holding the current name.",
+          "image": "79-grid-large-cells-rename.png"
+        },
+        {
+          "action": "Shrink the window to its minimum size.",
+          "expect": "The grid becomes one list column with the bottom bar below.",
+          "image": "80-grid-narrow.png"
+        }
+      ],
+      "run": [
+        "bash",
+        "scripts/replay-home.sh"
+      ],
+      "sources": [
+        "Sources/VaporApp/MainWindow/SessionGridView.swift",
+        "Sources/VaporApp/MainWindow/SessionMarksStore.swift",
+        "Sources/VaporApp/MainWindow/MainWindowModel.swift",
+        "Sources/VaporApp/MainWindow/MainSidebarView.swift",
+        "Sources/VaporMacCore/SessionGrid.swift",
+        "Sources/VaporMacCore/SessionMarksFile.swift",
+        "Sources/VaporMacCore/MainWindowKeys.swift",
+        "Sources/VaporApp/SnapshotRenderer+Grid.swift",
+        "Tests/VaporMacCoreTests/SessionGridTests.swift",
         "Tests/VaporMacCoreTests/MainWindowKeysTests.swift"
+      ]
+    },
+    "menu-bar-opens-app": {
+      "title": "Open a session in the app from the menu bar",
+      "start": "macOS 14+ and full Xcode. The menu bar list and the main window render offscreen with synthetic sessions; nothing is ordered on screen and no daemon or Rex is contacted. The click itself needs a live run.",
+      "steps": [
+        {
+          "action": "Right-click a row in the menu bar list.",
+          "expect": "Open in Rex with the hint Option-click, Rename, Copy Prompt and Archive.",
+          "image": "82-menu-bar-row-menu.png"
+        },
+        {
+          "action": "Click the row without Option.",
+          "expect": "The main window opens with that session selected, scrolled into view in the grid, and its panel open. Option-click still opens the session in Rex.",
+          "image": "81-menu-bar-opens-session.png"
+        }
+      ],
+      "run": [
+        "bash",
+        "scripts/replay-home.sh"
+      ],
+      "sources": [
+        "Sources/VaporApp/MainWindow/MainWindowController.swift",
+        "Sources/VaporApp/SnapshotRenderer+Grid.swift",
+        "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },
     "ios-cloud-state-recovery": {

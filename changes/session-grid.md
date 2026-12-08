@@ -1,0 +1,6 @@
+- The Vapor window shows sessions as a grid of cells under Pinned, Sessions, and Recent (grouped by day, 24 at a time). Each cell shows the session's name, a coloured chip with its project's name, the model, and its last report.
+- Drag cells to reorder them, or press Option-Command with an arrow. Pin with Command-P, archive with Command-Delete, and show archived sessions with the archive button or Command-Shift-A. Archiving hides a session from the grid; it keeps running and its requests still reach you.
+- Change the cell size with Command-plus and Command-minus.
+- Click a cell to open its panel on the right. The Rex button in the panel's header opens the session's pane, and is greyed out for a session started outside Rex.
+- Rename a session from its cell or panel. The name, pins, order, archive, and project colours are kept on this Mac.
+- Clicking a session in the menu bar opens the Vapor window at it. Option-click still opens it in Rex.

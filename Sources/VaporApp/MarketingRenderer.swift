@@ -21,7 +21,7 @@ enum MarketingRenderer {
         let windowURL = dirURL.appendingPathComponent("window.png")
         let windowModel = MainWindowModel(defaults: nil)
         if let first = windowStore.state.tasks.first(where: \.needsYou) ?? windowStore.state.tasks.first {
-            windowModel.select(first.hostIdentity, store: windowStore)
+            windowModel.select(first.hostIdentity, store: windowStore, reveal: true)
         }
         try SnapshotRenderer.renderMainWindowInChrome(store: windowStore, model: windowModel, to: windowURL)
 

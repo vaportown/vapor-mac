@@ -61,7 +61,7 @@ Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://gith
     <td width="33%"><img alt="The Vapor Browser section listing three open tabs across the work and staging profiles." src="docs/images/browser.png" /></td>
   </tr>
   <tr>
-    <td><strong>Dispatch sessions.</strong> Type a prompt, choose a project or leave it on Auto, select Claude or Codex, and press <code>⌘↩</code>. Paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>; click a row to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
+    <td><strong>Dispatch sessions.</strong> Type a prompt, choose a project or leave it on Auto, select Claude or Codex, and press <code>⌘↩</code>. Paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>; click a row to open it in the Vapor window, or Option-click it to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
     <td><strong>Monitor every harness.</strong> One row per harness shows 5-hour and weekly usage, time until reset, and active session count from Claude Code, Codex, and Antigravity.</td>
     <td><strong>Manage agent browser tabs.</strong> When <a href="https://github.com/vaportown/vapor-browser">Vapor Browser</a> runs, the menu lists open profile tabs so you can focus or close them (`⌘⇧B`).</td>
   </tr>
@@ -86,13 +86,13 @@ Additional menu bar details:
 ## Session browser window
 
 <p align="center">
-  <img alt="Vapor session window with sessions listed on the left and the selected session's request, prompt, and Rex button on the right." src="docs/images/window.png" width="820" />
+  <img alt="Vapor session window with sessions as a grid of cells on the left, each showing its name, a coloured project chip, the model, and its last report, and the selected session's panel on the right with its request, prompt, and Rex button." src="docs/images/window.png" width="820" />
 </p>
 
-Choose **Open Vapor** at the foot of the menu (`⌘O`, Option-click the menu bar icon, or open `Vapor` from Spotlight). While open, `Vapor.app` shows a Dock badge counting sessions waiting on you:
+Choose **Open Vapor** at the foot of the menu (`⌘O`, Option-click the menu bar icon, or open `Vapor` from Spotlight), or click a session in the menu to open the window at it. While open, `Vapor.app` shows a Dock badge counting sessions waiting on you:
 
-- **Keyboard-driven session list**: ordered by *Needs you*, *Working*, and *Recent*. Move with `↑`/`↓` or `J`/`K`, press `↩` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or harness.
-- **Session inspector and renaming**: inspect the active permission request, prompt, working directory, provider, and harness on the right. Press `⌘R` to pin a custom session name (requires `vapor` 0.5+).
+- **Session grid**: sessions sit in cells under *Pinned*, *Sessions*, and *Recent* (grouped by day, 24 at a time). Each cell shows the session's name, a coloured chip with its project's name, the model, and its last report. Drag cells to reorder them, or press `⌥⌘` with an arrow. Press `⌘P` to pin, `⌘⌫` to archive (the session keeps running), `⌘⇧A` to show archived sessions, and `⌘=` or `⌘-` to change the cell size. Move with the arrow keys, press `↩` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or harness. Pins, order, archive, names, and project colours are kept on this Mac.
+- **Session panel and renaming**: click a cell to inspect the active permission request, prompt, working directory, provider, and harness on the right; the Rex button in its header opens the pane. Press `⌘R` to rename a session on this Mac.
 - **Full-size composer (`⌘N`)** and **Settings (`⌘,`)**: draft longer prompts, manage harnesses, inspect extensions and browser profiles, or copy a structured diagnostics snapshot.
 
 ## Missions
