@@ -514,7 +514,7 @@ private struct MainSessionRow: View {
             }
         }
         .background(rowBackground)
-        .flashOnChange(of: mark, tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
+        .flashOnChange(of: mark.rawValue, key: store.pendingDispatches.rowKey(for: task), tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
         .background(
             GeometryReader { geo in
                 Color.clear.preference(

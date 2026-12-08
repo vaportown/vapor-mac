@@ -96,8 +96,11 @@ final class QueuedDispatchTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         await store.dispatchTask()
         store.dispatchPrompt = "something else"
-        store.editFailedDispatch(store.pendingDispatches.pending[0].id)
+        XCTAssertFalse(store.canEditFailedDispatch)
+        XCTAssertFalse(store.editFailedDispatch(store.pendingDispatches.pending[0].id))
         XCTAssertEqual(store.dispatchPrompt, "something else")
+        XCTAssertEqual(store.pendingDispatches.pending.map(\.prompt), ["fix the flaky test"],
+                       "the failed prompt is kept, not lost behind the new draft")
     }
 
     @MainActor

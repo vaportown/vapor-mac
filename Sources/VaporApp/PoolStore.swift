@@ -60,9 +60,12 @@ final class PoolStore {
         didSet {
             // A dispatched session can arrive by event or refresh before its HTTP reply:
             // link it to its queued row right away so the two never show side by side.
-            guard !pendingDispatches.isEmpty || !pendingDispatches.aliases.isEmpty,
-                  state.tasks != oldValue.tasks else { return }
-            pendingDispatches.reconcile(tasks: state.tasks)
+            // Free once dispatched sessions are done, and never reads `oldValue`, which
+            // would copy the state on every change.
+            guard !pendingDispatches.isIdle else { return }
+            var ledger = pendingDispatches
+            ledger.reconcile(tasks: state.tasks)
+            if ledger != pendingDispatches { pendingDispatches = ledger }
         }
     }
     /// Prompts sent but not yet answered, listed as "Queued" the moment they are sent.
@@ -736,6 +739,7 @@ final class PoolStore {
         cloudBilling = nil
         useCloudRelay = false
         state = PoolState()
+        pendingDispatches.removeAll()
         PoolReducer.clearSubscriptionRequired(state: &state)
         recorder.record(level: .warn, event: "cloud_session_expired")
         reconnect()
@@ -775,6 +779,7 @@ final class PoolStore {
         cloudBilling = nil
         useCloudRelay = false
         state = PoolState()
+        pendingDispatches.removeAll()
         PoolReducer.clearSubscriptionRequired(state: &state)
         recorder.record(level: .info, event: "cloud_signed_out")
         reconnect()
@@ -939,6 +944,7 @@ final class PoolStore {
             switch error {
             case .unauthorized where connectionMode.isCloudRelay, .httpError(statusCode: 403, _) where connectionMode.isCloudRelay:
                 state = PoolState()
+                pendingDispatches.removeAll()
                 handleCloudUnauthorized()
             case .subscriptionRequired(let url, _): PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
             default: break
@@ -1053,19 +1059,25 @@ final class PoolStore {
 
     /// Sends a failed queued row again.
     func retryDispatch(_ id: String) async {
-        guard let pending = pendingDispatches.requeue(id) else { return }
+        guard let pending = pendingDispatches.requeue(id, nowSecs: UInt64(Date().timeIntervalSince1970)) else { return }
         await send(pending)
     }
 
-    /// Takes a failed row off the list and puts its prompt back in the composer, unless the
-    /// person has already started typing another one.
-    func editFailedDispatch(_ id: String) {
-        guard let pending = pendingDispatches.remove(id) else { return }
-        if dispatchPrompt.isEmpty, composerAttachments.isEmpty {
-            dispatchPrompt = pending.composerText
-            composerAttachments = pending.attachments
-        }
+    /// Edit is offered only while the composer is empty: a failed prompt never replaces,
+    /// or is lost behind, a draft the person is writing.
+    var canEditFailedDispatch: Bool {
+        dispatchPrompt.isEmpty && composerAttachments.isEmpty
+    }
+
+    /// Moves a failed prompt back into the empty composer and takes its row off the list.
+    /// With a draft in the composer nothing changes and the row stays.
+    @discardableResult
+    func editFailedDispatch(_ id: String) -> Bool {
+        guard canEditFailedDispatch, let pending = pendingDispatches.remove(id) else { return false }
+        dispatchPrompt = pending.composerText
+        composerAttachments = pending.attachments
         promptFocusRequest &+= 1
+        return true
     }
 
     func dismissPendingDispatch(_ id: String) {
@@ -1087,9 +1099,11 @@ final class PoolStore {
                 }
                 guard let thisMac, target == nil || target == thisMac,
                       state.hosts.contains(where: { $0.hostId == thisMac }) else {
-                    // Nothing was sent: hand the draft back so the person can fix the target.
-                    editFailedDispatch(pending.id)
-                    errorMessage = "Attachments are files on this Mac. Choose this Mac in the Mac picker to send them, or remove them."
+                    // Nothing was sent: hand the draft back so the person can fix the target,
+                    // or, with a new draft already in the composer, keep it as a failed row.
+                    let message = "Attachments are files on this Mac. Choose this Mac in the Mac picker to send them, or remove them."
+                    pendingDispatches.fail(pending.id, message: message)
+                    if editFailedDispatch(pending.id) { errorMessage = message }
                     return
                 }
                 target = thisMac
@@ -1121,7 +1135,11 @@ final class PoolStore {
                 detail: "id=\(task.id) provider=\(pending.provider.rawValue)",
                 ms: Int(Date().timeIntervalSince(start) * 1000)
             )
-            lastDispatchedTaskId = task.id
+            // The main window follows the new session only while the person is not
+            // already writing or waiting on the next one.
+            if dispatchPrompt.isEmpty, composerAttachments.isEmpty, pendingDispatches.visible(selectedHostId: nil).isEmpty {
+                lastDispatchedTaskId = task.id
+            }
             refreshTasksAndProjects()
         } catch {
             guard destination.mode == connectionMode else {
@@ -1134,8 +1152,10 @@ final class PoolStore {
                 PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
                 message = serverMessage ?? error.localizedDescription
             case VaporClientError.unauthorized where destination.mode.isCloudRelay:
-                message = error.localizedDescription
+                // Signed out: the state is reset for another connection, and this row with it.
+                pendingDispatches.remove(pending.id)
                 handleCloudUnauthorized()
+                return
             default:
                 message = error.localizedDescription
                 if error is URLError { connectionErrorMessage = message }

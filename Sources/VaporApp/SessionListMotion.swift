@@ -62,7 +62,9 @@ enum SessionListItem: Identifiable, Equatable {
         pending: [PendingDispatch],
         ledger: PendingDispatchLedger
     ) -> [SessionListItem] {
-        let rows = tasks.map { SessionListItem.task($0, key: ledger.rowKey(for: $0)) }
+        let rows = tasks
+            .filter { !ledger.hides($0) }
+            .map { SessionListItem.task($0, key: ledger.rowKey(for: $0)) }
         guard section == .working else { return rows }
         return pending.map(SessionListItem.queued) + rows
     }
@@ -146,11 +148,28 @@ private struct LaunchingMark: View {
 
 // MARK: - State-Change Flash
 
-/// Tints a row briefly whenever `trigger` changes, so the eye lands on the row that just
-/// moved on. The first value is not a change: rows already listed when the list appears
-/// stay still.
-struct StateChangeFlash<Trigger: Equatable>: ViewModifier {
-    let trigger: Trigger
+/// The last mark each row was drawn with, by row key. A state change that moves a row to
+/// another section rebuilds the row there with fresh view state; this is how the new row
+/// knows it just changed and should flash too.
+@MainActor
+final class RowMarkMemory {
+    static let shared = RowMarkMemory()
+    private var marks: [String: String] = [:]
+
+    /// Records `mark` for `key` and says whether it differs from the last one seen.
+    func update(_ key: String, mark: String) -> Bool {
+        let previous = marks.updateValue(mark, forKey: key)
+        if marks.count > 512 { marks = [key: mark] }
+        return previous != nil && previous != mark
+    }
+}
+
+/// Tints a row briefly whenever its state changes, so the eye lands on the row that just
+/// moved on, including after it moved to another section. Rows already listed when the
+/// list first appears stay still.
+struct StateChangeFlash: ViewModifier {
+    let key: String?
+    let trigger: String
     var tint: Color = VaporTheme.accent
     @State private var strength: Double = 0
 
@@ -161,16 +180,26 @@ struct StateChangeFlash<Trigger: Equatable>: ViewModifier {
                     .fill(tint.opacity(0.16 * strength))
                     .allowsHitTesting(false)
             )
-            .onChange(of: trigger) { _, _ in
-                strength = 1
-                withAnimation(.easeOut(duration: SessionListMotion.flashDuration)) { strength = 0 }
+            .onAppear {
+                guard let key else { return }
+                if RowMarkMemory.shared.update(key, mark: trigger) { flash() }
             }
+            .onChange(of: trigger) { _, new in
+                if let key { _ = RowMarkMemory.shared.update(key, mark: new) }
+                flash()
+            }
+    }
+
+    private func flash() {
+        strength = 1
+        withAnimation(.easeOut(duration: SessionListMotion.flashDuration)) { strength = 0 }
     }
 }
 
 extension View {
-    func flashOnChange<T: Equatable>(of trigger: T, tint: Color = VaporTheme.accent) -> some View {
-        modifier(StateChangeFlash(trigger: trigger, tint: tint))
+    /// `key` is the row's list key; pass it so a row that changed section still flashes.
+    func flashOnChange(of trigger: String, key: String? = nil, tint: Color = VaporTheme.accent) -> some View {
+        modifier(StateChangeFlash(key: key, trigger: trigger, tint: tint))
     }
 }
 
@@ -213,7 +242,8 @@ struct QueuedDispatchRow: View {
                     actionButton("Retry", glyph: .refresh, id: "retry") {
                         Task { await store.retryDispatch(pending.id) }
                     }
-                    actionButton("Edit", glyph: .edit, id: "edit") {
+                    actionButton("Edit", glyph: .edit, id: "edit",
+                                 disabledHelp: store.canEditFailedDispatch ? nil : "Send or clear the prompt you are writing to edit this one") {
                         store.editFailedDispatch(pending.id)
                     }
                     actionButton("Dismiss", glyph: .close, id: "dismiss") {
@@ -236,7 +266,7 @@ struct QueuedDispatchRow: View {
                       ? VaporTheme.err.opacity(isHovering ? 0.12 : 0.08)
                       : (isHovering ? VaporTheme.rowHover : Color.clear))
         )
-        .flashOnChange(of: pending.isFailed, tint: VaporTheme.err)
+        .flashOnChange(of: pending.isFailed ? "failed" : "queued", key: pending.id, tint: VaporTheme.err)
         .onHover { isHovering = $0 }
         .animation(SessionListMotion.spring, value: pending.phase)
         .help(helpText)
@@ -245,7 +275,8 @@ struct QueuedDispatchRow: View {
         .accessibilityIdentifier("vapor.dispatch.pending.\(pending.isFailed ? "failed" : "queued")")
     }
 
-    private func actionButton(_ label: String, glyph: VaporGlyph, id: String, action: @escaping () -> Void) -> some View {
+    private func actionButton(_ label: String, glyph: VaporGlyph, id: String, disabledHelp: String? = nil,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VaporGlyphIcon(glyph: glyph, size: 11.5)
                 .foregroundStyle(VaporTheme.inkMuted)
@@ -254,7 +285,9 @@ struct QueuedDispatchRow: View {
                 .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
         .buttonStyle(.plain)
-        .help(label)
+        .disabled(disabledHelp != nil)
+        .opacity(disabledHelp != nil ? 0.45 : 1)
+        .help(disabledHelp ?? label)
         .accessibilityLabel("\(label): \(pending.title)")
         .accessibilityIdentifier("vapor.dispatch.pending.\(id)")
     }
