@@ -20,6 +20,13 @@ All coding and writing agents must read and obey synced [`WRITING.md`](WRITING.m
 - **Backstage vs. frontstage:** Keep SwiftPM target inventories (`VaporMacCore`, `VaporUI`), simulation counts (`500-seed DST`), and protocol identifiers inside `## Verification & architecture`, never in README hero openings or top-level feature bullets. Do not narrate screenshot fixture mechanics in hero copy.
 - **Canonical names and URLs:** Write `Vapor`, `Vapor for Mac` (`Vapor.app`), `Vapor for iOS`, and `Vapor Browser` (two words in prose; `VaporBrowser.app` only for the bundle path). Point every repository and raw asset URL to `vaportown/*` (never `hraness/*`).
 
+## Names and required behaviour (`vapor-spec`)
+
+- [`vaportown/vapor-spec`](https://github.com/vaportown/vapor-spec) defines the name of each Vapor concept and the behaviour Vapor for Mac and Vapor for iOS must show. `.spec/` pins one commit of it. Use the glossary's words in new code, interface text, and documents: a harness is one AI subscription set up on a machine, a session is one conversation with a harness, a trail is the portable record of a session, and fuel is the normalized cost.
+- CI runs the spec check on every pull request. It fails when a change adds a use of a name the glossary retired (the counts in `.spec/ledger.json` may only fall), cites a statement that does not exist, or edits the pinned copy. Run it before pushing, with a clone of vapor-spec beside this repository: `VAPOR_SPEC_DIR=../vapor-spec sh ../vapor-spec/tool/ci-check.sh origin/main`.
+- Cite the statement a change implements or tests with a marker comment. The vapor-spec README shows the form, and `python3 ../vapor-spec/tool/vapor_spec show <id>` prints a statement or a term.
+- Never edit `.spec/index.json` or `.spec/lock.json` by hand, and never raise a count in `.spec/ledger.json`. An exception in `.spec/repo.json` needs a reason a reviewer would accept.
+
 ## Releases
 
 - Feature pull requests never edit the version or `CHANGELOG.md`. Add the changelog bullets as a new file in `changes/`, so parallel pull requests cannot collide.
