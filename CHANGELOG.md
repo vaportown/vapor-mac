@@ -10,6 +10,7 @@ All notable changes to Vapor for Mac are documented in this file.
 - Home starts with a setup checklist on a new Mac: the Vapor service, Rex, and a first harness. Choose Install Rex and Vapor downloads Rex from Superlogical, checks its signature, puts it in Applications, and opens it.
 - Dispatching without Rex installed keeps your prompt and offers Install Rex instead of failing.
 - The prompt field says "Dispatch a session...".
+- A dispatched prompt shows up as Queued the moment you press ⌘↩, and the prompt field clears for the next one. The row turns into the session in place, from Queued to Launching to Working, and session lists animate each move. If a dispatch fails, the row stays with the reason and offers Retry, Edit, and Dismiss.
 - A new install opens a welcome window: what Vapor does, one-click installs for the Vapor service, Rex, and your first harness, then each permission Vapor asks for (Control Rex, Notifications, Microphone, Open at login) with why it's needed. Each row asks macOS in place, turns green as soon as you allow it, and opens the right System Settings pane if it was turned off. Vapor needs no Accessibility, Input Monitoring, or Screen Recording access.
 - Settings has a Permissions section with live status for Control Rex and Microphone, and Show Welcome to open the walkthrough again.
 - If macOS blocks Vapor from switching Rex to a session, the message has an Open Automation Settings button.
