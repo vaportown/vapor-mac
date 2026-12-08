@@ -17,13 +17,15 @@ final class GlobalHotkeyRebindTests: XCTestCase {
         return hotkey
     }
 
-    func testARefusedRebindKeepsThePreviousKeysRegistered() {
+    /// Carbon refuses keys this process already holds. Another process holding them causes
+    /// no refusal, so this duplicate is the refusal a test can produce on demand.
+    func testARefusalForKeysThisProcessHoldsKeepsThePreviousKeys() {
         let holder = hotkey()
         XCTAssertNil(holder.rebind(f19))
 
         let panel = hotkey()
         XCTAssertNil(panel.rebind(f18))
-        XCTAssertEqual(panel.rebind(f19), .inUse, "the keys are held")
+        XCTAssertEqual(panel.rebind(f19), .inUse, "this process holds F19 through `holder`")
         XCTAssertEqual(panel.binding, f18)
         // `panel` holds F18: a third registration of it is refused.
         XCTAssertEqual(hotkey().rebind(f18), .inUse)

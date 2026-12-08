@@ -1,3 +1,4 @@
+import AppKit
 import Carbon
 import Foundation
 import XCTest
@@ -35,8 +36,8 @@ final class PanelShortcutStorageTests: XCTestCase {
     func testAFreshInstallUsesCommandShiftV() {
         let defaults = makeDefaults()
         let controller = PanelShortcutController(defaults: defaults)
-        XCTAssertEqual(controller.state.setting, .default)
-        XCTAssertEqual(controller.shownBinding?.displayString, "⇧⌘V")
+        // Same keys as Command-Shift-V; the label follows this Mac's keyboard layout.
+        XCTAssertTrue(controller.shownBinding?.sameKeys(as: .default) == true)
     }
 
     func testAChosenShortcutIsStoredUnderTheVersionedKey() throws {
@@ -46,12 +47,49 @@ final class PanelShortcutStorageTests: XCTestCase {
         controller.set(.binding(binding))
         let data = try XCTUnwrap(defaults.data(forKey: "vapor.shortcut.openPanel.v1"))
         XCTAssertEqual(PanelShortcutSetting.decode(data), .binding(binding))
-        XCTAssertEqual(PanelShortcutController(defaults: defaults).shownBinding, binding)
+        XCTAssertTrue(PanelShortcutController(defaults: defaults).shownBinding?.sameKeys(as: binding) == true)
 
         controller.set(.off)
         XCTAssertEqual(PanelShortcutController(defaults: defaults).state.setting, .off)
         controller.restoreDefault()
-        XCTAssertEqual(PanelShortcutController(defaults: defaults).state.setting, .default)
+        XCTAssertTrue(PanelShortcutController(defaults: defaults).shownBinding?.sameKeys(as: .default) == true)
+    }
+
+    func testLeavingVaporEndsRecording() {
+        let center = NotificationCenter()
+        let controller = PanelShortcutController(defaults: makeDefaults(), notificationCenter: center)
+        controller.beginRecording()
+        XCTAssertTrue(controller.isRecording)
+        center.post(name: NSApplication.didResignActiveNotification, object: nil)
+        XCTAssertFalse(controller.isRecording)
+    }
+
+    func testRecordingOwnsKeysOnlyInItsWindow() {
+        let controller = PanelShortcutController(defaults: makeDefaults(), notificationCenter: NotificationCenter())
+        let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+        let other = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
+        controller.beginRecording(in: window)
+        XCTAssertTrue(controller.isRecording(in: window))
+        XCTAssertFalse(controller.isRecording(in: other))
+        XCTAssertFalse(controller.isRecording(in: nil))
+        controller.endRecording()
+        XCTAssertFalse(controller.isRecording(in: window))
+    }
+
+    func testAStoredShortcutIsRelabeledFromTheLayout() {
+        let defaults = makeDefaults()
+        // A stored label is never shown as is.
+        defaults.set(Data(#"{"keyCode":9,"modifiers":768,"key":"Q"}"#.utf8), forKey: PanelShortcutSetting.defaultsKey)
+        let binding = PanelShortcutController(defaults: defaults, notificationCenter: NotificationCenter()).shownBinding
+        XCTAssertEqual(binding?.keyCode, 9)
+        XCTAssertEqual(binding?.key, ShortcutBinding(keyCode: 9, modifiers: [.command, .shift],
+                                                      key: KeyboardLayoutLabels.character(for: 9)).key)
+    }
+
+    func testTheLayoutLabelsLetterKeys() {
+        // Whatever the layout, a letter key types one character.
+        XCTAssertEqual(KeyboardLayoutLabels.character(for: UInt32(kVK_ANSI_V))?.count, 1)
+        XCTAssertNil(KeyboardLayoutLabels.character(for: 0x80))
     }
 
     func testKeycapsFollowTheBinding() {

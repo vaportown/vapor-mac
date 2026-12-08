@@ -72,6 +72,29 @@ final class PanelShortcutTests: XCTestCase {
         XCTAssertEqual(PanelShortcutSetting.decode(data)?.binding?.displayString, "⌥⌘K")
     }
 
+    func testAStoredLabelIsNotTrusted() {
+        // A label that disagrees with the key code, or one far too long, is ignored.
+        let wrong = Data(#"{"keyCode":9,"modifiers":768,"key":"Q"}"#.utf8)
+        XCTAssertEqual(PanelShortcutSetting.decode(wrong)?.binding?.displayString, "⇧⌘V")
+        let long = Data(("{\"keyCode\":9,\"modifiers\":768,\"key\":\"" + String(repeating: "W", count: 500) + "\"}").utf8)
+        XCTAssertEqual(PanelShortcutSetting.decode(long)?.binding?.key, "V")
+    }
+
+    func testOutOfRangeStoredValuesAreRejected() {
+        XCTAssertNil(PanelShortcutSetting.decode(Data(#"{"keyCode":4294967295,"modifiers":256}"#.utf8)))
+        XCTAssertNil(PanelShortcutSetting.decode(Data(#"{"keyCode":128,"modifiers":256}"#.utf8)))
+        // Bits outside Command, Shift, Option, and Control.
+        XCTAssertNil(PanelShortcutSetting.decode(Data(#"{"keyCode":9,"modifiers":65792}"#.utf8)))
+        XCTAssertNotNil(PanelShortcutSetting.decode(Data(#"{"keyCode":127,"modifiers":256}"#.utf8)))
+    }
+
+    func testLabelsAreShortAndKeepTheirTypedForm() {
+        XCTAssertEqual(ShortcutBinding(keyCode: 0x1B, modifiers: [.option, .command], key: "ß").key, "ß")
+        XCTAssertEqual(ShortcutBinding(keyCode: 0x09, modifiers: [.command, .shift], key: "м").key, "М")
+        XCTAssertEqual(ShortcutBinding(keyCode: 0x09, modifiers: [.command, .shift], key: "longer").key, "V")
+        XCTAssertEqual(ShortcutBinding(keyCode: 0x09, modifiers: [.command, .shift], key: "\u{7}").key, "V")
+    }
+
     func testTheDefaultsKeyIsVersioned() {
         XCTAssertEqual(PanelShortcutSetting.defaultsKey, "vapor.shortcut.openPanel.v1")
     }
@@ -143,15 +166,31 @@ final class PanelShortcutTests: XCTestCase {
 
     // MARK: Registration
 
-    /// Stands in for Carbon: refuses the bindings it is told to and records what is held.
+    /// Stands in for Carbon, which knows a shortcut by key code and modifiers only: it
+    /// refuses the keys it is told to, and keys this process already holds.
     private final class FakeRegistrar {
-        var refused: [ShortcutBinding: ShortcutRegistrationFailure] = [:]
+        struct Keys: Hashable {
+            var keyCode: UInt32
+            var modifiers: UInt32
+            init(_ binding: ShortcutBinding) {
+                keyCode = binding.keyCode
+                modifiers = binding.modifiers.rawValue
+            }
+        }
+
+        private var refusedKeys: [Keys: ShortcutRegistrationFailure] = [:]
         private(set) var registered: ShortcutBinding?
         private(set) var attempts: [ShortcutBinding] = []
 
+        func refuse(_ binding: ShortcutBinding, _ failure: ShortcutRegistrationFailure) {
+            refusedKeys[Keys(binding)] = failure
+        }
+
+        /// Registers the new keys first, then releases the old ones, as `GlobalHotkey` does.
         func replace(_ binding: ShortcutBinding) -> ShortcutRegistrationFailure? {
             attempts.append(binding)
-            if let failure = refused[binding] { return failure }
+            if let failure = refusedKeys[Keys(binding)] { return failure }
+            if let registered, Keys(registered) == Keys(binding) { return .inUse }
             registered = binding
             return nil
         }
@@ -185,7 +224,7 @@ final class PanelShortcutTests: XCTestCase {
 
     func testARefusedShortcutKeepsThePreviousOneWorkingAndStored() {
         let carbon = FakeRegistrar()
-        carbon.refused[optionCommandK] = .inUse
+        carbon.refuse(optionCommandK, .inUse)
         var state = PanelShortcutState(setting: .default)
         carbon.apply(.default, to: &state)
         carbon.apply(.binding(optionCommandK), to: &state)
@@ -203,7 +242,7 @@ final class PanelShortcutTests: XCTestCase {
 
     func testARefusedShortcutAtLaunchIsReportedWithNothingKept() {
         let carbon = FakeRegistrar()
-        carbon.refused[.default] = ShortcutRegistrationFailure(status: -9878)
+        carbon.refuse(.default, ShortcutRegistrationFailure(status: -9878))
         var state = PanelShortcutState(setting: .default)
         carbon.apply(state.setting, to: &state)
 
@@ -211,17 +250,34 @@ final class PanelShortcutTests: XCTestCase {
         XCTAssertEqual(state.failure?.reason, .inUse)
         XCTAssertNil(state.failure?.kept)
         XCTAssertEqual(state.shownBinding, .default, "Settings names the shortcut that failed")
-        XCTAssertTrue(state.toolTip(base: "Vapor").contains("⇧⌘V isn't available"))
+        XCTAssertTrue(state.toolTip(base: "Vapor").contains("couldn't register ⇧⌘V"))
     }
 
     func testAWorkingShortcutClearsAnEarlierFailure() {
         let carbon = FakeRegistrar()
-        carbon.refused[.default] = .inUse
+        carbon.refuse(.default, .inUse)
         var state = PanelShortcutState(setting: .default)
         carbon.apply(state.setting, to: &state)
         carbon.apply(.binding(optionCommandK), to: &state)
         XCTAssertNil(state.failure)
         XCTAssertEqual(state.active, optionCommandK)
+    }
+
+    func testTheSameKeysWithAnotherLabelRegisterNothing() {
+        // The V key recorded under another layout carries another label but the same keys.
+        let carbon = FakeRegistrar()
+        var state = PanelShortcutState(setting: .default)
+        carbon.apply(.default, to: &state)
+        let relabeled = ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: [.command, .shift], key: "М")
+        carbon.apply(.binding(relabeled), to: &state)
+        XCTAssertNil(state.failure)
+        XCTAssertEqual(carbon.attempts, [.default], "no second registration")
+        XCTAssertEqual(state.active?.key, "М")
+        XCTAssertEqual(state.setting, .binding(relabeled))
+        // Restore default from the relabeled binding is the same keys again.
+        carbon.apply(.default, to: &state)
+        XCTAssertNil(state.failure)
+        XCTAssertEqual(carbon.attempts, [.default])
     }
 
     func testChoosingTheActiveShortcutAgainRegistersNothing() {
@@ -269,6 +325,8 @@ final class PanelShortcutTests: XCTestCase {
         for line in lines {
             XCTAssertFalse(line.contains("\u{2014}"), line)
             XCTAssertFalse(line.contains("!"), line)
+            // Carbon gives no error when another app holds the keys, so copy never blames one.
+            XCTAssertFalse(line.contains("Another app"), line)
             for word in ["simply", "just", "easily", "seamless", "now", "still", "no longer"] {
                 XCTAssertNil(line.range(of: "\\b\(word)\\b", options: [.regularExpression, .caseInsensitive]), line)
             }

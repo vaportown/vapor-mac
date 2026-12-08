@@ -4,16 +4,23 @@ import VaporMacCore
 import VaporUI
 
 /// The Settings row for the global shortcut that opens the panel: the current keys, a
-/// recorder, Restore default, Turn off, and the reason when macOS refuses a shortcut.
+/// recorder, Restore default, Turn off shortcut, and the reason when macOS refuses one.
 struct ShortcutSettingsSection: View {
     var controller: PanelShortcutController = .shared
 
     @State private var heldModifiers: ShortcutModifiers = []
     @State private var rejection: String?
     @State private var pendingReserved: (binding: ShortcutBinding, warning: String)?
-    @State private var monitor: Any?
+    /// The recorder this view started. Only its owner listens and draws the recording
+    /// state, so Settings open in the panel and the main window cannot share one.
+    @State private var session = ShortcutRecorderSession()
+    @State private var hostWindow: NSWindow?
 
     private var state: PanelShortcutState { controller.state }
+    private var isRecordingHere: Bool { controller.isRecording && session.isActive }
+    private var isDefault: Bool {
+        state.setting.binding?.sameKeys(as: .default) == true
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -31,29 +38,25 @@ struct ShortcutSettingsSection: View {
                 recorderField
             }
 
-            HStack(spacing: 8) {
-                Button(controller.isRecording ? "Cancel" : "Change shortcut") {
-                    if controller.isRecording { stopRecording() } else { startRecording() }
+            // One row where it fits; the panel's width puts Turn off shortcut on a second row.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    recordButton
+                    restoreButton
+                    offButton
                 }
-                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                .accessibilityIdentifier("vapor.settings.shortcut.record")
-
-                Button("Restore default") {
-                    finish(.default)
+                .fixedSize()
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        recordButton
+                        restoreButton
+                    }
+                    offButton
                 }
-                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                .disabled(state.setting == .default && state.failure == nil && !controller.isRecording)
-                .accessibilityIdentifier("vapor.settings.shortcut.restoreDefault")
-
-                Button("Turn off") {
-                    finish(.off)
-                }
-                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                .disabled(state.setting == .off && !controller.isRecording)
-                .accessibilityIdentifier("vapor.settings.shortcut.off")
+                .fixedSize()
             }
 
-            if controller.isRecording {
+            if isRecordingHere {
                 note(rejection ?? "Press the new shortcut. Include Command, Control, or Option. Esc cancels.",
                      tint: rejection == nil ? VaporTheme.inkMuted : VaporTheme.warn)
                     .accessibilityIdentifier("vapor.settings.shortcut.hint")
@@ -70,6 +73,7 @@ struct ShortcutSettingsSection: View {
                             self.pendingReserved = nil
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .accessibilityIdentifier("vapor.settings.shortcut.cancelReserved")
                     }
                 }
                 .accessibilityElement(children: .contain)
@@ -81,17 +85,57 @@ struct ShortcutSettingsSection: View {
                 .accessibilityIdentifier("vapor.settings.shortcut.failure")
             } else if state.setting == .off {
                 note("The shortcut is off. Click the menu bar icon to open Vapor.", tint: VaporTheme.inkMuted)
+                    .accessibilityIdentifier("vapor.settings.shortcut.offNote")
             }
+
+            if state.setting != .off {
+                // macOS lets two apps register the same keys and gives no error, so Vapor
+                // cannot detect that clash.
+                note("If another app uses the same shortcut, the keys may not reach Vapor.", tint: VaporTheme.inkSubtle)
+                    .accessibilityIdentifier("vapor.settings.shortcut.sharedNote")
+            }
+        }
+        .background(HostWindowReader { hostWindow = $0 })
+        .onChange(of: controller.isRecording) { _, recording in
+            // Something else ended recording (the app resigned active, another Settings
+            // view, Restore default): take this view's monitor down with it.
+            if !recording { session.stop() }
         }
         .onDisappear { stopRecording() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.settings.shortcut")
     }
 
+    private var recordButton: some View {
+        Button(isRecordingHere ? "Cancel" : "Change shortcut") {
+            if isRecordingHere { stopRecording() } else { startRecording() }
+        }
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .accessibilityIdentifier("vapor.settings.shortcut.record")
+    }
+
+    private var restoreButton: some View {
+        Button("Restore default") {
+            finish(.default)
+        }
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .disabled(isDefault && state.failure == nil && !isRecordingHere)
+        .accessibilityIdentifier("vapor.settings.shortcut.restoreDefault")
+    }
+
+    private var offButton: some View {
+        Button("Turn off shortcut") {
+            finish(.off)
+        }
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .disabled(state.setting == .off && !isRecordingHere)
+        .accessibilityIdentifier("vapor.settings.shortcut.off")
+    }
+
     @ViewBuilder
     private var recorderField: some View {
         Group {
-            if controller.isRecording {
+            if isRecordingHere {
                 Text(heldModifiers.isEmpty ? "Type shortcut" : heldModifiers.symbols)
                     .font(VaporFont.regular(11.5))
                     .foregroundStyle(VaporTheme.ink)
@@ -117,7 +161,7 @@ struct ShortcutSettingsSection: View {
                     .foregroundStyle(VaporTheme.inkSubtle)
             }
         }
-        .onTapGesture { if !controller.isRecording { startRecording() } }
+        .onTapGesture { if !isRecordingHere { startRecording() } }
         .help("Click to record a new shortcut")
         .accessibilityIdentifier("vapor.settings.shortcut.current")
     }
@@ -148,24 +192,22 @@ struct ShortcutSettingsSection: View {
     // MARK: - Recording
 
     private func startRecording() {
+        guard let hostWindow, !controller.isRecording else { return }
         pendingReserved = nil
         rejection = nil
         heldModifiers = []
-        controller.beginRecording()
-        guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
-            handle(event)
-        }
+        controller.beginRecording(in: hostWindow)
+        session.start(in: hostWindow, handle: { handle($0) }, onEnd: { stopRecording() })
     }
 
+    /// Ends this view's recording. A view that does not own the recording leaves the
+    /// controller alone.
     private func stopRecording() {
-        if let monitor {
-            NSEvent.removeMonitor(monitor)
-            self.monitor = nil
-        }
+        let owned = session.isActive
+        session.stop()
         heldModifiers = []
         rejection = nil
-        controller.endRecording()
+        if owned { controller.endRecording() }
     }
 
     private func finish(_ setting: PanelShortcutSetting) {
@@ -174,17 +216,19 @@ struct ShortcutSettingsSection: View {
         controller.set(setting)
     }
 
+    /// Key presses in the recorder's window, while it listens.
     private func handle(_ event: NSEvent) -> NSEvent? {
-        guard controller.isRecording else { return event }
+        guard isRecordingHere else { return event }
         let modifiers = ShortcutKeycaps.modifiers(from: event.modifierFlags)
         if event.type == .flagsChanged {
             heldModifiers = modifiers
             return event
         }
+        let keyCode = UInt32(event.keyCode)
         let outcome = ShortcutRecorder.interpret(
-            keyCode: UInt32(event.keyCode),
+            keyCode: keyCode,
             modifiers: modifiers,
-            character: event.characters(byApplyingModifiers: [])
+            character: KeyboardLayoutLabels.character(for: keyCode) ?? event.characters(byApplyingModifiers: [])
         )
         switch outcome {
         case .waiting:
@@ -199,8 +243,67 @@ struct ShortcutSettingsSection: View {
         case .accept(let binding):
             finish(.binding(binding))
         }
-        // Every key press while recording belongs to the recorder.
         return nil
+    }
+}
+
+/// The key monitor and window observers of one recording. It listens only to its own
+/// window and ends when that window loses key status or closes.
+@MainActor
+final class ShortcutRecorderSession {
+    private var monitor: Any?
+    private var observers: [NSObjectProtocol] = []
+    private weak var window: NSWindow?
+
+    var isActive: Bool { monitor != nil }
+
+    func start(in window: NSWindow, handle: @escaping @MainActor (NSEvent) -> NSEvent?, onEnd: @escaping @MainActor () -> Void) {
+        stop()
+        self.window = window
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { [weak self] event in
+            guard let self, let window = self.window, event.window === window else { return event }
+            return handle(event)
+        }
+        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: nil) { _ in
+                MainActor.assumeIsolated { onEnd() }
+            })
+        }
+    }
+
+    func stop() {
+        if let monitor {
+            NSEvent.removeMonitor(monitor)
+            self.monitor = nil
+        }
+        for observer in observers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        observers = []
+        window = nil
+    }
+}
+
+/// Reports the window that hosts a SwiftUI view.
+private struct HostWindowReader: NSViewRepresentable {
+    let onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = WindowTrackingView()
+        view.onWindow = onWindow
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class WindowTrackingView: NSView {
+        var onWindow: ((NSWindow?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let window = self.window
+            DispatchQueue.main.async { [onWindow] in onWindow?(window) }
+        }
     }
 }
 

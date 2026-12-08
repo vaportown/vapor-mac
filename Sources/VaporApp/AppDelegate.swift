@@ -305,8 +305,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self else {
                 return event
             }
-            // The Settings shortcut recorder takes every key, Escape included.
-            if self.panelShortcut.isRecording {
+            // The Settings shortcut recorder takes every key in its window, Escape included.
+            if self.panelShortcut.isRecording(in: event.window) {
                 return event
             }
             let isPanelEvent = self.panel?.isVisible == true && event.window === self.panel

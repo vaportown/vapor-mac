@@ -39,19 +39,49 @@ public struct ShortcutModifiers: OptionSet, Hashable, Sendable, Codable {
     }
 }
 
-/// One key plus modifiers. `key` is the label recorded with it, so a shortcut recorded on
-/// a non-US keyboard layout reads the way its keycap does.
+/// One key plus modifiers. Carbon identifies the shortcut by `keyCode` and `modifiers`
+/// alone; `key` is only the label shown on the keycap. The app derives it from the
+/// keyboard layout, so the same physical key can carry different labels over time.
 public struct ShortcutBinding: Hashable, Sendable, Codable {
     /// A Carbon virtual key code (`kVK_*`).
     public var keyCode: UInt32
     public var modifiers: ShortcutModifiers
     public var key: String
 
+    /// The longest label kept from a typed character. Anything longer falls back to the
+    /// key's US-layout label.
+    public static let maxLabelLength = 3
+
+    /// - Parameter key: a label for the key, such as the character it types. Keys that type
+    ///   nothing visible use their own label, and an empty, control, or overlong label is
+    ///   replaced by the US-layout label.
     public init(keyCode: UInt32, modifiers: ShortcutModifiers, key: String? = nil) {
         self.keyCode = keyCode
         self.modifiers = modifiers.intersection(.all)
-        let label = key?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        self.key = label.isEmpty ? ShortcutKeys.label(for: keyCode) : label
+        self.key = Self.label(for: keyCode, proposed: key)
+    }
+
+    private static func label(for keyCode: UInt32, proposed: String?) -> String {
+        let fallback = ShortcutKeys.label(for: keyCode)
+        guard !ShortcutKeys.hasFixedLabel(keyCode),
+              let proposed = proposed?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !proposed.isEmpty, proposed.count <= maxLabelLength,
+              !proposed.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        else { return fallback }
+        // "ß" uppercases to "SS"; keep the typed form when uppercasing changes its length.
+        let upper = proposed.uppercased()
+        return upper.count == proposed.count ? upper : proposed
+    }
+
+    /// Whether the two press the same keys, whatever their labels.
+    public func sameKeys(as other: ShortcutBinding?) -> Bool {
+        guard let other else { return false }
+        return keyCode == other.keyCode && modifiers == other.modifiers
+    }
+
+    /// The same keys with a label from the current keyboard layout.
+    public func relabeled(_ label: String?) -> ShortcutBinding {
+        ShortcutBinding(keyCode: keyCode, modifiers: modifiers, key: label)
     }
 
     /// Command-Shift-V.
@@ -92,12 +122,14 @@ public enum PanelShortcutSetting: Hashable, Sendable {
         var keyCode: UInt32?
         var modifiers: UInt32?
         var display: String?
-        var key: String?
     }
 
-    /// JSON with the key code, the Carbon modifier mask, the key label, and the display
-    /// string, or `{"off":true}`. The display string is written for people reading the
-    /// defaults; decoding rebuilds it from the other fields.
+    /// Carbon virtual key codes run from 0 to 0x7F.
+    public static let maxKeyCode: UInt32 = 0x7F
+
+    /// JSON with the key code, the Carbon modifier mask, and the display string, or
+    /// `{"off":true}`. The display string is written for people reading the defaults;
+    /// decoding ignores it and labels the key again.
     public func encoded() -> Data {
         let stored: Stored
         switch self {
@@ -107,8 +139,7 @@ public enum PanelShortcutSetting: Hashable, Sendable {
             stored = Stored(
                 keyCode: binding.keyCode,
                 modifiers: binding.modifiers.rawValue,
-                display: binding.displayString,
-                key: binding.key
+                display: binding.displayString
             )
         }
         let encoder = JSONEncoder()
@@ -117,12 +148,16 @@ public enum PanelShortcutSetting: Hashable, Sendable {
     }
 
     /// The stored setting, or `nil` when nothing usable is stored: the caller then uses
-    /// the default. A stored binding with no Command, Control, or Option is unusable.
+    /// the default. A stored binding with no Command, Control, or Option, a modifier key
+    /// as its key, or a key code above 0x7F is unusable. The label is the US-layout one;
+    /// the app relabels it for the current layout.
     public static func decode(_ data: Data?) -> PanelShortcutSetting? {
-        guard let data, let stored = try? JSONDecoder().decode(Stored.self, from: data) else { return nil }
+        guard let data, data.count <= 1024,
+              let stored = try? JSONDecoder().decode(Stored.self, from: data) else { return nil }
         if stored.off == true { return .off }
-        guard let keyCode = stored.keyCode, let mask = stored.modifiers else { return nil }
-        let binding = ShortcutBinding(keyCode: keyCode, modifiers: ShortcutModifiers(rawValue: mask), key: stored.key)
+        guard let keyCode = stored.keyCode, keyCode <= maxKeyCode, let mask = stored.modifiers,
+              ShortcutModifiers(rawValue: mask).isSubset(of: .all) else { return nil }
+        let binding = ShortcutBinding(keyCode: keyCode, modifiers: ShortcutModifiers(rawValue: mask))
         guard ShortcutRecorder.hasRequiredModifier(binding.modifiers),
               !ShortcutKeys.isModifierKey(binding.keyCode) else { return nil }
         return .binding(binding)
@@ -225,14 +260,8 @@ public enum ShortcutRecorder {
         let modifiers = modifiers.intersection(.all)
         if ShortcutKeys.isModifierKey(keyCode) { return .waiting }
         if keyCode == ShortcutKeys.escape, modifiers.isEmpty { return .cancel }
-        let label: String? = {
-            if ShortcutKeys.hasFixedLabel(keyCode) { return nil }
-            guard let character, let scalar = character.unicodeScalars.first,
-                  !CharacterSet.controlCharacters.contains(scalar),
-                  !CharacterSet.whitespacesAndNewlines.contains(scalar) else { return nil }
-            return character.uppercased()
-        }()
-        let binding = ShortcutBinding(keyCode: keyCode, modifiers: modifiers, key: label)
+        guard keyCode <= PanelShortcutSetting.maxKeyCode else { return .waiting }
+        let binding = ShortcutBinding(keyCode: keyCode, modifiers: modifiers, key: character)
         guard hasRequiredModifier(modifiers) else { return .rejected(.needsModifier(binding)) }
         if let reserved = ReservedShortcut.match(binding) { return .confirmReserved(binding, reserved) }
         return .accept(binding)
@@ -310,7 +339,7 @@ public struct ReservedShortcut: Hashable, Sendable {
 
 /// Why macOS refused a registration.
 public enum ShortcutRegistrationFailure: Hashable, Sendable {
-    /// Another app or macOS holds the same keys (`eventHotKeyExistsErr`).
+    /// `eventHotKeyExistsErr`: this process already holds the same keys.
     case inUse
     /// macOS rejected the key or modifier combination (`eventHotKeyInvalidErr`).
     case invalid
@@ -329,16 +358,15 @@ public enum ShortcutRegistrationFailure: Hashable, Sendable {
         }
     }
 
-    func reason(for binding: ShortcutBinding) -> String {
+    /// For the flight recorder. Interface copy does not guess at the cause: Carbon
+    /// reports `eventHotKeyExistsErr` for keys this process already holds, and another
+    /// app holding the same keys does not make registration fail.
+    public var logDescription: String {
         switch self {
-        case .inUse:
-            return "Another app or macOS already uses \(binding.displayString)."
-        case .invalid:
-            return "macOS doesn't accept \(binding.displayString) as a global shortcut."
-        case .unavailable:
-            return "macOS didn't let Vapor listen for \(binding.displayString)."
-        case .status(let status):
-            return "macOS refused \(binding.displayString) (error \(status))."
+        case .inUse: return "eventHotKeyExistsErr"
+        case .invalid: return "eventHotKeyInvalidErr"
+        case .unavailable: return "handler_unavailable"
+        case .status(let status): return "status \(status)"
         }
     }
 }
@@ -357,11 +385,10 @@ public struct PanelShortcutFailure: Hashable, Sendable {
     }
 
     public var message: String {
-        let why = reason.reason(for: attempted)
         if let kept {
-            return "\(why) Vapor kept \(kept.displayString)."
+            return "Vapor couldn't register \(attempted.displayString), so it kept \(kept.displayString)."
         }
-        return "\(why) Record a different shortcut, or click the menu bar icon to open Vapor."
+        return "Vapor couldn't register \(attempted.displayString). Record a different shortcut, or click the menu bar icon to open Vapor."
     }
 }
 
@@ -401,8 +428,10 @@ public struct PanelShortcutState: Hashable, Sendable {
             active = nil
             failure = nil
         case .binding(let binding):
-            if binding == active {
+            if binding.sameKeys(as: active) {
+                // Same keys, perhaps a new label: Carbon already holds them.
                 setting = requested
+                active = binding
                 failure = nil
                 return
             }
@@ -422,7 +451,7 @@ extension PanelShortcutState {
     /// panel, or the one that failed.
     public func toolTip(base: String) -> String {
         if let failure, active == nil {
-            return "\(base)\n\(failure.attempted.displayString) isn't available. Change it in Settings."
+            return "\(base)\nVapor couldn't register \(failure.attempted.displayString). Change it in Settings."
         }
         if let active {
             return "\(base)\nPress \(active.displayString) to open"
