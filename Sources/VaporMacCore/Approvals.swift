@@ -1,0 +1,466 @@
+import Foundation
+
+// MARK: - Wire
+
+/// What a client asked permission to do (`ApprovalActionKind` in `vapor-proto`).
+public enum ApprovalActionKind: Equatable, Hashable, Sendable, Codable {
+    case command, edit, fetch, tool
+    /// A kind a newer daemon sends that this app does not know yet.
+    case other(String)
+
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        switch raw {
+        case "command": self = .command
+        case "edit": self = .edit
+        case "fetch": self = .fetch
+        case "tool": self = .tool
+        default: self = .other(raw)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wireName)
+    }
+
+    public var wireName: String {
+        switch self {
+        case .command: return "command"
+        case .edit: return "edit"
+        case .fetch: return "fetch"
+        case .tool: return "tool"
+        case .other(let raw): return raw
+        }
+    }
+
+    /// The verb for "approve to …": run a command, edit a file.
+    var verb: String {
+        switch self {
+        case .command: return "run"
+        case .edit: return "edit"
+        case .fetch: return "fetch"
+        case .tool, .other: return "use"
+        }
+    }
+}
+
+/// Where an approval request stands (`ApprovalState` in `vapor-proto`).
+public enum ApprovalState: Equatable, Hashable, Sendable, Codable {
+    /// Vapor's judge is deciding. The session does not need a person yet.
+    case reviewing
+    /// Vapor approved the request in the client.
+    case approved
+    /// Vapor left the request to a person: the session needs you.
+    case escalated
+    /// A person answered the request in the client.
+    case answered
+    /// The request left the screen before anyone answered it.
+    case withdrawn
+    case other(String)
+
+    public init(from decoder: any Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        switch raw {
+        case "reviewing": self = .reviewing
+        case "approved": self = .approved
+        case "escalated": self = .escalated
+        case "answered": self = .answered
+        case "withdrawn": self = .withdrawn
+        default: self = .other(raw)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wireName)
+    }
+
+    public var wireName: String {
+        switch self {
+        case .reviewing: return "reviewing"
+        case .approved: return "approved"
+        case .escalated: return "escalated"
+        case .answered: return "answered"
+        case .withdrawn: return "withdrawn"
+        case .other(let raw): return raw
+        }
+    }
+
+    /// Nothing more will happen to the request.
+    public var isFinal: Bool {
+        switch self {
+        case .approved, .answered, .withdrawn: return true
+        case .reviewing, .escalated, .other: return false
+        }
+    }
+}
+
+/// The model that judged an approval request, and the harness it ran on.
+public struct ApprovalJudge: Codable, Equatable, Hashable, Sendable {
+    public let provider: ProviderKind
+    public let model: String
+    public let accountId: String
+
+    enum CodingKeys: String, CodingKey {
+        case provider, model
+        case accountId = "account_id"
+    }
+
+    public init(provider: ProviderKind, model: String, accountId: String) {
+        self.provider = provider
+        self.model = model
+        self.accountId = accountId
+    }
+}
+
+/// One approval request from a wrapped client (`approval_updated` on `/v1/events`). The
+/// daemon sends the whole record each time it changes; the newest copy wins.
+public struct ApprovalRecord: Codable, Equatable, Hashable, Sendable {
+    public let approvalId: String
+    /// The wrapper's session id, the same value as `TaskRecord.sessionId`.
+    public let sessionId: String
+    public let provider: ProviderKind
+    public let accountId: String
+    public let kind: ApprovalActionKind
+    public let summary: String
+    public let clientReason: String?
+    public let cwd: String
+    public let state: ApprovalState
+    public let judge: ApprovalJudge?
+    public let rationale: String?
+    public let requestedAtSecs: UInt64
+    public let decidedAtSecs: UInt64?
+
+    enum CodingKeys: String, CodingKey {
+        case approvalId = "approval_id"
+        case sessionId = "session_id"
+        case provider
+        case accountId = "account_id"
+        case kind, summary
+        case clientReason = "client_reason"
+        case cwd, state, judge, rationale
+        case requestedAtSecs = "requested_at_secs"
+        case decidedAtSecs = "decided_at_secs"
+    }
+
+    public init(
+        approvalId: String,
+        sessionId: String,
+        provider: ProviderKind,
+        accountId: String,
+        kind: ApprovalActionKind,
+        summary: String,
+        clientReason: String? = nil,
+        cwd: String,
+        state: ApprovalState,
+        judge: ApprovalJudge? = nil,
+        rationale: String? = nil,
+        requestedAtSecs: UInt64,
+        decidedAtSecs: UInt64? = nil
+    ) {
+        self.approvalId = approvalId
+        self.sessionId = sessionId
+        self.provider = provider
+        self.accountId = accountId
+        self.kind = kind
+        self.summary = summary
+        self.clientReason = clientReason
+        self.cwd = cwd
+        self.state = state
+        self.judge = judge
+        self.rationale = rationale
+        self.requestedAtSecs = requestedAtSecs
+        self.decidedAtSecs = decidedAtSecs
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(approvalId, forKey: .approvalId)
+        try container.encode(sessionId, forKey: .sessionId)
+        try container.encode(provider, forKey: .provider)
+        try container.encode(accountId, forKey: .accountId)
+        try container.encode(kind, forKey: .kind)
+        try container.encode(summary, forKey: .summary)
+        try container.encodeIfPresent(clientReason, forKey: .clientReason)
+        try container.encode(cwd, forKey: .cwd)
+        try container.encode(state, forKey: .state)
+        try container.encodeIfPresent(judge, forKey: .judge)
+        try container.encodeIfPresent(rationale, forKey: .rationale)
+        try container.encode(requestedAtSecs, forKey: .requestedAtSecs)
+        try container.encodeIfPresent(decidedAtSecs, forKey: .decidedAtSecs)
+    }
+}
+
+// MARK: - What Vapor did in each session
+
+/// A host-scoped wrapper session: session ids are unique per Mac only.
+public struct SessionKey: Equatable, Hashable, Sendable {
+    public let hostId: String?
+    public let sessionId: String
+
+    public init(hostId: String?, sessionId: String) {
+        self.hostId = hostId
+        self.sessionId = sessionId
+    }
+
+    public init?(task: TaskRecord) {
+        guard let sessionId = task.sessionId, !sessionId.isEmpty else { return nil }
+        self.init(hostId: task.hostId, sessionId: sessionId)
+    }
+}
+
+/// One row in a session's account of what Vapor did: an approval request, or a move to
+/// another harness.
+public struct SessionActivityEntry: Equatable, Hashable, Sendable, Identifiable {
+    public enum Kind: Equatable, Hashable, Sendable {
+        case approval(ApprovalRecord)
+        case switched(HandoffReceipt)
+    }
+
+    public let kind: Kind
+
+    public var id: String {
+        switch kind {
+        case .approval(let record): return "approval:\(record.approvalId)"
+        case .switched(let receipt): return "switch:\(receipt.sessionId):\(receipt.swapEpoch)"
+        }
+    }
+
+    /// When the row happened: a request's decision (or its arrival), a switch's commit.
+    public var atSecs: UInt64 {
+        switch kind {
+        case .approval(let record): return record.decidedAtSecs ?? record.requestedAtSecs
+        case .switched(let receipt): return receipt.committedAtSecs
+        }
+    }
+
+    /// Vapor moved the session along by itself, so the row carries the Vapor mark.
+    public var byVapor: Bool {
+        switch kind {
+        case .approval(let record): return record.state == .approved || record.state == .reviewing
+        // A committed handoff is the rotation Vapor runs at a usage limit.
+        case .switched: return true
+        }
+    }
+}
+
+/// The approvals and switches each wrapper session has seen since the app connected.
+///
+/// Bounded: each session keeps its newest `perSessionLimit` rows, and the whole log at most
+/// `sessionLimit` sessions, so a long-lived app holds a fixed amount.
+public struct SessionActivityLog: Equatable, Sendable {
+    public static let perSessionLimit = 60
+    public static let sessionLimit = 200
+
+    public private(set) var approvals: [SessionKey: [String: ApprovalRecord]] = [:]
+    public private(set) var switches: [SessionKey: [HandoffReceipt]] = [:]
+    /// Last time each session changed, used to drop the oldest session past the limit.
+    private var touchedAt: [SessionKey: UInt64] = [:]
+
+    public init() {}
+
+    /// Applies a newer copy of a request. A copy that would undo a final answer, such as a
+    /// `reviewing` that arrives after `approved`, is out of order and ignored.
+    public mutating func apply(_ record: ApprovalRecord, hostId: String?) {
+        let key = SessionKey(hostId: hostId, sessionId: record.sessionId)
+        var rows = approvals[key] ?? [:]
+        if let existing = rows[record.approvalId] {
+            if existing.state.isFinal && !record.state.isFinal { return }
+            if let old = existing.decidedAtSecs, let new = record.decidedAtSecs, new < old { return }
+        }
+        rows[record.approvalId] = record
+        if rows.count > Self.perSessionLimit {
+            let oldest = rows.values.sorted { ($0.requestedAtSecs, $0.approvalId) < ($1.requestedAtSecs, $1.approvalId) }
+            for record in oldest.prefix(rows.count - Self.perSessionLimit) {
+                rows[record.approvalId] = nil
+            }
+        }
+        approvals[key] = rows
+        touch(key, at: record.decidedAtSecs ?? record.requestedAtSecs)
+    }
+
+    public mutating func apply(_ receipt: HandoffReceipt, hostId: String?) {
+        let key = SessionKey(hostId: hostId, sessionId: receipt.sessionId)
+        var rows = switches[key] ?? []
+        guard !rows.contains(where: { $0.swapEpoch == receipt.swapEpoch }) else { return }
+        rows.append(receipt)
+        if rows.count > Self.perSessionLimit {
+            rows.sort { $0.committedAtSecs < $1.committedAtSecs }
+            rows.removeFirst(rows.count - Self.perSessionLimit)
+        }
+        switches[key] = rows
+        touch(key, at: receipt.committedAtSecs)
+    }
+
+    /// The session's rows, newest first.
+    public func entries(for key: SessionKey) -> [SessionActivityEntry] {
+        var rows = (approvals[key]?.values).map { $0.map { SessionActivityEntry(kind: .approval($0)) } } ?? []
+        rows += (switches[key] ?? []).map { SessionActivityEntry(kind: .switched($0)) }
+        return rows.sorted { lhs, rhs in
+            lhs.atSecs != rhs.atSecs ? lhs.atSecs > rhs.atSecs : lhs.id > rhs.id
+        }
+    }
+
+    /// The request a person is being asked to answer in this session, if any.
+    public func escalated(for key: SessionKey) -> ApprovalRecord? {
+        approvals[key]?.values
+            .filter { $0.state == .escalated }
+            .max { $0.requestedAtSecs < $1.requestedAtSecs }
+    }
+
+    /// How many requests Vapor approved by itself in this session.
+    public func approvedByVaporCount(for key: SessionKey) -> Int {
+        approvals[key]?.values.filter { $0.state == .approved }.count ?? 0
+    }
+
+    private mutating func touch(_ key: SessionKey, at secs: UInt64) {
+        touchedAt[key] = max(touchedAt[key] ?? 0, secs)
+        guard touchedAt.count > Self.sessionLimit,
+              let oldest = touchedAt.min(by: { $0.value < $1.value })?.key else { return }
+        touchedAt[oldest] = nil
+        approvals[oldest] = nil
+        switches[oldest] = nil
+    }
+}
+
+// MARK: - Words
+
+/// Interface text for approval rows. Uses the glossary's "needs you", never "blocked".
+public enum ApprovalPresentation {
+    /// The client's request on one line, cut to fit a row.
+    public static func summaryLine(_ record: ApprovalRecord, limit: Int = 160) -> String {
+        let flat = record.summary
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard flat.count > limit else { return flat }
+        return String(flat.prefix(max(1, limit - 1))) + "…"
+    }
+
+    /// What happened, without the request itself: "Vapor approved", "Needs you".
+    public static func outcome(_ record: ApprovalRecord) -> String {
+        switch record.state {
+        case .reviewing: return "Vapor is reviewing"
+        case .approved: return "Vapor approved"
+        case .escalated: return "Needs you"
+        case .answered: return "You answered"
+        case .withdrawn: return "Withdrawn"
+        case .other(let raw): return raw.capitalized
+        }
+    }
+
+    /// "Approve to run" and so on, for the request a person is asked to answer.
+    public static func question(_ record: ApprovalRecord) -> String {
+        "Approve to \(record.kind.verb): \(summaryLine(record, limit: 120))"
+    }
+
+    /// "sol on Codex": which model judged the request.
+    public static func judgeLine(_ judge: ApprovalJudge) -> String {
+        "\(judge.model) on \(judge.provider.displayName)"
+    }
+
+    /// One line for a switch: "Moved from A to B (Claude)".
+    public static func switchLine(_ receipt: HandoffReceipt, label: (String) -> String) -> String {
+        "Moved from \(label(receipt.fromAccount)) to \(label(receipt.toAccount)) (\(receipt.toProvider.displayName))"
+    }
+}
+
+// MARK: - Notifications that stay until answered
+
+/// When to remind the person about a session that still needs them, and which delivered
+/// notifications to withdraw because their request was answered.
+///
+/// Each session has one notification identifier, so a reminder replaces the earlier banner
+/// instead of stacking. Reminders stop once the person has opened Vapor after the
+/// notification was shown: they have seen it, and the badge keeps counting.
+public struct NeedsYouReminders: Equatable, Sendable {
+    /// Gaps before the first, second, and every later reminder.
+    public static let schedule: [UInt64] = [10 * 60, 30 * 60]
+    /// No more reminders after this many, so a session left overnight does not ring all night.
+    public static let maxReminders = 4
+
+    public struct Open: Equatable, Sendable {
+        public let identifier: String
+        public let sinceSecs: UInt64
+        public var notifiedAtSecs: UInt64
+        public var reminders: Int
+        public var seen: Bool
+    }
+
+    public private(set) var open: [String: Open] = [:]
+
+    public init() {}
+
+    /// The notification identifier for a session that needs you.
+    public static func identifier(for task: TaskRecord) -> String {
+        "needs_you:\(task.hostIdentity)"
+    }
+
+    /// Records that a needs-you notification was posted.
+    public mutating func posted(_ intent: NotificationIntent, sinceSecs: UInt64, nowSecs: UInt64) {
+        open[intent.identifier] = Open(
+            identifier: intent.identifier,
+            sinceSecs: sinceSecs,
+            notifiedAtSecs: nowSecs,
+            reminders: 0,
+            seen: false
+        )
+    }
+
+    /// The person opened Vapor: every open notification has been seen.
+    public mutating func markSeen() {
+        for key in open.keys { open[key]?.seen = true }
+    }
+
+    /// Compares the sessions that need you now with the open notifications. Returns the
+    /// identifiers to withdraw: sessions whose request was answered on any path, or that
+    /// were removed.
+    public mutating func reconcile(needsYou tasks: [TaskRecord]) -> [String] {
+        let current = Dictionary(
+            tasks.map { (Self.identifier(for: $0), $0.attention?.sinceSecs ?? 0) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        var withdrawn: [String] = []
+        for (identifier, entry) in open {
+            if let since = current[identifier], since == entry.sinceSecs { continue }
+            // A new request in the same session gets a notification of its own from the
+            // reducer under the same identifier; the old one is gone either way.
+            open[identifier] = nil
+            if current[identifier] == nil { withdrawn.append(identifier) }
+        }
+        return withdrawn.sorted()
+    }
+
+    /// Reminders due at `nowSecs`, for sessions still waiting that nobody has looked at.
+    public mutating func due(needsYou tasks: [TaskRecord], nowSecs: UInt64) -> [NotificationIntent] {
+        var intents: [NotificationIntent] = []
+        for task in tasks {
+            let identifier = Self.identifier(for: task)
+            guard var entry = open[identifier], !entry.seen, entry.reminders < Self.maxReminders else { continue }
+            let gap = Self.schedule[min(entry.reminders, Self.schedule.count - 1)]
+            guard nowSecs >= entry.notifiedAtSecs, nowSecs - entry.notifiedAtSecs >= gap else { continue }
+            entry.reminders += 1
+            entry.notifiedAtSecs = nowSecs
+            open[identifier] = entry
+            let waited = nowSecs >= entry.sinceSecs ? nowSecs - entry.sinceSecs : 0
+            let message = task.attention?.message.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            intents.append(NotificationIntent(
+                identifier: identifier,
+                title: "Needs you · \(TaskPresentation.title(task))",
+                body: "Waiting \(Self.minutes(waited)). " + (message.isEmpty ? "Open the session to answer." : message),
+                category: NotificationPolicy.needsYouCategory,
+                accountId: task.accountId ?? ""
+            ))
+        }
+        return intents
+    }
+
+    static func minutes(_ secs: UInt64) -> String {
+        let minutes = secs / 60
+        if minutes < 60 { return minutes == 1 ? "1 minute" : "\(minutes) minutes" }
+        let hours = minutes / 60
+        return hours == 1 ? "1 hour" : "\(hours) hours"
+    }
+}

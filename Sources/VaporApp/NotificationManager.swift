@@ -42,6 +42,12 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         content.body = intent.body
         content.sound = .default
         content.categoryIdentifier = intent.category
+        if intent.category == NotificationPolicy.needsYouCategory {
+            // A session waiting on the person breaks through Focus where the person allows
+            // it, and the same identifier replaces the session's earlier banner.
+            content.interruptionLevel = .timeSensitive
+            content.threadIdentifier = intent.identifier
+        }
 
         let request = UNNotificationRequest(
             identifier: intent.identifier,
@@ -49,6 +55,32 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
             trigger: nil
         )
         UNUserNotificationCenter.current().add(request)
+    }
+
+    /// Takes back notifications whose request was answered, so Notification Center lists
+    /// only sessions that still need the person.
+    func withdraw(_ identifiers: [String]) {
+        guard Self.isBundledApp, !identifiers.isEmpty else { return }
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
+    }
+
+    /// `true` when macOS shows Vapor's notifications as alerts, which stay on screen until
+    /// dismissed. Banners leave after a few seconds; only the person can change the style.
+    func showsPersistentAlerts() async -> Bool? {
+        guard Self.isBundledApp else { return nil }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        guard settings.authorizationStatus == .authorized else { return nil }
+        return settings.alertStyle == .alert
+    }
+
+    /// Opens Vapor's page in System Settings, Notifications.
+    func openNotificationSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        let pane = "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        let url = URL(string: id.isEmpty ? pane : "\(pane)?id=\(id)") ?? URL(string: pane)
+        if let url { NSWorkspace.shared.open(url) }
     }
 
     nonisolated func userNotificationCenter(

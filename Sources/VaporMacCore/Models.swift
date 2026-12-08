@@ -1258,6 +1258,7 @@ public enum PoolEvent: Equatable, Hashable, Sendable {
     case resetEligible(accountId: String, provider: ProviderKind, claimUrl: String?)
     case taskUpdated(TaskRecord)
     case taskRemoved(taskId: String)
+    case approvalUpdated(ApprovalRecord)
     case unknown(String)
 
     public var eventTypeName: String {
@@ -1274,6 +1275,7 @@ public enum PoolEvent: Equatable, Hashable, Sendable {
         case .resetEligible: return "reset_eligible"
         case .taskUpdated: return "task_updated"
         case .taskRemoved: return "task_removed"
+        case .approvalUpdated: return "approval_updated"
         case .unknown(let name): return name
         }
     }
@@ -1365,6 +1367,8 @@ extension PoolEvent: Codable {
         case "task_removed":
             let taskId = try container.decode(String.self, forKey: .taskId)
             self = .taskRemoved(taskId: taskId)
+        case "approval_updated":
+            self = .approvalUpdated(try ApprovalRecord(from: decoder))
         default:
             self = .unknown(typeName)
         }
@@ -1417,6 +1421,8 @@ extension PoolEvent: Codable {
             try task.encode(to: encoder)
         case .taskRemoved(let taskId):
             try container.encode(taskId, forKey: .taskId)
+        case .approvalUpdated(let record):
+            try record.encode(to: encoder)
         case .unknown:
             break
         }

@@ -242,6 +242,7 @@ public struct NotificationPolicy: Equatable, Sendable {
              .sessionEnded,
              .taskUpdated,
              .taskRemoved,
+             .approvalUpdated,
              .unknown:
             return nil
         }
@@ -254,7 +255,8 @@ public struct NotificationPolicy: Equatable, Sendable {
         task: TaskRecord,
         previous: TaskRecord?,
         hasInitialSnapshot: Bool,
-        nowSecs: UInt64
+        nowSecs: UInt64,
+        approval: ApprovalRecord? = nil
     ) -> NotificationIntent? {
         guard hasInitialSnapshot, task.needsYou, let attention = task.attention else {
             return nil
@@ -268,10 +270,18 @@ public struct NotificationPolicy: Equatable, Sendable {
         }
         lastEmittedAt[key] = nowSecs
         let message = attention.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        var body = message.isEmpty ? attention.kind.label : "\(attention.kind.label): \(message)"
+        if attention.kind == .permission, let approval {
+            // Say what is being asked, and why Vapor left it to the person.
+            body = ApprovalPresentation.question(approval)
+            if let rationale = approval.rationale?.trimmingCharacters(in: .whitespacesAndNewlines), !rationale.isEmpty {
+                body += "\n" + rationale
+            }
+        }
         return NotificationIntent(
-            identifier: "needs_you:\(task.hostIdentity)",
+            identifier: NeedsYouReminders.identifier(for: task),
             title: "Needs you · \(TaskPresentation.title(task))",
-            body: message.isEmpty ? attention.kind.label : "\(attention.kind.label): \(message)",
+            body: body,
             category: Self.needsYouCategory,
             accountId: task.accountId ?? ""
         )
@@ -320,6 +330,8 @@ public struct PoolState: Equatable, Sendable {
     public var metadata: [String: String]
     public var lastSnapshotAtSecs: UInt64?
     public var notificationPolicy: NotificationPolicy
+    /// Approvals and switches per wrapper session, from live events.
+    public var activity: SessionActivityLog
 
     public init(
         connection: ConnectionState = .disconnected,
@@ -333,7 +345,8 @@ public struct PoolState: Equatable, Sendable {
         upgradeURL: URL? = nil,
         metadata: [String: String] = [:],
         lastSnapshotAtSecs: UInt64? = nil,
-        notificationPolicy: NotificationPolicy = NotificationPolicy()
+        notificationPolicy: NotificationPolicy = NotificationPolicy(),
+        activity: SessionActivityLog = SessionActivityLog()
     ) {
         self.connection = connection
         self.accounts = accounts
@@ -347,6 +360,7 @@ public struct PoolState: Equatable, Sendable {
         self.metadata = metadata
         self.lastSnapshotAtSecs = lastSnapshotAtSecs
         self.notificationPolicy = notificationPolicy
+        self.activity = activity
     }
 
     public var filteredTasks: [TaskRecord] {
@@ -392,6 +406,16 @@ public struct PoolState: Equatable, Sendable {
         }
         let count = needsYouTasks.count
         return count > 0 ? .needsYou(count: count) : .healthy
+    }
+
+    /// What Vapor did in this task's session, newest first.
+    public func activity(for task: TaskRecord) -> [SessionActivityEntry] {
+        SessionKey(task: task).map { activity.entries(for: $0) } ?? []
+    }
+
+    /// The approval request this task's session is waiting on, if that is why it needs you.
+    public func escalatedApproval(for task: TaskRecord) -> ApprovalRecord? {
+        SessionKey(task: task).flatMap { activity.escalated(for: $0) }
     }
 
     public func accountLabel(for accountId: String, hostId: String? = nil) -> String {
@@ -573,8 +597,15 @@ public enum PoolReducer {
         case .leaseAcquired, .leaseReleased, .accountUpdated, .usageObserved, .sessionStarted, .sessionEnded:
             return []
 
-        case .limitHit, .handoffCommitted, .resetEligible:
+        case .handoffCommitted(let receipt):
+            state.activity.apply(receipt, hostId: hostId)
+
+        case .limitHit, .resetEligible:
             break
+
+        case .approvalUpdated(let record):
+            state.activity.apply(record, hostId: hostId)
+            return []
 
         case .taskUpdated(var task):
             let eventHost = task.hostId ?? hostId
@@ -596,7 +627,8 @@ public enum PoolReducer {
                 task: task,
                 previous: previousTask,
                 hasInitialSnapshot: state.hasInitialSnapshot,
-                nowSecs: nowSecs
+                nowSecs: nowSecs,
+                approval: state.escalatedApproval(for: task)
             )
             return needsYouIntent.map { [$0] } ?? []
 

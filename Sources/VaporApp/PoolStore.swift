@@ -72,6 +72,8 @@ final class PoolStore {
     var shouldFocusPrompt = false
     var isInlineAddExpanded = false
     var nowSecs: UInt64 = UInt64(Date().timeIntervalSince1970)
+    @ObservationIgnored private var reminders = NeedsYouReminders()
+    @ObservationIgnored private var reminderTask: Task<Void, Never>?
     var isBusy = false
     var isSyncingUsage = false
     var errorMessage: String? {
@@ -171,6 +173,9 @@ final class PoolStore {
 
     private func surfaceVisibilityChanged(opened: Bool) {
         if opened {
+            // The person is looking at Vapor: the sessions that need them are on screen and
+            // in the badge, so stop reminding about the ones already notified.
+            reminders.markSeen()
             nowSecs = UInt64(Date().timeIntervalSince1970)
             startTickTimer()
             if case .connected = state.connection {
@@ -929,7 +934,7 @@ final class PoolStore {
                 UserDefaults.standard.set(true, forKey: discoveryDefaultsKey)
             }
         }
-        if notificationsEnabled { for intent in result.intents { NotificationManager.shared.post(intent) } }
+        deliver(result.intents)
         notifyBadgeIfNeeded()
     }
 
@@ -2268,6 +2273,45 @@ final class PoolStore {
     private func stopTickTimer() {
         tickTask?.cancel()
         tickTask = nil
+    }
+
+    // MARK: - Needs-you notifications that stay
+
+    /// Posts the reducer's notifications, then withdraws the ones whose request was
+    /// answered on any path and keeps the reminder clock running while any are open.
+    private func deliver(_ intents: [NotificationIntent]) {
+        let needsYou = state.needsYouTasks
+        let withdrawn = reminders.reconcile(needsYou: needsYou)
+        NotificationManager.shared.withdraw(withdrawn)
+        guard notificationsEnabled else { return }
+        let now = UInt64(Date().timeIntervalSince1970)
+        for intent in intents {
+            NotificationManager.shared.post(intent)
+            if intent.category == NotificationPolicy.needsYouCategory,
+               let task = needsYou.first(where: { NeedsYouReminders.identifier(for: $0) == intent.identifier }) {
+                reminders.posted(intent, sinceSecs: task.attention?.sinceSecs ?? 0, nowSecs: now)
+            }
+        }
+        if reminders.open.isEmpty {
+            reminderTask?.cancel()
+            reminderTask = nil
+        } else if reminderTask == nil {
+            reminderTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(60))
+                    guard let self, !Task.isCancelled else { return }
+                    self.remindIfDue()
+                }
+            }
+        }
+    }
+
+    private func remindIfDue() {
+        guard notificationsEnabled else { return }
+        let now = UInt64(Date().timeIntervalSince1970)
+        for intent in reminders.due(needsYou: state.needsYouTasks, nowSecs: now) {
+            NotificationManager.shared.post(intent)
+        }
     }
 
     private func notifyBadgeIfNeeded() {

@@ -31,6 +31,14 @@ struct SessionDetailView: View {
                 if !task.needsYou {
                     statusBlock
                 }
+                let activity = store.state.activity(for: task)
+                if !activity.isEmpty {
+                    SessionActivityView(
+                        entries: activity,
+                        nowSecs: store.nowSecs,
+                        accountLabel: { store.state.accountLabel(for: $0, hostId: task.hostId) }
+                    )
+                }
                 if !trimmedPrompt.isEmpty {
                     promptBlock
                 }
@@ -79,6 +87,10 @@ struct SessionDetailView: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
 
+            if attention.kind == .permission, let approval = store.state.escalatedApproval(for: task) {
+                escalatedApproval(approval)
+            }
+
             HStack(spacing: 8) {
                 if canOpen {
                     Button {
@@ -108,6 +120,38 @@ struct SessionDetailView: View {
         .clipShape(shape)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.main.detail.attention")
+    }
+
+    /// The request itself, and why Vapor did not approve it, so the person can decide
+    /// before switching to Rex.
+    private func escalatedApproval(_ approval: ApprovalRecord) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(ApprovalPresentation.summaryLine(approval, limit: 600))
+                .font(VaporFont.regular(12))
+                .foregroundStyle(VaporTheme.ink.opacity(0.92))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(VaporTheme.fieldBg))
+            if let reason = approval.clientReason, !reason.isEmpty {
+                Text("\(approval.provider.displayName) says: \(reason)")
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let rationale = approval.rationale, !rationale.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    VaporMark(size: 12).foregroundStyle(VaporTheme.inkMuted)
+                    Text("Left for you: \(rationale)")
+                        .font(VaporFont.regular(11.5))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityIdentifier("vapor.main.detail.attention.approval")
     }
 
     // MARK: - Status

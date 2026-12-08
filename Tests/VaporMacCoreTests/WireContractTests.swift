@@ -683,8 +683,26 @@ final class WireContractTests: XCTestCase {
             ProjectInfo(name: "vapor", path: "/Users/dev/src/vapor", activeRexSession: true)
         )
 
-        // 6. All 14 pool_events entries
-        XCTAssertEqual(fixture.poolEvents.count, 14)
+        // 6. All 15 pool_events entries
+        XCTAssertEqual(fixture.poolEvents.count, 15)
+        XCTAssertEqual(
+            fixture.poolEvents["approval_updated"],
+            .approvalUpdated(ApprovalRecord(
+                approvalId: "sess-01/1",
+                sessionId: "sess-01",
+                provider: .claude,
+                accountId: "claude:work",
+                kind: .command,
+                summary: "cargo test --workspace",
+                clientReason: "Run the tests after the lint fix",
+                cwd: "/Users/dev/src/vapor",
+                state: .approved,
+                judge: ApprovalJudge(provider: .codex, model: "sol", accountId: "codex:team"),
+                rationale: "Running the tests is part of the lint fix the person asked for.",
+                requestedAtSecs: 1765000116,
+                decidedAtSecs: 1765000119
+            ))
+        )
         // Wrapper-to-daemon host-local reports: the daemon folds them into `task_updated`
         // and never broadcasts them, so the app only needs to tolerate them.
         XCTAssertEqual(fixture.poolEvents["session_status"], .unknown("session_status"))

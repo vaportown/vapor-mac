@@ -16,6 +16,8 @@ struct SettingsView: View {
     @State private var urlDraft: String
     @State private var launchAtLogin: Bool
     @State private var notificationsToggle: Bool
+    /// `false` when macOS shows Vapor's notifications as banners, which leave on their own.
+    @State private var showsPersistentAlerts: Bool?
     @State private var statusNote: String?
     @FocusState private var isURLFocused: Bool
 
@@ -129,6 +131,23 @@ struct SettingsView: View {
                         .onChange(of: notificationsToggle) { _, enabled in
                             Task { await updateNotifications(enabled) }
                         }
+
+                        if notificationsToggle, showsPersistentAlerts == false {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Banners leave after a few seconds. Choose Alerts for Vapor so a session that needs you stays on screen until you open it.")
+                                    .font(VaporFont.regular(11.5))
+                                    .foregroundStyle(VaporTheme.inkMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Button("Open Notifications settings") {
+                                    NotificationManager.shared.openNotificationSettings()
+                                }
+                                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                                .accessibilityIdentifier("vapor.settings.notificationAlerts")
+                            }
+                        }
+                    }
+                    .task(id: notificationsToggle) {
+                        showsPersistentAlerts = await NotificationManager.shared.showsPersistentAlerts()
                     }
 
                     VaporHairline()
