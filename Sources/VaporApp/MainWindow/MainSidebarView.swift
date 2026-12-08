@@ -12,6 +12,15 @@ struct MainSidebarView: View {
     var isCompact: Bool = false
 
     @State private var scrollController = VaporScrollController()
+    @Namespace private var rowSpace
+
+    /// Queued prompts for the current Mac choice that the filter lets through.
+    private var visiblePending: [PendingDispatch] {
+        let pending = store.pendingDispatches.visible(selectedHostId: store.state.selectedHostId)
+        let query = model.filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return pending }
+        return pending.filter { $0.prompt.localizedCaseInsensitiveContains(query) }
+    }
     @FocusState private var filterFocused: Bool
 
     var body: some View {
@@ -157,7 +166,8 @@ struct MainSidebarView: View {
     private var sessionList: some View {
         let groups = model.visibleGroups(store)
         let total = store.state.filteredTasks.count
-        let shownCount = SessionBrowser.ordered(groups).count
+        let pending = visiblePending
+        let shownCount = SessionBrowser.ordered(groups).count + pending.count
 
         if shownCount == 0 {
             VStack(alignment: .leading, spacing: 6) {
@@ -181,12 +191,15 @@ struct MainSidebarView: View {
         } else {
             VaporSmoothScrollView(controller: scrollController) {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(TaskSection.allCases, id: \.self) { section in
-                        let tasks = groups.tasks(in: section)
-                        if !tasks.isEmpty {
-                            sectionView(section, tasks: tasks)
-                        }
+                    let rows = TaskSection.allCases.map { section in
+                        (section, SessionListItem.items(section: section, tasks: groups.tasks(in: section),
+                                                        pending: pending, ledger: store.pendingDispatches))
+                    }.filter { !$0.1.isEmpty }
+                    ForEach(rows, id: \.0) { row in
+                        sectionView(row.0, items: row.1)
+                            .transition(.opacity)
                     }
+                    .animation(SessionListMotion.spring, value: rows.flatMap { $0.1.map(\.motionSignature) })
                 }
                 .padding(.bottom, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -206,13 +219,13 @@ struct MainSidebarView: View {
     }
 
     @ViewBuilder
-    private func sectionView(_ section: TaskSection, tasks: [TaskRecord]) -> some View {
+    private func sectionView(_ section: TaskSection, items: [SessionListItem]) -> some View {
         // A filter shows every match; only the unfiltered Recent list folds.
-        let folds = section == .done && model.filter.isEmpty && tasks.count > TaskPresentation.recentLimit
-        let shown = folds && !model.showsAllRecent ? Array(tasks.prefix(TaskPresentation.recentLimit)) : tasks
+        let folds = section == .done && model.filter.isEmpty && items.count > TaskPresentation.recentLimit
+        let shown = folds && !model.showsAllRecent ? Array(items.prefix(TaskPresentation.recentLimit)) : items
 
         VaporSectionHeader(
-            TaskPresentation.header(for: section, count: tasks.count),
+            TaskPresentation.header(for: section, count: items.count),
             dotColor: section == .needsYou ? VaporTheme.warn : nil
         ) {
             if folds {
@@ -230,16 +243,26 @@ struct MainSidebarView: View {
         .accessibilityIdentifier("vapor.main.section.\(section.rawValue)")
 
         VStack(spacing: 1) {
-            ForEach(shown, id: \.hostIdentity) { task in
-                MainSessionRow(
-                    task: task,
-                    store: store,
-                    model: model,
-                    overlayCoordinator: overlayCoordinator,
-                    isSelected: !isCompact && model.pane == .sessions && model.selection == task.hostIdentity,
-                    showHostBadge: showHostBadges,
-                    isCompact: isCompact
-                )
+            ForEach(shown) { item in
+                Group {
+                    switch item {
+                    case .queued(let pending):
+                        QueuedDispatchRow(pending: pending, store: store, verticalPadding: 6)
+                    case .task(let task, _):
+                        MainSessionRow(
+                            task: task,
+                            store: store,
+                            model: model,
+                            overlayCoordinator: overlayCoordinator,
+                            isSelected: !isCompact && model.pane == .sessions && model.selection == task.hostIdentity,
+                            showHostBadge: showHostBadges,
+                            isCompact: isCompact
+                        )
+                    }
+                }
+                .transition(.opacity)
+                .matchedGeometryEffect(id: item.id, in: rowSpace)
+                .transition(SessionListMotion.row)
             }
         }
         .padding(.horizontal, 6)
@@ -408,7 +431,7 @@ private struct MainSessionRow: View {
         } label: {
             HStack(alignment: .top, spacing: 8) {
                 VaporSessionSlot(.sessionRowLeadingVisual, task: task, providerSlot: slotNum) {
-                    SessionMarkView(mark: mark)
+                    AnimatedSessionMark(kind: .session(mark))
                         .frame(width: 14, height: 15, alignment: .center)
                 }
 
@@ -491,6 +514,7 @@ private struct MainSessionRow: View {
             }
         }
         .background(rowBackground)
+        .flashOnChange(of: mark, tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
         .background(
             GeometryReader { geo in
                 Color.clear.preference(

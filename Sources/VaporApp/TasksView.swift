@@ -10,6 +10,8 @@ struct TasksView: View {
     let sections: [TaskSection]
 
     @State private var showsAllRecent = false
+    /// Rows moving between Needs you, Working and Ready fly to their new place.
+    @Namespace private var rowSpace
 
     private var visibleTasks: [TaskRecord] {
         store.state.filteredTasks
@@ -22,25 +24,32 @@ struct TasksView: View {
 
     var body: some View {
         let groups = VaporAppCoreBridge.shared.sessionGroups(store.state.filteredTasks, query: "", width: 360)
-        let visible = sections.filter { !groups.tasks(in: $0).isEmpty }
+        let pending = store.pendingDispatches.visible(selectedHostId: store.state.selectedHostId)
+        let rows = sections.map { section in
+            (section, SessionListItem.items(section: section, tasks: groups.tasks(in: section),
+                                            pending: pending, ledger: store.pendingDispatches))
+        }.filter { !$0.1.isEmpty }
 
-        if !visible.isEmpty {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(visible, id: \.self) { section in
-                    sectionView(section, tasks: groups.tasks(in: section))
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(rows, id: \.0) { row in
+                sectionView(row.0, items: row.1)
+                    .transition(.opacity)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // Every arrival, departure, reorder and state change animates on one spring,
+        // whether it came from ⌘↩, the daemon's reply, an event or a refresh.
+        .animation(SessionListMotion.spring, value: rows.flatMap { $0.1.map(\.motionSignature) })
+        .animation(SessionListMotion.spring, value: showsAllRecent)
     }
 
     @ViewBuilder
-    private func sectionView(_ section: TaskSection, tasks: [TaskRecord]) -> some View {
-        let folds = section == .done && tasks.count > TaskPresentation.recentLimit
-        let shown = folds && !showsAllRecent ? Array(tasks.prefix(TaskPresentation.recentLimit)) : tasks
+    private func sectionView(_ section: TaskSection, items: [SessionListItem]) -> some View {
+        let folds = section == .done && items.count > TaskPresentation.recentLimit
+        let shown = folds && !showsAllRecent ? Array(items.prefix(TaskPresentation.recentLimit)) : items
 
         VaporSectionHeader(
-            TaskPresentation.header(for: section, count: tasks.count),
+            TaskPresentation.header(for: section, count: items.count),
             dotColor: section == .needsYou ? VaporTheme.warn : nil
         ) {
             if folds {
@@ -57,8 +66,20 @@ struct TasksView: View {
         .accessibilityIdentifier("vapor.tasks.section.\(section.rawValue)")
 
         VStack(spacing: 1) {
-            ForEach(shown, id: \.hostIdentity) { task in
-                TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
+            ForEach(shown) { item in
+                Group {
+                    switch item {
+                    case .queued(let pending):
+                        QueuedDispatchRow(pending: pending, store: store)
+                    case .task(let task, _):
+                        TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
+                    }
+                }
+                // The queued row and the session it becomes share this identity: the
+                // content crossfades in place while the row itself stays put.
+                .transition(.opacity)
+                .matchedGeometryEffect(id: item.id, in: rowSpace)
+                .transition(SessionListMotion.row)
             }
         }
         .padding(.horizontal, 6)
@@ -111,7 +132,7 @@ private struct TaskRowView: View {
             } label: {
                 HStack(alignment: .top, spacing: 8) {
                     VaporSessionSlot(.sessionRowLeadingVisual, task: task) {
-                        markView
+                        AnimatedSessionMark(kind: .session(mark))
                             .frame(width: 14, height: 15, alignment: .center)
                     }
                     VStack(alignment: .leading, spacing: 2) {
@@ -136,6 +157,7 @@ private struct TaskRowView: View {
                                     )
                                     .lineLimit(1)
                                     .truncationMode(.tail)
+                                    .contentTransition(.opacity)
                             }
                         }
                     }
@@ -189,6 +211,7 @@ private struct TaskRowView: View {
             .allowsHitTesting(isHovering)
         }
         .background(rowBackground)
+        .flashOnChange(of: mark, tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
         .onHover { hovering in
             isHovering = hovering
         }
@@ -237,24 +260,6 @@ private struct TaskRowView: View {
                 )
             )
             return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: items, onAction: handleSlotAction)
-        }
-    }
-
-    @ViewBuilder
-    private var markView: some View {
-        switch mark {
-        case .needsYou:
-            VaporGlyphIcon(glyph: .warning, size: 13).foregroundStyle(VaporTheme.warn)
-        case .launching:
-            VaporGlyphIcon(glyph: .stateLaunching, size: 11).foregroundStyle(VaporTheme.inkMuted)
-        case .working:
-            VaporGlyphIcon(glyph: .stateWorking, size: 11).foregroundStyle(VaporTheme.rexBlue)
-        case .ready:
-            VaporGlyphIcon(glyph: .stateReady, size: 11).foregroundStyle(VaporTheme.ok)
-        case .done:
-            VaporGlyphIcon(glyph: .check, size: 12).foregroundStyle(VaporTheme.inkSubtle)
-        case .failed:
-            VaporGlyphIcon(glyph: .error, size: 12).foregroundStyle(VaporTheme.err)
         }
     }
 

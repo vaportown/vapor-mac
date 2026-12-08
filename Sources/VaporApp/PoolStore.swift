@@ -56,7 +56,17 @@ final class PoolStore {
     private static let allowsCustomRelay = false
     #endif
 
-    var state = PoolState()
+    var state = PoolState() {
+        didSet {
+            // A dispatched session can arrive by event or refresh before its HTTP reply:
+            // link it to its queued row right away so the two never show side by side.
+            guard !pendingDispatches.isEmpty || !pendingDispatches.aliases.isEmpty,
+                  state.tasks != oldValue.tasks else { return }
+            pendingDispatches.reconcile(tasks: state.tasks)
+        }
+    }
+    /// Prompts sent but not yet answered, listed as "Queued" the moment they are sent.
+    var pendingDispatches = PendingDispatchLedger()
     var page: PopoverPage = .pool
     var workspacePageHandoff: WorkspacePageHandoff?
     var dispatchPrompt = ""
@@ -1016,58 +1026,123 @@ final class PoolStore {
         }
     }
 
+    /// Sends the composer's prompt. The prompt is listed as "Queued" and the composer is
+    /// cleared before anything goes over the network, so dispatch feels instant; the queued
+    /// row then turns into the daemon's session in place (see `PendingDispatchLedger`).
+    /// Dispatch does not hold `isBusy`: the composer stays free for the next prompt.
     func dispatchTask() async {
-        // A second ⌘↩ while the first is still on its way must not dispatch twice.
-        guard !isBusy,
-              ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments)
-        else { return }
+        // The composer empties on the first ⌘↩, so a second one finds nothing to send.
+        guard ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
+        // Without Rex there is nowhere to open the pane: explain that instead of queueing.
         if explainMissingRexIfNeeded() { return }
-        let trimmed = ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments)
-        let hasAttachments = !composerAttachments.isEmpty
-        let destination = client
+        let pending = PendingDispatch(
+            prompt: ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments),
+            composerText: dispatchPrompt,
+            attachments: composerAttachments,
+            project: selectedProject,
+            provider: selectedProvider,
+            hostId: state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil),
+            createdAtSecs: UInt64(Date().timeIntervalSince1970)
+        )
+        pendingDispatches.enqueue(pending)
+        dispatchPrompt = ""
+        composerAttachments = []
+        recorder.record(level: .info, event: "dispatch_queued", detail: "row=\(pending.id)")
+        await send(pending)
+    }
 
+    /// Sends a failed queued row again.
+    func retryDispatch(_ id: String) async {
+        guard let pending = pendingDispatches.requeue(id) else { return }
+        await send(pending)
+    }
+
+    /// Takes a failed row off the list and puts its prompt back in the composer, unless the
+    /// person has already started typing another one.
+    func editFailedDispatch(_ id: String) {
+        guard let pending = pendingDispatches.remove(id) else { return }
+        if dispatchPrompt.isEmpty, composerAttachments.isEmpty {
+            dispatchPrompt = pending.composerText
+            composerAttachments = pending.attachments
+        }
+        promptFocusRequest &+= 1
+    }
+
+    func dismissPendingDispatch(_ id: String) {
+        pendingDispatches.remove(id)
+    }
+
+    private func send(_ pending: PendingDispatch) async {
+        let destination = client
         let start = Date()
-        // Everything after the guard runs busy, so a second ⌘↩ during the host check is ignored.
-        await performBusyAction(eventName: "dispatch_task") {
-            // With one Mac the picker is hidden and nothing is selected: that Mac is the target.
-            var target = self.state.selectedHostId
-                ?? (self.state.hosts.count == 1 ? self.state.hosts[0].hostId : nil)
-            if hasAttachments, destination.mode.isCloudRelay {
+        do {
+            var target = pending.hostId
+            if !pending.attachments.isEmpty, destination.mode.isCloudRelay {
                 // Attachments are sent as paths on this Mac; another Mac can't open them.
                 let thisMac = try? await VaporClient(mode: .local(self.endpoint), session: self.session, useNativeTransport: self.useNativeTransport)
                     .fetchHosts().first?.hostId
-                guard self.connectionMode == destination.mode, !Task.isCancelled else { return }
+                guard connectionMode == destination.mode, !Task.isCancelled else {
+                    pendingDispatches.remove(pending.id)
+                    return
+                }
                 guard let thisMac, target == nil || target == thisMac,
-                      self.state.hosts.contains(where: { $0.hostId == thisMac }) else {
-                    self.errorMessage = "Attachments are files on this Mac. Choose this Mac in the Mac picker to send them, or remove them."
+                      state.hosts.contains(where: { $0.hostId == thisMac }) else {
+                    // Nothing was sent: hand the draft back so the person can fix the target.
+                    editFailedDispatch(pending.id)
+                    errorMessage = "Attachments are files on this Mac. Choose this Mac in the Mac picker to send them, or remove them."
                     return
                 }
                 target = thisMac
             }
             let req = DispatchRequest(
-                prompt: trimmed,
-                project: self.selectedProject,
+                prompt: pending.prompt,
+                project: pending.project,
                 cwd: nil,
-                provider: self.selectedProvider,
+                provider: pending.provider,
                 hostId: target
             )
             let resp = try await destination.dispatchTask(req)
-            guard destination.mode == self.connectionMode, !Task.isCancelled else { return }
-            let taskId = resp.task.id
-            self.recordTaskMutation()
+            // The person switched to another daemon meanwhile: this row belongs to none shown.
+            guard destination.mode == connectionMode, !Task.isCancelled else {
+                pendingDispatches.remove(pending.id)
+                return
+            }
+            var task = resp.task
+            if task.hostId == nil { task.hostId = target }
+            // Link first, then insert: the session is drawn under the queued row's key from
+            // its first frame, so the list morphs the row instead of swapping it.
+            pendingDispatches.resolve(pending.id, with: task)
+            recordTaskMutation()
             let now = UInt64(Date().timeIntervalSince1970)
-            _ = PoolReducer.reduce(state: &self.state, event: .taskUpdated(resp.task), nowSecs: now, hostId: target)
-            let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
-            self.recorder.record(
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(task), nowSecs: now, hostId: target)
+            recorder.record(
                 level: .info,
                 event: "dispatch_task",
-                detail: "id=\(taskId) provider=\(self.selectedProvider.rawValue)",
-                ms: elapsedMs
+                detail: "id=\(task.id) provider=\(pending.provider.rawValue)",
+                ms: Int(Date().timeIntervalSince(start) * 1000)
             )
-            self.dispatchPrompt = ""
-            self.composerAttachments = []
-            self.lastDispatchedTaskId = taskId
-            self.refreshTasksAndProjects()
+            lastDispatchedTaskId = task.id
+            refreshTasksAndProjects()
+        } catch {
+            guard destination.mode == connectionMode else {
+                pendingDispatches.remove(pending.id)
+                return
+            }
+            let message: String
+            switch error {
+            case VaporClientError.subscriptionRequired(let upgradeURL, let serverMessage):
+                PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
+                message = serverMessage ?? error.localizedDescription
+            case VaporClientError.unauthorized where destination.mode.isCloudRelay:
+                message = error.localizedDescription
+                handleCloudUnauthorized()
+            default:
+                message = error.localizedDescription
+                if error is URLError { connectionErrorMessage = message }
+            }
+            pendingDispatches.fail(pending.id, message: message)
+            recorder.record(level: .error, event: "dispatch_task_failed", detail: message,
+                            ms: Int(Date().timeIntervalSince(start) * 1000))
         }
     }
 

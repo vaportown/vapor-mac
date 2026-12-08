@@ -1,0 +1,268 @@
+import SwiftUI
+import VaporMacCore
+import VaporUI
+
+// MARK: - Motion Tokens
+
+/// One motion language for session lists: rows arrive, move between sections and leave on
+/// the same spring, so a session's path Queued → Launching → Working reads as one row
+/// travelling, never a row vanishing and another popping up.
+enum SessionListMotion {
+    /// Layout: rows sliding to make room, rows moving between sections.
+    static let spring = Animation.spring(response: 0.34, dampingFraction: 0.86)
+    /// A state mark changing (Queued → Launching → Working).
+    static let markSpring = Animation.spring(response: 0.3, dampingFraction: 0.62)
+    /// How long a row stays tinted after its state changes.
+    static let flashDuration: Double = 0.9
+
+    /// New rows grow in from the top edge; leaving rows shrink back into it. A row moving to
+    /// another section is carried by `matchedGeometryEffect`, and this only crossfades it.
+    static var row: AnyTransition {
+        .asymmetric(
+            insertion: .opacity
+                .combined(with: .scale(scale: 0.94, anchor: .top))
+                .combined(with: .offset(y: -6)),
+            removal: .opacity.combined(with: .scale(scale: 0.96, anchor: .top))
+        )
+    }
+
+    /// The new mark pops in over the old one.
+    static var mark: AnyTransition {
+        .asymmetric(
+            insertion: .scale(scale: 0.3).combined(with: .opacity),
+            removal: .scale(scale: 1.6).combined(with: .opacity)
+        )
+    }
+}
+
+/// A row on a session list: a session the daemon knows, or a prompt still on its way.
+enum SessionListItem: Identifiable, Equatable {
+    case queued(PendingDispatch)
+    case task(TaskRecord, key: String)
+
+    var id: String {
+        switch self {
+        case .queued(let pending): return pending.id
+        case .task(_, let key): return key
+        }
+    }
+
+    /// What the list animates on: which rows, in what order, in what state.
+    var motionSignature: String {
+        switch self {
+        case .queued(let pending): return "\(pending.id)=\(pending.isFailed ? "failed" : "queued")"
+        case .task(let task, let key): return "\(key)=\(TaskPresentation.mark(for: task).rawValue)"
+        }
+    }
+
+    /// Queued rows lead the Working section, above the sessions already running.
+    static func items(
+        section: TaskSection,
+        tasks: [TaskRecord],
+        pending: [PendingDispatch],
+        ledger: PendingDispatchLedger
+    ) -> [SessionListItem] {
+        let rows = tasks.map { SessionListItem.task($0, key: ledger.rowKey(for: $0)) }
+        guard section == .working else { return rows }
+        return pending.map(SessionListItem.queued) + rows
+    }
+}
+
+// MARK: - Animated State Mark
+
+/// The state mark, popping to its new shape whenever the state changes. Queued spins until
+/// the daemon answers; Launching breathes until the agent starts.
+struct AnimatedSessionMark: View {
+    enum Kind: Equatable {
+        case session(TaskMark)
+        case queued
+        case queueFailed
+    }
+
+    let kind: Kind
+    var scale: CGFloat = 1
+
+    var body: some View {
+        ZStack {
+            switch kind {
+            case .queued:
+                QueuedSpinner(size: 11 * scale)
+                    .transition(SessionListMotion.mark)
+            case .queueFailed:
+                VaporGlyphIcon(glyph: .error, size: 12 * scale)
+                    .foregroundStyle(VaporTheme.err)
+                    .transition(SessionListMotion.mark)
+            case .session(let mark):
+                Group {
+                    if mark == .launching {
+                        LaunchingMark(size: 11 * scale)
+                    } else {
+                        SessionMarkView(mark: mark, scale: scale)
+                    }
+                }
+                .id(mark)
+                .transition(SessionListMotion.mark)
+            }
+        }
+        .animation(SessionListMotion.markSpring, value: kind)
+    }
+}
+
+/// An arc chasing round the launching circle: sent, waiting for the daemon.
+private struct QueuedSpinner: View {
+    let size: CGFloat
+    @State private var spinning = false
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .stroke(VaporTheme.inkSubtle.opacity(0.35), lineWidth: 1.3)
+            Circle()
+                .trim(from: 0, to: 0.28)
+                .stroke(VaporTheme.accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
+                .rotationEffect(.degrees(spinning ? 360 : 0))
+        }
+        .frame(width: size - 1, height: size - 1)
+        .onAppear {
+            withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) { spinning = true }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The launching circle, breathing while Rex opens the pane.
+private struct LaunchingMark: View {
+    let size: CGFloat
+    @State private var bright = false
+
+    var body: some View {
+        VaporGlyphIcon(glyph: .stateLaunching, size: size)
+            .foregroundStyle(bright ? VaporTheme.rexBlue : VaporTheme.inkMuted)
+            .onAppear {
+                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { bright = true }
+            }
+    }
+}
+
+// MARK: - State-Change Flash
+
+/// Tints a row briefly whenever `trigger` changes, so the eye lands on the row that just
+/// moved on. The first value is not a change: rows already listed when the list appears
+/// stay still.
+struct StateChangeFlash<Trigger: Equatable>: ViewModifier {
+    let trigger: Trigger
+    var tint: Color = VaporTheme.accent
+    @State private var strength: Double = 0
+
+    func body(content: Content) -> some View {
+        content
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(tint.opacity(0.16 * strength))
+                    .allowsHitTesting(false)
+            )
+            .onChange(of: trigger) { _, _ in
+                strength = 1
+                withAnimation(.easeOut(duration: SessionListMotion.flashDuration)) { strength = 0 }
+            }
+    }
+}
+
+extension View {
+    func flashOnChange<T: Equatable>(of trigger: T, tint: Color = VaporTheme.accent) -> some View {
+        modifier(StateChangeFlash(trigger: trigger, tint: tint))
+    }
+}
+
+// MARK: - Queued Dispatch Row
+
+/// A prompt on its way: drawn to the same two-line layout as a session row so that, when the
+/// daemon answers, only the mark and the second line change. A failed one says why and
+/// offers Retry, Edit (back to the composer) and Dismiss.
+struct QueuedDispatchRow: View {
+    let pending: PendingDispatch
+    let store: PoolStore
+    var verticalPadding: CGFloat = 5.5
+    @State private var isHovering = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            AnimatedSessionMark(kind: pending.isFailed ? .queueFailed : .queued)
+                .frame(width: 14, height: 15, alignment: .center)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(pending.title)
+                    .font(VaporFont.regular(12))
+                    .foregroundStyle(pending.isFailed ? VaporTheme.inkMuted : VaporTheme.ink)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                HStack(spacing: 5) {
+                    VaporProviderIcon(provider: pending.provider, size: 10, tint: VaporTheme.providerColor(pending.provider))
+                    Text(pending.metaLine)
+                        .font(VaporFont.regular(10.5))
+                        .foregroundStyle(pending.isFailed ? VaporTheme.err : VaporTheme.inkMuted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .contentTransition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if pending.isFailed {
+                HStack(spacing: 3) {
+                    actionButton("Retry", glyph: .refresh, id: "retry") {
+                        Task { await store.retryDispatch(pending.id) }
+                    }
+                    actionButton("Edit", glyph: .edit, id: "edit") {
+                        store.editFailedDispatch(pending.id)
+                    }
+                    actionButton("Dismiss", glyph: .close, id: "dismiss") {
+                        store.dismissPendingDispatch(pending.id)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .trailing)))
+            } else {
+                Text("now")
+                    .font(VaporFont.regular(10.5))
+                    .foregroundStyle(VaporTheme.inkSubtle)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, verticalPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(pending.isFailed
+                      ? VaporTheme.err.opacity(isHovering ? 0.12 : 0.08)
+                      : (isHovering ? VaporTheme.rowHover : Color.clear))
+        )
+        .flashOnChange(of: pending.isFailed, tint: VaporTheme.err)
+        .onHover { isHovering = $0 }
+        .animation(SessionListMotion.spring, value: pending.phase)
+        .help(helpText)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(pending.title), \(pending.isFailed ? "Couldn't start" : "Queued")")
+        .accessibilityIdentifier("vapor.dispatch.pending.\(pending.isFailed ? "failed" : "queued")")
+    }
+
+    private func actionButton(_ label: String, glyph: VaporGlyph, id: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VaporGlyphIcon(glyph: glyph, size: 11.5)
+                .foregroundStyle(VaporTheme.inkMuted)
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(VaporTheme.fieldBg))
+                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(label)
+        .accessibilityLabel("\(label): \(pending.title)")
+        .accessibilityIdentifier("vapor.dispatch.pending.\(id)")
+    }
+
+    private var helpText: String {
+        var lines = [String(pending.prompt.prefix(400))]
+        if let message = pending.failureMessage { lines.append(message) }
+        else { lines.append("Sent. Vapor is opening a pane in Rex.") }
+        return lines.joined(separator: "\n")
+    }
+}
