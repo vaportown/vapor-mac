@@ -291,7 +291,7 @@ final class IOSPoolStore {
             Task { [weak self] in
                 do { try await previousClient.revokeCurrentDevice(token: token) }
                 catch {
-                    self?.pushError = "Device sign-out could not reach vapor.town. Revoke this device from your account when you reconnect."
+                    self?.pushError = "Device sign-out could not reach vapor.town. Revoke this device from your vapor.town account when you reconnect."
                 }
             }
         }

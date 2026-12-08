@@ -732,7 +732,7 @@ final class PoolStore {
                 do { try await previousClient.revokeCurrentDevice(token: token) }
                 catch {
                     if self?.cloudAuthGeneration == generation {
-                        self?.errorMessage = "Cloud sign-out could not reach vapor.town. Revoke this device in your account when you reconnect."
+                        self?.errorMessage = "Cloud sign-out could not reach vapor.town. Revoke this device in your vapor.town account when you reconnect."
                     }
                 }
                 do { try await unlink(token, localEndpoint) }
@@ -1497,7 +1497,7 @@ final class PoolStore {
     func launchClaudeResetLogin(accountId: String, hostId: String? = nil) {
         let targetHostId = hostId ?? state.selectedHostId
         guard canManageLocalAccount(hostId: targetHostId) else {
-            errorMessage = "Sign in for reset on the Mac that owns this account."
+            errorMessage = "Sign in for reset on the Mac that owns this harness."
             return
         }
         if let localResetActions {
@@ -1650,7 +1650,7 @@ final class PoolStore {
     @discardableResult
     func importLocalAccounts() async -> ImportAccountsResponse? {
         guard connectionMode.isLocalLoopback else {
-            errorMessage = "Sync accounts on the Mac that owns them."
+            errorMessage = "Sync harnesses on the Mac that owns them."
             return nil
         }
         guard accountSyncOperation == nil, verificationOperation == nil else { return nil }
@@ -1673,7 +1673,7 @@ final class PoolStore {
             return response
         } catch {
             guard accountSyncOperation == operation, connectionMode == targetClient.mode else { return nil }
-            showNotice(VaporNotice(tone: .error, message: "Account discovery failed. \(error.localizedDescription)",
+            showNotice(VaporNotice(tone: .error, message: "Harness sync failed. \(error.localizedDescription)",
                                   primaryAction: VaporNoticeAction(label: "Retry sync") { [weak self] in
                 guard let self, self.connectionMode == targetClient.mode else { return }
                 Task { await self.importLocalAccounts() }
@@ -1698,10 +1698,10 @@ final class PoolStore {
             let snapshot = try await targetClient.fetchSnapshot()
             guard targetClient.mode == connectionMode, plan.hasCompletedLogin else { return nil }
             if let label = match(snapshot.accounts) { return label }
-            errorMessage = "Check the account sync results to see which logins are available."
+            errorMessage = "Check the harness sync results to see which logins are available."
         } catch {
             guard targetClient.mode == connectionMode else { return nil }
-            errorMessage = "Could not confirm the enrolled profile. Sync accounts to check its status."
+            errorMessage = "Could not confirm the enrolled harness. Sync harnesses to check its status."
         }
         return nil
     }
@@ -1740,13 +1740,13 @@ final class PoolStore {
             let message: String
             switch error {
             case is CancellationError, is URLError:
-                message = "Verification status is unknown. Sync accounts to read the latest result."
+                message = "Verification status is unknown. Sync harnesses to read the latest result."
             case VaporClientError.conflict, VaporClientError.httpError(statusCode: 409, message: _):
-                message = "The account manager blocked verification. Check its assignment and active sessions, then sync accounts."
+                message = "The account manager blocked verification. Check its assignment and active sessions, then sync harnesses."
             default:
-                message = "Account verification failed. Check the account manager, then sync accounts."
+                message = "Harness verification failed. Check the account manager, then sync harnesses."
             }
-            showNotice(VaporNotice(tone: .warning, message: message, primaryAction: VaporNoticeAction(label: "Sync accounts") { [weak self] in
+            showNotice(VaporNotice(tone: .warning, message: message, primaryAction: VaporNoticeAction(label: "Sync harnesses") { [weak self] in
                 guard let self, self.connectionMode == targetClient.mode else { return }
                 Task { await self.importLocalAccounts() }
             }))
@@ -1787,7 +1787,7 @@ final class PoolStore {
 
     func addAccount(record: AccountRecord) async -> Bool {
         guard connectionMode.isLocalLoopback else {
-            errorMessage = "Add accounts on the Mac that owns them."
+            errorMessage = "Add harnesses on the Mac that owns them."
             return false
         }
         let targetClient = client

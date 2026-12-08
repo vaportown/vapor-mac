@@ -46,11 +46,11 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         XCTAssertTrue(store.endpoint.isLocalLoopback, "The saved local endpoint must not authorize cloud setup.")
         await store.importLocalAccounts()
-        XCTAssertEqual(store.errorMessage, "Sync accounts on the Mac that owns them.")
+        XCTAssertEqual(store.errorMessage, "Sync harnesses on the Mac that owns them.")
         let added = await store.addAccount(record: AccountRecord(id: "claude:fixture", label: "Fixture",
             provider: .claude, configDir: "/fixture/local-only-profile", readiness: .ready))
         XCTAssertFalse(added)
-        XCTAssertEqual(store.errorMessage, "Add accounts on the Mac that owns them.")
+        XCTAssertEqual(store.errorMessage, "Add harnesses on the Mac that owns them.")
         await store.startLocalDaemon()
         store.installLocalDaemon()
         XCTAssertTrue(ClaimResetProtocol.fixture.recordedRequests().isEmpty,

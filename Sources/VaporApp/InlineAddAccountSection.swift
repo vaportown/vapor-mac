@@ -46,7 +46,7 @@ struct InlineAddAccountSection: View {
                     VaporGlyphIcon(glyph: .add, size: 14)
                         .foregroundStyle(isRowHovered ? VaporTheme.ink : VaporTheme.inkMuted)
                         .frame(width: 20, height: 20)
-                    Text("Add account")
+                    Text("Add harness")
                         .font(VaporFont.regular(12))
                         .foregroundStyle(isRowHovered ? VaporTheme.ink : VaporTheme.inkMuted)
                 }
@@ -63,7 +63,7 @@ struct InlineAddAccountSection: View {
                 Button {
                     Task { await store.importLocalAccounts() }
                 } label: {
-                    Text(store.accountSyncOperation == nil ? "Sync accounts" : "Syncing…")
+                    Text(store.accountSyncOperation == nil ? "Sync harnesses" : "Syncing…")
                         .font(VaporFont.regular(11))
                         .foregroundStyle(isSyncHovered ? VaporTheme.ink : VaporTheme.inkSubtle)
                         .padding(.horizontal, 7)
@@ -116,7 +116,7 @@ struct InlineAddAccountSection: View {
     private var configureStepView: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
-                Text("Add account")
+                Text("Add harness")
                     .font(VaporFont.regular(12))
                     .foregroundStyle(VaporTheme.ink)
 
@@ -145,12 +145,12 @@ struct InlineAddAccountSection: View {
             if !store.connectionMode.isLocalLoopback {
                 RemoteAccountImportView()
             } else if provider == .antigravity {
-                Text("One Antigravity account per Mac: agy keeps a single login, so signing in to another replaces this one. Sign in with agy, then sync accounts.")
+                Text("One Antigravity harness per Mac: agy keeps a single login, so signing in to another replaces this one. Sign in with agy, then sync harnesses.")
                     .font(VaporFont.regular(11))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    Button("Sync accounts") {
+                    Button("Sync harnesses") {
                         Task { await store.importLocalAccounts(); closeInlineCard() }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
@@ -224,7 +224,7 @@ struct InlineAddAccountSection: View {
                 .help("Cancel")
             }
 
-            Text("Vapor will add and probe this account automatically once sign-in completes.")
+            Text("Vapor will add and probe this harness automatically once sign-in completes.")
                 .font(VaporFont.regular(11))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
@@ -312,7 +312,7 @@ struct InlineAddAccountSection: View {
 
     private func finalizePlan(_ plan: ProfileLoginPlan) async {
         guard store.connectionMode.isLocalLoopback else {
-            localError = "Complete account setup on the Mac that owns it."
+            localError = "Complete harness setup on the Mac that owns it."
             return
         }
         guard plan.hasCompletedLogin else {
@@ -332,7 +332,7 @@ struct InlineAddAccountSection: View {
                 )
             )
         } else {
-            localError = store.errorMessage ?? "Could not register account with vapord."
+            localError = store.errorMessage ?? "Could not register harness with vapord."
         }
     }
 }

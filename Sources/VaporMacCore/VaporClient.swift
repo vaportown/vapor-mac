@@ -28,7 +28,7 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
         case .subscriptionRequired(_, let message):
             return message ?? "Vapor Pro ($10/mo) is required for Cloud Relay access."
         case .conflict(let activeSessions):
-            return "Account has \(activeSessions) active session\(activeSessions == 1 ? "" : "s")."
+            return "This harness has \(activeSessions) active session\(activeSessions == 1 ? "" : "s")."
         case .httpError(let statusCode, let message):
             return message.isEmpty ? "Server returned HTTP \(statusCode)." : message
         }

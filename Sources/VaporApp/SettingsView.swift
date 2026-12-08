@@ -152,7 +152,7 @@ struct SettingsView: View {
                                 if case .connected = store.state.connection { return true }
                                 return false
                             }()
-                            Button("Import Local Accounts") {
+                            Button("Import local harnesses") {
                                 Task {
                                     await store.importLocalAccounts()
                                     if !embedded {

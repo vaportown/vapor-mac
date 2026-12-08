@@ -226,7 +226,7 @@ final class UsageSyncTests: XCTestCase {
         await verify.value
         XCTAssertEqual(UsageSyncProtocol.fixture.recorded().count, 1)
         XCTAssertNil(store.verifyingAccount)
-        XCTAssertEqual(store.notice?.primaryAction?.label, "Sync accounts")
+        XCTAssertEqual(store.notice?.primaryAction?.label, "Sync harnesses")
     }
 
     @MainActor

@@ -315,7 +315,7 @@ public struct VaporTaskRowContent: View {
     private var calloutStatusLabel: String {
         switch task.state {
         case .waiting: return "Waiting for input"
-        case .failed: return "Task failed"
+        case .failed: return "Session failed"
         case .working: return "Working"
         case .launching: return "Launching"
         case .idle, .exited, .unknown: return "Status"

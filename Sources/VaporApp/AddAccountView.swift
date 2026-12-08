@@ -65,7 +65,7 @@ struct AddAccountView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
-            VaporSubpageBottomBar(leftLabel: "Add Account") {
+            VaporSubpageBottomBar(leftLabel: "Add harness") {
                 store.page = .pool
             }
         }
@@ -91,7 +91,7 @@ struct AddAccountView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("ACCOUNT LABEL")
+                Text("HARNESS LABEL")
                     .font(VaporFont.regular(10))
                     .tracking(0.8)
                     .foregroundStyle(VaporTheme.inkSubtle)
@@ -200,7 +200,7 @@ struct AddAccountView: View {
                 .help("Back")
                 .accessibilityIdentifier("vapor.addAccount.back")
 
-                Text("Add Account")
+                Text("Add harness")
                     .font(VaporFont.regular(12.5))
                     .foregroundStyle(VaporTheme.ink)
 
@@ -215,18 +215,18 @@ struct AddAccountView: View {
 
     private func verifyAndAdd(plan: ProfileLoginPlan) async {
         guard store.connectionMode.isLocalLoopback else {
-            statusMessage = "Complete account setup on the Mac that owns it."
+            statusMessage = "Complete harness setup on the Mac that owns it."
             return
         }
         guard plan.hasCompletedLogin else {
-            statusMessage = "Finish signing in with the Terminal command, then verify the account."
+            statusMessage = "Finish signing in with the Terminal command, then verify the harness."
             return
         }
 
         if await store.finishLocalSignIn(plan) != nil {
             store.page = .pool
         } else {
-            statusMessage = store.errorMessage ?? "Check the account sync result, then retry."
+            statusMessage = store.errorMessage ?? "Check the harness sync result, then retry."
         }
     }
 
@@ -242,7 +242,7 @@ struct RemoteAccountImportView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Sign in to your provider on the Mac that runs your sessions. Run this command there to sync its accounts.")
+            Text("Sign in to your provider on the Mac that runs your sessions. Run this command there to sync its harnesses.")
                 .font(VaporFont.regular(12))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)

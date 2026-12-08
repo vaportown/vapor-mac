@@ -149,7 +149,7 @@ final class SessionBrowserTests: XCTestCase {
             homeDirectory: "/home/dev",
             nowSecs: 1_000 + 125
         )
-        XCTAssertEqual(facts.map(\.label), ["Project", "Folder", "Client", "Account", "Runs in", "Started"])
+        XCTAssertEqual(facts.map(\.label), ["Project", "Folder", "Client", "Harness", "Runs in", "Started"])
         XCTAssertEqual(facts.first { $0.label == "Folder" }?.value, "~/src/acme-api")
         XCTAssertEqual(facts.first { $0.label == "Folder" }?.detail, "/home/dev/src/acme-api")
         XCTAssertEqual(facts.first { $0.label == "Client" }?.value, "Claude · Opus")
@@ -183,7 +183,7 @@ final class SessionBrowserTests: XCTestCase {
                 }
             )
         }
-        XCTAssertEqual(AccountsSummary.line(accounts: []), "No accounts yet")
+        XCTAssertEqual(AccountsSummary.line(accounts: []), "No harnesses yet")
         XCTAssertTrue(AccountsSummary.wantsAttention(accounts: []))
         let all = [account("a", ready: true, fiveHour: 4_400), account("b", ready: true, fiveHour: 8_210)]
         XCTAssertEqual(AccountsSummary.line(accounts: all), "2 ready · 5h 82%")

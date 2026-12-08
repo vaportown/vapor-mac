@@ -68,7 +68,7 @@ struct IOSHostsView: View {
                         .foregroundStyle(VaporTheme.ink)
                 }
 
-                Text("\(host.projectCount) project\(host.projectCount == 1 ? "" : "s") · \(host.activeTasks) active task\(host.activeTasks == 1 ? "" : "s")")
+                Text("\(host.projectCount) project\(host.projectCount == 1 ? "" : "s") · \(host.activeTasks) active session\(host.activeTasks == 1 ? "" : "s")")
                     .font(VaporFont.regular(12))
                     .foregroundStyle(VaporTheme.inkMuted)
             }

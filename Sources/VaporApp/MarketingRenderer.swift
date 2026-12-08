@@ -82,7 +82,7 @@ enum MarketingRenderer {
                         ),
                         VaporMenuItem(
                             id: "remove.claude:work",
-                            title: "Remove Account",
+                            title: "Remove harness",
                             glyph: .trash,
                             isDestructive: true,
                             isDividerBefore: true,

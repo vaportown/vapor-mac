@@ -271,7 +271,7 @@ enum SnapshotRenderer {
                         ),
                         VaporMenuItem(
                             id: "remove.claude:work",
-                            title: "Remove Account",
+                            title: "Remove harness",
                             glyph: .trash,
                             isDestructive: true,
                             isDividerBefore: true,
@@ -709,7 +709,7 @@ enum SnapshotRenderer {
                         QuotaGroup(name: "Gemini", models: [], fiveHour: nil, weekly: nil)
                     ]))
                 let managed = AccountRecord(id: "codex:managed:" + String(repeating: "b", count: 64),
-                    label: "Workspace seat", provider: .codex, readiness: .limited(resetsAtSecs: nil, reason: "Managed profile: qualification_expired"))
+                    label: "Workspace Codex", provider: .codex, readiness: .limited(resetsAtSecs: nil, reason: "Managed profile: qualification_expired"))
                 s.state.accounts = [agy, managed]
                 // Use the production direct-snapshot decoder, including a generic WS label.
                 let raw = try! JSONEncoder().encode(agy)
@@ -1315,7 +1315,7 @@ enum SnapshotRenderer {
                 sessionId: "sess-101",
                 pid: 4821,
                 state: .working,
-                headline: "Aligning accounts & tasks to 14pt grid",
+                headline: "Aligning harnesses & sessions to 14pt grid",
                 createdAtSecs: nowSecs - 135,
                 updatedAtSecs: nowSecs - 4,
                 tier: .frontier,

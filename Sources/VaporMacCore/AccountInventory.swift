@@ -39,7 +39,7 @@ public extension ImportAccountsResponse {
             let count = inventory.filter { $0.status == status }.count
             if count > 0 { parts.append("\(count) \(title)") }
         }
-        return parts.isEmpty ? "Account discovery completed." : parts.joined(separator: " · ")
+        return parts.isEmpty ? "Harness sync completed." : parts.joined(separator: " · ")
     }
 
     /// Receipts identify aliases by their canonical account. An alias for the same
@@ -53,9 +53,9 @@ public extension ImportAccountsResponse {
         }
         if exact.contains(where: { ["existing", "imported"].contains($0.status) }) { return nil }
         if profiles.contains(where: { $0.status == "alias" }) {
-            return "Sync found a duplicate login. Check the existing account in your pool."
+            return "Sync found a duplicate login. Check the existing harness in your pool."
         }
-        return "Check the account sync results to see which logins are available."
+        return "Check the harness sync results to see which logins are available."
     }
 
     var recoveryNotes: [String] {
@@ -71,15 +71,15 @@ public enum AccountAvailability {
         switch reason {
         case "other_machine": return "Use the assigned Mac or change the assignment in the account manager."
         case "busy": return "Wait for the active session to finish."
-        case "qualification_expired": return "Choose Verify account next to the work login on its assigned Mac."
-        case "needs_reconciliation": return "Reconcile this seat in the account manager, then sync accounts."
+        case "qualification_expired": return "Choose Verify harness next to the work login on its assigned Mac."
+        case "needs_reconciliation": return "Reconcile this harness in the account manager, then sync harnesses."
         case "quota_limited": return "Wait for the provider quota to reset."
-        case "authority_offline": return "Start the account manager, then sync accounts."
-        case "duplicate": return "Use the existing seat for this login."
-        case "identity_unverified": return "Sync accounts again so Vapor can distinguish this login from the other Codex seats."
+        case "authority_offline": return "Start the account manager, then sync harnesses."
+        case "duplicate": return "Use the existing harness for this login."
+        case "identity_unverified": return "Sync harnesses again so Vapor can distinguish this login from the other Codex harnesses."
         case "reserve_held": return "Choose another provider or wait for the account manager to release its reserve."
-        case "signed_out": return "Sign in with the provider, then sync accounts."
-        default: return "Check the login on its owning Mac, then sync accounts."
+        case "signed_out": return "Sign in with the provider, then sync harnesses."
+        default: return "Check the login on its owning Mac, then sync harnesses."
         }
     }
 
@@ -111,9 +111,9 @@ public enum AccountAvailability {
             if ["other_machine", "busy", "qualification_expired", "needs_reconciliation", "quota_limited", "authority_offline", "unavailable"].contains(reason) {
                 return guidance(for: reason)
             }
-            if account.readiness.isHeld { return "Resume routing in the account menu when this login can take work." }
+            if account.readiness.isHeld { return "Resume routing in the harness menu when this login can take work." }
             return "Wait for the provider quota to reset or choose another provider."
-        case .unknown: return "Sync accounts to check whether this login can take work."
+        case .unknown: return "Sync harnesses to check whether this login can take work."
         case .ready:
             return ordinaryQuotaExhausted(account, now: now) ? guidance(for: "quota_limited") : nil
         }

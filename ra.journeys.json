@@ -1,18 +1,18 @@
 {
   "version": 1,
   "journeys": {
-    "home-accounts-and-tasks": {
+    "home-harnesses-and-sessions": {
       "title": "See sessions that need you, running work and quotas on Home",
-      "start": "macOS 14+, Swift 6, and the mac-ui host-run lane. Uses real SwiftUI views with synthetic state. The mac-ui scenario harness separately dispatches a task, verifies its row and the Needs you section on Home, and expands Add account.",
+      "start": "macOS 14+, Swift 6, and the mac-ui host-run lane. Uses real SwiftUI views with synthetic state. The mac-ui scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add harness.",
       "steps": [
         {
           "action": "Open Home with no sessions and a long selected project name.",
-          "expect": "The project pill truncates in the middle, the send button keeps its position, and accounts appear directly under the composer, one line each with inline 5h and 7d meters. Settings is a cog in the footer; there is no + button in the header.",
+          "expect": "The project pill truncates in the middle, the send button keeps its position, and harnesses appear directly under the composer, one line each with inline 5h and 7d meters. Settings is a cog in the footer; there is no + button in the header.",
           "image": "01-home-accounts-first.png"
         },
         {
           "action": "Show two sessions waiting on the person, two running and one ready.",
-          "expect": "Needs you is the first section, amber, with the oldest request on top; each row is two lines and says the kind of request and its text. Working and Ready follow, then Accounts. The footer holds Open Vapor, the connection dot and the Settings cog.",
+          "expect": "Needs you is the first section, amber, with the oldest request on top; each row is two lines and says the kind of request and its text. Working and Ready follow, then Harnesses. The footer holds Open Vapor, the connection dot and the Settings cog.",
           "image": "17-home-needs-you.png"
         },
         {
@@ -22,7 +22,7 @@
         },
         {
           "action": "Finish all sessions and return to Home.",
-          "expect": "Accounts lead again. Finished sessions are listed under Recent, below accounts and browser status.",
+          "expect": "Harnesses lead again. Finished sessions are listed under Recent, below harnesses and browser status.",
           "image": "06-home-completed-tasks.png"
         }
       ],
@@ -38,7 +38,7 @@
     },
     "home-daemon-recovery": {
       "title": "Recover when the local daemon is unavailable",
-      "start": "Same offscreen mac-ui runner as home-accounts-and-tasks. These checkpoints inspect connection recovery affordances; the separate mac-ui scenario harness exercises clicks.",
+      "start": "Same offscreen mac-ui runner as home-harnesses-and-sessions. These checkpoints inspect connection recovery affordances; the separate mac-ui scenario harness exercises clicks.",
       "steps": [
         {
           "action": "Open Home while vapord is disconnected.",
@@ -47,7 +47,7 @@
         },
         {
           "action": "Restore the daemon connection and its initial snapshot.",
-          "expect": "Home shows account quotas and the enabled composer again, with the same panel geometry.",
+          "expect": "Home shows harness quotas and the enabled composer again, with the same panel geometry.",
           "image": "01-home-accounts-first.png"
         }
       ],
@@ -62,8 +62,8 @@
       ]
     },
     "project-picker": {
-      "title": "Choose the project a dispatched task runs in",
-      "start": "Same offscreen runner as home-accounts-and-tasks. The daemon reports repositories and many look-alike git worktrees.",
+      "title": "Choose the project a dispatched session runs in",
+      "start": "Same offscreen runner as home-harnesses-and-sessions. The daemon reports repositories and many look-alike git worktrees.",
       "steps": [
         {
           "action": "Open the project picker with nothing typed.",
@@ -150,7 +150,7 @@
     },
     "compose-a-prompt": {
       "title": "Write a prompt with several lines and attached files",
-      "start": "Same offscreen runner as home-accounts-and-tasks. Typing, Return, paste and drop are exercised by the mac-ui scenario harness, which types two lines, checks the field holds both and grew, and dispatches with Command-Return.",
+      "start": "Same offscreen runner as home-harnesses-and-sessions. Typing, Return, paste and drop are exercised by the mac-ui scenario harness, which types two lines, checks the field holds both and grew, and dispatches with Command-Return.",
       "steps": [
         {
           "action": "Write a three-line prompt while eight sessions are running.",
@@ -190,8 +190,8 @@
       ]
     },
     "onboarding-first-run": {
-      "title": "First-run onboarding from fresh install to populated account pool",
-      "start": "Same offscreen mac-ui runner. Inspects fresh-install no-vapord onboarding and connected empty-pool account import/add flows.",
+      "title": "First-run onboarding from fresh install to a populated pool of harnesses",
+      "start": "Same offscreen mac-ui runner. Inspects fresh-install no-vapord onboarding and connected empty-pool harness sync and add flows.",
       "steps": [
         {
           "action": "Launch Vapor on a Mac without vapord installed.",
@@ -199,7 +199,7 @@
           "image": "10-onboarding-no-daemon.png"
         },
         {
-          "action": "Connect to a daemon that predates managed account import.",
+          "action": "Connect to a daemon that predates managed harness import.",
           "expect": "Home offers Update daemon and explains when to restart it.",
           "image": "52-onboarding-update-daemon.png"
         },
@@ -209,23 +209,23 @@
           "image": "54-onboarding-prerelease-host.png"
         },
         {
-          "action": "Connect to a fresh vapord with zero accounts.",
-          "expect": "Home identifies Claude Code, Codex, and Antigravity as discoverable providers. Sync accounts and Add account are available below the composer.",
+          "action": "Connect to a fresh vapord with zero harnesses.",
+          "expect": "Home identifies Claude Code, Codex, and Antigravity as discoverable providers. Sync harnesses and Add harness are available below the composer.",
           "image": "11-onboarding-empty-pool.png"
         },
         {
-          "action": "Expand the inline Add account flow at the bottom of Accounts.",
+          "action": "Expand the inline Add harness flow at the bottom of Harnesses.",
           "expect": "The card offers isolated Claude Code or Codex sign-in, and the native Antigravity login on the selected Mac.",
           "image": "15-inline-add-account-open.png"
         },
         {
-          "action": "Open an account row overflow menu.",
-          "expect": "Connect Reset Browser, Pause Routing, and Remove Account appear at full width with zero text truncation.",
+          "action": "Open a harness row overflow menu.",
+          "expect": "Connect Reset Browser, Pause Routing, and Remove harness appear at full width with zero text truncation.",
           "image": "14-account-menu-open.png"
         },
         {
-          "action": "Open Accounts after syncing a native Antigravity login and a managed Codex seat that needs verification.",
-          "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired seat offers Verify account.",
+          "action": "Open Harnesses after syncing a native Antigravity login and a managed Codex harness that needs verification.",
+          "expect": "The local Antigravity email, Google AI Ultra tier, and quota group count appear. The expired harness offers Verify harness.",
           "image": "51-account-discovery-and-recovery.png"
         }
       ],
@@ -245,8 +245,8 @@
       "start": "Same offscreen mac-ui runner. Verifies that error/warning banners always surface clear inline recovery buttons.",
       "steps": [
         {
-          "action": "Trigger Claim Reset on a Claude account whose isolated WebKit store needs sign-in.",
-          "expect": "An amber warning banner surfaces inline Open Sign-In and Retry actions above the account rows.",
+          "action": "Trigger Claim Reset on a Claude harness whose isolated WebKit store needs sign-in.",
+          "expect": "An amber warning banner surfaces inline Open Sign-In and Retry actions above the harness rows.",
           "image": "12-recovery-claim-reset-signin.png"
         },
         {
@@ -267,15 +267,15 @@
     },
     "cloud-host-and-auth-recovery": {
       "title": "Control a selected Mac and recover cloud access",
-      "start": "Offscreen real Mac views with synthetic two-host state, no live account or network. Requires the mac-ui lane. Worker/Swift contract tests separately exercise device approval, dispatch and revocation.",
+      "start": "Offscreen real Mac views with synthetic two-host state, no live provider login or network. Requires the mac-ui lane. Worker/Swift contract tests separately exercise device approval, dispatch and revocation.",
       "steps": [
         {
           "action": "Select Mac Studio with the same profile name on another Mac.",
-          "expect": "The selected host, its task and only its account appear together.",
+          "expect": "The selected host, its session and only its harness appear together.",
           "image": "08-cloud-host-control.png"
         },
         {
-          "action": "Expand account setup while Cloud Relay is active and a local endpoint remains saved.",
+          "action": "Expand harness setup while Cloud Relay is active and a local endpoint remains saved.",
           "expect": "The inline card offers a host-side CLI command; local sign-in and Sync local actions are absent.",
           "image": "18-cloud-account-setup.png"
         },
@@ -286,7 +286,7 @@
         },
         {
           "action": "Remove the active subscription.",
-          "expect": "The Pro upgrade affordance and Check Subscription action appear; disconnected cloud state contains no previous tasks or local daemon recovery action.",
+          "expect": "The Pro upgrade affordance and Check Subscription action appear; disconnected cloud state contains no previous sessions or local daemon recovery action.",
           "image": "09-cloud-subscription.png"
         },
         {
@@ -315,7 +315,7 @@
     },
     "browser-open-and-recovery": {
       "title": "Open VaporBrowser from the menu bar and recover its local service",
-      "start": "macOS 14+, full Xcode and the host-run mac-ui lane. Real Home views use synthetic browser/account state without Keychain, network, service installation or ordered windows. BrowserOpenTests separately verify the actual typed RPC and recovery behavior.",
+      "start": "macOS 14+, full Xcode and the host-run mac-ui lane. Real Home views use synthetic browser and harness state without Keychain, network, service installation or ordered windows. BrowserOpenTests separately verify the actual typed RPC and recovery behavior.",
       "steps": [
         {
           "action": "Open the Vapor menu with existing browser tabs.",
@@ -343,7 +343,7 @@
           "image": "16-browser-open-error.png"
         },
         {
-          "action": "Open Vapor while the separate vapord account daemon is unavailable.",
+          "action": "Open Vapor while the separate vapord daemon is unavailable.",
           "expect": "Open Vapor and Settings remain enabled in the footer beside the connection status.",
           "image": "07-home-offline.png"
         }
@@ -370,7 +370,7 @@
         },
         {
           "action": "Select a running session with a long prompt and a name the person chose.",
-          "expect": "The strip that shares the title bar shows the name with a pin, Open in Rex as the primary action and a menu. Status, the whole prompt with Copy, and a table of project, folder, client, account and times follow. The footer lists the keys for this pane.",
+          "expect": "The strip that shares the title bar shows the name with a pin, Open in Rex as the primary action and a menu. Status, the whole prompt with Copy, and a table of project, folder, client, harness and times follow. The footer lists the keys for this pane.",
           "image": "31-main-working-session.png"
         },
         {
@@ -399,13 +399,13 @@
           "image": "34-main-empty.png"
         },
         {
-          "action": "Open the window before any provider account has been added.",
-          "expect": "New session says Add an account first, explains that sessions run on your Claude or Codex logins and Vapor has none yet, and offers Add Account leading directly to Settings.",
+          "action": "Open the window before any harness has been added.",
+          "expect": "New session says No harnesses on this host, explains where Vapor finds your Claude Code, Codex, and Antigravity logins, and offers Sync harnesses (View harnesses on another host) leading directly to Settings.",
           "image": "43-main-no-accounts.png"
         },
         {
           "action": "Open Settings from the cog or the status line in the sidebar footer.",
-          "expect": "Accounts with their five-hour and weekly usage meters, Claim Reset and Add account are the first tab; Browser, Extensions and General follow. The app version is in the title strip. Trail shows the weekly estimate in hours, a primary quota that should reset first, and an unavailable estimate alongside the third account.",
+          "expect": "Harnesses with their five-hour and weekly usage meters, Claim Reset and Add harness are the first tab; Browser, Extensions and General follow. The app version is in the title strip. Trail shows the weekly estimate in hours, a primary quota that should reset first, and an unavailable estimate alongside the third harness.",
           "image": "35-main-settings-accounts.png"
         },
         {
@@ -478,7 +478,7 @@
     },
     "ios-cloud-state-recovery": {
       "title": "Inspect iPhone cloud control and access recovery",
-      "start": "Debug-only synthetic state in the real iOS SwiftUI app on a fresh task-owned iPhone simulator. Requires Xcode, XcodeGen, an installed iOS runtime, and the host-run mac-ui lane. No Keychain, network or push registration is used; this previews state and layout rather than replaying real sign-in or APNs delivery.",
+      "start": "Debug-only synthetic state in the real iOS SwiftUI app on a fresh run-owned iPhone simulator. Requires Xcode, XcodeGen, an installed iOS runtime, and the host-run mac-ui lane. No Keychain, network or push registration is used; this previews state and layout rather than replaying real sign-in or APNs delivery.",
       "steps": [
         {
           "action": "Open the companion before signing in.",
@@ -487,7 +487,7 @@
         },
         {
           "action": "Show work on the selected Mac Studio with another host offline.",
-          "expect": "Two Studio tasks appear with host context; the other host remains available in the picker.",
+          "expect": "Two Studio sessions appear with host context; the other host remains available in the picker.",
           "image": "02-ios-multi-host-tasks.png"
         },
         {
@@ -496,7 +496,7 @@
           "image": "07-ios-session-detail.png"
         },
         {
-          "action": "Open New Task on the selected Mac with an empty prompt and a fresh speech cache.",
+          "action": "Open New session on the selected Mac with an empty prompt and a fresh speech cache.",
           "expect": "Hold to dictate is available before downloading a model. The microphone stays idle, the selected Mac is visible, and Dispatch stays disabled until a prompt is entered.",
           "image": "08-ios-voice-composer.png"
         },
@@ -517,17 +517,17 @@
         },
         {
           "action": "Open Pool for Mac Studio when both hosts share a profile name.",
-          "expect": "Only the selected host account and its quota windows appear.",
+          "expect": "Only the selected host's harness and its quota windows appear.",
           "image": "03-ios-selected-host-pool.png"
         },
         {
           "action": "Expire the subscription using the production reducer transition.",
-          "expect": "The upgrade affordance appears and prior cloud accounts, leases and tasks are cleared.",
+          "expect": "The upgrade affordance appears and prior cloud harnesses, leases and sessions are cleared.",
           "image": "04-ios-subscription-recovery.png"
         },
         {
           "action": "Expire the fixture login.",
-          "expect": "Sign-in is offered again with recovery guidance and no previous account state.",
+          "expect": "Sign-in is offered again with recovery guidance and no previous harness state.",
           "image": "05-ios-sign-in-recovery.png"
         },
         {

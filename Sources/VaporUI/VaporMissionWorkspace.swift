@@ -368,7 +368,7 @@ struct MissionPageView: View {
             Text("Routine  " + prefs.routine.joined(separator: " → "))
         }
         if let preview = model.preview {
-            if preview.routes.isEmpty { Text(preview.reason ?? "Waiting for a supported model and account.").foregroundStyle(VaporTheme.warn) }
+            if preview.routes.isEmpty { Text(preview.reason ?? "Waiting for a supported model and harness.").foregroundStyle(VaporTheme.warn) }
             ForEach(Array(preview.routes.enumerated()), id: \.offset) { _, r in
                 Text(r.model + " · " + r.effort + " · " + r.accountId).textSelection(.enabled)
             }

@@ -23,7 +23,7 @@ enum MainSettingsSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .accounts: return "Accounts"
+        case .accounts: return "Harnesses"
         case .browser: return "Browser"
         case .extensions: return "Extensions"
         case .general: return "General"

@@ -25,8 +25,8 @@ struct IOSPoolView: View {
                 if store.state.filteredAccounts.isEmpty {
                     VaporSmoothScrollView {
                         VaporStatusCard(
-                            title: "No pooled accounts yet",
-                            message: "Enroll Claude, Codex, or Antigravity accounts on your Mac running vapord to monitor quotas here."
+                            title: "No harnesses yet",
+                            message: "Add Claude, Codex, or Antigravity harnesses on your Mac running vapord to monitor quotas here."
                         )
                         .padding(16)
                     }

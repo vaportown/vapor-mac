@@ -24,7 +24,7 @@ final class AccountOnboardingTests: XCTestCase {
             try JSONDecoder().decode(ImportAccountsResponse.self, from: Data("{\"imported\":[],\"skipped\":\(skipped),\"inventory\":\(rows)}".utf8))
         }
         let original = try receipt(#"[{"provider":"codex","source":"local","account_id":"canonical","status":"existing"},{"provider":"codex","source":"managed","account_id":"target","status":"unavailable","reason":"qualification_expired"}]"#)
-        XCTAssertTrue(original.recoveryNotes.contains("Codex · Choose Verify account next to the work login on its assigned Mac."))
+        XCTAssertTrue(original.recoveryNotes.contains("Codex · Choose Verify harness next to the work login on its assigned Mac."))
         let alias = try receipt(#"[{"provider":"codex","source":"managed","account_id":"canonical","status":"alias","reason":"duplicate"}]"#, skipped: #"["target"]"#)
         let merged = original.replacingReceipt(for: "target", with: alias)
         XCTAssertEqual(merged.inventory?.map(\.status), ["existing", "alias"])

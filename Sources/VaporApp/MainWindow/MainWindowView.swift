@@ -517,7 +517,7 @@ struct NewSessionView: View {
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                 }
 
-                Text("Say what you want done. Vapor picks an account with room, opens a pane in Rex and starts the agent there.")
+                Text("Say what you want done. Vapor picks a harness with room, opens a pane in Rex and starts the agent there.")
                     .font(VaporFont.regular(12))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .lineSpacing(3)
@@ -550,18 +550,18 @@ struct NewSessionView: View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("No accounts on this host")
+                Text("No harnesses on this host")
                     .font(VaporFont.regular(12.5))
                     .foregroundStyle(VaporTheme.ink)
                 Text(store.connectionMode.isLocalLoopback
                      ? "Find your Claude Code, Codex, and Antigravity logins on this Mac."
-                     : "Sync accounts in Vapor on the Mac that runs your sessions.")
+                     : "Sync harnesses in Vapor on the Mac that runs your sessions.")
                     .font(VaporFont.regular(11.5))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 8)
-            Button(store.connectionMode.isLocalLoopback ? "Sync accounts" : "View accounts") {
+            Button(store.connectionMode.isLocalLoopback ? "Sync harnesses" : "View harnesses") {
                 model.showSettings(.accounts)
                 if store.connectionMode.isLocalLoopback {
                     Task { await store.importLocalAccounts() }

@@ -268,11 +268,11 @@ struct IOSTasksView: View {
         VaporSmoothScrollView {
             VStack(spacing: 16) {
                 VaporStatusCard(
-                    title: "No active tasks",
+                    title: "No active sessions",
                     message: "Dispatch a prompt to any online Mac running vapord and Rex.",
                     dotColor: VaporTheme.inkSubtle
                 ) {
-                    Button("New Task") {
+                    Button("New session") {
                         showNewTaskSheet = true
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .accent))
@@ -393,7 +393,7 @@ private struct IOSNewTaskSheet: View {
                 }.padding(14)
             }
             .background(VaporTheme.panelBg)
-            .navigationTitle("New Task")
+            .navigationTitle("New session")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -537,7 +537,7 @@ private struct IOSTaskDetailSheet: View {
     @State private var copiedSession = false
 
     private var sessionSummary: String {
-        var parts = ["Host: \(hostName ?? task.hostId ?? "Mac")", "Session: \(task.rexSession)"]
+        var parts = ["Host: \(hostName ?? task.hostId ?? "Mac")", "Rex session: \(task.rexSession)"]
         if let window = task.rexWindow, !window.isEmpty { parts.append(window) }
         if let block = task.rexBlock, !block.isEmpty { parts.append(block) }
         return parts.joined(separator: " / ")
@@ -630,7 +630,7 @@ private struct IOSTaskDetailSheet: View {
                         if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
                     })
                     Button("Make this a Mission", action: onMission).buttonStyle(VaporActionButtonStyle(variant: .secondary))
-                    Button("Dismiss Task") {
+                    Button("Dismiss session") {
                         onDismissTask()
                         onClose()
                     }

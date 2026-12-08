@@ -32,7 +32,7 @@ struct OnboardingSignInView: View {
                         .font(VaporFont.bold(28))
                         .foregroundStyle(VaporTheme.ink)
 
-                    Text("Monitor your AI agent pool, dispatch tasks to your Macs, and get instant quota alerts.")
+                    Text("Monitor your harnesses, dispatch sessions to your Macs, and get instant quota alerts.")
                         .font(VaporFont.regular(14))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)

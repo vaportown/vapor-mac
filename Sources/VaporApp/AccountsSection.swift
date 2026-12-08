@@ -30,7 +30,7 @@ struct AccountsSection: View {
         let readyCount = accounts.filter { $0.readiness.isReady && !AccountAvailability.ordinaryQuotaExhausted($0, now: store.nowSecs) }.count
 
         VStack(alignment: .leading, spacing: 0) {
-            VaporSectionHeader("Accounts") {
+            VaporSectionHeader("Harnesses") {
                 if !accounts.isEmpty {
                     HStack(spacing: 5) {
                         Text("\(readyCount) ready")
@@ -143,7 +143,7 @@ struct AccountsSection: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if store.canQualifyAccount(account) {
-                    Button(store.verifyingAccount == account.id ? "Verifying…" : "Verify account") {
+                    Button(store.verifyingAccount == account.id ? "Verifying…" : "Verify harness") {
                         Task { await store.qualifyAccount(account) }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
@@ -200,7 +200,7 @@ struct AccountsSection: View {
                         if account.readiness.isReady, !AccountAvailability.ordinaryQuotaExhausted(account, now: store.nowSecs),
                            DispatchBar.providers.contains(account.provider) {
                             menuItems.append(VaporMenuItem(id: "compose.\(account.hostIdentity)",
-                                title: "New \(account.provider.displayName) session", subtitle: "Vapor picks an eligible account.",
+                                title: "New \(account.provider.displayName) session", subtitle: "Vapor picks an eligible harness.",
                                 glyph: .play, action: {
                                     store.selectedProvider = account.provider
                                     if store.connectionMode.isCloudRelay, let host = account.hostId { store.selectHost(host) }
@@ -283,7 +283,7 @@ struct AccountsSection: View {
                             )
                         let removeItem = VaporMenuItem(
                             id: "remove.\(account.id)",
-                            title: "Remove Account",
+                            title: "Remove harness",
                             subtitle: isSystemSource ? "CLI" : nil,
                             glyph: .trash,
                             isDestructive: true,
@@ -333,7 +333,7 @@ struct AccountsSection: View {
                     login?.plan,
                     account.provider == .antigravity && groups > 0
                         ? (groups == 1 ? "1 quota group" : "\(groups) quota groups") : nil,
-                    store.canQualifyAccount(account) ? "Verify this seat to allow new sessions."
+                    store.canQualifyAccount(account) ? "Verify this harness to allow new sessions."
                         : AccountAvailability.recovery(for: account, now: store.nowSecs)
                 ].compactMap { $0 }
                 if !notes.isEmpty {
@@ -360,7 +360,7 @@ struct AccountsSection: View {
                                 .font(VaporFont.regular(10.5))
                                 .foregroundStyle(VaporTheme.inkMuted)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .help("Trail uses recent local meter readings. The estimate refreshes when usage changes while Accounts is open.")
+                                .help("Trail uses recent local meter readings. The estimate refreshes when usage changes while Harnesses is open.")
                         }
                     }
                     .padding(.leading, 21)
@@ -478,14 +478,14 @@ struct AccountsSection: View {
             if !store.isInlineAddExpanded {
                 Text(store.connectionMode.isLocalLoopback
                      ? "Find Claude Code, Codex, and Antigravity logins on this Mac."
-                     : "Add accounts on the Mac that owns them. Copy a setup command to run there.")
+                     : "Add harnesses on the Mac that owns them. Copy a setup command to run there.")
                     .font(VaporFont.regular(12))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
 
                 HStack(spacing: 8) {
                     if store.connectionMode.isLocalLoopback {
-                        Button(store.accountSyncOperation == nil ? "Sync accounts" : "Syncing accounts…") {
+                        Button(store.accountSyncOperation == nil ? "Sync harnesses" : "Syncing harnesses…") {
                             Task { await store.importLocalAccounts() }
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
@@ -493,7 +493,7 @@ struct AccountsSection: View {
                         .accessibilityIdentifier("vapor.accounts.syncLocal")
                     }
 
-                    Button("Add account") {
+                    Button("Add harness") {
                         store.isInlineAddExpanded = true
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))

@@ -285,7 +285,7 @@ struct MainSidebarView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Accounts and usage")
+                .help("Harnesses and usage")
                 .accessibilityIdentifier("vapor.main.status")
 
                 Spacer(minLength: 4)

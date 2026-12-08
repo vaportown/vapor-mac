@@ -7,7 +7,7 @@
 <h1 align="center">Vapor for Mac</h1>
 
 <p align="center">
-  Send tasks to Claude Code and Codex from your Mac menu bar (<code>⌘⇧V</code>) and monitor every subscription, reset, and session in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
+  Start sessions in Claude Code and Codex from your Mac menu bar (<code>⌘⇧V</code>) and monitor every harness, reset, and session in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
   <br /><br />
   <a href="#install">Install</a>
   ·
@@ -27,11 +27,11 @@
 </p>
 
 <p align="center">
-  <img alt="Vapor menu showing a prompt, project and agent pickers, sessions waiting and working, and four subscriptions with usage meters." src="docs/images/dispatch.png" width="396" />
+  <img alt="Vapor menu showing a prompt, project and agent pickers, sessions waiting and working, and four harnesses with usage meters." src="docs/images/dispatch.png" width="396" />
 </p>
 
-- **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app on the subscription with the most headroom.
-- **Live quota and reset tracking.** View 5-hour and weekly usage across Claude Code, Codex, and Antigravity, redeem resets, and hold routing per account.
+- **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app on the harness with the most headroom.
+- **Live quota and reset tracking.** View 5-hour and weekly usage across Claude Code, Codex, and Antigravity, redeem resets, and hold routing per harness.
 - **Full session window (`⌘O`).** Browse, filter (`⌘K`), rename (`⌘R`), and jump into every active or recent session from a keyboard-driven desktop window.
 - **Missions.** Give a project a standing brief and a fuel allowance. Read the latest pass, answer a Forum question, or add fuel for the next visit.
 - **Bundled agent browser (`⌘⇧B`).** Ships [Vapor Browser](https://github.com/vaportown/vapor-browser) inside `Vapor.app` so agents share isolated web profiles apart from Safari and Chrome.
@@ -46,7 +46,7 @@ This installs `Vapor.app`, embeds [Vapor Browser](https://github.com/vaportown/v
 
 ## Quickstart
 
-1. Open `Vapor.app`, click **Start Daemon**, and click **Sync Local Logins** to import your CLI accounts.
+1. Open `Vapor.app`, click **Start Daemon**, and click **Sync harnesses** to add the Claude Code, Codex, and Antigravity logins on this Mac.
 2. Press `⌘⇧V` from any app, type a prompt (or `@project`), and press `⌘↩` to launch a Rex pane.
 3. Click **Open Vapor** (`⌘O`) in the menu footer to filter (`⌘K`), inspect, or jump to sessions (`↩`).
 
@@ -56,22 +56,22 @@ Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://gith
 
 <table>
   <tr>
-    <td width="33%"><img alt="The menu: one session under Needs you with its permission request, three under Working, and then the account list." src="docs/images/tasks.png" /></td>
-    <td width="33%"><img alt="Four accounts, one line each, with 5-hour and weekly usage meters, and one browser tab below." src="docs/images/accounts.png" /></td>
+    <td width="33%"><img alt="The menu: one session under Needs you with its permission request, three under Working, and then the harness list." src="docs/images/tasks.png" /></td>
+    <td width="33%"><img alt="Four harnesses, one line each, with 5-hour and weekly usage meters, and one browser tab below." src="docs/images/accounts.png" /></td>
     <td width="33%"><img alt="The Vapor Browser section listing three open tabs across the work and staging profiles." src="docs/images/browser.png" /></td>
   </tr>
   <tr>
-    <td><strong>Dispatch tasks.</strong> Type a prompt, choose a project or leave it on Auto, select Claude or Codex, and press <code>⌘↩</code>. Paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>; click a row to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
-    <td><strong>Monitor every subscription.</strong> One row per enrolled account shows 5-hour and weekly usage, time until reset, and active session count from Claude Code, Codex, and Antigravity.</td>
+    <td><strong>Dispatch sessions.</strong> Type a prompt, choose a project or leave it on Auto, select Claude or Codex, and press <code>⌘↩</code>. Paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>; click a row to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
+    <td><strong>Monitor every harness.</strong> One row per harness shows 5-hour and weekly usage, time until reset, and active session count from Claude Code, Codex, and Antigravity.</td>
     <td><strong>Manage agent browser tabs.</strong> When <a href="https://github.com/vaportown/vapor-browser">Vapor Browser</a> runs, the menu lists open profile tabs so you can focus or close them (`⌘⇧B`).</td>
   </tr>
   <tr>
-    <td><img alt="The add-account form: Claude or Codex, an optional nickname, and a Sign In button." src="docs/images/add-account.png" /></td>
-    <td><img alt="An account's menu: Connect Reset Browser, Pause Routing, and Remove Account. Another account shows Claim Reset." src="docs/images/account-menu.png" /></td>
+    <td><img alt="The add-harness form: Claude or Codex, an optional nickname, and a Sign In button." src="docs/images/add-account.png" /></td>
+    <td><img alt="A harness menu: Connect Reset Browser, Pause Routing, and Remove harness. Another harness shows Claim Reset." src="docs/images/account-menu.png" /></td>
   </tr>
   <tr>
-    <td><strong>Add subscriptions.</strong> <em>Sync local</em> imports accounts signed in on disk. <em>Add account</em> creates an isolated config folder for another Claude or Codex subscription and opens vendor sign-in.</td>
-    <td><strong>Claim resets and hold accounts.</strong> Accounts with a banked Codex reset or an eligible Claude reset display <em>Claim Reset</em>. <em>Pause Routing</em> holds new sessions off an account.</td>
+    <td><strong>Add harnesses.</strong> <em>Sync harnesses</em> adds the provider logins signed in on disk. <em>Add harness</em> creates an isolated config folder for another Claude or Codex login and opens the provider's sign-in.</td>
+    <td><strong>Claim resets and hold harnesses.</strong> Harnesses with a banked Codex reset or an eligible Claude reset display <em>Claim Reset</em>. <em>Pause Routing</em> holds new sessions off a harness.</td>
   </tr>
 </table>
 
@@ -79,7 +79,7 @@ Additional menu bar details:
 
 - **`⌘⇧V` global shortcut** opens and closes the menu from any app without requiring macOS Accessibility permissions. Record a different shortcut in Settings under Shortcut.
 - **Attention badge** in the menu bar displays the count of sessions waiting on you, and hides when the count is zero.
-- **Desktop notifications** report quota limits, account switches, available resets, and sessions waiting on you. They are opt-in under Settings and deduplicated.
+- **Desktop notifications** report quota limits, harness switches, available resets, and sessions waiting on you. They are opt-in under Settings and deduplicated.
 - **Inline `@project` targeting** selects a repository from the prompt, backed by a searchable picker that lists open Rex workspaces first.
 - **Multiline composer** expands up to ten lines (`Return` inserts a newline; `⌘↩` dispatches).
 
@@ -91,15 +91,15 @@ Additional menu bar details:
 
 Choose **Open Vapor** at the foot of the menu (`⌘O`, Option-click the menu bar icon, or open `Vapor` from Spotlight). While open, `Vapor.app` shows a Dock badge counting sessions waiting on you:
 
-- **Keyboard-driven session list**: ordered by *Needs you*, *Working*, and *Recent*. Move with `↑`/`↓` or `J`/`K`, press `↩` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or account.
-- **Session inspector and renaming**: inspect the active permission request, prompt, working directory, provider, and account on the right. Press `⌘R` to pin a custom session name (requires `vapor` 0.5+).
-- **Full-size composer (`⌘N`)** and **Settings (`⌘,`)**: draft longer prompts, manage accounts, inspect extensions and browser profiles, or copy a structured diagnostics snapshot.
+- **Keyboard-driven session list**: ordered by *Needs you*, *Working*, and *Recent*. Move with `↑`/`↓` or `J`/`K`, press `↩` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or harness.
+- **Session inspector and renaming**: inspect the active permission request, prompt, working directory, provider, and harness on the right. Press `⌘R` to pin a custom session name (requires `vapor` 0.5+).
+- **Full-size composer (`⌘N`)** and **Settings (`⌘,`)**: draft longer prompts, manage harnesses, inspect extensions and browser profiles, or copy a structured diagnostics snapshot.
 
 ## Missions
 
 Open **Missions** in the Sessions toolbar, or choose **Make this a Mission** from a session. A Mission keeps the project brief, its goals, and the reason to return together. Connect Vapor for Mac 0.12.0 or its companion built from source to a host running Vapor 0.7.0 or later.
 
-Choose **New Mission** for a standing responsibility, such as keeping a musician’s first synth exercise playable after a preset changes. **Discuss Mission** opens a Rex session on the owning host to work through the brief. Use **Discuss routing** to choose model preferences for writing, complex work, and routine tasks.
+Choose **New Mission** for a standing responsibility, such as keeping a musician’s first synth exercise playable after a preset changes. **Discuss Mission** opens a Rex session on the owning host to work through the brief. Use **Discuss routing** to choose model preferences for writing, complex work, and routine work.
 
 Use **Discuss shared fuel** to divide a daily allowance across Missions on one host. Open **View shares** on a member to see the total daily fuel and each Mission’s weight. Paired devices can read and edit shares on a stable Vapor host running 0.7.2 or later. On an older local host, **Update daemon** installs 0.7.4. On a host running 0.7.0, 0.7.1, or a prerelease with Missions, you can manage shares there with `vapor mission pool` and `vapor mission share`.
 
@@ -112,11 +112,11 @@ The workspace shows the latest result and fuel balance. If the agent needs your 
 | **Apple silicon Mac, macOS 14+** | Native AppKit and SwiftUI dark-mode interface (120 Hz layer-backed scrolling). |
 | **Claude Code, Codex, or Antigravity** | At least one CLI installed and signed in locally. |
 | **[`vapor`](https://github.com/vaportown/vapor)** | Local `vapord` service and CLI wrapper (installed automatically with `--with-vapor`). |
-| **[Rex](https://www.superlogical.com/rex)** (for task dispatch) | Programmable terminal for 2×2 task panes; quota monitoring and `vapor claude` work without it. |
+| **[Rex](https://www.superlogical.com/rex)** (for session dispatch) | Programmable terminal for 2×2 session panes; quota monitoring and `vapor claude` work without it. |
 
 ## Rotation at a quota limit
 
-When a Claude Code or Codex session hits its 5-hour or weekly limit, Vapor starts a replacement session on the ready account with the most headroom. The new session opens in the same terminal pane and reads a handoff file with the last 20 turns and transcript path. Antigravity does not report quota limits in-band, so its sessions stay on their initial account. See [in-place rotation docs](https://vapor.town/docs/in-place-rotation).
+When a Claude Code or Codex session hits its 5-hour or weekly limit, Vapor starts a replacement session on the ready harness with the most headroom. The new session opens in the same terminal pane and reads a handoff file with the last 20 turns and transcript path. Antigravity does not report quota limits in-band, so its sessions stay on their initial harness. See [in-place rotation docs](https://vapor.town/docs/in-place-rotation).
 
 ## Multiple Macs and iOS companion (Vapor Pro)
 
@@ -124,13 +124,13 @@ When a Claude Code or Codex session hits its 5-hour or weekly limit, Vapor start
 
 Vapor Pro connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, sign in from Settings and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Vapor Pro pricing](https://vapor.town/pricing) · [Build the iPhone companion](#development)
 
-Choose a host on your Mac or iPhone to see its sessions, projects, and accounts. Open Forum on that host to answer a question. Select **Keep as project decision** if other sessions should use your reply. The host keeps its provider credentials.
+Choose a host on your Mac or iPhone to see its sessions, projects, and harnesses. Open Forum on that host to answer a question. Select **Keep as project decision** if other sessions should use your reply. The host keeps its provider credentials.
 
 <br clear="right" />
 
 ## Forum, extensions, and offline dictation
 
-On Mac and iPhone, open **Forum** to read threads, reply, or answer a question. Once a paired iPhone finishes its first sync, you can start a thread in the account-wide Forum or reply to a synced discussion offline. Vapor saves each edit on the phone, shows its pending status, and syncs it when the connection returns. You can quit and reopen Vapor while edits are pending. With a Mac selected, Forum shows discussions previously confirmed by that host. Reconnect to load a discussion that has never reached the phone.
+On Mac and iPhone, open **Forum** to read threads, reply, or answer a question. Once a paired iPhone finishes its first sync, you can start a thread in the Forum shared across your vapor.town account or reply to a synced discussion offline. Vapor saves each edit on the phone, shows its pending status, and syncs it when the connection returns. You can quit and reopen Vapor while edits are pending. With a Mac selected, Forum shows discussions previously confirmed by that host. Reconnect to load a discussion that has never reached the phone.
 
 In **Settings → Extensions**, review the package publisher, digest, destination, and added permissions before installing. Each device approves its own extensions. Approved workspace pages appear in the page selector above Forum. A workspace link opened from the terminal selects its page only when the host and extension match this device’s catalog.
 
@@ -139,7 +139,7 @@ The **On-device models** section in Settings shows each optional download’s si
 ## Vapor suite
 
 - **[vapor.town](https://vapor.town)**: product overview, documentation, and Cloud Relay
-- **[vapor](https://github.com/vaportown/vapor)**: pools your coding subscriptions and rotates sessions in place at a quota limit
+- **[vapor](https://github.com/vaportown/vapor)**: pools your coding harnesses and rotates sessions in place at a quota limit
 - **[vapor-trail](https://github.com/vaportown/vapor-trail)**: prices local coding transcripts in cents (`fuel`) and forecasts quota runway
 - **[vapor-browser](https://github.com/vaportown/vapor-browser)**: shared, isolated WebKit profiles for coding agents, bundled inside `Vapor.app` and available standalone
 - **[vapor-plugin-claude-reset](https://github.com/vaportown/vapor-plugin-claude-reset)**: optional helper that claims Claude's free resets on `claude.ai`

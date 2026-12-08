@@ -148,7 +148,7 @@ struct ExtensionsSection: View {
                 }
             }
 
-            Text("An extension is a folder in ~/.config/vapor/plugins with a plugin.toml and a script. vapord runs it on session events or asks it to name a session or pick an account. Customize a built-in (or run vapor plugin eject session-namer or vapor plugin new) to make your own editable copy.")
+            Text("An extension is a folder in ~/.config/vapor/plugins with a plugin.toml and a script. vapord runs it on session events or asks it to name a session or pick a harness. Customize a built-in (or run vapor plugin eject session-namer or vapor plugin new) to make your own editable copy.")
                 .font(VaporFont.regular(11.5))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .lineSpacing(3)

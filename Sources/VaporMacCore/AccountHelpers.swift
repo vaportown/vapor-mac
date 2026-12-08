@@ -370,7 +370,7 @@ public enum LocalDaemonDiscovery {
         if needsAccountDiscoveryUpdate(version) {
             let feature: String
             if current?.meets((0, 7, 2)) == true {
-                feature = "recover a dispatch when the selected account reaches its limit"
+                feature = "recover a dispatch when the selected harness reaches its limit"
             } else if current?.meets((0, 7, 0)) == true {
                 feature = "view shared fuel from a paired device"
             } else {

@@ -34,7 +34,7 @@ struct DaemonRecoveryView: View {
                 if store.connectionMode.isCloudRelay {
                     Text(store.state.subscriptionRequired
                          ? "Upgrade to Vapor Pro, then check your subscription to reconnect your Macs."
-                         : "Reconnect to vapor.town to see your Macs, tasks and accounts.")
+                         : "Reconnect to vapor.town to see your Macs, sessions, and harnesses.")
                         .font(VaporFont.regular(12.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -74,7 +74,7 @@ struct DaemonRecoveryView: View {
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                         }
                     } else {
-                        Text("Install vapor & vapord locally to manage your account pool.")
+                        Text("Install vapor & vapord locally to manage your pool of harnesses.")
                             .font(VaporFont.regular(12.5))
                             .foregroundStyle(VaporTheme.inkMuted)
                             .fixedSize(horizontal: false, vertical: true)

@@ -114,7 +114,7 @@ public enum SessionFacts {
             .filter { !$0.isEmpty }
             .joined(separator: " · ")
         add("Client", client)
-        add("Account", accountLabel ?? task.accountId)
+        add("Harness", accountLabel ?? task.accountId)
         add("Runs in", location(task))
         add("Started", ago(task.createdAtSecs, nowSecs: nowSecs))
         if task.updatedAtSecs > task.createdAtSecs {
@@ -159,7 +159,7 @@ public enum AccountsSummary {
     /// For example `5 of 6 ready · 5h 82%`: how many accounts can take work, and the
     /// fullest short window among those that can, which is the one that runs out first.
     public static func line(accounts: [AccountRecord], mentionsReset: Bool = true) -> String {
-        guard !accounts.isEmpty else { return "No accounts yet" }
+        guard !accounts.isEmpty else { return "No harnesses yet" }
         let ready = accounts.filter { $0.readiness.isReady }
         var parts: [String] = []
         parts.append(
