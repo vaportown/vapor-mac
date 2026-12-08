@@ -222,6 +222,8 @@ final class PoolStore {
     var onBadgeChange: (@MainActor (PoolBadgeState) -> Void)?
     /// Opens the main window, optionally on a pane or on one session. Set by the app.
     @ObservationIgnored var onOpenMainWindow: (@MainActor (MainPane?, String?) -> Void)?
+    /// Opens the welcome window, from Settings.
+    @ObservationIgnored var onShowOnboarding: (@MainActor () -> Void)?
 
     func openMainWindow(pane: MainPane? = nil, selecting taskId: String? = nil) {
         onOpenMainWindow?(pane, taskId)
@@ -1270,7 +1272,12 @@ final class PoolStore {
                     self.recorder.record(level: .warn, event: "focus_task_script", detail: "code=\(errorCode)")
                     self.showNotice(VaporNotice(
                         tone: .warning,
-                        message: RexFocusHelper.failureMessage(errorCode: errorCode)
+                        message: RexFocusHelper.failureMessage(errorCode: errorCode),
+                        primaryAction: errorCode == -1743
+                            ? VaporNoticeAction(label: "Open Automation Settings") {
+                                NSWorkspace.shared.open(PermissionKind.automation.settingsURL)
+                            }
+                            : nil
                     ))
                 }
                 let rexURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.superlogical.rex")

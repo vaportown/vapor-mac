@@ -48,6 +48,11 @@ final class FloatingPanel: NSPanel {
 @main
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    /// Read before the store below writes anything, to tell a new install from an update.
+    private let welcomeAtLaunch = OnboardingPolicy.showsAtLaunch(
+        completed: UserDefaults.standard.bool(forKey: OnboardingPolicy.completedKey),
+        existingDefaultsKeys: UserDefaults.standard.dictionaryRepresentation().keys)
+    private var onboarding: OnboardingWindowController?
     #if DEBUG
     private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested)
     #else
@@ -255,9 +260,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onOpenMainWindow = { [weak self] pane, taskId in
             self?.showMainWindow(pane: pane, selecting: taskId)
         }
+        store.onShowOnboarding = { [weak self] in self?.showOnboarding() }
         store.start()
 
         installDiagnosticsSignalHandler()
+
+        // A new install opens the welcome; harness and journey runs never do.
+        if welcomeAtLaunch, NotificationManager.isBundledApp, !Self.isWindowMode, !Self.opensMainWindowAtLaunch,
+           ProcessInfo.processInfo.environment["VAPOR_DAEMON_URL"] == nil {
+            showOnboarding()
+        }
 
         if Self.isWindowMode {
             openDogfoodWindow()
@@ -385,6 +397,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     // MARK: - Main window
+
+    private func showOnboarding() {
+        if onboarding == nil {
+            let controller = OnboardingWindowController(store: store)
+            controller.onOpenPanel = { [weak self] in self?.showPanel(source: "onboarding", focusPrompt: true) }
+            onboarding = controller
+        }
+        closePanel(reason: "onboarding", restoreFocus: false)
+        onboarding?.show()
+    }
 
     private func showMainWindow(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
         if !NSApp.isActive,

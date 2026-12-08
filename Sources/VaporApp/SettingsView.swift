@@ -156,6 +156,26 @@ struct SettingsView: View {
 
                     VaporHairline()
 
+                    // Permissions: what Vapor may do, live, with the way to change each.
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("PERMISSIONS")
+                                .font(VaporFont.regular(10))
+                                .tracking(0.8)
+                                .foregroundStyle(VaporTheme.inkSubtle)
+                            Spacer()
+                            Button("Show Welcome") { store.onShowOnboarding?() }
+                                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                                .accessibilityIdentifier("vapor.settings.showWelcome")
+                        }
+                        PermissionRow(kind: .automation, permissions: PermissionCenter.shared)
+                        PermissionRow(kind: .microphone, permissions: PermissionCenter.shared)
+                    }
+                    .onAppear { PermissionCenter.shared.startWatching() }
+                    .onDisappear { PermissionCenter.shared.stopWatching() }
+
+                    VaporHairline()
+
                     LocalModelSettings()
                     VaporHairline()
 

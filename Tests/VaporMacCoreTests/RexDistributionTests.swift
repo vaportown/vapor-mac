@@ -100,3 +100,32 @@ final class RexDistributionTests: XCTestCase {
         XCTAssertEqual(SetupChecklist(serviceReady: false, rexInstalled: true, harnessCount: 1).next, .service)
     }
 }
+
+final class PermissionsTests: XCTestCase {
+    func testWelcomeShowsOnANewInstallOnly() {
+        XCTAssertTrue(OnboardingPolicy.showsAtLaunch(completed: false, existingDefaultsKeys: ["SUEnableAutomaticChecks", "NSWindow Frame x"]))
+        XCTAssertFalse(OnboardingPolicy.showsAtLaunch(completed: false, existingDefaultsKeys: ["vapor.daemonURL"]))
+        XCTAssertTrue(OnboardingPolicy.showsAtLaunch(completed: false, existingDefaultsKeys: [OnboardingPolicy.completedKey]))
+        XCTAssertFalse(OnboardingPolicy.showsAtLaunch(completed: true, existingDefaultsKeys: []))
+    }
+
+    func testEachStatusOffersOneWayForward() {
+        XCTAssertEqual(PermissionStatus.notDetermined.actionLabel, "Allow")
+        XCTAssertEqual(PermissionStatus.denied.actionLabel, "Open Settings")
+        XCTAssertTrue(PermissionStatus.needsApproval.opensSettings)
+        XCTAssertNil(PermissionStatus.granted.actionLabel)
+        XCTAssertNil(PermissionStatus.unavailable("Install Rex first.").actionLabel)
+        for kind in PermissionKind.allCases {
+            XCTAssertEqual(kind.settingsURL.scheme, "x-apple.systempreferences")
+            XCTAssertFalse(kind.reason.isEmpty)
+        }
+        XCTAssertFalse(PermissionKind.microphone.isRecommended)
+    }
+
+    func testPagesRunInOrder() {
+        XCTAssertEqual(OnboardingPage.welcome.next, .install)
+        XCTAssertEqual(OnboardingPage.ready.next, nil)
+        XCTAssertEqual(OnboardingPage.welcome.previous, nil)
+        XCTAssertEqual(OnboardingPage.allCases.map(\.title), ["Welcome", "Install", "Permissions", "Try it"])
+    }
+}
