@@ -370,6 +370,7 @@ private struct MainSessionRow: View {
     let showHostBadge: Bool
     var isCompact: Bool = false
     @State private var isHovering = false
+    @State private var controlChangedAt: Date?
 
     @Environment(\.vaporSessionSlotProjection) private var slots
 
@@ -467,10 +468,16 @@ private struct MainSessionRow: View {
                     switch control {
                     case .stop:
                         hoverButton(.stop, help: "Stop", label: "Stop \(TaskPresentation.title(task))",
-                                    id: "stop") { Task { await store.stopTask(task) } }
+                                    id: "stop") {
+                            guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
+                            Task { await store.stopTask(task) }
+                        }
                     case .close:
                         hoverButton(.close, help: "Close in Rex", label: "Close \(TaskPresentation.title(task))",
-                                    id: "close") { Task { await store.closeTask(task) } }
+                                    id: "close") {
+                            guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
+                            Task { await store.closeTask(task) }
+                        }
                     case nil:
                         EmptyView()
                     }
@@ -493,6 +500,7 @@ private struct MainSessionRow: View {
             }
         )
         .onHover { isHovering = $0 }
+        .onChange(of: control) { _, _ in controlChangedAt = Date() }
         .help(SessionActions.canOpenInRex(task) ? "Double-click to open in Rex" : "Running in a terminal outside Rex")
         .accessibilityIdentifier("vapor.main.session.\(task.id)")
         .accessibilityLabel("\(TaskPresentation.title(task)), \(SessionMarkView.spokenState(mark)), \(meta)")

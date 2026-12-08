@@ -1100,7 +1100,7 @@ final class PoolStore {
     /// Closes a session's pane in Rex; the session moves to Closed.
     func closeTask(_ task: TaskRecord) async {
         await controlTask(task, verb: "close", event: "close_task") { client in
-            try await client.closeTask(id: task.id, hostId: task.hostId)
+            try await client.closeTask(id: task.id, updatedAt: task.updatedAtSecs, hostId: task.hostId)
         }
     }
 
@@ -1129,8 +1129,10 @@ final class PoolStore {
             _ = PoolReducer.reduce(state: &state, event: .taskUpdated(updated), nowSecs: now, hostId: task.hostId)
             notifyBadgeIfNeeded()
             recorder.record(level: .info, event: event, detail: "id=\(task.id)")
-        } catch VaporClientError.httpError(let code, let message) where (code == 404 || code == 405) && message.isEmpty {
-            // An older daemon has no such route.
+        } catch VaporClientError.httpError(let code, let message)
+            where ((code == 404 || code == 405) && message.isEmpty)
+            || (code == 403 && message.contains("unavailable through Cloud Relay")) {
+            // An older daemon has no such route, or its relay does not forward it.
             showNotice(VaporNotice(tone: .warning, message: "Update the Vapor daemon to \(verb) sessions from here."))
         } catch {
             showNotice(VaporNotice(tone: .warning, message: error.localizedDescription))

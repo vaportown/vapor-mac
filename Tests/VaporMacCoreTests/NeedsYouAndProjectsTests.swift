@@ -65,6 +65,22 @@ final class NeedsYouAndProjectsTests: XCTestCase {
         XCTAssertNil(TaskRowControl.control(for: task("b", state: .idle)))
     }
 
+    func testAClickRightAfterStopTurnsIntoCloseIsIgnored() {
+        let changed = Date(timeIntervalSince1970: 1_000)
+        XCTAssertTrue(TaskRowControl.acceptsClick(controlChangedAt: nil))
+        XCTAssertFalse(TaskRowControl.acceptsClick(controlChangedAt: changed, now: changed.addingTimeInterval(0.2)))
+        XCTAssertTrue(TaskRowControl.acceptsClick(controlChangedAt: changed, now: changed.addingTimeInterval(1)))
+    }
+
+    func testMissionSessionsOfferNoRowControl() {
+        let mission = TaskRecord(
+            id: "mission-run-1", prompt: "", title: "", provider: .claude, cwd: "/w", project: "w",
+            rexSession: "session:1", rexBlock: "block:1", state: .idle, headline: "",
+            createdAtSecs: 900, updatedAtSecs: 1_000
+        )
+        XCTAssertNil(TaskRowControl.control(for: mission))
+    }
+
     func testFinishedSessionsAreListedAsClosed() {
         XCTAssertEqual(TaskSection.done.title, "Closed")
         XCTAssertEqual(TaskPresentation.section(for: task("a", state: .exited, headline: "Closed in Rex")), .done)

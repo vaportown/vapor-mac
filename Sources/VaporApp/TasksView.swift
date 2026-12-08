@@ -75,6 +75,7 @@ private struct TaskRowView: View {
     let showHostBadge: Bool
     let overlayCoordinator: VaporOverlayCoordinator
     @State private var isHovering = false
+    @State private var controlChangedAt: Date?
 
     @Environment(\.vaporSessionSlotProjection) private var slots
 
@@ -164,6 +165,7 @@ private struct TaskRowView: View {
             // Sibling of the row button (never nested inside it), revealed on hover. A working
             // session offers Stop instead: it is never closed out from under itself.
             Button {
+                guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
                 switch TaskRowControl.control(for: task) {
                 case .stop: Task { await store.stopTask(task) }
                 case .close: Task { await store.closeTask(task) }
@@ -190,6 +192,7 @@ private struct TaskRowView: View {
         .onHover { hovering in
             isHovering = hovering
         }
+        .onChange(of: TaskRowControl.control(for: task)) { _, _ in controlChangedAt = Date() }
         .vaporContextMenu(id: "task.\(task.id)", coordinator: overlayCoordinator) {
             var items: [VaporMenuItem] = []
             if canFocus {

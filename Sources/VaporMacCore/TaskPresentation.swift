@@ -61,9 +61,20 @@ public enum TaskRowControl: Equatable, Sendable {
     case stop
     case close
 
+    /// How long a control must have stayed the same before a click on it counts. Stop and
+    /// Close share one spot, and a session that stops working just before the click lands
+    /// must not have its pane closed by a click meant for Stop.
+    public static let settleSeconds: TimeInterval = 0.8
+
+    public static func acceptsClick(controlChangedAt: Date?, now: Date = Date()) -> Bool {
+        guard let changed = controlChangedAt else { return true }
+        return now.timeIntervalSince(changed) >= settleSeconds
+    }
+
     public static func control(for task: TaskRecord) -> TaskRowControl? {
-        // Both act on the session's pane, so a session outside Rex gets neither.
-        guard !(task.rexBlock ?? "").isEmpty else { return nil }
+        // Both act on the session's pane, so a session outside Rex gets neither. A Mission
+        // session's pane belongs to its Mission.
+        guard !(task.rexBlock ?? "").isEmpty, !task.id.hasPrefix("mission-") else { return nil }
         switch task.state {
         case .launching, .working: return .stop
         case .waiting, .idle: return .close

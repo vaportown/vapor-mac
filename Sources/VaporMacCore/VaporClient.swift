@@ -413,9 +413,12 @@ public struct VaporClient: Sendable {
 
     /// Closes a session's pane in Rex and lists it as closed. Refused (409) while it works.
     /// An older daemon without this route answers 404.
-    public func closeTask(id: String, hostId: String? = nil) async throws -> TaskRecord {
+    /// `updatedAt` is when the session last changed as shown; the daemon refuses (409) to
+    /// close one that changed since, such as one that started working again.
+    public func closeTask(id: String, updatedAt: UInt64? = nil, hostId: String? = nil) async throws -> TaskRecord {
         let encoded = Self.encodePathSegment(id)
-        return try await sendDecoded(method: "POST", path: "/v1/tasks/\(encoded)/close", queryItems: hostQuery(hostId))
+        let seen = updatedAt.map { [URLQueryItem(name: "updated_at", value: String($0))] } ?? []
+        return try await sendDecoded(method: "POST", path: "/v1/tasks/\(encoded)/close", queryItems: hostQuery(hostId) + seen)
     }
 
     /// Interrupts a working session (Escape in its Rex pane); it stays open.

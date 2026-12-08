@@ -116,6 +116,8 @@ public struct VaporHoverCardPresentation {
 public final class VaporOverlayCoordinator {
     public var activeMenu: VaporMenuPresentation?
     public private(set) var hoverCard: VaporHoverCardPresentation?
+    /// The overlay host's own view, so hover anchors can be measured against it directly.
+    @ObservationIgnored public let hostHandle = VaporViewHandle()
     public var keyboardContextMenuID: String?
     public var highlightedIndex: Int?
     public var query: String = "" {
@@ -204,6 +206,7 @@ public final class VaporOverlayCoordinator {
 
     public func dismiss() {
         let hadSearch = activeMenu?.search != nil
+        hoverCard = nil
         activeMenu = nil
         highlightedIndex = nil
         visibleItems = []
@@ -520,6 +523,43 @@ private enum VaporMenuTypography {
 
 // MARK: - Hover Cards
 
+/// A weak reference to the platform view behind a SwiftUI view.
+public final class VaporViewHandle {
+    #if os(macOS)
+    public weak var view: NSView?
+    #else
+    public weak var view: UIView?
+    #endif
+    public init() {}
+}
+
+#if os(macOS)
+struct VaporViewHandleReader: NSViewRepresentable {
+    let handle: VaporViewHandle
+    func makeNSView(context: Context) -> NSView {
+        let view = PassthroughView()
+        handle.view = view
+        return view
+    }
+    func updateNSView(_ nsView: NSView, context: Context) { handle.view = nsView }
+
+    private final class PassthroughView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+#else
+struct VaporViewHandleReader: UIViewRepresentable {
+    let handle: VaporViewHandle
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        handle.view = view
+        return view
+    }
+    func updateUIView(_ uiView: UIView, context: Context) { handle.view = uiView }
+}
+#endif
+
 private struct VaporHoverAnchorKey: PreferenceKey {
     static let defaultValue: CGRect = .zero
     static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
@@ -556,6 +596,7 @@ private struct VaporHoverCardModifier<Card: View>: ViewModifier {
     let card: () -> Card
 
     @State private var anchorRect: CGRect = .zero
+    @State private var handle = VaporViewHandle()
 
     func body(content: Content) -> some View {
         content
@@ -564,6 +605,7 @@ private struct VaporHoverCardModifier<Card: View>: ViewModifier {
                     Color.clear.preference(key: VaporHoverAnchorKey.self, value: geo.frame(in: .named("vaporPanel")))
                 }
             )
+            .background(VaporViewHandleReader(handle: handle))
             .onPreferenceChange(VaporHoverAnchorKey.self) { rect in
                 guard rect != .zero, rect != anchorRect else { return }
                 anchorRect = rect
@@ -577,8 +619,25 @@ private struct VaporHoverCardModifier<Card: View>: ViewModifier {
     }
 
     private func present() {
-        guard anchorRect != .zero else { return }
-        coordinator.showHoverCard(id: id, anchorRect: anchorRect, prefersAbove: prefersAbove, content: AnyView(card()))
+        let anchor = measuredAnchor() ?? anchorRect
+        guard anchor != .zero else { return }
+        coordinator.showHoverCard(id: id, anchorRect: anchor, prefersAbove: prefersAbove, content: AnyView(card()))
+    }
+
+    /// The anchor measured against the overlay host's own view at the moment the card
+    /// opens. Content inside `VaporSmoothScrollView` lives in a separate hosting view, where
+    /// SwiftUI coordinate spaces neither reach the panel root nor follow scrolling.
+    private func measuredAnchor() -> CGRect? {
+        guard let view = handle.view, let host = coordinator.hostHandle.view,
+              view.window != nil, view.window === host.window
+        else { return nil }
+        #if os(macOS)
+        let rect = view.convert(view.bounds, to: host)
+        let y = host.isFlipped ? rect.minY : host.bounds.height - rect.maxY
+        return CGRect(x: rect.minX, y: y, width: rect.width, height: rect.height)
+        #else
+        return view.convert(view.bounds, to: host)
+        #endif
     }
 }
 
@@ -644,6 +703,7 @@ public struct VaporMenuOverlayHost: View {
                 .transition(.opacity)
             }
         }
+        .background(VaporViewHandleReader(handle: coordinator.hostHandle))
         .animation(.easeOut(duration: 0.08), value: coordinator.hoverCard?.id)
     }
 
