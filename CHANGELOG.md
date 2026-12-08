@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.12.5
+
+- Vapor for Mac and Vapor for iOS say harness for each AI subscription set up on a Mac, and session for each conversation with a harness. Look for the Harnesses section, Add harness, and Sync harnesses on the Mac, and New session and Dismiss session on iPhone.
+
 ## 0.12.4
 
 - The menu bar panel is one page. The Activity tab, its copy in Settings, and the footer's browser button are gone; `⌘⇧B` still opens Vapor Browser.

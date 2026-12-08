@@ -1,1 +1,0 @@
-- Vapor for Mac and Vapor for iOS say harness for each AI subscription set up on a Mac, and session for each conversation with a harness. Look for the Harnesses section, Add harness, and Sync harnesses on the Mac, and New session and Dismiss session on iPhone.
