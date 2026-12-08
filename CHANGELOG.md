@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.12.2
+
+- Install the local Vapor update from Accounts to recover menu bar dispatches when the selected account reaches its usage limit. Restart the daemon after active sessions finish.
+
 ## 0.12.1
 
 - Sessions whose Rex pane you close now move to a Closed section, which folds to its five most recent rows. Choose Show all to go back through older sessions. Needs Vapor 0.7.7 on the host.
