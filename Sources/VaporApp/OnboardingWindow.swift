@@ -22,7 +22,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         model.page = page
         let window = self.window ?? makeWindow()
         self.window = window
-        PermissionCenter.shared.startWatching()
+        PermissionCenter.shared.startWatching()  // Idempotent: a second show() adds nothing.
         store.refreshRexInstalled()
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
@@ -184,13 +184,13 @@ struct OnboardingView: View {
                 feature(.terminal, "Dispatch from any app",
                         "Press \((PanelShortcutController.shared.shownBinding?.displayString ?? "⌘⇧V")) and type. Each session opens in its own Rex pane.")
                 feature(.pulse, "Every subscription in one pool",
-                        "Claude, Codex and Antigravity usage side by side, with sessions moved before a limit stops them.")
+                        "Claude, Codex, and Antigravity usage side by side, with sessions moved before a limit stops them.")
                 feature(.warning, "Know when you’re needed",
                         "Sessions waiting on you rise to the top, and a notification tells you.")
             }
             .padding(.top, 8)
             Spacer()
-            Text("Setup takes about a minute. Vapor never needs Accessibility, Input Monitoring or Screen Recording.")
+            Text("Setup takes about a minute. Vapor never needs Accessibility, Input Monitoring, or Screen Recording.")
                 .font(VaporFont.regular(11))
                 .foregroundStyle(VaporTheme.inkSubtle)
                 .padding(.bottom, 16)
@@ -241,7 +241,7 @@ struct OnboardingView: View {
                 }
                 card(done: checklist.harnessCount > 0,
                      title: checklist.harnessCount > 0 ? harnessTitle(checklist.harnessCount) : "Your first harness",
-                     detail: "Vapor finds Claude, Codex and Antigravity already signed in on this Mac.") {
+                     detail: "Vapor finds Claude, Codex, and Antigravity already signed in on this Mac.") {
                     Button(store.accountSyncOperation == nil ? "Find on This Mac" : "Looking…") {
                         Task { await store.importLocalAccounts() }
                     }
@@ -274,12 +274,16 @@ struct OnboardingView: View {
                     PermissionRow(kind: kind, permissions: permissions) {
                         if kind == .notifications { store.notificationsEnabled = true }
                     }
+                    .onChange(of: permissions.status(kind)) { _, status in
+                        // Allowed in System Settings, or before Vapor asked: Vapor's own switch follows.
+                        if kind == .notifications, status.isGranted { store.notificationsEnabled = true }
+                    }
                 }
             }
             Spacer()
             HStack(spacing: 6) {
                 VaporGlyphIcon(glyph: .pass, size: 11).foregroundStyle(VaporTheme.ok)
-                Text("No Accessibility, Input Monitoring or Screen Recording access needed.")
+                Text("No Accessibility, Input Monitoring, or Screen Recording access needed.")
                     .font(VaporFont.regular(11))
                     .foregroundStyle(VaporTheme.inkSubtle)
             }
@@ -313,7 +317,7 @@ struct OnboardingView: View {
                 feature(.warning, "Needs you comes first",
                         "A session waiting on an answer moves to the top. Click it to jump to its Rex pane.")
                 feature(.window, "Every session in one window",
-                        "Press ⌘O in the panel to filter, read and switch between sessions.")
+                        "Press ⌘O in the panel to filter, read, and switch between sessions.")
                 feature(.mic, "Speak instead of typing",
                         "Hold the dictation key in the prompt field. Speech is turned into text on this Mac.")
             }

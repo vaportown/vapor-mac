@@ -17,6 +17,11 @@ enum SnapshotRenderer {
         try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
 
         let baseNow: UInt64 = 1_765_000_600
+        // Settings and the welcome show permissions; a replay must not read this Mac's.
+        PermissionCenter.shared.freeze([
+            .automation: .granted, .notifications: .notDetermined,
+            .microphone: .denied, .loginItem: .needsApproval,
+        ])
         let specs: [(filename: String, makeView: () -> AnyView)] = [
             ("01-home-accounts-first.png", {
                 let store = makeStore(
@@ -503,10 +508,6 @@ enum SnapshotRenderer {
     /// The welcome window's pages on a new Mac: Rex missing, no harness yet, and one
     /// permission of each kind of state.
     private static func renderOnboarding(to dirURL: URL, baseNow: UInt64) throws -> [String] {
-        PermissionCenter.shared.freeze([
-            .automation: .granted, .notifications: .notDetermined,
-            .microphone: .denied, .loginItem: .needsApproval,
-        ])
         var paths: [String] = []
         for page in OnboardingPage.allCases {
             let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [])

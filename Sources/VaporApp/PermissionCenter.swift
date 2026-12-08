@@ -6,8 +6,9 @@ import ServiceManagement
 import UserNotifications
 import VaporMacCore
 
-/// Reads and requests the macOS permissions Vapor uses, and keeps their status current
-/// while a window shows them: a change made in System Settings appears within a second.
+/// Reads and requests the macOS permissions Vapor uses. While the welcome window is open
+/// it polls once a second, so a change made in System Settings shows up right away;
+/// elsewhere it reads once when asked.
 @MainActor
 @Observable
 final class PermissionCenter {
@@ -15,16 +16,20 @@ final class PermissionCenter {
 
     private(set) var statuses: [PermissionKind: PermissionStatus] = [:]
     private(set) var requesting: Set<PermissionKind> = []
-    private var watchers = 0
-    private var timer: Timer?
-    private var activationObserver: NSObjectProtocol?
+    @ObservationIgnored private var isWatching = false
+    @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var activationObserver: NSObjectProtocol?
+    @ObservationIgnored private var checkingAutomation = false
+    /// Fixed statuses for offscreen snapshots, which must not read this Mac's settings.
+    @ObservationIgnored private var frozen = false
+    /// macOS answers about Automation only while Rex runs; this keeps its last answer.
+    private static let automationKey = "vapor.permissions.automation"
 
     func status(_ kind: PermissionKind) -> PermissionStatus { statuses[kind] ?? .notDetermined }
 
-    /// Starts live updates; each call is matched by `stopWatching`.
     func startWatching() {
-        watchers += 1
-        guard watchers == 1 else { return }
+        guard !isWatching else { return }
+        isWatching = true
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
@@ -38,18 +43,17 @@ final class PermissionCenter {
     }
 
     func stopWatching() {
-        watchers = max(0, watchers - 1)
-        guard watchers == 0 else { return }
+        guard isWatching else { return }
+        isWatching = false
         timer?.invalidate()
         timer = nil
         if let activationObserver { NotificationCenter.default.removeObserver(activationObserver) }
         activationObserver = nil
     }
 
-    /// Fixed statuses for offscreen snapshots, which must not read this Mac's settings.
-    private var frozen = false
     func freeze(_ fixed: [PermissionKind: PermissionStatus]) {
         frozen = true
+        stopWatching()
         statuses = fixed
     }
 
@@ -58,17 +62,13 @@ final class PermissionCenter {
         set(.microphone, Self.microphoneStatus())
         set(.loginItem, Self.loginItemStatus())
         Task {
-            let notifications = await Self.notificationStatus()
-            set(.notifications, notifications)
-            // Asking Apple Events without a prompt can still block briefly; keep it off main.
-            let automation = await Task.detached(priority: .utility) { Self.automationStatus(ask: false) }.value
-            // While Rex is closed macOS can't answer; keep what it said last.
-            set(.automation, automation ?? (statuses[.automation].flatMap { $0 == .granted || $0 == .denied ? $0 : nil }
-                                            ?? .notDetermined))
+            set(.notifications, await Self.notificationStatus())
+            await refreshAutomation(ask: false)
         }
     }
 
     /// Asks macOS in context, or opens the pane in System Settings once it can't ask.
+    /// `onGranted` runs when the permission ends up allowed.
     func request(_ kind: PermissionKind, onGranted: (() -> Void)? = nil) {
         let current = status(kind)
         if current.opensSettings {
@@ -76,35 +76,52 @@ final class PermissionCenter {
             else { NSWorkspace.shared.open(kind.settingsURL) }
             return
         }
-        guard !requesting.contains(kind) else { return }
+        guard !requesting.contains(kind), !frozen else { return }
         requesting.insert(kind)
         Task {
-            defer { requesting.remove(kind); refresh() }
             switch kind {
             case .microphone:
                 _ = await AVCaptureDevice.requestAccess(for: .audio)
+                set(.microphone, Self.microphoneStatus())
             case .notifications:
                 _ = await NotificationManager.shared.requestAuthorization()
+                set(.notifications, await Self.notificationStatus())
             case .loginItem:
-                try? SMAppService.mainApp.register()
+                do { try SMAppService.mainApp.register() } catch {
+                    // macOS can refuse outright; Login Items is where the person fixes it.
+                    SMAppService.openSystemSettingsLoginItems()
+                }
+                set(.loginItem, Self.loginItemStatus())
             case .automation:
                 await Self.launchRexInBackground()
-                _ = await Task.detached(priority: .userInitiated) { Self.automationStatus(ask: true) }.value
+                await refreshAutomation(ask: true)
             }
-            if status(kind) == .granted || Self.immediateStatus(kind) == .granted { onGranted?() }
+            requesting.remove(kind)
+            if status(kind).isGranted { onGranted?() }
+        }
+    }
+
+    private func refreshAutomation(ask: Bool) async {
+        guard ask || !checkingAutomation else { return }
+        checkingAutomation = true
+        defer { checkingAutomation = false }
+        let result = await Task.detached(priority: ask ? .userInitiated : .utility) {
+            Self.automationStatus(ask: ask)
+        }.value
+        if let result {
+            if result == .granted || result == .denied {
+                UserDefaults.standard.set(result == .granted, forKey: Self.automationKey)
+            }
+            set(.automation, result)
+        } else if UserDefaults.standard.object(forKey: Self.automationKey) != nil {
+            set(.automation, UserDefaults.standard.bool(forKey: Self.automationKey) ? .granted : .denied)
+        } else {
+            set(.automation, Self.rexAppURL() == nil ? .unavailable("Needs the Rex app.") : .notDetermined)
         }
     }
 
     private func set(_ kind: PermissionKind, _ status: PermissionStatus) {
         if statuses[kind] != status { statuses[kind] = status }
-    }
-
-    private static func immediateStatus(_ kind: PermissionKind) -> PermissionStatus? {
-        switch kind {
-        case .microphone: return microphoneStatus()
-        case .loginItem: return loginItemStatus()
-        default: return nil
-        }
     }
 
     // MARK: - Reading each permission
@@ -118,7 +135,9 @@ final class PermissionCenter {
     }
 
     static func loginItemStatus() -> PermissionStatus {
-        guard NotificationManager.isBundledApp else { return .unavailable("Works once Vapor runs from Applications.") }
+        guard NotificationManager.isBundledApp,
+              !LocalDaemonDiscovery.isTranslocatedOrDMG(bundlePath: Bundle.main.bundlePath)
+        else { return .unavailable("Move Vapor to Applications first.") }
         switch SMAppService.mainApp.status {
         case .enabled: return .granted
         case .requiresApproval: return .needsApproval
@@ -127,42 +146,50 @@ final class PermissionCenter {
     }
 
     static func notificationStatus() async -> PermissionStatus {
-        guard NotificationManager.isBundledApp else { return .unavailable("Works once Vapor runs from Applications.") }
+        guard NotificationManager.isBundledApp else { return .unavailable("Move Vapor to Applications first.") }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
         switch settings.authorizationStatus {
-        case .authorized, .provisional, .ephemeral: return .granted
-        case .notDetermined: return .notDetermined
+        case .authorized, .ephemeral: return .granted
+        case .notDetermined, .provisional: return .notDetermined
         default: return .denied
         }
     }
 
-    /// Whether Vapor may send Apple Events to Rex. macOS answers only while Rex runs.
-    /// Nil while Rex isn't running, when macOS can't say.
+    nonisolated static func rexAppURL() -> URL? {
+        let url = URL(fileURLWithPath: RexDistribution.applicationPath)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// Whether Vapor may send Apple Events to Rex, or nil while Rex isn't running and
+    /// macOS can't say. Asks with a concrete event: a wildcard doesn't reliably prompt.
     nonisolated static func automationStatus(ask: Bool) -> PermissionStatus? {
-        guard RexInstaller.installedURL()?.pathExtension == "app" else {
-            return .unavailable("Install Rex first.")
-        }
         let target = NSAppleEventDescriptor(bundleIdentifier: RexDistribution.bundleIdentifier)
-        guard let desc = target.aeDesc else { return .notDetermined }
-        let result = AEDeterminePermissionToAutomateTarget(desc, typeWildCard, typeWildCard, ask)
+        let result: OSStatus = withExtendedLifetime(target) {
+            guard let desc = target.aeDesc else { return OSStatus(procNotFound) }
+            return AEDeterminePermissionToAutomateTarget(desc, AEEventClass(kCoreEventClass),
+                                                         AEEventID(kAEOpenApplication), ask)
+        }
         switch result {
         case noErr: return .granted
         case OSStatus(errAEEventNotPermitted): return .denied
-        case OSStatus(errAEEventWouldRequireUserConsent): return .notDetermined
         case OSStatus(procNotFound): return nil
         default: return .notDetermined
         }
     }
 
-    /// Opens Rex without taking focus, so macOS can ask about controlling it.
+    /// Opens Rex without taking focus and waits until it takes Apple Events, so macOS can
+    /// ask about controlling it.
     private static func launchRexInBackground() async {
-        guard let url = RexInstaller.installedURL(), url.pathExtension == "app" else { return }
+        guard let url = rexAppURL() else { return }
         if NSRunningApplication.runningApplications(withBundleIdentifier: RexDistribution.bundleIdentifier).isEmpty {
             let config = NSWorkspace.OpenConfiguration()
             config.activates = false
             _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: config)
-            // Give Rex a moment to register for Apple Events.
-            try? await Task.sleep(for: .milliseconds(800))
+        }
+        for _ in 0..<25 {
+            let ready = await Task.detached { automationStatus(ask: false) != nil }.value
+            if ready { return }
+            try? await Task.sleep(for: .milliseconds(200))
         }
     }
 }

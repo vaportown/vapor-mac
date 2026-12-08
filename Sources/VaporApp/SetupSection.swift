@@ -81,7 +81,7 @@ struct SetupSection: View {
             if case .failed(let message) = store.rexInstallPhase { return message }
             return "Each session opens in its own Rex pane. Vapor downloads Rex from Superlogical, checks its signature, and installs it."
         case .harness:
-            return "Use a Claude, Codex or Antigravity subscription that’s already signed in on this Mac, or sign in to one."
+            return "Use a Claude, Codex, or Antigravity subscription that’s already signed in on this Mac, or sign in to one."
         }
     }
 

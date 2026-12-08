@@ -171,8 +171,8 @@ struct SettingsView: View {
                         PermissionRow(kind: .automation, permissions: PermissionCenter.shared)
                         PermissionRow(kind: .microphone, permissions: PermissionCenter.shared)
                     }
-                    .onAppear { PermissionCenter.shared.startWatching() }
-                    .onDisappear { PermissionCenter.shared.stopWatching() }
+                    // Read once here; only the welcome window keeps polling.
+                    .onAppear { PermissionCenter.shared.refresh() }
 
                     VaporHairline()
 
