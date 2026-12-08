@@ -83,16 +83,15 @@ struct AccountsSection: View {
             } else {
                 VStack(spacing: 0) {
                     ForEach(Array(accounts.enumerated()), id: \.element.hostIdentity) { index, account in
-                        // The last rows open their card upwards so the list never clips it.
+                        // The last rows prefer to open their card upwards; the overlay layer
+                        // flips it if it would not fit.
                         accountRow(account, detailAbove: index >= 3 && index >= accounts.count - 3)
-                            .zIndex(shownDetail == account.hostIdentity ? 1 : 0)
                     }
                     InlineAddAccountSection(store: store, isExpanded: $store.isInlineAddExpanded)
                 }
                 .padding(.horizontal, VaporTheme.horizontalMargin)
             }
         }
-        .zIndex(shownDetail == nil ? 0 : 1)
         .task(id: accounts.map(\.id)) { await store.loadClaudeEmails() }
         .task(id: hoveredAccount) {
             guard let hoveredAccount else { return shownDetail = nil }
@@ -318,16 +317,15 @@ struct AccountsSection: View {
                 if inside { hoveredAccount = account.hostIdentity }
                 else if hoveredAccount == account.hostIdentity { hoveredAccount = nil }
             }
-            .overlay(alignment: detailAbove ? .top : .bottom) {
-                if !detailed, shownDetail == account.hostIdentity {
-                    AccountHoverCard(account: account, title: title, plan: login?.plan, now: store.nowSecs)
-                        .alignmentGuide(detailAbove ? .top : .bottom) { size in
-                            detailAbove ? size[.bottom] + 4 : size[.top] - 4
-                        }
-                        .allowsHitTesting(false)
-                }
+            // Drawn on the root overlay layer so no scroll view clips it and no pane covers it.
+            .vaporHoverCard(
+                id: "account.\(account.hostIdentity)",
+                coordinator: overlayCoordinator,
+                isPresented: !detailed && shownDetail == account.hostIdentity,
+                prefersAbove: detailAbove
+            ) {
+                AccountHoverCard(account: account, title: title, plan: login?.plan, now: store.nowSecs)
             }
-            .zIndex(1)
 
             if detailed {
                 let groups = account.usage?.groups.count ?? 0

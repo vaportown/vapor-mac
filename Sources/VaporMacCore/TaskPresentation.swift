@@ -8,7 +8,7 @@ public enum TaskSection: String, CaseIterable, Equatable, Hashable, Sendable {
     case working
     /// At an empty prompt, waiting for the next instruction.
     case ready
-    /// Finished or failed.
+    /// Finished, failed, or its pane was closed: the browsable history of old sessions.
     case done
 
     public var title: String {
@@ -16,7 +16,7 @@ public enum TaskSection: String, CaseIterable, Equatable, Hashable, Sendable {
         case .needsYou: return "Needs you"
         case .working: return "Working"
         case .ready: return "Ready"
-        case .done: return "Recent"
+        case .done: return "Closed"
         }
     }
 }
@@ -55,10 +55,27 @@ public struct TaskGroups: Equatable, Sendable {
     }
 }
 
+/// The control a session row offers on hover: a working session can only be stopped, an
+/// open one can be closed (its Rex pane too), and a closed one has neither.
+public enum TaskRowControl: Equatable, Sendable {
+    case stop
+    case close
+
+    public static func control(for task: TaskRecord) -> TaskRowControl? {
+        // Both act on the session's pane, so a session outside Rex gets neither.
+        guard !(task.rexBlock ?? "").isEmpty else { return nil }
+        switch task.state {
+        case .launching, .working: return .stop
+        case .waiting, .idle: return .close
+        case .exited, .failed, .unknown: return nil
+        }
+    }
+}
+
 /// Pure, testable rules for how a task is titled, grouped and summarized in one line.
 public enum TaskPresentation {
     /// Most `done` rows shown before the rest are folded away.
-    public static let recentLimit = 6
+    public static let recentLimit = 5
 
     public static func section(for task: TaskRecord) -> TaskSection {
         if task.needsYou {

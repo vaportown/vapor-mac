@@ -379,8 +379,11 @@ private struct MainSessionRow: View {
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
 
-    private var showsQuickOpen: Bool {
-        !isCompact && isHovering && SessionActions.canOpenInRex(task)
+    private var control: TaskRowControl? { TaskRowControl.control(for: task) }
+
+    /// Hover actions replace the timestamp: stop or close, then open in Rex.
+    private var showsHoverActions: Bool {
+        !isCompact && isHovering && (SessionActions.canOpenInRex(task) || control != nil)
     }
 
     var body: some View {
@@ -425,7 +428,7 @@ private struct MainSessionRow: View {
                             .font(VaporFont.regular(10.5))
                             .monospacedDigit()
                             .foregroundStyle(mark == .needsYou ? VaporTheme.warn : VaporTheme.inkSubtle)
-                            .opacity(showsQuickOpen ? 0 : 1)
+                            .opacity(showsHoverActions ? 0 : 1)
                     }
 
                     HStack(spacing: 5) {
@@ -456,25 +459,26 @@ private struct MainSessionRow: View {
                 Task { await store.focusTask(task) }
             }
         )
-        // One click into Rex without selecting first. A sibling of the row button, never
-        // nested in it, and only there while the pointer is over the row.
+        // Stop or close, and one click into Rex without selecting first. Siblings of the
+        // row button, never nested in it, and only there while the pointer is over the row.
         .overlay(alignment: .topTrailing) {
-            if showsQuickOpen {
-                Button {
-                    Task { await store.focusTask(task) }
-                } label: {
-                    VaporGlyphIcon(glyph: .external, size: 12)
-                        .foregroundStyle(VaporTheme.ink)
-                        .frame(width: 22, height: 20)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                .fill(VaporTheme.fieldBg)
-                        )
-                        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            if showsHoverActions {
+                HStack(spacing: 3) {
+                    switch control {
+                    case .stop:
+                        hoverButton(.stop, help: "Stop", label: "Stop \(TaskPresentation.title(task))",
+                                    id: "stop") { Task { await store.stopTask(task) } }
+                    case .close:
+                        hoverButton(.close, help: "Close in Rex", label: "Close \(TaskPresentation.title(task))",
+                                    id: "close") { Task { await store.closeTask(task) } }
+                    case nil:
+                        EmptyView()
+                    }
+                    if SessionActions.canOpenInRex(task) {
+                        hoverButton(.external, help: "Open in Rex", label: "Open \(TaskPresentation.title(task)) in Rex",
+                                    id: "open") { Task { await store.focusTask(task) } }
+                    }
                 }
-                .buttonStyle(.plain)
-                .help("Open in Rex")
-                .accessibilityLabel("Open \(TaskPresentation.title(task)) in Rex")
                 .padding(.top, 4)
                 .padding(.trailing, 6)
             }
@@ -498,6 +502,29 @@ private struct MainSessionRow: View {
                                    defaults: SessionActions.menuItems(task: task, store: store, model: model),
                                    onAction: handleSlotAction)
         }
+    }
+
+    private func hoverButton(
+        _ glyph: VaporGlyph,
+        help: String,
+        label: String,
+        id: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VaporGlyphIcon(glyph: glyph, size: 12)
+                .foregroundStyle(VaporTheme.ink)
+                .frame(width: 22, height: 20)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(VaporTheme.fieldBg)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("vapor.main.session.\(task.id).\(id)")
     }
 
     @ViewBuilder
@@ -636,12 +663,32 @@ enum SessionActions {
             isDividerBefore: task.prompt.isEmpty,
             action: { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: task.cwd) }
         ))
+        switch TaskRowControl.control(for: task) {
+        case .stop:
+            items.append(VaporMenuItem(
+                id: "stop.\(task.id)",
+                title: "Stop",
+                glyph: .stop,
+                isDividerBefore: true,
+                action: { Task { await store.stopTask(task) } }
+            ))
+        case .close:
+            items.append(VaporMenuItem(
+                id: "close.\(task.id)",
+                title: "Close in Rex",
+                glyph: .close,
+                isDividerBefore: true,
+                action: { Task { await store.closeTask(task) } }
+            ))
+        case nil:
+            break
+        }
         items.append(VaporMenuItem(
             id: "dismiss.\(task.id)",
-            title: task.state.isActive ? "Hide from List" : "Remove from Recent",
-            glyph: .close,
+            title: task.state.isActive ? "Hide from List" : "Remove from Closed",
+            glyph: .trash,
             isDestructive: true,
-            isDividerBefore: true,
+            isDividerBefore: TaskRowControl.control(for: task) == nil,
             action: { Task { await store.dismissTask(task) } }
         ))
         return items

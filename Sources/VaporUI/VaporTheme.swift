@@ -75,6 +75,7 @@ public enum VaporGlyph: String, Sendable {
     case chevronLeft = "\u{EAB5}"  // cod-chevron_left
     case key = "\u{F43D}"          // oct-key
     case pause = "\u{EAD1}"        // cod-debug_pause
+    case stop = "\u{EAD7}"         // cod-debug_stop: interrupt a working session
     case play = "\u{EB2C}"         // cod-play
     case trash = "\u{EA81}"        // cod-trash
     case warning = "\u{EA6C}"      // cod-warning

@@ -1097,6 +1097,47 @@ final class PoolStore {
         }
     }
 
+    /// Closes a session's pane in Rex; the session moves to Closed.
+    func closeTask(_ task: TaskRecord) async {
+        await controlTask(task, verb: "close", event: "close_task") { client in
+            try await client.closeTask(id: task.id, hostId: task.hostId)
+        }
+    }
+
+    /// Interrupts a working session; it stays open and turns ready once the agent stops.
+    func stopTask(_ task: TaskRecord) async {
+        await controlTask(task, verb: "stop", event: "stop_task") { client in
+            try await client.stopTask(id: task.id, hostId: task.hostId)
+        }
+    }
+
+    private func controlTask(
+        _ task: TaskRecord,
+        verb: String,
+        event: String,
+        _ call: @escaping (VaporClient) async throws -> TaskRecord
+    ) async {
+        guard allowConnections else { return }
+        let destination = client
+        beginBusy()
+        defer { endBusy() }
+        do {
+            let updated = try await call(destination)
+            guard destination.mode == connectionMode, !Task.isCancelled else { return }
+            recordTaskMutation()
+            let now = UInt64(Date().timeIntervalSince1970)
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(updated), nowSecs: now, hostId: task.hostId)
+            notifyBadgeIfNeeded()
+            recorder.record(level: .info, event: event, detail: "id=\(task.id)")
+        } catch VaporClientError.httpError(let code, let message) where (code == 404 || code == 405) && message.isEmpty {
+            // An older daemon has no such route.
+            showNotice(VaporNotice(tone: .warning, message: "Update the Vapor daemon to \(verb) sessions from here."))
+        } catch {
+            showNotice(VaporNotice(tone: .warning, message: error.localizedDescription))
+            recorder.record(level: .warn, event: "\(event)_failed", detail: error.localizedDescription)
+        }
+    }
+
     func dismissTask(_ task: TaskRecord) async {
         let destination = client
         await performBusyAction {

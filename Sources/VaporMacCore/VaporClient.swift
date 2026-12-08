@@ -411,6 +411,19 @@ public struct VaporClient: Sendable {
         return try await sendDecoded(method: "DELETE", path: "/v1/tasks/\(encoded)", queryItems: hostQuery(hostId))
     }
 
+    /// Closes a session's pane in Rex and lists it as closed. Refused (409) while it works.
+    /// An older daemon without this route answers 404.
+    public func closeTask(id: String, hostId: String? = nil) async throws -> TaskRecord {
+        let encoded = Self.encodePathSegment(id)
+        return try await sendDecoded(method: "POST", path: "/v1/tasks/\(encoded)/close", queryItems: hostQuery(hostId))
+    }
+
+    /// Interrupts a working session (Escape in its Rex pane); it stays open.
+    public func stopTask(id: String, hostId: String? = nil) async throws -> TaskRecord {
+        let encoded = Self.encodePathSegment(id)
+        return try await sendDecoded(method: "POST", path: "/v1/tasks/\(encoded)/stop", queryItems: hostQuery(hostId))
+    }
+
     /// Names a session, or with `nil` hands its name back to the automatic namer. Needs a
     /// daemon at 0.5 or newer; an older one answers 404 or 405.
     public func renameTask(id: String, title: String?, hostId: String? = nil) async throws -> TaskRecord {

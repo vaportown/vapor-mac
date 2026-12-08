@@ -3,7 +3,7 @@ import VaporMacCore
 import VaporUI
 
 /// Sessions grouped by what they need: the ones waiting on the person first, then running,
-/// then ready for the next instruction; finished work is listed separately as "Recent".
+/// then ready for the next instruction; finished work is listed separately as "Closed".
 struct TasksView: View {
     let store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
@@ -161,11 +161,16 @@ private struct TaskRowView: View {
             .accessibilityIdentifier("vapor.task.\(task.id)")
             .accessibilityLabel(accessibilityText(meta: meta))
 
-            // Sibling of the row button (never nested inside it), revealed on hover.
+            // Sibling of the row button (never nested inside it), revealed on hover. A working
+            // session offers Stop instead: it is never closed out from under itself.
             Button {
-                Task { await store.dismissTask(task) }
+                switch TaskRowControl.control(for: task) {
+                case .stop: Task { await store.stopTask(task) }
+                case .close: Task { await store.closeTask(task) }
+                case nil: Task { await store.dismissTask(task) }
+                }
             } label: {
-                VaporGlyphIcon(glyph: .close, size: 12)
+                VaporGlyphIcon(glyph: TaskRowControl.control(for: task) == .stop ? .stop : .close, size: 12)
                     .foregroundStyle(VaporTheme.inkMuted)
                     .frame(width: 22, height: 22)
                     .background(
@@ -175,8 +180,8 @@ private struct TaskRowView: View {
                     .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
             }
             .buttonStyle(.plain)
-            .help(task.state.isActive ? "Hide from this list" : "Remove from Recent")
-            .accessibilityLabel("Dismiss \(TaskPresentation.title(task))")
+            .help(dismissHelp)
+            .accessibilityLabel("\(dismissHelp): \(TaskPresentation.title(task))")
             .padding(.trailing, 6)
             .opacity(isHovering ? 1 : 0)
             .allowsHitTesting(isHovering)
@@ -264,6 +269,14 @@ private struct TaskRowView: View {
                 .clipShape(shape)
         } else {
             shape.fill(isHovering ? VaporTheme.rowHover : Color.clear)
+        }
+    }
+
+    private var dismissHelp: String {
+        switch TaskRowControl.control(for: task) {
+        case .stop: return "Stop"
+        case .close: return "Close in Rex"
+        case nil: return task.state.isActive ? "Hide from this list" : "Remove from Closed"
         }
     }
 

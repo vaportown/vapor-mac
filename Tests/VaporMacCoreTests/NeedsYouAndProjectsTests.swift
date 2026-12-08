@@ -44,6 +44,32 @@ final class NeedsYouAndProjectsTests: XCTestCase {
         return state
     }
 
+    // MARK: - Row controls
+
+    func testWorkingSessionsStopOpenOnesCloseAndClosedOnesOfferNeither() {
+        func inRex(_ state: TaskState) -> TaskRecord {
+            TaskRecord(
+                id: "a", prompt: "", title: "", provider: .claude, cwd: "/w", project: "w",
+                rexSession: "session:1", rexBlock: "block:1", state: state, headline: "",
+                createdAtSecs: 900, updatedAtSecs: 1_000
+            )
+        }
+        XCTAssertEqual(TaskRowControl.control(for: inRex(.working)), .stop)
+        XCTAssertEqual(TaskRowControl.control(for: inRex(.launching)), .stop)
+        XCTAssertEqual(TaskRowControl.control(for: inRex(.idle)), .close)
+        XCTAssertEqual(TaskRowControl.control(for: inRex(.waiting)), .close)
+        XCTAssertNil(TaskRowControl.control(for: inRex(.exited)))
+        XCTAssertNil(TaskRowControl.control(for: inRex(.failed)))
+        // Without a Rex pane there is nothing to stop or close from here.
+        XCTAssertNil(TaskRowControl.control(for: task("b", state: .working)))
+        XCTAssertNil(TaskRowControl.control(for: task("b", state: .idle)))
+    }
+
+    func testFinishedSessionsAreListedAsClosed() {
+        XCTAssertEqual(TaskSection.done.title, "Closed")
+        XCTAssertEqual(TaskPresentation.section(for: task("a", state: .exited, headline: "Closed in Rex")), .done)
+    }
+
     // MARK: - Wire
 
     func testTaskAttentionAndOriginDecodeAndStayOptionalForOlderDaemons() throws {
