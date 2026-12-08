@@ -296,6 +296,9 @@ public enum LocalDaemonDiscovery {
           set -eu
           dir="${VAPOR_INSTALL_DIR:-$HOME/.local/bin}"
           ready=0
+          newer=false
+          cli=missing
+          daemon=missing
           for name in vapor vapord; do
             bin="$dir/$name"
             if [ ! -e "$bin" ] && [ ! -L "$bin" ]; then continue; fi
@@ -311,13 +314,20 @@ public enum LocalDaemonDiscovery {
                 print (substr($2, length(core)+1, 1) == "-" ? "older" : "current")
               }')
             case "$relation" in
-              newer) echo "$bin already contains $version. Keep the newer installation and restart vapord after active sessions finish."; exit 0 ;;
+              newer) newer=true ;;
               current) ready=$((ready+1)) ;;
               older) ;;
               *) echo "Cannot verify the version of $bin. Check the staged installation." >&2; exit 1 ;;
             esac
+            if [ "$name" = vapor ]; then cli=${version#* }; else daemon=${version#* }; fi
           done
-          if [ "$ready" -eq 2 ]; then
+          if [ "$newer" = true ]; then
+            if [ "$cli" != "$daemon" ]; then
+              echo "Staged versions differ (vapor $cli, vapord $daemon). Install matching binaries from the newer release before restarting vapord." >&2
+              exit 1
+            fi
+            echo "Vapor $daemon is installed. Restart vapord after active sessions finish."
+          elif [ "$ready" -eq 2 ]; then
             echo "Vapor \#(pinnedRelease) is installed. Restart vapord after active sessions finish."
           else
             \#(installCommand)

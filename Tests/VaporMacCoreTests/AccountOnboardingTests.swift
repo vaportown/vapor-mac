@@ -156,14 +156,17 @@ final class AccountOnboardingTests: XCTestCase {
         let pin = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
         for (cli, daemon, fetch) in [(nil, nil, true), ("0.7.5", "0.7.5", true),
                                      (pin + "-rc.1", pin, true), (pin, pin + "+build.1", false),
-                                     ("0.8.0-rc.1", "0.7.5", false), (nil, "0.8.0", false)] {
+                                     ("0.8.0-rc.1", "0.8.0-rc.1", false)] {
             let result = try run(cli, daemon)
             XCTAssertEqual(result.0, 0)
             XCTAssertEqual(result.1, fetch)
         }
-        let unknown = try run("unrecognized", nil)
-        XCTAssertNotEqual(unknown.0, 0)
-        XCTAssertFalse(unknown.1)
+        for (cli, daemon) in [("unrecognized", nil), ("0.8.0-rc.1", "0.7.5"), (nil, "0.8.0"),
+                              ("0.8.0", pin), ("0.8.0", "0.9.0")] {
+            let result = try run(cli, daemon)
+            XCTAssertNotEqual(result.0, 0)
+            XCTAssertFalse(result.1)
+        }
         let update = LocalDaemonDiscovery.installScript(updating: true)
         XCTAssertTrue(update.contains(LocalDaemonDiscovery.updateCommand))
         XCTAssertFalse(update.contains("daemon install"))
