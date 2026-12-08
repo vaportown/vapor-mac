@@ -26,7 +26,7 @@ enum KeyboardLayoutLabels {
                 UInt16(kUCKeyActionDisplay),
                 0,
                 UInt32(LMGetKbdType()),
-                OptionBits(kUCKeyTranslateNoDeadKeysBit),
+                OptionBits(kUCKeyTranslateNoDeadKeysMask),
                 &deadKeyState,
                 characters.count,
                 &length,

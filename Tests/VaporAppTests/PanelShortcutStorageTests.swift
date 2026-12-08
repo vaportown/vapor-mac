@@ -86,6 +86,19 @@ final class PanelShortcutStorageTests: XCTestCase {
                                                       key: KeyboardLayoutLabels.character(for: 9)).key)
     }
 
+    func testEveryChosenShortcutTakesTheLayoutLabel() {
+        // A layout where the V key types "м": Restore default shows it without a relaunch.
+        let controller = PanelShortcutController(
+            defaults: makeDefaults(), notificationCenter: NotificationCenter(), label: { _ in "м" }
+        )
+        XCTAssertEqual(controller.shownBinding?.key, "М")
+        controller.set(.off)
+        controller.restoreDefault()
+        XCTAssertEqual(controller.shownBinding?.key, "М")
+        controller.set(.binding(ShortcutBinding(keyCode: UInt32(kVK_ANSI_K), modifiers: [.option, .command], key: "K")))
+        XCTAssertEqual(controller.shownBinding?.key, "М")
+    }
+
     func testTheLayoutLabelsLetterKeys() {
         // Whatever the layout, a letter key types one character.
         XCTAssertEqual(KeyboardLayoutLabels.character(for: UInt32(kVK_ANSI_V))?.count, 1)

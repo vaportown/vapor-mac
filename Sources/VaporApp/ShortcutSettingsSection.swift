@@ -111,6 +111,8 @@ struct ShortcutSettingsSection: View {
             if isRecordingHere { stopRecording() } else { startRecording() }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        // The other Settings view (panel or main window) is recording.
+        .disabled(controller.isRecording && !isRecordingHere)
         .accessibilityIdentifier("vapor.settings.shortcut.record")
     }
 
@@ -251,11 +253,17 @@ struct ShortcutSettingsSection: View {
 /// window and ends when that window loses key status or closes.
 @MainActor
 final class ShortcutRecorderSession {
-    private var monitor: Any?
-    private var observers: [NSObjectProtocol] = []
+    // Read in the nonisolated deinit; written only on the main actor.
+    private nonisolated(unsafe) var monitor: Any?
+    private nonisolated(unsafe) var observers: [NSObjectProtocol] = []
     private weak var window: NSWindow?
 
     var isActive: Bool { monitor != nil }
+
+    deinit {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
 
     func start(in window: NSWindow, handle: @escaping @MainActor (NSEvent) -> NSEvent?, onEnd: @escaping @MainActor () -> Void) {
         stop()

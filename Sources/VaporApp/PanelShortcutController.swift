@@ -24,16 +24,19 @@ final class PanelShortcutController {
 
     @ObservationIgnored private nonisolated(unsafe) var resignObserver: NSObjectProtocol?
     @ObservationIgnored private nonisolated(unsafe) var notificationCenter: NotificationCenter
+    /// Labels a key code from the keyboard layout; tests pass their own.
+    @ObservationIgnored private let label: (UInt32) -> String?
 
-    init(defaults: UserDefaults = .standard, notificationCenter: NotificationCenter = .default) {
+    init(
+        defaults: UserDefaults = .standard,
+        notificationCenter: NotificationCenter = .default,
+        label: @escaping (UInt32) -> String? = KeyboardLayoutLabels.character(for:)
+    ) {
         self.defaults = defaults
         self.notificationCenter = notificationCenter
+        self.label = label
         let data = defaults.data(forKey: PanelShortcutSetting.defaultsKey)
-        var setting = PanelShortcutSetting.decode(data) ?? .default
-        if let binding = setting.binding {
-            setting = .binding(KeyboardLayoutLabels.relabel(binding))
-        }
-        state = PanelShortcutState(setting: setting)
+        state = PanelShortcutState(setting: Self.relabeled(PanelShortcutSetting.decode(data) ?? .default, label))
         // Leaving Vapor ends recording, so the global shortcut is never left suspended.
         // AppKit posts this on the main thread.
         resignObserver = notificationCenter.addObserver(
@@ -68,7 +71,13 @@ final class PanelShortcutController {
     /// is reported and the previous shortcut stays registered and stored.
     func set(_ setting: PanelShortcutSetting) {
         if isRecording { endRecording() }
-        apply(setting, persist: true)
+        apply(Self.relabeled(setting, label), persist: true)
+    }
+
+    /// Every binding shows the current layout's label, whatever label it arrived with.
+    private static func relabeled(_ setting: PanelShortcutSetting, _ label: (UInt32) -> String?) -> PanelShortcutSetting {
+        guard let binding = setting.binding else { return setting }
+        return .binding(binding.relabeled(label(binding.keyCode)))
     }
 
     func restoreDefault() {
