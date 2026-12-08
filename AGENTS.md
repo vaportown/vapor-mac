@@ -95,7 +95,7 @@ python3 scripts/scenario-server.py --self-test
 ## README and site screenshots
 
 - `docs/images/*.png` are rendered by the app's own SwiftUI views with synthetic state (`Sources/VaporApp/MarketingRenderer.swift`, `Vapor --render-marketing <dir>`). No window opens and no daemon is contacted.
-- After a change to the menu's look or layout, regenerate them with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer host-run --lane=mac-native --mode=heavy --label=vapor-mac-screens -- bash scripts/render-marketing.sh`, inspect each image, and commit them with the change. Without a Mac with Xcode, take them from CI: the macOS job renders them on every pull request that changes the app and uploads them as the `marketing-images` artifact (`gh run download <run-id> -n marketing-images`). `vapor.town` serves copies from `apps/web/public/product/app-*.webp` in `vaportown/vaportown`; update those too.
+- After a change to the menu's look or layout, regenerate them with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer host-run --lane=mac-native --mode=heavy --label=vapor-mac-screens -- bash scripts/render-marketing.sh`, inspect each image, and commit them with the change. `vapor.town` serves copies from `apps/web/public/product/app-*.webp` in `vaportown/vaportown`; update those too.
 - Keep the sample data plausible and free of personal names, provider logins, and paths. Keep README claims to what ships: dispatching sessions requires Rex, Antigravity sessions do not switch at a limit, and a Claude reset requires the separate helper.
 
 ## Home view journeys

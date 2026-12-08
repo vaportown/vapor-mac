@@ -113,19 +113,6 @@ jobs:
           RA_WALK_DIR: ${{ runner.temp }}/home-preview/menu-bar
         run: bash scripts/replay-menu-bar.sh "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
 
-      - name: Render the README screenshots from the app's views
-        env:
-          OUT_DIR: ${{ runner.temp }}/marketing-images
-        run: bash scripts/render-marketing.sh
-
-      - name: Save the rendered README screenshots
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        with:
-          name: marketing-images
-          path: ${{ runner.temp }}/marketing-images/*.png
-          if-no-files-found: error
-          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
-
       - name: Save synthetic native Home checkpoints
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
