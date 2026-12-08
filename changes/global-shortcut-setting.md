@@ -1,1 +1,0 @@
-- Record your own shortcut for opening Vapor in Settings under Shortcut. Command-Shift-V stays the default, a new shortcut works as soon as you record it, and Restore default and Turn off shortcut sit beside it. If macOS refuses a shortcut, Settings says so and Vapor keeps the shortcut that works.
