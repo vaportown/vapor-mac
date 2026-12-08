@@ -1,7 +1,20 @@
 import SwiftUI
 import VaporML
 
+/// Lists the optional on-device models with their download sizes. Internal only: Settings shows it in
+/// its diagnostics section when `showsInternalList` is true. Hiding the list changes no model, download,
+/// or preference: installed models stay on disk and keep serving dictation and the ML socket.
 public struct LocalModelSettings: View {
+    /// The defaults key that shows the list, for example
+    /// `defaults write town.vapor.mac VaporShowLocalModels -bool YES` on Mac.
+    public static let internalFlag = "VaporShowLocalModels"
+
+    /// Off unless the internal flag is set.
+    public static func showsInternalList(in defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: internalFlag)
+    }
+
+
     @State private var models: [LocalModelDownload] = []
     @State private var installing: String?
     @State private var error: String?

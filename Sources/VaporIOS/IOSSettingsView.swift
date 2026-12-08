@@ -26,7 +26,6 @@ struct IOSSettingsView: View {
                         Button("Connected Macs") { store.selectedTab = .hosts }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     }
-                    VaporFormGroup { LocalModelSettings() }
                     VaporFormGroup {
                         SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
                                            hostName: store.state.hostName(for: store.state.selectedHostId), enabled: store.isSignedIn && !store.isPreview)
@@ -129,6 +128,10 @@ struct IOSSettingsView: View {
                             Text("v\(VaporMacVersion.current) (\(VaporMacVersion.buildNumber))")
                                 .font(VaporFont.regular(12.5))
                                 .foregroundStyle(VaporTheme.inkMuted)
+                        }
+
+                        if LocalModelSettings.showsInternalList() {
+                            LocalModelSettings()
                         }
                     }
 

@@ -176,9 +176,6 @@ struct SettingsView: View {
 
                     VaporHairline()
 
-                    LocalModelSettings()
-                    VaporHairline()
-
                     ShortcutSettingsSection()
 
                     VaporHairline()
@@ -226,6 +223,10 @@ struct SettingsView: View {
                                 onQuit()
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .destructive, compact: true))
+                        }
+
+                        if LocalModelSettings.showsInternalList() {
+                            LocalModelSettings()
                         }
 
                         // Runtime & Built-in Helpers summary

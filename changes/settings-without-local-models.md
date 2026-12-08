@@ -1,0 +1,1 @@
+- Settings no longer lists on-device models. Dictation works as before, and models you already downloaded stay installed and in use.

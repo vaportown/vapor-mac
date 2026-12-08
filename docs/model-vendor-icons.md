@@ -1,6 +1,6 @@
 # Source a model publisher icon
 
-Settings uses a bundled icon and a VoiceOver label to identify the publisher of each on-device model on Mac and iPhone. Run the offline check from the repository root.
+The on-device model list uses a bundled icon and a VoiceOver label to identify the publisher of each model on Mac and iPhone. The list is internal: Settings shows it under diagnostics only when the `VaporShowLocalModels` default is set (`defaults write town.vapor.mac VaporShowLocalModels -bool YES` on Mac). Run the offline check from the repository root.
 
 ```sh
 python3 scripts/model-vendor-icons.py --check
