@@ -10,6 +10,7 @@ final class MainWindowKeysTests: XCTestCase {
         keyCode: UInt16 = 0,
         command: Bool = false,
         shift: Bool = false,
+        option: Bool = false,
         context: Keys.Context
     ) -> Keys.Intent? {
         Keys.intent(
@@ -17,7 +18,7 @@ final class MainWindowKeysTests: XCTestCase {
             characters: characters,
             command: command,
             shift: shift,
-            option: false,
+            option: option,
             control: false,
             context: context
         )
@@ -80,9 +81,9 @@ final class MainWindowKeysTests: XCTestCase {
         }
     }
 
-    func testRenameAndDismissNeedASelectedSessionInTheList() {
+    func testRenameAndArchiveNeedASelectedSessionInTheList() {
         XCTAssertEqual(intent("r", command: true, context: list), .renameSelected)
-        XCTAssertEqual(intent(keyCode: Keys.deleteKey, command: true, context: list), .dismissSelected)
+        XCTAssertEqual(intent(keyCode: Keys.deleteKey, command: true, context: list), .archiveSelected)
         XCTAssertNil(intent("r", command: true, context: Keys.Context(pane: .sessions, hasSelection: false)))
         XCTAssertNil(intent("r", command: true, context: Keys.Context(pane: .settings)))
         // Command-Delete in the filter deletes text, not a session.
@@ -103,5 +104,32 @@ final class MainWindowKeysTests: XCTestCase {
         XCTAssertNil(intent("j", context: Keys.Context(pane: .settings)))
         XCTAssertNil(intent(keyCode: Keys.returnKey, context: Keys.Context(pane: .newSession)))
         XCTAssertNil(intent(keyCode: Keys.downArrow, context: Keys.Context(pane: .settings)))
+    }
+
+    func testGridKeysMoveTheSelectionAndTheCell() {
+        XCTAssertEqual(intent(keyCode: Keys.leftArrow, context: list), .moveSelectionAcross(-1))
+        XCTAssertEqual(intent(keyCode: Keys.rightArrow, context: list), .moveSelectionAcross(1))
+        // In the filter, left and right move the text cursor.
+        XCTAssertNil(intent(keyCode: Keys.leftArrow, context: filtering))
+        for (code, direction) in [(Keys.leftArrow, Keys.Direction.left), (Keys.rightArrow, .right),
+                                  (Keys.upArrow, .up), (Keys.downArrow, .down)] {
+            XCTAssertEqual(intent(keyCode: code, command: true, option: true, context: list), .moveCell(direction))
+            XCTAssertNil(intent(keyCode: code, command: true, option: true, context: renaming))
+        }
+        XCTAssertNil(intent(keyCode: Keys.upArrow, command: true, option: true,
+                            context: Keys.Context(pane: .sessions, hasSelection: false)))
+    }
+
+    func testPinArchiveViewRexAndDensityKeys() {
+        XCTAssertEqual(intent("p", command: true, context: list), .togglePin)
+        XCTAssertNil(intent("p", command: true, context: filtering))
+        XCTAssertEqual(intent("R", command: true, shift: true, context: list), .openSelected)
+        XCTAssertNil(intent("R", command: true, shift: true, context: Keys.Context(pane: .sessions, hasSelection: false)))
+        XCTAssertEqual(intent("A", command: true, shift: true, context: list), .toggleArchive)
+        XCTAssertEqual(intent("A", command: true, shift: true, context: Keys.Context(pane: .settings)), .toggleArchive)
+        XCTAssertEqual(intent("=", command: true, context: list), .changeDensity(1))
+        XCTAssertEqual(intent("+", command: true, shift: true, context: list), .changeDensity(1))
+        XCTAssertEqual(intent("-", command: true, context: list), .changeDensity(-1))
+        XCTAssertNil(intent("-", command: true, context: renaming))
     }
 }

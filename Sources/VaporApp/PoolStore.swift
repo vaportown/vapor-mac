@@ -242,6 +242,11 @@ final class PoolStore {
         onOpenMainWindow?(pane, taskId)
     }
 
+    /// Pin, order, archive, the person's titles, and project colours, kept on this Mac.
+    @ObservationIgnored let marks: SessionMarksStore
+    /// A rename asked for from the menu bar, started once the main window shows the session.
+    @ObservationIgnored var pendingRename: String?
+
     private let session: URLSession
     private let openVerificationURL: (URL) -> Void
     let allowConnections: Bool
@@ -346,6 +351,10 @@ final class PoolStore {
             logURL = FlightRecorder.defaultLogFileURL(homeDirectory: homeDir)
         }
         self.recorder = FlightRecorder(logFileURL: logURL)
+        self.marks = SessionMarksStore(
+            url: SessionMarksStore.fileURL(environment: env, allowConnections: allowConnections),
+            recorder: self.recorder
+        )
 
         if let envStatePath = env["VAPOR_MAC_STATE_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !envStatePath.isEmpty {

@@ -60,11 +60,11 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         switch command {
         case .open: return SessionActions.canOpenInRex(task)
         case .rename: return model.renamingTaskId == nil
-        case .dismiss: return !isEditingText
+        case .archive, .pin: return !isEditingText && !model.showsArchive
         }
     }
 
-    enum SessionCommand { case open, rename, dismiss }
+    enum SessionCommand { case open, rename, archive, pin }
 
     var isVisible: Bool { window?.isVisible == true }
     var isKey: Bool { window?.isKeyWindow == true }
@@ -79,6 +79,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         if let taskId {
             model.filter = ""
             model.select(taskId, store: store, reveal: true, pushCompactDetail: true)
+            if store.pendingRename == taskId, let task = model.selectedTask(store) {
+                model.beginRename(task, store: store)
+            }
+            store.pendingRename = nil
         } else if let pane {
             switch pane {
             case .newSession: model.showNewSession(store: store)
@@ -399,6 +403,26 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             model.cancelRename()
             model.compactShowsDetail = false
             model.pane = .sessions
+        case .moveSelectionAcross(let delta):
+            model.moveSelection(by: delta, store: store, across: true)
+        case .moveCell(let direction):
+            guard let task = model.selectedTask(store) else { return }
+            let row = max(1, model.gridColumns)
+            switch direction {
+            case .left: model.step(task, by: -1, store: store)
+            case .right: model.step(task, by: 1, store: store)
+            case .up: model.step(task, by: -row, store: store)
+            case .down: model.step(task, by: row, store: store)
+            }
+            model.revealsSelection = true
+        case .togglePin:
+            if let task = model.selectedTask(store), !model.showsArchive {
+                model.togglePin(task, store: store)
+            }
+        case .toggleArchive:
+            model.toggleArchive()
+        case .changeDensity(let delta):
+            model.density = model.density.stepped(delta)
         case .showForum:
             model.showForum()
         case .showPool:
@@ -422,11 +446,15 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             Task { await store.focusTask(task) }
         case .renameSelected:
             if let task = model.selectedTask(store) {
-                model.beginRename(task)
+                model.beginRename(task, store: store)
             }
-        case .dismissSelected:
+        case .archiveSelected:
             if let task = model.selectedTask(store) {
-                Task { await store.dismissTask(task) }
+                if model.showsArchive {
+                    model.unarchive(task, store: store)
+                } else {
+                    model.archive(task, store: store)
+                }
             }
         case .dispatch:
             if store.isConnected {
@@ -484,6 +512,10 @@ enum MainMenuBuilder {
         let view = NSMenu(title: "View")
         view.addItem(withTitle: "Sessions", action: #selector(AppDelegate.menuShowSessions(_:)), keyEquivalent: "1")
         view.addItem(withTitle: "Filter Sessions", action: #selector(AppDelegate.menuFocusFilter(_:)), keyEquivalent: "k")
+        let archived = view.addItem(withTitle: "Show Archived", action: #selector(AppDelegate.menuToggleArchive(_:)), keyEquivalent: "a")
+        archived.keyEquivalentModifierMask = [.command, .shift]
+        view.addItem(withTitle: "Larger Cells", action: #selector(AppDelegate.menuLargerCells(_:)), keyEquivalent: "=")
+        view.addItem(withTitle: "Smaller Cells", action: #selector(AppDelegate.menuSmallerCells(_:)), keyEquivalent: "-")
         view.addItem(.separator())
         let browser = view.addItem(withTitle: "Open VaporBrowser", action: #selector(AppDelegate.menuOpenBrowser(_:)), keyEquivalent: "b")
         browser.keyEquivalentModifierMask = [.command, .shift]
@@ -493,11 +525,13 @@ enum MainMenuBuilder {
         add(view, titled: "View", to: main)
 
         let session = NSMenu(title: "Session")
-        session.addItem(withTitle: "Open in Rex", action: #selector(AppDelegate.menuOpenSelected(_:)), keyEquivalent: "")
+        let rex = session.addItem(withTitle: "Open in Rex", action: #selector(AppDelegate.menuOpenSelected(_:)), keyEquivalent: "r")
+        rex.keyEquivalentModifierMask = [.command, .shift]
         session.addItem(withTitle: "Rename…", action: #selector(AppDelegate.menuRenameSelected(_:)), keyEquivalent: "r")
+        session.addItem(withTitle: "Pin or Unpin", action: #selector(AppDelegate.menuPinSelected(_:)), keyEquivalent: "p")
         session.addItem(.separator())
-        let dismiss = session.addItem(withTitle: "Hide from List", action: #selector(AppDelegate.menuDismissSelected(_:)), keyEquivalent: "\u{8}")
-        dismiss.keyEquivalentModifierMask = [.command]
+        let archive = session.addItem(withTitle: "Archive", action: #selector(AppDelegate.menuArchiveSelected(_:)), keyEquivalent: "\u{8}")
+        archive.keyEquivalentModifierMask = [.command]
         add(session, titled: "Session", to: main)
 
         let window = NSMenu(title: "Window")

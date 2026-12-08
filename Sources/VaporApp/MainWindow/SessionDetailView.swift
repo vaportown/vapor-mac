@@ -336,8 +336,8 @@ struct SessionDetailView: View {
     }
 }
 
-/// The strip above a session's detail: its mark and name, editable in place, with the way
-/// into Rex and the rest of its actions at the trailing edge.
+/// The strip above a session's panel: its mark and name, editable in place, the Rex button
+/// beside the name, the project chip, the rest of its actions, and the way back to the grid.
 struct SessionHeaderView: View {
     let task: TaskRecord
     @Bindable var store: PoolStore
@@ -347,7 +347,8 @@ struct SessionHeaderView: View {
     @FocusState private var renameFocused: Bool
     @State private var titleHovered = false
 
-    private var isRenaming: Bool { model.renamingTaskId == task.hostIdentity }
+    private var isRenaming: Bool { model.renamingTaskId == task.hostIdentity && !model.renameInCell }
+    private var title: String { store.marks.title(for: task) }
 
     var body: some View {
         let headerVisualSlot = VaporAppCoreBridge.shared.evaluateTaskSlot(.sessionDetailHeaderVisual, task: task)
@@ -369,25 +370,12 @@ struct SessionHeaderView: View {
                 titleButton
             }
 
+            rexButton
+
             Spacer(minLength: 8)
 
-            if SessionActions.canOpenInRex(task) {
-                Button {
-                    Task { await store.focusTask(task) }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("Open in Rex")
-                        VaporKeycap(token: .returnKey, highlighted: !task.needsYou)
-                    }
-                }
-                .buttonStyle(VaporActionButtonStyle(variant: task.needsYou ? .secondary : .inverted, compact: true))
-                .help("Bring this session's pane forward in Rex (Return)")
-                .accessibilityIdentifier("vapor.main.detail.open")
-            } else {
-                Text("Outside Rex")
-                    .font(VaporFont.regular(11))
-                    .foregroundStyle(VaporTheme.inkSubtle)
-                    .help("This session was started in a terminal Vapor did not open, so there is no pane to bring forward")
+            if !task.project.isEmpty {
+                ProjectChip(name: task.project, slot: store.marks.slot(for: task.project), maxWidth: 180)
             }
 
             VaporMenuTrigger(
@@ -409,27 +397,58 @@ struct SessionHeaderView: View {
                     .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .help("More actions")
             }
+
+            Button {
+                model.cancelRename()
+                model.selection = nil
+            } label: {
+                VaporGlyphIcon(glyph: .close, size: 12)
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .frame(width: 28, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(VaporToolButtonStyle())
+            .help("Close (Esc)")
+            .accessibilityLabel("Close session panel")
+            .accessibilityIdentifier("vapor.panel.close")
         }
+    }
+
+    /// Brings the session's pane forward in Rex. A session started in another terminal
+    /// has no pane, so the button stays and says why it cannot.
+    private var rexButton: some View {
+        let canOpen = SessionActions.canOpenInRex(task)
+        return Button {
+            Task { await store.focusTask(task) }
+        } label: {
+            VaporGlyphIcon(glyph: .terminal, size: 14)
+                .foregroundStyle(canOpen ? VaporTheme.ink : VaporTheme.inkSubtle)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(VaporToolButtonStyle())
+        .disabled(!canOpen)
+        .help(canOpen ? "Open in Rex" : "Started outside Rex")
+        .accessibilityLabel("Open in Rex")
+        .accessibilityHint(canOpen ? "" : "Started outside Rex")
+        .accessibilityIdentifier("vapor.panel.rex")
     }
 
     private var titleButton: some View {
         Button {
-            model.beginRename(task)
+            model.beginRename(task, store: store)
         } label: {
             HStack(spacing: 6) {
-                Text(TaskPresentation.title(task))
+                Text(title)
                     .font(VaporFont.regular(13))
                     .foregroundStyle(VaporTheme.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                if task.hasPinnedTitle {
-                    VaporGlyphIcon(glyph: .pin, size: 11)
-                        .foregroundStyle(VaporTheme.inkSubtle)
-                        .help("You named this session. Use Automatic Name in the menu hands it back.")
-                }
+                // Always shown for a name the person chose; on hover otherwise.
                 VaporGlyphIcon(glyph: .edit, size: 11)
                     .foregroundStyle(VaporTheme.inkSubtle)
-                    .opacity(titleHovered ? 1 : 0)
+                    .opacity(titleHovered || store.marks.hasPersonTitle(task) ? 1 : 0)
+                    .help(store.marks.hasPersonTitle(task) ? "You named this session. Use Automatic Name in the menu hands it back." : "")
             }
             .padding(.horizontal, 6)
             .frame(height: 24)
@@ -440,10 +459,11 @@ struct SessionHeaderView: View {
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
+        .layoutPriority(1)
         .onHover { titleHovered = $0 }
         .help("Rename (⌘R)")
         .accessibilityIdentifier("vapor.main.detail.title")
-        .accessibilityLabel("Session name: \(TaskPresentation.title(task)). Activate to rename.")
+        .accessibilityLabel("Session name: \(title). Activate to rename.")
     }
 
     private var renameField: some View {

@@ -1,0 +1,536 @@
+import Foundation
+
+// The session grid in the main window: where each cell sits, how a drag or a key moves it,
+// and which colour each project's chip takes. Everything here is pure, so the rules run in
+// the Linux tests; the app holds the marks in `SessionMarksFile` and draws the cells.
+
+// MARK: - Fractional keys
+
+/// Order keys that sort as plain byte strings and always leave room between two of them,
+/// so a move writes only the moved session (fractional indexing). Digits are base 62 in
+/// ASCII order, and a key never ends in `0`, which is what keeps a gap below every key.
+public enum FractionalKey {
+    static let digits: [UInt8] = Array("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".utf8)
+    private static let zero = digits[0]
+    private static let index: [UInt8: Int] = Dictionary(uniqueKeysWithValues: digits.enumerated().map { ($1, $0) })
+
+    /// True for a key this type could have made.
+    public static func isValid(_ key: String) -> Bool {
+        let bytes = Array(key.utf8)
+        guard let last = bytes.last, last != zero, bytes.count <= 256 else { return false }
+        return bytes.allSatisfy { index[$0] != nil }
+    }
+
+    /// Byte order, the order every device sorts keys in.
+    public static func precedes(_ a: String, _ b: String) -> Bool {
+        a.utf8.lexicographicallyPrecedes(b.utf8)
+    }
+
+    /// A key after `a` and before `b`. `nil` is an open end. When `b` does not sort after
+    /// `a` (two devices wrote the same key), `b` is ignored and the key goes after `a`.
+    public static func between(_ a: String?, _ b: String?) -> String {
+        let lower = a.map { Array($0.utf8) } ?? []
+        var upper = b.map { Array($0.utf8) }
+        if let u = upper, !lower.lexicographicallyPrecedes(u) { upper = nil }
+        return String(decoding: midpoint(lower, upper), as: UTF8.self)
+    }
+
+    /// `count` keys in ascending order between `a` and `b`, kept short by bisecting.
+    public static func spread(_ count: Int, after a: String?, before b: String?) -> [String] {
+        guard count > 0 else { return [] }
+        let mid = between(a, b)
+        let left = (count - 1) / 2
+        return spread(left, after: a, before: mid) + [mid] + spread(count - 1 - left, after: mid, before: b)
+    }
+
+    private static func midpoint(_ a: [UInt8], _ b: [UInt8]?) -> [UInt8] {
+        if let b {
+            var n = 0
+            while n < b.count, (n < a.count ? a[n] : zero) == b[n] { n += 1 }
+            if n > 0 {
+                return Array(b[..<n]) + midpoint(Array(a.dropFirst(n)), Array(b.dropFirst(n)))
+            }
+        }
+        let digitA = a.first.flatMap { index[$0] } ?? 0
+        let digitB = b.flatMap { $0.first.flatMap { index[$0] } } ?? digits.count
+        if digitB - digitA > 1 {
+            return [digits[(digitA + digitB + 1) / 2]]
+        }
+        if let b, b.count > 1 {
+            return [b[0]]
+        }
+        return [digits[digitA]] + midpoint(Array(a.dropFirst()), nil)
+    }
+}
+
+// MARK: - Marks
+
+/// A title the person typed for a session, which wins over the automatic one.
+public struct PersonTitle: Codable, Equatable, Sendable {
+    public var text: String
+    public var setAtMs: Int64
+
+    public init(text: String, setAtMs: Int64) {
+        self.text = text
+        self.setAtMs = setAtMs
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case text
+        case setAtMs = "set_at_ms"
+    }
+}
+
+/// What the person did to one session's cell: pinned it, moved it, archived it, or titled
+/// it. The shape of design's `session_ui` row, plus the ids a later import into the daemon
+/// needs to find the session.
+public struct SessionMark: Codable, Equatable, Sendable {
+    public var taskId: String
+    public var hostId: String?
+    public var sessionId: String?
+    public var pinned: Bool
+    public var gridKey: String?
+    public var archivedAtMs: Int64?
+    public var title: PersonTitle?
+    public var updatedAtMs: Int64
+
+    public init(taskId: String, hostId: String? = nil, sessionId: String? = nil, pinned: Bool = false,
+                gridKey: String? = nil, archivedAtMs: Int64? = nil, title: PersonTitle? = nil, updatedAtMs: Int64 = 0) {
+        self.taskId = taskId
+        self.hostId = hostId
+        self.sessionId = sessionId
+        self.pinned = pinned
+        self.gridKey = gridKey
+        self.archivedAtMs = archivedAtMs
+        self.title = title
+        self.updatedAtMs = updatedAtMs
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case taskId = "task_id"
+        case hostId = "host_id"
+        case sessionId = "session_id"
+        case pinned
+        case gridKey = "grid_key"
+        case archivedAtMs = "archived_at_ms"
+        case title
+        case updatedAtMs = "updated_at_ms"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        taskId = try c.decode(String.self, forKey: .taskId)
+        hostId = try c.decodeIfPresent(String.self, forKey: .hostId)
+        sessionId = try c.decodeIfPresent(String.self, forKey: .sessionId)
+        pinned = try c.decodeIfPresent(Bool.self, forKey: .pinned) ?? false
+        // A key this app could not have written is dropped rather than trusted to sort.
+        gridKey = try c.decodeIfPresent(String.self, forKey: .gridKey).flatMap { FractionalKey.isValid($0) ? $0 : nil }
+        archivedAtMs = try c.decodeIfPresent(Int64.self, forKey: .archivedAtMs)
+        title = try c.decodeIfPresent(PersonTitle.self, forKey: .title)
+            .flatMap { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        updatedAtMs = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? 0
+    }
+
+    public var isEmpty: Bool {
+        !pinned && gridKey == nil && archivedAtMs == nil && title == nil
+    }
+}
+
+/// A project's chip colour: one of the palette's slots, kept once assigned.
+public struct ProjectColour: Codable, Equatable, Sendable {
+    public enum ChosenBy: String, Codable, Sendable { case auto, person }
+
+    public var slot: Int
+    public var chosenBy: ChosenBy
+    public var firstSeenAtMs: Int64
+    /// When a session of this project last changed, to the day. Device-local: it decides
+    /// which slots are free.
+    public var lastActiveAtMs: Int64
+
+    public init(slot: Int, chosenBy: ChosenBy = .auto, firstSeenAtMs: Int64, lastActiveAtMs: Int64) {
+        self.slot = slot
+        self.chosenBy = chosenBy
+        self.firstSeenAtMs = firstSeenAtMs
+        self.lastActiveAtMs = lastActiveAtMs
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case slot
+        case chosenBy = "chosen_by"
+        case firstSeenAtMs = "first_seen_at_ms"
+        case lastActiveAtMs = "last_active_at_ms"
+    }
+}
+
+/// Everything the grid keeps on this Mac, as one versioned document.
+public struct SessionMarks: Codable, Equatable, Sendable {
+    public static let currentVersion = 1
+
+    public var version: Int
+    /// Keyed by the session's host-qualified id (`TaskRecord.hostIdentity`).
+    public var sessions: [String: SessionMark]
+    /// Keyed by project name.
+    public var projectColours: [String: ProjectColour]
+
+    public init(sessions: [String: SessionMark] = [:], projectColours: [String: ProjectColour] = [:]) {
+        self.version = Self.currentVersion
+        self.sessions = sessions
+        self.projectColours = projectColours
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case sessions
+        case projectColours = "project_colours"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        sessions = try c.decodeIfPresent([String: SessionMark].self, forKey: .sessions) ?? [:]
+        let colours = try c.decodeIfPresent([String: ProjectColour].self, forKey: .projectColours) ?? [:]
+        projectColours = colours.filter { ProjectPalette.slots.contains($0.value.slot) }
+    }
+
+    public func mark(_ subject: String) -> SessionMark? { sessions[subject] }
+
+    public func title(for task: TaskRecord) -> String? { sessions[task.hostIdentity]?.title?.text }
+
+    public func isArchived(_ task: TaskRecord) -> Bool { sessions[task.hostIdentity]?.archivedAtMs != nil }
+
+    public func isPinned(_ task: TaskRecord) -> Bool { sessions[task.hostIdentity]?.pinned == true }
+
+    /// Changes one session's mark, creating it on first use and dropping it when nothing
+    /// is left in it.
+    public mutating func update(_ task: TaskRecord, nowMs: Int64, _ change: (inout SessionMark) -> Void) {
+        var mark = sessions[task.hostIdentity]
+            ?? SessionMark(taskId: task.id, hostId: task.hostId, sessionId: task.sessionId)
+        change(&mark)
+        mark.updatedAtMs = nowMs
+        if mark.sessionId == nil { mark.sessionId = task.sessionId }
+        sessions[task.hostIdentity] = mark.isEmpty ? nil : mark
+    }
+}
+
+// MARK: - Layout
+
+/// A section of the grid. Missions arrive in a later change.
+public enum GridSection: String, CaseIterable, Sendable {
+    case pinned
+    case sessions
+    case recent
+    case archived
+
+    public var title: String {
+        switch self {
+        case .pinned: return "Pinned"
+        case .sessions: return "Sessions"
+        case .recent: return "Recent"
+        case .archived: return "Archived"
+        }
+    }
+
+    /// Where a person may drag cells to set their order.
+    public var isOrderedByPerson: Bool { self == .pinned || self == .sessions }
+}
+
+/// How finished sessions are grouped under Recent.
+public enum RecentDay: String, Sendable {
+    case today
+    case yesterday
+    case earlier
+
+    public var title: String {
+        switch self {
+        case .today: return "Today"
+        case .yesterday: return "Yesterday"
+        case .earlier: return "Earlier"
+        }
+    }
+
+    public static func of(_ secs: UInt64, startOfTodaySecs: UInt64) -> RecentDay {
+        if secs >= startOfTodaySecs { return .today }
+        if secs + 86_400 >= startOfTodaySecs { return .yesterday }
+        return .earlier
+    }
+}
+
+public struct SessionGridLayout: Equatable, Sendable {
+    public var pinned: [TaskRecord] = []
+    public var sessions: [TaskRecord] = []
+    public var recent: [TaskRecord] = []
+    public var archived: [TaskRecord] = []
+
+    public init(pinned: [TaskRecord] = [], sessions: [TaskRecord] = [], recent: [TaskRecord] = [], archived: [TaskRecord] = []) {
+        self.pinned = pinned
+        self.sessions = sessions
+        self.recent = recent
+        self.archived = archived
+    }
+
+    public func tasks(in section: GridSection) -> [TaskRecord] {
+        switch section {
+        case .pinned: return pinned
+        case .sessions: return sessions
+        case .recent: return recent
+        case .archived: return archived
+        }
+    }
+
+    public func section(of subject: String) -> GridSection? {
+        GridSection.allCases.first { tasks(in: $0).contains { $0.hostIdentity == subject } }
+    }
+
+    public var isEmpty: Bool { pinned.isEmpty && sessions.isEmpty && recent.isEmpty && archived.isEmpty }
+}
+
+public enum SessionGrid {
+    /// Finished sessions shown before "Show more", and how many each press adds.
+    public static let recentPage = 24
+
+    /// Places every session. `open` are sessions whose native session is open (needs
+    /// you, working, ready, launching) and `ended` those that ended, as the session list
+    /// groups them. A change of state never moves a cell within its section; a session
+    /// moves from Sessions to Recent once, when it ends.
+    public static func arrange(open: [TaskRecord], ended: [TaskRecord], marks: SessionMarks, archived: Bool) -> SessionGridLayout {
+        if archived {
+            let shown = (open + ended).filter { marks.isArchived($0) }
+            return SessionGridLayout(archived: shown.sorted {
+                let a = marks.sessions[$0.hostIdentity]?.archivedAtMs ?? 0
+                let b = marks.sessions[$1.hostIdentity]?.archivedAtMs ?? 0
+                return a != b ? a > b : $0.hostIdentity < $1.hostIdentity
+            })
+        }
+        let live = { (task: TaskRecord) in !marks.isArchived(task) }
+        let pinned = (open + ended).filter { live($0) && marks.isPinned($0) }
+        let sessions = open.filter { live($0) && !marks.isPinned($0) }
+        let recent = ended.filter { live($0) && !marks.isPinned($0) }.sorted {
+            $0.updatedAtSecs != $1.updatedAtSecs ? $0.updatedAtSecs > $1.updatedAtSecs : $0.hostIdentity < $1.hostIdentity
+        }
+        return SessionGridLayout(pinned: personOrder(pinned, marks: marks), sessions: personOrder(sessions, marks: marks), recent: recent)
+    }
+
+    /// Cells the person has not moved come first, newest started first, so a new session
+    /// enters at the start. Moved cells follow by key; equal keys from two devices fall
+    /// back to the id, so every device draws the same order.
+    public static func personOrder(_ tasks: [TaskRecord], marks: SessionMarks) -> [TaskRecord] {
+        tasks.sorted { a, b in
+            let ka = marks.sessions[a.hostIdentity]?.gridKey
+            let kb = marks.sessions[b.hostIdentity]?.gridKey
+            switch (ka, kb) {
+            case (nil, nil):
+                return a.createdAtSecs != b.createdAtSecs ? a.createdAtSecs > b.createdAtSecs : a.hostIdentity < b.hostIdentity
+            case (nil, _): return true
+            case (_, nil): return false
+            case let (ka?, kb?):
+                return ka != kb ? FractionalKey.precedes(ka, kb) : a.hostIdentity < b.hostIdentity
+            }
+        }
+    }
+
+    /// The order keyboard selection walks: every cell drawn, section by section.
+    public static func drawnOrder(_ layout: SessionGridLayout, archived: Bool, recentShown: Int) -> [TaskRecord] {
+        archived ? layout.archived : layout.pinned + layout.sessions + Array(layout.recent.prefix(recentShown))
+    }
+
+    /// The keys to write so that `subject` sits at `index` of `order` (the section's
+    /// cells in drawn order, the moved one included or arriving from another section).
+    /// Only the moved cell gets a new key, except that cells never moved before receive
+    /// keys once, in the order they are drawn, so the new place has neighbours to sit
+    /// between. Returns the changed keys by subject.
+    public static func keysForMove(subject: String, to index: Int, order: [String], keys: [String: String]) -> [String: String] {
+        let rest = order.filter { $0 != subject }
+        let target = min(max(index, 0), rest.count)
+        var changed: [String: String] = [:]
+        var current = keys
+        // Cells never moved are drawn first; they receive keys below the first moved one.
+        let unkeyedCount = rest.prefix { current[$0] == nil }.count
+        let tail = rest.dropFirst(unkeyedCount).map { current[$0] }
+        let tailKeys = tail.compactMap { $0 }
+        if tailKeys.count == tail.count, strictlyAscending(tailKeys) {
+            let fresh = FractionalKey.spread(unkeyedCount, after: nil, before: tailKeys.first)
+            for (s, k) in zip(rest.prefix(unkeyedCount), fresh) { current[s] = k; changed[s] = k }
+        } else {
+            // Equal or out-of-order keys (two devices moved at once): key the section
+            // again in the order it is drawn.
+            let fresh = FractionalKey.spread(rest.count, after: nil, before: nil)
+            for (s, k) in zip(rest, fresh) where current[s] != k { current[s] = k; changed[s] = k }
+        }
+        let before = target > 0 ? current[rest[target - 1]] : nil
+        let after = target < rest.count ? current[rest[target]] : nil
+        changed[subject] = FractionalKey.between(before, after)
+        return changed
+    }
+
+    private static func strictlyAscending(_ keys: [String]) -> Bool {
+        zip(keys, keys.dropFirst()).allSatisfy { FractionalKey.precedes($0, $1) }
+    }
+}
+
+// MARK: - Project colours
+
+/// Eight chip colours, most distinct first. Slots are 1 to 8; the app maps them to its
+/// dark and light steps.
+public enum ProjectPalette {
+    public static let slots = 1...8
+    /// A slot whose project changed within this window is held.
+    public static let activeWindowMs: Int64 = 30 * 86_400_000
+    /// Last-active stamps are stored to the day, so routine updates do not rewrite the file.
+    public static let activityStepMs: Int64 = 86_400_000
+
+    /// One project as the app sees it now.
+    public struct Sighting: Equatable, Sendable {
+        public let project: String
+        public let firstSeenAtMs: Int64
+        public let lastActiveAtMs: Int64
+
+        public init(project: String, firstSeenAtMs: Int64, lastActiveAtMs: Int64) {
+            self.project = project
+            self.firstSeenAtMs = firstSeenAtMs
+            self.lastActiveAtMs = lastActiveAtMs
+        }
+    }
+
+    /// What the app knows about each project from its sessions: the earliest start and
+    /// the latest change.
+    public static func sightings(_ tasks: [TaskRecord]) -> [Sighting] {
+        var seen: [String: (Int64, Int64)] = [:]
+        for task in tasks where !task.project.isEmpty {
+            let first = Int64(task.createdAtSecs) * 1000
+            let last = Int64(max(task.updatedAtSecs, task.createdAtSecs)) * 1000
+            if let (f, l) = seen[task.project] {
+                seen[task.project] = (min(f, first), max(l, last))
+            } else {
+                seen[task.project] = (first, last)
+            }
+        }
+        return seen.map { Sighting(project: $0.key, firstSeenAtMs: $0.value.0, lastActiveAtMs: $0.value.1) }
+    }
+
+    /// The slot a newly seen project takes: the lowest not held by a project active in
+    /// the last 30 days; when all are held, the one whose holders were least recently
+    /// active, then the one with fewer holders, then the lowest.
+    public static func freeSlot(_ rows: [String: ProjectColour], nowMs: Int64, excluding: String? = nil) -> Int {
+        var newest: [Int: Int64] = [:]
+        var holders: [Int: Int] = [:]
+        for (project, row) in rows where project != excluding {
+            newest[row.slot] = max(newest[row.slot] ?? .min, row.lastActiveAtMs)
+            holders[row.slot, default: 0] += 1
+        }
+        if let free = slots.first(where: { (newest[$0] ?? .min) < nowMs - activeWindowMs }) {
+            return free
+        }
+        // Equally recent slots: the one shared by fewer projects, so a batch of new
+        // projects spreads over the palette instead of piling onto one colour.
+        return slots.min {
+            (newest[$0] ?? .min, holders[$0] ?? 0, $0) < (newest[$1] ?? .min, holders[$1] ?? 0, $1)
+        } ?? slots.lowerBound
+    }
+
+    /// Gives every project without a colour one, in order of first sighting (then name),
+    /// and moves last-active stamps forward a day at a time. Returns true when `rows`
+    /// changed. A slot once given never changes here.
+    @discardableResult
+    public static func assign(_ rows: inout [String: ProjectColour], sightings: [Sighting], nowMs: Int64) -> Bool {
+        var changed = false
+        for s in sightings {
+            guard var row = rows[s.project] else { continue }
+            let stamped = s.lastActiveAtMs - s.lastActiveAtMs % activityStepMs
+            if stamped > row.lastActiveAtMs {
+                row.lastActiveAtMs = stamped
+                rows[s.project] = row
+                changed = true
+            }
+        }
+        let fresh = sightings.filter { rows[$0.project] == nil }.sorted {
+            $0.firstSeenAtMs != $1.firstSeenAtMs ? $0.firstSeenAtMs < $1.firstSeenAtMs : $0.project < $1.project
+        }
+        for s in fresh {
+            // A project seen now counts as active, so the next one takes another slot.
+            let active = max(s.lastActiveAtMs - s.lastActiveAtMs % activityStepMs, nowMs - nowMs % activityStepMs)
+            rows[s.project] = ProjectColour(slot: freeSlot(rows, nowMs: nowMs), firstSeenAtMs: s.firstSeenAtMs,
+                                            lastActiveAtMs: active)
+            changed = true
+        }
+        return changed
+    }
+
+    /// After rows from two devices meet: when two automatic rows hold one slot and both
+    /// projects were active in the last 30 days, the later-seen one (then the greater
+    /// name) moves to a free slot. Every device computes the same result from the same rows.
+    @discardableResult
+    public static func repair(_ rows: inout [String: ProjectColour], nowMs: Int64) -> [String] {
+        var moved: [String] = []
+        let recent = { (row: ProjectColour) in row.lastActiveAtMs >= nowMs - activeWindowMs }
+        while true {
+            let clash = Dictionary(grouping: rows.filter { $0.value.chosenBy == .auto && recent($0.value) }, by: { $0.value.slot })
+                .filter { $0.value.count > 1 }
+                .sorted { $0.key < $1.key }
+                .first
+            guard let (_, holders) = clash else { return moved }
+            let loser = holders.max {
+                ($0.value.firstSeenAtMs, $0.key) < ($1.value.firstSeenAtMs, $1.key)
+            }!
+            var row = loser.value
+            let slot = freeSlot(rows, nowMs: nowMs, excluding: loser.key)
+            // With every slot held there is nowhere better: the names tell them apart.
+            if slot == row.slot { return moved }
+            row.slot = slot
+            rows[loser.key] = row
+            moved.append(loser.key)
+            if moved.count > rows.count { return moved }
+        }
+    }
+}
+
+// MARK: - Densities
+
+/// Cell sizes. Every cell in a density has the same size, so the grid lays out from the
+/// count alone and no cell measures its text.
+public enum GridDensity: String, CaseIterable, Sendable {
+    case list
+    case compact
+    case standard
+    case large
+
+    public static let gap: Double = 8
+    /// Below this width the grid is one column of list rows.
+    public static let listBelowWidth: Double = 280
+
+    /// `width` is nil for list rows, which take the column's width.
+    public var cellWidth: Double? {
+        switch self {
+        case .list: return nil
+        case .compact: return 220
+        case .standard: return 280
+        case .large: return 360
+        }
+    }
+
+    public var cellHeight: Double {
+        switch self {
+        case .list: return 52
+        case .compact: return 72
+        case .standard: return 120
+        case .large: return 176
+        }
+    }
+
+    /// The density drawn in a column of `width` points.
+    public func effective(width: Double) -> GridDensity {
+        guard let cell = cellWidth, width >= Self.listBelowWidth, width >= cell else { return .list }
+        return self
+    }
+
+    public func columns(width: Double) -> Int {
+        guard let cell = effective(width: width).cellWidth else { return 1 }
+        return max(1, Int((width + Self.gap) / (cell + Self.gap)))
+    }
+
+    /// One step larger or smaller, stopping at either end.
+    public func stepped(_ delta: Int) -> GridDensity {
+        let all = Self.allCases
+        let index = all.firstIndex(of: self)! + delta
+        return all[min(max(index, 0), all.count - 1)]
+    }
+}

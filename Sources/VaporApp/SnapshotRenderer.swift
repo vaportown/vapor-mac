@@ -476,6 +476,9 @@ enum SnapshotRenderer {
             ("20-menu-bar-badge.png", {
                 AnyView(menuBarBadgeSheet())
             }),
+            ("82-menu-bar-row-menu.png", {
+                menuBarRowMenu(baseNow: baseNow)
+            }),
         ]
 
         var writtenPaths: [String] = []
@@ -585,7 +588,7 @@ enum SnapshotRenderer {
             nowSecs: baseNow, page: .pool,
             tasks: mainWindowTasks(nowSecs: baseNow), selectedProject: "vapor"
         )
-        let model = MainWindowModel()
+        let model = MainWindowModel(defaults: nil)
         model.syncSelection(store)
         model.select("task-long")
 
@@ -610,10 +613,9 @@ enum SnapshotRenderer {
             "titlebar_height=\(model.titlebarHeight)",
             "window_buttons_inset=\(model.windowButtonsInset)",
             "frame=\(Int(bounds.width))x\(Int(bounds.height))",
-            "hit_new_session=\(hit(MainWindowMetrics.sidebarWidth - 60, fromTop: mid))",
-            "hit_open_in_rex=\(hit(size.width - 90, fromTop: mid))",
-            "hit_title=\(hit(MainWindowMetrics.sidebarWidth + 80, fromTop: mid))",
-            "hit_empty_strip=\(hit(MainWindowMetrics.sidebarWidth + 420, fromTop: mid))",
+            "hit_new_session=\(hit(size.width / 2 - 60, fromTop: mid))",
+            "hit_title=\(hit(size.width / 2 + 80, fromTop: mid))",
+            "hit_empty_strip=\(hit(size.width / 2 + 330, fromTop: mid))",
             "hit_filter=\(hit(120, fromTop: model.titlebarHeight + 14))",
         ]
         let textURL = dirURL.appendingPathComponent("42-main-window-chrome.txt")
@@ -623,13 +625,13 @@ enum SnapshotRenderer {
 
     // MARK: - Main window
 
-    private typealias WindowSpec = (filename: String, size: CGSize, makeView: () -> AnyView)
+    typealias WindowSpec = (filename: String, size: CGSize, makeView: () -> AnyView)
 
     static func makeMainWindow(
         store: PoolStore,
         configure: (MainWindowModel, VaporOverlayCoordinator) -> Void = { _, _ in }
     ) -> AnyView {
-        let model = MainWindowModel()
+        let model = MainWindowModel(defaults: nil)
         let coordinator = VaporOverlayCoordinator()
         model.syncSelection(store)
         configure(model, coordinator)
@@ -686,6 +688,10 @@ enum SnapshotRenderer {
             ("30-main-needs-you.png", size, {
                 makeMainWindow(store: store(mainWindowTasks(nowSecs: baseNow)))
             }),
+            ("30a-main-needs-you-open.png", size, {
+                let s = store(mainWindowTasks(nowSecs: baseNow))
+                return makeMainWindow(store: s) { model, _ in model.select("task-q", store: s) }
+            }),
             ("31-main-working-session.png", size, {
                 makeMainWindow(store: store(mainWindowTasks(nowSecs: baseNow))) { model, _ in
                     model.select("task-long")
@@ -696,6 +702,13 @@ enum SnapshotRenderer {
                 return makeMainWindow(store: s) { model, _ in
                     model.filter = "mac"
                     model.syncSelection(s)
+                }
+            }),
+            ("32a-main-filter-open.png", size, {
+                let s = store(mainWindowTasks(nowSecs: baseNow))
+                return makeMainWindow(store: s) { model, _ in
+                    model.filter = "mac"
+                    model.select("task-long", store: s)
                 }
             }),
             ("33-main-new-session.png", size, {
@@ -784,7 +797,7 @@ enum SnapshotRenderer {
                 return makeMainWindow(store: s)
             }),
             ("39-main-narrow.png", MainWindowMetrics.minimumSize, {
-                makeMainWindow(store: store(mainWindowTasks(nowSecs: baseNow)))
+                makeMainWindow(store: store(mainWindowTasks(nowSecs: baseNow))) { model, _ in model.compactLayout = true }
             }),
             ("44-main-narrow-detail.png", MainWindowMetrics.minimumSize, {
                 let s = store(mainWindowTasks(nowSecs: baseNow))
@@ -852,11 +865,11 @@ enum SnapshotRenderer {
                 let s = store(mainWindowTasks(nowSecs: baseNow))
                 return makeMainWindow(store: s) { model, _ in
                     if let task = s.state.tasks.first(where: { $0.id == "task-long" }) {
-                        model.beginRename(task)
+                        model.beginRename(task, store: s)
                     }
                 }
             }),
-        ]
+        ] + gridSpecs(baseNow: baseNow)
     }
 
     static func makeRoot(
@@ -875,6 +888,12 @@ enum SnapshotRenderer {
         )
     }
 
+    /// `VAPOR_SNAPSHOT_APPEARANCE=light` draws the checkpoints in the light system
+    /// appearance, to check that nothing depends on the dark one.
+    static var snapshotAppearance: NSAppearance.Name {
+        ProcessInfo.processInfo.environment["VAPOR_SNAPSHOT_APPEARANCE"] == "light" ? .aqua : .darkAqua
+    }
+
     static func renderPNG<V: View>(
         view: V,
         to url: URL,
@@ -886,7 +905,7 @@ enum SnapshotRenderer {
 
         let hostingView = NSHostingView(rootView: view)
         hostingView.frame = frame
-        hostingView.appearance = NSAppearance(named: .darkAqua)
+        hostingView.appearance = NSAppearance(named: snapshotAppearance)
         hostingView.wantsLayer = true
 
         // Attach to a non-ordered offscreen window so AppKit-backed SwiftUI views
@@ -899,7 +918,7 @@ enum SnapshotRenderer {
         )
         window.isOpaque = false
         window.backgroundColor = .clear
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: snapshotAppearance)
         window.contentView = hostingView
         hostingView.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))

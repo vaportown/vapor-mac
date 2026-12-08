@@ -92,7 +92,8 @@ public enum VaporGlyph: String, Sendable {
     case globe = "\u{EB01}"        // cod-globe: Vapor Browser
     case history = "\u{EA82}" // cod-history
     case edit = "\u{EA73}"         // cod-edit: rename
-    case pin = "\u{EBA0}"          // cod-pinned: a name a person chose
+    case pin = "\u{EBA0}"          // cod-pinned: a name a person chose, a pinned session
+    case archive = "\u{EA98}"      // cod-archive: archived sessions
     case plug = "\u{EBE2}"         // cod-plug: extensions
     case window = "\u{EB7F}"       // cod-window: the main window
     case mic = "\u{EC12}"          // cod-mic: hold-to-speak live dictation

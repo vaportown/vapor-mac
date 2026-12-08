@@ -51,9 +51,17 @@ public enum MainWindowKeys {
         case showForum
         case openBrowser
         case moveSelection(Int)
+        /// Left and right in the grid; up and down are `moveSelection`, a row at a time.
+        case moveSelectionAcross(Int)
+        /// Command-Option with an arrow moves the selected cell.
+        case moveCell(Direction)
         case openSelected
         case renameSelected
-        case dismissSelected
+        case archiveSelected
+        case togglePin
+        case toggleArchive
+        /// Command-Plus and Command-Minus change the size of the grid's cells.
+        case changeDensity(Int)
         case dispatch
         case escape
     }
@@ -64,6 +72,20 @@ public enum MainWindowKeys {
     public static let deleteKey: UInt16 = 51
     public static let downArrow: UInt16 = 125
     public static let upArrow: UInt16 = 126
+    public static let leftArrow: UInt16 = 123
+    public static let rightArrow: UInt16 = 124
+
+    public enum Direction: Sendable, Equatable { case left, right, up, down }
+
+    private static func direction(_ keyCode: UInt16) -> Direction? {
+        switch keyCode {
+        case leftArrow: return .left
+        case rightArrow: return .right
+        case upArrow: return .up
+        case downArrow: return .down
+        default: return nil
+        }
+    }
 
     /// The meaning of a key press, or `nil` when the key should go on to whatever holds
     /// the keyboard.
@@ -83,12 +105,26 @@ public enum MainWindowKeys {
 
         // These AppKit actions belong to the editor/window and have no TUI equivalent.
         if command, shift, !option, !control, key == "b" { return .openBrowser }
+        let gridKeys = context.pane == .sessions && context.hasSelection && !context.isTyping
+        if command, shift, !option, !control {
+            if key == "r", gridKeys { return .openSelected }
+            if key == "a", !context.isRenaming { return .toggleArchive }
+        }
+        if command, option, !control, !shift, gridKeys, let direction = direction(keyCode) {
+            return .moveCell(direction)
+        }
+        if command, !option, !control, !context.isTyping, key == "=" || key == "+" { return .changeDensity(1) }
+        if commandOnly, !context.isTyping, key == "-" { return .changeDensity(-1) }
+        if plain, context.pane == .sessions, !context.isTyping, keyCode == leftArrow || keyCode == rightArrow {
+            return .moveSelectionAcross(keyCode == leftArrow ? -1 : 1)
+        }
         if commandOnly {
+            if key == "p", gridKeys { return .togglePin }
             if key == "f" { return .focusFilter }
             if key == "," { return .showSettings }
             if isReturn, context.pane == .newSession, !context.isComposerFocused { return .dispatch }
             if keyCode == deleteKey, context.pane == .sessions, context.hasSelection, !context.isTyping {
-                return .dismissSelected
+                return .archiveSelected
             }
         }
         guard plain || commandOnly else { return nil }

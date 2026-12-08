@@ -16,11 +16,13 @@ enum MarketingRenderer {
         try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
 
         let now: UInt64 = 1_765_000_600
-        // The main window: every session down the side, the selected one in full.
+        // The main window: every session in the grid, the selected one in the panel.
         let windowStore = makeStore(nowSecs: now, accounts: pool(nowSecs: now), tasks: activeTasks(nowSecs: now))
         let windowURL = dirURL.appendingPathComponent("window.png")
-        let windowModel = MainWindowModel()
-        windowModel.syncSelection(windowStore)
+        let windowModel = MainWindowModel(defaults: nil)
+        if let first = windowStore.state.tasks.first(where: \.needsYou) ?? windowStore.state.tasks.first {
+            windowModel.select(first.hostIdentity, store: windowStore)
+        }
         try SnapshotRenderer.renderMainWindowInChrome(store: windowStore, model: windowModel, to: windowURL)
 
         let scenes: [(filename: String, makeView: () -> AnyView)] = [

@@ -489,8 +489,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return mainWindowController?.canPerform(.open) == true
         case #selector(menuRenameSelected(_:)):
             return mainWindowController?.canPerform(.rename) == true
-        case #selector(menuDismissSelected(_:)):
-            return mainWindowController?.canPerform(.dismiss) == true
+        case #selector(menuArchiveSelected(_:)):
+            return mainWindowController?.canPerform(.archive) == true
+        case #selector(menuPinSelected(_:)):
+            return mainWindowController?.canPerform(.pin) == true
+        case #selector(menuToggleArchive(_:)), #selector(menuLargerCells(_:)), #selector(menuSmallerCells(_:)):
+            return mainWindowController?.isKey == true
         case #selector(menuFocusFilter(_:)):
             // From the panel this would close it and raise the window behind it.
             return mainWindowController?.isKey == true
@@ -515,12 +519,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func menuRenameSelected(_ sender: Any?) {
         guard let task = selectedSessionInMainWindow else { return }
-        mainWindowController?.model.beginRename(task)
+        mainWindowController?.model.beginRename(task, store: store)
     }
 
-    @objc func menuDismissSelected(_ sender: Any?) {
-        guard let task = selectedSessionInMainWindow else { return }
-        Task { await store.dismissTask(task) }
+    /// Archive keeps the session and its record; it only leaves the live grid.
+    @objc func menuArchiveSelected(_ sender: Any?) {
+        guard let task = selectedSessionInMainWindow, let model = mainWindowController?.model else { return }
+        model.archive(task, store: store)
+    }
+
+    @objc func menuPinSelected(_ sender: Any?) {
+        guard let task = selectedSessionInMainWindow, let model = mainWindowController?.model else { return }
+        model.togglePin(task, store: store)
+    }
+
+    @objc func menuToggleArchive(_ sender: Any?) {
+        mainWindowController?.model.toggleArchive()
+    }
+
+    @objc func menuLargerCells(_ sender: Any?) {
+        guard let model = mainWindowController?.model else { return }
+        model.density = model.density.stepped(1)
+    }
+
+    @objc func menuSmallerCells(_ sender: Any?) {
+        guard let model = mainWindowController?.model else { return }
+        model.density = model.density.stepped(-1)
     }
 
     func applicationWillTerminate(_ notification: Notification) {
