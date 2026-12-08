@@ -107,6 +107,9 @@ public struct SurfaceFeed: Sendable {
     private var taskEvents = EventLog()
     private var poolEvents = EventLog()
     private var minimumTaskRefresh: UInt64 = 0
+    /// Set by each (re)connect; the next confirmed session list clears requests left open
+    /// across the gap.
+    private var dropOpenApprovalsOnTasks = false
     public init() {}
     public mutating func requireTaskRefresh(_ generation: UInt64) {
         minimumTaskRefresh = max(minimumTaskRefresh, generation)
@@ -116,6 +119,7 @@ public struct SurfaceFeed: Sendable {
         switch frame.change {
         case .connecting: PoolReducer.markConnecting(state: &state)
         case .connected:
+            dropOpenApprovalsOnTasks = true
             if case .connected = state.connection {} else { PoolReducer.markConnected(state: &state) }
         case .reconnecting(let attempt, let delay): state.connection = .reconnecting(attempt: attempt, nextRetrySecs: delay)
         case .stopped: PoolReducer.markDisconnected(state: &state)
@@ -152,6 +156,10 @@ public struct SurfaceFeed: Sendable {
                 if taskEvents.replay(after: frame.startedSequence, onto: &merged) {
                     state.tasks = merged.tasks
                     update.confirmedTasks = true
+                    if dropOpenApprovalsOnTasks {
+                        dropOpenApprovalsOnTasks = false
+                        state.dropOpenApprovals()
+                    }
                 } else { update.needsBaseline = true }
             case .projects(let rows): PoolReducer.setProjects(state: &state, projects: rows); update.confirmedCatalog = true
             case .hosts(let rows): PoolReducer.setHosts(state: &state, hosts: rows); update.confirmedCatalog = true

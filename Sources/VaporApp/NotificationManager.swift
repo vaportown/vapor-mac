@@ -66,6 +66,19 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 
+    /// Withdraws every delivered needs-you notification except `keep`: on launch, the ones
+    /// an earlier run left for sessions that no longer need the person.
+    func withdrawNeedsYou(except keep: Set<String>) {
+        guard Self.isBundledApp else { return }
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let stale = await center.deliveredNotifications().map(\.request.identifier).filter {
+                $0.hasPrefix("needs_you:") && !keep.contains($0)
+            }
+            if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
+        }
+    }
+
     /// `true` when macOS shows Vapor's notifications as alerts, which stay on screen until
     /// dismissed. Banners leave after a few seconds; only the person can change the style.
     func showsPersistentAlerts() async -> Bool? {

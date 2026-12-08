@@ -269,9 +269,17 @@ public struct NotificationPolicy: Equatable, Sendable {
             return nil
         }
         lastEmittedAt[key] = nowSecs
-        let message = attention.message.trimmingCharacters(in: .whitespacesAndNewlines)
-        var body = message.isEmpty ? attention.kind.label : "\(attention.kind.label): \(message)"
-        if attention.kind == .permission, let approval {
+        return Self.needsYouIntent(task: task, approval: approval)
+    }
+
+    /// The notification for a session that needs you: what it is waiting on and, for an
+    /// approval Vapor left to the person, the request and the judge's reason.
+    public static func needsYouIntent(task: TaskRecord, approval: ApprovalRecord?) -> NotificationIntent {
+        let attention = task.attention
+        let kind = attention?.kind.label ?? "Needs you"
+        let message = attention?.message.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        var body = message.isEmpty ? kind : "\(kind): \(message)"
+        if attention?.kind == .permission, let approval {
             // Say what is being asked, and why Vapor left it to the person.
             body = ApprovalPresentation.question(approval)
             if let rationale = approval.rationale?.trimmingCharacters(in: .whitespacesAndNewlines), !rationale.isEmpty {
@@ -414,8 +422,19 @@ public struct PoolState: Equatable, Sendable {
     }
 
     /// The approval request this task's session is waiting on, if that is why it needs you.
+    /// Only while the session waits on a permission: an escalated copy whose final copy was
+    /// missed must not describe a later, different wait.
     public func escalatedApproval(for task: TaskRecord) -> ApprovalRecord? {
-        SessionKey(task: task).flatMap { activity.escalated(for: $0) }
+        guard task.needsYou, task.attention?.kind == .permission else { return nil }
+        return SessionKey(task: task).flatMap { activity.escalated(for: $0) }
+    }
+
+    /// After a reconnect: drops requests left open across the gap, which get no final copy,
+    /// unless their session is waiting on a permission now.
+    public mutating func dropOpenApprovals() {
+        activity.dropOpen(keeping: tasks.compactMap { task in
+            task.needsYou && task.attention?.kind == .permission ? SessionKey(task: task) : nil
+        })
     }
 
     public func accountLabel(for accountId: String, hostId: String? = nil) -> String {

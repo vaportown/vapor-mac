@@ -87,6 +87,16 @@ public enum ApprovalState: Equatable, Hashable, Sendable, Codable {
         }
     }
 
+    /// How far along a request is: reviewing, then escalated, then answered one way or
+    /// another. A copy that ranks lower than the one held arrived out of order.
+    var rank: Int {
+        switch self {
+        case .reviewing, .other: return 0
+        case .escalated: return 1
+        case .approved, .answered, .withdrawn: return 2
+        }
+    }
+
     /// Nothing more will happen to the request.
     public var isFinal: Bool {
         switch self {
@@ -266,7 +276,7 @@ public struct SessionActivityLog: Equatable, Sendable {
         let key = SessionKey(hostId: hostId, sessionId: record.sessionId)
         var rows = approvals[key] ?? [:]
         if let existing = rows[record.approvalId] {
-            if existing.state.isFinal && !record.state.isFinal { return }
+            if record.state.rank < existing.state.rank { return }
             if let old = existing.decidedAtSecs, let new = record.decidedAtSecs, new < old { return }
         }
         rows[record.approvalId] = record
@@ -293,25 +303,54 @@ public struct SessionActivityLog: Equatable, Sendable {
         touch(key, at: receipt.committedAtSecs)
     }
 
+    /// The keys a session's rows may sit under. A local daemon sends events with no host
+    /// but stamps its host id on the session records it lists, and a session listed with no
+    /// host matches any host: the same leniency `PoolReducer` gives task ids.
+    func keys(sessionId: String, hostId: String?) -> [SessionKey] {
+        let all = Set(approvals.keys).union(switches.keys)
+        return all.filter { key in
+            key.sessionId == sessionId && (key.hostId == nil || hostId == nil || key.hostId == hostId)
+        }.sorted { ($0.hostId ?? "") < ($1.hostId ?? "") }
+    }
+
     /// The session's rows, newest first.
     public func entries(for key: SessionKey) -> [SessionActivityEntry] {
-        var rows = (approvals[key]?.values).map { $0.map { SessionActivityEntry(kind: .approval($0)) } } ?? []
-        rows += (switches[key] ?? []).map { SessionActivityEntry(kind: .switched($0)) }
+        var rows: [SessionActivityEntry] = []
+        for key in keys(sessionId: key.sessionId, hostId: key.hostId) {
+            rows += (approvals[key]?.values).map { $0.map { SessionActivityEntry(kind: .approval($0)) } } ?? []
+            rows += (switches[key] ?? []).map { SessionActivityEntry(kind: .switched($0)) }
+        }
         return rows.sorted { lhs, rhs in
             lhs.atSecs != rhs.atSecs ? lhs.atSecs > rhs.atSecs : lhs.id > rhs.id
         }
     }
 
-    /// The request a person is being asked to answer in this session, if any.
+    /// The newest escalated request in this session.
     public func escalated(for key: SessionKey) -> ApprovalRecord? {
-        approvals[key]?.values
-            .filter { $0.state == .escalated }
-            .max { $0.requestedAtSecs < $1.requestedAtSecs }
+        keys(sessionId: key.sessionId, hostId: key.hostId)
+            .flatMap { approvals[$0]?.values.filter { $0.state == .escalated } ?? [] }
+            .max { ($0.requestedAtSecs, $0.approvalId) < ($1.requestedAtSecs, $1.approvalId) }
     }
 
     /// How many requests Vapor approved by itself in this session.
     public func approvedByVaporCount(for key: SessionKey) -> Int {
-        approvals[key]?.values.filter { $0.state == .approved }.count ?? 0
+        keys(sessionId: key.sessionId, hostId: key.hostId)
+            .reduce(0) { $0 + (approvals[$1]?.values.filter { $0.state == .approved }.count ?? 0) }
+    }
+
+    /// Drops requests that were still open when the connection was lost, unless their
+    /// session is waiting on the person now. The daemon does not resend a request's final
+    /// copy after a reconnect, so an open copy kept past one would never close.
+    public mutating func dropOpen(keeping waiting: [SessionKey]) {
+        for key in Array(approvals.keys) {
+            let stillWaiting = waiting.contains { other in
+                other.sessionId == key.sessionId
+                    && (other.hostId == nil || key.hostId == nil || other.hostId == key.hostId)
+            }
+            guard !stillWaiting, var rows = approvals[key] else { continue }
+            rows = rows.filter { $0.value.state.isFinal }
+            approvals[key] = rows.isEmpty ? nil : rows
+        }
     }
 
     private mutating func touch(_ key: SessionKey, at secs: UInt64) {
@@ -383,7 +422,7 @@ public struct NeedsYouReminders: Equatable, Sendable {
 
     public struct Open: Equatable, Sendable {
         public let identifier: String
-        public let sinceSecs: UInt64
+        public var sinceSecs: UInt64
         public var notifiedAtSecs: UInt64
         public var reminders: Int
         public var seen: Bool
@@ -414,27 +453,41 @@ public struct NeedsYouReminders: Equatable, Sendable {
         for key in open.keys { open[key]?.seen = true }
     }
 
-    /// Compares the sessions that need you now with the open notifications. Returns the
-    /// identifiers to withdraw: sessions whose request was answered on any path, or that
-    /// were removed.
-    public mutating func reconcile(needsYou tasks: [TaskRecord]) -> [String] {
-        let current = Dictionary(
-            tasks.map { (Self.identifier(for: $0), $0.attention?.sinceSecs ?? 0) },
-            uniquingKeysWith: { first, _ in first }
-        )
-        var withdrawn: [String] = []
-        for (identifier, entry) in open {
-            if let since = current[identifier], since == entry.sinceSecs { continue }
-            // A new request in the same session gets a notification of its own from the
-            // reducer under the same identifier; the old one is gone either way.
-            open[identifier] = nil
-            if current[identifier] == nil { withdrawn.append(identifier) }
+    /// Compares the sessions that need you now with the open notifications.
+    ///
+    /// Returns the identifiers to withdraw, for sessions whose request was answered on any
+    /// path or that were removed, and the sessions whose request changed under an open
+    /// notification. Those need their notification refreshed even when the reducer's
+    /// cooldown held back a new one, or the banner would keep showing the old request.
+    public mutating func reconcile(needsYou tasks: [TaskRecord]) -> (withdraw: [String], refresh: [TaskRecord]) {
+        var current: [String: TaskRecord] = [:]
+        for task in tasks where current[Self.identifier(for: task)] == nil {
+            current[Self.identifier(for: task)] = task
         }
-        return withdrawn.sorted()
+        var withdrawn: [String] = []
+        var refresh: [TaskRecord] = []
+        for (identifier, entry) in open {
+            guard let task = current[identifier] else {
+                open[identifier] = nil
+                withdrawn.append(identifier)
+                continue
+            }
+            let since = task.attention?.sinceSecs ?? 0
+            if since != entry.sinceSecs {
+                open[identifier]?.sinceSecs = since
+                refresh.append(task)
+            }
+        }
+        return (withdrawn.sorted(), refresh.sorted { $0.hostIdentity < $1.hostIdentity })
     }
 
     /// Reminders due at `nowSecs`, for sessions still waiting that nobody has looked at.
-    public mutating func due(needsYou tasks: [TaskRecord], nowSecs: UInt64) -> [NotificationIntent] {
+    /// `approval` gives the request a session waits on, so a reminder repeats what is asked.
+    public mutating func due(
+        needsYou tasks: [TaskRecord],
+        nowSecs: UInt64,
+        approval: (TaskRecord) -> ApprovalRecord? = { _ in nil }
+    ) -> [NotificationIntent] {
         var intents: [NotificationIntent] = []
         for task in tasks {
             let identifier = Self.identifier(for: task)
@@ -445,13 +498,13 @@ public struct NeedsYouReminders: Equatable, Sendable {
             entry.notifiedAtSecs = nowSecs
             open[identifier] = entry
             let waited = nowSecs >= entry.sinceSecs ? nowSecs - entry.sinceSecs : 0
-            let message = task.attention?.message.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let base = NotificationPolicy.needsYouIntent(task: task, approval: approval(task))
             intents.append(NotificationIntent(
                 identifier: identifier,
-                title: "Needs you · \(TaskPresentation.title(task))",
-                body: "Waiting \(Self.minutes(waited)). " + (message.isEmpty ? "Open the session to answer." : message),
-                category: NotificationPolicy.needsYouCategory,
-                accountId: task.accountId ?? ""
+                title: base.title,
+                body: "Waiting \(Self.minutes(waited)). \(base.body)",
+                category: base.category,
+                accountId: base.accountId
             ))
         }
         return intents

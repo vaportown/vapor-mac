@@ -130,7 +130,9 @@ final class ApprovalsTests: XCTestCase {
     func testTheSameSessionIdOnAnotherMacIsAnotherSession() {
         var state = connected()
         _ = PoolReducer.reduce(state: &state, event: .approvalUpdated(record(state: .approved)), nowSecs: 1_000, hostId: "mac-b")
-        XCTAssertTrue(state.activity(for: task()).isEmpty)
+        var onA = task()
+        onA.hostId = "mac-a"
+        XCTAssertTrue(state.activity(for: onA).isEmpty)
         var onB = task()
         onB.hostId = "mac-b"
         XCTAssertEqual(state.activity(for: onB).count, 1)
@@ -231,18 +233,106 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(reminders.due(needsYou: [open], nowSecs: 10_000).isEmpty)
     }
 
-    func testAnAnsweredRequestIsWithdrawnAndANewOneInTheSameSessionIsNot() {
+    func testAnAnsweredRequestIsWithdrawn() {
         var reminders = NeedsYouReminders()
         let open = waiting()
         reminders.posted(intent(for: open), sinceSecs: 1_000, nowSecs: 1_000)
-
-        // A new request replaces the old one under the same identifier: nothing to withdraw.
-        XCTAssertEqual(reminders.reconcile(needsYou: [waiting(since: 2_000)]), [])
+        XCTAssertEqual(reminders.reconcile(needsYou: [open]).withdraw, [])
+        XCTAssertEqual(reminders.reconcile(needsYou: []).withdraw, ["needs_you:task-1"])
         XCTAssertTrue(reminders.open.isEmpty)
-
-        reminders.posted(intent(for: open), sinceSecs: 2_000, nowSecs: 2_000)
-        XCTAssertEqual(reminders.reconcile(needsYou: [waiting(since: 2_000)]), [])
-        XCTAssertEqual(reminders.reconcile(needsYou: []), ["needs_you:task-1"])
         XCTAssertTrue(reminders.due(needsYou: [], nowSecs: 99_999).isEmpty)
+    }
+
+    /// Regression: a second request inside the reducer's 20 s cooldown got no notification
+    /// of its own, and dropping the open entry left the first banner up for good.
+    func testANewRequestUnderAnOpenNotificationIsRefreshedNotForgotten() {
+        var reminders = NeedsYouReminders()
+        reminders.posted(intent(for: waiting()), sinceSecs: 1_000, nowSecs: 1_000)
+
+        let next = waiting(since: 1_010)
+        let changes = reminders.reconcile(needsYou: [next])
+        XCTAssertEqual(changes.withdraw, [])
+        XCTAssertEqual(changes.refresh.map(\.id), ["task-1"])
+        XCTAssertEqual(reminders.open["needs_you:task-1"]?.sinceSecs, 1_010, "kept and moved to the new request")
+        XCTAssertTrue(reminders.reconcile(needsYou: [next]).refresh.isEmpty, "refreshed once")
+        XCTAssertEqual(reminders.reconcile(needsYou: []).withdraw, ["needs_you:task-1"])
+    }
+
+    func testARemindersBodyRepeatsTheRequest() {
+        var reminders = NeedsYouReminders()
+        let open = task(attention: TaskAttention(kind: .permission, message: "Waiting to approve a command", sinceSecs: 1_000))
+        reminders.posted(intent(for: open), sinceSecs: 1_000, nowSecs: 1_000)
+        let due = reminders.due(needsYou: [open], nowSecs: 1_600) { _ in
+            self.record(state: .escalated, rationale: "It posts to a third-party service.")
+        }
+        XCTAssertEqual(due.first?.body, "Waiting 10 minutes. Approve to run: npm run seo:indexnow\nIt posts to a third-party service.")
+    }
+
+    // MARK: - Review regressions
+
+    /// Regression: a local daemon sends events with no host but stamps its host id on the
+    /// sessions it lists, so keying by (nil, session) hid every row from the session view.
+    func testALocalEventWithNoHostShowsOnAHostStampedSession() {
+        var state = connected()
+        var stamped = task(attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_001))
+        stamped.hostId = "this-mac"
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(stamped), nowSecs: 1_000)
+        _ = PoolReducer.reduce(state: &state, event: .approvalUpdated(record(state: .escalated)), nowSecs: 1_001)
+        _ = PoolReducer.reduce(state: &state, event: .handoffCommitted(HandoffReceipt(
+            sessionId: "wrap-1", swapEpoch: 1, fromAccount: "a", toAccount: "b", toProvider: .claude, committedAtSecs: 1_002
+        )), nowSecs: 1_002)
+        XCTAssertEqual(state.activity(for: stamped).count, 2)
+        XCTAssertEqual(state.escalatedApproval(for: stamped)?.approvalId, "wrap-1/1")
+        // A different Mac's record for the same session id stays out.
+        _ = PoolReducer.reduce(state: &state, event: .approvalUpdated(record("wrap-1/9", state: .approved)), nowSecs: 1_003, hostId: "other-mac")
+        XCTAssertEqual(state.activity(for: stamped).count, 2)
+    }
+
+    /// Regression: a `reviewing` copy arriving late replaced an `escalated` one.
+    func testALateReviewingDoesNotUndoAnEscalation() {
+        var log = SessionActivityLog()
+        log.apply(record(state: .escalated, requestedAt: 1_000, decidedAt: 1_005), hostId: nil)
+        log.apply(record(state: .reviewing, requestedAt: 1_000), hostId: nil)
+        XCTAssertEqual(log.escalated(for: SessionKey(hostId: nil, sessionId: "wrap-1"))?.state, .escalated)
+        log.apply(record(state: .answered, requestedAt: 1_000, decidedAt: 1_009), hostId: nil)
+        XCTAssertNil(log.escalated(for: SessionKey(hostId: nil, sessionId: "wrap-1")))
+    }
+
+    func testAnEscalationOnlyDescribesASessionWaitingOnAPermissionAndTheNewestWins() {
+        var state = connected()
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(task()), nowSecs: 1_000)
+        _ = PoolReducer.reduce(state: &state, event: .approvalUpdated(record("wrap-1/1", state: .escalated, requestedAt: 1_000)), nowSecs: 1_000)
+        _ = PoolReducer.reduce(state: &state, event: .approvalUpdated(record("wrap-1/2", state: .escalated, summary: "git push", requestedAt: 1_100)), nowSecs: 1_100)
+        XCTAssertNil(state.escalatedApproval(for: task()), "not waiting")
+        XCTAssertNil(state.escalatedApproval(for: task(attention: TaskAttention(kind: .question, message: "?", sinceSecs: 1_100))))
+        let waitingOnPermission = task(attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_100))
+        XCTAssertEqual(state.escalatedApproval(for: waitingOnPermission)?.summary, "git push")
+    }
+
+    /// Regression: a request left open across a disconnect never got its final copy and
+    /// showed as open forever.
+    func testAReconnectDropsRequestsLeftOpenUnlessTheSessionIsWaiting() throws {
+        var state = PoolState(), feed = SurfaceFeed()
+        func apply(_ raw: String) throws {
+            _ = feed.apply(try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 2_000)
+        }
+        PoolReducer.setTasks(state: &state, tasks: [task(), task("task-2", session: "wrap-2")])
+        state.activity.apply(record("wrap-1/1", state: .reviewing), hostId: nil)
+        state.activity.apply(record("wrap-1/2", state: .approved, decidedAt: 1_001), hostId: nil)
+        state.activity.apply(record("wrap-2/1", session: "wrap-2", state: .escalated), hostId: nil)
+
+        // A live refresh while connected keeps a request Vapor is still reviewing.
+        let unchanged = String(decoding: try JSONEncoder().encode(state.tasks), as: UTF8.self)
+        try apply(#"{"kind":"http","sequence":1,"status":200,"resource":"tasks","body":\#(unchanged)}"#)
+        XCTAssertEqual(state.activity(for: task()).count, 2)
+
+        try apply(#"{"kind":"reconnecting","sequence":2,"attempt":1,"delay_ms":1000}"#)
+        try apply(#"{"kind":"connected","sequence":3}"#)
+        let second = task("task-2", session: "wrap-2", attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000))
+        let rows = String(decoding: try JSONEncoder().encode([task(), second]), as: UTF8.self)
+        try apply(#"{"kind":"http","sequence":4,"started_sequence":3,"status":200,"resource":"tasks","body":\#(rows)}"#)
+
+        XCTAssertEqual(state.activity(for: task()).map(\.id), ["approval:wrap-1/2"], "the open copy is gone, the answer stays")
+        XCTAssertEqual(state.escalatedApproval(for: second)?.approvalId, "wrap-2/1", "still waiting, so kept")
     }
 }

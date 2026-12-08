@@ -149,6 +149,10 @@ struct SettingsView: View {
                     .task(id: notificationsToggle) {
                         showsPersistentAlerts = await NotificationManager.shared.showsPersistentAlerts()
                     }
+                    // The person may have changed the style in System Settings and come back.
+                    .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                        Task { showsPersistentAlerts = await NotificationManager.shared.showsPersistentAlerts() }
+                    }
 
                     VaporHairline()
 

@@ -74,6 +74,9 @@ final class PoolStore {
     var nowSecs: UInt64 = UInt64(Date().timeIntervalSince1970)
     @ObservationIgnored private var reminders = NeedsYouReminders()
     @ObservationIgnored private var reminderTask: Task<Void, Never>?
+    /// Needs-you notifications left in Notification Center by an earlier run are cleared once,
+    /// when the first session list arrives.
+    @ObservationIgnored private var clearedEarlierNotifications = false
     var isBusy = false
     var isSyncingUsage = false
     var errorMessage: String? {
@@ -935,6 +938,12 @@ final class PoolStore {
             }
         }
         deliver(result.intents)
+        if result.confirmedTasks, state.hasInitialSnapshot, !clearedEarlierNotifications {
+            clearedEarlierNotifications = true
+            NotificationManager.shared.withdrawNeedsYou(
+                except: Set(state.needsYouTasks.map(NeedsYouReminders.identifier(for:)))
+            )
+        }
         notifyBadgeIfNeeded()
     }
 
@@ -2281,17 +2290,29 @@ final class PoolStore {
     /// answered on any path and keeps the reminder clock running while any are open.
     private func deliver(_ intents: [NotificationIntent]) {
         let needsYou = state.needsYouTasks
-        let withdrawn = reminders.reconcile(needsYou: needsYou)
-        NotificationManager.shared.withdraw(withdrawn)
+        let changes = reminders.reconcile(needsYou: needsYou)
+        NotificationManager.shared.withdraw(changes.withdraw)
         guard notificationsEnabled else { return }
         let now = UInt64(Date().timeIntervalSince1970)
+        var posted = Set<String>()
         for intent in intents {
             NotificationManager.shared.post(intent)
+            posted.insert(intent.identifier)
             if intent.category == NotificationPolicy.needsYouCategory,
                let task = needsYou.first(where: { NeedsYouReminders.identifier(for: $0) == intent.identifier }) {
                 reminders.posted(intent, sinceSecs: task.attention?.sinceSecs ?? 0, nowSecs: now)
             }
         }
+        // A new request under an open notification, held back by the reducer's cooldown:
+        // replace the banner so it shows what is asked now.
+        for task in changes.refresh {
+            let intent = NotificationPolicy.needsYouIntent(task: task, approval: state.escalatedApproval(for: task))
+            guard !posted.contains(intent.identifier) else { continue }
+            NotificationManager.shared.post(intent)
+            reminders.posted(intent, sinceSecs: task.attention?.sinceSecs ?? 0, nowSecs: now)
+        }
+        // macOS shows no banner while the panel is open, and the person is looking at it.
+        if isPopoverOpen { reminders.markSeen() }
         if reminders.open.isEmpty {
             reminderTask?.cancel()
             reminderTask = nil
@@ -2309,7 +2330,8 @@ final class PoolStore {
     private func remindIfDue() {
         guard notificationsEnabled else { return }
         let now = UInt64(Date().timeIntervalSince1970)
-        for intent in reminders.due(needsYou: state.needsYouTasks, nowSecs: now) {
+        let state = self.state
+        for intent in reminders.due(needsYou: state.needsYouTasks, nowSecs: now, approval: { state.escalatedApproval(for: $0) }) {
             NotificationManager.shared.post(intent)
         }
     }
