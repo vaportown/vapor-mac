@@ -314,7 +314,7 @@ final class PoolStore {
          clearCloudToken: (() -> Void)? = nil, unlinkCloudHost: ((String, DaemonEndpoint) async throws -> Void)? = nil,
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
-         localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil) {
+         localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil) {
         let env = environment ?? ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
         let homeDir = NSHomeDirectory()
@@ -351,10 +351,9 @@ final class PoolStore {
             logURL = FlightRecorder.defaultLogFileURL(homeDirectory: homeDir)
         }
         self.recorder = FlightRecorder(logFileURL: logURL)
-        self.marks = SessionMarksStore(
-            url: SessionMarksStore.fileURL(environment: env, allowConnections: allowConnections),
-            recorder: self.recorder
-        )
+        // The marks file is given by the one caller that runs the real app; every other
+        // store (renders, journeys, tests) keeps its marks in memory.
+        self.marks = SessionMarksStore(url: marksURL, recorder: self.recorder)
 
         if let envStatePath = env["VAPOR_MAC_STATE_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !envStatePath.isEmpty {
@@ -1260,19 +1259,6 @@ final class PoolStore {
         } catch {
             showNotice(VaporNotice(tone: .warning, message: error.localizedDescription))
             recorder.record(level: .warn, event: "\(event)_failed", detail: error.localizedDescription)
-        }
-    }
-
-    func dismissTask(_ task: TaskRecord) async {
-        let destination = client
-        await performBusyAction {
-            let resp = try await destination.dismissTask(id: task.id, hostId: task.hostId)
-            guard destination.mode == self.connectionMode, !Task.isCancelled else { return }
-            if resp.dismissed {
-                self.recordTaskMutation()
-                PoolReducer.removeDismissedTask(state: &self.state, taskId: task.id, hostId: task.hostId)
-                self.notifyBadgeIfNeeded()
-            }
         }
     }
 

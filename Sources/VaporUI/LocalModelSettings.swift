@@ -1,6 +1,7 @@
 import SwiftUI
 import VaporML
 
+/// spec[impl settings.local-models.hidden] spec[impl settings.local-models.dictation-kept]
 /// Lists the optional on-device models with their download sizes. Internal only: Settings shows it in
 /// its diagnostics section when `showsInternalList` is true. Hiding the list changes no model, download,
 /// or preference: installed models stay on disk and keep serving dictation and the ML socket.

@@ -60,11 +60,15 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         switch command {
         case .open: return SessionActions.canOpenInRex(task)
         case .rename: return model.renamingTaskId == nil
-        case .archive, .pin: return !isEditingText && !model.showsArchive
+        case .archive: return !isEditingText
+        case .pin: return !isEditingText && !model.showsArchive
         }
     }
 
     enum SessionCommand { case open, rename, archive, pin }
+
+    /// Cell size and the archive switch act on the grid, not on a field being typed in.
+    var canChangeGrid: Bool { isKey && !isEditingText }
 
     var isVisible: Bool { window?.isVisible == true }
     var isKey: Bool { window?.isKeyWindow == true }
@@ -438,6 +442,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             Task { await store.openVaporBrowser() }
         case .moveSelection(let delta):
             model.moveSelection(by: delta, store: store)
+        case .focusPanel:
+            model.openPanelNow()
+            window.makeFirstResponder(nil)
+            model.panelFocusRequest &+= 1
         case .openSelected:
             guard let task = model.selectedTask(store), SessionActions.canOpenInRex(task) else {
                 NSSound.beep()

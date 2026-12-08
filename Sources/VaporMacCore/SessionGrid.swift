@@ -164,6 +164,9 @@ public struct ProjectColour: Codable, Equatable, Sendable {
 
 /// Everything the grid keeps on this Mac, as one versioned document.
 public struct SessionMarks: Codable, Equatable, Sendable {
+    /// Raise this with any new field: decoding drops fields it does not know, so an app
+    /// that reads version 1 would lose a newer field on its next save. A file with another
+    /// version is set aside, never rewritten.
     public static let currentVersion = 1
 
     public var version: Int
@@ -194,21 +197,59 @@ public struct SessionMarks: Codable, Equatable, Sendable {
 
     public func mark(_ subject: String) -> SessionMark? { sessions[subject] }
 
-    public func title(for task: TaskRecord) -> String? { sessions[task.hostIdentity]?.title?.text }
+    /// Where `task`'s mark is stored. The same session can arrive as `host:id` over a relay
+    /// and as a bare `id` from the local daemon; a mark written under one still applies
+    /// under the other, as long as the host ids do not disagree.
+    public func storedKey(for task: TaskRecord) -> String? {
+        if sessions[task.hostIdentity] != nil { return task.hostIdentity }
+        var best: String?
+        for (key, mark) in sessions where Self.sameSession(mark, task) {
+            if best.map({ key < $0 }) ?? true { best = key }
+        }
+        return best
+    }
 
-    public func isArchived(_ task: TaskRecord) -> Bool { sessions[task.hostIdentity]?.archivedAtMs != nil }
+    static func sameSession(_ mark: SessionMark, _ task: TaskRecord) -> Bool {
+        mark.taskId == task.id && (mark.hostId == nil || task.hostId == nil || mark.hostId == task.hostId)
+    }
 
-    public func isPinned(_ task: TaskRecord) -> Bool { sessions[task.hostIdentity]?.pinned == true }
+    /// The same lookups for a whole grid at once, without scanning every mark per cell.
+    public struct Lookup {
+        private let marks: SessionMarks
+        private let byTaskId: [String: [String]]
+
+        public init(_ marks: SessionMarks) {
+            self.marks = marks
+            byTaskId = Dictionary(grouping: marks.sessions.keys.sorted(), by: { marks.sessions[$0]!.taskId })
+        }
+
+        public func mark(for task: TaskRecord) -> SessionMark? {
+            if let direct = marks.sessions[task.hostIdentity] { return direct }
+            guard let keys = byTaskId[task.id] else { return nil }
+            return keys.lazy.compactMap { marks.sessions[$0] }.first { SessionMarks.sameSession($0, task) }
+        }
+    }
+
+    public func mark(for task: TaskRecord) -> SessionMark? { storedKey(for: task).flatMap { sessions[$0] } }
+
+    public func title(for task: TaskRecord) -> String? { mark(for: task)?.title?.text }
+
+    public func isArchived(_ task: TaskRecord) -> Bool { mark(for: task)?.archivedAtMs != nil }
+
+    public func isPinned(_ task: TaskRecord) -> Bool { mark(for: task)?.pinned == true }
+
+    public func gridKey(for task: TaskRecord) -> String? { mark(for: task)?.gridKey }
 
     /// Changes one session's mark, creating it on first use and dropping it when nothing
-    /// is left in it.
+    /// is left in it. A mark found under the session's other id stays where it is.
     public mutating func update(_ task: TaskRecord, nowMs: Int64, _ change: (inout SessionMark) -> Void) {
-        var mark = sessions[task.hostIdentity]
-            ?? SessionMark(taskId: task.id, hostId: task.hostId, sessionId: task.sessionId)
+        let key = storedKey(for: task) ?? task.hostIdentity
+        var mark = sessions[key] ?? SessionMark(taskId: task.id, hostId: task.hostId, sessionId: task.sessionId)
         change(&mark)
         mark.updatedAtMs = nowMs
         if mark.sessionId == nil { mark.sessionId = task.sessionId }
-        sessions[task.hostIdentity] = mark.isEmpty ? nil : mark
+        if mark.hostId == nil { mark.hostId = task.hostId }
+        sessions[key] = mark.isEmpty ? nil : mark
     }
 }
 
@@ -260,12 +301,16 @@ public struct SessionGridLayout: Equatable, Sendable {
     public var sessions: [TaskRecord] = []
     public var recent: [TaskRecord] = []
     public var archived: [TaskRecord] = []
+    /// Pinned cells whose native session ended: Unpin returns them to Recent.
+    public var pinnedEnded: Set<String> = []
 
-    public init(pinned: [TaskRecord] = [], sessions: [TaskRecord] = [], recent: [TaskRecord] = [], archived: [TaskRecord] = []) {
+    public init(pinned: [TaskRecord] = [], sessions: [TaskRecord] = [], recent: [TaskRecord] = [], archived: [TaskRecord] = [],
+                pinnedEnded: Set<String> = []) {
         self.pinned = pinned
         self.sessions = sessions
         self.recent = recent
         self.archived = archived
+        self.pinnedEnded = pinnedEnded
     }
 
     public func tasks(in section: GridSection) -> [TaskRecord] {
@@ -284,39 +329,70 @@ public struct SessionGridLayout: Equatable, Sendable {
     public var isEmpty: Bool { pinned.isEmpty && sessions.isEmpty && recent.isEmpty && archived.isEmpty }
 }
 
+/// A change to the grid's order: the keys to write, and whether the moved cell's pin or
+/// key changes. The marks store applies it; a later import sends the same thing to the
+/// daemon's marks commands.
+public struct GridChange: Equatable, Sendable {
+    public var subject: String
+    /// New order keys by subject.
+    public var keys: [String: String]
+    /// The subject's key is removed, so it sorts with the cells never moved.
+    public var clearsKey: Bool
+    /// The subject's new pin, when it changes.
+    public var pinned: Bool?
+
+    public init(subject: String, keys: [String: String], clearsKey: Bool = false, pinned: Bool? = nil) {
+        self.subject = subject
+        self.keys = keys
+        self.clearsKey = clearsKey
+        self.pinned = pinned
+    }
+}
+
 public enum SessionGrid {
     /// Finished sessions shown before "Show more", and how many each press adds.
     public static let recentPage = 24
 
+    /// spec[impl session.grid.pin] spec[impl session.archive.list]
     /// Places every session. `open` are sessions whose native session is open (needs
     /// you, working, ready, launching) and `ended` those that ended, as the session list
     /// groups them. A change of state never moves a cell within its section; a session
     /// moves from Sessions to Recent once, when it ends.
     public static func arrange(open: [TaskRecord], ended: [TaskRecord], marks: SessionMarks, archived: Bool) -> SessionGridLayout {
+        let lookup = SessionMarks.Lookup(marks)
         if archived {
-            let shown = (open + ended).filter { marks.isArchived($0) }
+            let shown = (open + ended).filter { lookup.mark(for: $0)?.archivedAtMs != nil }
             return SessionGridLayout(archived: shown.sorted {
-                let a = marks.sessions[$0.hostIdentity]?.archivedAtMs ?? 0
-                let b = marks.sessions[$1.hostIdentity]?.archivedAtMs ?? 0
+                let a = lookup.mark(for: $0)?.archivedAtMs ?? 0
+                let b = lookup.mark(for: $1)?.archivedAtMs ?? 0
                 return a != b ? a > b : $0.hostIdentity < $1.hostIdentity
             })
         }
-        let live = { (task: TaskRecord) in !marks.isArchived(task) }
-        let pinned = (open + ended).filter { live($0) && marks.isPinned($0) }
-        let sessions = open.filter { live($0) && !marks.isPinned($0) }
-        let recent = ended.filter { live($0) && !marks.isPinned($0) }.sorted {
+        let live = { (task: TaskRecord) in lookup.mark(for: task)?.archivedAtMs == nil }
+        let isPinned = { (task: TaskRecord) in lookup.mark(for: task)?.pinned == true }
+        let pinned = (open + ended).filter { live($0) && isPinned($0) }
+        let sessions = open.filter { live($0) && !isPinned($0) }
+        let recent = ended.filter { live($0) && !isPinned($0) }.sorted {
             $0.updatedAtSecs != $1.updatedAtSecs ? $0.updatedAtSecs > $1.updatedAtSecs : $0.hostIdentity < $1.hostIdentity
         }
-        return SessionGridLayout(pinned: personOrder(pinned, marks: marks), sessions: personOrder(sessions, marks: marks), recent: recent)
+        let pinnedEnded = Set(ended.filter { live($0) && isPinned($0) }.map(\.hostIdentity))
+        return SessionGridLayout(pinned: personOrder(pinned, lookup: lookup), sessions: personOrder(sessions, lookup: lookup),
+                                 recent: recent, pinnedEnded: pinnedEnded)
     }
 
+    /// spec[impl session.grid.stable-order]
     /// Cells the person has not moved come first, newest started first, so a new session
     /// enters at the start. Moved cells follow by key; equal keys from two devices fall
     /// back to the id, so every device draws the same order.
     public static func personOrder(_ tasks: [TaskRecord], marks: SessionMarks) -> [TaskRecord] {
-        tasks.sorted { a, b in
-            let ka = marks.sessions[a.hostIdentity]?.gridKey
-            let kb = marks.sessions[b.hostIdentity]?.gridKey
+        personOrder(tasks, lookup: SessionMarks.Lookup(marks))
+    }
+
+    static func personOrder(_ tasks: [TaskRecord], lookup: SessionMarks.Lookup) -> [TaskRecord] {
+        let keys = Dictionary(tasks.map { ($0.hostIdentity, lookup.mark(for: $0)?.gridKey) }, uniquingKeysWith: { a, _ in a })
+        return tasks.sorted { a, b in
+            let ka = keys[a.hostIdentity] ?? nil
+            let kb = keys[b.hostIdentity] ?? nil
             switch (ka, kb) {
             case (nil, nil):
                 return a.createdAtSecs != b.createdAtSecs ? a.createdAtSecs > b.createdAtSecs : a.hostIdentity < b.hostIdentity
@@ -328,9 +404,10 @@ public enum SessionGrid {
         }
     }
 
-    /// The order keyboard selection walks: every cell drawn, section by section.
+    /// The order keyboard selection walks: every cell drawn, section by section. Recent,
+    /// and the archive, draw `recentShown` cells (pages of `recentPage`).
     public static func drawnOrder(_ layout: SessionGridLayout, archived: Bool, recentShown: Int) -> [TaskRecord] {
-        archived ? layout.archived : layout.pinned + layout.sessions + Array(layout.recent.prefix(recentShown))
+        archived ? Array(layout.archived.prefix(recentShown)) : layout.pinned + layout.sessions + Array(layout.recent.prefix(recentShown))
     }
 
     /// The keys to write so that `subject` sits at `index` of `order` (the section's
@@ -362,6 +439,88 @@ public enum SessionGrid {
         return changed
     }
 
+    // MARK: Arranging
+
+    /// Keeps the sessions the bridge's filter matched (`matched`, by subject) and those
+    /// whose title the person typed on this Mac holds every word of `query`.
+    public static func filter(_ tasks: [TaskRecord], query: String, matched: Set<String>, marks: SessionMarks) -> [TaskRecord] {
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace)
+        guard !words.isEmpty else { return tasks }
+        let lookup = SessionMarks.Lookup(marks)
+        return tasks.filter { task in
+            if matched.contains(task.hostIdentity) { return true }
+            guard let title = lookup.mark(for: task)?.title?.text.lowercased() else { return false }
+            return words.allSatisfy { title.contains($0) }
+        }
+    }
+
+    /// Moves `subject` to `index` of `section`. Only Pinned and Sessions take a person's
+    /// order; a cell enters Pinned from any live section (which pins it) and otherwise
+    /// moves only within its own section. Returns nil for a move the grid refuses.
+    public static func move(_ subject: String, to section: GridSection, index: Int,
+                            layout: SessionGridLayout, marks: SessionMarks) -> GridChange? {
+        guard section.isOrderedByPerson, let from = layout.section(of: subject), from != .archived,
+              from == section || section == .pinned else { return nil }
+        let lookup = SessionMarks.Lookup(marks)
+        let cells = layout.tasks(in: section)
+        var keys: [String: String] = [:]
+        for task in cells + layout.tasks(in: from).filter({ $0.hostIdentity == subject }) {
+            if let key = lookup.mark(for: task)?.gridKey { keys[task.hostIdentity] = key }
+        }
+        let changed = keysForMove(subject: subject, to: index, order: cells.map(\.hostIdentity), keys: keys)
+        return GridChange(subject: subject, keys: changed, pinned: from != .pinned && section == .pinned ? true : nil)
+    }
+
+    /// spec[impl session.grid.reorder-keyboard]
+    /// Moves `subject` `delta` places within its section; a row is `columns` places.
+    public static func step(_ subject: String, by delta: Int, layout: SessionGridLayout, marks: SessionMarks) -> GridChange? {
+        guard let section = layout.section(of: subject), section.isOrderedByPerson else { return nil }
+        let cells = layout.tasks(in: section)
+        guard let index = cells.firstIndex(where: { $0.hostIdentity == subject }) else { return nil }
+        let target = min(max(index + delta, 0), cells.count - 1)
+        guard target != index else { return nil }
+        return move(subject, to: section, index: target, layout: layout, marks: marks)
+    }
+
+    public static func canStep(_ subject: String, by delta: Int, layout: SessionGridLayout) -> Bool {
+        guard let section = layout.section(of: subject), section.isOrderedByPerson,
+              let index = layout.tasks(in: section).firstIndex(where: { $0.hostIdentity == subject }) else { return false }
+        return delta < 0 ? index > 0 : index < layout.tasks(in: section).count - 1
+    }
+
+    /// spec[impl session.grid.reorder]
+    /// A cell dropped on `target` takes its place: it lands before the target, or after
+    /// it when the cell came from earlier in the same section.
+    public static func drop(_ subject: String, on target: String, layout: SessionGridLayout, marks: SessionMarks) -> GridChange? {
+        guard subject != target, let section = layout.section(of: target) else { return nil }
+        let cells = layout.tasks(in: section).map(\.hostIdentity)
+        let rest = cells.filter { $0 != subject }
+        guard let at = rest.firstIndex(of: target) else { return nil }
+        let after = cells.firstIndex(of: subject).map { $0 <= at } ?? false
+        return move(subject, to: section, index: after ? at + 1 : at, layout: layout, marks: marks)
+    }
+
+    /// Pin puts the cell at the end of Pinned.
+    public static func pin(_ subject: String, layout: SessionGridLayout, marks: SessionMarks) -> GridChange? {
+        guard layout.section(of: subject) != .pinned else { return nil }
+        return move(subject, to: .pinned, index: layout.pinned.count, layout: layout, marks: marks)
+    }
+
+    /// Unpin returns an open session to the end of Sessions, and a finished one to its
+    /// day in Recent (which orders by time, so its key is dropped).
+    public static func unpin(_ subject: String, layout: SessionGridLayout, marks: SessionMarks) -> GridChange? {
+        guard layout.section(of: subject) == .pinned else { return nil }
+        if layout.pinnedEnded.contains(subject) {
+            return GridChange(subject: subject, keys: [:], clearsKey: true, pinned: false)
+        }
+        let lookup = SessionMarks.Lookup(marks)
+        var keys: [String: String] = [:]
+        for task in layout.sessions { if let key = lookup.mark(for: task)?.gridKey { keys[task.hostIdentity] = key } }
+        var changed = keysForMove(subject: subject, to: layout.sessions.count, order: layout.sessions.map(\.hostIdentity), keys: keys)
+        if changed[subject] == nil { changed[subject] = FractionalKey.between(nil, nil) }
+        return GridChange(subject: subject, keys: changed, pinned: false)
+    }
+
     private static func strictlyAscending(_ keys: [String]) -> Bool {
         zip(keys, keys.dropFirst()).allSatisfy { FractionalKey.precedes($0, $1) }
     }
@@ -369,6 +528,7 @@ public enum SessionGrid {
 
 // MARK: - Project colours
 
+/// spec[impl ui.chip.project-colour] spec[impl ui.chip.first-seen-order] spec[impl ui.chip.colour-stable]
 /// Eight chip colours, most distinct first. Slots are 1 to 8; the app maps them to its
 /// dark and light steps.
 public enum ProjectPalette {

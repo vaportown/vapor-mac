@@ -11,6 +11,7 @@ final class LocalModelSettingsFlagTests: XCTestCase {
         try body(defaults)
     }
 
+    // spec[verify settings.local-models.hidden]
     func testSettingsHideTheModelListByDefault() throws {
         try withDefaults { XCTAssertFalse(LocalModelSettings.showsInternalList(in: $0)) }
     }
@@ -26,6 +27,7 @@ final class LocalModelSettingsFlagTests: XCTestCase {
 
     // Only the settings views read the flag. Nothing in the app reads it to decide whether to start
     // the ML socket or which speech model dictation uses.
+    // spec[verify settings.local-models.dictation-kept]
     func testOnlySettingsViewsReadTheFlag() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("Sources")

@@ -107,6 +107,7 @@ VAPOR_DAEMON_URL="http://127.0.0.1:$PORT" \
 VAPOR_BROWSER_URL="http://127.0.0.1:$BROWSER_PORT" \
 VAPOR_MAC_LOG_PATH="$LOG_PATH" \
 VAPOR_MAC_STATE_PATH="$STATE_PATH" \
+VAPOR_MAC_MARKS_PATH="$(dirname "$STATE_PATH")/session-marks.json" \
   "$APP_BIN" >"$OUT_DIR/vapor-app.log" 2>&1 &
 APP_PID=$!
 

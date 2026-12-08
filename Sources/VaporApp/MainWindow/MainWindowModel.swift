@@ -55,7 +55,23 @@ final class MainWindowModel {
     var showsSessionHistory = false
     var pane: MainPane = .sessions
     var settingsSection: MainSettingsSection = .accounts
-    var selection: String?
+    /// The selected cell. The panel follows it: at once for a click, Return, or a session
+    /// opened from elsewhere; after 150 ms without movement for the arrow keys.
+    var selection: String? {
+        didSet {
+            guard selection != oldValue else { return }
+            if selection == nil {
+                panelDelay?.cancel()
+                panelSelection = nil
+            }
+        }
+    }
+    /// The session the panel shows.
+    private(set) var panelSelection: String?
+    /// Return asks the panel to take keyboard focus.
+    var panelFocusRequest = 0
+    @ObservationIgnored private var panelDelay: Task<Void, Never>?
+    static let panelDelay: Duration = .milliseconds(150)
     var filter = ""
     var filterFocusRequest = 0
     var isFilterFocused = false
@@ -75,6 +91,8 @@ final class MainWindowModel {
     var showsArchive = false
     /// How many finished sessions Recent draws; "Show more" adds a page.
     var recentShown = SessionGrid.recentPage
+    /// How many archived sessions the archive draws.
+    var archiveShown = SessionGrid.recentPage
     /// Cell size, kept on this Mac.
     var density: GridDensity {
         didSet { densityDefaults?.set(density.rawValue, forKey: Self.densityKey) }
@@ -114,14 +132,8 @@ final class MainWindowModel {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             let matched = Set(SessionBrowser.ordered(visibleGroups(store)).map(\.hostIdentity))
-            let words = query.lowercased().split(whereSeparator: \.isWhitespace)
-            let keep = { (task: TaskRecord) -> Bool in
-                if matched.contains(task.hostIdentity) { return true }
-                guard let title = store.marks.marks.title(for: task)?.lowercased() else { return false }
-                return words.allSatisfy { title.contains($0) }
-            }
-            open = open.filter(keep)
-            ended = ended.filter(keep)
+            open = SessionGrid.filter(open, query: query, matched: matched, marks: store.marks.marks)
+            ended = SessionGrid.filter(ended, query: query, matched: matched, marks: store.marks.marks)
         }
         return SessionGrid.arrange(open: open, ended: ended, marks: store.marks.marks, archived: showsArchive)
     }
@@ -132,12 +144,25 @@ final class MainWindowModel {
 
     /// The cells on screen, in the order the keyboard walks them.
     func drawn(_ store: PoolStore) -> [TaskRecord] {
-        SessionGrid.drawnOrder(layout(store), archived: showsArchive, recentShown: recentShown)
+        SessionGrid.drawnOrder(layout(store), archived: showsArchive, recentShown: showsArchive ? archiveShown : recentShown)
     }
 
     func selectedTask(_ store: PoolStore) -> TaskRecord? {
         guard let selection else { return nil }
         return store.state.filteredTasks.first { $0.hostIdentity == selection }
+    }
+
+    /// The session the panel shows, if it is still in the list.
+    func panelTask(_ store: PoolStore) -> TaskRecord? {
+        guard let panelSelection else { return nil }
+        return store.state.filteredTasks.first { $0.hostIdentity == panelSelection }
+    }
+
+    /// spec[impl session.panel.open]
+    /// Opens the panel on the selected cell without waiting.
+    func openPanelNow() {
+        panelDelay?.cancel()
+        panelSelection = selection
     }
 
     /// Closes the session panel when its session leaves the list or the filter hides it.
@@ -168,14 +193,19 @@ final class MainWindowModel {
                 showsArchive = archived
                 filter = ""
             }
-            if !archived, let index = layout(store).recent.firstIndex(where: { $0.hostIdentity == id }), index >= recentShown {
+            let placed = layout(store)
+            if !archived, let index = placed.recent.firstIndex(where: { $0.hostIdentity == id }), index >= recentShown {
                 recentShown = (index / SessionGrid.recentPage + 1) * SessionGrid.recentPage
+            }
+            if archived, let index = placed.archived.firstIndex(where: { $0.hostIdentity == id }), index >= archiveShown {
+                archiveShown = (index / SessionGrid.recentPage + 1) * SessionGrid.recentPage
             }
         }
         if reveal {
             revealsSelection = true
         }
         selection = id
+        openPanelNow()
         pane = .sessions
         if pushCompactDetail {
             compactShowsDetail = true
@@ -186,67 +216,54 @@ final class MainWindowModel {
     func moveSelection(by delta: Int, store: PoolStore, across: Bool = false) {
         let ordered = drawn(store)
         let step = across ? delta : delta * max(1, gridColumns)
-        guard let next = SessionBrowser.move(selection: selection, by: step, in: ordered) else { return }
-        revealsSelection = next != selection
-        select(next)
+        guard let next = SessionBrowser.move(selection: selection, by: step, in: ordered), next != selection else { return }
+        revealsSelection = true
+        if renamingTaskId != nil { cancelRename() }
+        selection = next
+        pane = .sessions
+        // Holding an arrow passes many cells; the panel follows once the selection rests.
+        panelDelay?.cancel()
+        panelDelay = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.panelDelay)
+            guard let self, !Task.isCancelled, self.selection == next else { return }
+            self.panelSelection = next
+        }
     }
 
     // MARK: - Arranging cells
 
-    /// Moves a cell to `index` of `section`. Dragging into Pinned pins it; Recent and the
-    /// archive keep their own order, so nothing moves there.
+    /// Moves a cell to `index` of `section` (rules in `SessionGrid.move`).
     func move(_ task: TaskRecord, to section: GridSection, index: Int, store: PoolStore) {
-        guard section.isOrderedByPerson, !showsArchive else { return }
-        let layout = layout(store)
-        let from = layout.section(of: task.hostIdentity)
-        // A pinned cell leaves Pinned only by Unpin; a finished one only into Pinned.
-        guard from == section || section == .pinned else { return }
-        let order = layout.tasks(in: section).map(\.hostIdentity)
-        let keys = store.marks.marks.sessions.compactMapValues(\.gridKey)
-        let changed = SessionGrid.keysForMove(subject: task.hostIdentity, to: index, order: order, keys: keys)
-        store.marks.applyKeys(changed, tasks: store.state.tasks, pin: section == .pinned ? true : nil, moved: task.hostIdentity)
+        apply(SessionGrid.move(task.hostIdentity, to: section, index: index, layout: layout(store), marks: store.marks.marks), store)
     }
 
     /// Moves a cell `delta` places within its section (a row is `gridColumns` places).
     func step(_ task: TaskRecord, by delta: Int, store: PoolStore) {
-        let layout = layout(store)
-        guard let section = layout.section(of: task.hostIdentity), section.isOrderedByPerson else { return }
-        let cells = layout.tasks(in: section)
-        guard let index = cells.firstIndex(where: { $0.hostIdentity == task.hostIdentity }) else { return }
-        let target = min(max(index + delta, 0), cells.count - 1)
-        guard target != index else { return }
-        move(task, to: section, index: target, store: store)
+        apply(SessionGrid.step(task.hostIdentity, by: delta, layout: layout(store), marks: store.marks.marks), store)
     }
 
-    /// Where a dragged cell lands when dropped on `target`: before it, or after it when
-    /// the cell came from earlier in the same section.
+    /// A dragged cell dropped on `target` takes its place.
     func drop(_ task: TaskRecord, on target: TaskRecord, store: PoolStore) {
-        guard task.hostIdentity != target.hostIdentity else { return }
-        let layout = layout(store)
-        guard let section = layout.section(of: target.hostIdentity) else { return }
-        let cells = layout.tasks(in: section).map(\.hostIdentity)
-        let rest = cells.filter { $0 != task.hostIdentity }
-        guard let at = rest.firstIndex(of: target.hostIdentity) else { return }
-        let from = cells.firstIndex(of: task.hostIdentity)
-        let after = from.map { $0 <= at } ?? false
-        move(task, to: section, index: after ? at + 1 : at, store: store)
+        apply(SessionGrid.drop(task.hostIdentity, on: target.hostIdentity, layout: layout(store), marks: store.marks.marks), store)
     }
 
     func canStep(_ task: TaskRecord, by delta: Int, store: PoolStore) -> Bool {
-        let layout = layout(store)
-        guard !showsArchive, let section = layout.section(of: task.hostIdentity), section.isOrderedByPerson,
-              let index = layout.tasks(in: section).firstIndex(where: { $0.hostIdentity == task.hostIdentity })
-        else { return false }
-        return delta < 0 ? index > 0 : index < layout.tasks(in: section).count - 1
+        !showsArchive && SessionGrid.canStep(task.hostIdentity, by: delta, layout: layout(store))
     }
 
-    /// Pin puts the cell at the end of Pinned; Unpin returns it to its own section.
+    /// Pin puts the cell at the end of Pinned; Unpin returns it to the end of Sessions,
+    /// or to Recent when it has finished.
     func togglePin(_ task: TaskRecord, store: PoolStore) {
-        if store.marks.isPinned(task) {
-            store.marks.setPinned(task, false)
-        } else {
-            move(task, to: .pinned, index: layout(store).pinned.count, store: store)
-        }
+        let layout = layout(store)
+        let change = store.marks.isPinned(task)
+            ? SessionGrid.unpin(task.hostIdentity, layout: layout, marks: store.marks.marks)
+            : SessionGrid.pin(task.hostIdentity, layout: layout, marks: store.marks.marks)
+        apply(change, store)
+    }
+
+    private func apply(_ change: GridChange?, _ store: PoolStore) {
+        guard !showsArchive, let change else { return }
+        store.marks.apply(change, tasks: store.state.tasks)
     }
 
     func archive(_ task: TaskRecord, store: PoolStore) {

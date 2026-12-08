@@ -375,7 +375,7 @@
         },
         {
           "action": "Select a running session with a long prompt and a name the person chose.",
-          "expect": "The panel header shows the mark, the name with a pencil, the Rex button, the project chip, a menu and a close button. Status, the whole prompt with Copy, and a table of project, folder, client, harness and times follow. The footer lists the keys for this pane.",
+          "expect": "The panel header shows the mark, the name with a pencil, the Rex button, the project chip, a menu and a close button. Status, the whole prompt with Copy, and a table of project, folder, client, harness and times follow. The footer lists the keys for this pane, with Shift-Command-R for Rex.",
           "image": "31-main-working-session.png"
         },
         {
@@ -390,7 +390,7 @@
         },
         {
           "action": "Open the menu in the panel header.",
-          "expect": "Open in Rex, Rename, Use Automatic Name (only for a name the person chose), Pin, Copy Prompt, Dispatch Again, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.",
+          "expect": "Open in Rex with Shift-Command-R, Rename, Use Automatic Name (only for a name the person chose), Pin, Copy Prompt, Dispatch Again, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.",
           "image": "40-main-session-menu.png"
         },
         {
@@ -515,18 +515,18 @@
           "image": "73-grid-two-hundred.png"
         },
         {
-          "action": "Click a cell.",
-          "expect": "The session panel opens on the right with today's detail: status, prompt, and details. The header has the Rex button with the tooltip Open in Rex, or disabled with Started outside Rex when no Rex pane exists.",
+          "action": "Click a cell, or move to it with the arrow keys and press Return.",
+          "expect": "The session panel opens on the right with today's detail: status, prompt, and details. Arrow keys open it once the selection rests for 150 ms; Return opens it at once and moves keyboard focus into it, and nothing outside Vapor comes forward. The header has the Rex button with the tooltip Open in Rex (Shift-Command-R), or disabled with Started outside Rex when no Rex pane exists.",
           "image": "74-grid-panel.png"
         },
         {
           "action": "Right-click a cell.",
-          "expect": "Rename, Open in Rex, Pin, Archive, Move Earlier, Move Later and Copy Prompt, in a custom menu that fits without scrolling.",
+          "expect": "Rename, Open in Rex with Shift-Command-R, Pin, Archive, Move Earlier, Move Later and Copy Prompt, in a custom menu that fits without scrolling.",
           "image": "75-grid-context-menu.png"
         },
         {
           "action": "Click the archive button beside New session (tooltip Show archived).",
-          "expect": "The grid shows only archived sessions, newest archived first, and a back button reads Archived with the count.",
+          "expect": "The grid shows only archived sessions, newest archived first, 24 at a time, and a back button reads Archived with the count. Command-Delete unarchives the selected one, as the Session menu says.",
           "image": "76-grid-archive.png"
         },
         {
@@ -548,6 +548,11 @@
           "action": "Shrink the window to its minimum size.",
           "expect": "The grid becomes one list column with the bottom bar below.",
           "image": "80-grid-narrow.png"
+        },
+        {
+          "action": "Open the window after the marks file was damaged.",
+          "expect": "A notice above the grid says the pins, order, and names could not be read, that the grid started fresh, and where the old file is kept, with Dismiss. The grid shows every session with no pins.",
+          "image": "83-grid-marks-set-aside.png"
         }
       ],
       "run": [

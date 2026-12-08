@@ -20,8 +20,10 @@ enum MarketingRenderer {
         let windowStore = makeStore(nowSecs: now, accounts: pool(nowSecs: now), tasks: activeTasks(nowSecs: now))
         let windowURL = dirURL.appendingPathComponent("window.png")
         let windowModel = MainWindowModel(defaults: nil)
+        // The waiting session is pinned, so it sits at the top with its request in the panel.
         if let first = windowStore.state.tasks.first(where: \.needsYou) ?? windowStore.state.tasks.first {
-            windowModel.select(first.hostIdentity, store: windowStore, reveal: true)
+            windowModel.togglePin(first, store: windowStore)
+            windowModel.select(first.hostIdentity, store: windowStore)
         }
         try SnapshotRenderer.renderMainWindowInChrome(store: windowStore, model: windowModel, to: windowURL)
 
@@ -139,7 +141,7 @@ enum MarketingRenderer {
 
     // MARK: - Synthetic state
 
-    private static func makeStore(
+    static func makeStore(
         nowSecs: UInt64,
         accounts: [AccountRecord],
         tasks: [TaskRecord],
@@ -148,7 +150,10 @@ enum MarketingRenderer {
         page: PopoverPage = .pool,
         browserTabs: [BrowserTab]? = nil
     ) -> PoolStore {
-        let store = PoolStore()
+        // No marks file: a render keeps its marks in memory, with a fixed clock so the
+        // chips' colours are the same on every machine.
+        let store = PoolStore(marksURL: nil)
+        store.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(nowSecs)))
         store.daemonURLString = DaemonEndpoint.defaultLocal.rawString
         store.nowSecs = nowSecs
         store.page = page

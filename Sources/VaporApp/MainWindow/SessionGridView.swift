@@ -13,6 +13,8 @@ struct SessionGridView: View {
     let overlayCoordinator: VaporOverlayCoordinator
 
     @State private var scrollController = VaporScrollController()
+    /// Lets a cell slide between sections (pin, unpin) instead of fading.
+    @Namespace private var cellSpace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let padding: CGFloat = 12
@@ -23,7 +25,10 @@ struct SessionGridView: View {
             let density = model.compactLayout ? GridDensity.list : model.density.effective(width: Double(width))
             let columns = model.compactLayout ? 1 : model.density.columns(width: Double(width))
             let layout = model.layout(store)
-            content(layout: layout, density: density, columns: columns, width: width)
+            VStack(spacing: 0) {
+                if let path = store.marks.setAsidePath { setAsideNotice(path) }
+                content(layout: layout, density: density, columns: columns, width: width)
+            }
                 .onAppear { model.gridColumns = columns }
                 .onChange(of: columns) { _, value in model.gridColumns = value }
         }
@@ -42,13 +47,16 @@ struct SessionGridView: View {
             VaporSmoothScrollView(controller: scrollController) {
                 VStack(alignment: .leading, spacing: 10) {
                     if model.showsArchive {
-                        section(.archived, tasks: layout.archived, pending: [], density: density, columns: columns, width: width)
+                        section(.archived, tasks: Array(layout.archived.prefix(model.archiveShown)), total: layout.archived.count,
+                                pending: [], density: density, columns: columns, width: width)
                     } else {
                         if !layout.pinned.isEmpty {
-                            section(.pinned, tasks: layout.pinned, pending: [], density: density, columns: columns, width: width)
+                            section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [],
+                                    density: density, columns: columns, width: width)
                         }
                         if !layout.sessions.isEmpty || !pending.isEmpty {
-                            section(.sessions, tasks: layout.sessions, pending: pending, density: density, columns: columns, width: width)
+                            section(.sessions, tasks: layout.sessions, total: layout.sessions.count, pending: pending,
+                                    density: density, columns: columns, width: width)
                         }
                         if !layout.recent.isEmpty {
                             recentSection(layout.recent, density: density, columns: columns, width: width)
@@ -77,9 +85,16 @@ struct SessionGridView: View {
         }
     }
 
-    /// What the grid animates on: which cells, in which order.
+    /// What the grid animates on: which cells, in which order, and where the sections split.
     private func motionSignature(_ layout: SessionGridLayout) -> [String] {
-        GridSection.allCases.flatMap { section in layout.tasks(in: section).map { "\(section.rawValue):\($0.hostIdentity)" } }
+        var ids = layout.pinned.map(\.hostIdentity)
+        ids.append("|")
+        ids += layout.sessions.map(\.hostIdentity)
+        ids.append("|")
+        ids += layout.recent.prefix(model.recentShown).map(\.hostIdentity)
+        ids.append("|")
+        ids += layout.archived.prefix(model.archiveShown).map(\.hostIdentity)
+        return ids
     }
 
     private var visiblePending: [PendingDispatch] {
@@ -89,15 +104,57 @@ struct SessionGridView: View {
         return pending.filter { $0.prompt.localizedCaseInsensitiveContains(query) }
     }
 
+    /// Shown once after the marks file could not be read: the arrangement started fresh
+    /// and the old file is kept where this says.
+    private func setAsideNotice(_ path: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            VaporGlyphIcon(glyph: .warning, size: 12)
+                .foregroundStyle(VaporTheme.warn)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Your pins, order, and names could not be read, so the grid started fresh.")
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(VaporTheme.ink)
+                Text("The old file is kept at \((path as NSString).abbreviatingWithTildeInPath).")
+                    .font(VaporFont.regular(10.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button("Dismiss") { store.marks.setAsidePath = nil }
+                .buttonStyle(.plain)
+                .font(VaporFont.regular(10.5))
+                .foregroundStyle(VaporTheme.inkSubtle)
+                .accessibilityIdentifier("vapor.grid.marks-set-aside.dismiss")
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.calloutBg))
+        .padding(.horizontal, Self.padding)
+        .padding(.top, 10)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("vapor.grid.marks-set-aside")
+    }
+
     // MARK: - Sections
 
     @ViewBuilder
-    private func section(_ section: GridSection, tasks: [TaskRecord], pending: [PendingDispatch],
+    private func section(_ section: GridSection, tasks: [TaskRecord], total: Int, pending: [PendingDispatch],
                          density: GridDensity, columns: Int, width: CGFloat) -> some View {
         let shown = tasks.filter { !store.pendingDispatches.hides($0) }
+        let hidden = total - tasks.count
         VStack(alignment: .leading, spacing: 6) {
-            VaporSectionHeader(header(section.title, count: shown.count + pending.count),
-                               dotColor: section == .pinned ? VaporTheme.inkMuted : nil) { EmptyView() }
+            VaporSectionHeader(header(section.title, count: shown.count + pending.count + hidden),
+                               dotColor: section == .pinned ? VaporTheme.inkMuted : nil) {
+                // The archive pages like Recent, so the grid never draws more than a page
+                // of cells it does not need.
+                if hidden > 0 {
+                    Button("Show more") { model.archiveShown += SessionGrid.recentPage }
+                        .buttonStyle(.plain)
+                        .font(VaporFont.regular(10.5))
+                        .foregroundStyle(VaporTheme.inkSubtle)
+                        .accessibilityIdentifier("vapor.grid.archive.more")
+                }
+            }
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("vapor.grid.section.\(section.rawValue)")
                 .dropDestination(for: String.self) { subjects, _ in
@@ -154,33 +211,33 @@ struct SessionGridView: View {
         }
     }
 
-    @ViewBuilder
+    /// One `ForEach` keyed by subject inside a fixed-cell layout: a cell that moves to
+    /// another row keeps its identity (hover, rename focus, and its mark's animation), and
+    /// a new session shifts the others without rebuilding them.
     private func cells(items: [GridItem], section: GridSection, density: GridDensity, columns: Int, width: CGFloat) -> some View {
         let cellWidth = density.cellWidth.map { CGFloat($0) } ?? width
-        let rows = stride(from: 0, to: items.count, by: max(1, columns)).map { Array(items[$0..<min($0 + columns, items.count)]) }
-        VStack(alignment: .leading, spacing: CGFloat(GridDensity.gap)) {
-            ForEach(rows.indices, id: \.self) { index in
-                HStack(spacing: CGFloat(GridDensity.gap)) {
-                    ForEach(rows[index]) { item in
-                        switch item {
-                        case .queued(let pending):
-                            QueuedDispatchRow(pending: pending, store: store, verticalPadding: 8)
-                                .frame(width: cellWidth, height: CGFloat(density.cellHeight), alignment: .topLeading)
-                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.calloutBg))
-                        case .task(let task):
-                            SessionCell(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator,
-                                        section: section, density: density)
-                                .frame(width: cellWidth, height: CGFloat(density.cellHeight))
-                                .dropDestination(for: String.self) { subjects, _ in
-                                    drop(subjects, on: task)
-                                }
+        let size = CGSize(width: cellWidth, height: CGFloat(density.cellHeight))
+        let rows = (items.count + max(1, columns) - 1) / max(1, columns)
+        return FixedCellGrid(columns: columns, cell: size, gap: CGFloat(GridDensity.gap)) {
+            ForEach(items) { item in
+                switch item {
+                case .queued(let pending):
+                    QueuedDispatchRow(pending: pending, store: store, verticalPadding: 8)
+                        .frame(width: size.width, height: size.height, alignment: .topLeading)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.calloutBg))
+                case .task(let task):
+                    SessionCell(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator,
+                                section: section, density: density)
+                        .frame(width: size.width, height: size.height)
+                        .matchedGeometryEffect(id: task.hostIdentity, in: cellSpace, properties: .position)
+                        .dropDestination(for: String.self) { subjects, _ in
+                            drop(subjects, on: task)
                         }
-                    }
                 }
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(section.title), \(items.count) \(items.count == 1 ? "session" : "sessions"), \(rows.count) rows of \(max(1, columns))")
+        .accessibilityLabel("\(section.title), \(items.count) \(items.count == 1 ? "session" : "sessions"), \(rows) rows of \(max(1, columns))")
     }
 
     // MARK: - Dropping
@@ -239,6 +296,35 @@ struct SessionGridView: View {
     }
 }
 
+// MARK: - Layout
+
+/// spec[impl session.grid.layout]
+/// Places equal cells left to right, top to bottom, from their count alone. Nothing is
+/// measured, so a cell's place never depends on its text. Every child is built: Pinned and
+/// Sessions hold the open sessions, and Recent and the archive draw 24 at a time.
+struct FixedCellGrid: Layout {
+    var columns: Int
+    var cell: CGSize
+    var gap: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let perRow = max(1, columns)
+        let rows = (subviews.count + perRow - 1) / perRow
+        let used = min(perRow, subviews.count)
+        return CGSize(width: CGFloat(used) * cell.width + CGFloat(max(0, used - 1)) * gap,
+                      height: CGFloat(rows) * cell.height + CGFloat(max(0, rows - 1)) * gap)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let perRow = max(1, columns)
+        for (index, subview) in subviews.enumerated() {
+            let x = bounds.minX + CGFloat(index % perRow) * (cell.width + gap)
+            let y = bounds.minY + CGFloat(index / perRow) * (cell.height + gap)
+            subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(cell))
+        }
+    }
+}
+
 // MARK: - Cell
 
 /// One session: its state mark and title, its project and model, and what it last said or
@@ -290,12 +376,6 @@ struct SessionCell: View {
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
-        .simultaneousGesture(
-            TapGesture(count: 2).onEnded {
-                guard SessionActions.canOpenInRex(task) else { return }
-                Task { await store.focusTask(task) }
-            }
-        )
         .overlay(alignment: .topTrailing) { hoverActions }
         .flashOnChange(of: mark.rawValue, key: store.pendingDispatches.rowKey(for: task),
                        tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
@@ -518,7 +598,7 @@ struct SessionCell: View {
         var lines = [title]
         if !line.isEmpty { lines.append(line) }
         if !task.project.isEmpty { lines.append(task.project) }
-        lines.append(SessionActions.canOpenInRex(task) ? "Double-click to open in Rex" : "Running in a terminal outside Rex")
+        if !SessionActions.canOpenInRex(task) { lines.append("Running in a terminal outside Rex") }
         return lines.joined(separator: "\n")
     }
 
@@ -531,6 +611,7 @@ struct SessionCell: View {
 }
 
 /// The actions VoiceOver offers on a cell: the same as its menu and keys.
+/// spec[impl ui.grid.assistive]
 private struct CellActions: ViewModifier {
     let task: TaskRecord
     let store: PoolStore
@@ -560,6 +641,7 @@ private struct CellActions: ViewModifier {
 
 /// A cell's context menu. In the archive the only action is Unarchive.
 @MainActor
+/// spec[impl session.grid.context-menu]
 enum GridMenu {
     static func items(task: TaskRecord, store: PoolStore, model: MainWindowModel, section: GridSection) -> [VaporMenuItem] {
         if model.showsArchive {
@@ -572,7 +654,7 @@ enum GridMenu {
                           action: { model.beginRename(task, store: store, inCell: true) }),
         ]
         if SessionActions.canOpenInRex(task) {
-            items.append(VaporMenuItem(id: "open.\(task.id)", title: "Open in Rex", detail: "↩", glyph: .external,
+            items.append(VaporMenuItem(id: "open.\(task.id)", title: "Open in Rex", detail: "⇧⌘R", glyph: .external,
                                        action: { Task { await store.focusTask(task) } }))
         }
         let pinned = store.marks.isPinned(task)
@@ -607,6 +689,7 @@ enum GridMenu {
 
 /// A project's name in a capsule with a swatch of its colour. The name is always written,
 /// so the colour never identifies a project alone.
+/// spec[impl ui.chip.not-colour-alone]
 struct ProjectChip: View {
     let name: String
     let slot: Int?

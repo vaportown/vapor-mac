@@ -3,21 +3,32 @@ import Observation
 import VaporMacCore
 
 /// The grid's marks for this Mac: pin, order, archive, the person's titles, and project
-/// colours. Kept in `~/Library/Application Support/Vapor/session-marks.json`, never sent
-/// to the daemon, so nothing here can end, rename on the host, or delete a session.
+/// colours. Kept in `session-marks.json` (see `SessionMarksFile.location`), never sent to
+/// the daemon, so nothing here can end, rename on the host, or delete a session.
+///
+/// Two app processes may share the file (a build from source beside the installed app).
+/// Each change re-reads the file first when another process wrote it since, then applies
+/// only this change on top and writes the whole file atomically. So neither process
+/// undoes the other's earlier changes; two changes in the same instant leave the later
+/// writer's file, and the other process picks that up on its next change.
 @MainActor
 @Observable
 final class SessionMarksStore {
     private(set) var marks: SessionMarks
+    /// Set once when the file could not be read and was moved aside, so the window can say
+    /// where the old file went. Cleared when the person dismisses it.
+    var setAsidePath: String?
 
     @ObservationIgnored private let url: URL?
     /// False when the file could not be read or set aside: changes then stay in memory
     /// so the file is left as it was.
     @ObservationIgnored private var writable: Bool
     @ObservationIgnored private let recorder: FlightRecorder?
-    @ObservationIgnored private let now: () -> Date
+    @ObservationIgnored private var now: () -> Date
+    /// The file as this process last read or wrote it.
+    @ObservationIgnored private var knownStamp: String?
 
-    /// `url == nil` keeps everything in memory (journeys and tests).
+    /// `url == nil` keeps everything in memory (renders, journeys, and tests).
     init(url: URL?, recorder: FlightRecorder? = nil, marks: SessionMarks = SessionMarks(), now: @escaping () -> Date = Date.init) {
         self.url = url
         self.recorder = recorder
@@ -29,11 +40,13 @@ final class SessionMarksStore {
         }
         let (loaded, outcome) = SessionMarksFile.load(from: url, now: now())
         self.marks = loaded
+        self.knownStamp = SessionMarksFile.stamp(of: url)
         switch outcome {
         case .missing, .loaded:
             self.writable = true
         case .setAside(let path):
             self.writable = true
+            self.setAsidePath = path
             recorder?.record(level: .warn, event: "session_marks_set_aside", detail: path)
         case .unwritable:
             self.writable = false
@@ -41,21 +54,23 @@ final class SessionMarksStore {
         }
     }
 
-    /// The marks file for this app: `VAPOR_MAC_MARKS_PATH`, else Application Support.
-    /// A run that may not touch the person's files gets none.
-    static func fileURL(environment: [String: String], allowConnections: Bool) -> URL? {
-        if let path = environment["VAPOR_MAC_MARKS_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines), !path.isEmpty {
-            return URL(fileURLWithPath: path)
-        }
-        guard allowConnections, NSClassFromString("XCTestCase") == nil else { return nil }
-        return SessionMarksFile.defaultURL()
+    /// The file this store reads and writes; nil when it keeps its marks in memory.
+    var fileURL: URL? { url }
+
+    /// The marks file for this run of the app: none for a render, a journey, or a test.
+    nonisolated static func appURL(arguments: [String] = CommandLine.arguments,
+                       environment: [String: String] = ProcessInfo.processInfo.environment) -> URL? {
+        SessionMarksFile.location(arguments: arguments, environment: environment,
+                                  isTesting: NSClassFromString("XCTestCase") != nil,
+                                  defaultURL: { SessionMarksFile.defaultURL() })
     }
 
-    /// Journeys draw with prepared marks. A store backed by a file refuses, so a journey
-    /// can never overwrite the person's marks.
-    func replaceForJourney(_ prepared: SessionMarks) {
+    /// Renders draw with prepared marks and a fixed clock, so every render of a fixture
+    /// gives the same colours. A store backed by a file refuses.
+    func replaceForJourney(_ prepared: SessionMarks, now fixed: Date? = nil) {
         guard url == nil else { return }
         marks = prepared
+        if let fixed { now = { fixed } }
     }
 
     private var nowMs: Int64 { Int64(now().timeIntervalSince1970 * 1000) }
@@ -74,68 +89,90 @@ final class SessionMarksStore {
     func setTitle(_ task: TaskRecord, to text: String?) {
         let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
         let stamp = nowMs
-        change(task, event: "session_titled") {
-            $0.title = trimmed.flatMap { $0.isEmpty ? nil : PersonTitle(text: String($0.prefix(200)), setAtMs: stamp) }
+        change(event: "session_titled", detail: task.hostIdentity) {
+            $0.update(task, nowMs: stamp) {
+                $0.title = trimmed.flatMap { $0.isEmpty ? nil : PersonTitle(text: String($0.prefix(200)), setAtMs: stamp) }
+            }
         }
     }
 
-    func setPinned(_ task: TaskRecord, _ pinned: Bool, key: String? = nil) {
-        change(task, event: pinned ? "session_pinned" : "session_unpinned") {
-            $0.pinned = pinned
-            if let key { $0.gridKey = key }
-        }
-    }
-
+    /// spec[impl session.archive.reversible]
     /// Hides the session from the live grid. The session keeps running and its requests
     /// still reach the menu bar and notifications.
     func archive(_ task: TaskRecord) {
         let stamp = nowMs
-        change(task, event: "session_archived") { $0.archivedAtMs = stamp }
+        change(event: "session_archived", detail: task.hostIdentity) {
+            $0.update(task, nowMs: stamp) { $0.archivedAtMs = stamp }
+        }
     }
 
     /// Returns the session to its section, at the place its key gives it.
     func unarchive(_ task: TaskRecord) {
-        change(task, event: "session_unarchived") { $0.archivedAtMs = nil }
+        let stamp = nowMs
+        change(event: "session_unarchived", detail: task.hostIdentity) {
+            $0.update(task, nowMs: stamp) { $0.archivedAtMs = nil }
+        }
     }
 
-    /// Writes the keys a move computed (`SessionGrid.keysForMove`).
-    func applyKeys(_ keys: [String: String], tasks: [TaskRecord], pin: Bool? = nil, moved: String) {
-        guard !keys.isEmpty else { return }
+    /// Writes a move, pin, or unpin computed by `SessionGrid`.
+    func apply(_ grid: GridChange, tasks: [TaskRecord]) {
         let byId = Dictionary(tasks.map { ($0.hostIdentity, $0) }, uniquingKeysWith: { a, _ in a })
-        var next = marks
         let stamp = nowMs
-        for (subject, key) in keys {
-            guard let task = byId[subject] else { continue }
-            next.update(task, nowMs: stamp) {
-                $0.gridKey = key
-                if subject == moved, let pin { $0.pinned = pin }
+        let event = grid.pinned == true ? "session_pinned" : grid.pinned == false ? "session_unpinned" : "session_moved"
+        change(event: event, detail: "\(grid.subject) \(grid.keys.count) keys") { next in
+            for (subject, key) in grid.keys {
+                guard let task = byId[subject] else { continue }
+                next.update(task, nowMs: stamp) { $0.gridKey = key }
+            }
+            if let task = byId[grid.subject], grid.clearsKey || grid.pinned != nil {
+                next.update(task, nowMs: stamp) {
+                    if grid.clearsKey { $0.gridKey = nil }
+                    if let pinned = grid.pinned { $0.pinned = pinned }
+                }
             }
         }
-        commit(next, event: "session_moved", detail: "\(keys.count) keys")
     }
 
     /// Gives projects seen for the first time a colour. Called when the session list changes.
     func noteProjects(in tasks: [TaskRecord]) {
+        let sightings = ProjectPalette.sightings(tasks)
+        let stamp = nowMs
         var colours = marks.projectColours
-        guard ProjectPalette.assign(&colours, sightings: ProjectPalette.sightings(tasks), nowMs: nowMs) else { return }
-        var next = marks
-        next.projectColours = colours
-        commit(next, event: "project_colours_assigned", detail: "\(colours.count) projects")
+        guard ProjectPalette.assign(&colours, sightings: sightings, nowMs: stamp) else { return }
+        change(event: "project_colours_assigned", detail: "\(sightings.count) projects") {
+            ProjectPalette.assign(&$0.projectColours, sightings: sightings, nowMs: stamp)
+        }
     }
 
-    private func change(_ task: TaskRecord, event: String, _ body: (inout SessionMark) -> Void) {
-        var next = marks
-        next.update(task, nowMs: nowMs, body)
-        commit(next, event: event, detail: task.hostIdentity)
-    }
-
-    private func commit(_ next: SessionMarks, event: String, detail: String) {
-        guard next != marks else { return }
+    /// Applies one change to the newest marks: the file's, when another process wrote it
+    /// after this one last did.
+    private func change(event: String, detail: String, _ body: (inout SessionMarks) -> Void) {
+        var base = marks
+        if writable, let url, SessionMarksFile.stamp(of: url) != knownStamp {
+            let (onDisk, outcome) = SessionMarksFile.load(from: url, now: now())
+            switch outcome {
+            case .loaded: base = onDisk
+            case .missing: break
+            case .setAside(let path):
+                setAsidePath = path
+                recorder?.record(level: .warn, event: "session_marks_set_aside", detail: path)
+            case .unwritable:
+                writable = false
+                recorder?.record(level: .error, event: "session_marks_unreadable", detail: url.path)
+            }
+        }
+        var next = base
+        body(&next)
+        guard next != base else {
+            if base != marks { marks = base }
+            return
+        }
         marks = next
         recorder?.record(level: .info, event: event, detail: detail)
         guard writable, let url else { return }
         do {
             try SessionMarksFile.save(next, to: url)
+            knownStamp = SessionMarksFile.stamp(of: url)
         } catch {
             // The change holds for this run; the next change tries again.
             recorder?.record(level: .error, event: "session_marks_write_failed", detail: error.localizedDescription)

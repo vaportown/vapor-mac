@@ -55,7 +55,10 @@ public enum MainWindowKeys {
         case moveSelectionAcross(Int)
         /// Command-Option with an arrow moves the selected cell.
         case moveCell(Direction)
+        /// Shift-Command-R opens the selected session in Rex.
         case openSelected
+        /// Return opens the selected session's panel at once and moves focus into it.
+        case focusPanel
         case renameSelected
         case archiveSelected
         case togglePin
@@ -166,7 +169,7 @@ public enum MainWindowKeys {
         case "open_context_menu" where context.hasSelection: return .openSessionMenu
         case "select_next": return .moveSelection(1)
         case "select_prev": return .moveSelection(-1)
-        case "confirm" where context.hasSelection && (mode == "search" || mode == "normal"): return .openSelected
+        case "confirm" where context.hasSelection && (mode == "search" || mode == "normal"): return .focusPanel
         default: return nil
         }
     }

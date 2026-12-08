@@ -48,7 +48,7 @@ This installs `Vapor.app`, embeds [Vapor Browser](https://github.com/vaportown/v
 
 1. Open `Vapor.app` and follow the **Set up** checklist on Home: start the Vapor service, choose **Install Rex** (Vapor downloads Rex from Superlogical, checks its signature, and installs it in `/Applications`), and choose **Find on This Mac** to add the Claude Code, Codex, and Antigravity logins already signed in here.
 2. Press `⌘⇧V` from any app, type a prompt (or `@project`), and press `⌘↩` to launch a Rex pane.
-3. Click **Open Vapor** (`⌘O`) in the menu footer to filter (`⌘K`), inspect, or jump to sessions (`↩`).
+3. Click **Open Vapor** (`⌘O`) in the menu footer to filter (`⌘K`), inspect, or jump to sessions in Rex (`⇧⌘R`).
 
 Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser). Install the optional [Claude reset helper](https://github.com/vaportown/vapor-plugin-claude-reset) separately if you want one-click Claude quota resets.
 
@@ -91,8 +91,8 @@ Additional menu bar details:
 
 Choose **Open Vapor** at the foot of the menu (`⌘O`, Option-click the menu bar icon, or open `Vapor` from Spotlight), or click a session in the menu to open the window at it. While open, `Vapor.app` shows a Dock badge counting sessions waiting on you:
 
-- **Session grid**: sessions sit in cells under *Pinned*, *Sessions*, and *Recent* (grouped by day, 24 at a time). Each cell shows the session's name, a coloured chip with its project's name, the model, and its last report. Drag cells to reorder them, or press `⌥⌘` with an arrow. Press `⌘P` to pin, `⌘⌫` to archive (the session keeps running), `⌘⇧A` to show archived sessions, and `⌘=` or `⌘-` to change the cell size. Move with the arrow keys, press `↩` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or harness. Pins, order, archive, names, and project colours are kept on this Mac.
-- **Session panel and renaming**: click a cell to inspect the active permission request, prompt, working directory, provider, and harness on the right; the Rex button in its header opens the pane. Press `⌘R` to rename a session on this Mac.
+- **Session grid**: sessions sit in cells under *Pinned*, *Sessions*, and *Recent* (grouped by day, 24 at a time). Each cell shows the session's name, a coloured chip with its project's name, the model, and its last report. Drag cells to reorder them, or press `⌥⌘` with an arrow. Press `⌘P` to pin, `⌘⌫` to archive (the session keeps running), `⌘⇧A` to show archived sessions, and `⌘=` or `⌘-` to change the cell size. Move with the arrow keys (the panel follows when you stop), press `↩` to move into the panel, press `⇧⌘R` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or harness. Pins, order, archive, names, and project colours are kept on this Mac.
+- **Session panel and renaming**: click a cell to inspect the active permission request, prompt, working directory, provider, and harness on the right; the Rex button in its header, the cell's menu, or `⇧⌘R` opens the pane. Press `⌘R` to rename a session on this Mac.
 - **Full-size composer (`⌘N`)** and **Settings (`⌘,`)**: draft longer prompts, manage harnesses, inspect extensions and browser profiles, or copy a structured diagnostics snapshot.
 
 ## Missions

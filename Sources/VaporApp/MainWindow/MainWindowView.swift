@@ -79,13 +79,13 @@ struct MainWindowView: View {
     /// The right side shows a session, another pane, the composer when there are no
     /// sessions, or recovery while offline. With none of those the grid fills the window.
     private var showsPanel: Bool {
-        model.pane != .sessions || model.selection != nil || !store.isConnected || store.state.filteredTasks.isEmpty
+        model.pane != .sessions || model.panelSelection != nil || !store.isConnected || store.state.filteredTasks.isEmpty
     }
 
     /// A session opens beside the grid in equal halves; other panes keep the grid to the
     /// width of one column of cells.
     private func gridWidth(_ width: CGFloat) -> CGFloat {
-        guard model.pane == .sessions, model.selection != nil else { return MainWindowMetrics.sidebarWidth }
+        guard model.pane == .sessions, model.panelSelection != nil else { return MainWindowMetrics.sidebarWidth }
         return max(MainWindowMetrics.sidebarWidth, (width / 2).rounded(.down))
     }
 
@@ -278,7 +278,7 @@ struct MainWindowView: View {
         HStack(spacing: 8) {
             switch model.pane {
             case .sessions:
-                if store.isConnected, let task = model.selectedTask(store) {
+                if store.isConnected, let task = model.panelTask(store) {
                     SessionHeaderView(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator)
                 } else {
                     stripTitle(showsComposerInSessions ? "New session" : "Sessions")
@@ -372,7 +372,7 @@ struct MainWindowView: View {
         case .sessions:
             if !store.isConnected {
                 offline
-            } else if let task = model.selectedTask(store) {
+            } else if let task = model.panelTask(store) {
                 SessionDetailView(task: task, store: store, model: model)
             } else if store.state.filteredTasks.isEmpty {
                 NewSessionView(store: store, model: model, overlayCoordinator: overlayCoordinator)
@@ -410,11 +410,11 @@ struct MainWindowView: View {
             if showsComposerInSessions {
                 return [([.command, .text(",")], "Settings")]
             }
-            guard store.isConnected, model.selectedTask(store) != nil else {
+            guard store.isConnected, model.panelTask(store) != nil else {
                 return [([.command, .text("N")], "New session"), ([.command, .text("K")], "Filter")]
             }
             return [
-                ([.returnKey], "Open in Rex"),
+                ([.shift, .command, .text("R")], "Open in Rex"),
                 ([.text("←"), .text("→")], "Browse"),
                 ([.command, .text("R")], "Rename"),
                 ([.command, .text("P")], "Pin"),

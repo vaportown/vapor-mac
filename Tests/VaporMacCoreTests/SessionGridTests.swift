@@ -54,6 +54,7 @@ final class SessionGridTests: XCTestCase {
 
     // MARK: - Sections and order
 
+    // spec[verify session.archive.reversible]
     func testSectionsPinnedThenOpenThenRecentAndArchiveHidesFromTheLiveGrid() {
         let open = [task("a", created: 10), task("b", created: 30), task("c", created: 20)]
         let ended = [task("d", created: 1, updated: 50, state: .exited), task("e", created: 2, updated: 60, state: .exited)]
@@ -73,6 +74,7 @@ final class SessionGridTests: XCTestCase {
         XCTAssertEqual(archive.archived.map(\.id), ["e", "a"], "newest archive first")
     }
 
+    // spec[verify session.grid.stable-order]
     func testNewSessionsEnterFirstAndMovedCellsKeepTheirPlaces() {
         let tasks = [task("old", created: 1), task("mid", created: 2), task("new", created: 3)]
         var marks = SessionMarks()
@@ -136,8 +138,165 @@ final class SessionGridTests: XCTestCase {
         XCTAssertTrue(marks.sessions.isEmpty)
     }
 
+    func testAMarkAppliesWithAndWithoutAHostId() {
+        let relay = task("t1", host: "studio"), local = task("t1")
+        var marks = SessionMarks()
+        marks.update(relay, nowMs: 1) { $0.pinned = true }
+        XCTAssertTrue(marks.isPinned(local), "the local daemon's bare id finds the relay's mark")
+        marks.update(local, nowMs: 2) { $0.title = PersonTitle(text: "Mine", setAtMs: 2) }
+        XCTAssertEqual(Array(marks.sessions.keys), ["studio:t1"], "the mark stays in one place")
+        XCTAssertEqual(marks.title(for: relay), "Mine")
+        XCTAssertFalse(marks.isPinned(task("t1", host: "laptop")), "another Mac's session with the same id")
+        let layout = SessionGrid.arrange(open: [local], ended: [], marks: marks, archived: false)
+        XCTAssertEqual(layout.pinned.map(\.id), ["t1"])
+    }
+
+    // MARK: - Arranging
+
+    /// Sessions a (newest) to d, with e finished and p pinned.
+    private func arranged(_ marks: SessionMarks = SessionMarks()) -> ([TaskRecord], [TaskRecord], SessionGridLayout) {
+        let open = [task("a", created: 40), task("b", created: 30), task("c", created: 20), task("d", created: 10), task("p", created: 5)]
+        let ended = [task("e", created: 1, updated: 2, state: .exited)]
+        return (open, ended, SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false))
+    }
+
+    private func applying(_ change: GridChange?, to marks: SessionMarks, tasks: [TaskRecord]) -> SessionMarks {
+        var next = marks
+        guard let change else { return next }
+        for t in tasks {
+            if let key = change.keys[t.hostIdentity] { next.update(t, nowMs: 1) { $0.gridKey = key } }
+            if t.hostIdentity == change.subject {
+                next.update(t, nowMs: 1) {
+                    if change.clearsKey { $0.gridKey = nil }
+                    if let pinned = change.pinned { $0.pinned = pinned }
+                }
+            }
+        }
+        return next
+    }
+
+    // spec[verify session.grid.reorder]
+    func testDroppingACellOnAnotherTakesItsPlace() {
+        let (open, ended, layout) = arranged()
+        let all = open + ended
+        // a onto c: a came from earlier, so it lands after c.
+        var marks = applying(SessionGrid.drop("a", on: "c", layout: layout, marks: SessionMarks()), to: SessionMarks(), tasks: all)
+        XCTAssertEqual(SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false).sessions.map(\.id),
+                       ["b", "c", "a", "d", "p"])
+        // d onto b: d came from later, so it lands before b.
+        let next = SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false)
+        marks = applying(SessionGrid.drop("d", on: "b", layout: next, marks: marks), to: marks, tasks: all)
+        XCTAssertEqual(SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false).sessions.map(\.id),
+                       ["d", "b", "c", "a", "p"])
+        XCTAssertNil(SessionGrid.drop("a", on: "a", layout: layout, marks: marks))
+    }
+
+    // spec[verify session.grid.pin]
+    func testPinGoesLastAndRecentMayEnterPinnedButPinnedMayNotEnterSessions() {
+        let (open, ended, layout) = arranged()
+        let all = open + ended
+        var marks = applying(SessionGrid.pin("c", layout: layout, marks: SessionMarks()), to: SessionMarks(), tasks: all)
+        var now = SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false)
+        marks = applying(SessionGrid.move("e", to: .pinned, index: now.pinned.count, layout: now, marks: marks), to: marks, tasks: all)
+        now = SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false)
+        XCTAssertEqual(now.pinned.map(\.id), ["c", "e"], "pin adds at the end; Recent may enter Pinned")
+        XCTAssertEqual(now.recent.map(\.id), [])
+        XCTAssertNil(SessionGrid.move("c", to: .sessions, index: 0, layout: now, marks: marks), "Pinned leaves only by Unpin")
+        XCTAssertNil(SessionGrid.move("a", to: .recent, index: 0, layout: now, marks: marks), "Recent keeps its own order")
+        XCTAssertNil(SessionGrid.pin("c", layout: now, marks: marks))
+    }
+
+    func testUnpinReturnsTheCellToTheEndOfItsSection() {
+        let (open, ended, layout) = arranged()
+        let all = open + ended
+        var marks = applying(SessionGrid.drop("a", on: "d", layout: layout, marks: SessionMarks()), to: SessionMarks(), tasks: all)
+        var now = SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false)
+        marks = applying(SessionGrid.pin("c", layout: now, marks: marks), to: marks, tasks: all)
+        now = SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false)
+        let unpin = SessionGrid.unpin("c", layout: now, marks: marks)
+        XCTAssertEqual(unpin?.pinned, false)
+        XCTAssertEqual(unpin?.clearsKey, false)
+        marks = applying(unpin, to: marks, tasks: all)
+        now = SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false)
+        XCTAssertEqual(now.sessions.map(\.id), ["b", "d", "a", "p", "c"])
+        XCTAssertNil(SessionGrid.unpin("c", layout: now, marks: marks))
+
+        // A finished session goes back to its day in Recent.
+        marks = applying(SessionGrid.pin("e", layout: now, marks: marks), to: marks, tasks: all)
+        now = SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false)
+        XCTAssertEqual(now.pinnedEnded, ["e"])
+        let back = SessionGrid.unpin("e", layout: now, marks: marks)
+        XCTAssertEqual(back, GridChange(subject: "e", keys: [:], clearsKey: true, pinned: false))
+        marks = applying(back, to: marks, tasks: all)
+        XCTAssertEqual(SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false).recent.map(\.id), ["e"])
+    }
+
+    // spec[verify session.grid.reorder-keyboard]
+    func testStepMovesWithinTheSectionAndStopsAtItsEnds() {
+        let (open, ended, layout) = arranged()
+        XCTAssertFalse(SessionGrid.canStep("a", by: -1, layout: layout))
+        XCTAssertTrue(SessionGrid.canStep("a", by: 1, layout: layout))
+        XCTAssertFalse(SessionGrid.canStep("e", by: -1, layout: layout), "Recent is not ordered by hand")
+        XCTAssertNil(SessionGrid.step("a", by: -4, layout: layout, marks: SessionMarks()))
+        let marks = applying(SessionGrid.step("a", by: 2, layout: layout, marks: SessionMarks()), to: SessionMarks(), tasks: open + ended)
+        XCTAssertEqual(SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: false).sessions.map(\.id),
+                       ["b", "c", "a", "d", "p"])
+    }
+
+    func testTheArchiveTakesNoMoves() {
+        var marks = SessionMarks()
+        let (open, ended, _) = arranged()
+        marks.update(open[0], nowMs: 1) { $0.archivedAtMs = 1 }
+        let archive = SessionGrid.arrange(open: open, ended: ended, marks: marks, archived: true)
+        XCTAssertNil(SessionGrid.pin("a", layout: archive, marks: marks))
+        XCTAssertNil(SessionGrid.move("a", to: .pinned, index: 0, layout: archive, marks: marks))
+    }
+
+    func testTheFilterAlsoMatchesTitlesTypedOnThisMac() {
+        let tasks = [task("a"), task("b"), task("c")]
+        var marks = SessionMarks()
+        marks.update(tasks[1], nowMs: 1) { $0.title = PersonTitle(text: "Release Hash fix", setAtMs: 1) }
+        XCTAssertEqual(SessionGrid.filter(tasks, query: "hash release", matched: ["c"], marks: marks).map(\.id), ["b", "c"])
+        XCTAssertEqual(SessionGrid.filter(tasks, query: "  ", matched: [], marks: marks).count, 3)
+    }
+
+    // MARK: - Where the marks file lives
+
+    func testRendersJourneysAndTestsNeverGetAMarksFile() {
+        let real = { () -> URL in XCTFail("the real folder was asked for"); return URL(fileURLWithPath: "/nowhere") }
+        let env = ["VAPOR_MAC_MARKS_PATH": "/tmp/m.json", "VAPOR_MAC_STATE_PATH": "/tmp/s/state.json"]
+        for args in [["Vapor", "--render-marketing", "/out"], ["Vapor", "--render-snapshots", "/out"]] {
+            XCTAssertNil(SessionMarksFile.location(arguments: args, environment: [:], isTesting: false, defaultURL: real))
+            XCTAssertNil(SessionMarksFile.location(arguments: args, environment: env, isTesting: false, defaultURL: real))
+        }
+        XCTAssertNil(SessionMarksFile.location(arguments: ["Vapor"], environment: ["VAPOR_MAC_MENU_BAR_JOURNEY": "/out"],
+                                               isTesting: false, defaultURL: real))
+        XCTAssertNil(SessionMarksFile.location(arguments: ["Vapor"], environment: [:], isTesting: true, defaultURL: real))
+        XCTAssertEqual(SessionMarksFile.location(arguments: ["Vapor"], environment: env, isTesting: false, defaultURL: real)?.path,
+                       "/tmp/m.json")
+        XCTAssertEqual(SessionMarksFile.location(arguments: ["Vapor"], environment: ["VAPOR_MAC_STATE_PATH": "/tmp/s/state.json"],
+                                                 isTesting: false, defaultURL: real)?.path, "/tmp/s/session-marks.json",
+                       "a scenario run keeps its marks beside its own state")
+        let plain = SessionMarksFile.location(arguments: ["Vapor"], environment: ["VAPOR_MAC_MARKS_PATH": " "], isTesting: false,
+                                              defaultURL: { URL(fileURLWithPath: "/default/session-marks.json") })
+        XCTAssertEqual(plain?.path, "/default/session-marks.json")
+    }
+
+    func testTheFileIsPrivateFromTheStart() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("marks-mode-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent(SessionMarksFile.fileName)
+        try SessionMarksFile.save(SessionMarks(), to: url)
+        try SessionMarksFile.save(SessionMarks(), to: url)
+        let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
+        XCTAssertEqual(mode?.intValue, 0o600)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [SessionMarksFile.fileName],
+                       "no temporary file is left behind")
+    }
+
     // MARK: - Project colours
 
+    // spec[verify ui.chip.first-seen-order] spec[verify ui.chip.colour-stable]
     func testProjectsTakeSlotsInFirstSeenOrderAndKeepThem() {
         let now: Int64 = 100 * 86_400_000
         var rows: [String: ProjectColour] = [:]
@@ -169,6 +328,7 @@ final class SessionGridTests: XCTestCase {
         XCTAssertEqual(ProjectPalette.freeSlot(rows, nowMs: now), 5, "quiet for 30 days")
     }
 
+    // spec[verify ui.chip.project-colour]
     func testTwelveNewProjectsSpreadOverThePalette() {
         let now: Int64 = 100 * 86_400_000
         var rows: [String: ProjectColour] = [:]

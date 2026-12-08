@@ -54,9 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         existingDefaultsKeys: UserDefaults.standard.dictionaryRepresentation().keys)
     private var onboarding: OnboardingWindowController?
     #if DEBUG
-    private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested)
+    private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested, marksURL: SessionMarksStore.appURL())
     #else
-    private let store = PoolStore()
+    private let store = PoolStore(marksURL: SessionMarksStore.appURL())
     #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
     private var statusItem: NSStatusItem?
@@ -489,12 +489,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return mainWindowController?.canPerform(.open) == true
         case #selector(menuRenameSelected(_:)):
             return mainWindowController?.canPerform(.rename) == true
-        case #selector(menuArchiveSelected(_:)):
-            return mainWindowController?.canPerform(.archive) == true
         case #selector(menuPinSelected(_:)):
             return mainWindowController?.canPerform(.pin) == true
+        case #selector(menuArchiveSelected(_:)):
+            // In the archive view the same key and item unarchive.
+            menuItem.title = mainWindowController?.model.showsArchive == true ? "Unarchive" : "Archive"
+            return mainWindowController?.canPerform(.archive) == true
         case #selector(menuToggleArchive(_:)), #selector(menuLargerCells(_:)), #selector(menuSmallerCells(_:)):
-            return mainWindowController?.isKey == true
+            return mainWindowController?.canChangeGrid == true
         case #selector(menuFocusFilter(_:)):
             // From the panel this would close it and raise the window behind it.
             return mainWindowController?.isKey == true
@@ -522,10 +524,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         mainWindowController?.model.beginRename(task, store: store)
     }
 
-    /// Archive keeps the session and its record; it only leaves the live grid.
+    /// Archive keeps the session and its record; it only leaves the live grid. In the
+    /// archive view the same item unarchives.
     @objc func menuArchiveSelected(_ sender: Any?) {
         guard let task = selectedSessionInMainWindow, let model = mainWindowController?.model else { return }
-        model.archive(task, store: store)
+        if model.showsArchive {
+            model.unarchive(task, store: store)
+        } else {
+            model.archive(task, store: store)
+        }
     }
 
     @objc func menuPinSelected(_ sender: Any?) {

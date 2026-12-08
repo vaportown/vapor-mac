@@ -13,7 +13,7 @@ extension SnapshotRenderer {
         let wide = CGSize(width: 1280, height: 800)
         func store(_ tasks: [TaskRecord], marks: SessionMarks = SessionMarks()) -> PoolStore {
             let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks, selectedProject: "vapor")
-            s.marks.replaceForJourney(marks)
+            s.marks.replaceForJourney(marks, now: Date(timeIntervalSince1970: TimeInterval(baseNow)))
             return s
         }
         let twelve = gridTasks(count: 12, nowSecs: baseNow)
@@ -64,6 +64,11 @@ extension SnapshotRenderer {
                         model.beginRename(task, store: s, inCell: true)
                     }
                 }
+            }),
+            ("83-grid-marks-set-aside.png", size, {
+                let s = store(twelve)
+                s.marks.setAsidePath = "~/Library/Application Support/Vapor/session-marks.json.damaged-1765000000000"
+                return makeMainWindow(store: s)
             }),
             ("80-grid-narrow.png", MainWindowMetrics.minimumSize, {
                 makeMainWindow(store: store(twelve, marks: twelveMarks)) { model, _ in model.compactLayout = true }

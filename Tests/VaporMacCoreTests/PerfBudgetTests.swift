@@ -72,6 +72,43 @@ final class PerfBudgetTests: XCTestCase {
         XCTAssertLessThan(p99Us, 5_000.0, "PoolReducer hot path unexpectedly slow: \(p99Us) us")
     }
 
+    /// What the session grid recomputes on every change of the session list: sections,
+    /// the person's order, and the title filter, for 1,000 sessions with 100 marks.
+    /// Emits `PERF_METRIC grid_arrange_ms_p99`. The scroll itself draws only cells that
+    /// already have their place, so this is the grid's per-update cost.
+    func testSessionGridArrangeLatency() {
+        let tasks = (0..<1_000).map { i -> TaskRecord in
+            let state: TaskState = i % 5 == 0 ? .exited : .working
+            let created = UInt64(1_000 + i)
+            return TaskRecord(id: "s\(i)", prompt: "", title: "session \(i)", provider: .claude, cwd: "/w",
+                              project: "p\(i % 12)", rexSession: "", state: state, headline: "",
+                              createdAtSecs: created, updatedAtSecs: created + 1_000)
+        }
+        var marks = SessionMarks()
+        for (n, task) in tasks.enumerated() where n % 10 == 0 {
+            marks.update(task, nowMs: 1) {
+                $0.gridKey = FractionalKey.between(nil, nil) + String(n % 7 + 1)
+                $0.pinned = n % 50 == 0
+                if n % 30 == 0 { $0.title = PersonTitle(text: "named \(n)", setAtMs: 1) }
+            }
+        }
+        let open = tasks.filter { $0.state != TaskState.exited }
+        let ended = tasks.filter { $0.state == TaskState.exited }
+        let clock = ContinuousClock()
+        var samplesMs: [Double] = []
+        for i in 0..<12 {
+            let elapsed = clock.measure {
+                let shown = SessionGrid.filter(open, query: i % 2 == 0 ? "" : "named", matched: [], marks: marks)
+                _ = SessionGrid.arrange(open: shown, ended: ended, marks: marks, archived: false)
+            }
+            samplesMs.append(Double(elapsed.components.seconds) * 1_000 + Double(elapsed.components.attoseconds) / 1e15)
+        }
+        samplesMs.sort()
+        let p99 = samplesMs[min(samplesMs.count - 1, Int(Double(samplesMs.count) * 0.99))]
+        print(String(format: "PERF_METRIC grid_arrange_ms_p99=%.2f", p99))
+        XCTAssertLessThan(p99, 500)
+    }
+
     private func makeSnapshot(generatedAt: UInt64, seed: Int) -> PoolSnapshot {
         let accounts: [AccountRecord] = [
             AccountRecord(

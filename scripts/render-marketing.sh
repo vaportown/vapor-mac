@@ -13,4 +13,5 @@ vapor_swift_build --package-path "$ROOT_DIR" --disable-sandbox
 PRODUCT_DIR="$(vapor_development_products --package-path "$ROOT_DIR")"
 VAPOR_MAC_LOG_PATH="$LOG_DIR/vapor-mac.jsonl" \
 VAPOR_MAC_STATE_PATH="$LOG_DIR/vapor-mac-state.json" \
+VAPOR_MAC_MARKS_PATH="$LOG_DIR/session-marks.json" \
   "$PRODUCT_DIR/Vapor" --render-marketing "$OUT_DIR"

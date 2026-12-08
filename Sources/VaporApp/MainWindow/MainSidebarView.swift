@@ -380,7 +380,7 @@ enum SessionActions {
             items.append(VaporMenuItem(
                 id: "open.\(task.id)",
                 title: "Open in Rex",
-                detail: "↩",
+                detail: "⇧⌘R",
                 glyph: .external,
                 action: { Task { await store.focusTask(task) } }
             ))

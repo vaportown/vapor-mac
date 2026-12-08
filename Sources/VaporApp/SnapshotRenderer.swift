@@ -1019,7 +1019,9 @@ enum SnapshotRenderer {
         environment["VAPOR_DAEMON_URL"] = "http://127.0.0.1:7845"
         let store = PoolStore(environment: environment, allowConnections: false,
             storeCloudToken: { _ in }, linkCloudHost: { _, _ in }, clearCloudToken: {}, unlinkCloudHost: { _, _ in },
-            findBrowserExecutable: { nil }, startBrowserService: { _ in }, installBrowser: {}, connectionModeOverride: mode)
+            findBrowserExecutable: { nil }, startBrowserService: { _ in }, installBrowser: {}, connectionModeOverride: mode,
+            marksURL: nil)
+        store.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(nowSecs)))
         store.nowSecs = nowSecs
         store.page = page
         store.dispatchPrompt = dispatchPrompt

@@ -12,6 +12,8 @@ struct SessionDetailView: View {
 
     @State private var copiedPrompt = false
     @State private var showsWholePrompt = false
+    /// Return in the grid moves keyboard focus here.
+    @FocusState private var hasFocus: Bool
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
     private func handleSlotAction(_ id: String) {
@@ -58,6 +60,11 @@ struct SessionDetailView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($hasFocus)
+        .onChange(of: model.panelFocusRequest) { _, _ in hasFocus = true }
+        .accessibilityIdentifier("vapor.panel.body")
         // A different session starts folded and uncopied.
         .id(task.hostIdentity)
     }
@@ -98,7 +105,7 @@ struct SessionDetailView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Text("Answer in Rex")
-                            VaporKeycap(token: .returnKey, highlighted: true)
+                            VaporKeycapGroup(tokens: [.shift, .command, .text("R")], highlighted: true)
                         }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
@@ -414,6 +421,7 @@ struct SessionHeaderView: View {
         }
     }
 
+    /// spec[impl session.panel.terminal-button]
     /// Brings the session's pane forward in Rex. A session started in another terminal
     /// has no pane, so the button stays and says why it cannot.
     private var rexButton: some View {

@@ -34,8 +34,8 @@ final class MainWindowKeysTests: XCTestCase {
         XCTAssertEqual(intent("j", context: list), .moveSelection(1))
         XCTAssertEqual(intent("k", context: list), .moveSelection(-1))
         XCTAssertEqual(intent("/", context: list), .focusFilter)
-        XCTAssertEqual(intent(keyCode: Keys.returnKey, context: list), .openSelected)
-        XCTAssertEqual(intent(keyCode: Keys.enterKey, context: list), .openSelected)
+        XCTAssertEqual(intent(keyCode: Keys.returnKey, context: list), .focusPanel, "Return stays in Vapor")
+        XCTAssertEqual(intent(keyCode: Keys.enterKey, context: list), .focusPanel)
     }
 
     func testReturnWithNothingSelectedIsLeftAlone() {
@@ -58,7 +58,7 @@ final class MainWindowKeysTests: XCTestCase {
         XCTAssertNil(intent("k", context: filtering))
         XCTAssertNil(intent("/", context: filtering))
         XCTAssertEqual(intent(keyCode: Keys.downArrow, context: filtering), .moveSelection(1))
-        XCTAssertEqual(intent(keyCode: Keys.returnKey, context: filtering), .openSelected)
+        XCTAssertEqual(intent(keyCode: Keys.returnKey, context: filtering), .focusPanel)
     }
 
     func testRenamingKeepsEveryTypingKeyIncludingReturnAndArrows() {
@@ -123,7 +123,9 @@ final class MainWindowKeysTests: XCTestCase {
     func testPinArchiveViewRexAndDensityKeys() {
         XCTAssertEqual(intent("p", command: true, context: list), .togglePin)
         XCTAssertNil(intent("p", command: true, context: filtering))
-        XCTAssertEqual(intent("R", command: true, shift: true, context: list), .openSelected)
+        XCTAssertEqual(intent("R", command: true, shift: true, context: list), .openSelected, "Rex is Shift-Command-R")
+        XCTAssertNil(intent("=", command: true, context: filtering), "cell size keys wait while typing")
+        XCTAssertNil(intent("-", command: true, context: renaming))
         XCTAssertNil(intent("R", command: true, shift: true, context: Keys.Context(pane: .sessions, hasSelection: false)))
         XCTAssertEqual(intent("A", command: true, shift: true, context: list), .toggleArchive)
         XCTAssertEqual(intent("A", command: true, shift: true, context: Keys.Context(pane: .settings)), .toggleArchive)

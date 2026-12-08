@@ -20,7 +20,7 @@ sandbox="$(mktemp -d "${TMPDIR:-/tmp}/vapor-menu-bar.XXXXXXXX")"
 trap 'rm -rf "$sandbox"' EXIT
 CFFIXED_USER_HOME="$sandbox" \
 VAPOR_DAEMON_URL=http://127.0.0.1:1 VAPOR_BROWSER_URL=http://127.0.0.1:1 \
-VAPOR_MAC_LOG_PATH="$OUT_DIR/events.jsonl" VAPOR_MAC_STATE_PATH="$OUT_DIR/state.json" \
+VAPOR_MAC_LOG_PATH="$OUT_DIR/events.jsonl" VAPOR_MAC_STATE_PATH="$OUT_DIR/state.json" VAPOR_MAC_MARKS_PATH="$OUT_DIR/session-marks.json" \
 VAPOR_MAC_MENU_BAR_JOURNEY="$OUT_DIR" \
   python3 - "$binary" <<'PY'
 import subprocess
