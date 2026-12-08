@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.13.1
+
+- Settings no longer lists on-device models. Dictation works as before, and models you already downloaded stay installed and in use.
+
 ## 0.13.0
 
 - See what Vapor did in each session under Vapor activity: commands and edits it approved, with the model that judged each one and why, the requests it left for you, and every switch to another harness. Rows Vapor handled by itself carry the Vapor mark.
