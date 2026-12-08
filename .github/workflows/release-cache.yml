@@ -1,0 +1,69 @@
+name: Release build cache
+
+# Compile the release dependencies once per dependency change. The tag build restores
+# this cache and compiles the app on top. Only main may write it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: Compile release dependencies
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26 # cost-lint: native-surface
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - name: Select the Xcode that the release workflow selects
+        run: |
+          set -euo pipefail
+          app="$(python3 - <<'PY'
+          import glob, plistlib, re
+
+          def version(app):
+              with open(f"{app}/Contents/Info.plist", "rb") as f:
+                  parts = re.findall(r"\d+", plistlib.load(f)["CFBundleShortVersionString"])
+              return tuple(int(n) for n in (parts + ["0", "0"])[:3])
+
+          print(max(glob.glob("/Applications/Xcode*.app"), key=version))
+          PY
+          )"
+          sudo xcode-select -s "$app/Contents/Developer"
+          xcodebuild -version
+          echo "XCODE_BUILD=$(xcodebuild -version | awk '/Build version/ { print $3 }')" >> "$GITHUB_ENV"
+
+      - name: Look for this dependency set
+        id: exact
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .build
+          key: macos-26-release-${{ env.XCODE_BUILD }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          lookup-only: true
+
+      - name: Build from clean checkouts
+        if: steps.exact.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          source scripts/apple-toolchain.sh
+          if ! vapor_swift_build -c release --product Vapor > "$RUNNER_TEMP/build.log" 2>&1; then
+            tail -n 120 "$RUNNER_TEMP/build.log"
+            exit 1
+          fi
+
+      - name: Save compiled dependencies
+        if: steps.exact.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: .build
+          key: macos-26-release-${{ env.XCODE_BUILD }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
