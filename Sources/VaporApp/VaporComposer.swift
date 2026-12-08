@@ -1038,68 +1038,119 @@ private struct VaporComposerTextArea: NSViewRepresentable {
 
 // MARK: - Attachment Chips
 
-/// Wrapping row: chips flow left to right and continue on the next line when the width runs out.
-private struct ComposerChipFlow: Layout {
-    var spacing: CGFloat = 4
-    var lineSpacing: CGFloat = 4
+/// How much each chip says. Every chip in the row uses the same size.
+private enum ComposerChipSize {
+    case full
+    case compact
+    case icon
+}
 
-    private func arrange(maxWidth: CGFloat, subviews: Subviews) -> (frames: [CGRect], size: CGSize) {
-        var frames: [CGRect] = []
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowHeight: CGFloat = 0
-        var widest: CGFloat = 0
-        let proposal = ProposedViewSize(width: maxWidth.isFinite ? maxWidth : nil, height: nil)
-        for subview in subviews {
-            let size = subview.sizeThatFits(proposal)
-            if x > 0, x + size.width > maxWidth {
-                x = 0
-                y += rowHeight + lineSpacing
-                rowHeight = 0
+/// The attachments on one line. Chips shorten together as the line fills: the whole name, then
+/// "Image", then the icon alone, and past that a count of the rest. The line never wraps, so the
+/// prompt field keeps its height however many files are attached.
+private struct ComposerChipRow: View {
+    static let height: CGFloat = 20
+    /// Icons drawn before the count in the narrowest field, the menu bar panel's.
+    private static let narrowIconLimit = 7
+
+    let attachments: [ComposerAttachment]
+    let isEnabled: Bool
+    let onRemove: (ComposerAttachment) -> Void
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(.full, attachments[...])
+            row(.compact, attachments[...])
+            row(.icon, attachments[...])
+            row(.icon, attachments.prefix(Self.narrowIconLimit))
+        }
+        .frame(height: Self.height)
+    }
+
+    private func row(_ size: ComposerChipSize, _ shown: ArraySlice<ComposerAttachment>) -> some View {
+        let hidden = attachments.dropFirst(shown.count)
+        return HStack(spacing: 4) {
+            ForEach(shown) { attachment in
+                ComposerAttachmentChip(attachment: attachment, size: size, isEnabled: isEnabled) {
+                    onRemove(attachment)
+                }
             }
-            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
-            x += size.width
-            widest = max(widest, x)
-            x += spacing
-            rowHeight = max(rowHeight, size.height)
+            if !hidden.isEmpty {
+                Text("+\(hidden.count)")
+                    .font(VaporFont.regular(10.5))
+                    .monospacedDigit()
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .padding(.leading, 2)
+                    .help(hidden.map(\.displayName).joined(separator: "\n"))
+                    .accessibilityLabel("\(hidden.count) more attachments")
+            }
         }
-        return (frames, CGSize(width: widest, height: y + rowHeight))
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        arrange(maxWidth: proposal.width ?? .infinity, subviews: subviews).size
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let frames = arrange(maxWidth: bounds.width, subviews: subviews).frames
-        for (subview, frame) in zip(subviews, frames) {
-            subview.place(
-                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                anchor: .topLeading,
-                proposal: ProposedViewSize(frame.size)
-            )
-        }
+        .fixedSize()
     }
 }
 
 private struct ComposerAttachmentChip: View {
     let attachment: ComposerAttachment
+    let size: ComposerChipSize
     let isEnabled: Bool
     let onRemove: () -> Void
     @State private var isHovered = false
     @State private var isRemoveHovered = false
 
     var body: some View {
-        HStack(spacing: 4) {
-            VaporGlyphIcon(glyph: glyph, size: 11)
+        Group {
+            if size == .icon {
+                iconChip
+            } else {
+                labelledChip
+            }
+        }
+        .frame(height: ComposerChipRow.height)
+        .background(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(VaporTheme.tabActiveBg)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .strokeBorder(isHovered ? VaporTheme.rule : VaporTheme.ruleSubtle, lineWidth: 0.5)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        .onHover { hovering in
+            isHovered = hovering
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(kindLabel) attachment: \(attachment.displayName)")
+        .accessibilityIdentifier("vapor.dispatch.attachment")
+    }
+
+    /// The icon becomes the remove button under the pointer.
+    private var iconChip: some View {
+        Button(action: onRemove) {
+            VaporGlyphIcon(glyph: isHovered && isEnabled ? .close : glyph, size: isHovered && isEnabled ? 10 : glyphSize)
+                .foregroundStyle(isHovered ? VaporTheme.ink : VaporTheme.inkMuted)
+                .frame(width: 24, height: ComposerChipRow.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .help("Remove \(attachment.displayName)\n\(attachment.path)")
+        .accessibilityLabel("Remove \(attachment.displayName)")
+        .accessibilityIdentifier("vapor.dispatch.attachment.remove")
+    }
+
+    private var labelledChip: some View {
+        HStack(spacing: 5) {
+            VaporGlyphIcon(glyph: glyph, size: glyphSize)
                 .foregroundStyle(VaporTheme.inkMuted)
                 .accessibilityHidden(true)
 
-            Text(attachment.displayName)
-                .font(VaporFont.regular(10.5))
-                .foregroundStyle(isHovered ? VaporTheme.ink : VaporTheme.inkMuted)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            CappedWidthLayout(maxWidth: size == .full ? 180 : 84) {
+                Text(size == .full ? attachment.displayName : attachment.compactName)
+                    .font(VaporFont.regular(10.5))
+                    .foregroundStyle(isHovered ? VaporTheme.ink : VaporTheme.inkMuted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
 
             Button(action: onRemove) {
                 VaporGlyphIcon(glyph: .close, size: 9)
@@ -1122,30 +1173,22 @@ private struct ComposerAttachmentChip: View {
         }
         .padding(.leading, 6)
         .padding(.trailing, 3)
-        .frame(height: 20)
-        .background(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(VaporTheme.tabActiveBg)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .strokeBorder(isHovered ? VaporTheme.rule : VaporTheme.ruleSubtle, lineWidth: 0.5)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        .onHover { hovering in
-            isHovered = hovering
-        }
         .help(attachment.path)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(kindLabel) attachment: \(attachment.displayName)")
-        .accessibilityIdentifier("vapor.dispatch.attachment")
     }
 
     private var glyph: VaporGlyph {
         switch attachment.kind {
-        case .image: return .fileMedia
+        case .image: return .image
         case .folder: return .folder
         case .file, .text: return .file
+        }
+    }
+
+    /// The picture and folder are drawn smaller than the page in the font.
+    private var glyphSize: CGFloat {
+        switch attachment.kind {
+        case .image, .folder: return 15
+        case .file, .text: return 11.5
         }
     }
 
@@ -1168,6 +1211,8 @@ struct VaporComposer: View {
     @Binding var attachments: [ComposerAttachment]
     var placeholder: String
     var isEnabled: Bool
+    /// Lights the ⌘↩ hint when the draft can be sent.
+    var canSubmit: Bool
     /// Incremented by the parent to request keyboard focus (the panel is shown via a global hotkey).
     /// Any value other than the last one acted on (starting at 0) focuses the text once it is in a window
     /// and enabled, so a composer created after the parent incremented the counter takes focus when it appears.
@@ -1196,6 +1241,7 @@ struct VaporComposer: View {
         attachments: Binding<[ComposerAttachment]>,
         placeholder: String,
         isEnabled: Bool,
+        canSubmit: Bool,
         focusRequest: Int,
         onFocusChange: @escaping (Bool) -> Void,
         onSubmit: @escaping () -> Void,
@@ -1211,6 +1257,7 @@ struct VaporComposer: View {
         _attachments = attachments
         self.placeholder = placeholder
         self.isEnabled = isEnabled
+        self.canSubmit = canSubmit
         self.focusRequest = focusRequest
         self.onFocusChange = onFocusChange
         self.onSubmit = onSubmit
@@ -1266,19 +1313,8 @@ struct VaporComposer: View {
                 text = transform.apply(to: text)
             })
             VaporSessionSlot(.composerTools, task: nil)
-            VaporSessionSlot(.composerChips, task: nil) {
-                if !attachments.isEmpty {
-                    ComposerChipFlow(spacing: 4, lineSpacing: 4) {
-                        ForEach(attachments) { attachment in
-                            ComposerAttachmentChip(attachment: attachment, isEnabled: isEnabled) {
-                                attachments.removeAll { $0.id == attachment.id }
-                            }
-                        }
-                    }
-                    .opacity(isEnabled ? 1 : 0.45)
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Attachments")
-                }
+            if isEnabled || !attachments.isEmpty {
+                footer
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1314,6 +1350,36 @@ struct VaporComposer: View {
         }
         .onChange(of: isDropTargeted) { _, targeted in
             onDropTargetChange(targeted)
+        }
+    }
+
+    /// Attachments on the left, the send shortcut on the right. The row is there before the
+    /// first character is typed, so the list below does not jump when the draft can be sent.
+    private var footer: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                VaporSessionSlot(.composerChips, task: nil) {
+                    if !attachments.isEmpty {
+                        ComposerChipRow(attachments: attachments, isEnabled: isEnabled) { removed in
+                            attachments.removeAll { $0.id == removed.id }
+                        }
+                        .opacity(isEnabled ? 1 : 0.45)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel("Attachments")
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if isEnabled {
+                VaporKeycapGroup(tokens: [.command, .returnKey])
+                    .fixedSize()
+                    .opacity(canSubmit ? 1 : 0.45)
+                    .frame(height: ComposerChipRow.height)
+                    .help("Dispatch (⌘↩)")
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Dispatch with Command Return")
+            }
         }
     }
 

@@ -16,6 +16,9 @@ struct DispatchBar: View {
 
     var body: some View {
         topCommandArea
+            // A short panel shrinks the list below, never this. Squeezed, the field's border
+            // closes in on its text and the attachments draw over the pickers.
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     /// True when the draft can be sent now.
@@ -48,6 +51,7 @@ struct DispatchBar: View {
                         attachments: composerAttachments,
                         placeholder: placeholder,
                         isEnabled: isConnected,
+                        canSubmit: canDispatch,
                         focusRequest: store.promptFocusRequest,
                         onFocusChange: { isPromptFocused = $0 },
                         onSubmit: { submitDispatch() },

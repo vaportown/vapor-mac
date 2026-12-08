@@ -50,16 +50,6 @@ enum MarketingRenderer {
                 )
                 return AnyView(SnapshotRenderer.makeRoot(store: store))
             }),
-            // The rotation as it reads afterwards: limit hit, account switched, work carried on.
-            ("activity.png", {
-                let store = makeStore(
-                    nowSecs: now,
-                    accounts: pool(nowSecs: now),
-                    tasks: activeTasks(nowSecs: now),
-                    tab: .activity
-                )
-                return AnyView(SnapshotRenderer.makeRoot(store: store))
-            }),
             // Per-account controls.
             ("account-menu.png", {
                 // The Codex account goes first so its Claim Reset stays in view above the open menu.
@@ -154,14 +144,12 @@ enum MarketingRenderer {
         dispatchPrompt: String = "",
         selectedProject: String? = nil,
         page: PopoverPage = .pool,
-        tab: MainTab = .home,
         browserTabs: [BrowserTab]? = nil
     ) -> PoolStore {
         let store = PoolStore()
         store.daemonURLString = DaemonEndpoint.defaultLocal.rawString
         store.nowSecs = nowSecs
         store.page = page
-        store.selectedTab = tab
         store.dispatchPrompt = dispatchPrompt
         store.selectedProject = selectedProject
         store.localDaemonPath = "/usr/local/bin/vapord"
@@ -169,17 +157,17 @@ enum MarketingRenderer {
         store.localBrowserPath = "/Applications/Vapor.app/Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser"
         store.localClaudeResetPath = "/Applications/VaporClaudeReset.app/Contents/MacOS/vapor-plugin-claude-reset"
         store.selectedProvider = .claude
-        store.daemonVersion = "0.4.0"
+        // The version this app expects, so no screenshot asks for a daemon update.
+        let daemonVersion = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
+        store.daemonVersion = daemonVersion
         store.state = PoolState(
             connection: .connected(hasInitialSnapshot: true),
             accounts: accounts,
             leases: [],
             tasks: tasks,
             projects: projects(),
-            metadata: ["daemon": "vapord", "version": "0.4.0"],
-            lastSnapshotAtSecs: nowSecs - 8,
-            recentActivity: activity(nowSecs: nowSecs),
-            nextActivitySeq: 12
+            metadata: ["daemon": "vapord", "version": daemonVersion],
+            lastSnapshotAtSecs: nowSecs - 8
         )
         let tabs = browserTabs ?? Array(Self.browserTabs().prefix(1))
         store.browserStatus = .running(
@@ -355,68 +343,6 @@ enum MarketingRenderer {
                 updatedAtSecs: nowSecs - 9,
                 tier: .hydrogen,
                 model: "gemini-2.5-flash"
-            ),
-        ]
-    }
-
-    /// Summaries use the wording `PoolReducer` writes for the same events.
-    private static func activity(nowSecs: UInt64) -> [ActivityEntry] {
-        [
-            ActivityEntry(
-                id: "act-1",
-                timestampSecs: nowSecs - 9,
-                kind: "task_working",
-                category: .tasks,
-                summary: "fix-flaky-sync-test running",
-                detail: "api/ci"
-            ),
-            ActivityEntry(
-                id: "act-2",
-                timestampSecs: nowSecs - 41,
-                kind: "handoff_committed",
-                category: .pool,
-                summary: "Rotated personal → work",
-                detail: "Claude"
-            ),
-            ActivityEntry(
-                id: "act-3",
-                timestampSecs: nowSecs - 44,
-                kind: "limit_hit",
-                category: .pool,
-                summary: "Claude limit hit: 5h rate limit reached",
-                detail: "personal"
-            ),
-            ActivityEntry(
-                id: "act-4",
-                timestampSecs: nowSecs - 190,
-                kind: "task_waiting",
-                category: .tasks,
-                summary: "upgrade-payments-sdk awaiting input",
-                detail: "api/main"
-            ),
-            ActivityEntry(
-                id: "act-5",
-                timestampSecs: nowSecs - 320,
-                kind: "reset_eligible",
-                category: .pool,
-                summary: "Codex earned reset available",
-                detail: "team"
-            ),
-            ActivityEntry(
-                id: "act-6",
-                timestampSecs: nowSecs - 560,
-                kind: "session_started",
-                category: .tasks,
-                summary: "Started Claude session in web",
-                detail: "work"
-            ),
-            ActivityEntry(
-                id: "act-7",
-                timestampSecs: nowSecs - 1_140,
-                kind: "session_ended",
-                category: .tasks,
-                summary: "Ended Codex session (exit 0, 18m)",
-                detail: "team"
             ),
         ]
     }

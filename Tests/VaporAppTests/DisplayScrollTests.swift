@@ -40,7 +40,7 @@ final class DisplayScrollTests: XCTestCase {
                        provider: index.isMultiple(of: 2) ? .codex : .claude, cwd: "/tmp/vapor-fixture", project: "vapor", rexSession: "fixture",
                        state: .working, headline: "Compiling the selected workspace", createdAtSecs: now - 1200, updatedAtSecs: now - UInt64(index))
         }
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tab: .home, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
         let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store))
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 390, height: 780),
                               styleMask: [.titled], backing: .buffered, defer: false, screen: display)

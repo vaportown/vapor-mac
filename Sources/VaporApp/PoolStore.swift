@@ -12,11 +12,6 @@ enum PopoverPage: Equatable {
     case settings
 }
 
-enum MainTab: String, CaseIterable, Equatable {
-    case home
-    case activity
-}
-
 enum VaporNoticeTone: String, Equatable {
     case error
     case warning
@@ -63,7 +58,6 @@ final class PoolStore {
 
     var state = PoolState()
     var page: PopoverPage = .pool
-    var selectedTab: MainTab = .home
     var workspacePageHandoff: WorkspacePageHandoff?
     var dispatchPrompt = ""
     /// Files, images and long pasted text attached to the prompt being written.
@@ -110,7 +104,6 @@ final class PoolStore {
         return Set(profiles.filter { ($0.persisted || $0.openTabs > 0) && $0.profile.hasPrefix("claude:") }.map(\.profile))
     }
     var isOpeningBrowser = false
-    var activityFilter: ActivityCategory = .all
 
     // MARK: - Vapor Cloud Relay (`vapor.town`) State
     var useCloudRelay: Bool {
@@ -435,7 +428,6 @@ final class PoolStore {
             bundlePath: bundlePath,
             isTranslocatedOrDMG: LocalDaemonDiscovery.isTranslocatedOrDMG(bundlePath: bundlePath),
             currentPage: String(describing: page),
-            selectedTab: selectedTab.rawValue,
             isPopoverOpen: isPopoverOpen,
             isBusy: isBusy,
             localDaemonPath: localDaemonPath,
@@ -1048,7 +1040,6 @@ final class PoolStore {
             )
             self.dispatchPrompt = ""
             self.composerAttachments = []
-            self.selectedTab = .home
             self.lastDispatchedTaskId = taskId
             self.refreshTasksAndProjects()
         }
@@ -1147,8 +1138,7 @@ final class PoolStore {
             guard destination.mode == self.connectionMode, !Task.isCancelled else { return }
             if resp.dismissed {
                 self.recordTaskMutation()
-                let now = UInt64(Date().timeIntervalSince1970)
-                PoolReducer.removeDismissedTask(state: &self.state, taskId: task.id, hostId: task.hostId, nowSecs: now)
+                PoolReducer.removeDismissedTask(state: &self.state, taskId: task.id, hostId: task.hostId)
                 self.notifyBadgeIfNeeded()
             }
         }
@@ -1923,12 +1913,6 @@ final class PoolStore {
 
         try? await Task.sleep(for: .milliseconds(500))
         reconnect()
-    }
-
-    // MARK: - Activity Log
-
-    func clearActivity() {
-        PoolReducer.clearActivity(state: &state)
     }
 
     // MARK: - Vapor Browser Companion (127.0.0.1:7846)

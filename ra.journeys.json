@@ -12,12 +12,12 @@
         },
         {
           "action": "Show two sessions waiting on the person, two running and one ready.",
-          "expect": "Needs you is the first section, amber, with the oldest request on top; each row is two lines and says the kind of request and its text. Working and Ready follow, then Accounts. The footer Home tab counts live sessions.",
+          "expect": "Needs you is the first section, amber, with the oldest request on top; each row is two lines and says the kind of request and its text. Working and Ready follow, then Accounts. The footer holds Open Vapor, the connection dot and the Settings cog.",
           "image": "17-home-needs-you.png"
         },
         {
           "action": "Show eight running sessions, a long project name and a three-line prompt.",
-          "expect": "The composer grows to fit all three lines, each session takes two lines, and at least seven rows are visible without scrolling. The footer shows the Dispatch shortcut.",
+          "expect": "The composer grows to fit all three lines, each session takes two lines, and at least seven rows are visible without scrolling. The Command-Return hint is lit at the bottom right of the prompt field.",
           "image": "08-home-busy-multiline.png"
         },
         {
@@ -154,13 +154,28 @@
       "steps": [
         {
           "action": "Write a three-line prompt while eight sessions are running.",
-          "expect": "The prompt field grows to show every line and the session list starts right below it. Return makes a new line; the footer says Command-Return dispatches.",
+          "expect": "The prompt field grows to show every line and the session list starts right below it. Return makes a new line; the hint at the bottom right of the field says Command-Return dispatches.",
           "image": "08-home-busy-multiline.png"
         },
         {
           "action": "Attach a screenshot, a source file, a folder and a long pasted text to a two-line prompt.",
-          "expect": "Each attachment is a chip under the text with its kind's icon, a middle-truncated name and a remove button. A paperclip beside the send button opens the file chooser; the send button is enabled.",
+          "expect": "The attachments share one line under the text with the Command-Return hint, inside the field's border. Four do not fit with names, so each is its kind's icon. A paperclip beside the send button opens the file chooser; the send button is enabled.",
           "image": "21-composer-attachments.png"
+        },
+        {
+          "action": "Paste three screenshots.",
+          "expect": "Three chips read Image, each with a picture icon and a remove button, on one line beside the Command-Return hint.",
+          "image": "24-composer-three-images.png"
+        },
+        {
+          "action": "Paste three more.",
+          "expect": "Six picture icons on one line. The field is the same height as with three.",
+          "image": "25-composer-six-images.png"
+        },
+        {
+          "action": "Paste until there are fourteen.",
+          "expect": "Seven picture icons, then +7, on one line that stays clear of the Command-Return hint.",
+          "image": "26-composer-fourteen-images.png"
         }
       ],
       "run": [
@@ -304,22 +319,22 @@
       "steps": [
         {
           "action": "Open the Vapor menu with existing browser tabs.",
-          "expect": "The globe button in the fixed footer opens VaporBrowser, beside Open Vapor, and each tab title is a show action separate from its close button.",
+          "expect": "Each tab title is a show action separate from its close button. The footer has no browser button; Command-Shift-B opens VaporBrowser.",
           "image": "12-browser-existing-tabs.png"
         },
         {
           "action": "Close the last browser tab.",
-          "expect": "The empty-browser state keeps the footer's browser button available; using it creates and shows https://vapor.town.",
+          "expect": "The section header shows 0 tabs. Command-Shift-B creates and shows https://vapor.town.",
           "image": "13-browser-empty.png"
         },
         {
           "action": "Stop an installed local browser daemon.",
-          "expect": "The stopped state offers Start Daemon while the persistent Open action can start the installed service and show its window.",
+          "expect": "The stopped state offers Start Daemon while Command-Shift-B can start the installed service and show its window.",
           "image": "14-browser-stopped.png"
         },
         {
           "action": "Open Vapor on a Mac without VaporBrowser installed.",
-          "expect": "Install Vapor Browser and the persistent Open action remain visible; Open follows the existing installer path and gives the next step.",
+          "expect": "Install Vapor Browser is visible; Command-Shift-B follows the same installer path and gives the next step.",
           "image": "15-browser-missing.png"
         },
         {
@@ -329,7 +344,7 @@
         },
         {
           "action": "Open Vapor while the separate vapord account daemon is unavailable.",
-          "expect": "The footer's browser button and Open Vapor remain enabled beside the disabled account navigation.",
+          "expect": "Open Vapor and Settings remain enabled in the footer beside the connection status.",
           "image": "07-home-offline.png"
         }
       ],
@@ -390,7 +405,7 @@
         },
         {
           "action": "Open Settings from the cog or the status line in the sidebar footer.",
-          "expect": "Accounts with their five-hour and weekly usage meters, Claim Reset and Add account are the first tab; Browser, Extensions, Activity and General follow. The app version is in the title strip. Trail shows the weekly estimate in hours, a primary quota that should reset first, and an unavailable estimate alongside the third account.",
+          "expect": "Accounts with their five-hour and weekly usage meters, Claim Reset and Add account are the first tab; Browser, Extensions and General follow. The app version is in the title strip. Trail shows the weekly estimate in hours, a primary quota that should reset first, and an unavailable estimate alongside the third account.",
           "image": "35-main-settings-accounts.png"
         },
         {

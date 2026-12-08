@@ -31,6 +31,16 @@ public struct ComposerAttachment: Identifiable, Equatable, Hashable, Sendable {
         self.path = path
         self.displayName = displayName ?? ComposerPrompt.displayName(forPath: path)
     }
+
+    /// The label when the prompt's one row of chips is tight: what it is for pasted content
+    /// and images, whose names say little, and the name for a file or folder.
+    public var compactName: String {
+        switch kind {
+        case .image: return "Image"
+        case .text: return "Text"
+        case .file, .folder: return displayName
+        }
+    }
 }
 
 // MARK: - Prompt Assembly

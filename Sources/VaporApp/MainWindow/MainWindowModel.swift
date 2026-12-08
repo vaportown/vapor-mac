@@ -17,7 +17,6 @@ enum MainSettingsSection: String, CaseIterable, Identifiable {
     case accounts
     case browser
     case extensions
-    case activity
     case general
 
     var id: String { rawValue }
@@ -27,7 +26,6 @@ enum MainSettingsSection: String, CaseIterable, Identifiable {
         case .accounts: return "Accounts"
         case .browser: return "Browser"
         case .extensions: return "Extensions"
-        case .activity: return "Activity"
         case .general: return "General"
         }
     }

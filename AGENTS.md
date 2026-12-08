@@ -20,6 +20,13 @@ All coding and writing agents must read and obey synced [`WRITING.md`](WRITING.m
 - **Backstage vs. frontstage:** Keep SwiftPM target inventories (`VaporMacCore`, `VaporUI`), simulation counts (`500-seed DST`), and protocol identifiers inside `## Verification & architecture`, never in README hero openings or top-level feature bullets. Do not narrate screenshot fixture mechanics in hero copy.
 - **Canonical names and URLs:** Write `Vapor`, `Vapor for Mac` (`Vapor.app`), `Vapor for iOS`, and `Vapor Browser` (two words in prose; `VaporBrowser.app` only for the bundle path). Point every repository and raw asset URL to `vaportown/*` (never `hraness/*`).
 
+## Names and required behaviour (`vapor-spec`)
+
+- [`vaportown/vapor-spec`](https://github.com/vaportown/vapor-spec) defines the name of each Vapor concept and the behaviour Vapor for Mac and Vapor for iOS must show. `.spec/` pins one commit of it. Use the glossary's words in new code, interface text, and documents: a harness is one AI subscription set up on a machine, a session is one conversation with a harness, a trail is the portable record of a session, and fuel is the normalized cost.
+- CI runs the spec check on every pull request. It fails when a change adds a use of a name the glossary retired (the counts in `.spec/ledger.json` may only fall), cites a statement that does not exist, or edits the pinned copy. Run it before pushing, with a clone of vapor-spec beside this repository: `VAPOR_SPEC_DIR=../vapor-spec sh ../vapor-spec/tool/ci-check.sh origin/main`.
+- Cite the statement a change implements or tests with a marker comment. The vapor-spec README shows the form, and `python3 ../vapor-spec/tool/vapor_spec show <id>` prints a statement or a term.
+- Never edit `.spec/index.json` or `.spec/lock.json` by hand, and never raise a count in `.spec/ledger.json`. An exception in `.spec/repo.json` needs a reason a reviewer would accept.
+
 ## Releases
 
 - Feature pull requests never edit the version or `CHANGELOG.md`. Add the changelog bullets as a new file in `changes/`, so parallel pull requests cannot collide.
@@ -79,7 +86,7 @@ Never run macOS UI tests directly on the owner's active workstation screen. Run 
 host-run --lane=mac-ui --label=vapor-mac-dogfood --artifacts=dist/dogfood -- bash scripts/dogfood-ui.sh
 ```
 
-The harness starts `scripts/scenario-server.py` (zero-dependency mock `vapord` + `vapor-browser` with scenarios `active-workspace`, `offline`, `empty-pool`, `limit-storm`, and `browser-missing`), launches `Vapor` with `VAPOR_MAC_WINDOW_MODE=1` into a `370×520` titled window, drives Tasks, Dispatch, Pool, Browser, Activity, Add Account, and Settings via `.accessibilityIdentifier(...)`, verifies `SIGUSR1` state capture, and saves screenshots and logs to `dist/dogfood`.
+The harness starts `scripts/scenario-server.py` (zero-dependency mock `vapord` + `vapor-browser` with scenarios `active-workspace`, `offline`, `empty-pool`, `limit-storm`, and `browser-missing`), launches `Vapor` with `VAPOR_MAC_WINDOW_MODE=1` into a `370×520` titled window, drives Tasks, Dispatch, Pool, Browser, Add Account, and Settings via `.accessibilityIdentifier(...)`, verifies `SIGUSR1` state capture, and saves screenshots and logs to `dist/dogfood`.
 
 To smoke-test the scenario server standalone (headless, no UI):
 
@@ -135,7 +142,7 @@ Give it `SCRIPT=steps.json` and the app drives its own window (`Sources/VaporApp
 
 These journeys require macOS and render offscreen with activation prohibited. They inspect the Needs you, Working, and Ready sections, long project labels, many sessions with a multiline composer, attachment chips, finished-only history, the searchable project picker with worktrees, the menu bar count badge, and daemon-offline recovery affordances; they do not exercise network or click behavior. Run the scenario-server + `agent-desktop` harness above in the `mac-ui` lane for typing a two-line prompt (Return makes a new line and the field grows), keyboard dispatch with a task-row and Needs you assertion on Home, tab closing, inline Add account, and Settings navigation. No native UI harness may run directly on the owner's screen.
 
-The browser journey uses the shipping Home view with synthetic open tabs, an empty browser, stopped and missing installation states, and a recoverable error. The persistent browser open action (`vapor.browser.open`) stays available when `vapord` is offline; clicking a tab row shows that specific tab. `BrowserOpenTests` exercise typed `listTabs` -> `openTab` (only when empty) -> `showWindow` RPC, service-start failure, installer recovery, and repeated-click protection using a mock `URLSession` and injected process callbacks. Run headless native tests with full Xcode selected: `bash scripts/check-apple.sh` under `host-run --lane=mac-native --mode=heavy`. The journey requires the `mac-ui` lane even though its windows are never ordered onscreen; do not add `--local` to bypass placement.
+The browser journey uses the shipping Home view with synthetic open tabs, an empty browser, stopped and missing installation states, and a recoverable error. `⌘⇧B` opens the browser from the panel and the main window, including when `vapord` is offline; clicking a tab row shows that specific tab. `BrowserOpenTests` exercise typed `listTabs` -> `openTab` (only when empty) -> `showWindow` RPC, service-start failure, installer recovery, and repeated-click protection using a mock `URLSession` and injected process callbacks. Run headless native tests with full Xcode selected: `bash scripts/check-apple.sh` under `host-run --lane=mac-native --mode=heavy`. The journey requires the `mac-ui` lane even though its windows are never ordered onscreen; do not add `--local` to bypass placement.
 
 The `menu-bar-click-recovery` journey presses the registered status button while Vapor is hidden and the daemon is offline. It checks the panel on its display, dismisses it with a second click and Escape, then checks main-window recovery if the panel cannot stay ordered. CI runs the journey against the packaged debug app.
 

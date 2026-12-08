@@ -229,26 +229,7 @@ if [[ -n "$CLOSE_TAB_REF" ]]; then
 fi
 ad screenshot --app Vapor "$OUT_DIR/03-home-browser.png"
 
-echo "==> Switching to Activity tab..."
-SNAP_POOL_AFTER="$(ad snapshot --app Vapor -i --compact)"
-ACTIVITY_TAB_REF="$(find_ref "$SNAP_POOL_AFTER" 'vapor\.tab\.activity|Activity')"
-if [[ -z "$ACTIVITY_TAB_REF" ]]; then
-  echo "error: could not locate Activity tab" >&2
-  exit 1
-fi
-ad click "$ACTIVITY_TAB_REF"
-sleep 0.4
-ad screenshot --app Vapor "$OUT_DIR/04-activity.png"
-
 echo "==> Expanding Add account below the account list on Home..."
-SNAP_ACTIVITY="$(ad snapshot --app Vapor -i --compact)"
-HOME_REF="$(find_ref "$SNAP_ACTIVITY" 'vapor\.tab\.home|Home')"
-if [[ -z "$HOME_REF" ]]; then
-  echo "error: Home tab missing on Activity" >&2
-  exit 1
-fi
-ad click "$HOME_REF"
-sleep 0.4
 SNAP_HOME="$(ad snapshot --app Vapor -i --compact)"
 ADD_REF="$(find_ref "$SNAP_HOME" 'vapor\.accounts\.inlineAdd|Add account')"
 if [[ -n "$ADD_REF" ]]; then
@@ -257,7 +238,7 @@ if [[ -n "$ADD_REF" ]]; then
   ADD_REF="$(find_ref "$SNAP_HOME" 'vapor\.accounts\.inlineAdd|Add account')"
   ad click "$ADD_REF"
   sleep 0.4
-  ad screenshot --app Vapor "$OUT_DIR/05-add-account.png"
+  ad screenshot --app Vapor "$OUT_DIR/04-add-account.png"
 fi
 
 echo "==> Opening Settings view..."
@@ -266,7 +247,7 @@ SETTINGS_REF="$(find_ref "$SNAP_BACK" 'vapor\.header\.settings|Settings')"
 if [[ -n "$SETTINGS_REF" ]]; then
   ad click "$SETTINGS_REF"
   sleep 0.4
-  ad screenshot --app Vapor "$OUT_DIR/06-settings.png"
+  ad screenshot --app Vapor "$OUT_DIR/05-settings.png"
 fi
 
 echo "==> Triggering SIGUSR1 diagnostics snapshot..."

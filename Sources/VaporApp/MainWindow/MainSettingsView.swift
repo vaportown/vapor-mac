@@ -4,7 +4,7 @@ import VaporMacCore
 import VaporUI
 
 /// Settings inside the main window. Accounts and their usage live here, with the browser,
-/// extensions, the activity log and the app's own preferences.
+/// extensions and the app's own preferences.
 struct MainSettingsView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
@@ -83,10 +83,6 @@ struct MainSettingsView: View {
                         .padding(VaporTheme.horizontalMargin)
                 }
             }
-        case .activity:
-            ActivityView(store: store)
-                .frame(maxWidth: Self.columnWidth + 160, alignment: .leading)
-                .padding(.horizontal, columnInset)
         case .general:
             SettingsView(
                 store: store,

@@ -377,11 +377,12 @@ struct MainWindowView: View {
 
     private typealias Hint = (tokens: [VaporKeyToken], label: String)
 
+    /// The composer shows its own ⌘↩.
     private var hints: [Hint] {
         switch model.pane {
         case .sessions:
             if showsComposerInSessions {
-                return [([.command, .returnKey], "Dispatch")]
+                return [([.command, .text(",")], "Settings")]
             }
             guard store.isConnected, model.selectedTask(store) != nil else {
                 return [([.command, .text("N")], "New session"), ([.command, .text("K")], "Filter")]
@@ -394,7 +395,7 @@ struct MainWindowView: View {
                 ([.command, .text("K")], "Filter"),
             ]
         case .newSession:
-            return [([.command, .returnKey], "Dispatch"), ([.text("esc")], "Back to sessions")]
+            return [([.text("esc")], "Back to sessions")]
         case .pool:
             return [([.text("esc")], "Back to sessions"), ([.command, .text("N")], "New session")]
         case .forum:
