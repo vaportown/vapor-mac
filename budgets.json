@@ -18,7 +18,7 @@
       "max": 3,
       "unit": "ms",
       "goal": 1,
-      "note": "p99 of 101 samples: filter and arrange 30 sessions and read each cell's title, pin, and archive state, against 600 stored marks (the reads a grid evaluation makes on each change). A read that scanned the stored marks per cell would cost tens of ms. Measured CI_FIGURE ms on CI Linux. Frame times while scrolling are not measured offscreen."
+      "note": "p99 of 101 samples: filter and arrange 30 sessions and read each cell's title, pin, and archive state, against 600 stored marks (the reads a grid evaluation makes on each change). A read that scanned the stored marks per cell would cost tens of ms. Measured 0.27 ms on CI Linux (run 48152667052). Frame times while scrolling are not measured offscreen."
     }
   }
 }
