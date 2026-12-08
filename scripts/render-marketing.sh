@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Product screenshots from the real SwiftUI views, offscreen. Run through host-run's mac-ui lane:
-#   host-run --lane=mac-ui --mode=heavy --label=vapor-mac-screens -- bash scripts/render-marketing.sh
+# Product screenshots from the real SwiftUI views, offscreen:
+#   bash scripts/render-marketing.sh
 # Writes docs/images/*.png (override with OUT_DIR). No window opens and no daemon is contacted.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

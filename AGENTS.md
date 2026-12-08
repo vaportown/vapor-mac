@@ -39,7 +39,7 @@ All coding and writing agents must read and obey synced [`WRITING.md`](WRITING.m
 
 Apple targets use SwiftPM 6.2+ package traits to link only FluidAudio speech recognition. The Foundation-only client remains available to the Swift 6.0 Linux CI image through its versioned manifest.
 
-The iOS release target can be linked for real arm64 devices without installing on one. Run `bash scripts/check-ios.sh Release device` on the `mac-native` lane to validate the device SDK slice, Metal kernels, third-party notices and production APNs configuration. Use `bash scripts/check-ios.sh Debug` for the simulator app consumed by journeys.
+The iOS release target can be linked for real arm64 devices without installing on one. Run `bash scripts/check-ios.sh Release device` to validate the device SDK slice, Metal kernels, third-party notices and production APNs configuration. Use `bash scripts/check-ios.sh Debug` for the simulator app consumed by journeys.
 
 ## Security scanning
 
@@ -80,10 +80,10 @@ The security build uses the standard Intel Mac runner and cross-compiles both pr
 
 ## Automated UI dogfooding (`agent-desktop`)
 
-Never run macOS UI tests directly on the owner's active workstation screen. Run the deterministic scenario-server + `agent-desktop` dogfood harness through `host-run`:
+The deterministic scenario-server + `agent-desktop` dogfood harness brings windows in front, so never run it on the owner's active screen; run it in CI instead:
 
 ```bash
-host-run --lane=mac-ui --label=vapor-mac-dogfood --artifacts=dist/dogfood -- bash scripts/dogfood-ui.sh
+bash scripts/dogfood-ui.sh
 ```
 
 The dogfood harness starts `scripts/scenario-server.py` (zero-dependency mock `vapord` + `vapor-browser` with scenarios `active-workspace`, `offline`, `empty-pool`, `limit-storm`, and `browser-missing`), launches `Vapor` with `VAPOR_MAC_WINDOW_MODE=1` into a `370×520` titled window, drives Sessions, Dispatch, Pool, Browser, Add harness, and Settings via `.accessibilityIdentifier(...)`, verifies `SIGUSR1` state capture, and saves screenshots and logs to `dist/dogfood`.
@@ -97,14 +97,14 @@ python3 scripts/scenario-server.py --self-test
 ## README and site screenshots
 
 - `docs/images/*.png` are rendered by the app's own SwiftUI views with synthetic state (`Sources/VaporApp/MarketingRenderer.swift`, `Vapor --render-marketing <dir>`). No window opens and no daemon is contacted.
-- After a change to the menu's look or layout, regenerate them with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer host-run --lane=mac-native --mode=heavy --label=vapor-mac-screens -- bash scripts/render-marketing.sh`, inspect each image, and commit them with the change. `vapor.town` serves copies from `apps/web/public/product/app-*.webp` in `vaportown/vaportown`; update those too.
+- After a change to the menu's look or layout, regenerate them with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/render-marketing.sh`, inspect each image, and commit them with the change. `vapor.town` serves copies from `apps/web/public/product/app-*.webp` in `vaportown/vaportown`; update those too.
 - Keep the sample data plausible and free of personal names, provider logins, and paths. Keep README claims to what ships: dispatching sessions requires Rex, Antigravity sessions do not switch at a limit, and a Claude reset requires the separate helper.
 
 ## Home view journeys
 
 Cloud client changes require the Worker golden fixture in `Tests/VaporMacCoreTests/Fixtures/cloud-contract-v1.json` to match `vaportown` byte for byte. Run `bash scripts/check-apple.sh` on macOS for the native auth-race and subprocess cancellation tests as well as core tests. `bash scripts/check-ios.sh` and `bash scripts/check-ios.sh Release` verify generated APNs configuration and both companion builds. No test may use a live token or provider login.
 
-The offscreen `cloud-host-and-auth-recovery` journey renders shipping Mac views with synthetic host, subscription, and device-approval state. Replay it with the pinned `ra walk` command below in the `mac-ui` lane. It checks layout and state projection; the Worker integration and Swift network tests cover protocol behavior. Signed iOS distribution and live APNs delivery need separate live evidence.
+The offscreen `cloud-host-and-auth-recovery` journey renders shipping Mac views with synthetic host, subscription, and device-approval state. Replay it directly with the pinned `ra walk` command below. It checks layout and state projection; the Worker integration and Swift network tests cover protocol behavior. Signed iOS distribution and live APNs delivery need separate live evidence.
 
 Cloud fixtures use an injected cloud connection mode with a fixture token while keeping a saved local endpoint. Initialization overrides the local endpoint to skip Keychain, disables lifecycle connections, and injects no-op service and auth writers. Inspect both disconnected and subscription-gated checkpoints: they must offer Cloud Relay retry, sign-in, and upgrade recovery without starting or installing the local daemon. `CloudRecoveryTests` verify billing recheck and subscription recovery with mocked HTTP.
 
@@ -117,55 +117,55 @@ bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-
 Replay the shipping SwiftUI Home and main-window views with synthetic state and inspect every checkpoint:
 
 ```bash
-host-run --lane=mac-ui --mode=heavy --label=vapor-home-journey --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk home-harnesses-and-sessions
-host-run --lane=mac-ui --mode=heavy --label=vapor-harness-onboarding --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk onboarding-first-run
-host-run --lane=mac-ui --mode=heavy --label=vapor-home-recovery --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk home-daemon-recovery
-host-run --lane=mac-ui --mode=heavy --label=vapor-cloud-journey --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk cloud-host-and-auth-recovery
-host-run --lane=mac-ui --mode=heavy --label=vapor-browser-journey --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk browser-open-and-recovery
-host-run --lane=mac-ui --mode=heavy --label=vapor-project-picker --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk project-picker
-host-run --lane=mac-ui --mode=heavy --label=vapor-needs-you --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk needs-you-badge
-host-run --lane=mac-ui --mode=heavy --label=vapor-compose --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk compose-a-prompt
-host-run --lane=mac-ui --mode=heavy --label=vapor-main-window --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk main-window-sessions
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk home-harnesses-and-sessions
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk onboarding-first-run
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk home-daemon-recovery
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk cloud-host-and-auth-recovery
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk browser-open-and-recovery
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk project-picker
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk needs-you-badge
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk compose-a-prompt
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk main-window-sessions
 ```
 
 The Harnesses Settings checkpoint (`35-main-settings-accounts.png`) includes a measured Trail range, a reset-first estimate, and a harness without an estimate. `TrailRunwaysTests` checks missing and malformed facets, stale readings, and changed enrollments.
 
 The `main-window-sessions` journey draws the main window (`Sources/VaporApp/MainWindow/`) at its default and minimum sizes with synthetic sessions, and once as the `NSWindow` with its title bar. `42-main-window-chrome.txt` beside that image records the measured title bar height and which view a click in the title strip reaches: the app's controls must be `content:` and the empty strip `content:DragView`. `SessionBrowserTests` (filter, selection, and facts) and `MainWindowKeysTests` (which key means what, and when a text field keeps it) run on Linux. To open the window in the scenario harness, launch with `VAPOR_MAC_MAIN_WINDOW=1`.
 
-`scripts/smoke-main-window.sh` opens the shipping window against the scenario server for a few seconds, has the app draw itself (title bar and window buttons included) to `main-window.png`, checks the facts it wrote beside it (visible, key, regular activation policy, app menu, connected, and sessions listed), and quits. On its own it sends no clicks or keys. It needs no Accessibility grant, though it puts a window on screen, so it runs in the `mac-ui` lane:
+`scripts/smoke-main-window.sh` opens the shipping window against the scenario server for a few seconds, has the app draw itself (title bar and window buttons included) to `main-window.png`, checks the facts it wrote beside it (visible, key, regular activation policy, app menu, connected, and sessions listed), and quits. On its own it sends no clicks or keys. It needs no Accessibility grant, though it puts a window on screen, so never run it on the owner's active screen; run it in CI instead:
 
 ```bash
-SCENARIO=active-workspace host-run --lane=mac-ui --label=vapor-main-window-smoke --artifacts=dist/main-window-smoke -- bash scripts/smoke-main-window.sh
+SCENARIO=active-workspace bash scripts/smoke-main-window.sh
 ```
 
 Give it `SCRIPT=steps.json` and the app drives its own window (`Sources/VaporApp/MainWindow/MainWindowDriver.swift`): it posts key and mouse events to itself, so the key monitor, the app menu's key equivalents, text fields, and buttons run as they do for you, with no Accessibility grant. Steps are `{"key": "down"}` (`up`, `return`, `escape`, `delete`, `tab`, or one character, with `"cmd"`, `"shift"`, and `"option"`), `{"type": "text"}`, `{"click": [x, y]}` (`"count": 2`, `"right": true`), `{"hover": [x, y]}`, `{"wait": 0.4}`, and `{"shot": "name"}`; points are from the top-left of the window's content, a shot's pixels divided by two. After every step it appends the window's state to `steps.json` (pane, selection, filter, rename draft, first responder, open menu, notice, and whether the app is active and in front), and `focus-log.json` lists the sessions the app asked the mock daemon to bring forward in Rex. Elements cannot be found by accessibility identifier from inside the process: SwiftUI builds no accessibility tree until an assistive client attaches. Use this to reproduce a keyboard or focus bug before fixing it and to verify the fix; the mock daemon also answers rename, `GET /v1/plugins`, and `POST /v1/plugins/reload`.
 
-These journeys require macOS and render offscreen with activation prohibited. They inspect the Needs you, Working, and Ready sections, long project labels, many sessions with a multiline composer, attachment chips, finished-only history, the searchable project picker with worktrees, the menu bar count badge, and daemon-offline recovery affordances; they do not exercise network or click behavior. Run the scenario-server + `agent-desktop` harness above in the `mac-ui` lane for typing a two-line prompt (Return makes a new line and the field grows), keyboard dispatch with a session row and Needs you assertion on Home, tab closing, inline Add harness, and Settings navigation. No native UI harness may run directly on the owner's screen.
+These journeys require macOS and render offscreen with activation prohibited. They inspect the Needs you, Working, and Ready sections, long project labels, many sessions with a multiline composer, attachment chips, finished-only history, the searchable project picker with worktrees, the menu bar count badge, and daemon-offline recovery affordances; they do not exercise network or click behavior. Run the scenario-server + `agent-desktop` harness above in CI for typing a two-line prompt (Return makes a new line and the field grows), keyboard dispatch with a session row and Needs you assertion on Home, tab closing, inline Add harness, and Settings navigation. UI journeys render offscreen with activation prohibited and may run directly; never run a harness that brings windows or Simulator.app in front of the owner's active screen. Run those in CI instead.
 
-The browser journey uses the shipping Home view with synthetic open tabs, an empty browser, stopped and missing installation states, and a recoverable error. `⌘⇧B` opens the browser from the panel and the main window, including when `vapord` is offline; clicking a tab row shows that specific tab. `BrowserOpenTests` exercise typed `listTabs` -> `openTab` (only when empty) -> `showWindow` RPC, service-start failure, installer recovery, and repeated-click protection using a mock `URLSession` and injected process callbacks. Run headless native tests with full Xcode selected: `bash scripts/check-apple.sh` under `host-run --lane=mac-native --mode=heavy`. The journey requires the `mac-ui` lane even though its windows are never ordered onscreen; do not add `--local` to bypass placement.
+The browser journey uses the shipping Home view with synthetic open tabs, an empty browser, stopped and missing installation states, and a recoverable error. `⌘⇧B` opens the browser from the panel and the main window, including when `vapord` is offline; clicking a tab row shows that specific tab. `BrowserOpenTests` exercise typed `listTabs` -> `openTab` (only when empty) -> `showWindow` RPC, service-start failure, installer recovery, and repeated-click protection using a mock `URLSession` and injected process callbacks. Run headless native tests with full Xcode selected: `bash scripts/check-apple.sh`. Its windows are never ordered onscreen, so the journey may run directly.
 
-The `menu-bar-click-recovery` journey presses the registered status button while Vapor is hidden and the daemon is offline. It checks the panel on its display, dismisses it with a second click and Escape, then checks main-window recovery if the panel cannot stay ordered. CI runs the journey against the packaged debug app.
+The `menu-bar-click-recovery` journey presses the registered status button while Vapor is hidden and the daemon is offline. It checks the panel on its display, dismisses it with a second click and Escape, then checks main-window recovery if the panel cannot stay ordered. It brings the panel in front, so never run it on the owner's active screen; CI runs the journey against the packaged debug app:
 
 ```bash
-host-run --lane=mac-ui --mode=heavy --label=vapor-menu-bar --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk menu-bar-click-recovery
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk menu-bar-click-recovery
 ```
 
 ## iOS view journey
 
-Replay the companion screens with Debug-only synthetic state through the required UI lane:
+Replay the companion screens with Debug-only synthetic state:
 
 ```bash
-host-run --lane=mac-ui --mode=heavy --label=vapor-ios-journey --artifacts=.ra/walks -- bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk ios-cloud-state-recovery
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk ios-cloud-state-recovery
 ```
 
-The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh owned simulator, verifies app-exported projection assertions before each screenshot, then terminates the app and shuts down and deletes only that simulator. It fails outside a `mac-ui` lease. Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, selected-host sessions and quotas, and subscription and login recovery; they are layout and state evidence, not a live auth interaction or live APNs qualification. Inspect every PNG and `runner.json` cleanup evidence. Never add `--local` to bypass placement.
+The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh owned simulator, verifies app-exported projection assertions before each screenshot, then terminates the app and shuts down and deletes only that simulator. Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, selected-host sessions and quotas, and subscription and login recovery; they are layout and state evidence, not a live auth interaction or live APNs qualification. Inspect every PNG and `runner.json` cleanup evidence.
 
 The offline Forum checkpoints use a fixture SQLite database in the fresh simulator. The real application queues a post, terminates, then reopens the thread with its original body and both pending operations.
 
 The New session checkpoints open the real composer on a clean simulator, check that dictation is ready with the microphone idle, then focus the UIKit editor and verify the visible keyboard strip. The empty prompt cannot dispatch.
 
 
-The visible scroll timing test uses 100 synthetic sessions in the real compact Mac window. Run it on the scheduled display with `host-run --lane=mac-ui --mode=heavy --label=vapor-scroll-timing --artifacts=dist/scroll-performance.json -- env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer VAPOR_SCROLL_RECEIPT=dist/scroll-performance.json bash scripts/check-apple.sh release VaporAppTests.DisplayScrollTests`. It measures main-thread display-link callback intervals during actual scrolling. The receipt records the display’s maximum refresh rate, how far the content scrolled, visibility and timing samples. Runners with a lower refresh rate write the detected value and skip the measurement.
+The visible scroll timing test uses 100 synthetic sessions in the real compact Mac window. It puts a window in front, so never run it on the owner's active screen; run it in CI instead with `env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer VAPOR_SCROLL_RECEIPT=dist/scroll-performance.json bash scripts/check-apple.sh release VaporAppTests.DisplayScrollTests`. It measures main-thread display-link callback intervals during actual scrolling. The receipt records the display’s maximum refresh rate, how far the content scrolled, visibility and timing samples. Runners with a lower refresh rate write the detected value and skip the measurement.
 
 ## Rust SDK parity
 
@@ -173,4 +173,4 @@ Apple builds resolve the immutable Rust XCFramework declared in `Package.swift`.
 
 ## Mission journeys
 
-Run the pinned `ra map` and `ra walk missions` through the same `mac-ui` placement as `main-window-sessions`. The shared Mission views render a synthetic host ledger, an unconfirmed command, the fuel-share upgrade notice and a Forum answer received while an older host waits for fuel. The iPhone equivalents run in `ios-cloud-state-recovery` on the documented dedicated simulator runner. `MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.
+Run the pinned `ra map` and `ra walk missions` directly, like `main-window-sessions`. The shared Mission views render a synthetic host ledger, an unconfirmed command, the fuel-share upgrade notice and a Forum answer received while an older host waits for fuel. The iPhone equivalents run in `ios-cloud-state-recovery` on the documented dedicated simulator runner. `MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.

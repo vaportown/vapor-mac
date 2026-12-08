@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Opens the real main window against the mock daemon for a few seconds, has the app draw
-# itself to a file, then quits it. Shows a window: run through host-run's mac-ui lane.
-#   host-run --lane=mac-ui --label=vapor-main-window-smoke --artifacts=dist/main-window-smoke -- bash scripts/smoke-main-window.sh
+# itself to a file, then quits it. Shows a window: run it in CI, never on the owner's active screen.
+#   bash scripts/smoke-main-window.sh
 # Sends no clicks or keys. It checks that the window opens, lists the mock sessions, becomes
 # a regular app with a menu bar, and that closing down is clean.
 set -euo pipefail

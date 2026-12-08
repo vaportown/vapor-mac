@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Real native views: invoke through host-run's mac-ui lane, even offscreen.
+# Real native views, rendered offscreen with activation prohibited.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${RA_WALK_DIR:-$ROOT_DIR/dist/home-journey}"

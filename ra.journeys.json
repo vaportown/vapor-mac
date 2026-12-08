@@ -3,7 +3,7 @@
   "journeys": {
     "home-harnesses-and-sessions": {
       "title": "See sessions that need you, running work and quotas on Home",
-      "start": "macOS 14+, Swift 6, and the mac-ui host-run lane. Uses real SwiftUI views with synthetic state. The mac-ui scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add harness.",
+      "start": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add harness.",
       "steps": [
         {
           "action": "Open Home with no sessions and a long selected project name.",
@@ -38,7 +38,7 @@
     },
     "home-daemon-recovery": {
       "title": "Recover when the local daemon is unavailable",
-      "start": "Same offscreen mac-ui runner as home-harnesses-and-sessions. These checkpoints inspect connection recovery affordances; the separate mac-ui scenario harness exercises clicks.",
+      "start": "Same offscreen runner as home-harnesses-and-sessions. These checkpoints inspect connection recovery affordances; the separate scenario harness exercises clicks.",
       "steps": [
         {
           "action": "Open Home while vapord is disconnected.",
@@ -89,7 +89,7 @@
     },
     "menu-bar-click-recovery": {
       "title": "Open Vapor from the menu bar after a hidden launch",
-      "start": "macOS with a logged-in WindowServer on the mac-ui lane. Uses the registered AppKit status button with a disconnected local fixture.",
+      "start": "macOS with a logged-in WindowServer, never the owner's active screen. Uses the registered AppKit status button with a disconnected local fixture.",
       "steps": [
         {
           "action": "Press the menu bar icon while Vapor is hidden and the daemon is offline.",
@@ -150,7 +150,7 @@
     },
     "compose-a-prompt": {
       "title": "Write a prompt with several lines and attached files",
-      "start": "Same offscreen runner as home-harnesses-and-sessions. Typing, Return, paste and drop are exercised by the mac-ui scenario harness, which types two lines, checks the field holds both and grew, and dispatches with Command-Return.",
+      "start": "Same offscreen runner as home-harnesses-and-sessions. Typing, Return, paste and drop are exercised by the scenario harness, which types two lines, checks the field holds both and grew, and dispatches with Command-Return.",
       "steps": [
         {
           "action": "Write a three-line prompt while eight sessions are running.",
@@ -191,7 +191,7 @@
     },
     "onboarding-first-run": {
       "title": "First-run onboarding from fresh install to a populated pool of harnesses",
-      "start": "Same offscreen mac-ui runner. Inspects fresh-install no-vapord onboarding and connected empty-pool harness sync and add flows.",
+      "start": "Same offscreen runner. Inspects fresh-install no-vapord onboarding and connected empty-pool harness sync and add flows.",
       "steps": [
         {
           "action": "Launch Vapor on a Mac without vapord installed.",
@@ -242,7 +242,7 @@
     },
     "recovery-actionable-errors": {
       "title": "Actionable inline recovery for Claim Reset sign-in and remote daemon failures",
-      "start": "Same offscreen mac-ui runner. Verifies that error/warning banners always surface clear inline recovery buttons.",
+      "start": "Same offscreen runner. Verifies that error/warning banners always surface clear inline recovery buttons.",
       "steps": [
         {
           "action": "Trigger Claim Reset on a Claude harness whose isolated WebKit store needs sign-in.",
@@ -267,7 +267,7 @@
     },
     "cloud-host-and-auth-recovery": {
       "title": "Control a selected Mac and recover cloud access",
-      "start": "Offscreen real Mac views with synthetic two-host state, no live provider login or network. Requires the mac-ui lane. Worker/Swift contract tests separately exercise device approval, dispatch and revocation.",
+      "start": "Offscreen real Mac views with synthetic two-host state, no live provider login or network. Worker/Swift contract tests separately exercise device approval, dispatch and revocation.",
       "steps": [
         {
           "action": "Select Mac Studio with the same profile name on another Mac.",
@@ -315,7 +315,7 @@
     },
     "browser-open-and-recovery": {
       "title": "Open VaporBrowser from the menu bar and recover its local service",
-      "start": "macOS 14+, full Xcode and the host-run mac-ui lane. Real Home views use synthetic browser and harness state without Keychain, network, service installation or ordered windows. BrowserOpenTests separately verify the actual typed RPC and recovery behavior.",
+      "start": "macOS 14+ and full Xcode. Real Home views use synthetic browser and harness state without Keychain, network, service installation or ordered windows. BrowserOpenTests separately verify the actual typed RPC and recovery behavior.",
       "steps": [
         {
           "action": "Open the Vapor menu with existing browser tabs.",
@@ -361,7 +361,7 @@
     },
     "main-window-sessions": {
       "title": "Read, find, rename and open sessions in the main window",
-      "start": "macOS 14+, full Xcode and the host-run mac-ui lane. The real main window views render offscreen with synthetic sessions; nothing is ordered on screen and no daemon is contacted. SessionBrowserTests and MainWindowKeysTests cover filtering, selection and the keyboard; clicks, typing and the hand-off to Rex need the scenario harness or a live run.",
+      "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions; nothing is ordered on screen and no daemon is contacted. SessionBrowserTests and MainWindowKeysTests cover filtering, selection and the keyboard; clicks, typing and the hand-off to Rex need the scenario harness or a live run.",
       "steps": [
         {
           "action": "Open the main window from the panel's Open Vapor button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.",
@@ -478,7 +478,7 @@
     },
     "ios-cloud-state-recovery": {
       "title": "Inspect iPhone cloud control and access recovery",
-      "start": "Debug-only synthetic state in the real iOS SwiftUI app on a fresh run-owned iPhone simulator. Requires Xcode, XcodeGen, an installed iOS runtime, and the host-run mac-ui lane. No Keychain, network or push registration is used; this previews state and layout rather than replaying real sign-in or APNs delivery.",
+      "start": "Debug-only synthetic state in the real iOS SwiftUI app on a fresh run-owned iPhone simulator. Requires Xcode, XcodeGen, and an installed iOS runtime. No Keychain, network or push registration is used; this previews state and layout rather than replaying real sign-in or APNs delivery.",
       "steps": [
         {
           "action": "Open the companion before signing in.",
@@ -577,7 +577,7 @@
     },
     "missions": {
       "title": "Inspect a Mission and recover an unconfirmed change",
-      "start": "macOS 14+, full Xcode and the mac-ui host-run lane. Actual shared Mission views render a synthetic host ledger. MissionWireTests verify request identity and scope.",
+      "start": "macOS 14+ and full Xcode. Actual shared Mission views render a synthetic host ledger. MissionWireTests verify request identity and scope.",
       "steps": [
         {
           "action": "Inspect the onboarding Mission on Mac Studio.",

@@ -10,10 +10,8 @@ final class DisplayScrollTests: XCTestCase {
     func testVisibleSessionListOnHighRefreshDisplay() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let path = environment["VAPOR_SCROLL_RECEIPT"] else { throw XCTSkip("Opt-in visible display measurement") }
-        let lease = try JSONSerialization.jsonObject(with: Data((environment["LOCAL_EFFICIENCY_LEASE"] ?? "{}").utf8)) as? [String: Any]
         let output = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
-        guard lease?["lane"] as? String == "mac-ui" else { XCTFail("Use the scheduled mac-ui lane"); return }
         let app = NSApplication.shared
         let originalPolicy = app.activationPolicy()
         _ = app.setActivationPolicy(.regular)

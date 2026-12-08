@@ -1,19 +1,9 @@
 #!/usr/bin/env bash
-# Real iOS screens on an isolated simulator. Run through host-run's mac-ui lane.
+# Real iOS screens on a fresh owned simulator, headless via simctl.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${RA_WALK_DIR:-$ROOT_DIR/dist/ios-journey}"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
-
-python3 - <<'PY'
-import json, os, sys
-try:
-    lease = json.loads(os.environ.get('LOCAL_EFFICIENCY_LEASE', 'null'))
-except ValueError:
-    lease = None
-if not isinstance(lease, dict) or lease.get('lane') != 'mac-ui':
-    sys.exit('Use host-run --lane=mac-ui to replay iOS views; direct simulator UI runs are not allowed.')
-PY
 
 mkdir -p "$OUT_DIR"
 bash "$ROOT_DIR/scripts/check-ios.sh"

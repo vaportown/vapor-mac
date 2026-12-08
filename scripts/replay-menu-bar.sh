@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run through the mac-ui lane or on the hosted macOS runner with a WindowServer.
+# Run on the hosted macOS runner with a WindowServer, never on the owner's active screen.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
