@@ -79,7 +79,7 @@ Press `⌘⇧B` (or click the globe icon in the footer) to open the bundled [Vap
 
 Additional menu bar details:
 
-- **`⌘⇧V` global shortcut** opens and closes the menu from any app without requiring macOS Accessibility permissions.
+- **`⌘⇧V` global shortcut** opens and closes the menu from any app without requiring macOS Accessibility permissions. Record a different shortcut in Settings under Shortcut.
 - **Attention badge** in the menu bar displays the count of sessions waiting on you, and hides when the count is zero.
 - **Inline `@project` targeting** selects a repository from the prompt, backed by a searchable picker that lists open Rex workspaces first.
 - **Multiline composer** expands up to ten lines (`Return` inserts a newline; `⌘↩` dispatches).

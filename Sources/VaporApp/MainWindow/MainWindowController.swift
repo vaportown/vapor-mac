@@ -337,6 +337,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     }
 
     private func handleKeyDown(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
+        // The Settings shortcut recorder takes every key while it listens.
+        if PanelShortcutController.shared.isRecording { return event }
         let textView = window.firstResponder as? NSTextView
         // While an input method is composing, its keys are its own.
         if textView?.hasMarkedText() == true {

@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var dogfoodWindow: NSWindow?
     private var sigusr1Source: DispatchSourceSignal?
     private var updaterController: SPUStandardUpdaterController?
-    private var globalHotkey: GlobalHotkey?
+    private let panelShortcut = PanelShortcutController.shared
     private var escapeKeyMonitor: Any?
     private var clickOutsideMonitor: Any?
     /// Decides which clicks outside the panel close it (see `OutsidePressTracker`).
@@ -284,7 +284,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
 
-        globalHotkey = GlobalHotkey { [weak self] in
+        panelShortcut.log = { [weak self] event, detail in
+            self?.store.recordPanelEvent(event, detail: detail)
+        }
+        panelShortcut.onStateChange = { [weak self] _ in
+            self?.updateStatusToolTip()
+        }
+        panelShortcut.start { [weak self] in
             self?.handleGlobalHotkey()
         }
 
@@ -297,6 +303,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         escapeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else {
+                return event
+            }
+            // The Settings shortcut recorder takes every key, Escape included.
+            if self.panelShortcut.isRecording {
                 return event
             }
             let isPanelEvent = self.panel?.isVisible == true && event.window === self.panel
@@ -490,8 +500,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     func applicationWillTerminate(_ notification: Notification) {
         sigusr1Source?.cancel()
         sigusr1Source = nil
-        globalHotkey?.unregister()
-        globalHotkey = nil
+        panelShortcut.stop()
         removeClickOutsideMonitor()
         if let escapeKeyMonitor {
             NSEvent.removeMonitor(escapeKeyMonitor)
@@ -767,6 +776,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         return nil
     }
 
+    /// The tooltip names the shortcut that opens the panel, as currently set.
+    private func updateStatusToolTip() {
+        guard let button = statusItem?.button else { return }
+        let base = shownBadge.map(TaskPresentation.badgeDescription) ?? "Vapor"
+        button.toolTip = panelShortcut.state.toolTip(base: base)
+    }
+
     /// The menu bar item shows the plain icon, dimmed when the daemon is unreachable, and a
     /// count badge only while sessions are waiting on the person.
     private func updateStatusIcon(for badge: PoolBadgeState) {
@@ -786,7 +802,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         button.image?.accessibilityDescription = description
         button.appearsDisabled = (badge == .offline)
-        button.toolTip = description
+        updateStatusToolTip()
         button.setAccessibilityLabel(description)
 
         // The Dock icon, shown while the main window is open, carries the same count.
