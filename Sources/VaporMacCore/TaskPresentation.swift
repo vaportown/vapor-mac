@@ -100,7 +100,8 @@ public enum TaskPresentation {
             // person, so the task stays with the running ones instead of raising the alarm.
             return .working
         case .idle:
-            return .ready
+            // The agent is at an empty prompt, but its pull request is on the way to merging.
+            return task.holdsWorking ? .working : .ready
         case .exited, .failed, .unknown:
             return .done
         }
@@ -113,10 +114,18 @@ public enum TaskPresentation {
         switch task.state {
         case .launching: return .launching
         case .working, .waiting: return .working
-        case .idle: return .ready
+        case .idle: return task.holdsWorking ? .working : .ready
         case .exited, .unknown: return .done
         case .failed: return .failed
         }
+    }
+
+    /// What a row flashes on: its mark, and the landing phase while one shows on the row.
+    /// The checks count is left out, so a check passing updates the line without a flash.
+    public static func changeSignal(for task: TaskRecord) -> String {
+        let mark = mark(for: task).rawValue
+        guard !task.needsYou, let landing = task.landing, landingText(landing) != nil else { return mark }
+        return "\(mark)/\(landing.phase.rawValue)"
     }
 
     /// Groups tasks by section. Needs-you is ordered oldest request first (the one waiting
@@ -132,6 +141,17 @@ public enum TaskPresentation {
             }
         }
         groups.needsYou.sort(by: waitedLonger)
+        return groups
+    }
+
+    /// Moves sessions whose pull request is landing from Ready to the front of Working.
+    /// The pinned Rust core lists every session at an empty prompt as ready.
+    public static func rehomeLanding(_ groups: TaskGroups) -> TaskGroups {
+        let held = groups.ready.filter(\.holdsWorking)
+        guard !held.isEmpty else { return groups }
+        var groups = groups
+        groups.ready.removeAll(where: \.holdsWorking)
+        groups.working.insert(contentsOf: held, at: 0)
         return groups
     }
 
@@ -196,6 +216,9 @@ public enum TaskPresentation {
             let message = oneLine(attention.message)
             return message.isEmpty ? attention.kind.label : "\(attention.kind.label): \(message)"
         }
+        if let landing = task.landing, let text = landingText(landing) {
+            return text
+        }
         let headline = oneLine(task.headline)
         switch task.state {
         case .launching:
@@ -210,6 +233,25 @@ public enum TaskPresentation {
             return headline.isEmpty || headline.hasPrefix("Exited with status 0") ? "Finished" : headline
         case .unknown(let raw):
             return headline.isEmpty ? raw : headline
+        }
+    }
+
+    /// Where the session's pull request stands. `nil` for a landing that was given up on or
+    /// is in a phase this build does not know, so the row says what the session last did.
+    public static func landingText(_ landing: TaskLanding) -> String? {
+        switch landing.phase {
+        case .checking, .merging:
+            guard landing.checksTotal > 0 else { return "Landing #\(landing.pr)" }
+            return "Landing #\(landing.pr) · \(landing.checksPassed)/\(landing.checksTotal) checks"
+        case .failed:
+            let detail = oneLine(landing.detail)
+            return "Landing #\(landing.pr) · \(detail.isEmpty ? "a check failed" : detail)"
+        case .merged:
+            return "Merged #\(landing.pr)"
+        case .advisory:
+            return "Merged #\(landing.pr) · checks still running"
+        case .abandoned, .unknown:
+            return nil
         }
     }
 

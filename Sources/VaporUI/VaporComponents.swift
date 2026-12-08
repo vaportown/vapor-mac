@@ -301,7 +301,14 @@ public struct VaporTaskRowContent: View {
         task.headline.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Where the session's pull request stands, unless a request for a person outranks it.
+    private var landingText: String? {
+        guard !task.needsYou, task.state != .waiting, task.state != .failed else { return nil }
+        return task.landing.flatMap(TaskPresentation.landingText)
+    }
+
     private var shouldShowCallout: Bool {
+        if landingText != nil { return true }
         switch task.state {
         case .waiting, .failed:
             return true
@@ -313,6 +320,7 @@ public struct VaporTaskRowContent: View {
     }
 
     private var calloutStatusLabel: String {
+        if landingText != nil { return "Pull request" }
         switch task.state {
         case .waiting: return "Waiting for input"
         case .failed: return "Session failed"
@@ -332,7 +340,8 @@ public struct VaporTaskRowContent: View {
     }
 
     private var calloutBodyText: String {
-        trimmedHeadline.isEmpty ? task.prompt : trimmedHeadline
+        if let landingText { return landingText }
+        return trimmedHeadline.isEmpty ? task.prompt : trimmedHeadline
     }
 }
 

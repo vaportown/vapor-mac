@@ -168,7 +168,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
             return cached.groups
         }
         lock.unlock()
-        let groups = projectedGroups(tasks, query: query, width: width)
+        let groups = projectedGroups(tasks, query: query, width: width).map(TaskPresentation.rehomeLanding)
             ?? TaskPresentation.groups(SessionBrowser.filter(tasks, query: query))
         lock.lock()
         sessionCache = (tasks, query, width, groups)

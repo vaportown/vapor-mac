@@ -219,7 +219,7 @@ private struct TaskRowView: View {
             .allowsHitTesting(isHovering)
         }
         .background(rowBackground)
-        .flashOnChange(of: mark.rawValue, key: store.pendingDispatches.rowKey(for: task), tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
+        .flashOnChange(of: TaskPresentation.changeSignal(for: task), key: store.pendingDispatches.rowKey(for: task), tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
         .onHover { hovering in
             isHovering = hovering
         }

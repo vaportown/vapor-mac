@@ -762,6 +762,118 @@ public struct TaskAttention: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// Where a pull request handed to `vapor land` stands. Values this build does not know are
+/// kept as `unknown` so a newer daemon never breaks decoding.
+public enum LandingPhase: Equatable, Hashable, Sendable {
+    /// vapord is watching the checks.
+    case checking
+    /// A check failed on the current head commit.
+    case failed
+    /// The merge is queued.
+    case merging
+    case merged
+    /// Merged while checks the merge did not wait for are running.
+    case advisory
+    /// Closed unmerged, cancelled, or given up on.
+    case abandoned
+    case unknown(String)
+
+    public var rawValue: String {
+        switch self {
+        case .checking: return "checking"
+        case .failed: return "failed"
+        case .merging: return "merging"
+        case .merged: return "merged"
+        case .advisory: return "advisory"
+        case .abandoned: return "abandoned"
+        case .unknown(let value): return value
+        }
+    }
+
+    public init(rawValue: String) {
+        switch rawValue {
+        case "checking": self = .checking
+        case "failed": self = .failed
+        case "merging": self = .merging
+        case "merged": self = .merged
+        case "advisory": self = .advisory
+        case "abandoned": self = .abandoned
+        default: self = .unknown(rawValue)
+        }
+    }
+
+    /// The pull request is on its way to merging, so its session is listed as working even
+    /// while the agent sits at an empty prompt.
+    public var holdsWorking: Bool {
+        switch self {
+        case .checking, .failed, .merging: return true
+        case .merged, .advisory, .abandoned, .unknown: return false
+        }
+    }
+}
+
+/// The pull request a session handed to vapord to land (`facets["vapor.landing"]`).
+public struct TaskLanding: Equatable, Hashable, Sendable {
+    public static let facetKey = "vapor.landing"
+
+    public let repo: String
+    public let pr: Int
+    public let url: String
+    public let phase: LandingPhase
+    public let checksPassed: Int
+    public let checksTotal: Int
+    public let detail: String
+
+    public init(
+        repo: String = "",
+        pr: Int,
+        url: String = "",
+        phase: LandingPhase,
+        checksPassed: Int = 0,
+        checksTotal: Int = 0,
+        detail: String = ""
+    ) {
+        self.repo = repo
+        self.pr = pr
+        self.url = url
+        self.phase = phase
+        self.checksPassed = checksPassed
+        self.checksTotal = checksTotal
+        self.detail = detail
+    }
+
+    /// Reads the facet. `nil` unless it names a pull request and a phase; the other fields
+    /// fall back to empty so a partial facet still shows.
+    public init?(facet: JSONValue) {
+        guard let number = facet["pr"]?.intValue, number > 0, let pr = Int(exactly: number),
+              let phase = facet["phase"]?.stringValue, !phase.isEmpty else { return nil }
+        func count(_ key: String) -> Int {
+            facet[key]?.intValue.flatMap { Int(exactly: $0) }.map { max(0, $0) } ?? 0
+        }
+        self.init(
+            repo: facet["repo"]?.stringValue ?? "",
+            pr: pr,
+            url: facet["url"]?.stringValue ?? "",
+            phase: LandingPhase(rawValue: phase),
+            checksPassed: count("checks_passed"),
+            checksTotal: count("checks_total"),
+            detail: facet["detail"]?.stringValue ?? ""
+        )
+    }
+}
+
+extension TaskRecord {
+    /// The pull request vapord is landing for this session, when there is one.
+    public var landing: TaskLanding? {
+        facets[TaskLanding.facetKey].flatMap(TaskLanding.init(facet:))
+    }
+
+    /// The session's pull request is being landed, so it is listed as working.
+    public var holdsWorking: Bool {
+        landing?.phase.holdsWorking ?? false
+    }
+}
+
 /// How a task came to be tracked.
 public enum TaskOrigin: Equatable, Hashable, Sendable {
     /// Dispatched from Vapor; `vapord` opened its terminal.

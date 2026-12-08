@@ -377,7 +377,7 @@ struct SessionCell: View {
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topTrailing) { hoverActions }
-        .flashOnChange(of: mark.rawValue, key: store.pendingDispatches.rowKey(for: task),
+        .flashOnChange(of: TaskPresentation.changeSignal(for: task), key: store.pendingDispatches.rowKey(for: task),
                        tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
         .background(
             GeometryReader { geo in
