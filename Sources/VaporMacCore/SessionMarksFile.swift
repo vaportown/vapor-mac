@@ -22,7 +22,7 @@ public enum SessionMarksFile {
     /// `~/Library/Application Support/Vapor/session-marks.json`.
     public static func defaultURL(fileManager: FileManager = .default) -> URL {
         let base = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
         return base.appendingPathComponent("Vapor", isDirectory: true).appendingPathComponent(fileName)
     }
 
