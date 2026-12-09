@@ -105,9 +105,9 @@ final class CaptureKillTests: XCTestCase {
         return Array(Set((0..<count).map { _ in rng.int(1...total) }).union(1...12)).sorted()
     }
 
-    private static var cleanOperations: Int {
+    private var cleanOperations: Int {
         let files = MemoryFileSystem()
-        CaptureKillTests().session(CaptureKillTests().rig(files))
+        session(rig(files))
         return files.operations
     }
 
@@ -131,7 +131,7 @@ final class CaptureKillTests: XCTestCase {
     /// Stopping a real run at an operation leaves exactly the folder the session had just
     /// before it, so the folders checked above are what a crash leaves.
     func testARealCrashLeavesTheFolderAsItWasBeforeTheOperation() throws {
-        let total = Self.cleanOperations
+        let total = cleanOperations
         var wanted: [Int: MemoryFileSystem] = [:]
         let points = sample(of: total, count: 24)
         let clean = MemoryFileSystem()
@@ -154,7 +154,7 @@ final class CaptureKillTests: XCTestCase {
     /// One failed operation, the disk working again after: capture stops with a reason,
     /// writes the failure itself when it can, lets the folder go, and recovery finds it whole.
     func testAFailureAtAnOperationStopsWithAReason() throws {
-        let total = Self.cleanOperations
+        let total = cleanOperations
         for point in sample(of: total, count: 36) {
             let files = MemoryFileSystem()
             files.failAt = point
