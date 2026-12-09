@@ -1968,7 +1968,7 @@ final class PoolStore {
         let targetHostId = hostId ?? state.selectedHostId
         let targetClient = client
         await performBusyAction(eventName: "claim_reset", failure: "Couldn't claim the reset") { [self] in
-            var resp = try await targetClient.claimReset(accountId: accountId, hostId: targetHostId)
+            var resp = try await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person)
 
             // Repair only the daemon that owns this captured local target.
             if self.connectionMode == targetClient.mode, self.canManageLocalAccount(hostId: targetHostId),
@@ -1980,7 +1980,7 @@ final class PoolStore {
                 if status == 0 {
                     try? await Task.sleep(for: .milliseconds(1200))
                     if self.connectionMode == targetClient.mode, self.canManageLocalAccount(hostId: targetHostId),
-                       let retry = try? await targetClient.claimReset(accountId: accountId, hostId: targetHostId) {
+                       let retry = try? await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person) {
                         resp = retry
                     }
                 }
