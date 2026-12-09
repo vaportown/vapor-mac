@@ -13,16 +13,6 @@ public enum ComposerKeys {
         public var shift: Bool
         public var option: Bool
         public var control: Bool
-
-        /// The binding as Vapor writes it, made from the keys it listens for.
-        public var chord: KeyChord {
-            var modifiers: ShortcutModifiers = []
-            if command { modifiers.insert(.command) }
-            if control { modifiers.insert(.control) }
-            if option { modifiers.insert(.option) }
-            if shift { modifiers.insert(.shift) }
-            return KeyChord(modifiers, key.uppercased())
-        }
     }
 
     public enum Intent: Sendable, Equatable {

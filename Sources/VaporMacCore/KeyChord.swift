@@ -82,6 +82,29 @@ extension ShortcutBinding {
     }
 }
 
+extension ComposerKeys.Binding {
+    /// The binding as Vapor writes it, made from the keys the composer listens for.
+    public var chord: KeyChord {
+        var modifiers: ShortcutModifiers = []
+        if command { modifiers.insert(.command) }
+        if control { modifiers.insert(.control) }
+        if option { modifiers.insert(.option) }
+        if shift { modifiers.insert(.shift) }
+        return KeyChord(modifiers, key.uppercased())
+    }
+}
+
+/// What the dictation control says about its shortcut. The rest of its words are in the
+/// speech module, which has no shortcut list.
+extension SpeechControlWords {
+    public static let shortcutSpoken = VaporShortcut.dictate.spoken
+    public static let idleTooltip = "\(VaporShortcut.dictate.labelling("Dictate")). Hold Right Option to talk."
+    /// After a microphone grant whose start could not go ahead.
+    public static let accessGranted = "Microphone access is on. Press \(VaporShortcut.dictate.symbols) to dictate."
+    /// The window never came on screen in time for the microphone to open.
+    public static let windowNotShown = "Dictation did not start: the window was not on screen. Press \(VaporShortcut.dictate.symbols) to try again."
+}
+
 /// The app's shortcuts. A view names one from here instead of typing its symbols.
 public enum VaporShortcut {
     // MARK: Anywhere
@@ -92,8 +115,9 @@ public enum VaporShortcut {
     // MARK: The prompt
 
     public static let dispatch = KeyChord(.command, "↩", spoken: "Return")
-    /// Starts, pauses and resumes dictation while a prompt has the keyboard.
-    public static let dictate = KeyChord([.command, .shift], "C")
+    /// Starts, pauses and resumes dictation while a prompt has the keyboard: the keys the
+    /// composer listens for, so the label cannot say another.
+    public static let dictate = ComposerKeys.speechToggle.chord
     public static let escape = KeyChord([], "Esc", spoken: "Escape")
     /// The Option key alone, held to talk.
     public static let optionKey = ShortcutModifiers.option.symbols

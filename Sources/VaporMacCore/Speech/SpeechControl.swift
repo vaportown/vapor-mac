@@ -327,9 +327,10 @@ public struct SpeechControl: Sendable, Equatable {
 // MARK: - Words
 
 /// What the control says: its label, its value, its tooltip, and announcements of each change.
+///
+/// The lines that name the dictation shortcut are in `KeyChord.swift`, in VaporMacCore: this
+/// module is linked by the speech service alone and has no shortcut list.
 public enum SpeechControlWords {
-    public static let shortcutSpoken = VaporShortcut.dictate.spoken
-    public static let idleTooltip = "\(VaporShortcut.dictate.labelling("Dictate")). Hold Right Option to talk."
     public static let starting = "Starting…"
     public static let microphoneOff = "Microphone access is off"
     /// The size of the speech recognition download, as its manifest pins it (632,165,199 bytes).
@@ -340,10 +341,6 @@ public enum SpeechControlWords {
     public static let microphoneUnavailable = "The microphone could not start."
     public static let microphoneStopped = "The microphone stopped."
     public static let nothingToSend = "Nothing to send: no speech was recognised."
-    /// After a microphone grant whose start could not go ahead.
-    public static let accessGranted = "Microphone access is on. Press \(VaporShortcut.dictate.symbols) to dictate."
-    /// The window never came on screen in time for the microphone to open.
-    public static let windowNotShown = "Dictation did not start: the window was not on screen. Press \(VaporShortcut.dictate.symbols) to try again."
 
     /// `0:42`, then `1:02:13`.
     public static func clock(_ seconds: TimeInterval) -> String {

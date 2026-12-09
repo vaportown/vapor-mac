@@ -1,5 +1,5 @@
 - The menu bar prompt is one box flush with the top and sides of the panel. Its last row holds the client picker, attach, dictate, and send.
 - The panel's footer says **Open App** and shows the shortcut that opens the panel from any app (`⌘⇧V` unless you recorded another). The status dot and the Settings cog are gone: Settings, updates, and Quit are in the app window (`⌘O`, then `⌘,`).
 - The project picker is gone from Vapor for Mac. Vapor picks the project from the prompt; start a prompt with `@project` to name it. Dispatch Again keeps a session's project by adding it to the prompt.
-- Shortcuts read Command first everywhere: `⌘⇧C`, not `⇧⌘C`. Dictation's shortcut moved from under the microphone to its tooltip and the app window's footer.
+- Shortcuts read Command first everywhere, in keycaps, tooltips, and VoiceOver: `⌘⇧C` is Command-Shift-C. Dictation's shortcut moved from under the microphone to its tooltip and the app window's footer.
 - A searchable menu draws every row again after you clear its search. Rows that the cleared search brought back were blank.
