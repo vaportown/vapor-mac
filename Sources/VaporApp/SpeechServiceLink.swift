@@ -57,7 +57,8 @@ final class SpeechServiceLink {
     /// The status changed.
     var onStatusChange: ((Status) -> Void)?
 
-    private let route: SpeechCaptureRoute
+    /// Where push-to-talk records: fixed by the switch when the link is made.
+    let route: SpeechCaptureRoute
     private let build: String
     private let makeConnection: MakeConnection
     private var connection: SpeechServiceConnection?
@@ -72,10 +73,14 @@ final class SpeechServiceLink {
 
     /// The link the app uses: the switch of every shipped build, this bundle's build, and a
     /// client of the service in this bundle, whose events arrive on the main queue.
-    static func live(build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "") -> SpeechServiceLink {
-        SpeechServiceLink(switch: .off, build: build) { build, onEvent in
-            SpeechXPCClient(bundledServiceWithBuild: build, queue: .main, onEvent: onEvent)
-        }
+    /// Tests pass their own `makeConnection` to see that nothing is made.
+    static func live(build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+                     makeConnection: @escaping MakeConnection = bundledService) -> SpeechServiceLink {
+        SpeechServiceLink(switch: .off, build: build, makeConnection: makeConnection)
+    }
+
+    static let bundledService: MakeConnection = { build, onEvent in
+        SpeechXPCClient(bundledServiceWithBuild: build, queue: .main, onEvent: onEvent)
     }
 
     /// Opens the connection if the switch is on and none is open. True when one is open or

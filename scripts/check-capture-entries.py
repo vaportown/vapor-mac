@@ -22,8 +22,8 @@ What it cannot see: a new use of a class or function a pinned file or binary alr
 capture API in no family's word list or symbol pattern; a name assembled so that no piece of it
 is a pinned word, reached through a way to look names up that is not pinned; a flag kept in a
 constant in a file that does not read the arguments; code loaded at run time from outside the
-bundle; and what a web page does inside a web view (the web view files are pinned, their pages
-are not read). The operating system's own checks, not this scan, are what can prove which
+bundle; and what a web page does inside a web view (the one web view, its UI delegate, and its
+media-capture answer are pinned token by token; its pages are not read). The operating system's own checks, not this scan, are what can prove which
 process opens the microphone.
 """
 
@@ -164,11 +164,150 @@ ESCAPED_LITERAL = re.compile(
     rb'|"\\\([^)\n]*\)[A-Za-z0-9-]'     # a literal starting with an interpolation joined to letters
     rb'|"-[A-Za-z0-9-]*\\\(')             # a flag-like literal continued by an interpolation
 
-# A web view made in Swift, and what its file must hold: a UI delegate set, and media capture
-# answered with a decision pinned to `.deny` (`requestMediaCapturePermissionFor` in WebKit).
-WEB_VIEW_MADE = re.compile(rb'WKWebView\s*\(')
-WEB_VIEW_DENIES = [re.compile(rb'\.uiDelegate\s*='), re.compile(rb'func webView\([^)]*decideMediaCapturePermissionsFor'),
-                   re.compile(rb'mediaCaptureDecision\s*:\s*WKPermissionDecision\s*=\s*\.deny\b')]
+# Web views. Each file whose code names `WKWebView` is pinned token by token (comments
+# removed; string contents count, since they can hold interpolated code): how many times each
+# listed word appears, the one place a web view is made, and the exact tokens of that maker, of
+# the media-capture decision, and of the delegate method that answers with it, so a second web
+# view, a web view made with `.init`, a nil or other UI delegate, or an answer other than the
+# pinned `.deny` fails. A change to these lines is a change to the pins below, in review.
+RENDERER = "Sources/VaporUI/VaporSlotRenderer.swift"
+WEB_VIEW_PINS = {
+    RENDERER: {
+        "counts": {"WKWebView": 14, "uiDelegate": 1, "WKUIDelegate": 1, "decideMediaCapturePermissionsFor": 1,
+                   "requestMediaCapturePermissionFor": 0, "mediaCaptureDecision": 2, "WKPermissionDecision": 2,
+                   "grant": 0, "prompt": 0, "deny": 1, ".init": 4},
+        "makers": 1,
+        "sequences": [
+            "private func isolatedPluginView ( _ handler : VaporPluginSchemeHandler ) -> WKWebView {"
+            " let config = WKWebViewConfiguration ( ) config . websiteDataStore = . nonPersistent ( )"
+            " config . preferences . javaScriptCanOpenWindowsAutomatically = false"
+            " config . setURLSchemeHandler ( handler , forURLScheme : VaporPluginSchemeHandler . scheme )"
+            " let webView = WKWebView ( frame : . zero , configuration : config )"
+            " webView . navigationDelegate = handler webView . uiDelegate = handler return webView }",
+            "public static let mediaCaptureDecision : WKPermissionDecision = . deny",
+            "public func webView ( _ webView : WKWebView , decideMediaCapturePermissionsFor origin : WKSecurityOrigin ,"
+            " initiatedBy frame : WKFrameInfo , type : WKMediaCaptureType ) async -> WKPermissionDecision {"
+            " Self . mediaCaptureDecision }",
+        ],
+    },
+}
+
+
+SWIFT_WORD = re.compile(r'[A-Za-z_][A-Za-z0-9_]*|[0-9][0-9A-Za-z_.]*')
+STRING_OPEN = re.compile(r'(#*)"')
+
+
+def swift_tokens(text):
+    """Swift tokens with comments removed. The words inside string literals are tokens too, and
+    an interpolation's code is read as code, so neither a string nor a comment can hide code."""
+    out = []
+    i = 0
+    n = len(text)
+
+    def code(i, depth_stop):
+        depth = 0
+        while i < n:
+            c = text[i]
+            if text.startswith('//', i):
+                j = text.find('\n', i)
+                i = n if j < 0 else j
+                continue
+            if text.startswith('/*', i):
+                level, i = 1, i + 2
+                while i < n and level:
+                    if text.startswith('/*', i):
+                        level, i = level + 1, i + 2
+                    elif text.startswith('*/', i):
+                        level, i = level - 1, i + 2
+                    else:
+                        i += 1
+                continue
+            m = STRING_OPEN.match(text, i)
+            if m:
+                i = string(m.end(), len(m.group(1)), text.startswith('"""', m.end() - 1))
+                continue
+            if c.isspace():
+                i += 1
+                continue
+            if text.startswith('->', i):
+                out.append('->')
+                i += 2
+                continue
+            m = SWIFT_WORD.match(text, i)
+            if m:
+                out.append(m.group())
+                i = m.end()
+                continue
+            if depth_stop:
+                if c == '(':
+                    depth += 1
+                elif c == ')':
+                    if depth == 0:
+                        return i + 1
+                    depth -= 1
+            out.append(c)
+            i += 1
+        return i
+
+    def string(i, hashes, multi):
+        if multi:
+            i += 2
+        close = ('"""' if multi else '"') + '#' * hashes
+        escape = '\\' + '#' * hashes
+        start = i
+        while i < n:
+            if text.startswith(close, i):
+                out.extend(SWIFT_WORD.findall(text[start:i]))
+                return i + len(close)
+            if text.startswith(escape + '(', i):
+                out.extend(SWIFT_WORD.findall(text[start:i]))
+                i = code(i + len(escape) + 1, True)
+                start = i
+                continue
+            if text.startswith(escape, i):
+                i += len(escape) + 1
+                continue
+            if not multi and text[i] == '\n':
+                break
+            i += 1
+        out.extend(SWIFT_WORD.findall(text[start:i]))
+        return i
+
+    while i < n:
+        i = code(i, False)
+    return out
+
+
+def count_sequence(tokens, sequence):
+    width = len(sequence)
+    return sum(1 for at in range(len(tokens) - width + 1) if tokens[at:at + width] == sequence)
+
+
+def scan_web_views(files):
+    problems = []
+    for path in sorted(files):
+        if b"WKWebView" not in files[path]:
+            continue
+        tokens = swift_tokens(files[path].decode("utf-8", "replace"))
+        if "WKWebView" not in tokens:
+            continue
+        pins = WEB_VIEW_PINS.get(path)
+        if pins is None:
+            problems.append(f"web views: {path} names WKWebView and is not pinned")
+            continue
+        for word, expected in pins["counts"].items():
+            found = count_sequence(tokens, [".", "init"]) if word == ".init" else tokens.count(word)
+            if found != expected:
+                problems.append(f"web views: {path} has {word} {found} times, pinned {expected}")
+        makers = count_sequence(tokens, ["WKWebView", "("]) + count_sequence(tokens, ["WKWebView", ".", "init"])
+        if makers != pins["makers"]:
+            problems.append(f"web views: {path} makes a web view {makers} times, pinned {pins['makers']}")
+        for sequence in pins["sequences"]:
+            if count_sequence(tokens, sequence.split()) != 1:
+                problems.append(f"web views: {path} no longer holds, once, the pinned `{sequence[:60]}...`")
+    return problems
+
+
 # The keys each defaults reader reads: the expression after every `forKey:`, `forKeyPath:`, or
 # `forKeys:` (or in `AppStorage(` or the first argument of a `CFPreferences` read), and
 # `dictionaryRepresentation`, `persistentDomain`, and `volatileDomain`, which read whole
@@ -245,8 +384,11 @@ SPEECH_EXECUTABLE = "Contents/XPCServices/VaporSpeech.xpc/Contents/MacOS/VaporSp
 SYMBOL_LABEL = "capture symbols"
 # The two executables' lists are both pinned, so neither grows unnoticed. Until chunked capture
 # is switched on, push-to-talk captures in the app (the main executable's list), and the speech
-# service imports none. The change that switches capture on moves the capture symbols to the
-# service and empties the main executable's list.
+# service imports none: its empty list is checked against the service's own executable, which
+# must be in the bundle. The change that switches capture on moves the capture symbols to the
+# service and empties the main executable's list. Every executable the app's own `MacOS` and
+# `XPCServices` folders hold must be listed here; an unlisted one fails. Other Mach-O files
+# (frameworks, libraries, and the separately released helpers) are held to none unless listed.
 CAPTURE_SYMBOLS = {
     SPEECH_EXECUTABLE: set(),
     MAIN_EXECUTABLE: {
@@ -266,6 +408,9 @@ SPARKLE_LOOKUPS = {
 for _framework in ("Contents/Frameworks/Sparkle.framework", "Contents/Helpers/VaporBrowser.app/Contents/Frameworks/Sparkle.framework"):
     for _file, _symbols in SPARKLE_LOOKUPS.items():
         CAPTURE_SYMBOLS[f"{_framework}/{_file}"] = _symbols
+# The executables that must be in every bundle, and the folders whose executables must be listed.
+REQUIRED_EXECUTABLES = {MAIN_EXECUTABLE, SPEECH_EXECUTABLE}
+OWN_EXECUTABLE = re.compile(r"^Contents/(?:MacOS/[^/]+|XPCServices/[^/]+\.xpc/Contents/MacOS/[^/]+)$")
 
 WORD_BYTE = re.compile(rb"[A-Za-z0-9_]")
 
@@ -341,10 +486,8 @@ def scan_sources(files):
             problems.append(f"launch flags: {path} joins a string literal with +")
         if ESCAPED_LITERAL.search(files[path]):
             problems.append(f"launch flags: {path} escapes a character of a string literal")
-    # Every file that makes a web view denies its pages media capture.
-    for path in sorted(files):
-        if WEB_VIEW_MADE.search(files[path]) and not all(rule.search(files[path]) for rule in WEB_VIEW_DENIES):
-            problems.append(f"web views: {path} makes a web view without denying media capture")
+    # The one web view, its UI delegate, and its media-capture answer, pinned token by token.
+    problems += scan_web_views(files)
     # The keys each defaults reader reads.
     keys = {f"{path}: {key}" for path, fact in known.items() if "defaults" in fact[0]
             for key in (a.decode() or b.decode() for a, b in DEFAULTS_KEY.findall(files[path]))}
@@ -421,8 +564,13 @@ def scan_binary(root):
 def scan_symbols(listings):
     """What differs from the pinned capture symbols in `nm -u -j` listings, by file."""
     if isinstance(listings, str):
-        listings = {MAIN_EXECUTABLE: listings}
+        # The main executable's listing, beside a speech service that imports nothing.
+        listings = {MAIN_EXECUTABLE: listings, SPEECH_EXECUTABLE: ""}
     problems = []
+    for name in sorted(REQUIRED_EXECUTABLES - set(listings)):
+        problems.append(f"{SYMBOL_LABEL}: {name} is not in the bundle")
+    for name in sorted(name for name in listings if OWN_EXECUTABLE.match(name) and name not in CAPTURE_SYMBOLS):
+        problems.append(f"{SYMBOL_LABEL}: {name} is an executable with no pinned list")
     # Every file read, and the main executable even when it is missing. A pinned helper file the
     # bundle does not hold (an app built without the Browser) is not a problem.
     for name in sorted(set(listings) | {MAIN_EXECUTABLE}):

@@ -55,9 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var onboarding: OnboardingWindowController?
     #if DEBUG
     private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested, marksURL: SessionMarksStore.appURL(),
-                                  pendingDispatchesURL: PendingDispatchStore.appURL())
+                                  pendingDispatchesURL: PendingDispatchStore.appURL(),
+                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()))
     #else
-    private let store = PoolStore(marksURL: SessionMarksStore.appURL(), pendingDispatchesURL: PendingDispatchStore.appURL())
+    private let store = PoolStore(marksURL: SessionMarksStore.appURL(), pendingDispatchesURL: PendingDispatchStore.appURL(),
+                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()))
     #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
     private var statusItem: NSStatusItem?
@@ -285,8 +287,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             self.isMicrophoneOpen = open
             self.updateStatusIcon(for: self.shownBadge ?? self.store.state.statusBadge, force: true)
         }
-        store.onRecordingOpenChange = { [weak self] open in
-            self?.updateGate.recordingOpenChanged(open)
+        store.onDictationHoldChange = { [weak self] holds in
+            self?.updateGate.dictationActiveChanged(holds)
+        }
+        updateGate.beforeRelaunch = { [weak self] in self?.store.keepDraftForRelaunch() }
+        updateGate.onHoldChange = { [weak self] held in
+            guard let self else { return }
+            if held {
+                self.store.showNotice(UpdateHoldNotices.held(relaunchNow: { [weak self] in self?.updateGate.relaunchNow() }))
+            } else if UpdateHoldNotices.isUpdateHoldNotice(self.store.notice) {
+                self.store.dismissNotice()
+            }
+        }
+        updateGate.onAskAgain = { [weak self] in
+            guard let self else { return }
+            self.store.showNotice(UpdateHoldNotices.askAgain(
+                relaunchNow: { [weak self] in self?.updateGate.relaunchNow() },
+                keepWaiting: { [weak self] in self?.updateGate.keepWaiting() }))
         }
         store.onOpenMainWindow = { [weak self] pane, taskId in
             self?.showMainWindow(pane: pane, selecting: taskId)

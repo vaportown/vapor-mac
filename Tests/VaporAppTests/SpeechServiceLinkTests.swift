@@ -97,4 +97,21 @@ final class SpeechServiceLinkTests: XCTestCase {
         XCTAssertFalse(link.connect())
         XCTAssertEqual(link.status, .idle)
     }
+
+    /// The link the app makes holds the shipped switch: it routes push-to-talk in the app and
+    /// never makes a connection, however often it is asked to connect.
+    func testTheLiveLinkRoutesInTheAppAndMakesNothing() {
+        XCTAssertEqual(SpeechServiceLink.live(build: "7").route, .inApp)
+        var made = 0
+        let link = SpeechServiceLink.live(build: "7") { _, onEvent in
+            made += 1
+            return FakeConnection(onEvent: onEvent)
+        }
+        XCTAssertEqual(link.route, .inApp)
+        XCTAssertFalse(link.connect())
+        XCTAssertFalse(link.connect())
+        link.send(.status(request: 1))
+        XCTAssertEqual(made, 0)
+        XCTAssertEqual(link.status, .idle)
+    }
 }

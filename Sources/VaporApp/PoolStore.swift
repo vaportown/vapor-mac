@@ -227,9 +227,13 @@ final class PoolStore {
     /// True while the control listens or the audio input is held. The menu bar mark follows it.
     private(set) var isMicrophoneOpen = false
     @ObservationIgnored var onMicrophoneOpenChange: ((Bool) -> Void)?
-    /// A recording opened or closed (listening, paused, or processing counts as open). Updates
-    /// wait for it to close.
-    @ObservationIgnored var onRecordingOpenChange: ((Bool) -> Void)?
+    /// Whether dictation holds an update's relaunch changed (see `dictationHoldsRelaunch`).
+    @ObservationIgnored var onDictationHoldChange: ((Bool) -> Void)?
+    @ObservationIgnored private var reportedDictationHold = false
+    /// Sends asked for by speech that have not finished yet.
+    @ObservationIgnored private var speechSendsInFlight = 0
+    /// Where the draft is kept across an update's relaunch; nil keeps nothing.
+    @ObservationIgnored private let relaunchDraftURL: URL?
     /// The composer that holds the recording's anchor.
     @ObservationIgnored private(set) var speechComposerID: UUID?
     /// Composers on screen, each with a check that its window is the key window.
@@ -388,7 +392,7 @@ final class PoolStore {
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
          localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil,
-         pendingDispatchesURL: URL? = nil, notificationDefaults: UserDefaults = .standard,
+         pendingDispatchesURL: URL? = nil, relaunchDraftURL: URL? = nil, notificationDefaults: UserDefaults = .standard,
          rexPresenter: RexPresenter = .live) {
         let env = environment ?? ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
@@ -431,6 +435,7 @@ final class PoolStore {
         self.marks = SessionMarksStore(url: marksURL, recorder: self.recorder)
         // Like the marks, only the app as a person runs it is given a file for its unsettled prompts.
         self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder)
+        self.relaunchDraftURL = relaunchDraftURL
 
         if let envStatePath = env["VAPOR_MAC_STATE_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !envStatePath.isEmpty {
@@ -504,6 +509,27 @@ final class PoolStore {
             keptDispatches = dispatchFile.restored
             pendingDispatches = ledger
             recorder.record(level: .info, event: "dispatch_rows_restored", detail: "rows=\(ledger.pending.count)")
+        }
+        if let relaunchDraftURL, let draft = RelaunchDraft.take(from: relaunchDraftURL) {
+            dispatchPrompt = draft
+            recorder.record(level: .info, event: "relaunch_draft_restored", detail: "chars=\(draft.count)")
+        }
+    }
+
+    /// Keeps the draft, with any dictated words the composer has not taken yet, for the
+    /// relaunch an update is about to make. The unsettled prompts are already on disk;
+    /// this waits for their last write too.
+    func keepDraftForRelaunch() {
+        var draft = dispatchPrompt
+        if let pending = speechInsertion, !appliedSpeechInsertions.contains(pending.id) {
+            draft = SpeechInsertion.appended(pending.text, to: draft)
+        }
+        dispatchFile.flush()
+        guard let relaunchDraftURL else { return }
+        do {
+            try RelaunchDraft.save(draft, to: relaunchDraftURL)
+        } catch {
+            recorder.record(level: .error, event: "relaunch_draft_write_failed", detail: error.localizedDescription)
         }
     }
 
@@ -2939,6 +2965,7 @@ final class PoolStore {
         guard speechInsertion?.id == id else { return }
         speechInsertion = nil
         afterInsertion()
+        reportDictationHold()
     }
 
     /// The composer put the request's words in the text. Called at once, during the view
@@ -2966,7 +2993,6 @@ final class PoolStore {
             speechOwnerWait = nil
         }
         refreshMicrophoneMark()
-        if before.isRecordingOpen != speech.isRecordingOpen { onRecordingOpenChange?(speech.isRecordingOpen) }
         if let announcement = SpeechControlWords.announcement(from: before, to: speech) {
             let element: Any
             if let window = NSApp.keyWindow { element = window } else { element = NSApp as Any }
@@ -2980,6 +3006,26 @@ final class PoolStore {
             )
         }
         run(effect)
+        // Only after the effect: a relaunch let go here finds the words in the draft.
+        reportDictationHold()
+    }
+
+    /// Dictation holds an update's relaunch while a relaunch would cost words: starting,
+    /// listening, or turning the last words into text; words the composer has not taken yet;
+    /// and a send the words asked for, until it is made. A paused dictation does not: its
+    /// words are in the draft, which is kept across the relaunch.
+    var dictationHoldsRelaunch: Bool {
+        switch speech.phase {
+        case .arming, .listening, .processing: return true
+        case .idle, .paused, .failed: return speechInsertion != nil || speechSendsInFlight > 0
+        }
+    }
+
+    private func reportDictationHold() {
+        let holds = dictationHoldsRelaunch
+        guard holds != reportedDictationHold else { return }
+        reportedDictationHold = holds
+        onDictationHoldChange?(holds)
     }
 
     /// The mark shows while the control listens or the audio input is held, whichever is longer.
@@ -3036,6 +3082,7 @@ final class PoolStore {
         dispatchPrompt = SpeechInsertion.appended(request.text, to: dispatchPrompt)
         if speechInsertion?.id == request.id { speechInsertion = nil }
         afterInsertion()
+        reportDictationHold()
     }
 
     /// After a pause's text is in: send if asked, or resume in the composer a press came from.
@@ -3043,7 +3090,12 @@ final class PoolStore {
         if speech.sendsAfterInsert {
             speech.sendHandled()
             if DispatchBar.canDispatch(self) {
-                Task { await dispatchTask() }
+                speechSendsInFlight += 1
+                Task {
+                    await dispatchTask()
+                    speechSendsInFlight -= 1
+                    reportDictationHold()
+                }
             } else if !ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) {
                 showNotice(VaporNotice(tone: .info, message: SpeechControlWords.nothingToSend))
             }

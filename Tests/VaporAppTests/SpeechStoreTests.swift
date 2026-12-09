@@ -331,15 +331,92 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(store.speechServiceLink.status, .idle)
     }
 
-    /// Updates wait while a recording is open; the store says when one opens and closes.
-    func testTheStoreReportsARecordingOpeningAndClosing() async {
-        var opens: [Bool] = []
-        store.onRecordingOpenChange = { opens.append($0) }
+    /// Updates wait while dictation would lose words; the store says when that starts and ends.
+    func testTheStoreReportsDictationHoldingARelaunch() async {
+        var holds: [Bool] = []
+        store.onDictationHoldChange = { holds.append($0) }
         startListening()
-        XCTAssertEqual(opens, [true])
+        XCTAssertEqual(holds, [true])
         capture?.loseInput()
         await settle()
-        XCTAssertEqual(opens, [true, false])
+        XCTAssertEqual(holds, [true, false])
+    }
+
+    /// A held relaunch is let go only once the dictated words are in the draft: never inside
+    /// the change that finished the recording, before its words were inserted.
+    func testAHeldRelaunchIsLetGoOnlyAfterTheWordsAreIn() async {
+        var inserted = false
+        var releases: [(inserted: Bool, pending: SpeechInsertionRequest?)] = []
+        store.onDictationHoldChange = { [unowned self] holds in
+            if !holds { releases.append((inserted, store.speechInsertion)) }
+        }
+        startListening()
+        capture?.say("keep these words")
+        store.finishSpeech()
+        await settle()
+        XCTAssertEqual(store.speech.phase, .idle)
+        XCTAssertTrue(releases.isEmpty, "finished, but the words are not in the draft yet")
+        guard let request = store.speechInsertion else { return XCTFail("no insertion") }
+        XCTAssertEqual(request.text, "keep these words")
+        store.speechApplied(request.id)
+        inserted = true
+        store.speechInserted(request.id)
+        XCTAssertEqual(releases.count, 1)
+        XCTAssertEqual(releases.first?.inserted, true)
+        XCTAssertNil(releases.first?.pending ?? nil)
+    }
+
+    /// A paused dictation does not hold a relaunch once its words are in.
+    func testAPausedDictationDoesNotHoldARelaunch() async {
+        var holds: [Bool] = []
+        store.onDictationHoldChange = { holds.append($0) }
+        startListening()
+        capture?.say("so far")
+        XCTAssertTrue(store.speechEscape())
+        await settle()
+        XCTAssertEqual(store.speech.phase, .paused)
+        XCTAssertEqual(holds, [true], "the words are not in yet")
+        guard let request = store.speechInsertion else { return XCTFail("no insertion") }
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        XCTAssertEqual(store.speech.phase, .paused)
+        XCTAssertFalse(store.dictationHoldsRelaunch)
+        XCTAssertEqual(holds, [true, false])
+    }
+
+    /// Before an update relaunches, the draft and words the composer has not taken are kept,
+    /// and the next store puts them back in the composer once.
+    func testTheDraftAndUntakenWordsSurviveTheRelaunch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("relaunch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let draftURL = folder.appendingPathComponent(RelaunchDraft.fileName)
+        let environment = ["VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_MAC_LOG_PATH": "/dev/null"]
+        let first = PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL)
+        first.dispatchPrompt = "typed"
+        first.keepDraftForRelaunch()
+        XCTAssertEqual(PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL).dispatchPrompt, "typed")
+        XCTAssertEqual(PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL).dispatchPrompt, "",
+                       "the kept draft comes back once")
+
+        store = PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.speechServices = SpeechServices(
+            makeCapture: { [unowned self] in
+                let capture = FakeSpeechCapture()
+                self.captures.append(capture)
+                return capture
+            },
+            modelAvailable: { true }, isAuthorized: { true }, requestAccess: { true })
+        store.speechServices.clock = clock.speechClock
+        register(self.first)
+        store.dispatchPrompt = "typed"
+        startListening()
+        capture?.say("and spoken")
+        XCTAssertTrue(store.speechEscape())
+        await settle()
+        XCTAssertNotNil(store.speechInsertion, "the composer has not taken the words")
+        store.keepDraftForRelaunch()
+        XCTAssertEqual(RelaunchDraft.take(from: draftURL), SpeechInsertion.appended("and spoken", to: "typed"))
     }
 
     func testALostInputFailsTheControlAndTurnsTheMarkOff() async {
