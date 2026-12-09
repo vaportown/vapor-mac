@@ -7,7 +7,7 @@
 <h1 align="center">Vapor for Mac</h1>
 
 <p align="center">
-  Start sessions in Claude Code and Codex from your Mac menu bar (<code>⌘⇧V</code>) and monitor every harness, reset, and session in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
+  Start Claude Code, Codex, and Antigravity sessions from the menu bar (<code>⌘⇧V</code>), and follow your sessions, Missions, and Forum threads in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
   <br /><br />
   <a href="#install">Install</a>
   ·
