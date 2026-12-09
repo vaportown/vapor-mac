@@ -88,12 +88,12 @@ enum TextGenerator {
                         "e\u{301}", "a_b", "x", "ok"]
     static let markup = ["**", "*", "_", "__", "`", "``", "[", "]", "(", ")", "![", "](", "\\", "#", "# ", "## ",
                          "- ", "* ", "+ ", "1. ", "2) ", "- [ ] ", "- [x] ", "> ", ">", "```", "~~~", "    ",
-                         "\t", " ", " ", "\n", "\n", "\r\n", "\u{FFFC}", "att:", "vapor://", "@", "#c1", "!"]
+                         "\t", " ", " ", "\n", "\n", "\r\n", "\r", "\u{FFFC}", "att:", "vapor://", "@", "#c1", "!"]
     static let chips: [String] = [
         "![Pasted image](att:a1)", "[report.pdf](att:a2)", "[Fix the release hash](vapor://trail/tr_01JEK4)",
         "[Kickoff notes](vapor://writing/wr_01JF2)", "[Recording, 38 min](vapor://recording/rec_7)",
         "[item](vapor://library/li_9#r2.c3)", "[turn](vapor://trail/tr_1#e42@mac-mini)", "[a\\]b](att:z.9)",
-        "[a%2Fb](vapor://trail/a%2Fb~c)",
+        "[a b](vapor://trail/a%20b~c)",
         "[](att:empty)",
     ]
 

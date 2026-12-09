@@ -69,7 +69,11 @@ final class ComposerChipTests: XCTestCase {
     // spec[verify markdown.link.vapor-reference]
     func testPrintThenParseGivesTheSameChip() {
         property("chip print-parse identity") { generator in
-            let name = TextGenerator.anyText(&generator, maxPieces: 4)
+            var name = TextGenerator.anyText(&generator, maxPieces: 4)
+            if Bool.random(using: &generator) {
+                name += TextGenerator.element(["👩\u{200D}💻", "a\u{200D}b", "\u{3164}", "x\u{00AD}y", "\u{202E}", "👍🏽\u{200D}👍"],
+                                              &generator)
+            }
             let target: ComposerChipTarget
             if Bool.random(using: &generator) {
                 let id = String((0..<Int.random(in: 1...12, using: &generator)).map { _ in
@@ -82,32 +86,37 @@ final class ComposerChipTests: XCTestCase {
             } else {
                 let kind = TextGenerator.element(["trail", "writing", "recording", "library", "post", "a-1"], &generator)
                 let id = TextGenerator.element(["tr_01JEK4", "wr_1", "x/y", "é", "😀z", "rec_7", "fix)x", "\u{301}x",
-                                                "a\\_b", "a&#x62;", "a`b", ".", "..", "a%2F", "a%2"], &generator)
+                                                "a\\_b", "a&#x62;", "a`b", ".", "..", "a%2F", "a%2", "%2E%2E", "a%2F..",
+                                                "%41", "a%20b"], &generator)
                 let fragment = Bool.random(using: &generator)
                     ? TextGenerator.element(["r2.c3", "c1", "e42", "\u{301}y", "a b"], &generator) : nil
                 let host = Bool.random(using: &generator)
-                    ? TextGenerator.element(["mac-mini", "host.local", "h_1", ".", "-", "h\u{200B}"], &generator) : nil
+                    ? TextGenerator.element(["mac-mini", "host.local", "h_1", ".", "-", "h\u{200B}", "Mac-Mini"], &generator) : nil
                 guard let reference = VaporReference(kind: kind, id: id, fragment: fragment, host: host) else {
                     let valid = VaporReference.validKind(kind) && VaporReference.validPart(id)
-                        && (fragment.map(VaporReference.validPart) ?? true) && (host.map(VaporReference.validPart) ?? true)
+                        && (fragment.map(VaporReference.validPart) ?? true)
+                        && (host.map { VaporReference.validHost($0.lowercased()) } ?? true)
                     return valid ? "valid reference \(kind)/\(id) refused" : nil
                 }
                 if VaporReference.parse(reference.text) != reference { return "reference \(reference.text) did not parse back" }
+                if let host, reference.host != host.lowercased() { return "host \(host) not compared without case" }
                 target = .reference(reference)
             }
             let image = Bool.random(using: &generator)
+            // A name is never altered: one with a line break or a hidden character makes no chip.
+            let units = Array(name.utf16)[...]
+            let refused = units.indices.contains { index in
+                let unit = units[index]
+                return unit == 0x0A || unit == 0x0D
+                    || (MarkdownInline.isHiddenFormat(UInt32(unit)) && !(unit == 0x200D && MarkdownInline.joinsEmoji(units, at: index)))
+            }
             guard let chip = ComposerChip.make(name: name, target: target, image: image) else {
                 if image, case .reference = target { return nil }
-                return "could not make a chip for \(name.debugDescription)"
+                return refused ? nil : "could not make a chip for \(name.debugDescription)"
             }
+            if refused { return "made a chip for \(name.debugDescription)" }
             if ComposerChip.parse(chip.source) != chip || bytes(ComposerChip.parse(chip.source)?.source ?? "") != bytes(chip.source) { return "\(chip.source.debugDescription) did not parse back" }
-            var expectedName = ""
-            for scalar in name.unicodeScalars where !MarkdownInline.isHiddenFormat(scalar.value) {
-                expectedName.unicodeScalars.append(scalar == "\n" || scalar == "\r" ? " " : scalar)
-            }
-            if bytes(chip.name) != bytes(expectedName) {
-                return "name \(chip.name.debugDescription) != \(expectedName.debugDescription)"
-            }
+            if bytes(chip.name) != bytes(name) { return "name \(chip.name.debugDescription) != \(name.debugDescription)" }
             if !followsSameTarget(chip.source, chip) { return "\(chip.source.debugDescription) reads differently" }
             // In a body, the chip projects to one placeholder and back.
             let body = "before " + chip.source + " after"
@@ -162,8 +171,14 @@ final class ComposerChipTests: XCTestCase {
         XCTAssertNil(VaporReference(kind: "trail", id: "tr_a&#x62;"))
         XCTAssertNil(VaporReference(kind: "trail", id: "x", host: ".."))
         XCTAssertNil(VaporReference(kind: "0", id: "x"))
-        let chip = try? XCTUnwrap(ComposerChip.make(name: "Fix \u{202E}fdp.exe\u{200B}", target: .attachment("a1")))
-        XCTAssertSameBytes(chip?.name ?? "", "Fix fdp.exe")
+        XCTAssertNil(ComposerChip.make(name: "Fix \u{202E}fdp.exe", target: .attachment("a1")))
+        XCTAssertNil(ComposerChip.make(name: "a\nb", target: .attachment("a1")))
+        XCTAssertSameBytes(ComposerChip.make(name: "👩\u{200D}💻 notes", target: .attachment("a1"))?.name ?? "", "👩\u{200D}💻 notes")
+        XCTAssertNil(VaporReference(kind: "trail", id: "%2E%2E"))
+        XCTAssertNil(VaporReference(kind: "trail", id: "a%2F.."))
+        XCTAssertNil(ComposerChip.make(name: "x", target: .attachment("%2E%2E")))
+        XCTAssertEqual(VaporReference(kind: "trail", id: "x", host: "Mac.Local")?.text, "trail/x@mac.local")
+        XCTAssertNil(VaporReference.parse("trail/x@Mac"))
         let projection = ComposerDocument.project("[Fix the build](vapor://mission/fix)x)")
         XCTAssertSameBytes(projection.editingText, "\u{FFFC}x)")
         XCTAssertEqual(projection.chips.first?.chip.target.destination, "vapor://mission/fix")
@@ -234,7 +249,8 @@ final class ComposerChipTests: XCTestCase {
         name.unicodeScalars.append(contentsOf: label)
         var target = ""
         target.unicodeScalars.append(contentsOf: destination)
-        let hidden = name.unicodeScalars.contains { MarkdownInline.isHiddenFormat($0.value) }
+        // A zero-width joiner reads the same everywhere; the chip rule allows it only inside emoji.
+        let hidden = name.unicodeScalars.contains { MarkdownInline.isHiddenFormat($0.value) && $0.value != 0x200D }
         return !hidden && bytes(name) == bytes(chip.name) && bytes(target) == bytes(chip.target.destination)
     }
 }

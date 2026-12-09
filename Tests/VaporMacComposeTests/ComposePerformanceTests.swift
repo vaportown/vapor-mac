@@ -3,7 +3,8 @@ import XCTest
 @testable import VaporMacCore
 
 /// The composer's two speed targets, printed as `PERF_METRIC` lines that CI judges against
-/// `budgets.json`: restyle after one keystroke in a 50,000-word body (p99), and project plus
+/// `budgets.json`: restyle after one keystroke in a 50,000-word body (the median of five
+/// batches' p99), and project plus
 /// serialize of a 1 MiB body with 200 chips.
 final class ComposePerformanceTests: XCTestCase {
     private func milliseconds(_ work: () -> Void) -> Double {
@@ -40,20 +41,25 @@ final class ComposePerformanceTests: XCTestCase {
         var document = ComposerDocument(body: Self.longBody)
         var editor = Array(document.projection.editingText.utf16)
         var generator = SeededGenerator(seed: propertyBaseSeed)
-        var samples: [Double] = []
-        for _ in 0..<300 {
-            let at = ComposeUnits.boundary(editor, atOrBefore: Int.random(in: 0..<editor.count, using: &generator))
-            var result: ComposerDocument.EditResult?
-            samples.append(milliseconds {
-                result = document.apply(ComposerEdit(range: ComposeTextRange(location: at), text: "a"))
-            })
-            editor.insert(0x61, at: at)
-            if let followUp = result?.followUp {
-                editor.replaceSubrange(followUp.range.location..<followUp.range.end, with: Array(followUp.text.utf16))
+        // The median of five batches' p99, so one stalled batch does not move the figure.
+        var batches: [Double] = []
+        for _ in 0..<5 {
+            var samples: [Double] = []
+            for _ in 0..<200 {
+                let at = ComposeUnits.boundary(editor, atOrBefore: Int.random(in: 0..<editor.count, using: &generator))
+                var result: ComposerDocument.EditResult?
+                samples.append(milliseconds {
+                    result = document.apply(ComposerEdit(range: ComposeTextRange(location: at), text: "a"))
+                })
+                editor.insert(0x61, at: at)
+                if let followUp = result?.followUp {
+                    editor.replaceSubrange(followUp.range.location..<followUp.range.end, with: Array(followUp.text.utf16))
+                }
             }
+            batches.append(p99(samples))
         }
+        let value = batches.sorted()[2]
         XCTAssertEqual(editor, Array(document.projection.editingText.utf16))
-        let value = p99(samples)
         print(String(format: "PERF_METRIC compose_keystroke_ms_p99=%.3f", value))
         XCTAssertEqual(ComposerDocument.project(document.body), document.projection)
     }

@@ -1,7 +1,7 @@
 {
  "format": 1,
  "offsets": "none: whole strings",
- "grammar": "![label](att:id), [label](att:id), [label](vapor://kind/id[#fragment][@host]); id, fragment, host, and attachment id use ASCII letters, digits, . _ - ~ and %XX, and are not made only of . and -",
+ "grammar": "![label](att:id), [label](att:id), [label](vapor://kind/id[#fragment][@host]); id, fragment, host, and attachment id use ASCII letters, digits, . _ - ~ and %XX (never escaping one of those or /), and are not made only of . and -, as written or decoded; a host has no upper-case letters; a label holds no line break and no hidden character (bidirectional controls, zero-width characters, Hangul fillers, soft hyphen), except a zero-width joiner between two emoji",
  "cases": [
   {
    "source": "![Pasted image](att:a1)",
@@ -262,19 +262,87 @@
    "chip": null
   },
   {
+   "source": "[x](vapor://trail/a%zz)",
+   "chip": null
+  },
+  {
    "source": "[x](vapor://trail/a%2Fb~c)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/%2E%2E)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/a%2F..)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:%2E%2E)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/a%20b)",
    "chip": {
     "kind": "reference",
     "name": "x",
     "reference": {
      "kind": "trail",
-     "id": "a%2Fb~c"
+     "id": "a%20b"
     }
    }
   },
   {
-   "source": "[x](vapor://trail/a%zz)",
+   "source": "[👩‍💻 notes](att:a1)",
+   "chip": {
+    "kind": "file",
+    "name": "👩‍💻 notes",
+    "attachment": "a1"
+   }
+  },
+  {
+   "source": "[👍🏽‍👍 x](att:a1)",
+   "chip": {
+    "kind": "file",
+    "name": "👍🏽‍👍 x",
+    "attachment": "a1"
+   }
+  },
+  {
+   "source": "[a‍b](att:a1)",
    "chip": null
+  },
+  {
+   "source": "[👩‍](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[ㅤ](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[aᅟb](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[soft­hyphen](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/x@Mac)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/x@mac)",
+   "chip": {
+    "kind": "reference",
+    "name": "x",
+    "reference": {
+     "kind": "trail",
+     "id": "x",
+     "host": "mac"
+    }
+   }
   }
  ]
 }

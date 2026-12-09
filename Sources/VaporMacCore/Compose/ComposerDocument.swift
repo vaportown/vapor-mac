@@ -198,6 +198,8 @@ public struct ComposerDocument: Sendable, Equatable {
         /// Nil when none is needed.
         public var followUp: ComposeReplacement?
         /// When to apply the follow-up: now, or after an open input method composition ends.
+        /// Advice only: the document already includes the change, and the editor holds the
+        /// replacement until the composition ends.
         public var followUpTiming: InputMethodDecision
     }
 
@@ -253,10 +255,12 @@ public struct ComposerDocument: Sendable, Equatable {
             return EditResult(applied: [], followUp: nil, followUpTiming: .run)
         }
         let isCR = { (index: Int) in self.lines[index].terminator == [ComposeUnits.carriageReturn] }
-        let first = MarkdownStyledText.edited(location: firstEdit.range.lowerBound, end: firstEdit.range.lowerBound,
-                                              starts: starts, endsWithCarriageReturn: isCR).first
-        let last = MarkdownStyledText.edited(location: lastEdit.range.upperBound, end: lastEdit.range.upperBound,
-                                             starts: starts, endsWithCarriageReturn: isCR).last
+        // Widening to whole scalars moves an edit at most one unit each way: find the edited
+        // lines from the widened span, so a CR the widened edit joins to a LF is in the segment.
+        let low = max(0, firstEdit.range.lowerBound - 1)
+        let high = min(total, lastEdit.range.upperBound + 1)
+        let first = MarkdownStyledText.edited(location: low, end: low, starts: starts, endsWithCarriageReturn: isCR).first
+        let last = MarkdownStyledText.edited(location: high, end: high, starts: starts, endsWithCarriageReturn: isCR).last
         let base = starts[first]
         var segmentEditing: [UInt16] = []
         var segmentBody: [UInt16] = []

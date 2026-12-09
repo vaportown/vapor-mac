@@ -264,8 +264,8 @@ enum MarkdownInline {
     }
 
     /// Whether `label` can be a chip's label: one line; every `[`, `]`, and backtick escaped; no
-    /// unescaped `&` before a letter or `#` (a character reference); and no bidirectional control
-    /// or zero-width character.
+    /// unescaped `&` before a letter or `#` (a character reference); and no hidden character
+    /// (`isHiddenFormat`), except a zero-width joiner between two emoji.
     static func isChipLabel(_ label: ArraySlice<UInt16>) -> Bool {
         var index = label.startIndex
         while index < label.endIndex {
@@ -275,9 +275,10 @@ enum MarkdownInline {
                 continue
             }
             if unit == ComposeUnits.lineFeed || unit == ComposeUnits.carriageReturn || unit == 0x5B || unit == 0x5D
-                || unit == 0x60 || isHiddenFormat(UInt32(unit)) {
+                || unit == 0x60 {
                 return false
             }
+            if isHiddenFormat(UInt32(unit)), !(unit == 0x200D && joinsEmoji(label, at: index)) { return false }
             if unit == 0x26, index + 1 < label.endIndex {
                 let next = label[index + 1]
                 if next == 0x23 || (0x41...0x5A).contains(next) || (0x61...0x7A).contains(next) { return false }
@@ -287,12 +288,32 @@ enum MarkdownInline {
         return true
     }
 
-    /// Bidirectional controls and zero-width characters: they change how text reads without showing.
+    /// Bidirectional controls, zero-width characters, Hangul fillers, and the soft hyphen: they
+    /// change how text reads, or read as nothing, without showing.
     static func isHiddenFormat(_ value: UInt32) -> Bool {
         switch value {
-        case 0x061C, 0x180E, 0x200B...0x200F, 0x202A...0x202E, 0x2060...0x2064, 0x2066...0x2069, 0xFEFF: true
+        case 0x00AD, 0x061C, 0x115F, 0x1160, 0x180E, 0x200B...0x200F, 0x202A...0x202E, 0x2060...0x2064,
+             0x2066...0x2069, 0x3164, 0xFEFF, 0xFFA0: true
         default: false
         }
+    }
+
+    /// Whether the zero-width joiner at `index` sits between two emoji (an emoji sequence such
+    /// as a person and a laptop). A variation selector or skin tone before it belongs to the
+    /// emoji before.
+    static func joinsEmoji(_ units: ArraySlice<UInt16>, at index: Int) -> Bool {
+        func isEmoji(_ scalar: Unicode.Scalar?) -> Bool {
+            guard let scalar, !scalar.isASCII else { return false }
+            return scalar.properties.isEmoji
+        }
+        var before = index
+        while let scalar = ComposeUnits.scalar(units, before: before),
+              scalar.value == 0xFE0F || (0x1F3FB...0x1F3FF).contains(scalar.value) {
+            before -= scalar.utf16.count
+        }
+        let after = index + 1
+        guard after < units.endIndex else { return false }
+        return isEmoji(ComposeUnits.scalar(units, before: before)) && isEmoji(ComposeUnits.scalar(units, at: after))
     }
 
     /// The spans of the text of `units` from `start` to the end of the line.

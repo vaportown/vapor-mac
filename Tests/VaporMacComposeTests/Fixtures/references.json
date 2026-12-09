@@ -1,7 +1,7 @@
 {
  "format": 1,
  "offsets": "none: whole strings",
- "grammar": "kind/id[#fragment][@host]; kind: lowercase ASCII letters, digits, -, starting with a letter, at most 32; id, fragment, host: 1 to 256 of ASCII letters, digits, . _ - ~ and %XX, not made only of . and -",
+ "grammar": "kind/id[#fragment][@host]; kind: lowercase ASCII letters, digits, -, starting with a letter, at most 32; id, fragment, host: 1 to 256 of ASCII letters, digits, . _ - ~ and %XX, where %XX never escapes one of those characters or /, and not made only of . and - as written or decoded; a host has no upper-case letters",
  "cases": [
   {
    "text": "trail/tr_01JEK4",
@@ -146,13 +146,6 @@
    "reference": null
   },
   {
-   "text": "trail/a%2Fb",
-   "reference": {
-    "kind": "trail",
-    "id": "a%2Fb"
-   }
-  },
-  {
    "text": "trail/a%2",
    "reference": null
   },
@@ -165,11 +158,46 @@
   },
   {
    "text": "trail/x@Mac_Mini.local",
+   "reference": null
+  },
+  {
+   "text": "trail/x@mac_mini.local",
    "reference": {
     "kind": "trail",
     "id": "x",
-    "host": "Mac_Mini.local"
+    "host": "mac_mini.local"
    }
+  },
+  {
+   "text": "trail/%2E%2E",
+   "reference": null
+  },
+  {
+   "text": "trail/a%2F..",
+   "reference": null
+  },
+  {
+   "text": "trail/a%2Fb",
+   "reference": null
+  },
+  {
+   "text": "trail/%41",
+   "reference": null
+  },
+  {
+   "text": "trail/a%7E",
+   "reference": null
+  },
+  {
+   "text": "trail/a%20b",
+   "reference": {
+    "kind": "trail",
+    "id": "a%20b"
+   }
+  },
+  {
+   "text": "trail/a%2fb",
+   "reference": null
   }
  ]
 }

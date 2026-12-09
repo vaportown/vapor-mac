@@ -8,7 +8,8 @@
 // with another destination or a malformed reference, is not a chip and stays text. A chip
 // keeps its label as written (escapes included), so printing a parsed chip gives back the
 // same characters. A label holds no line break, no unescaped bracket or backtick, no
-// character reference (`&amp;`), and no bidirectional control or zero-width character, so
+// character reference (`&amp;`), and no hidden character (a zero-width joiner only inside an
+// emoji sequence), so
 // the name the composer shows is the name a CommonMark reader shows; the target is ASCII
 // with nothing a reader decodes, so every reader follows the same record.
 
@@ -87,20 +88,21 @@ public struct ComposerChip: Sendable, Equatable, Hashable {
         (isImage ? "![" : "[") + label + "](" + target.destination + ")"
     }
 
-    /// A chip for `name`, with `[`, `]`, `` ` ``, `&`, and `\` escaped, line breaks replaced by
-    /// spaces, and bidirectional controls and zero-width characters dropped. Nil when an image
-    /// does not name an attachment.
+    /// A chip for `name`, with `[`, `]`, `` ` ``, `&`, and `\` escaped. The name is never altered:
+    /// nil when it holds a line break or a hidden character (`MarkdownInline.isChipLabel`), or
+    /// an image does not name an attachment.
     public static func make(name: String, target: ComposerChipTarget, image: Bool = false) -> ComposerChip? {
         var label = ""
         for scalar in name.unicodeScalars {
             switch scalar {
             case "[", "]", "`", "&", "\\": label += "\\" + String(scalar)
-            case "\n", "\r": label += " "
-            default:
-                if !MarkdownInline.isHiddenFormat(scalar.value) { label.unicodeScalars.append(scalar) }
+            default: label.unicodeScalars.append(scalar)
             }
         }
-        return ComposerChip(isImage: image, label: label, target: target)
+        guard let chip = ComposerChip(isImage: image, label: label, target: target), chip.name.utf8.elementsEqual(name.utf8) else {
+            return nil
+        }
+        return chip
     }
 
     private init(unchecked isImage: Bool, label: String, target: ComposerChipTarget) {

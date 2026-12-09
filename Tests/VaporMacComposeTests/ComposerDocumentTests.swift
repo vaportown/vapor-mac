@@ -135,7 +135,39 @@ final class ComposerDocumentTests: XCTestCase {
                         + "projection \(projection.editingText.debugDescription)"
                 }
                 if ComposerDocument.project(document.body) != projection { return "projection is stale" }
+                // The kept lines and their states equal a rebuild from scratch.
+                if document != ComposerDocument(body: document.body) {
+                    return "kept state differs from a rebuild of \(document.body.debugDescription)"
+                }
                 if bytes(ComposerDocument.serialize(projection)) != bytes(document.body) { return "round trip broke" }
+            }
+            return nil
+        }
+    }
+
+    /// Replacing the low half of a pair after a lone CR with a LF joins the CR and the LF.
+    func testASplitPairAfterALoneCarriageReturnKeepsTheSameLinesAsARebuild() {
+        var document = ComposerDocument(body: "# _1. ```\r😀")
+        document.apply(ComposerEdit(range: ComposeTextRange(location: 11, length: 1), text: "\n"))
+        XCTAssertSameBytes(document.body, "# _1. ```\r\n")
+        XCTAssertEqual(document, ComposerDocument(body: document.body))
+    }
+
+    /// Batches of edits at any UTF-16 ranges keep the same state as a rebuild.
+    func testBatchesKeepTheSameStateAsARebuild() {
+        property("batches against a rebuild") { generator in
+            var document = ComposerDocument(body: TextGenerator.anyText(&generator, maxPieces: 30))
+            for _ in 0..<Int.random(in: 1...4, using: &generator) {
+                let count = document.projection.editingText.utf16.count
+                let edits = (0..<Int.random(in: 1...4, using: &generator)).map { _ in
+                    ComposerEdit(range: ComposeTextRange(location: Int.random(in: 0...count, using: &generator),
+                                                         length: Int.random(in: 0...3, using: &generator)),
+                                 text: TextGenerator.element(["", "\n", "\r", "\r\n", "a", "```", "- ", "😀", "\u{301}"], &generator))
+                }
+                document.apply(edits)
+                if document != ComposerDocument(body: document.body) {
+                    return "kept state differs from a rebuild of \(document.body.debugDescription)"
+                }
             }
             return nil
         }

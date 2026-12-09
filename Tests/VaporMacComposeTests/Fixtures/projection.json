@@ -153,6 +153,12 @@
    "chips": [
     "[a](att:a1)"
    ]
+  },
+  {
+   "name": "a lone CR before an emoji",
+   "body": "# _1. ```\r😀",
+   "editingText": "# _1. ```\r😀",
+   "chips": []
   }
  ]
 }
