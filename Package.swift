@@ -32,6 +32,8 @@ var targets: [Target] = nativeFrameworks + [
     .testTarget(name: "VaporMacCaptureTests", dependencies: ["VaporMacCore"]),
     // Two hours of stub audio through the capture pipeline, in its own CI job.
     .testTarget(name: "VaporMacCaptureLongRunTests", dependencies: ["VaporMacCore"]),
+    // The speech service's wire, capability, peer check, and rules, timed in their own CI step.
+    .testTarget(name: "VaporMacSpeechServiceTests", dependencies: ["VaporMacCore"]),
 ]
 
 #if os(macOS)

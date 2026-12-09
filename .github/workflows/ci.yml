@@ -41,6 +41,10 @@ jobs:
       - name: Test chunked capture & enforce speech_capture_test_ms
         run: bash scripts/check-budgets.sh VaporMacCaptureTests speech_capture_test_ms
 
+      # The speech service's wire, capability, peer check, and rules, outside core_test_ms.
+      - name: Test the speech service & enforce speech_service_test_ms
+        run: bash scripts/check-budgets.sh VaporMacSpeechServiceTests speech_service_test_ms
+
   capture-long-run:
     name: Capture long run (Linux)
     runs-on: ubuntu-latest

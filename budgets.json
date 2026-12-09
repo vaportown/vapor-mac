@@ -47,6 +47,21 @@
       "suite": "VaporMacCaptureTests",
       "note": "Time the VaporMacCaptureTests runs spend outside test classes: the smallest, across the three runs, of a run's wall time minus its own class sum. It read 20 to 21 ms on AMD EPYC 7763 and AMD EPYC 9V74; the limit matches speech_test_overhead_ms."
     },
+    "speech_service_test_ms": {
+      "max": 3000,
+      "unit": "ms",
+      "ratchet": false,
+      "suite": "VaporMacSpeechServiceTests",
+      "note": "Sum over the VaporMacSpeechServiceTests classes of each class's fastest time across three runs of the built test binary on Linux, in its own step after speech_capture_test_ms. Provisional until the first CI readings."
+    },
+    "speech_service_test_overhead_ms": {
+      "max": 250,
+      "unit": "ms",
+      "goal": 100,
+      "ratchet": false,
+      "suite": "VaporMacSpeechServiceTests",
+      "note": "Time the VaporMacSpeechServiceTests runs spend outside test classes: the smallest, across the three runs, of a run's wall time minus its own class sum; the limit matches speech_capture_test_overhead_ms."
+    },
     "speech_long_run_ms": {
       "max": 5500,
       "unit": "ms",

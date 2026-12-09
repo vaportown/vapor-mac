@@ -1,0 +1,535 @@
+import Foundation
+
+// The speech service's control socket, `speech.sock`: newline-delimited JSON, one object per
+// line, UTF-8, at most `SpeechWire.maxLineBytes` a line. Only the app speaks on it: the
+// service checks each peer's code signature before it reads a byte (see `SpeechPeerCheck`),
+// and closes a connection that fails with nothing sent.
+//
+// The app sends, each line with a `kind`:
+//
+//     {"kind":"hello","protocol":1,"capability":"<base64 of 32 bytes>"}   the app that started the service
+//     {"kind":"attach","protocol":1}                                      an app that returns later
+//     {"kind":"start","request":7,"recording":"rec_…","mode":"prompt"}
+//     {"kind":"pause","request":8,"reason":"toggle"}
+//     {"kind":"resume","request":9}
+//     {"kind":"finish","request":10}
+//     {"kind":"status","request":11}
+//
+// The service answers:
+//
+//     {"kind":"welcome","protocol":1,"recording":{…}|null}
+//     {"kind":"state","request":7|null,"recording":{…}|null}
+//     {"kind":"refused","request":7|null,"code":"busy"}
+//
+// and later, for the recording bar and the terminal (not sent yet): `level` (`peak_milli`,
+// 0 to 1000) and `caption` (`text`). A recording's status is
+// `{"id":"rec_…","mode":"prompt","phase":"paused","reason":"appClosed"|null,"speech_ms":42000}`.
+//
+// Lines are written with their keys in the order above. A reader takes keys in any order,
+// skips keys it does not know, and skips a line whose `kind` it does not know, so a later
+// kind never breaks an older reader. A line that is not valid for its kind is refused.
+
+/// The speech socket's line format.
+public enum SpeechWire {
+    /// The protocol this code speaks.
+    public static let version = 1
+    /// The longest line read or written, newline included. A longer line closes the connection.
+    public static let maxLineBytes = 16_384
+    /// The largest request number.
+    public static let maxRequest = Int(Int32.max)
+}
+
+/// What the app asks of the service.
+public enum SpeechAppRequest: Sendable, Equatable {
+    /// The app that started the service, presenting the one-time capability it handed over.
+    case hello(version: Int, capability: String)
+    /// An app that comes back to a running service.
+    case attach(version: Int)
+    case start(request: Int, recording: String, mode: RecordingMode)
+    /// Only the person's own pause reasons are accepted from the app.
+    case pause(request: Int, reason: RecordingPauseReason)
+    case resume(request: Int)
+    case finish(request: Int)
+    case status(request: Int)
+    /// A kind this code does not know: skipped.
+    case unknown(kind: String)
+
+    public var request: Int? {
+        switch self {
+        case .start(let request, _, _), .pause(let request, _), .resume(let request), .finish(let request), .status(let request):
+            return request
+        case .hello, .attach, .unknown:
+            return nil
+        }
+    }
+}
+
+/// A recording as the service reports it.
+public struct SpeechRecordingStatus: Sendable, Equatable {
+    public var id: String
+    public var mode: RecordingMode
+    public var phase: RecordingPhase
+    public var reason: RecordingPauseReason?
+    /// Captured speech, in milliseconds of sample time.
+    public var speechMs: Int64
+
+    public init(id: String, mode: RecordingMode, phase: RecordingPhase, reason: RecordingPauseReason?, speechMs: Int64) {
+        self.id = id
+        self.mode = mode
+        self.phase = phase
+        self.reason = reason
+        self.speechMs = speechMs
+    }
+}
+
+/// Why the service refused a request.
+public enum SpeechRefusal: String, Sendable, Equatable, CaseIterable {
+    /// The protocol version is not one this service speaks.
+    case version
+    /// The line is not valid for its kind.
+    case malformed
+    /// A recording is already open.
+    case busy
+    /// No recording is open.
+    case noRecording
+    case notListening
+    case notPaused
+    /// The pause reason is one only the system gives.
+    case reason
+    case diskLow
+    /// The recording could not start or continue.
+    case failed
+    /// Speech capture is switched off in this build.
+    case switchedOff
+}
+
+/// What the service says to the app.
+public enum SpeechServiceReply: Sendable, Equatable {
+    case welcome(version: Int, recording: SpeechRecordingStatus?)
+    /// The open recording, or nil when none is open; `request` names the request it answers.
+    case state(request: Int?, recording: SpeechRecordingStatus?)
+    case refused(request: Int?, code: SpeechRefusal)
+    /// The newest level, 0 to 1000. For the recording bar; not sent yet.
+    case level(peakMilli: Int)
+    /// The newest words. For the recording bar; not sent yet.
+    case caption(text: String)
+    /// A kind this code does not know: skipped.
+    case unknown(kind: String)
+}
+
+extension SpeechWire {
+    // MARK: Encoding
+
+    public static func encode(_ request: SpeechAppRequest) -> [UInt8] {
+        var line = JSONLine()
+        switch request {
+        case .hello(let version, let capability):
+            line.string("kind", "hello"); line.int("protocol", version); line.string("capability", capability)
+        case .attach(let version):
+            line.string("kind", "attach"); line.int("protocol", version)
+        case .start(let request, let recording, let mode):
+            line.string("kind", "start"); line.int("request", request); line.string("recording", recording); line.string("mode", mode.rawValue)
+        case .pause(let request, let reason):
+            line.string("kind", "pause"); line.int("request", request); line.string("reason", reason.rawValue)
+        case .resume(let request):
+            line.string("kind", "resume"); line.int("request", request)
+        case .finish(let request):
+            line.string("kind", "finish"); line.int("request", request)
+        case .status(let request):
+            line.string("kind", "status"); line.int("request", request)
+        case .unknown(let kind):
+            line.string("kind", kind)
+        }
+        return line.finish()
+    }
+
+    public static func encode(_ reply: SpeechServiceReply) -> [UInt8] {
+        var line = JSONLine()
+        switch reply {
+        case .welcome(let version, let recording):
+            line.string("kind", "welcome"); line.int("protocol", version); line.status("recording", recording)
+        case .state(let request, let recording):
+            line.string("kind", "state"); line.optionalInt("request", request); line.status("recording", recording)
+        case .refused(let request, let code):
+            line.string("kind", "refused"); line.optionalInt("request", request); line.string("code", code.rawValue)
+        case .level(let peak):
+            line.string("kind", "level"); line.int("peak_milli", peak)
+        case .caption(let text):
+            line.string("kind", "caption"); line.string("text", text)
+        case .unknown(let kind):
+            line.string("kind", kind)
+        }
+        return line.finish()
+    }
+
+    // MARK: Decoding
+
+    /// The request on one line (without its newline), or nil when the line is not valid.
+    public static func decodeRequest(_ line: some Collection<UInt8>) -> SpeechAppRequest? {
+        guard let frame = Frame.decode(line) else { return nil }
+        switch frame.kind {
+        case "hello":
+            guard let version = frame.version, let capability = frame.capability else { return nil }
+            return .hello(version: version, capability: capability)
+        case "attach":
+            guard let version = frame.version else { return nil }
+            return .attach(version: version)
+        case "start":
+            guard let request = frame.validRequest, let id = frame.recordingId, RecordingFolder.isRecordingId(id),
+                  let mode = frame.mode.flatMap(RecordingMode.init(rawValue:))
+            else { return nil }
+            return .start(request: request, recording: id, mode: mode)
+        case "pause":
+            guard let request = frame.validRequest, let reason = frame.reason.flatMap(RecordingPauseReason.init(rawValue:)) else { return nil }
+            return .pause(request: request, reason: reason)
+        case "resume":
+            return frame.validRequest.map { .resume(request: $0) }
+        case "finish":
+            return frame.validRequest.map { .finish(request: $0) }
+        case "status":
+            return frame.validRequest.map { .status(request: $0) }
+        default:
+            return .unknown(kind: frame.kind)
+        }
+    }
+
+    /// The reply on one line (without its newline), or nil when the line is not valid.
+    public static func decodeReply(_ line: some Collection<UInt8>) -> SpeechServiceReply? {
+        guard let frame = Frame.decode(line) else { return nil }
+        switch frame.kind {
+        case "welcome":
+            guard let version = frame.version, let recording = frame.recordingStatus else { return nil }
+            return .welcome(version: version, recording: recording.value)
+        case "state":
+            guard frame.requestIsValidOrAbsent, let recording = frame.recordingStatus else { return nil }
+            return .state(request: frame.request, recording: recording.value)
+        case "refused":
+            guard frame.requestIsValidOrAbsent, let code = frame.code.flatMap(SpeechRefusal.init(rawValue:)) else { return nil }
+            return .refused(request: frame.request, code: code)
+        case "level":
+            guard let peak = frame.peakMilli, (0...1000).contains(peak) else { return nil }
+            return .level(peakMilli: peak)
+        case "caption":
+            return frame.text.map { .caption(text: $0) }
+        default:
+            return .unknown(kind: frame.kind)
+        }
+    }
+
+    /// Every field either direction may carry. Unknown keys are skipped.
+    private struct Frame: Decodable {
+        struct Status: Decodable {
+            var id: String
+            var mode: String
+            var phase: String
+            var reason: String?
+            var speech_ms: Int64
+        }
+
+        /// A `recording` key that is present: null, or a valid status.
+        struct RecordingField {
+            var value: SpeechRecordingStatus?
+        }
+
+        var kind: String
+        var version: Int?
+        var capability: String?
+        var request: Int?
+        var recording: RecordingValue?
+        var mode: String?
+        var reason: String?
+        var code: String?
+        var peak_milli: Int?
+        var text: String?
+
+        enum RecordingValue: Decodable {
+            case id(String)
+            case status(Status)
+            case null
+
+            init(from decoder: Decoder) throws {
+                let container = try decoder.singleValueContainer()
+                if container.decodeNil() {
+                    self = .null
+                } else if let id = try? container.decode(String.self) {
+                    self = .id(id)
+                } else {
+                    self = .status(try container.decode(Status.self))
+                }
+            }
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case kind
+            case version = "protocol"
+            case capability, request, recording, mode, reason, code, peak_milli, text
+        }
+
+        /// As synthesised, except that a `recording` of null is kept apart from no `recording`.
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            kind = try container.decode(String.self, forKey: .kind)
+            version = try container.decodeIfPresent(Int.self, forKey: .version)
+            capability = try container.decodeIfPresent(String.self, forKey: .capability)
+            request = try container.decodeIfPresent(Int.self, forKey: .request)
+            if container.contains(.recording) {
+                recording = try container.decodeNil(forKey: .recording) ? .null : container.decode(RecordingValue.self, forKey: .recording)
+            }
+            mode = try container.decodeIfPresent(String.self, forKey: .mode)
+            reason = try container.decodeIfPresent(String.self, forKey: .reason)
+            code = try container.decodeIfPresent(String.self, forKey: .code)
+            peak_milli = try container.decodeIfPresent(Int.self, forKey: .peak_milli)
+            text = try container.decodeIfPresent(String.self, forKey: .text)
+        }
+
+        var peakMilli: Int? { peak_milli }
+        var validRequest: Int? { request.flatMap { (0...SpeechWire.maxRequest).contains($0) ? $0 : nil } }
+        var requestIsValidOrAbsent: Bool { request == nil || validRequest != nil }
+        var recordingId: String? { if case .id(let id)? = recording { return id } else { return nil } }
+
+        /// Nil when the key is absent or not a valid status; `.init(value: nil)` for null.
+        var recordingStatus: RecordingField? {
+            switch recording {
+            case .null?: return RecordingField(value: nil)
+            case .status(let status)?:
+                guard RecordingFolder.isRecordingId(status.id), let mode = RecordingMode(rawValue: status.mode),
+                      let phase = RecordingPhase(rawValue: status.phase), status.speech_ms >= 0
+                else { return nil }
+                var reason: RecordingPauseReason?
+                if let text = status.reason {
+                    guard let parsed = RecordingPauseReason(rawValue: text) else { return nil }
+                    reason = parsed
+                }
+                return RecordingField(value: SpeechRecordingStatus(id: status.id, mode: mode, phase: phase, reason: reason,
+                                                                   speechMs: status.speech_ms))
+            case .id?, nil: return nil
+            }
+        }
+
+        static func decode(_ line: some Collection<UInt8>) -> Frame? {
+            guard line.count < SpeechWire.maxLineBytes, line.first == UInt8(ascii: "{") else { return nil }
+            guard let frame = try? JSONDecoder().decode(Frame.self, from: Data(line)), !frame.kind.isEmpty,
+                  frame.kind.utf8.count <= 32
+            else { return nil }
+            return frame
+        }
+    }
+}
+
+/// One JSON object written key by key, in the order given, ending in a newline.
+struct JSONLine {
+    private var bytes: [UInt8] = [UInt8(ascii: "{")]
+    private var first = true
+
+    private mutating func key(_ name: String) {
+        if !first { bytes.append(UInt8(ascii: ",")) }
+        first = false
+        Self.appendString(name, to: &bytes)
+        bytes.append(UInt8(ascii: ":"))
+    }
+
+    mutating func string(_ name: String, _ value: String) {
+        key(name)
+        Self.appendString(value, to: &bytes)
+    }
+
+    mutating func int(_ name: String, _ value: some BinaryInteger) {
+        key(name)
+        bytes += Array(String(value).utf8)
+    }
+
+    mutating func optionalInt(_ name: String, _ value: Int?) {
+        if let value { int(name, value) } else { null(name) }
+    }
+
+    mutating func null(_ name: String) {
+        key(name)
+        bytes += Array("null".utf8)
+    }
+
+    mutating func status(_ name: String, _ status: SpeechRecordingStatus?) {
+        guard let status else { return null(name) }
+        key(name)
+        var inner = JSONLine()
+        inner.string("id", status.id)
+        inner.string("mode", status.mode.rawValue)
+        inner.string("phase", status.phase.rawValue)
+        if let reason = status.reason { inner.string("reason", reason.rawValue) } else { inner.null("reason") }
+        inner.int("speech_ms", status.speechMs)
+        inner.bytes.append(UInt8(ascii: "}"))
+        bytes += inner.bytes
+    }
+
+    func finish() -> [UInt8] {
+        bytes + [UInt8(ascii: "}"), UInt8(ascii: "\n")]
+    }
+
+    /// A JSON string: quotes, backslashes, and control characters escaped; everything else as
+    /// UTF-8.
+    static func appendString(_ value: String, to out: inout [UInt8]) {
+        out.append(UInt8(ascii: "\""))
+        for byte in value.utf8 {
+            switch byte {
+            case UInt8(ascii: "\""): out += [UInt8(ascii: "\\"), UInt8(ascii: "\"")]
+            case UInt8(ascii: "\\"): out += [UInt8(ascii: "\\"), UInt8(ascii: "\\")]
+            case UInt8(ascii: "\n"): out += [UInt8(ascii: "\\"), UInt8(ascii: "n")]
+            case UInt8(ascii: "\r"): out += [UInt8(ascii: "\\"), UInt8(ascii: "r")]
+            case UInt8(ascii: "\t"): out += [UInt8(ascii: "\\"), UInt8(ascii: "t")]
+            case 0..<0x20:
+                let hex = Array("0123456789abcdef".utf8)
+                out += Array("\\u00".utf8) + [hex[Int(byte >> 4)], hex[Int(byte & 0xF)]]
+            default: out.append(byte)
+            }
+        }
+        out.append(UInt8(ascii: "\""))
+    }
+}
+
+/// Splits a byte stream into lines of at most `SpeechWire.maxLineBytes`, newline included.
+public struct SpeechLineBuffer: Sendable {
+    private var pending: [UInt8] = []
+    /// A line ran past the limit: the connection is closed, and nothing more is read.
+    public private(set) var overflowed = false
+
+    public init() {}
+
+    /// Adds `bytes` and returns every whole line, without its newline.
+    public mutating func append(_ bytes: some Collection<UInt8>) -> [[UInt8]] {
+        guard !overflowed else { return [] }
+        var lines: [[UInt8]] = []
+        for byte in bytes {
+            if byte == UInt8(ascii: "\n") {
+                lines.append(pending)
+                pending.removeAll(keepingCapacity: true)
+            } else {
+                pending.append(byte)
+                if pending.count >= SpeechWire.maxLineBytes {
+                    overflowed = true
+                    pending = []
+                    return lines
+                }
+            }
+        }
+        return lines
+    }
+}
+
+// MARK: - ml.sock
+
+// The ML socket, `ml.sock`, keeps its HTTP/1.1 wire when it moves into the speech service:
+// one request per connection, `Connection: close`. These types are its request head, its
+// routes, and its response head, with the limits today's server applies.
+
+public enum MLSocketWire {
+    /// The most bytes before the end of the head.
+    public static let maxHeadBytes = 16_384
+    /// The largest body.
+    public static let maxBodyBytes = 16 * 1_024 * 1_024
+
+    public enum Route: Sendable, Equatable {
+        case health
+        case transcribe
+        case embed
+        case decide
+        case complete
+        case icon
+        /// A stored blob by its SHA-256, as 64 lower-case hex digits.
+        case blob(sha256: String)
+    }
+
+    public struct RequestHead: Sendable, Equatable {
+        public var method: String
+        /// The path without its query.
+        public var path: String
+        public var contentLength: Int
+        /// Where the body starts in the bytes read.
+        public var bodyOffset: Int
+    }
+
+    public enum HeadResult: Sendable, Equatable {
+        /// The head is not complete yet.
+        case needMore
+        case head(RequestHead)
+        case invalid
+    }
+
+    /// The request head at the start of `bytes`.
+    public static func parseHead(_ bytes: [UInt8]) -> HeadResult {
+        let delimiter: [UInt8] = [13, 10, 13, 10]
+        var end: Int?
+        if bytes.count >= 4 {
+            for index in 0...(bytes.count - 4) where Array(bytes[index..<(index + 4)]) == delimiter {
+                end = index
+                break
+            }
+        }
+        guard let end else { return bytes.count >= maxHeadBytes ? .invalid : .needMore }
+        guard end <= maxHeadBytes, let text = String(bytes: bytes[0..<end], encoding: .utf8) else { return .invalid }
+        let lines = text.components(separatedBy: "\r\n")
+        let parts = lines[0].split(separator: " ", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[2] == "HTTP/1.1" || parts[2] == "HTTP/1.0", !parts[0].isEmpty, parts[1].hasPrefix("/") else {
+            return .invalid
+        }
+        var length: Int?
+        for line in lines.dropFirst() {
+            let pair = line.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            guard pair.count == 2 else { return .invalid }
+            switch pair[0].lowercased() {
+            case "content-length":
+                let digits = pair[1].trimmingCharacters(in: .whitespaces)
+                guard length == nil, !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) }), digits.utf8.count <= 9,
+                      let size = Int(digits), (0...maxBodyBytes).contains(size)
+                else { return .invalid }
+                length = size
+            case "transfer-encoding":
+                return .invalid
+            default:
+                break
+            }
+        }
+        let path = parts[1].split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? ""
+        return .head(RequestHead(method: String(parts[0]).uppercased(), path: path, contentLength: length ?? 0, bodyOffset: end + 4))
+    }
+
+    /// The route of a method and path, or nil for none.
+    public static func route(method: String, path: String) -> Route? {
+        switch (method, path) {
+        case ("GET", "/v1/health"): return .health
+        case ("POST", "/v1/ml/transcribe"): return .transcribe
+        case ("POST", "/v1/ml/embed"): return .embed
+        case ("POST", "/v1/ml/decide"): return .decide
+        case ("POST", "/v1/ml/complete"): return .complete
+        case ("POST", "/v1/ml/icon"): return .icon
+        default:
+            let prefix = "/v1/blobs/"
+            guard method == "GET", path.hasPrefix(prefix) else { return nil }
+            let sha = String(path.dropFirst(prefix.count))
+            guard sha.utf8.count == 64, sha.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+            return .blob(sha256: sha)
+        }
+    }
+
+    /// A response head with `Connection: close`.
+    public static func responseHead(status: Int, reason: String, contentType: String, contentLength: Int) -> [UInt8] {
+        Array("HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(contentType)\r\nContent-Length: \(contentLength)\r\nConnection: close\r\n\r\n".utf8)
+    }
+}
+
+// MARK: - The retired terminal entry
+
+/// What `Vapor --dictate-prompt` says once the speech service is in use: one `error` line in
+/// the terminal's line-event format, telling an older terminal to update, and nothing starts.
+/// Today's entry still records for the terminal; this is its replacement, unused until the
+/// service is turned on.
+public enum RetiredDictationEntry {
+    public static let flag = "--dictate-prompt"
+    public static let message = "Update the vapor command to dictate here."
+
+    /// `{"kind":"error","text":"Update the vapor command to dictate here."}` and a newline.
+    public static var line: [UInt8] {
+        var line = JSONLine()
+        line.string("kind", "error")
+        line.string("text", message)
+        return line.finish()
+    }
+}
