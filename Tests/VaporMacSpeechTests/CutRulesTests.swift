@@ -102,7 +102,7 @@ final class CutRulesTests: XCTestCase {
                 case .silence:
                     XCTAssertGreaterThanOrEqual(piece.range.length, rules.minimum)
                     XCTAssertEqual(piece.range.to, first)
-                case .forced, .stop:
+                case .forced, .stop, .open:
                     // No pause in reach that was heard before the next stop.
                     let nextStop = stops.first { $0 >= piece.range.to }!
                     if let first, first <= piece.range.to {

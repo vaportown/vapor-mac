@@ -20,7 +20,7 @@ final class CaptureLongRunTests: XCTestCase {
 
         let files = CountingFileSystem()
         let source = LongRunSource(rate: rate)
-        let capture = ChunkedCapture(switch: ChunkedCaptureSwitch.onForTesting, files: files, source: source, clock: LongRunClock(),
+        let capture = ChunkedCapture(switch: ChunkedCaptureSwitch.onForTesting, atRest: .plainForTesting, files: files, source: source, clock: LongRunClock(),
                                      disk: LongRunDisk(), power: LongRunPower(), events: LongRunEvents(),
                                      settings: CaptureSettings(device: "dev_long"))
         let id = "rec_01JLONGRUN"
@@ -99,7 +99,7 @@ final class CaptureLongRunTests: XCTestCase {
         for index in 0..<loud { pattern[index] = index % 2 == 0 ? 0.3 : -0.3 }
         let files = CountingFileSystem()
         let source = LongRunSource(rate: rate)
-        let capture = ChunkedCapture(switch: ChunkedCaptureSwitch.onForTesting, files: files, source: source, clock: LongRunClock(),
+        let capture = ChunkedCapture(switch: ChunkedCaptureSwitch.onForTesting, atRest: .plainForTesting, files: files, source: source, clock: LongRunClock(),
                                      disk: LongRunDisk(), power: LongRunPower(), events: LongRunEvents(),
                                      settings: CaptureSettings(device: "dev_slow"))
         var delivered = 0

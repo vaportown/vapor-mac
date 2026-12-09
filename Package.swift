@@ -17,8 +17,11 @@ nativeFrameworks = [
 ]
 coreDependencies.append("VaporCoreBindings")
 #endif
+// The known-answer entry of the audio sealer, the only operation that takes a salt, exists
+// in debug builds alone: release builds never define this condition.
+let audioSealTestSalt: [SwiftSetting] = [.define("AUDIO_SEAL_TEST_SALT", .when(configuration: .debug))]
 var targets: [Target] = nativeFrameworks + [
-    .target(name: "VaporMacCore", dependencies: coreDependencies),
+    .target(name: "VaporMacCore", dependencies: coreDependencies, swiftSettings: audioSealTestSalt),
     .testTarget(
         name: "VaporMacCoreTests",
         dependencies: ["VaporMacCore"],
@@ -29,7 +32,8 @@ var targets: [Target] = nativeFrameworks + [
     // Pure composer editor tests run in their own CI step, timed against compose_test_ms.
     .testTarget(name: "VaporMacComposeTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")]),
     // Chunked capture's pipeline, recovery, and kill tests, timed in their own CI step.
-    .testTarget(name: "VaporMacCaptureTests", dependencies: ["VaporMacCore"]),
+    .testTarget(name: "VaporMacCaptureTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")],
+                swiftSettings: audioSealTestSalt),
     // Two hours of stub audio through the capture pipeline, in its own CI job.
     .testTarget(name: "VaporMacCaptureLongRunTests", dependencies: ["VaporMacCore"]),
 ]

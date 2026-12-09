@@ -92,11 +92,42 @@ public enum RecordingRecovery {
     /// tail of its manifest is cut, every chunk file that holds audio above the named ones
     /// gets its piece line (an empty file is no piece), and the recording becomes
     /// interrupted. Nothing is deleted. Returns the manifest's state.
+    ///
+    /// A sealed recording (format 2) needs its key first: without it nothing is written, not
+    /// even the torn tail's cut (`CaptureError.key`: `locked` waits for an unlock, `missing`
+    /// and `denied` are unreadable). Its open piece is the chunk with the highest index, when
+    /// above every named one: the file is forced, writing no byte, then opened, and its line
+    /// names its verified whole segments with cut kind `open` (or, when it holds its final
+    /// segment, all its samples as a `stop`). Nothing is written into the file or cut from it.
     @discardableResult
-    public static func markInterrupted(_ captureSwitch: ChunkedCaptureSwitch, id: String, files: CaptureFileSystem, device: String,
-                                       clock: CaptureClock) throws -> ManifestState {
-        try withRecording(captureSwitch, id: id, files: files, device: device) { _, lines in
+    public static func markInterrupted(_ captureSwitch: ChunkedCaptureSwitch, atRest: CaptureAtRest, id: String, files: CaptureFileSystem,
+                                       device: String, clock: CaptureClock) throws -> ManifestState {
+        var seal: (any RecordingSeal)?
+        return try withRecording(captureSwitch, id: id, files: files, device: device, before: { replay in
+            guard replay.state.isSealed || (try? files.size(keyPath(id))) != nil, let folder = RecordingFolder.folder(id) else { return }
+            seal = try SealedFolder.openKey(in: folder, id: id, keyLine: replay.state.keyId, keys: atRest.keys, files: files)
+        }) { _, lines in
             let phase = lines.writer.state.recording.phase
+            if let seal, let folder = RecordingFolder.folder(id) {
+                let state = lines.writer.state
+                if let top = try SealedFolder.chunkIndices(in: folder, files: files).max(), top > lines.writer.highestNamedIndex {
+                    let path = SealedFolder.chunkPath(folder, top)
+                    let file = try files.openForAppending(path)
+                    defer { files.close(file) }
+                    try files.sync(file)
+                }
+                if let open = try SealedFolder.openPiece(in: folder, seal: seal, rate: state.rate, mode: state.header?.mode,
+                                                         named: lines.writer.highestNamedIndex, files: files),
+                   case .success(let prepared) = lines.writer.closeOpenPiece(
+                       flushedSamples: min(open.samples, ManifestFormat.maxPieceSamples(rate: open.rate)), rate: open.rate,
+                       startedAtMs: clock.nowMs(), filesWithAudio: [open.index], finished: open.complete) {
+                    try lines.append(prepared)
+                }
+                if [.listening, .paused, .processing, .recovering].contains(phase) {
+                    try lines.append(.event(.ownerGone, atMs: clock.nowMs()))
+                }
+                return
+            }
             let withAudio = try RecordingFolder.chunksWithAudio(id, files: files)
             for _ in 0..<withAudio.count {
                 guard let index = lines.writer.openPieceIndex(filesWithAudio: withAudio.keys), let chunk = withAudio[index],
@@ -110,6 +141,33 @@ public enum RecordingRecovery {
                 try lines.append(.event(.ownerGone, atMs: clock.nowMs()))
             }
         }
+    }
+
+    /// Before the launch scan: removes each recording folder a start left before its first
+    /// chunk (S2 to S6): its owner is gone, no line names a piece, and its audio folder holds
+    /// no file. Such a folder holds no audio, so it is never offered as interrupted at 0:00.
+    /// `key.seal` goes first, then the rest, then the folder, forcing the root. A folder
+    /// holding any name the start does not write is left alone. Returns the ids removed.
+    @discardableResult
+    public static func removeStartsWithoutAudio(_ captureSwitch: ChunkedCaptureSwitch, files: CaptureFileSystem) throws -> [String] {
+        guard captureSwitch.isOn else { throw CaptureError.switchedOff }
+        guard files.isDirectory(.root) else { return [] }
+        var removed: [String] = []
+        for id in try files.list(.root).sorted() where RecordingFolder.isRecordingId(id) {
+            guard let folder = RecordingFolder.folder(id), files.isDirectory(folder), let lockPath = RecordingFolder.lockPath(id),
+                  !(try files.isLocked(lockPath))
+            else { continue }
+            let known: Set<String> = [RecordingFolder.manifest, RecordingFolder.audio, RecordingFolder.lock, AudioSealLayout.keyFileName]
+            guard Set(try files.list(folder)).isSubset(of: known) else { continue }
+            if let audio = RecordingFolder.audioPath(id), files.isDirectory(audio), !(try files.list(audio)).isEmpty { continue }
+            if let manifest = RecordingFolder.manifestPath(id), (try? files.size(manifest)) != nil {
+                let replay = ManifestReplay.replay(try files.readAll(manifest), identity: ManifestIdentity(id))
+                guard replay.pieceIndicesSeen.isEmpty, replay.state.pieces.isEmpty, !replay.newerFormat, replay.otherRecording == nil else { continue }
+            }
+            try SealedFolder.remove(folder, files: files)
+            removed.append(id)
+        }
+        return removed
     }
 
     /// The person chose Recover for an interrupted recording of this device. It continues as
@@ -135,8 +193,22 @@ public enum RecordingRecovery {
         }
     }
 
-    /// The samples in chunk files holding audio that no line names, and their rate.
+    /// The samples in chunk files holding audio that no line names, and their rate. For a
+    /// sealed recording the scan has no key, so this is what the open chunk's size allows,
+    /// unverified; recovery names only what verifies.
     static func unnamedAudio(id: String, replay: ManifestReplay.Result, files: CaptureFileSystem) throws -> (samples: Int64, rate: Int64?) {
+        if replay.state.isSealed {
+            guard let folder = RecordingFolder.folder(id), let top = try SealedFolder.chunkIndices(in: folder, files: files).max(),
+                  top > (ManifestWriter(continuing: replay)?.highestNamedIndex ?? replay.pieceIndicesSeen.max() ?? -1)
+            else { return (0, nil) }
+            let path = SealedFolder.chunkPath(folder, top)
+            let size = try files.size(path)
+            guard case .sealed(let header) = AudioSealLayout.inspect(prefix: try files.read(path, at: 0, count: AudioSealLayout.headerBytes), fileSize: size),
+                  let (whole, rest) = AudioSealLayout.segments(fileSize: size, segmentSize: header.fields.segmentSize)
+            else { return (0, nil) }
+            let bytes = whole * header.fields.segmentSize + max(0, rest - AudioSealLayout.tagBytes)
+            return (Int64(bytes / (2 * header.fields.channels)), header.fields.rate)
+        }
         let withAudio = try RecordingFolder.chunksWithAudio(id, files: files)
         let named = ManifestWriter(continuing: replay, piecesOnDisk: withAudio.keys)?.highestNamedIndex
             ?? replay.pieceIndicesSeen.max() ?? -1
@@ -144,9 +216,14 @@ public enum RecordingRecovery {
         return (unnamed.values.reduce(0) { $0 + $1.samples }, unnamed.sorted { $0.key < $1.key }.first?.value.rate)
     }
 
-    /// Holds the recording's lock, replays and cuts the torn tail, and runs `body` with the
-    /// manifest's lines.
+    static func keyPath(_ id: String) -> CapturePath {
+        RecordingFolder.folder(id)?.appending(AudioSealLayout.keyFileName) ?? .root
+    }
+
+    /// Holds the recording's lock, replays, runs `before` (which may refuse, having written
+    /// nothing), cuts the torn tail, and runs `body` with the manifest's lines.
     private static func withRecording(_ captureSwitch: ChunkedCaptureSwitch, id: String, files: CaptureFileSystem, device: String,
+                                      before: (ManifestReplay.Result) throws -> Void = { _ in },
                                       _ body: (ManifestReplay.Result, ManifestLines) throws -> Void) throws -> ManifestState {
         guard captureSwitch.isOn else { throw CaptureError.switchedOff }
         guard let manifest = RecordingFolder.manifestPath(id), let lockPath = RecordingFolder.lockPath(id) else { throw CaptureError.invalidId }
@@ -158,6 +235,7 @@ public enum RecordingRecovery {
             throw CaptureError.notWritable
         }
         guard replay.state.header?.device == device else { throw CaptureError.refused(.event(.otherDevice)) }
+        try before(replay)
         if replay.tornTailBytes > 0 { try files.truncate(manifest, to: Int64(bytes.count - replay.tornTailBytes)) }
         let lines = ManifestLines(writer: writer, file: try files.openForAppending(manifest), files: files)
         defer { files.close(lines.file) }

@@ -7,7 +7,10 @@
 //
 //     {"s":<sequence>,"t":"<kind>",<fields in a fixed order>,"c":"<crc32>"}\n
 //
-// The first line (`"s":0`) is `begin` and carries the format version as `"v":1`. A `gap`
+// The first line (`"s":0`) is `begin` and carries the format version. Format 1 (`"v":1`)
+// was written before audio was sealed: its chunks are plain. Format 2 (`"v":2`) names the
+// recording key by a `key` line at sequence 1, `{"s":1,"t":"key","kid":"<dek_id>",…}`,
+// whose chunks are sealed files under that key, and adds the cut kind `open`. A `gap`
 // event says audio was lost while listening; the piece after it starts that many samples
 // after the piece before, so sample positions keep matching time. The
 // sequence number counts lines from 0 with no gaps. The checksum is CRC-32 (the IEEE
@@ -27,8 +30,11 @@
 
 /// The manifest format and its bounds.
 public enum ManifestFormat {
-    /// The format this code writes. A file with a higher version is read-only here.
-    public static let version: Int64 = 1
+    /// The format this code writes: sealed audio, with a `key` line. A file with a higher
+    /// version is read-only here.
+    public static let version: Int64 = 2
+    /// The format written before audio was sealed, still read and converted.
+    public static let plainVersion: Int64 = 1
     /// The longest line read. A longer line is reported and skipped, never held whole.
     public static let maxLineBytes = 4096
     /// Sample rates a recording may have.
@@ -145,6 +151,10 @@ public enum ManifestEntry: Sendable, Equatable {
     case part(index: Int, pieces: ClosedRange<Int>)
     /// Part `index` was handed to the store, which returned `file`.
     case ingested(index: Int, file: String)
+    /// Format 2's line at sequence 1: the id of the recording key every sealed file of the
+    /// recording is sealed under. The checksum detects a damaged id; the key file's tag and
+    /// every sealed file's header bind the key to the recording.
+    case key(AudioKeyId)
 }
 
 /// Why an entry cannot be appended, or why replay refused a line.
@@ -175,6 +185,11 @@ public enum ManifestRefusal: Error, Sendable, Equatable {
     case ingest
     /// A value outside the format's bounds: the reader would refuse the line.
     case format
+    /// A `key` line anywhere but at sequence 1 of a format 2 manifest, a second one, or (when
+    /// writing) any other line where format 2 needs its `key` line.
+    case key
+    /// The cut kind `open` in a format 1 manifest.
+    case cutKind
 }
 
 /// Something wrong in a manifest's bytes. Lines count from 0 in file order.
@@ -202,6 +217,9 @@ public enum ManifestDamage: Sendable, Equatable {
     case otherRecording(id: String)
     /// The line was kept, but it does not follow from the lines before it.
     case inconsistent(line: Int, sequence: Int, ManifestRefusal)
+    /// A format 2 manifest with no verified `key` line: its recording key is taken from
+    /// `key.seal` and the sealed files' headers.
+    case noKeyLine
 }
 
 /// The recording a manifest belongs to, named by its folder. Every line's checksum covers
@@ -273,6 +291,8 @@ public struct ManifestState: Sendable, Equatable {
     /// Samples a second: the begin line's, or, when that line is lost, the first verified
     /// piece line's. Nil until one of them is read.
     public private(set) var rate: Int64?
+    /// The recording key's id, from the `key` line of a format 2 manifest.
+    public private(set) var keyId: AudioKeyId?
     /// The end of the last piece: where the next piece starts.
     public private(set) var endSample: SampleCount = 0
     /// Lines applied so far.
@@ -289,6 +309,10 @@ public struct ManifestState: Sendable, Equatable {
     public var orderedPieces: [Piece] { pieces.keys.sorted().map { pieces[$0]! } }
 
     public var clock: SampleClock { SampleClock(rate: rate ?? SampleClock.capture.rate) }
+
+    /// Whether the recording's audio is sealed: a format 2 begin line, or, with that line
+    /// lost, a verified `key` line.
+    public var isSealed: Bool { (header?.version ?? 0) >= 2 || keyId != nil }
 
     /// The pieces and pauses as a timeline in sample time.
     public var timeline: RecordingTimeline {
@@ -321,6 +345,13 @@ public struct ManifestState: Sendable, Equatable {
     /// `ManifestWriter` reads its own line back instead of checking the bounds here.
     func refusal(appending entry: ManifestEntry, checkingBounds: Bool) -> ManifestRefusal? {
         if checkingBounds, !ManifestLine.isWithinBounds(entry) { return .format }
+        // Format 2's second line is its key line, and only there.
+        let needsKey = (header?.version ?? 0) >= 2 && keyId == nil
+        if case .key = entry {
+            guard needsKey, applied == 1 else { return .key }
+        } else if needsKey, applied >= 1 {
+            return .key
+        }
         switch entry {
         case .begin:
             return applied == 0 ? nil : .begin
@@ -336,7 +367,7 @@ public struct ManifestState: Sendable, Equatable {
         case .event(.resume, _):
             // Listening again means new pieces, which need the rate.
             if rate == nil { return .rate }
-        case .event, .encoded:
+        case .event, .encoded, .key:
             break
         }
         let outcome = outcome(of: entry)
@@ -359,9 +390,10 @@ public struct ManifestState: Sendable, Equatable {
             switch kind {
             case .forced: fits = length == maximum
             case .silence: fits = length >= ManifestFormat.minSilencePieceSeconds * pieceRate && length <= maximum
-            case .stop: fits = length > 0 && length <= maximum
+            case .stop, .open: fits = length > 0 && length <= maximum
             }
             guard fits else { return (.pieceLength, nil) }
+            if kind == .open, let header, header.version < 2 { return (.cutKind, nil) }
             guard pieceRanges.canInsert(range.from..<range.to) else { return (.pieceRange, nil) }
             var recording = recording
             if recording.apply(.pieceClosed(samples: length)) != nil { return (nil, .pieceNotListening) }
@@ -388,6 +420,9 @@ public struct ManifestState: Sendable, Equatable {
         case .ingested(let index, _):
             guard ingested[index] == nil else { return (.ingest, nil) }
             return (nil, parts[index] == nil ? .ingest : nil)
+        case .key:
+            guard keyId == nil, header.map({ $0.version >= 2 }) ?? true else { return (.key, nil) }
+            return (nil, nil)
         }
     }
 
@@ -441,6 +476,8 @@ public struct ManifestState: Sendable, Equatable {
             lastPartEnd = max(lastPartEnd, range.upperBound)
         case .ingested(let index, let file):
             ingested[index] = file
+        case .key(let id):
+            keyId = id
         }
         return result
     }
@@ -601,18 +638,30 @@ public struct ManifestWriter: Sendable, Equatable {
     }
 
     /// The line for the open piece's audio that reached the disk: `flushedSamples` from the
-    /// end of the last piece, at `rate` (the audio file's), as a `stop` piece. The open
-    /// piece is `openPieceIndex(filesWithAudio:)`; without such a file there is no line.
-    /// Once it has its line it is named, and the next file holding audio, if any, is the
-    /// open piece. Refused when `rate` is not the recording's.
-    public func closeOpenPiece(flushedSamples: Int64, rate: Int64, startedAtMs: Int64,
-                               filesWithAudio: some Sequence<Int>) -> Result<Prepared, ManifestRefusal> {
+    /// end of the last piece, at `rate` (the audio file's). The open piece is
+    /// `openPieceIndex(filesWithAudio:)`; without such a file there is no line. Once it has
+    /// its line it is named, and the next file holding audio, if any, is the open piece.
+    /// Refused when `rate` is not the recording's.
+    ///
+    /// In a format 1 manifest the piece is a `stop`, as before. In format 2 it is `open` (a
+    /// sealed chunk with no final segment, named for its verified whole segments) unless
+    /// `finished`, when the chunk was sealed to its final segment and the line is a `stop`.
+    public func closeOpenPiece(flushedSamples: Int64, rate: Int64, startedAtMs: Int64, filesWithAudio: some Sequence<Int>,
+                               finished: Bool = false) -> Result<Prepared, ManifestRefusal> {
         guard let index = openPieceIndex(filesWithAudio: filesWithAudio) else { return .failure(.pieceIndex) }
         if let known = state.rate, known != rate { return .failure(.rate) }
         let (end, overflow) = state.endSample.addingReportingOverflow(flushedSamples)
         guard flushedSamples > 0, !overflow else { return .failure(.pieceLength) }
-        return prepare(.piece(index: index, range: SampleRange(state.endSample, end), kind: .stop, rate: rate, startedAtMs: startedAtMs),
+        let kind: CutKind = state.isSealed && !finished ? .open : .stop
+        return prepare(.piece(index: index, range: SampleRange(state.endSample, end), kind: kind, rate: rate, startedAtMs: startedAtMs),
                        openPiece: true)
+    }
+
+    /// Counts `index` as used without a line: a sealed chunk whose write failed before any
+    /// segment reached the disk keeps its index, and the next piece takes one past it.
+    public mutating func skipPast(index: Int) {
+        guard let next = nextPieceIndex, index >= next else { return }
+        nextPieceIndex = Self.after(index)
     }
 }
 
@@ -753,12 +802,20 @@ public enum ManifestReplay {
             if item.sequence == 0, state.header == nil {
                 if case .begin = item.entry {} else { damage.append(.inconsistent(line: item.line.number, sequence: 0, .begin)) }
             }
+            // A key line is format 2's line 1 and nowhere else.
+            if case .key = item.entry, item.sequence != 1 {
+                damage.append(.refused(line: item.line.number, sequence: item.sequence, .key))
+                continue
+            }
             let outcome = state.apply(item.entry)
             if let refusal = outcome.refusal {
                 damage.append(.refused(line: item.line.number, sequence: item.sequence, refusal))
             } else if let inconsistency = outcome.inconsistency {
                 damage.append(.inconsistent(line: item.line.number, sequence: item.sequence, inconsistency))
             }
+        }
+        if let header = state.header, header.version >= 2, header.version <= ManifestFormat.version, state.keyId == nil {
+            damage.append(.noKeyLine)
         }
         // Nothing verifies, and the first line is another recording's begin: one fact.
         if accepted.isEmpty, newerKinds.isEmpty, let first = lines.first, let other = ManifestLine.otherRecording(bytes[first.range], identity: identity) {
@@ -840,6 +897,9 @@ public enum ManifestLine {
             appendString("ingested", to: &out)
             number("n", Int64(index))
             text("file", file)
+        case .key(let id):
+            appendString("key", to: &out)
+            text("kid", id.hex)
         }
         let checksum = CRC32.finish(CRC32.update(identity.seed, out[...]))
         out.append(contentsOf: Array(",\"c\":\"\(CRC32.hex(checksum))\"}\n".utf8))
@@ -923,6 +983,9 @@ public enum ManifestLine {
                 return damaged
             }
             entry = .ingested(index: Int(n), file: file)
+        case "key":
+            guard c.key("kid"), let hex = c.string(), let id = AudioKeyId(hex: hex) else { return damaged }
+            entry = .key(id)
         default:
             return .newerKind
         }

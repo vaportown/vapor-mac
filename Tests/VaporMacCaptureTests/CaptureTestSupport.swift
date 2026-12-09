@@ -15,6 +15,9 @@ final class MemoryFileSystem: CaptureFileSystem {
         var mode: Int
         var nameDurable: Bool
         var modifiedMs: Int64 = 0
+        /// The name this node had before a rename whose new name is not yet durable: a power
+        /// loss before the folder is forced leaves it there, not lost.
+        var previous: CapturePath?
     }
 
     enum Failure {
@@ -31,6 +34,8 @@ final class MemoryFileSystem: CaptureFileSystem {
     private(set) var operations = 0
     var failAt: Int?
     var failure = Failure.crash
+    /// Operations that fail once each, the run going on after them.
+    var failOnceAt: Set<Int> = []
     private(set) var crashed = false
     private(set) var removed: [CapturePath] = []
     /// Called with each operation's number before it runs: what the disk holds then is what
@@ -40,22 +45,34 @@ final class MemoryFileSystem: CaptureFileSystem {
     private(set) var touched: Set<CapturePath> = []
     /// The file system's clock, for modification times.
     var nowMs: Int64 = 0
+    /// Every counted operation, in order: its kind and path.
+    private(set) var log: [(kind: String, path: CapturePath)] = []
+    /// Called before each sync of a file, to time forces.
+    var onSync: ((CapturePath) -> Void)?
+    /// A write at this operation number appends half its bytes and then fails: a short write.
+    var shortWriteAt: Int?
+    /// Every write, by the handle that made it: the file's path, the handle, and whether the
+    /// handle is the one that created the file.
+    private(set) var writes: [(path: CapturePath, handle: Int, byCreator: Bool, bytes: [UInt8])] = []
+    private var creators: [CapturePath: Int] = [:]
 
-    private func step(_ path: CapturePath) throws {
+    private func step(_ path: CapturePath, _ kind: String = "other") throws {
         touched.insert(path)
         if crashed { throw CaptureFileError.io("crashed", 5) }
         operations += 1
+        log.append((kind, path))
         beforeOperation?(operations)
         if operations == failAt {
             if failure == .crash { crashed = true }
             throw CaptureFileError.io("injected at \(operations)", 5)
         }
+        if failOnceAt.contains(operations) { throw CaptureFileError.io("injected once at \(operations)", 5) }
     }
 
     private func parentExists(_ path: CapturePath) -> Bool { nodes[path.parent]?.isDirectory == true }
 
     func makeDirectory(_ path: CapturePath) throws {
-        try step(path)
+        try step(path, "mkdir")
         if let node = nodes[path] {
             guard node.isDirectory else { throw CaptureFileError.exists(path.description) }
             return
@@ -65,15 +82,17 @@ final class MemoryFileSystem: CaptureFileSystem {
     }
 
     func create(_ path: CapturePath) throws -> CaptureFile {
-        try step(path)
+        try step(path, "create")
         guard nodes[path] == nil else { throw CaptureFileError.exists(path.description) }
         guard parentExists(path) else { throw CaptureFileError.missing(path.description) }
         nodes[path] = Node(isDirectory: false, mode: 0o600, nameDurable: false, modifiedMs: nowMs)
-        return handle(path)
+        let made = handle(path)
+        creators[path] = made.id
+        return made
     }
 
     func openForAppending(_ path: CapturePath) throws -> CaptureFile {
-        try step(path)
+        try step(path, "open")
         guard nodes[path]?.isDirectory == false else { throw CaptureFileError.missing(path.description) }
         return handle(path)
     }
@@ -86,14 +105,25 @@ final class MemoryFileSystem: CaptureFileSystem {
 
     func write(_ file: CaptureFile, _ bytes: UnsafeRawBufferPointer) throws {
         guard let path = handles[file.id] else { throw CaptureFileError.io("closed", 9) }
-        try step(path)
+        if !crashed, operations + 1 == shortWriteAt {
+            operations += 1
+            log.append(("write", path))
+            beforeOperation?(operations)
+            let half = Array(bytes.prefix(bytes.count / 2))
+            nodes[path]?.data.append(contentsOf: half)
+            writes.append((path, file.id, creators[path] == file.id, half))
+            throw CaptureFileError.io("short write at \(operations)", 28)
+        }
+        try step(path, "write")
         nodes[path]?.data.append(contentsOf: bytes)
         nodes[path]?.modifiedMs = nowMs
+        writes.append((path, file.id, creators[path] == file.id, Array(bytes)))
     }
 
     func sync(_ file: CaptureFile) throws {
         guard let path = handles[file.id] else { throw CaptureFileError.io("closed", 9) }
-        try step(path)
+        onSync?(path)
+        try step(path, "sync")
         if let data = nodes[path]?.data { nodes[path]?.durable = data }
     }
 
@@ -102,14 +132,15 @@ final class MemoryFileSystem: CaptureFileSystem {
     }
 
     func syncDirectory(_ path: CapturePath) throws {
-        try step(path)
+        try step(path, "dirsync")
         for key in nodes.keys where key.components.count == path.components.count + 1 && key.parent == path {
             nodes[key]?.nameDurable = true
+            nodes[key]?.previous = nil
         }
     }
 
     func read(_ path: CapturePath, at offset: Int64, count: Int) throws -> [UInt8] {
-        try step(path)
+        try step(path, "read")
         guard let node = nodes[path], !node.isDirectory else { throw CaptureFileError.missing(path.description) }
         let start = Int(min(Int64(node.data.count), max(0, offset)))
         return Array(node.data[start..<min(node.data.count, start + count)])
@@ -133,7 +164,7 @@ final class MemoryFileSystem: CaptureFileSystem {
     }
 
     func truncate(_ path: CapturePath, to length: Int64) throws {
-        try step(path)
+        try step(path, "truncate")
         guard var node = nodes[path], !node.isDirectory else { throw CaptureFileError.missing(path.description) }
         node.data = Array(node.data.prefix(Int(length)))
         node.durable = node.data
@@ -185,19 +216,24 @@ final class MemoryFileSystem: CaptureFileSystem {
     }
 
     func rename(_ from: CapturePath, to: CapturePath) throws {
-        try step(from)
+        try step(from, "rename")
         guard nodes[to] == nil, nodes[from] != nil else { throw CaptureFileError.exists(to.description) }
         for (key, node) in nodes where key.components.starts(with: from.components) {
             let moved = CapturePath(to.components + key.components.dropFirst(from.components.count))!
             nodes[key] = nil
             var node = node
-            if key == from { node.nameDurable = false }
+            if key == from {
+                // Until the folder is forced, a power loss leaves the old name, as a real
+                // rename does, not neither name.
+                node.previous = node.nameDurable ? from : node.previous
+                node.nameDurable = false
+            }
             nodes[moved] = node
         }
     }
 
     func remove(_ path: CapturePath) throws {
-        try step(path)
+        try step(path, "remove")
         guard let node = nodes[path] else { throw CaptureFileError.missing(path.description) }
         if node.isDirectory, nodes.keys.contains(where: { $0.parent == path && $0 != path }) {
             throw CaptureFileError.io("not empty", 66)
@@ -208,11 +244,31 @@ final class MemoryFileSystem: CaptureFileSystem {
 
     /// What a later launch finds: names whose folders were synced, each file's synced bytes,
     /// and a random part of the bytes written after (the disk may have kept some).
+    /// Where `path` is after a power loss: a renamed folder whose new name is not durable is
+    /// back at its old name, with its contents. Nil when the name is lost.
+    private func durablePath(_ path: CapturePath) -> CapturePath? {
+        var components: [String] = []
+        for depth in 1...max(1, path.components.count) where depth <= path.components.count {
+            let prefix = CapturePath(Array(path.components.prefix(depth)))!
+            guard let node = nodes[prefix] else { return nil }
+            if node.nameDurable {
+                components.append(prefix.name!)
+            } else if let previous = node.previous, previous.components.count == depth {
+                components = previous.components
+            } else {
+                return nil
+            }
+        }
+        return CapturePath(components)
+    }
+
     func crashImage(_ rng: inout SeededGenerator) -> MemoryFileSystem {
         let image = MemoryFileSystem()
         let order = nodes.keys.sorted { ($0.components.count, $0.description) < ($1.components.count, $1.description) }
-        for path in order where path != .root {
-            guard let node = nodes[path], node.nameDurable, image.nodes[path.parent] != nil else { continue }
+        for original in order where original != .root {
+            guard let path = durablePath(original), var node = nodes[original], image.nodes[path.parent] != nil, image.nodes[path] == nil else { continue }
+            node.nameDurable = true
+            node.previous = nil
             var kept = node
             // Files are only appended to, and a truncate sets both, so the synced bytes are
             // always a prefix of the written ones.
@@ -229,8 +285,10 @@ final class MemoryFileSystem: CaptureFileSystem {
     func durableImage() -> MemoryFileSystem {
         let image = MemoryFileSystem()
         let order = nodes.keys.sorted { ($0.components.count, $0.description) < ($1.components.count, $1.description) }
-        for path in order where path != .root {
-            guard let node = nodes[path], node.nameDurable, image.nodes[path.parent] != nil else { continue }
+        for original in order where original != .root {
+            guard let path = durablePath(original), var node = nodes[original], image.nodes[path.parent] != nil, image.nodes[path] == nil else { continue }
+            node.nameDurable = true
+            node.previous = nil
             var kept = node
             kept.data = node.durable
             image.nodes[path] = kept
@@ -339,11 +397,12 @@ struct CaptureRig {
     static let device = "dev_test"
     static let on = ChunkedCaptureSwitch.onForTesting
 
-    init(files: CaptureFileSystem, switch captureSwitch: ChunkedCaptureSwitch = CaptureRig.on, rate: Int64 = 16_000) {
+    init(files: CaptureFileSystem, switch captureSwitch: ChunkedCaptureSwitch = CaptureRig.on, rate: Int64 = 16_000,
+         atRest: CaptureAtRest = .plainForTesting, forceClock: CaptureMonotonicClock = SystemMonotonicClock()) {
         self.files = files
         source = StubSource(rate: rate)
-        capture = ChunkedCapture(switch: captureSwitch, files: files, source: source, clock: clock, disk: disk, power: power, events: events,
-                                 settings: CaptureSettings(device: Self.device))
+        capture = ChunkedCapture(switch: captureSwitch, atRest: atRest, files: files, source: source, clock: clock, disk: disk, power: power,
+                                 events: events, settings: CaptureSettings(device: Self.device), forceClock: forceClock)
     }
 
     /// Feeds `audio` and pumps every 250 ms of it, checking that the power assertion is held
@@ -434,4 +493,28 @@ struct FolderReading {
     }
 
     var state: ManifestState { replay.state }
+}
+
+// The merged tests drive format 1, plain chunks: these keep their calls as they were.
+extension ChunkedCapture {
+    convenience init(switch captureSwitch: ChunkedCaptureSwitch, files: CaptureFileSystem, source: CaptureAudioSource, clock: CaptureClock,
+                     disk: CaptureDiskSpace, power: CapturePowerAssertion, events: CaptureSystemEvents, settings: CaptureSettings) {
+        self.init(switch: captureSwitch, atRest: .plainForTesting, files: files, source: source, clock: clock, disk: disk, power: power,
+                  events: events, settings: settings)
+    }
+}
+
+extension RecordingRecovery {
+    @discardableResult
+    static func markInterrupted(_ captureSwitch: ChunkedCaptureSwitch, id: String, files: CaptureFileSystem, device: String,
+                                clock: CaptureClock) throws -> ManifestState {
+        try markInterrupted(captureSwitch, atRest: .plainForTesting, id: id, files: files, device: device, clock: clock)
+    }
+}
+
+extension LegacyDictationMigration {
+    static func migrate(_ captureSwitch: ChunkedCaptureSwitch, legacy: CaptureFileSystem, recordings: CaptureFileSystem, device: String,
+                        clock: CaptureClock) throws -> Outcome {
+        try migrate(captureSwitch, atRest: .plainForTesting, legacy: legacy, recordings: recordings, device: device, clock: clock)
+    }
 }
