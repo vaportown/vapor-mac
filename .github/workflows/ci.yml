@@ -33,9 +33,9 @@ jobs:
       - name: Test the speech control, insertion, and keys
         run: swift test --skip-build --filter VaporMacSpeechTests
 
-      # Built by the budget step; timed against compose_test_ms, outside core_test_ms.
+      # Timed against compose_test_ms and the composer's PERF_METRIC budgets, outside core_test_ms.
       - name: Test the composer's editor core & enforce its budget
-        run: python3 scripts/check-suite-budget.py budgets.json compose_test_ms "$(swift build --show-bin-path)/VaporMacPackageTests.xctest"
+        run: bash scripts/check-budgets.sh VaporMacComposeTests compose_test_ms
 
   detect-mac-changes:
     name: Detect macOS surface changes

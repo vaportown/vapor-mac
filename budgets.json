@@ -3,10 +3,18 @@
   "ratchetHeadroomRatio": 0.2,
   "budgets": {
     "core_test_ms": {
-      "max": 3500,
+      "max": 1150,
       "unit": "ms",
-      "goal": 1500,
-      "note": "Warm swift test --skip-build --filter VaporMacCoreTests wall-clock duration on Linux (ratcheted 12000 -> 3500 ms; measured 1.69s)."
+      "goal": 800,
+      "ratchet": false,
+      "note": "Sum over the VaporMacCoreTests classes of each class's fastest time across three runs of the built test binary on Linux; build, package loading, and discovery are outside it. Runner stalls land in a different class each run, so this figure drops them. Set to about 1.3 times the slowest reading, by CPU: Intel Xeon Platinum 8370C 871, 722 ms; AMD EPYC 7763 774, 765 ms; AMD EPYC 9V74 715, 647 ms; AMD EPYC 9V45 388 ms. A 300 ms sleep in one test raised it by about 300 ms on every runner with stalls removed, so it tracks real regressions; at this limit a regression fails above about 380 ms on AMD EPYC 7763, 560 ms on AMD EPYC 9V74, and 760 ms on AMD EPYC 9V45. It replaced the 3,500 ms limit on the whole swift test run, which also covered about 1 s of package loading and discovery and about 0.7 s of process-wait polling in two onboarding tests."
+    },
+    "core_test_overhead_ms": {
+      "max": 250,
+      "unit": "ms",
+      "goal": 100,
+      "ratchet": false,
+      "note": "Time the VaporMacCoreTests runs spend outside test classes (process start, XCTest set-up, gaps between classes, exit): the smallest, across the three runs, of a run's wall time minus its own class sum. Wall minus the Selected tests duration read 22 to 75 ms across CPUs, and the class sum catches regressions inside classes. PERF_METRIC budgets are read from the first run's log."
     },
     "reducer_event_us_p99": {
       "max": 35,
@@ -15,10 +23,11 @@
       "note": "p99 PoolReducer.reduce() latency across 1,000 mixed snapshot/limitHit/resetEligible events (ratcheted 250 -> 50 -> 35 us; measured 7.29 us)."
     },
     "compose_test_ms": {
-      "max": 2900,
+      "max": 1500,
       "unit": "ms",
+      "ratchet": false,
       "suite": "VaporMacComposeTests",
-      "note": "Wall-clock run of the built VaporMacComposeTests classes on Linux in their own CI step (scripts/check-suite-budget.py), outside core_test_ms; the fastest of up to three runs is judged. Set to 1.5 times the slowest CI reading: AMD EPYC 7763 1927 and 1877 ms, AMD EPYC 9V45 877 ms."
+      "note": "Sum over the VaporMacComposeTests classes of each class's fastest time across three runs of the built test binary on Linux, in its own CI step outside core_test_ms. Provisional until CI readings set it at about 1.3 times the slowest reading."
     },
     "grid_arrange_ms_p99": {
       "max": 3,
@@ -36,7 +45,7 @@
       "max": 150,
       "unit": "ms",
       "suite": "VaporMacComposeTests",
-      "note": "Project plus serialize of a 1 MiB body with 200 chips, fastest of three, from ComposePerformanceTests in the debug test build. The design's target is 20 ms in the shipping build; a release build read 8.1 ms on an Apple M5 Max. Provisional until CI readings set it at 1.5 times the slowest runner class."
+      "note": "Project plus serialize of a 1 MiB body with 200 chips, fastest of three in the first run, from ComposePerformanceTests in the debug test build. The design's target is 20 ms in the shipping build; a release build read 8.1 ms on an Apple M5 Max. Provisional until CI readings set it at 1.5 times the slowest runner class."
     }
   }
 }
