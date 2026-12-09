@@ -143,6 +143,9 @@ jobs:
           source scripts/apple-toolchain.sh
           products="$(vapor_swift_build -c debug --show-bin-path)"
           bash scripts/release-bundle-app.sh --binary "$products/Vapor" --out "$RUNNER_TEMP/packaging/Vapor.app"
+          # This job bundles one architecture. A release has two, so the service's bundling
+          # is also run on small two-architecture executables built here.
+          python3 scripts/test-bundle-speech-service.py
 
       - name: Check the audio capture symbols the app's Mach-O files import
         run: python3 scripts/check-capture-entries.py --binary "$RUNNER_TEMP/packaging/Vapor.app"
