@@ -58,6 +58,9 @@ final class PendingDispatchFileTests: XCTestCase {
         XCTAssertNil(rows[0].hostId)
         XCTAssertEqual(rows[0].attachments.map(\.id), ["y"], "an attachment of an unknown kind is left out")
         XCTAssertEqual(rows[1].phase, .failed("held", .refused), "an unknown cause never adopts a session")
+        // The rows left out are counted, so the file can be copied before a save erases them.
+        XCTAssertEqual(PendingDispatchFile.decodeCounting(Data(json.utf8))?.skipped, 3)
+        XCTAssertEqual(PendingDispatchFile.decodeCounting(Data(#"{"version": 1, "rows": []}"#.utf8))?.skipped, 0)
     }
 
     func testANewerOrDamagedDocumentIsNotRead() {

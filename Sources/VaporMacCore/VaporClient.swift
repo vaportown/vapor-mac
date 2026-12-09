@@ -24,6 +24,8 @@ extension RelayConnectionMode {
 
     /// Prefix of `connectionKey` for every relay connection.
     public static let relayKeyPrefix = "relay:"
+    /// Prefix of `connectionKey` for a direct connection to one daemon.
+    public static let localKeyPrefix = "local:"
 
     /// Names the daemon this mode talks to, to tell one connection's queued prompts from
     /// another's: the local daemon's address, or the relay's host. It holds no token or
@@ -32,9 +34,9 @@ extension RelayConnectionMode {
         switch self {
         case .local(let endpoint):
             switch endpoint.kind {
-            case .unixSocket(let path): return "local:unix:\(path)"
+            case .unixSocket(let path): return "\(Self.localKeyPrefix)unix:\(path)"
             case .tcp(let scheme, let host, let port):
-                return "local:\(scheme)://\(host.lowercased())" + (port.map { ":\($0)" } ?? "")
+                return "\(Self.localKeyPrefix)\(scheme)://\(host.lowercased())" + (port.map { ":\($0)" } ?? "")
             }
         case .cloudRelay(let baseURL, _):
             return Self.relayKeyPrefix + (baseURL.host?.lowercased() ?? "")

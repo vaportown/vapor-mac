@@ -12,12 +12,15 @@ final class PendingDispatchStore: Sendable {
     let restored: [PendingDispatch]
 
     private let url: URL?
+    /// Where an unreadable file, or one with unreadable rows, was copied.
+    private let aside: URL?
     private let recorder: FlightRecorder?
     private let queue = DispatchQueue(label: "town.vapor.mac.pending-dispatches", qos: .utility)
 
     /// `url == nil` keeps everything in memory.
     init(url: URL?, recorder: FlightRecorder? = nil) {
         self.recorder = recorder
+        self.aside = url.map(PendingDispatchFile.asideURL(for:))
         guard let url else {
             self.url = nil
             self.restored = []
@@ -27,10 +30,20 @@ final class PendingDispatchStore: Sendable {
         self.restored = rows
         // Only a file that could be neither read nor moved aside is left alone.
         self.url = outcome == .unusable ? nil : url
-        if outcome == .setAside || outcome == .unusable {
-            recorder?.record(level: .warn, event: "pending_dispatches_unreadable",
-                             detail: outcome == .setAside ? "set_aside" : "left_in_place")
+        switch outcome {
+        case .setAside: recorder?.record(level: .warn, event: "pending_dispatches_unreadable", detail: "set_aside")
+        case .unusable: recorder?.record(level: .warn, event: "pending_dispatches_unreadable", detail: "left_in_place")
+        case .loadedPartly(let skipped):
+            recorder?.record(level: .warn, event: "pending_dispatches_rows_skipped", detail: "skipped=\(skipped) copy=unreadable")
+        case .missing, .loaded: break
         }
+    }
+
+    /// Removes the copy set aside. It can hold prompts sent through the relay, which go
+    /// when the person signs out.
+    func removeAside() {
+        guard let aside else { return }
+        queue.async { try? FileManager.default.removeItem(at: aside) }
     }
 
     /// The file for this run of the app: none for a render, a journey, or a test.

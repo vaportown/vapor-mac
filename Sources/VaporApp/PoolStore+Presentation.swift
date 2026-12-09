@@ -9,11 +9,19 @@ extension PoolStore {
         return false
     }
 
-    /// An unanswered prompt whose session may yet appear. Reads the clock only for such
-    /// a prompt, so other rows do not follow the one-second tick.
+    /// An unanswered prompt whose session may yet appear, or may be one that is listed.
+    /// Reads the clock only for such a prompt, so other rows do not follow the
+    /// one-second tick.
     func awaitsSession(_ pending: PendingDispatch) -> Bool {
         guard pending.mayStillStart else { return false }
-        return pending.awaitsSession(nowSecs: nowSecs, sessionsListed: isConnected)
+        return pending.awaitsSession(nowSecs: nowSecs, sessionsListed: sessionsCurrent,
+                                     candidateListed: candidateListed(pending))
+    }
+
+    /// A listed session may be this unanswered prompt's, and Vapor could not tell.
+    func candidateListed(_ pending: PendingDispatch) -> Bool {
+        guard pending.mayStillStart else { return false }
+        return pendingDispatches.candidateListed(for: pending.id, tasks: state.tasks, scope: dispatchScope)
     }
 
     /// Connected, but the last requests that ask the daemon to do work went unanswered.

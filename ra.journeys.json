@@ -607,6 +607,11 @@
           "image": "92-dispatch-no-session-opened.png"
         },
         {
+          "action": "Send the same prompt twice, let both requests time out, and click the newer one once a single session with that prompt is listed.",
+          "expect": "Both prompts stay as amber cells beside the session, each reading No answer yet, a listed session may be this one. Neither is taken away, because either prompt may have opened the session. The panel says a listed session has this prompt and may be this one, that Vapor cannot tell, to look at that session before retrying, and that Retry leaves two sessions if that one is this prompt's. Retry, Edit, and Dismiss are offered.",
+          "image": "93-dispatch-may-be-listed.png"
+        },
+        {
           "action": "Drag the line between the grid and the panel left to 420 points, then click a session.",
           "expect": "The grid column is one cell wide and the session panel takes the rest. The same width applies to every panel until the line is dragged again or double-clicked, which restores half the window. The handle lies on the panel's side of the line, so the grid's scroller keeps its clicks, and the width is stored when the drag ends.",
           "image": "89-grid-divider-resized.png"
@@ -640,6 +645,7 @@
         "Sources/VaporApp/PoolStore.swift",
         "Sources/VaporApp/SnapshotRenderer+Dispatch.swift",
         "Tests/VaporMacCoreTests/PendingDispatchTests.swift",
+        "Tests/VaporMacCoreTests/PendingDispatchSequenceTests.swift",
         "Tests/VaporMacCoreTests/PendingDispatchFileTests.swift",
         "Tests/VaporMacCoreTests/TransportFailureTests.swift",
         "Tests/VaporMacCoreTests/PaneSplitTests.swift",

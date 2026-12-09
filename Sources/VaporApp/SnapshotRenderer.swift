@@ -1032,6 +1032,7 @@ enum SnapshotRenderer {
         store.localDaemonPath = "/usr/local/bin/vapord"
         store.selectedProvider = .claude
         store.daemonVersion = daemonVersion
+        store.sessionsLoaded = true
         store.state = PoolState(
             connection: .connected(hasInitialSnapshot: true),
             accounts: sampleAccounts(nowSecs: nowSecs),

@@ -17,6 +17,9 @@ public enum PendingDispatchFile {
     public enum LoadOutcome: Equatable, Sendable {
         case missing
         case loaded
+        /// Read, but this many rows could not be. The whole file was first copied to
+        /// `asideURL(for:)`, because the next save writes only the rows that were read.
+        case loadedPartly(skipped: Int)
         /// Damaged, unreadable, or written by a newer app, and moved to `asideURL(for:)`.
         /// The list starts empty and the file is free to write.
         case setAside
@@ -105,9 +108,15 @@ public enum PendingDispatchFile {
 
     /// The rows in `data`, or nil when it is not a document this app can read.
     public static func decode(_ data: Data) -> [PendingDispatch]? {
+        decodeCounting(data)?.rows
+    }
+
+    /// The same, with the number of rows that could not be read and were left out.
+    public static func decodeCounting(_ data: Data) -> (rows: [PendingDispatch], skipped: Int)? {
         guard let document = try? JSONDecoder().decode(Document.self, from: data),
               (1...currentVersion).contains(document.version) else { return nil }
-        return document.rows.compactMap { $0.value.flatMap(dispatch) }
+        let rows = document.rows.compactMap { $0.value.flatMap(dispatch) }
+        return (rows, document.rows.count - rows.count)
     }
 
     private static func row(_ pending: PendingDispatch) -> Row {
@@ -166,8 +175,14 @@ public enum PendingDispatchFile {
     /// write, or a file from a newer app, does not stop prompts from being kept.
     public static func load(from url: URL, fileManager: FileManager = .default) -> ([PendingDispatch], LoadOutcome) {
         guard fileManager.fileExists(atPath: url.path) else { return ([], .missing) }
-        if let data = try? Data(contentsOf: url), let rows = decode(data) { return (rows, .loaded) }
         let aside = asideURL(for: url)
+        if let data = try? Data(contentsOf: url), let read = decodeCounting(data) {
+            guard read.skipped > 0 else { return (read.rows, .loaded) }
+            // The rows that could not be read would be gone after the next save.
+            try? fileManager.removeItem(at: aside)
+            try? fileManager.copyItem(at: url, to: aside)
+            return (read.rows, .loadedPartly(skipped: read.skipped))
+        }
         try? fileManager.removeItem(at: aside)
         do {
             try fileManager.moveItem(at: url, to: aside)

@@ -50,7 +50,8 @@ struct PendingDispatchDetailView: View {
                     HStack(spacing: 7) {
                         Text(pending.isSlow(nowSecs: now)
                              ? "Queued, taking longer than usual"
-                             : pending.stateLabel(nowSecs: now, sessionsListed: store.isConnected))
+                             : pending.stateLabel(nowSecs: now, sessionsListed: store.sessionsCurrent,
+                                                  candidateListed: store.candidateListed(pending)))
                             .font(VaporFont.regular(12.5))
                             .foregroundStyle(VaporTheme.ink)
                         Text("· sent \(VaporTheme.relativeTime(since: pending.sentAtSecs, nowSecs: now))\(now >= pending.sentAtSecs + 10 ? " ago" : "")")
@@ -116,7 +117,10 @@ struct PendingDispatchDetailView: View {
                 ? "Vapor is connected to \(service), which has not answered this request yet. Vapor keeps waiting and says so here if it stops."
                 : "Vapor is not connected to \(service) at the moment. This row says so if the request fails."
         case .timedOut, .interrupted:
-            guard pending.awaitsSession(nowSecs: nowSecs, sessionsListed: store.isConnected) else {
+            if store.candidateListed(pending) {
+                return "\(PendingDispatchCopy.mayBeListed) Retry sends the prompt again, and leaves two sessions if that one is this prompt's."
+            }
+            guard pending.awaitsSession(nowSecs: nowSecs, sessionsListed: store.sessionsCurrent) else {
                 return "\(PendingDispatchCopy.noSessionOpened) Retry sends it again, and Edit puts it back in the composer."
             }
             if pending.failureCause == .interrupted {

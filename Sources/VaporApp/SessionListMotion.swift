@@ -284,7 +284,8 @@ struct QueuedDispatchRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     VaporProviderIcon(provider: pending.provider, size: 10, tint: VaporTheme.providerColor(pending.provider))
                     LiveClock(store: store) { now in
-                        Text(pending.metaLine(nowSecs: now, sessionsListed: store.isConnected))
+                        Text(pending.metaLine(nowSecs: now, sessionsListed: store.sessionsCurrent,
+                                              candidateListed: store.candidateListed(pending)))
                             .font(VaporFont.regular(10.5))
                             .foregroundStyle(pending.isFailed ? tint : VaporTheme.inkMuted)
                             .lineLimit(metaLines)
@@ -378,7 +379,10 @@ struct QueuedDispatchRow: View {
 
     private var helpText: String {
         var lines = [String(pending.prompt.prefix(400))]
-        if pending.mayStillStart { lines.append(awaits ? PendingDispatchCopy.mayOpenLate : PendingDispatchCopy.noSessionOpened) }
+        if pending.mayStillStart {
+            lines.append(store.candidateListed(pending) ? PendingDispatchCopy.mayBeListed
+                         : (awaits ? PendingDispatchCopy.mayOpenLate : PendingDispatchCopy.noSessionOpened))
+        }
         if let message = pending.failureMessage { lines.append(message) }
         else { lines.append("Sent. Vapor is opening a pane in Rex.") }
         return lines.joined(separator: "\n")
@@ -390,6 +394,7 @@ enum PendingDispatchCopy {
     static let editBlocked = "Send or clear the prompt you are writing to edit this one"
     static let mayOpenLate = "The daemon has not answered yet, so the session may open late. If it does, this row turns into it."
     static let retryMayDouble = "Retry. If the first attempt also opens, there will be two sessions."
+    static let mayBeListed = "A listed session has this prompt and may be this one. Vapor cannot tell, so this row stays until you dismiss it. Look at that session before you retry."
     /// After `PendingDispatch.lateSessionWindowSecs` with the session list current.
     static let noSessionOpened = "No session opened in the \(PendingDispatch.lateSessionWindowSecs / 60) minutes after this prompt was sent, so it did not start."
 }

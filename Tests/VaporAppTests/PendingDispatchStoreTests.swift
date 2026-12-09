@@ -63,4 +63,36 @@ final class PendingDispatchStoreTests: XCTestCase {
         let kept = try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path)
         XCTAssertEqual(kept, ["pending-dispatches.json.unreadable"])
     }
+
+    func testARowThatCannotBeReadIsCopiedAsideBeforeTheNextSaveErasesIt() throws {
+        let aside = PendingDispatchFile.asideURL(for: url)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // The second row has no send time, so it cannot be read.
+        let document = #"""
+        {"version": 1, "rows": [
+          {"id": "dispatch-1", "prompt": "fix the flaky test", "provider": "claude", "sent_at_secs": 1765000000},
+          {"id": "dispatch-2", "prompt": "a prompt worth keeping", "provider": "claude", "sent_at_secs": "soon"}
+        ]}
+        """#
+        try Data(document.utf8).write(to: url)
+
+        let recorder = FlightRecorder()
+        let store = PendingDispatchStore(url: url, recorder: recorder)
+        XCTAssertEqual(store.restored.map(\.id), ["dispatch-1"])
+        XCTAssertEqual(try Data(contentsOf: aside), Data(document.utf8), "the whole file is kept to look at")
+        let event = try XCTUnwrap(recorder.recent().first { $0.event == "pending_dispatches_rows_skipped" })
+        XCTAssertEqual(event.detail, "skipped=1 copy=unreadable")
+
+        // The next save writes only the row that was read. The copy still holds the other.
+        store.save(store.restored)
+        store.flush()
+        XCTAssertEqual(PendingDispatchFile.load(from: url).1, .loaded)
+        XCTAssertTrue(String(decoding: try Data(contentsOf: aside), as: UTF8.self).contains("a prompt worth keeping"))
+
+        // The copy can hold prompts sent through the relay: it goes at sign-out.
+        store.removeAside()
+        store.flush()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: aside.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
 }

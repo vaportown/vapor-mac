@@ -5,15 +5,16 @@ import VaporUI
 
 /// The `dispatch-failure-recovery` journey's checkpoints: a prompt the daemon is slow to
 /// take, one it never answered, one it refused, the panel that explains each, one whose
-/// time for a late session has passed, and the divider dragged to another width. Rows
-/// are synthetic and kept in memory.
+/// time for a late session has passed, two that Vapor cannot tell apart from one listed
+/// session, and the divider dragged to another width. Rows are synthetic and kept in
+/// memory.
 extension SnapshotRenderer {
     static func dispatchSpecs(baseNow: UInt64) -> [WindowSpec] {
         let size = MainWindowMetrics.defaultSize
         let wide = CGSize(width: 1280, height: 800)
         let sessions = gridTasks(count: 6, nowSecs: baseNow)
-        func store(slowDaemon: Bool = false, _ rows: (inout PendingDispatchLedger) -> Void) -> PoolStore {
-            let s = makeStore(nowSecs: baseNow, page: .pool, tasks: sessions, selectedProject: "vapor")
+        func store(slowDaemon: Bool = false, tasks: [TaskRecord]? = nil, _ rows: (inout PendingDispatchLedger) -> Void) -> PoolStore {
+            let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks ?? sessions, selectedProject: "vapor")
             s.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(baseNow)))
             rows(&s.pendingDispatches)
             if slowDaemon { s.daemonTimeouts = UsageFreshnessFormatter.slowAfterTimeouts }
@@ -65,6 +66,22 @@ extension SnapshotRenderer {
                 }
                 return makeMainWindow(store: s) { model, _ in model.selectPending("dispatch-slow") }
             }),
+            ("93-dispatch-may-be-listed.png", wide, {
+                // The same prompt sent twice, neither answered, and one session with that
+                // prompt in the list: either prompt may have opened it, so both stay.
+                let connection = makeStore(nowSecs: baseNow, page: .pool, tasks: []).connectionMode.connectionKey
+                let opened = TaskRecord(
+                    id: "task-kept", prompt: dispatchPrompts["kept"] ?? "", title: "Release notes for the divider", provider: .claude,
+                    cwd: "/home/dev/src/vapor-mac", project: "vapor-mac", rexSession: "vapor-mac", state: .working,
+                    headline: "Reading CHANGELOG.md", createdAtSecs: baseNow - 60, updatedAtSecs: baseNow - 20, origin: .dispatch)
+                let s = store(tasks: [opened] + sessions) { ledger in
+                    for (id, sentAt) in [("dispatch-first", baseNow - 120), ("dispatch-second", baseNow - 90)] {
+                        ledger.enqueue(dispatchRow("kept", sentAt: sentAt, id: id, connection: connection))
+                        ledger.fail(id, message: VaporClientError.requestTimedOut(.localDaemon).localizedDescription, cause: .timedOut)
+                    }
+                }
+                return makeMainWindow(store: s) { model, _ in model.selectPending("dispatch-second") }
+            }),
             ("91-dispatch-narrow-detail.png", MainWindowMetrics.minimumSize, {
                 let s = store(slowDaemon: true) { addSettledRows(to: &$0, baseNow: baseNow) }
                 return makeMainWindow(store: s) { model, _ in
@@ -98,11 +115,12 @@ extension SnapshotRenderer {
         "kept": "Write the release notes for the divider and the prompt panel",
     ]
 
-    private static func dispatchRow(_ name: String, sentAt: UInt64) -> PendingDispatch {
+    private static func dispatchRow(_ name: String, sentAt: UInt64, id: String? = nil, connection: String? = nil) -> PendingDispatch {
         let prompt = dispatchPrompts[name] ?? name
-        return PendingDispatch(id: "dispatch-\(name)", prompt: prompt, composerText: prompt,
+        return PendingDispatch(id: id ?? "dispatch-\(name)", prompt: prompt, composerText: prompt,
                                project: name == "refused" ? "relay" : "vapor-mac",
-                               provider: name == "refused" ? .codex : .claude, hostId: nil, createdAtSecs: sentAt)
+                               provider: name == "refused" ? .codex : .claude, hostId: nil, connection: connection,
+                               knownSessions: connection == nil ? nil : [], createdAtSecs: sentAt)
     }
 
     /// One prompt the daemon never answered and one it refused, newest first.

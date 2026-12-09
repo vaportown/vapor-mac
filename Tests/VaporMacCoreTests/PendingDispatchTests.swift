@@ -1,14 +1,26 @@
 import XCTest
 @testable import VaporMacCore
 
+private let testConnection = "local:test"
+
+private extension PendingDispatchLedger {
+    /// One Mac, reached directly, with its session list loaded.
+    static let oneMac = Scope(connection: testConnection, hostCount: 1, sessionsCurrent: true)
+
+    mutating func reconcile(tasks: [TaskRecord]) {
+        reconcile(tasks: tasks, scope: Self.oneMac)
+    }
+}
+
 final class PendingDispatchTests: XCTestCase {
+    /// A row that recorded an empty session list at its send, unless `known` says otherwise.
     private func queued(_ prompt: String, at secs: UInt64 = 1_000, host: String? = nil, id: String? = nil,
-                        connection: String? = nil, known: Set<String>? = nil) -> PendingDispatch {
+                        connection: String? = testConnection, known: Set<String>? = [], project: String? = "vapor") -> PendingDispatch {
         PendingDispatch(
             id: id ?? "dispatch-\(prompt)-\(secs)",
             prompt: prompt,
             composerText: prompt,
-            project: "vapor",
+            project: project,
             provider: .claude,
             hostId: host,
             connection: connection,
@@ -18,9 +30,10 @@ final class PendingDispatchTests: XCTestCase {
     }
 
     private func task(_ id: String, prompt: String, createdAt: UInt64 = 1_001, host: String? = nil,
-                      state: TaskState = .launching, origin: TaskOrigin? = nil, headline: String = "") -> TaskRecord {
+                      state: TaskState = .launching, origin: TaskOrigin? = nil, headline: String = "",
+                      project: String = "vapor") -> TaskRecord {
         TaskRecord(
-            id: id, prompt: prompt, title: "", provider: .claude, cwd: "/src/vapor", project: "vapor",
+            id: id, prompt: prompt, title: "", provider: .claude, cwd: "/src/vapor", project: project,
             rexSession: "vapor", state: state, headline: headline, createdAtSecs: createdAt, updatedAtSecs: createdAt,
             hostId: host, origin: origin
         )
@@ -60,7 +73,8 @@ final class PendingDispatchTests: XCTestCase {
         // A refresh that started earlier drops the session for a moment: the queued row
         // comes back instead of the prompt vanishing from the list.
         ledger.reconcile(tasks: [])
-        XCTAssertEqual(ledger.rowKey(for: session), row.id, "a link stays while its request is open")
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), [row.id])
+        ledger.reconcile(tasks: [session])
         XCTAssertTrue(ledger.visible(selectedHostId: nil).isEmpty)
 
         // The late HTTP reply settles it, still under the queued row's key.
@@ -71,7 +85,7 @@ final class PendingDispatchTests: XCTestCase {
 
     func testReconcileIgnoresOlderSessionsTerminalSessionsAndOtherMacs() {
         var ledger = PendingDispatchLedger()
-        ledger.enqueue(queued("same prompt", at: 1_000, host: "studio"))
+        ledger.enqueue(queued("same prompt", at: 1_000, host: "studio", known: ["studio:old"]))
         ledger.reconcile(tasks: [
             task("old", prompt: "same prompt", createdAt: 900, host: "studio"),
             task("term", prompt: "same prompt", createdAt: 1_001, host: "studio", origin: .terminal),
@@ -238,12 +252,13 @@ final class PendingDispatchTests: XCTestCase {
         let session = task("t", prompt: "ship it", createdAt: 1_001)
         ledger.reconcile(tasks: [session])
 
-        // Only the answer was lost: the session is there, so nothing failed.
-        ledger.fail(row.id, message: "no answer", cause: .timedOut)
-        XCTAssertTrue(ledger.pending.isEmpty)
-        XCTAssertEqual(ledger.rowKey(for: session), row.id)
+        // The link was for display. The timeout undoes it and the row is unanswered.
+        ledger.fail(row.id, message: "no answer", cause: .timedOut, tasks: [session])
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), [row.id])
         XCTAssertFalse(ledger.hides(session))
+        // One unanswered row and one new session with its prompt: only the answer was lost.
         ledger.reconcile(tasks: [session])
+        XCTAssertTrue(ledger.pending.isEmpty)
         XCTAssertEqual(ledger.rowKey(for: session), row.id)
     }
 
@@ -267,28 +282,26 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertEqual(ledger.rowKey(for: first), first.hostIdentity)
     }
 
-    func testTwoIdenticalUnansweredPromptsStayTwoRowsUntilEachHasASession() {
+    func testTwoIdenticalUnansweredPromptsStayTwoRowsBesideTheirSessions() {
         var ledger = PendingDispatchLedger()
-        let a = queued("run tests", at: 1_000, id: "a")
-        let b = queued("run tests", at: 1_002, id: "b")
-        ledger.enqueue(a)
-        ledger.enqueue(b)
+        ledger.enqueue(queued("run tests", at: 1_000, id: "a"))
+        ledger.enqueue(queued("run tests", at: 1_002, id: "b"))
         ledger.fail("a", message: "no answer", cause: .timedOut)
         ledger.fail("b", message: "no answer", cause: .timedOut)
-        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["b", "a"])
 
+        // Which prompt opened which session cannot be told, so neither row is taken
+        // away. Each stays, says so, and can be dismissed.
         let first = task("t1", prompt: "run tests", createdAt: 1_030)
-        ledger.reconcile(tasks: [first])
-        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["a"], "one session settles one row, the latest sent")
-        XCTAssertEqual(ledger.rowKey(for: first), "b")
-
-        ledger.reconcile(tasks: [first])
-        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["a"], "the same session is never counted twice")
-
         let second = task("t2", prompt: "run tests", createdAt: 1_040)
-        ledger.reconcile(tasks: [second, first])
-        XCTAssertTrue(ledger.pending.isEmpty)
-        XCTAssertEqual(ledger.rowKey(for: second), "a")
+        for tasks in [[first], [second, first]] {
+            ledger.reconcile(tasks: tasks)
+            XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["b", "a"])
+            XCTAssertTrue(ledger.aliases.isEmpty)
+            XCTAssertTrue(ledger.candidateListed(for: "a", tasks: tasks, scope: PendingDispatchLedger.oneMac))
+        }
+        XCTAssertNotNil(ledger.remove("a"))
+        XCTAssertNotNil(ledger.remove("b"))
+        XCTAssertTrue(ledger.isIdle)
     }
 
     func testADaemonFailureSettlesAnUnansweredRowAsAKnownFailure() {
@@ -404,20 +417,36 @@ final class PendingDispatchTests: XCTestCase {
         let late = task("t-a", prompt: "same prompt", createdAt: 1_099)
         ledger.reconcile(tasks: [late])
         XCTAssertEqual(ledger.rowKey(for: late), "b")
-        // The newer prompt's own session arrives and is taken for the unanswered row.
+        // The newer prompt's own session arrives. With a request in flight the
+        // unanswered row takes nothing.
         let own = task("t-b", prompt: "same prompt", createdAt: 1_101)
         ledger.reconcile(tasks: [own, late])
-        XCTAssertEqual(ledger.rowKey(for: own), "a")
-        XCTAssertTrue(ledger.visible(selectedHostId: nil).isEmpty)
+        XCTAssertEqual(ledger.rowKey(for: own), own.hostIdentity)
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["a"])
 
-        // The answer names the session. Both guesses are undone and no row is stranded.
+        // The answer names the session. The guess is undone and no row is stranded.
         ledger.resolve("b", with: own)
         XCTAssertEqual(ledger.rowKey(for: own), "b")
-        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["a"], "the unanswered row is listed again")
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["a"])
         ledger.reconcile(tasks: [own, late])
-        XCTAssertEqual(ledger.rowKey(for: late), "a", "and takes the session that was its own")
+        XCTAssertEqual(ledger.rowKey(for: late), "a", "and the unanswered row takes the session that was its own")
         XCTAssertEqual(ledger.rowKey(for: own), "b")
         XCTAssertTrue(ledger.pending.isEmpty)
+    }
+
+    func testAReplyNamingAnAdoptedSessionListsTheAdoptedRowAgain() {
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(queued("same prompt", at: 1_000, id: "a"))
+        ledger.fail("a", message: "no answer", cause: .timedOut)
+        let session = task("t", prompt: "same prompt", createdAt: 1_020)
+        ledger.reconcile(tasks: [session])
+        XCTAssertTrue(ledger.pending.isEmpty)
+
+        // The daemon says the session is another prompt's. Its word outranks the guess.
+        ledger.enqueue(queued("same prompt", at: 1_019, id: "b", known: nil))
+        ledger.resolve("b", with: session)
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["a"])
+        XCTAssertEqual(ledger.rowKey(for: session), "b")
     }
 
     func testARetrysAnswerFreesTheFirstAttemptsSessionCreatedAfterTheRetry() {
@@ -483,7 +512,7 @@ final class PendingDispatchTests: XCTestCase {
 
         // A row that did not record the listed sessions keeps the tight bound.
         var legacy = PendingDispatchLedger()
-        legacy.enqueue(queued("add a divider", at: 10_000))
+        legacy.enqueue(queued("add a divider", at: 10_000, known: nil))
         legacy.reconcile(tasks: [task("older", prompt: "add a divider", createdAt: 9_990)])
         XCTAssertTrue(legacy.aliases.isEmpty)
     }
@@ -491,12 +520,12 @@ final class PendingDispatchTests: XCTestCase {
     func testARowIsListedAndMatchedOnlyOnTheConnectionItWasSentOn() {
         var ledger = PendingDispatchLedger()
         let row = queued("deploy", at: 1_000, connection: "local:http://127.0.0.1:7845", known: [])
-        let old = queued("older build", at: 900)
+        let old = queued("older build", at: 900, connection: nil)
         ledger.enqueue(old)
         ledger.enqueue(row)
         ledger.fail(row.id, message: "no answer", cause: .timedOut)
 
-        let relay = PendingDispatchLedger.Scope(connection: "relay:vapor.town", hostCount: 1)
+        let relay = PendingDispatchLedger.Scope(connection: "relay:vapor.town", hostCount: 1, sessionsCurrent: true)
         XCTAssertEqual(ledger.visible(selectedHostId: nil, connection: relay.connection).map(\.id), [old.id],
                        "a row from before connections were recorded is listed everywhere")
         let session = task("t", prompt: "deploy", createdAt: 1_010)
@@ -504,37 +533,34 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertEqual(ledger.rowKey(for: session), session.hostIdentity, "another daemon's session is not this prompt's")
         XCTAssertEqual(ledger.unsettled.map(\.id), [row.id, old.id], "and the row is kept for its own connection")
 
-        let local = PendingDispatchLedger.Scope(connection: "local:http://127.0.0.1:7845", hostCount: 1)
+        let local = PendingDispatchLedger.Scope(connection: "local:http://127.0.0.1:7845", hostCount: 1, sessionsCurrent: true)
         XCTAssertEqual(ledger.visible(selectedHostId: nil, connection: local.connection).map(\.id), [row.id, old.id])
         ledger.reconcile(tasks: [session], scope: local)
         XCTAssertEqual(ledger.rowKey(for: session), row.id)
     }
 
     func testAnUnansweredPromptAimedAtNoMacAdoptsOnlyWhereThereIsOneMac() {
-        func unanswered() -> PendingDispatchLedger {
-            var ledger = PendingDispatchLedger()
-            ledger.enqueue(queued("same words", at: 1_000, id: "row", known: []))
-            ledger.fail("row", message: "no answer", cause: .timedOut)
-            return ledger
+        func hostless() -> PendingDispatchLedger {
+            unanswered(queued("same words", at: 1_000, id: "row", connection: relayConnection))
         }
         let session = task("t", prompt: "same words", createdAt: 1_010, host: "mini")
 
-        var several = unanswered()
-        several.reconcile(tasks: [session], scope: .init(connection: nil, hostCount: 2))
+        var several = hostless()
+        several.reconcile(tasks: [session], scope: relay(hosts: 2))
         XCTAssertEqual(several.visible(selectedHostId: nil).map(\.id), ["row"], "any of the Macs could hold another prompt's session")
         XCTAssertTrue(several.aliases.isEmpty)
 
-        var one = unanswered()
-        one.reconcile(tasks: [session], scope: .init(connection: nil, hostCount: 1))
+        var one = hostless()
+        one.reconcile(tasks: [session], scope: relay(hosts: 1))
         XCTAssertTrue(one.pending.isEmpty)
         XCTAssertEqual(one.rowKey(for: session), "row")
 
         // Aimed at a Mac, the row adopts that Mac's session however many there are.
         var aimed = PendingDispatchLedger()
-        aimed.enqueue(queued("same words", at: 1_000, host: "mini", id: "row", known: []))
+        aimed.enqueue(queued("same words", at: 1_000, host: "mini", id: "row", connection: relayConnection))
         aimed.fail("row", message: "no answer", cause: .timedOut)
         aimed.reconcile(tasks: [task("s", prompt: "same words", createdAt: 1_010, host: "studio"), session],
-                        scope: .init(connection: nil, hostCount: 2))
+                        scope: relay(hosts: 2))
         XCTAssertEqual(aimed.rowKey(for: session), "row")
     }
 
@@ -570,7 +596,7 @@ final class PendingDispatchTests: XCTestCase {
         ledger.enqueue(queued("local", id: "local", connection: "local:unix:/run/vapord.sock"))
         ledger.enqueue(queued("relay", id: "relay", connection: "relay:vapor.town"))
         let session = task("t", prompt: "relay")
-        ledger.reconcile(tasks: [session])
+        ledger.reconcile(tasks: [session], scope: relay(hosts: 1))
         XCTAssertEqual(ledger.rowKey(for: session), "relay")
 
         ledger.removeAll { $0.connection?.hasPrefix("relay:") == true }
@@ -609,15 +635,6 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertEqual(ledger.rowKey(for: session), "waiting")
     }
 
-    func testARowWithALinkedSessionIsNotKept() {
-        var ledger = PendingDispatchLedger()
-        let row = queued("linked")
-        ledger.enqueue(row)
-        XCTAssertEqual(ledger.unsettled.count, 1)
-        ledger.reconcile(tasks: [task("t", prompt: "linked")])
-        XCTAssertTrue(ledger.unsettled.isEmpty, "its session is listed, so nothing would be lost")
-    }
-
     func testVisibleFollowsTheMacPicker() {
         var ledger = PendingDispatchLedger()
         ledger.enqueue(queued("any", host: nil))
@@ -625,5 +642,272 @@ final class PendingDispatchTests: XCTestCase {
         ledger.enqueue(queued("mini", host: "mini"))
         XCTAssertEqual(ledger.visible(selectedHostId: nil).count, 3)
         XCTAssertEqual(Set(ledger.visible(selectedHostId: "studio").map(\.prompt)), ["any", "studio"])
+    }
+
+    // MARK: - A row is never removed on a guess that could be wrong
+
+    private let relayConnection = "relay:vapor.town"
+    private func relay(hosts: Int, current: Bool = true) -> PendingDispatchLedger.Scope {
+        .init(connection: relayConnection, hostCount: hosts, sessionsCurrent: current)
+    }
+    private func unanswered(_ rows: PendingDispatch...) -> PendingDispatchLedger {
+        var ledger = PendingDispatchLedger()
+        for row in rows {
+            ledger.enqueue(row)
+            ledger.fail(row.id, message: "no answer", cause: .timedOut)
+        }
+        return ledger
+    }
+
+    func testALinkedQueuedRowThatTimesOutIsKept() {
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(queued("same", at: 1_000, id: "a"))
+        ledger.enqueue(queued("same", at: 1_001, id: "b"))
+        let s1 = task("s1", prompt: "same", createdAt: 1_002)
+        ledger.reconcile(tasks: [s1])
+        XCTAssertEqual(ledger.rowKey(for: s1), "a", "shown as the oldest request in flight")
+        ledger.fail("a", message: "no answer", cause: .timedOut, tasks: [s1])
+        XCTAssertTrue(ledger.pending.contains { $0.id == "a" }, "a guess never removes a row")
+        ledger.reconcile(tasks: [s1])
+        ledger.resolve("b", with: s1)
+        ledger.reconcile(tasks: [s1])
+        XCTAssertEqual(ledger.pending.map(\.id), ["a"], "two prompts were sent and one session opened")
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["a"])
+        XCTAssertEqual(ledger.rowKey(for: s1), "b")
+    }
+
+    func testALinkedQueuedRowIsKeptInTheFileUntilTheDaemonAnswers() {
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(queued("same", id: "a"))
+        let session = task("s1", prompt: "same")
+        ledger.reconcile(tasks: [session])
+        XCTAssertTrue(ledger.visible(selectedHostId: nil).isEmpty, "drawn as its session")
+        XCTAssertEqual(ledger.unsettled.map(\.id), ["a"])
+        XCTAssertNil(ledger.unsettled[0].linkedTask)
+        ledger.resolve("a", with: session)
+        XCTAssertTrue(ledger.unsettled.isEmpty)
+    }
+
+    func testAQueuedRowIsListedAgainWhenTheSessionItWasShownAsLeavesTheList() {
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(queued("same", id: "a"))
+        ledger.reconcile(tasks: [task("s1", prompt: "same")])
+        ledger.reconcile(tasks: [])
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["a"])
+        XCTAssertTrue(ledger.aliases.isEmpty)
+    }
+
+    func testTwoUnansweredRowsAndOneSessionAreAmbiguous() {
+        var ledger = unanswered(queued("same", at: 1_000, id: "a"), queued("same", at: 1_010, id: "b"))
+        let session = task("s1", prompt: "same", createdAt: 1_020)
+        ledger.reconcile(tasks: [session])
+        XCTAssertEqual(ledger.pending.count, 2)
+        XCTAssertTrue(ledger.aliases.isEmpty)
+        XCTAssertTrue(ledger.candidateListed(for: "a", tasks: [session], scope: PendingDispatchLedger.oneMac))
+        XCTAssertEqual(ledger.pending[0].metaLine(nowSecs: 9_000, candidateListed: true),
+                       "vapor · No answer yet · a listed session may be this one")
+        // Dismissing one does not make the other's claim certain: the dismissed prompt
+        // may be the one that opened the session.
+        ledger.remove("a")
+        ledger.reconcile(tasks: [session])
+        XCTAssertEqual(ledger.pending.map(\.id), ["b"])
+    }
+
+    func testOneUnansweredRowAndTwoSessionsAreAmbiguous() {
+        var ledger = unanswered(queued("same", id: "a"))
+        ledger.reconcile(tasks: [task("s1", prompt: "same", createdAt: 1_020), task("s2", prompt: "same", createdAt: 1_030)])
+        XCTAssertEqual(ledger.pending.map(\.id), ["a"])
+        XCTAssertTrue(ledger.aliases.isEmpty)
+    }
+
+    func testTheSamePromptInAnotherProjectIsNotTheRowsSession() {
+        var ledger = unanswered(queued("same", id: "a", project: "vapor"))
+        let other = task("s1", prompt: "same", createdAt: 1_020, project: "relay")
+        ledger.reconcile(tasks: [other])
+        XCTAssertEqual(ledger.pending.count, 1)
+        XCTAssertTrue(ledger.aliases.isEmpty)
+        // vapord answers with its own spelling of the project's name.
+        ledger.reconcile(tasks: [other, task("s2", prompt: "same", createdAt: 1_021, project: "Vapor")])
+        XCTAssertTrue(ledger.pending.isEmpty)
+
+        var queuedRow = PendingDispatchLedger()
+        queuedRow.enqueue(queued("same", id: "q", project: "vapor"))
+        queuedRow.reconcile(tasks: [other])
+        XCTAssertEqual(queuedRow.rowKey(for: other), other.hostIdentity, "a request in flight is not shown as another project's session")
+    }
+
+    func testAnUnansweredRowWaitsWhileARequestWithTheSamePromptIsInFlight() {
+        var ledger = unanswered(queued("same", at: 1_000, id: "a"))
+        ledger.enqueue(queued("same", at: 1_010, id: "b", known: []))
+        let session = task("s1", prompt: "same", createdAt: 1_012)
+        ledger.reconcile(tasks: [session])
+        XCTAssertEqual(ledger.rowKey(for: session), "b", "shown as the request in flight")
+        XCTAssertEqual(ledger.pending.count, 2)
+        // The reply names another session: the first one could be the unanswered row's.
+        let named = task("s2", prompt: "same", createdAt: 1_013)
+        ledger.resolve("b", with: named)
+        ledger.reconcile(tasks: [named, session])
+        XCTAssertTrue(ledger.pending.isEmpty)
+        XCTAssertEqual(ledger.rowKey(for: session), "a")
+    }
+
+    func testARelayWithNoHostsLoadedIsNotOneMac() {
+        var ledger = unanswered(queued("same", id: "a", connection: relayConnection))
+        let session = task("s1", prompt: "same", createdAt: 1_020, host: "mini")
+        ledger.reconcile(tasks: [session], scope: relay(hosts: 0))
+        XCTAssertEqual(ledger.pending.count, 1)
+        XCTAssertTrue(ledger.aliases.isEmpty)
+        ledger.reconcile(tasks: [session], scope: relay(hosts: 1))
+        XCTAssertTrue(ledger.pending.isEmpty)
+    }
+
+    func testAHostlessQueuedRowAmongTwoMacsIsNeverRemovedByAnotherMacsSession() {
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(queued("same", id: "a", connection: relayConnection))
+        let other = task("s1", prompt: "same", createdAt: 1_002, host: "mini")
+        ledger.reconcile(tasks: [other], scope: relay(hosts: 2))
+        ledger.fail("a", message: "no answer", cause: .timedOut, tasks: [other])
+        ledger.reconcile(tasks: [other], scope: relay(hosts: 2))
+        XCTAssertEqual(ledger.pending.map(\.id), ["a"])
+        XCTAssertEqual(ledger.visible(selectedHostId: nil, connection: relayConnection).map(\.id), ["a"])
+        XCTAssertEqual(ledger.rowKey(for: other), other.hostIdentity)
+    }
+
+    func testARowThatRecordedNoSessionListIsNeverAdoptedByGuess() {
+        var ledger = unanswered(queued("same", id: "a", known: nil))
+        let session = task("s1", prompt: "same", createdAt: 1_002)
+        ledger.reconcile(tasks: [session])
+        XCTAssertEqual(ledger.pending.count, 1)
+        XCTAssertTrue(ledger.aliases.isEmpty)
+        // The daemon's reply to a retry still names its session.
+        let retry = ledger.requeue("a", nowSecs: 1_100, knownSessions: nil)
+        XCTAssertNotNil(retry)
+        ledger.resolve("a", with: task("s2", prompt: "same", createdAt: 1_101))
+        XCTAssertTrue(ledger.pending.isEmpty)
+    }
+
+    func testNothingIsAdoptedWhileTheSessionListIsNotCurrent() {
+        var ledger = unanswered(queued("same", id: "a"))
+        let session = task("s1", prompt: "same", createdAt: 1_002)
+        ledger.reconcile(tasks: [session], scope: .init(connection: testConnection, hostCount: 1, sessionsCurrent: false))
+        XCTAssertEqual(ledger.pending.count, 1)
+        ledger.reconcile(tasks: [session])
+        XCTAssertTrue(ledger.pending.isEmpty)
+    }
+
+    func testKnownSessionsAreToldApartByMac() {
+        // `task.id` is unique on one Mac only: the same id on another Mac is another session.
+        let listed = task("task-1", prompt: "same", createdAt: 1_001, host: "mini")
+        var ledger = unanswered(queued("same", at: 1_005, host: "studio", id: "a", connection: relayConnection, known: [listed.hostIdentity]))
+        let own = task("task-1", prompt: "same", createdAt: 1_006, host: "studio")
+        ledger.reconcile(tasks: [listed, own], scope: relay(hosts: 2))
+        XCTAssertTrue(ledger.pending.isEmpty)
+        XCTAssertEqual(ledger.rowKey(for: own), "a")
+        XCTAssertEqual(ledger.rowKey(for: listed), listed.hostIdentity)
+    }
+
+    func testARefusedRowHidesNoFailedSessionFromADayLaterAndDismissShowsItAgain() {
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(queued("same", id: "a"))
+        ledger.fail("a", message: "rex refused")
+        let later = task("s-late", prompt: "same", createdAt: 1_000 + 86_400, state: .failed)
+        ledger.reconcile(tasks: [later])
+        XCTAssertFalse(ledger.hides(later), "a failed session from a day later is another attempt")
+
+        let own = task("s-own", prompt: "same", createdAt: 1_003, state: .failed)
+        ledger.reconcile(tasks: [own, later])
+        XCTAssertTrue(ledger.hides(own))
+        ledger.remove("a")
+        XCTAssertFalse(ledger.hides(own), "dismissing the row shows the session it stood for")
+        XCTAssertTrue(ledger.isIdle)
+    }
+
+    func testASuccessfulRetryShowsTheFailedSessionOfTheFirstAttempt() {
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(queued("same", id: "a"))
+        let failed = task("s-failed", prompt: "same", createdAt: 1_001, state: .failed)
+        ledger.fail("a", message: "rex refused")
+        ledger.reconcile(tasks: [failed])
+        XCTAssertTrue(ledger.hides(failed))
+        _ = ledger.requeue("a", nowSecs: 1_050, knownSessions: [failed.hostIdentity])
+        XCTAssertTrue(ledger.hides(failed), "hidden while the retry is in flight")
+        let opened = task("s-ok", prompt: "same", createdAt: 1_051)
+        ledger.resolve("a", with: opened)
+        XCTAssertFalse(ledger.hides(failed))
+        XCTAssertTrue(ledger.hiddenTasks.isEmpty)
+    }
+
+    func testASessionOfADismissedOrRetriedAttemptIsNotTakenByAnotherRow() {
+        // Dismissed while unanswered: its late session is not the other row's.
+        var ledger = unanswered(queued("same", at: 1_000, id: "gone"))
+        ledger.remove("gone")
+        ledger.enqueue(queued("same", at: 1_010, id: "b"))
+        ledger.fail("b", message: "no answer", cause: .timedOut)
+        ledger.reconcile(tasks: [task("s1", prompt: "same", createdAt: 1_020)])
+        XCTAssertEqual(ledger.pending.map(\.id), ["b"])
+
+        // Sent again and answered: the first attempt's late session is not another row's.
+        var retried = unanswered(queued("same", at: 1_000, id: "r"))
+        _ = retried.requeue("r", nowSecs: 1_030, knownSessions: [])
+        let named = task("s-retry", prompt: "same", createdAt: 1_031)
+        retried.resolve("r", with: named)
+        retried.enqueue(queued("same", at: 1_005, id: "b"))
+        retried.fail("b", message: "no answer", cause: .timedOut)
+        retried.reconcile(tasks: [named, task("s-first", prompt: "same", createdAt: 1_040)])
+        XCTAssertEqual(retried.pending.map(\.id), ["b"])
+
+        // The row's own earlier attempt does not stand in its way.
+        var own = unanswered(queued("same", at: 1_000, id: "r"))
+        _ = own.requeue("r", nowSecs: 1_030, knownSessions: [])
+        own.fail("r", message: "no answer", cause: .timedOut)
+        let late = task("s-late", prompt: "same", createdAt: 1_040)
+        own.reconcile(tasks: [late])
+        XCTAssertTrue(own.pending.isEmpty)
+        XCTAssertEqual(own.rowKey(for: late), "r")
+    }
+
+    func testAnAnsweredSessionIsNotTakenByGuessAfterTheListIsLoadedAgain() {
+        var ledger = unanswered(queued("same", at: 1_000, id: "a"))
+        ledger.enqueue(queued("same", at: 1_010, id: "b"))
+        let named = task("s-b", prompt: "same", createdAt: 1_011)
+        ledger.resolve("b", with: named)
+        ledger.reconcile(tasks: [named])
+        // A reconnect empties the list and loads it again.
+        ledger.reconcile(tasks: [], scope: .init(connection: testConnection, hostCount: 1, sessionsCurrent: false))
+        ledger.reconcile(tasks: [named])
+        XCTAssertEqual(ledger.pending.map(\.id), ["a"])
+    }
+
+    func testRowsSentOnAnotherConnectionDoNotCountTowardIdleAndGoAfterAWeek() {
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(queued("on the relay", at: 1_000, id: "relay-row", connection: relayConnection))
+        ledger.enqueue(queued("unknown", at: 1_000, id: "legacy", connection: nil))
+        ledger.enqueue(queued("here", at: 1_000, id: "here"))
+        ledger.fail("here", message: "refused")
+        XCTAssertFalse(ledger.isIdle(on: testConnection))
+        ledger.remove("here")
+        XCTAssertTrue(ledger.isIdle(on: testConnection), "rows that cannot match a session here are not reconciled")
+        XCTAssertFalse(ledger.isIdle(on: relayConnection))
+        XCTAssertEqual(ledger.visible(selectedHostId: nil, connection: testConnection).map(\.id), ["legacy"],
+                       "a row with no recorded connection is listed, so it can be dismissed")
+
+        let week = PendingDispatchLedger.otherConnectionKeptSecs
+        ledger.dropStale(nowSecs: 1_000 + week, connection: testConnection)
+        XCTAssertEqual(ledger.pending.count, 2, "kept for a week")
+        ledger.dropStale(nowSecs: 1_001 + week, connection: relayConnection)
+        XCTAssertEqual(ledger.pending.map(\.id), ["relay-row"], "its own connection keeps it")
+        ledger.dropStale(nowSecs: 1_001 + week, connection: testConnection)
+        XCTAssertTrue(ledger.pending.isEmpty)
+    }
+
+    func testNoSessionOpenedWaitsForALoadedListAndFifteenMinutes() {
+        var row = queued("same", at: 1_000)
+        row.phase = .failed("no answer", .timedOut)
+        let late = 1_000 + PendingDispatch.lateSessionWindowSecs + 1
+        XCTAssertEqual(row.stateLabel(nowSecs: late, sessionsListed: false), "No answer yet")
+        XCTAssertEqual(row.stateLabel(nowSecs: late, sessionsListed: true), "No session opened")
+        XCTAssertEqual(row.stateLabel(nowSecs: late, sessionsListed: true, candidateListed: true), "No answer yet",
+                       "a listed session may be this prompt's")
+        XCTAssertEqual(row.stateLabel(nowSecs: late - 2, sessionsListed: true), "No answer yet")
     }
 }

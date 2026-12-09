@@ -6,12 +6,16 @@ import VaporMacCore
 /// A daemon that takes requests and does not answer: every request times out, until the
 /// fixture is told to reply some other way.
 private final class UnansweredProtocol: URLProtocol, @unchecked Sendable {
-    enum Reply { case timeout, dropped, status(Int) }
+    /// `held` takes the request and answers with a timeout only once `release` is called.
+    enum Reply { case timeout, dropped, status(Int), held }
     final class Fixture: @unchecked Sendable {
         private let lock = NSLock()
         private var reply = Reply.timeout
         private var paths: [String] = []
+        private let gate = DispatchSemaphore(value: 0)
         func reset() { lock.withLock { reply = .timeout; paths = [] } }
+        func release() { gate.signal() }
+        func waitForRelease() { gate.wait() }
         func answer() { set(.status(200)) }
         func set(_ reply: Reply) { lock.withLock { self.reply = reply } }
         func next(_ path: String) -> Reply { lock.withLock { paths.append(path); return reply } }
@@ -29,6 +33,12 @@ private final class UnansweredProtocol: URLProtocol, @unchecked Sendable {
             return
         case .dropped:
             client?.urlProtocol(self, didFailWithError: URLError(.networkConnectionLost))
+            return
+        case .held:
+            DispatchQueue.global().async { [self] in
+                Self.fixture.waitForRelease()
+                client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+            }
             return
         case .status(let code): status = code
         }
@@ -55,10 +65,23 @@ final class DispatchTimeoutTests: XCTestCase {
         super.tearDown()
     }
 
+    /// The store is connected and its session list has loaded on this connection.
+    @MainActor
+    private func loadSessionList(_ store: PoolStore) {
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.sessionsLoaded = true
+    }
+
+    private func session(_ id: String, prompt: String = "fix the flaky test", createdAt: UInt64, state: TaskState = .working) -> TaskRecord {
+        TaskRecord(id: id, prompt: prompt, title: id, provider: .claude, cwd: "/src/vapor", project: "vapor", rexSession: "vapor",
+                   state: state, headline: "", createdAtSecs: createdAt, updatedAtSecs: createdAt)
+    }
+
     @MainActor
     func testATimedOutDispatchIsUnansweredAndALateSessionTakesItsRow() async throws {
         let (store, session) = makeStore()
         defer { session.invalidateAndCancel() }
+        loadSessionList(store)
 
         await store.dispatchTask()
 
@@ -66,16 +89,93 @@ final class DispatchTimeoutTests: XCTestCase {
         XCTAssertEqual(row.failureCause, .timedOut)
         XCTAssertEqual(row.failureMessage, "vapord on this Mac was reached but did not answer in time.")
         XCTAssertEqual(row.metaLine, "No answer yet · the session may open late")
+        XCTAssertEqual(row.knownSessions, [], "the list was current and held no session with this prompt")
         XCTAssertEqual(store.daemonTimeouts, 1)
         XCTAssertNil(store.errorMessage, "the row says it; no banner calls the daemon unreachable")
 
         // The daemon opens the session after the app stopped waiting.
-        let late = TaskRecord(id: "task-late", prompt: "fix the flaky test", title: "fix-flaky", provider: .claude,
-                              cwd: "/src/vapor", project: "vapor", rexSession: "vapor", state: .working, headline: "",
-                              createdAtSecs: row.sentAtSecs + 75, updatedAtSecs: row.sentAtSecs + 75)
+        let late = self.session("task-late", createdAt: row.sentAtSecs + 75)
         store.state.tasks = [late]
         XCTAssertTrue(store.pendingDispatches.pending.isEmpty, "the row turned into its session")
         XCTAssertEqual(store.pendingDispatches.rowKey(for: late), row.id)
+    }
+
+    @MainActor
+    func testAPromptSentBeforeTheSessionListLoadedTakesNoSessionByGuess() async throws {
+        let (store, session) = makeStore()
+        defer { session.invalidateAndCancel() }
+        // Connected, and the list has not arrived: an empty list is not evidence.
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        await store.dispatchTask()
+        let row = try XCTUnwrap(store.pendingDispatches.pending.first)
+        XCTAssertNil(row.knownSessions)
+
+        let listed = self.session("task-listed", createdAt: row.sentAtSecs + 2)
+        store.state.tasks = [listed]
+        store.sessionsLoaded = true
+        XCTAssertEqual(store.visiblePendingDispatches.map(\.id), [row.id], "the session may have been there before the prompt was sent")
+        XCTAssertEqual(store.pendingDispatches.rowKey(for: listed), listed.hostIdentity)
+        XCTAssertTrue(store.candidateListed(row))
+
+        // Twenty minutes on, with a session that may be its own in the list, the row
+        // does not say that no session opened.
+        store.nowSecs = row.sentAtSecs + 20 * 60
+        XCTAssertTrue(store.awaitsSession(row))
+        XCTAssertEqual(row.metaLine(nowSecs: store.nowSecs, sessionsListed: store.sessionsCurrent, candidateListed: store.candidateListed(row)),
+                       "No answer yet · a listed session may be this one")
+        store.dismissPendingDispatch(row.id)
+        XCTAssertTrue(store.pendingDispatches.pending.isEmpty)
+    }
+
+    @MainActor
+    func testNoSessionOpenedIsSaidOnlyOnceTheSessionListHasLoaded() async throws {
+        let (store, session) = makeStore()
+        defer { session.invalidateAndCancel() }
+        await store.dispatchTask()
+        let row = try XCTUnwrap(store.pendingDispatches.pending.first)
+        store.nowSecs = row.sentAtSecs + PendingDispatch.lateSessionWindowSecs + 60
+
+        // At relaunch the app is connected a moment before the list arrives.
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        XCTAssertFalse(store.sessionsCurrent)
+        XCTAssertTrue(store.awaitsSession(row), "the session may be in the list that has not loaded")
+        store.sessionsLoaded = true
+        XCTAssertFalse(store.awaitsSession(row), "fifteen minutes on, with the list loaded and no session: none opened")
+
+        // A reconnect makes the list stale again until it loads.
+        store.receive(try JSONDecoder().decode(SurfaceFrame.self, from: Data(#"{"kind":"reconnecting","sequence":2,"attempt":1,"delay_ms":10}"#.utf8)))
+        XCTAssertFalse(store.sessionsLoaded)
+        XCTAssertTrue(store.awaitsSession(row))
+    }
+
+    @MainActor
+    func testSwitchingConnectionWhileAPromptIsInFlightKeepsItOnItsOwnConnection() async throws {
+        let (store, session) = makeStore()
+        defer { session.invalidateAndCancel() }
+        let local = store.connectionMode
+        UnansweredProtocol.fixture.set(.held)
+        let sending = Task { @MainActor in await store.dispatchTask() }
+        let deadline = Date().addingTimeInterval(2)
+        while UnansweredProtocol.fixture.requests("/dispatch") == 0, Date() < deadline {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        XCTAssertEqual(store.pendingDispatches.pending.first?.phase, .queued)
+
+        // The person switches to the relay before the daemon answers, and no answer comes.
+        store.connectionModeOverride = .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture-token")
+        UnansweredProtocol.fixture.release()
+        await sending.value
+
+        let row = try XCTUnwrap(store.pendingDispatches.pending.first, "the prompt may have been taken: it is kept")
+        XCTAssertEqual(row.connection, local.connectionKey)
+        XCTAssertEqual(row.failureCause, .timedOut)
+        XCTAssertEqual(row.failureMessage, PoolStore.switchedBeforeAnswerMessage)
+        XCTAssertTrue(store.visiblePendingDispatches.isEmpty, "it is not this connection's")
+        XCTAssertTrue(store.pendingDispatches.isIdle(on: store.connectionMode.connectionKey))
+        XCTAssertEqual(store.daemonTimeouts, 0, "the answer was for another daemon")
+
+        store.connectionModeOverride = local
+        XCTAssertEqual(store.visiblePendingDispatches.map(\.id), [row.id])
     }
 
     @MainActor
@@ -104,6 +204,7 @@ final class DispatchTimeoutTests: XCTestCase {
     func testARelayGatewayTimeoutLeavesTheRowUnansweredAndADropDoesNotCallTheDaemonSlow() async throws {
         let (store, session) = makeStore()
         defer { session.invalidateAndCancel() }
+        loadSessionList(store)
         UnansweredProtocol.fixture.set(.status(504))
         await store.dispatchTask()
         let row = try XCTUnwrap(store.pendingDispatches.pending.first)
@@ -112,11 +213,29 @@ final class DispatchTimeoutTests: XCTestCase {
         XCTAssertEqual(row.knownSessions, [], "no session was listed when it was sent")
         XCTAssertEqual(store.daemonTimeouts, 1)
 
+        // The relay asking for a subscription is not the daemon answering: the count stays.
+        UnansweredProtocol.fixture.set(.status(402))
+        store.dispatchPrompt = "a prompt the relay turns away"
+        await store.dispatchTask()
+        XCTAssertEqual(store.pendingDispatches.pending.first?.failureCause, .refused)
+        XCTAssertEqual(store.daemonTimeouts, 1, "only the daemon's own answer clears a slow daemon")
+        XCTAssertFalse(PoolStore.isDaemonAnswer(VaporClientError.subscriptionRequired(upgradeURL: nil, message: nil)))
+        XCTAssertFalse(PoolStore.isDaemonAnswer(VaporClientError.unauthorized))
+        XCTAssertFalse(PoolStore.isDaemonAnswer(VaporClientError.requestTimedOut(.relay)))
+        XCTAssertFalse(PoolStore.isDaemonAnswer(VaporClientError.httpError(statusCode: 504, message: "")))
+        XCTAssertFalse(PoolStore.isDaemonAnswer(URLError(.networkConnectionLost)))
+        XCTAssertTrue(PoolStore.isDaemonAnswer(VaporClientError.httpError(statusCode: 500, message: "")))
+
         UnansweredProtocol.fixture.set(.dropped)
         store.dispatchPrompt = "another prompt"
         await store.dispatchTask()
         XCTAssertEqual(store.pendingDispatches.pending.first?.failureCause, .timedOut, "it may have been sent before the drop")
         XCTAssertEqual(store.daemonTimeouts, 1, "a dropped connection says nothing about a slow daemon")
+
+        UnansweredProtocol.fixture.set(.status(500))
+        store.dispatchPrompt = "a prompt the daemon refuses"
+        await store.dispatchTask()
+        XCTAssertEqual(store.daemonTimeouts, 0, "the daemon answered, with an error")
     }
 
     @MainActor
@@ -137,16 +256,27 @@ final class DispatchTimeoutTests: XCTestCase {
     func testARetryRecordsTheSessionsListedThenAndRunsOnlyOnItsOwnConnection() async throws {
         let (store, session) = makeStore()
         defer { session.invalidateAndCancel() }
+        loadSessionList(store)
         await store.dispatchTask()
         let row = try XCTUnwrap(store.pendingDispatches.pending.first)
-        let listed = TaskRecord(id: "task-other", prompt: "something else", title: "other", provider: .claude,
-                                cwd: "/src/vapor", project: "vapor", rexSession: "vapor", state: .working, headline: "",
-                                createdAtSecs: row.sentAtSecs, updatedAtSecs: row.sentAtSecs)
-        store.state.tasks = [listed]
+        // Only a session that could be confused with the prompt is recorded: one with the
+        // same text. This one is from long before, so the row does not take it.
+        let same = self.session("task-same", createdAt: row.sentAtSecs - 86_400)
+        var onAnotherMac = self.session("task-same", createdAt: row.sentAtSecs - 86_400)
+        onAnotherMac.hostId = "mini"
+        store.state.tasks = [same, onAnotherMac, self.session("task-other", prompt: "something else", createdAt: row.sentAtSecs)]
+        XCTAssertEqual(store.visiblePendingDispatches.map(\.id), [row.id])
 
         await store.retryDispatch(row.id)
         XCTAssertEqual(UnansweredProtocol.fixture.requests("/dispatch"), 2)
-        XCTAssertEqual(store.pendingDispatches.pending.first?.knownSessions, ["task-other"])
+        XCTAssertEqual(store.pendingDispatches.pending.first?.knownSessions, ["task-same", "mini:task-same"],
+                       "told apart by Mac, since an id is unique on one Mac only")
+
+        // With the list stale, a retry records nothing.
+        store.sessionsLoaded = false
+        await store.retryDispatch(row.id)
+        XCTAssertNil(store.pendingDispatches.pending.first?.knownSessions)
+        XCTAssertEqual(UnansweredProtocol.fixture.requests("/dispatch"), 3)
 
         // A row sent on another connection is neither listed nor sent from here.
         var ledger = PendingDispatchLedger()
@@ -157,8 +287,9 @@ final class DispatchTimeoutTests: XCTestCase {
         store.pendingDispatches = ledger
         XCTAssertTrue(store.visiblePendingDispatches.isEmpty)
         await store.retryDispatch("dispatch-relay")
-        XCTAssertEqual(UnansweredProtocol.fixture.requests("/dispatch"), 2, "nothing was sent")
+        XCTAssertEqual(UnansweredProtocol.fixture.requests("/dispatch"), 3, "nothing was sent")
         XCTAssertEqual(store.pendingDispatches.unsettled.map(\.id), ["dispatch-relay"], "it is kept for its own connection")
+        XCTAssertTrue(store.pendingDispatches.isIdle(on: store.connectionMode.connectionKey), "and does not hold up the list")
     }
 
     @MainActor
@@ -185,8 +316,10 @@ final class DispatchTimeoutTests: XCTestCase {
     @MainActor
     func testAPromptQueuedWhenTheAppQuitComesBackAsUnanswered() throws {
         let file = folder.appendingPathComponent(PendingDispatchFile.fileName)
+        let now = UInt64(Date().timeIntervalSince1970)
         let queued = PendingDispatch(id: "dispatch-kept", prompt: "write the release notes", composerText: "write the release notes",
-                                     project: "vapor", provider: .codex, hostId: nil, createdAtSecs: 1_765_000_000)
+                                     project: "vapor", provider: .codex, hostId: nil, connection: "local:http://127.0.0.1:7845",
+                                     knownSessions: [], createdAtSecs: now - 30)
         try PendingDispatchFile.save([queued], to: file)
 
         let (store, session) = makeStore(file: file, prompt: "")
@@ -199,12 +332,46 @@ final class DispatchTimeoutTests: XCTestCase {
         // Its session, opened while the app was away, replaces it when the list loads.
         let opened = TaskRecord(id: "task-kept", prompt: "write the release notes", title: "notes", provider: .codex,
                                 cwd: "/src/vapor", project: "vapor", rexSession: "vapor", state: .working, headline: "",
-                                createdAtSecs: 1_765_000_002, updatedAtSecs: 1_765_000_002)
+                                createdAtSecs: now - 28, updatedAtSecs: now - 28)
         store.state.tasks = [opened]
+        XCTAssertEqual(store.pendingDispatches.pending.count, 1, "not before the list is known to be whole")
+        loadSessionList(store)
         XCTAssertTrue(store.pendingDispatches.pending.isEmpty)
         XCTAssertEqual(store.pendingDispatches.rowKey(for: opened), "dispatch-kept")
         store.flushPendingDispatches()
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    @MainActor
+    func testRowsSentOnAnotherConnectionGoAfterAWeek() throws {
+        let file = folder.appendingPathComponent(PendingDispatchFile.fileName)
+        let now = UInt64(Date().timeIntervalSince1970)
+        func kept(_ id: String, connection: String?, days: UInt64) -> PendingDispatch {
+            PendingDispatch(id: id, prompt: "prompt \(id)", composerText: "prompt \(id)", project: nil, provider: .claude, hostId: nil,
+                            connection: connection, createdAtSecs: now - days * 86_400, phase: .failed("no answer", .timedOut))
+        }
+        try PendingDispatchFile.save([
+            kept("relay-new", connection: "relay:vapor.town", days: 1),
+            kept("relay-old", connection: "relay:vapor.town", days: 8),
+            kept("unknown-old", connection: nil, days: 8),
+            kept("unknown-new", connection: nil, days: 1),
+            kept("here-old", connection: "local:http://127.0.0.1:7845", days: 8),
+        ], to: file)
+
+        let (store, session) = makeStore(file: file, prompt: "")
+        defer { session.invalidateAndCancel() }
+        XCTAssertEqual(store.pendingDispatches.pending.map(\.id), ["relay-new", "unknown-new", "here-old"],
+                       "a row nothing lists is dropped after a week; this connection's own stays until dismissed")
+        XCTAssertEqual(store.visiblePendingDispatches.map(\.id), ["unknown-new", "here-old"],
+                       "a row with no recorded connection is listed so that it can be dismissed")
+        store.flushPendingDispatches()
+        XCTAssertEqual(PendingDispatchFile.load(from: file).0.map(\.id), ["relay-new", "unknown-new", "here-old"])
+
+        store.dismissPendingDispatch("unknown-new")
+        store.dismissPendingDispatch("here-old")
+        XCTAssertTrue(store.pendingDispatches.isIdle(on: store.connectionMode.connectionKey),
+                      "the relay's row does not keep the list reconciling here")
+        XCTAssertFalse(store.pendingDispatches.isIdle)
     }
 
     @MainActor

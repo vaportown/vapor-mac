@@ -67,11 +67,14 @@ final class PoolStore {
             // link it to its queued row right away so the two never show side by side.
             // Free once dispatched sessions are done, and never reads `oldValue`, which
             // would copy the state on every change.
-            guard !pendingDispatches.isIdle else { return }
-            var ledger = pendingDispatches
-            ledger.reconcile(tasks: state.tasks, scope: dispatchScope)
-            if ledger != pendingDispatches { pendingDispatches = ledger }
+            reconcileDispatches()
         }
+    }
+    /// The session list was loaded on the connection in use. Until then nothing is known
+    /// about which sessions exist: a prompt records no listed sessions, no session is
+    /// taken for an unanswered prompt, and no row says that no session opened.
+    var sessionsLoaded = false {
+        didSet { if sessionsLoaded != oldValue { reconcileDispatches() } }
     }
     /// Prompts sent but not yet answered, listed as "Queued" the moment they are sent.
     var pendingDispatches = PendingDispatchLedger() {
@@ -268,7 +271,8 @@ final class PoolStore {
     private let findBrowserExecutable: () -> String?
     private let startBrowserService: (String) async throws -> Void
     private let installBrowser: () throws -> Void
-    private let connectionModeOverride: RelayConnectionMode?
+    /// A fixed connection for a test, which can change it to stand for the person switching.
+    @ObservationIgnored var connectionModeOverride: RelayConnectionMode?
     private let localResetActions: LocalResetActions?
     private let keychain = KeychainTokenStore()
     private var wsLoopTask: Task<Void, Never>?
@@ -440,7 +444,10 @@ final class PoolStore {
         if !dispatchFile.restored.isEmpty {
             var ledger = PendingDispatchLedger()
             ledger.restore(dispatchFile.restored, interruptedMessage: PendingDispatchFile.interruptedMessage)
-            keptDispatches = ledger.unsettled
+            // A row sent on a connection that is not in use is never listed, so nothing
+            // could clear it: it goes after a week.
+            ledger.dropStale(nowSecs: UInt64(Date().timeIntervalSince1970), connection: connectionMode.connectionKey)
+            keptDispatches = dispatchFile.restored
             pendingDispatches = ledger
             recorder.record(level: .info, event: "dispatch_rows_restored", detail: "rows=\(ledger.pending.count)")
         }
@@ -459,10 +466,33 @@ final class PoolStore {
         dispatchFile.flush()
     }
 
-    /// The connection in use and the Macs it reaches: a queued prompt is listed, matched
-    /// to a session, and retried only on the connection it was sent on.
+    /// The connection in use, the Macs it reaches, and whether its session list is
+    /// current: a queued prompt is matched to a session and retried only on the
+    /// connection it was sent on.
     var dispatchScope: PendingDispatchLedger.Scope {
-        PendingDispatchLedger.Scope(connection: connectionMode.connectionKey, hostCount: state.hosts.count)
+        PendingDispatchLedger.Scope(connection: connectionMode.connectionKey, hostCount: state.hosts.count,
+                                    sessionsCurrent: sessionsCurrent)
+    }
+
+    /// The session list is loaded on this connection and kept up to date by it.
+    var sessionsCurrent: Bool { isConnected && sessionsLoaded }
+
+    /// Brings the queued prompts up to date with the listed sessions. Free while there
+    /// is nothing on this connection to match.
+    private func reconcileDispatches() {
+        guard !pendingDispatches.isIdle(on: connectionMode.connectionKey) else { return }
+        var ledger = pendingDispatches
+        ledger.reconcile(tasks: state.tasks, scope: dispatchScope)
+        if ledger != pendingDispatches { pendingDispatches = ledger }
+    }
+
+    /// The listed sessions that could be confused with a prompt sent at this moment: the
+    /// ones with the same text. Nil while the list is not current, which is not evidence.
+    private func listedSessions(withPrompt prompt: String) -> Set<String>? {
+        guard sessionsCurrent else { return nil }
+        return Set(state.tasks.lazy
+            .filter { $0.prompt.trimmingCharacters(in: .whitespacesAndNewlines) == prompt }
+            .map(\.hostIdentity))
     }
 
     /// The queued and failed prompts to draw: the ones sent on this connection, for the
@@ -667,6 +697,7 @@ final class PoolStore {
         }
         isSyncingUsage = false
         taskMutationGeneration &+= 1
+        sessionsLoaded = false
         state.tasks = []
         state.projects = []
         state.hosts = []
@@ -835,6 +866,7 @@ final class PoolStore {
         cloudToken = nil
         cloudBilling = nil
         useCloudRelay = false
+        sessionsLoaded = false
         state = PoolState()
         removeRelayDispatches()
         PoolReducer.clearSubscriptionRequired(state: &state)
@@ -847,6 +879,8 @@ final class PoolStore {
     /// or matched. Prompts sent to a local daemon stay.
     private func removeRelayDispatches() {
         pendingDispatches.removeAll { $0.connection?.hasPrefix(RelayConnectionMode.relayKeyPrefix) != false }
+        // The copy of an unreadable file can hold the relay's prompts too.
+        dispatchFile.removeAside()
     }
 
     func signOutOfCloud() {
@@ -881,6 +915,7 @@ final class PoolStore {
         cloudToken = nil
         cloudBilling = nil
         useCloudRelay = false
+        sessionsLoaded = false
         state = PoolState()
         removeRelayDispatches()
         PoolReducer.clearSubscriptionRequired(state: &state)
@@ -1034,6 +1069,12 @@ final class PoolStore {
         let result = feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
         if result.needsBaseline { activeConnection?.refresh() }
         switch frame.change {
+        // The list goes stale while the connection is down; the next whole list renews it.
+        case .connecting, .reconnecting, .stopped: sessionsLoaded = false
+        default: break
+        }
+        if result.loadedSessionList { sessionsLoaded = true }
+        switch frame.change {
         case .connected:
             if let shown = errorMessage, shown == connectionErrorMessage { errorMessage = nil }
             connectionErrorMessage = nil
@@ -1050,6 +1091,7 @@ final class PoolStore {
                 // Queued and failed prompts stay until the sign-in is confirmed expired
                 // (`expireCloudSession`): a 401 can be a passing error, and they are also
                 // what is kept on disk.
+                sessionsLoaded = false
                 state = PoolState()
                 handleCloudUnauthorized()
             case .subscriptionRequired(let url, _): PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
@@ -1121,6 +1163,7 @@ final class PoolStore {
 
             if case .success(let tasks) = tasksRes, self.taskMutationGeneration == startGeneration {
                 PoolReducer.setTasks(state: &self.state, tasks: tasks)
+                if activeClient.mode == self.connectionMode { self.sessionsLoaded = true }
                 // The menu bar count comes from the task list, which only this request
                 // carries in full: sessions already waiting when the app starts or
                 // reconnects must show at once.
@@ -1147,15 +1190,16 @@ final class PoolStore {
         guard ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
         if explainMissingRexIfNeeded() { return }
+        let prompt = ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments)
         let pending = PendingDispatch(
-            prompt: ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments),
+            prompt: prompt,
             composerText: dispatchPrompt,
             attachments: composerAttachments,
             project: selectedProject,
             provider: selectedProvider,
             hostId: state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil),
             connection: connectionMode.connectionKey,
-            knownSessions: Set(state.tasks.map(\.id)),
+            knownSessions: listedSessions(withPrompt: prompt),
             createdAtSecs: UInt64(Date().timeIntervalSince1970)
         )
         pendingDispatches.enqueue(pending)
@@ -1168,9 +1212,9 @@ final class PoolStore {
     /// Sends a failed queued row again.
     func retryDispatch(_ id: String) async {
         // A prompt is retried only on the connection it was sent on; elsewhere it is not listed.
-        guard pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).contains(where: { $0.id == id }),
+        guard let row = pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).first(where: { $0.id == id }),
               let pending = pendingDispatches.requeue(id, nowSecs: UInt64(Date().timeIntervalSince1970),
-                                                      knownSessions: Set(state.tasks.map(\.id))) else { return }
+                                                      knownSessions: listedSessions(withPrompt: row.prompt)) else { return }
         await send(pending)
     }
 
@@ -1205,7 +1249,8 @@ final class PoolStore {
                 let thisMac = try? await VaporClient(mode: .local(self.endpoint), session: self.session, useNativeTransport: self.useNativeTransport)
                     .fetchHosts().first?.hostId
                 guard connectionMode == destination.mode, !Task.isCancelled else {
-                    pendingDispatches.remove(pending.id)
+                    // Nothing was sent. The prompt stays on the connection it was meant for.
+                    pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
                     return
                 }
                 guard let thisMac, target == nil || target == thisMac,
@@ -1227,14 +1272,16 @@ final class PoolStore {
                 hostId: target
             )
             let resp = try await destination.dispatchTask(req)
-            // The person switched to another daemon meanwhile: this row belongs to none shown.
+            var task = resp.task
+            if task.hostId == nil { task.hostId = target }
+            // The person switched to another daemon meanwhile. The reply named the
+            // prompt's session, so the row is accounted for; the session is listed on
+            // the connection it was sent on.
             guard destination.mode == connectionMode, !Task.isCancelled else {
-                pendingDispatches.remove(pending.id)
+                pendingDispatches.resolve(pending.id, with: task)
                 return
             }
             noteDaemonAnswered()
-            var task = resp.task
-            if task.hostId == nil { task.hostId = target }
             // Link first, then insert: the session is drawn under the queued row's key from
             // its first frame, so the list morphs the row instead of swapping it.
             pendingDispatches.resolve(pending.id, with: task)
@@ -1256,7 +1303,14 @@ final class PoolStore {
             refreshTasksAndProjects()
         } catch {
             guard destination.mode == connectionMode else {
-                pendingDispatches.remove(pending.id)
+                // The person switched to another daemon before an answer. The prompt may
+                // have been taken, so the row is kept on its own connection, unanswered,
+                // unless the answer was a known failure.
+                let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
+                let cause = cancelled ? .timedOut : Self.dispatchFailureCause(error)
+                pendingDispatches.fail(pending.id, message: cause.mayStillStart ? Self.switchedBeforeAnswerMessage : error.localizedDescription,
+                                       cause: cause)
+                recorder.record(level: .warn, event: "dispatch_task_failed", detail: "cause=\(cause.rawValue) connection_changed")
                 return
             }
             let message: String
@@ -1269,6 +1323,7 @@ final class PoolStore {
                 // with Retry; if the sign-in is confirmed expired, `expireCloudSession`
                 // takes the relay's rows away.
                 pendingDispatches.fail(pending.id, message: error.localizedDescription, cause: .refused, tasks: state.tasks)
+                reconcileDispatches()
                 handleCloudUnauthorized()
                 return
             default:
@@ -1277,11 +1332,13 @@ final class PoolStore {
             }
             let cause = Self.dispatchFailureCause(error)
             pendingDispatches.fail(pending.id, message: message, cause: cause, tasks: state.tasks)
+            // The session the row was shown as is free: an unanswered row may take it.
+            reconcileDispatches()
             recorder.record(level: .error, event: "dispatch_task_failed", detail: "cause=\(cause.rawValue) \(message)",
                             ms: Int(Date().timeIntervalSince(start) * 1000))
             if Self.isDaemonTimeout(error) {
                 noteDaemonTimeout()
-            } else if cause == .refused {
+            } else if Self.isDaemonAnswer(error) {
                 noteDaemonAnswered()
             }
             // The daemon may have taken the prompt after all: look for its session.
@@ -1293,6 +1350,21 @@ final class PoolStore {
     private static func isConnectionFailure(_ error: Error) -> Bool {
         if case VaporClientError.transportUnavailable = error { return true }
         return error is URLError
+    }
+
+    static let switchedBeforeSendMessage = "The connection changed before this prompt was sent."
+    static let switchedBeforeAnswerMessage = "The connection changed before the daemon answered."
+
+    /// The daemon itself answered with an error. A relay that asks for a subscription or
+    /// a sign-in, a request that never connected, and a timeout say nothing about it.
+    static func isDaemonAnswer(_ error: Error) -> Bool {
+        switch error {
+        case VaporClientError.subscriptionRequired, VaporClientError.unauthorized, VaporClientError.transportUnavailable,
+             VaporClientError.requestTimedOut:
+            return false
+        case let error as VaporClientError: return !error.isGatewayTimeout
+        default: return false
+        }
     }
 
     /// Whether a failed dispatch is a known failure or an unanswered request.
@@ -1647,7 +1719,7 @@ final class PoolStore {
                 return
             }
             if !userInitiated { autoSyncFailures += 1 }
-            if Self.isDaemonTimeout(error) { noteDaemonTimeout() } else { noteDaemonAnswered() }
+            if Self.isDaemonTimeout(error) { noteDaemonTimeout() } else if Self.isDaemonAnswer(error) { noteDaemonAnswered() }
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             recorder.record(
                 level: .warn,
