@@ -5,15 +5,17 @@ Usage: check-budgets.py BUDGETS_JSON TEST_BINARY [SUITE BUDGET_KEY]
 
 TEST_BINARY is the built Linux XCTest executable. SUITE (default VaporMacCoreTests) is
 the test target to time. BUDGET_KEY (default core_test_ms) names its class-sum budget;
-the wall-time budget has the same name with `_wall` before `_ms`. Either may be absent
-from budgets.json. A budget belongs to the run whose SUITE matches its "suite" field,
-which defaults to VaporMacCoreTests.
+the overhead budget has the same name with `_overhead` before `_ms`. Either may be
+absent from budgets.json. A budget belongs to the run whose SUITE matches its "suite"
+field, which defaults to VaporMacCoreTests.
 
 The target runs three times. Hosted runners stall a process in 100 ms steps, and a
 stall lands in a different test class each run, so the class-sum figure adds up, over
 the test classes, each class's fastest time across the three runs: a stall is dropped,
-and a real regression is in every run. The wall figure is the fastest whole run, which
-also sees time spent between classes. PERF_METRIC lines are read from the first run.
+and a real regression is in every run. The overhead figure is the time outside test classes
+(process start, XCTest set-up, gaps between classes, exit): the smallest, across the
+runs, of a run's wall time minus its own class sum. PERF_METRIC lines are read from the
+first run. A skipped test counts as run, with the time its class reported.
 
 The build, `swift test`'s package loading, and test discovery are outside every timing.
 Each run writes its log to a file, has 60 s to finish, and its log is printed when it
@@ -26,6 +28,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 DEFAULT_SUITE = "VaporMacCoreTests"
@@ -35,8 +38,8 @@ RUN_TIMEOUT_S = 60
 USAGE = "usage: check-budgets.py BUDGETS_JSON TEST_BINARY [SUITE BUDGET_KEY]"
 
 CLASS_RESULT = re.compile(
-    r"Test Suite '([^']+)' (passed|failed) at [^\n]*\n\s*Executed (\d+) tests?, with (\d+) failures? "
-    r"\((\d+) unexpected\) in ([0-9.]+) \("
+    r"Test Suite '([^']+)' (passed|failed) at [^\n]*\n\s*Executed (\d+) tests?, with "
+    r"(?:(\d+) tests? skipped and )?(\d+) failures? \((\d+) unexpected\) in ([0-9.]+) \("
 )
 
 
@@ -54,14 +57,14 @@ def runner_cpu():
     return f"{model} ({os.cpu_count()} logical CPUs)"
 
 
-def wall_key(key):
-    """The wall-time budget key that goes with a class-sum key."""
-    return key[: -len("_ms")] + "_wall_ms" if key.endswith("_ms") else key + "_wall"
+def overhead_key(key):
+    """The overhead budget key that goes with a class-sum key."""
+    return key[: -len("_ms")] + "_overhead_ms" if key.endswith("_ms") else key + "_overhead"
 
 
 def listed_tests(list_output, suite=DEFAULT_SUITE):
-    """The tests of `suite` in the binary's `--list-tests` output."""
-    return re.findall(rf"^({re.escape(suite)}\.[A-Za-z0-9_]+/[A-Za-z0-9_]+)$", list_output, re.MULTILINE)
+    """The tests of `suite` in the binary's `--list-tests` output, whatever their characters."""
+    return re.findall(rf"^({re.escape(suite)}\.[^/\s]+/\S+)$", list_output, re.MULTILINE)
 
 
 def suite_classes(list_output, suite=DEFAULT_SUITE):
@@ -70,12 +73,12 @@ def suite_classes(list_output, suite=DEFAULT_SUITE):
 
 
 def class_times(log, classes):
-    """Each listed class's duration in ms, and the 'Selected tests' (executed, failures)."""
+    """Each listed class's ms, and the 'Selected tests' (executed, skipped, failures) or None."""
     short = {c.split(".", 1)[1] for c in classes}
     times, total = {}, None
-    for name, _, executed, failures, _, seconds in CLASS_RESULT.findall(log):
+    for name, _, executed, skipped, failures, _, seconds in CLASS_RESULT.findall(log):
         if name == "Selected tests":
-            total = (int(executed), int(failures))
+            total = (int(executed), int(skipped or 0), int(failures))
         elif name in short:
             times[name] = float(seconds) * 1000
     return times, total
@@ -91,7 +94,7 @@ def check_run(run, classes, listed_count):
     if total is None:
         problems.append("no 'Selected tests' summary in the log")
     else:
-        executed, failures = total
+        executed, _, failures = total
         if executed == 0 or executed != listed_count:
             problems.append(f"ran {executed} tests, but the listing has {listed_count}")
         if failures:
@@ -103,14 +106,21 @@ def check_run(run, classes, listed_count):
 
 
 def figures(runs, classes):
-    """(class-sum ms, fastest wall ms, {class: [ms per run]}) for healthy runs."""
-    per_class = {}
-    for _, _, log, _ in runs:
+    """(class-sum ms, overhead ms, {class: [ms per run]}, [(wall, class sum) per run])."""
+    per_class, per_run = {}, []
+    for _, wall_ms, log, _ in runs:
         times, _ = class_times(log, classes)
         for name, ms in times.items():
             per_class.setdefault(name, []).append(ms)
+        per_run.append((wall_ms, sum(times.values())))
     class_sum = sum(min(v) for v in per_class.values())
-    return round(class_sum), min(r[1] for r in runs), per_class
+    overhead = min(wall - run_sum for wall, run_sum in per_run)
+    return round(class_sum), round(overhead), per_class, per_run
+
+
+def skipped(runs, classes):
+    """The most tests any run skipped."""
+    return max((class_times(log, classes)[1] or (0, 0, 0))[1] for _, _, log, _ in runs)
 
 
 def perf_metrics(log):
@@ -118,17 +128,27 @@ def perf_metrics(log):
 
 
 def run_binary(binary, classes):
-    """Run the selected classes once with a timeout: (passed, wall_ms, log, timed_out)."""
+    """Run the selected classes once: (passed, wall_ms, log, timed_out).
+
+    The wait blocks on the child's exit, so the wall time is not rounded up to a polling
+    step; a timer kills the child after RUN_TIMEOUT_S.
+    """
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
         start = time.monotonic()
-        try:
-            code = subprocess.run([binary, ",".join(classes)], stdout=log, stderr=subprocess.STDOUT, timeout=RUN_TIMEOUT_S).returncode
-            timed_out = False
-        except subprocess.TimeoutExpired:
-            code, timed_out = None, True
-        wall_ms = int(round((time.monotonic() - start) * 1000))
+        child = subprocess.Popen([binary, ",".join(classes)], stdout=log, stderr=subprocess.STDOUT)
+        killed = threading.Event()
+
+        def kill():
+            killed.set()
+            child.kill()
+
+        timer = threading.Timer(RUN_TIMEOUT_S, kill)
+        timer.start()
+        code = child.wait()
+        wall_ms = (time.monotonic() - start) * 1000
+        timer.cancel()
         log.seek(0)
-        return code == 0, wall_ms, log.read(), timed_out
+        return code == 0 and not killed.is_set(), wall_ms, log.read(), killed.is_set()
 
 
 def suite_budgets(budgets, suite=DEFAULT_SUITE):
@@ -176,8 +196,8 @@ def main(argv):
     suite, key = (argv[3], argv[4]) if len(argv) == 5 else (DEFAULT_SUITE, DEFAULT_BUDGET)
     budgets = json.load(open(budgets_path, encoding="utf-8"))
     mine = suite_budgets(budgets, suite)
-    if key not in mine and wall_key(key) not in mine:
-        print(f"budgets.json has neither {key} nor {wall_key(key)} for {suite}.", file=sys.stderr)
+    if key not in mine and overhead_key(key) not in mine:
+        print(f"budgets.json has neither {key} nor {overhead_key(key)} for {suite}.", file=sys.stderr)
         return 2
     if not (os.path.isfile(binary) and os.access(binary, os.X_OK)):
         print(f"{binary} is not an executable test binary; this check runs on Linux.", file=sys.stderr)
@@ -196,7 +216,7 @@ def main(argv):
     for i in range(RUNS):
         run = run_binary(binary, classes)
         runs.append(run)
-        print(f"::group::{suite} run {i + 1}: {run[1]} ms")
+        print(f"::group::{suite} run {i + 1}: {run[1]:.1f} ms")
         print(run[2], end="" if run[2].endswith("\n") else "\n")
         print("::endgroup::")
         problems = [f"run {i + 1}: {p}" for p in check_run(run, classes, listed_count)]
@@ -208,14 +228,18 @@ def main(argv):
         lines += ["**Failed:** " + "; ".join(problems), ""]
         passed = False
     else:
-        class_sum, wall, per_class = figures(runs, classes)
-        measured = {key: float(class_sum), wall_key(key): float(wall)}
+        class_sum, overhead, per_class, per_run = figures(runs, classes)
+        measured = {key: float(class_sum), overhead_key(key): float(overhead)}
         measured.update(perf_metrics(runs[0][2]))
         rows, failed = budget_rows(budgets, measured, suite)
         passed = not failed
         lines += [
-            f"Wall time per run: {', '.join(f'{r[1]} ms' for r in runs)}; fastest {wall} ms.",
-            f"Class sum (each class's fastest run): {class_sum} ms. PERF_METRIC values are from run 1.",
+            "| Run | Wall | Class sum | Overhead |",
+            "| :--- | ---: | ---: | ---: |",
+            *(f"| {i + 1} | {w:.1f} ms | {c:.1f} ms | {w - c:.1f} ms |" for i, (w, c) in enumerate(per_run)),
+            "",
+            f"Class sum (each class's fastest run): {class_sum} ms. Overhead (smallest run): {overhead} ms. "
+            f"Skipped tests: {skipped(runs, classes)}, counted as run. PERF_METRIC values are from run 1.",
             "",
             "| Metric | Actual | Max Budget | Burn-Down Goal | Status |",
             "| :--- | ---: | ---: | ---: | :---: |",
