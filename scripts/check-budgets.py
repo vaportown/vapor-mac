@@ -90,7 +90,9 @@ def budget_rows(budgets, measured):
         val = measured[key]
         ok = val <= mx
         headroom = (mx - val) / mx if mx > 0 else 0.0
-        status = "FAIL" if not ok else ("RATCHET" if headroom >= budgets.get("ratchetHeadroomRatio", 0.2) else "OK")
+        # A budget with "ratchet": false sits at its intended limit; headroom is not a hint to lower it.
+        ratchet = spec.get("ratchet", True) and headroom >= budgets.get("ratchetHeadroomRatio", 0.2)
+        status = "FAIL" if not ok else ("RATCHET" if ratchet else "OK")
         failed = failed or not ok
         val_str = f"{int(round(val))}" if unit == "ms" else f"{val:.2f}"
         rows.append(f"| `{key}` | **{val_str} {unit}** | <= {mx:g} {unit} | {goal} {unit} | {status} |")

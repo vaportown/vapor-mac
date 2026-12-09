@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """The core_test_ms decision: time again only when over, judge the fastest, fail on any test failure."""
 import importlib.util
+import json
 from pathlib import Path
 import unittest
 
@@ -9,7 +10,10 @@ spec = importlib.util.spec_from_file_location("check_budgets", ROOT / "scripts/c
 check_budgets = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check_budgets)
 
-MAX_MS = 3500
+BUDGETS = json.loads((ROOT / "budgets.json").read_text(encoding="utf-8"))
+MAX_MS = BUDGETS["budgets"]["core_test_ms"]["max"]
+# The slowest reading of the span on the slowest runner class seen when the limit was set.
+SLOWEST_MS = 1001
 
 
 def runs(*results):
@@ -33,34 +37,49 @@ def decide(*results):
 
 class CoreTestDecisionTests(unittest.TestCase):
     def test_a_run_within_the_budget_is_timed_once(self):
-        self.assertEqual(decide((True, 1200)), (True, [1200]))
+        self.assertEqual(decide((True, 900)), (True, [900]))
 
     def test_all_three_runs_over_the_budget_fail(self):
-        self.assertEqual(decide((True, 3600), (True, 3700), (True, 3501)), (False, [3600, 3700, 3501]))
+        self.assertEqual(decide((True, MAX_MS + 100), (True, MAX_MS + 200), (True, MAX_MS + 1)), (False, [MAX_MS + 100, MAX_MS + 200, MAX_MS + 1]))
 
     def test_one_run_under_the_budget_passes_and_stops_the_retries(self):
-        self.assertEqual(decide((True, 3700), (True, 3100), (True, 9999)), (True, [3700, 3100]))
+        self.assertEqual(decide((True, MAX_MS + 200), (True, MAX_MS - 400), (True, 9999)), (True, [MAX_MS + 200, MAX_MS - 400]))
 
     def test_a_run_at_the_budget_passes(self):
-        self.assertEqual(decide((True, 3500)), (True, [3500]))
+        self.assertEqual(decide((True, MAX_MS)), (True, [MAX_MS]))
 
     def test_a_test_failure_fails_regardless_of_time(self):
         self.assertEqual(decide((False, 900)), (False, [900]))
-        self.assertEqual(decide((True, 3700), (False, 1000)), (False, [3700, 1000]))
+        self.assertEqual(decide((True, MAX_MS + 200), (False, 600)), (False, [MAX_MS + 200, 600]))
 
     def test_the_failing_runs_log_is_kept(self):
-        run_once, _ = runs((True, 3700), (False, 1000))
+        run_once, _ = runs((True, MAX_MS + 200), (False, 600))
         _, failed_log = check_budgets.time_runs(run_once, MAX_MS)
         self.assertEqual(failed_log, "run 2\n")
 
     def test_the_fastest_reading_goes_in_the_table(self):
-        budgets = {"budgets": {"core_test_ms": {"max": MAX_MS, "unit": "ms", "goal": 1500}}}
-        rows, failed = check_budgets.budget_rows(budgets, {"core_test_ms": 3501.0})
+        budgets = {"budgets": {"core_test_ms": {"max": MAX_MS, "unit": "ms", "goal": 800}}}
+        rows, failed = check_budgets.budget_rows(budgets, {"core_test_ms": MAX_MS + 1.0})
         self.assertTrue(failed)
         self.assertIn("FAIL", rows[0])
         rows, failed = check_budgets.budget_rows(budgets, {})
         self.assertTrue(failed)
         self.assertIn("MISSING", rows[0])
+
+    def test_a_700_ms_regression_on_the_slowest_runner_fails(self):
+        slow = SLOWEST_MS + 700
+        self.assertEqual(decide((True, slow), (True, slow), (True, slow)), (False, [slow, slow, slow]))
+
+    def test_the_core_budget_is_not_marked_for_ratcheting(self):
+        rows, failed = check_budgets.budget_rows(
+            {"budgets": {"core_test_ms": BUDGETS["budgets"]["core_test_ms"]}}, {"core_test_ms": 600.0}
+        )
+        self.assertFalse(failed)
+        self.assertIn("| OK |", rows[0])
+        rows, _ = check_budgets.budget_rows(
+            {"budgets": {"x": {"max": 100, "unit": "us", "goal": 50}}}, {"x": 10.0}
+        )
+        self.assertIn("RATCHET", rows[0])
 
     def test_discovery_keeps_only_the_core_suite(self):
         listing = (
