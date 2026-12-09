@@ -1,1 +1,1 @@
-- Time-sensitive notifications rest on a fully validated app: the signing profile now lists Vapor's app group.
+- Needs-you notifications can break through Focus: macOS now fully validates Vapor's time-sensitive permission.
