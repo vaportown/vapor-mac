@@ -209,6 +209,9 @@ public final class RealtimeDictationEngine {
     public static let quietTroughPeakThreshold: Float = 0.0005
 
     public private(set) var isRecording = false
+    /// True while the audio input is held. It drops the moment capture stops, before the
+    /// rest of the recording is recognised.
+    public private(set) var isCapturingAudio = false
     public private(set) var committedText = ""
     public private(set) var uncommittedPreview = ""
     public private(set) var activeRecoveryFileURL: URL?
@@ -229,6 +232,10 @@ public final class RealtimeDictationEngine {
     public var onTranscriptUpdate: (@MainActor (_ committed: String, _ preview: String) -> Void)?
 
     public var onFinalizationProgress: (@MainActor (_ processedFrames: Int, _ totalFrames: Int) -> Void)?
+    /// The audio input stopped without `finishRecording`: a device went away or the
+    /// hardware engine stopped. `isRecording` is still true until `finishRecording` runs.
+    public var onCaptureLost: (@MainActor () -> Void)?
+    @ObservationIgnored private var configurationObserver: (any NSObjectProtocol)?
     private var processedFrames = 0
     private var interrupted = false
     public var framesAwaitingRecognition: Int { max(0, totalIngestedSamples - processedFrames) }
@@ -410,8 +417,11 @@ public final class RealtimeDictationEngine {
         onTranscriptUpdate?(committedText, uncommittedPreview)
     }
 
+    /// Stops capture and recognises what is left.
+    /// - Parameter keepRecoveryFile: keep the recovery recording after a clean finish, for a
+    ///   caller that could not deliver the text where it was asked for.
     @discardableResult
-    public func finishRecording() async -> String {
+    public func finishRecording(keepRecoveryFile: Bool = false) async -> String {
         guard isRecording else { return committedText }
         isFinishing = true
         stopHardwareAudioEngine()
@@ -439,7 +449,7 @@ public final class RealtimeDictationEngine {
         if let finishedPreview, !interrupted { appendCommitted(finishedPreview) }
         if lastError == nil { onFinalizationProgress?(totalIngestedSamples, totalIngestedSamples) }
         recoveryAudioFile = nil
-        if lastError == nil { closeAndRemoveRecoveryFile() }
+        if lastError == nil, !keepRecoveryFile { closeAndRemoveRecoveryFile() }
         onTranscriptUpdate?(committedText, "")
         isFinishing = false
         return committedText
@@ -499,6 +509,18 @@ public final class RealtimeDictationEngine {
             throw error
         }
         audioEngine = engine
+        isCapturingAudio = true
+        // A device change stops the hardware engine. Report it, so the control stops
+        // saying it listens and the caller finishes the recording.
+        configurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { [weak self] note in
+            let stopped = (note.object as? AVAudioEngine)?.isRunning == false
+            Task { @MainActor in
+                guard let self, stopped, self.isRecording, !self.isFinishing else { return }
+                self.onCaptureLost?()
+            }
+        }
     }
 
     private func drainMicrophone(_ delivery: MicrophoneDelivery, closing: Bool) {
@@ -532,7 +554,17 @@ public final class RealtimeDictationEngine {
         }
     }
 
+    /// Releases the audio input at once. `finishRecording` then recognises what was heard.
+    public func stopCapture() {
+        stopHardwareAudioEngine()
+    }
+
     private func stopHardwareAudioEngine() {
+        isCapturingAudio = false
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
+            self.configurationObserver = nil
+        }
         if let engine = audioEngine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()

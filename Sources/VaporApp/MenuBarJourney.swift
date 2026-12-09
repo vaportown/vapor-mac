@@ -18,7 +18,9 @@ enum MenuBarJourney {
         init(_ message: String) { self.message = message }
     }
 
-    static func startIfRequested(button: NSStatusBarButton?, panel: @escaping @MainActor () -> NSPanel?) {
+    /// `microphone` reports the audio input opening or closing the way the store does.
+    static func startIfRequested(button: NSStatusBarButton?, panel: @escaping @MainActor () -> NSPanel?,
+                                 microphone: @escaping @MainActor (Bool) -> Void) {
         guard let outputDirectory else { return }
         Task { @MainActor in
             do {
@@ -26,6 +28,7 @@ enum MenuBarJourney {
                     throw Failure("The menu bar button has no action or panel.")
                 }
                 try await replay(button, panel: panel, directory: outputDirectory)
+                try await replayRecordingMark(button, microphone: microphone, directory: outputDirectory)
                 Foundation.exit(0)
             } catch {
                 fputs("Menu bar journey failed: \(error.localizedDescription)\n", stderr)
@@ -85,6 +88,42 @@ enum MenuBarJourney {
         guard let recovered = visibleMainWindow else { throw Failure("The transparency recovery window disappeared") }
         try capture(recovered, file: directory.appendingPathComponent("03-transparent-panel-recovery.png"))
         print("Menu bar journey passed: hidden launch, offline panel, click and Escape dismissal, ordering loss, and transparent panel recovery.")
+    }
+
+    /// The red recording mark appears beside the icon while the input is held and goes when
+    /// it is released.
+    private static func replayRecordingMark(_ button: NSStatusBarButton, microphone: (Bool) -> Void,
+                                            directory: URL) async throws {
+        microphone(true)
+        try await wait("The recording mark did not appear") { hasRecordingMark(button) }
+        button.layoutSubtreeIfNeeded()
+        button.displayIfNeeded()
+        guard !button.bounds.isEmpty, let rep = button.bitmapImageRepForCachingDisplay(in: button.bounds) else {
+            throw Failure("No status button bitmap")
+        }
+        button.cacheDisplay(in: button.bounds, to: rep)
+        var red = false
+        for y in 0..<rep.pixelsHigh {
+            for x in 0..<rep.pixelsWide {
+                guard let color = rep.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), color.alphaComponent > 0.5 else { continue }
+                if color.redComponent > 0.6, color.greenComponent < 0.45, color.blueComponent < 0.45 { red = true }
+            }
+        }
+        guard red else { throw Failure("The status button shows no red recording mark") }
+        guard let png = rep.representation(using: .png, properties: [:]) else { throw Failure("Could not encode the button") }
+        try png.write(to: directory.appendingPathComponent("04-recording-mark.png"), options: .atomic)
+        microphone(false)
+        try await wait("The recording mark stayed after the input closed") { !hasRecordingMark(button) }
+        print("Menu bar journey passed: the recording mark follows the microphone.")
+    }
+
+    private static func hasRecordingMark(_ button: NSStatusBarButton) -> Bool {
+        let title = button.attributedTitle
+        var found = false
+        title.enumerateAttribute(.attachment, in: NSRange(location: 0, length: title.length)) { value, _, _ in
+            if value != nil { found = true }
+        }
+        return found
     }
 
     private static var visibleMainWindow: NSWindow? {

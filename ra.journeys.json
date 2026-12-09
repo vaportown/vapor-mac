@@ -109,6 +109,11 @@
           "action": "Close the recovery window, make the panel transparent, and press the menu bar icon again.",
           "expect": "Vapor opens a visible main window even though the transparent panel was ordered in.",
           "image": "03-transparent-panel-recovery.png"
+        },
+        {
+          "action": "Report the microphone open, then closed, to the menu bar item.",
+          "expect": "A small red dot appears beside the icon while the microphone is open and goes as soon as it closes.",
+          "image": "04-recording-mark.png"
         }
       ],
       "run": [
@@ -118,6 +123,7 @@
       "sources": [
         "Sources/VaporApp/AppDelegate.swift",
         "Sources/VaporApp/MenuBarJourney.swift",
+        "Sources/VaporApp/StatusItemBadge.swift",
         "scripts/replay-menu-bar.sh"
       ]
     },

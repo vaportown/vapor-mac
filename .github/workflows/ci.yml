@@ -29,6 +29,10 @@ jobs:
       - name: Test VaporMacCore (warnings-as-errors) & enforce budgets
         run: bash scripts/check-budgets.sh
 
+      # Built by the step above; kept out of the timed core_test_ms run.
+      - name: Test the speech control, insertion, and keys
+        run: swift test --skip-build --filter VaporMacSpeechTests
+
   detect-mac-changes:
     name: Detect macOS surface changes
     runs-on: ubuntu-latest

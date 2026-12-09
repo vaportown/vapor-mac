@@ -284,6 +284,103 @@ enum VaporComposerMetrics {
     }
 }
 
+// MARK: - Dictation bridge
+
+/// What a composer needs from the speech control: its state, the text waiting to be
+/// inserted, and where to report presses, typing, and insertions.
+struct ComposerSpeech {
+    /// Identifies the composer to the store. The coordinator reads it once, when the view is made.
+    var composerID = UUID()
+    var control = SpeechControl()
+    var insertion: SpeechInsertionRequest?
+    /// The composer that holds the recording's anchor.
+    var ownerID: UUID?
+    /// The caption: the newest words while listening.
+    var caption = ""
+    var levels: [Float] = []
+    var onToggle: (UUID) -> Void = { _ in }
+    var onHoldBegan: (UUID) -> Void = { _ in }
+    var onHoldEnded: (Bool) -> Void = { _ in }
+    var onTyped: () -> Void = {}
+    var onFocus: (UUID) -> Void = { _ in }
+    /// The composer's window lost the keyboard or the view left it.
+    var onFocusLost: () -> Void = {}
+    var onInserted: (UUID) -> Void = { _ in }
+    /// The words are in the text. Called at once; `onInserted` follows.
+    var onApplied: (UUID) -> Void = { _ in }
+    /// The composer is on screen. The closure reads its window for the owner check.
+    var onRegister: (UUID, @escaping @MainActor () -> SpeechOwnerWindow) -> UUID? = { _, _ in nil }
+    /// The composer left the screen.
+    var onUnregister: (UUID, UUID) -> Void = { _, _ in }
+}
+
+/// Puts spoken text into a composer's text view: tracks the anchor through edits, waits for
+/// an input method to commit, and applies each insertion as one undo step named Dictation.
+@MainActor
+final class ComposerSpeechInserter {
+    private(set) var anchor: SpeechAnchor?
+    private var appliedInsertion: UUID?
+    /// True while spoken text is applied, so the anchor ignores that edit.
+    private(set) var isInserting = false
+
+    /// Listening starts, or resumes, from the caret or selection as it is.
+    func listeningBegan(in textView: NSTextView) {
+        let selection = textView.selectedRange()
+        anchor = SpeechAnchor(selection: SpeechTextRange(location: selection.location, length: selection.length))
+    }
+
+    func follow(edit range: NSRange, replacement: String) {
+        guard !isInserting else { return }
+        anchor?.follow(
+            edit: SpeechTextRange(location: range.location, length: range.length),
+            replacementLength: (replacement as NSString).length
+        )
+    }
+
+    func textReplaced(newLength: Int) {
+        anchor?.textReplaced(newLength: newLength)
+    }
+
+    func clear() {
+        anchor = nil
+    }
+
+    /// Applies `request` once. Returns false while an input method composes, so the caller
+    /// tries again when it commits.
+    @discardableResult
+    func apply(_ request: SpeechInsertionRequest, to textView: NSTextView, undoManager: UndoManager?) -> Bool {
+        guard request.id != appliedInsertion else { return true }
+        let selected = textView.selectedRange()
+        let selection = SpeechTextRange(location: selected.location, length: selected.length)
+        let marked = textView.hasMarkedText() ? textView.markedRange() : nil
+        let plan = SpeechInsertion.plan(
+            text: textView.string,
+            anchor: anchor ?? SpeechAnchor(selection: selection),
+            transcript: request.text,
+            selection: selection,
+            markedRange: marked.map { SpeechTextRange(location: $0.location, length: $0.length) },
+            movesCaret: request.movesCaret
+        )
+        if plan == .waitForComposition { return false }
+        // Marked first: inserting changes the text, which calls back into the caller.
+        appliedInsertion = request.id
+        guard case .replace(let edit, let caret) = plan else { return true }
+        let range = NSRange(location: edit.range.location, length: edit.range.length)
+        isInserting = true
+        textView.breakUndoCoalescing()
+        undoManager?.beginUndoGrouping()
+        textView.insertText(edit.replacement, replacementRange: range)
+        undoManager?.setActionName("Dictation")
+        undoManager?.endUndoGrouping()
+        textView.breakUndoCoalescing()
+        isInserting = false
+        let length = (textView.string as NSString).length
+        textView.setSelectedRange(NSRange(location: min(caret, length), length: 0))
+        anchor = SpeechAnchor(selection: SpeechTextRange(location: min(caret, length)))
+        return true
+    }
+}
+
 // MARK: - Prompt Text View
 
 enum DictationHoldEvent: Equatable {
@@ -357,6 +454,14 @@ final class VaporComposerTextView: NSTextView {
     var onDropTargetChange: ((Bool) -> Void)?
     var onMoveToWindow: (() -> Void)?
     var onRightOptionHoldChange: ((DictationHoldEvent) -> Void)?
+    /// Shift-Command-C or the Dictate menu item while this composer has the keyboard.
+    var onSpeechToggle: (() -> Void)?
+    /// A key that changes the text: typing pauses listening.
+    var onSpeechTyped: (() -> Void)?
+    /// The window lost the keyboard or the view left it.
+    var onSpeechFocusLost: (() -> Void)?
+    /// The Dictate menu item's title for the current state.
+    var speechMenuTitle = SpeechControlWords.menuTitle(SpeechControl())
     private var dictationHold = DictationKeyHold()
     private var dictationArming: Task<Void, Never>?
 
@@ -443,6 +548,19 @@ final class VaporComposerTextView: NSTextView {
         if event.type == .keyDown, !Self.isReturn(event) || !dictationHold.held { cancelDictationHold() }
         guard event.type == .keyDown, !hasMarkedText() else { return false }
         let flags = event.modifierFlags.intersection(Self.commandModifiers)
+        if isEditable, ComposerKeys.intent(
+            keyCode: event.keyCode,
+            characters: (event.characters.flatMap { $0.isEmpty ? nil : $0 } ?? event.charactersIgnoringModifiers) ?? "",
+            command: flags.contains(.command),
+            shift: flags.contains(.shift),
+            option: flags.contains(.option),
+            control: flags.contains(.control),
+            composerFocused: window?.firstResponder === self,
+            hasMarkedText: hasMarkedText()
+        ) == .speechToggle {
+            onSpeechToggle?()
+            return true
+        }
         if Self.isReturn(event) {
             if isEditable, flags == [.option], dictationHold.requestSubmit() { return true }
             guard flags == [.command] else { return false }
@@ -483,6 +601,15 @@ final class VaporComposerTextView: NSTextView {
         if handleCommandKey(event) {
             return
         }
+        // Typing while listening pauses first, so the spoken text goes in before the keystroke.
+        let flags = event.modifierFlags
+        if isEditable, ComposerKeys.changesText(
+            characters: event.characters ?? "",
+            command: flags.contains(.command),
+            control: flags.contains(.control)
+        ) {
+            onSpeechTyped?()
+        }
         // Return and Shift-Return add a line. While an input method is composing, Return belongs to it.
         if Self.isReturn(event), !hasMarkedText() {
             let flags = event.modifierFlags.intersection(Self.commandModifiers)
@@ -510,6 +637,23 @@ final class VaporComposerTextView: NSTextView {
             }
         }
         super.flagsChanged(with: event)
+    }
+
+    // MARK: Dictation
+
+    /// The Dictate menu item reaches the composer through the responder chain, so it acts
+    /// only while a composer has the keyboard.
+    @objc func toggleSpeech(_ sender: Any?) {
+        guard isEditable else { return }
+        onSpeechToggle?()
+    }
+
+    override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(toggleSpeech(_:)) {
+            menuItem.title = speechMenuTitle
+            return isEditable
+        }
+        return super.validateMenuItem(menuItem)
     }
 
     /// Tab moves keyboard focus instead of typing a tab character.
@@ -722,11 +866,16 @@ final class VaporComposerTextView: NSTextView {
         super.viewDidMoveToWindow()
         NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
         if let window {
-            NotificationCenter.default.addObserver(self, selector: #selector(cancelDictationHold), name: NSWindow.didResignKeyNotification, object: window)
+            NotificationCenter.default.addObserver(self, selector: #selector(windowResignedKey), name: NSWindow.didResignKeyNotification, object: window)
             onMoveToWindow?()
         } else {
-            cancelDictationHold()
+            windowResignedKey()
         }
+    }
+
+    @objc private func windowResignedKey() {
+        cancelDictationHold()
+        onSpeechFocusLost?()
     }
 
     @objc func cancelDictationHold() {
@@ -878,7 +1027,7 @@ final class VaporComposerScrollView: NSScrollView {
 
 // MARK: - SwiftUI Bridge
 
-private struct VaporComposerTextArea: NSViewRepresentable {
+struct VaporComposerTextArea: NSViewRepresentable {
     @Binding var text: String
     var placeholder: String
     var isEnabled: Bool
@@ -890,6 +1039,7 @@ private struct VaporComposerTextArea: NSViewRepresentable {
     var onWidthChange: (CGFloat) -> Void
     var onDropTargetChange: (Bool) -> Void
     var onRightOptionHoldChange: (DictationHoldEvent) -> Void = { _ in }
+    var speech = ComposerSpeech()
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -915,12 +1065,29 @@ private struct VaporComposerTextArea: NSViewRepresentable {
             coordinator?.parent.onDropTargetChange(targeted)
         }
         textView.onRightOptionHoldChange = { [weak coordinator] held in
-            coordinator?.parent.onRightOptionHoldChange(held)
+            guard let coordinator else { return }
+            switch held {
+            case .began: coordinator.parent.speech.onHoldBegan(coordinator.composerID)
+            case .ended(let send): coordinator.parent.speech.onHoldEnded(send)
+            }
+            coordinator.parent.onRightOptionHoldChange(held)
+        }
+        textView.onSpeechToggle = { [weak coordinator] in
+            guard let coordinator else { return }
+            coordinator.parent.speech.onToggle(coordinator.composerID)
+        }
+        textView.onSpeechTyped = { [weak coordinator] in
+            coordinator?.parent.speech.onTyped()
+        }
+        textView.onSpeechFocusLost = { [weak coordinator] in
+            coordinator?.parent.speech.onFocusLost()
         }
         textView.onFocusChange = { [weak coordinator] focused in
             // First responder changes can happen inside a SwiftUI update (view removal, programmatic focus).
             Task { @MainActor [weak coordinator] in
-                coordinator?.parent.onFocusChange(focused)
+                guard let coordinator else { return }
+                if focused { coordinator.parent.speech.onFocus(coordinator.composerID) }
+                coordinator.parent.onFocusChange(focused)
             }
         }
         textView.onMoveToWindow = { [weak coordinator, weak textView] in
@@ -932,6 +1099,9 @@ private struct VaporComposerTextArea: NSViewRepresentable {
         }
 
         coordinator.scrollView = scrollView
+        coordinator.speechRegistration = speech.onRegister(coordinator.composerID) { [weak textView] in
+            SpeechOwnerWindow(textView?.window)
+        }
         coordinator.update(scrollView)
         return scrollView
     }
@@ -950,6 +1120,14 @@ private struct VaporComposerTextArea: NSViewRepresentable {
         textView.onDropTargetChange = nil
         textView.cancelDictationHold()
         textView.onRightOptionHoldChange = nil
+        textView.onSpeechToggle = nil
+        textView.onSpeechTyped = nil
+        textView.onSpeechFocusLost = nil
+        // Unregister at once: a recording this composer owns pauses before the view goes.
+        if let token = coordinator.speechRegistration {
+            coordinator.speechRegistration = nil
+            coordinator.parent.speech.onUnregister(coordinator.composerID, token)
+        }
         textView.onFocusChange = nil
         textView.onMoveToWindow = nil
         nsView.onWidthChange = nil
@@ -964,9 +1142,16 @@ private struct VaporComposerTextArea: NSViewRepresentable {
         private var handledFocusRequest = 0
         private var wantsFocus = false
         private var hadFocusWhenDisabled = false
+        /// Identifies this composer to the store, which inserts spoken text only in the
+        /// composer that owns the recording.
+        let composerID: UUID
+        var speechRegistration: UUID?
+        private let inserter = ComposerSpeechInserter()
+        private var lastSpeechPhase: SpeechPhase = .idle
 
         init(_ parent: VaporComposerTextArea) {
             self.parent = parent
+            composerID = parent.speech.composerID
         }
 
         func update(_ scrollView: VaporComposerScrollView) {
@@ -1003,7 +1188,9 @@ private struct VaporComposerTextArea: NSViewRepresentable {
                 composerUndoManager.removeAllActions()
                 textView.needsDisplay = true
                 scrollView.settleScrollPosition()
+                inserter.textReplaced(newLength: (parent.text as NSString).length)
             }
+            updateSpeech(textView)
 
             if parent.focusRequest != handledFocusRequest {
                 handledFocusRequest = parent.focusRequest
@@ -1028,6 +1215,46 @@ private struct VaporComposerTextArea: NSViewRepresentable {
                 parent.text = textView.string
             }
             scrollView?.settleScrollPosition()
+            // Spoken text waiting for an input method to finish goes in once it has.
+            if let composerView = textView as? VaporComposerTextView, !composerView.hasMarkedText() {
+                applyInsertion(to: composerView)
+            }
+        }
+
+        func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+            if let replacementString {
+                inserter.follow(edit: affectedCharRange, replacement: replacementString)
+            }
+            return true
+        }
+
+        // MARK: Dictation
+
+        private func updateSpeech(_ textView: VaporComposerTextView) {
+            let control = parent.speech.control
+            textView.speechMenuTitle = SpeechControlWords.menuTitle(control)
+            let owns = parent.speech.ownerID == composerID
+            let opening: Set<SpeechPhase> = [.arming, .listening]
+            // The engine can open the microphone within one update, so arming may never be seen.
+            if opening.contains(control.phase), !opening.contains(lastSpeechPhase), owns {
+                inserter.listeningBegan(in: textView)
+            }
+            lastSpeechPhase = control.phase
+            applyInsertion(to: textView)
+            if control.phase == .idle, parent.speech.insertion == nil {
+                inserter.clear()
+            }
+        }
+
+        /// Inserts the pending spoken text at the anchor as one undo step.
+        private func applyInsertion(to textView: VaporComposerTextView) {
+            guard let request = parent.speech.insertion, request.composer == composerID else { return }
+            guard inserter.apply(request, to: textView, undoManager: composerUndoManager) else { return }
+            scrollView?.settleScrollPosition()
+            let id = request.id
+            parent.speech.onApplied(id)
+            let inserted = parent.speech.onInserted
+            Task { @MainActor in inserted(id) }
         }
 
         func undoManager(for view: NSTextView) -> UndoManager? {
@@ -1226,11 +1453,8 @@ struct VaporComposer: View {
     var onDropTargetChange: (Bool) -> Void
     /// Draws the composer's own accent outline while a file or image drag is over it.
     var showsDropHighlight: Bool
-    /// Live 300ms uncommitted partial speech transcript shown with a crisp terracotta underline.
-    var dictationPreview: String
-    var waveform: [Float]
-    var isDictating: Bool
-    var onDictationHoldChange: (DictationHoldEvent) -> Void
+    /// The speech control's state and callbacks. The caption shows the newest words while listening.
+    var speech: ComposerSpeech
 
     @State private var textWidth: CGFloat = 0
     @State private var isTextDropTargeted = false
@@ -1248,10 +1472,7 @@ struct VaporComposer: View {
         onNotice: @escaping (String) -> Void,
         onDropTargetChange: @escaping (Bool) -> Void = { _ in },
         showsDropHighlight: Bool = true,
-        dictationPreview: String = "",
-        waveform: [Float] = [],
-        isDictating: Bool = false,
-        onDictationHoldChange: @escaping (DictationHoldEvent) -> Void = { _ in }
+        speech: ComposerSpeech = ComposerSpeech()
     ) {
         _text = text
         _attachments = attachments
@@ -1264,14 +1485,17 @@ struct VaporComposer: View {
         self.onNotice = onNotice
         self.onDropTargetChange = onDropTargetChange
         self.showsDropHighlight = showsDropHighlight
-        self.waveform = waveform
-        self.dictationPreview = dictationPreview
-        self.isDictating = isDictating
-        self.onDictationHoldChange = onDictationHoldChange
+        self.speech = speech
     }
 
     private var isDropTargeted: Bool {
         isTextDropTargeted || isChipDropTargeted
+    }
+
+    private var listeningHint: String {
+        speech.control.isHold
+            ? "Listening… Release ⌥ to insert, or hold ⌥ and press Return to send."
+            : "Listening… Press ⇧⌘C or Escape to pause."
     }
 
     var body: some View {
@@ -1289,22 +1513,24 @@ struct VaporComposer: View {
                     if textWidth != width { textWidth = width }
                 },
                 onDropTargetChange: { isTextDropTargeted = $0 },
-                onRightOptionHoldChange: onDictationHoldChange
+                speech: speech
             )
             .frame(height: VaporComposerMetrics.height(for: text, width: textWidth))
             // The box follows the text in one step; an ambient animation would lag the caret.
             .transaction { $0.animation = nil }
 
-            if isDictating || !dictationPreview.isEmpty {
+            if speech.control.phase == .listening {
                 HStack(spacing: 6) {
-                    VaporVoiceWaveform(levels: waveform)
-                    Text(dictationPreview.isEmpty ? "Listening… Release ⌥ to insert, or hold ⌥ and press Return to send." : dictationPreview)
+                    VaporVoiceWaveform(levels: speech.levels)
+                    Text(speech.caption.isEmpty ? listeningHint : speech.caption)
                         .font(VaporFont.regular(11.5))
-                        .foregroundStyle(VaporTheme.ink)
-                        .underline(!dictationPreview.isEmpty, color: VaporTheme.accent)
-                        .lineLimit(2)
+                        .foregroundStyle(speech.caption.isEmpty ? VaporTheme.inkMuted : VaporTheme.ink)
+                        .lineLimit(1)
+                        .truncationMode(.head)
                 }
                 .padding(.top, 2)
+                // The caption is not read aloud: VoiceOver's own speech would reach the microphone.
+                .accessibilityHidden(true)
                 .accessibilityIdentifier("vapor.dispatch.dictationPreview")
             }
 
