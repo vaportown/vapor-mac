@@ -234,6 +234,8 @@ final class PoolStore {
     @ObservationIgnored private var speechSendsInFlight = 0
     /// Where the draft is kept across an update's relaunch; nil keeps nothing.
     @ObservationIgnored private let relaunchDraftURL: URL?
+    /// This build (`CFBundleVersion`): a kept draft comes back only from another.
+    @ObservationIgnored private let appBuild: String
     /// The composer that holds the recording's anchor.
     @ObservationIgnored private(set) var speechComposerID: UUID?
     /// Composers on screen, each with a check that its window is the key window.
@@ -392,7 +394,9 @@ final class PoolStore {
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
          localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil,
-         pendingDispatchesURL: URL? = nil, relaunchDraftURL: URL? = nil, notificationDefaults: UserDefaults = .standard,
+         pendingDispatchesURL: URL? = nil, relaunchDraftURL: URL? = nil,
+         appBuild: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+         launchedAt: Date = Date(), notificationDefaults: UserDefaults = .standard,
          rexPresenter: RexPresenter = .live) {
         let env = environment ?? ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
@@ -436,6 +440,7 @@ final class PoolStore {
         // Like the marks, only the app as a person runs it is given a file for its unsettled prompts.
         self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder)
         self.relaunchDraftURL = relaunchDraftURL
+        self.appBuild = appBuild
 
         if let envStatePath = env["VAPOR_MAC_STATE_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !envStatePath.isEmpty {
@@ -510,16 +515,22 @@ final class PoolStore {
             pendingDispatches = ledger
             recorder.record(level: .info, event: "dispatch_rows_restored", detail: "rows=\(ledger.pending.count)")
         }
-        if let relaunchDraftURL, let draft = RelaunchDraft.take(from: relaunchDraftURL) {
-            dispatchPrompt = draft
-            recorder.record(level: .info, event: "relaunch_draft_restored", detail: "chars=\(draft.count)")
+        if let relaunchDraftURL {
+            switch RelaunchDraft.take(from: relaunchDraftURL, build: appBuild, now: launchedAt) {
+            case .missing: break
+            case .restored(let draft):
+                dispatchPrompt = draft
+                recorder.record(level: .info, event: "relaunch_draft_restored", detail: "chars=\(draft.count)")
+            case .refused: recorder.record(level: .warn, event: "relaunch_draft_refused", detail: "removed")
+            case .discarded: recorder.record(level: .info, event: "relaunch_draft_discarded", detail: "removed")
+            }
         }
     }
 
     /// Keeps the draft, with any dictated words the composer has not taken yet, for the
     /// relaunch an update is about to make. The unsettled prompts are already on disk;
     /// this waits for their last write too.
-    func keepDraftForRelaunch() {
+    func keepDraftForRelaunch(now: Date = Date()) {
         var draft = dispatchPrompt
         if let pending = speechInsertion, !appliedSpeechInsertions.contains(pending.id) {
             draft = SpeechInsertion.appended(pending.text, to: draft)
@@ -527,7 +538,7 @@ final class PoolStore {
         dispatchFile.flush()
         guard let relaunchDraftURL else { return }
         do {
-            try RelaunchDraft.save(draft, to: relaunchDraftURL)
+            try RelaunchDraft.save(draft, build: appBuild, now: now, to: relaunchDraftURL)
         } catch {
             recorder.record(level: .error, event: "relaunch_draft_write_failed", detail: error.localizedDescription)
         }

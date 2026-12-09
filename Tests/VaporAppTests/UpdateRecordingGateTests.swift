@@ -106,18 +106,74 @@ final class UpdateRecordingGateTests: XCTestCase {
         XCTAssertEqual(events, ["held", "ask again", "released", "keep draft", "relaunch"])
     }
 
-    func testTheDraftFileComesBackOnce() throws {
+    private func draftFolder() -> URL {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("relaunch-draft-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private let written = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testADraftFromTheBuildBeforeComesBackOnceWithinTenMinutes() throws {
+        let folder = draftFolder()
         let url = try XCTUnwrap(RelaunchDraft.url(besidePendingDispatches: folder.appendingPathComponent("pending-dispatches.json")))
         XCTAssertEqual(url.lastPathComponent, "relaunch-draft.txt")
         XCTAssertNil(RelaunchDraft.url(besidePendingDispatches: nil), "no prompts file, no draft file")
-        try RelaunchDraft.save("dictated words", to: url)
+        XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written), .missing)
+        try RelaunchDraft.save("dictated words", build: "7", now: written, to: url)
         let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
         XCTAssertEqual(mode, 0o600)
-        XCTAssertEqual(RelaunchDraft.take(from: url), "dictated words")
-        XCTAssertNil(RelaunchDraft.take(from: url))
-        try RelaunchDraft.save("", to: url)
+        XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written.addingTimeInterval(9 * 60)), .restored("dictated words"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written), .missing, "it comes back once")
+        try RelaunchDraft.save("", build: "7", now: written, to: url)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testADraftFromTheSameBuildIsRemovedNotRestored() throws {
+        let url = draftFolder().appendingPathComponent(RelaunchDraft.fileName)
+        try RelaunchDraft.save("words", build: "7", now: written, to: url)
+        XCTAssertEqual(RelaunchDraft.take(from: url, build: "7", now: written.addingTimeInterval(5)), .discarded,
+                       "the update did not happen")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testAnOldOrFutureDraftIsRemovedNotRestored() throws {
+        let url = draftFolder().appendingPathComponent(RelaunchDraft.fileName)
+        for now in [written.addingTimeInterval(10 * 60 + 1), written.addingTimeInterval(-60)] {
+            try RelaunchDraft.save("words", build: "7", now: written, to: url)
+            XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: now), .discarded)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
+    func testAnUnreadableDraftIsRemoved() throws {
+        let folder = draftFolder()
+        let url = folder.appendingPathComponent(RelaunchDraft.fileName)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("not a draft".utf8).write(to: url)
+        XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written), .discarded)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testALinkADirectoryOrAnOversizedFileIsRefusedAndRemoved() throws {
+        let folder = draftFolder()
+        let url = folder.appendingPathComponent(RelaunchDraft.fileName)
+        let target = folder.appendingPathComponent("elsewhere.txt")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try RelaunchDraft.save("words", build: "7", now: written, to: target)
+
+        try FileManager.default.createSymbolicLink(at: url, withDestinationURL: target)
+        XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written), .refused)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.path), "the link is removed, not what it points at")
+
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written), .refused)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+
+        try Data(count: RelaunchDraft.maxBytes + 1).write(to: url)
+        XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written), .refused)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 }

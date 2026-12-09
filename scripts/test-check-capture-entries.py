@@ -76,7 +76,9 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertEqual(found, ["launch flags: -recordNow is not listed"])
 
     def test_a_new_web_view_is_caught(self):
-        for text in ["let view = WKWebView(frame: .zero)\n", 'let js = "navigator.mediaDevices.getUserMedia({audio: true})"\n']:
+        for text in ["let view = WKWebView(frame: .zero)\n", 'let js = "navigator.mediaDevices.getUserMedia({audio: true})"\n',
+                     "import SwiftUI\nimport WebKit\nlet page = WebPage()\nlet view = WebView(page)\n",
+                     "@preconcurrency import WebKit\n", "import struct WebKit.WebPage\n"]:
             with self.subTest(text):
                 self.assertIn("web views: Sources/VaporUI/Planted.swift is not listed", problems_with("Sources/VaporUI/Planted.swift", text))
 

@@ -1,32 +1,71 @@
 import Foundation
 import VaporMacCore
 
-/// The prompt being written, kept in `relaunch-draft.txt` beside the unsettled prompts' file across the one
-/// relaunch an update makes, so dictated or typed words in the composer are never dropped by
-/// it. Written only just before an update relaunches; read and removed when the next store is
-/// made. Only the app as a person runs it is given a file.
+/// The prompt being written, kept in `relaunch-draft.txt` beside the unsettled prompts' file
+/// across the one relaunch an update makes, so dictated or typed words in the composer are
+/// never dropped by it. Written only just before an update relaunches, with the build that
+/// wrote it and when. Read once, when the next store is made, and always removed then: it is
+/// put back only when the running build differs (the update happened) and it is at most
+/// `maxAge` old. A relaunch that failed leaves nothing to come back at some later launch.
+/// Only the app as a person runs it is given a file.
 enum RelaunchDraft {
     static let fileName = "relaunch-draft.txt"
+    /// An update relaunches within seconds of the write; ten minutes allows a slow install.
+    static let maxAge: TimeInterval = 10 * 60
+    /// Larger than any draft the composer holds; a larger file is not read.
+    static let maxBytes = 4 * 1024 * 1024
+
+    private struct Document: Codable {
+        var build: String
+        var savedAt: Double
+        var text: String
+    }
+
     /// Beside the unsettled prompts' file, so a render, a journey, or a test, which get none,
     /// get no draft file either.
     static func url(besidePendingDispatches pending: URL?) -> URL? {
         pending?.deletingLastPathComponent().appendingPathComponent(fileName)
     }
 
-    /// Writes the draft; an empty one removes the file.
-    static func save(_ text: String, to url: URL, fileManager: FileManager = .default) throws {
+    /// Writes the draft with the build writing it and the time; an empty one removes the file.
+    static func save(_ text: String, build: String, now: Date, to url: URL, fileManager: FileManager = .default) throws {
         guard !text.isEmpty else {
             if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
             return
         }
-        try SessionMarksFile.writePrivately(Data(text.utf8), to: url, fileManager: fileManager)
+        let data = try JSONEncoder().encode(Document(build: build, savedAt: now.timeIntervalSince1970, text: text))
+        try SessionMarksFile.writePrivately(data, to: url, fileManager: fileManager)
     }
 
-    /// The kept draft, removed as it is read so it comes back once.
-    static func take(from url: URL, fileManager: FileManager = .default) -> String? {
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        try? fileManager.removeItem(at: url)
-        let text = String(decoding: data, as: UTF8.self)
-        return text.isEmpty ? nil : text
+    /// Why a kept draft was or was not put back.
+    enum Outcome: Equatable {
+        case missing
+        case restored(String)
+        /// Not a regular file owned by this user, or too large: removed unread.
+        case refused
+        /// Unreadable, written by this same build (no update happened), or too old: removed.
+        case discarded
+    }
+
+    /// Reads and removes the kept draft. It comes back only from another build, within `maxAge`.
+    static func take(from url: URL, build: String, now: Date, fileManager: FileManager = .default) -> Outcome {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return .missing }
+        // Removed in every case: a link itself, never what it points at; an empty folder too.
+        defer { if unlink(url.path) != 0 { rmdir(url.path) } }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(), info.st_size <= off_t(maxBytes) else {
+            return .refused
+        }
+        // Opened without following a link swapped in since the check.
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
+        guard fd >= 0 else { return .refused }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        guard let data = try? handle.read(upToCount: maxBytes + 1), data.count <= maxBytes,
+              let document = try? JSONDecoder().decode(Document.self, from: data) else {
+            return .discarded
+        }
+        let age = now.timeIntervalSince1970 - document.savedAt
+        guard document.build != build, age >= 0, age <= maxAge, !document.text.isEmpty else { return .discarded }
+        return .restored(document.text)
     }
 }

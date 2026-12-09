@@ -391,14 +391,20 @@ final class SpeechStoreTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let draftURL = folder.appendingPathComponent(RelaunchDraft.fileName)
         let environment = ["VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_MAC_LOG_PATH": "/dev/null"]
-        let first = PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL)
+        let written = Date(timeIntervalSince1970: 1_800_000_000)
+        let first = PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL, appBuild: "7")
         first.dispatchPrompt = "typed"
-        first.keepDraftForRelaunch()
-        XCTAssertEqual(PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL).dispatchPrompt, "typed")
-        XCTAssertEqual(PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL).dispatchPrompt, "",
-                       "the kept draft comes back once")
+        first.keepDraftForRelaunch(now: written)
+        XCTAssertEqual(PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL, appBuild: "8",
+                                 launchedAt: written.addingTimeInterval(30)).dispatchPrompt, "typed")
+        XCTAssertEqual(PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL, appBuild: "8",
+                                 launchedAt: written.addingTimeInterval(30)).dispatchPrompt, "", "the kept draft comes back once")
+        first.keepDraftForRelaunch(now: written)
+        XCTAssertEqual(PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL, appBuild: "7",
+                                 launchedAt: written.addingTimeInterval(30)).dispatchPrompt, "", "a relaunch that did not update restores nothing")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: draftURL.path))
 
-        store = PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL)
+        store = PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL, appBuild: "7")
         store.state.connection = .connected(hasInitialSnapshot: true)
         store.speechServices = SpeechServices(
             makeCapture: { [unowned self] in
@@ -415,8 +421,9 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertTrue(store.speechEscape())
         await settle()
         XCTAssertNotNil(store.speechInsertion, "the composer has not taken the words")
-        store.keepDraftForRelaunch()
-        XCTAssertEqual(RelaunchDraft.take(from: draftURL), SpeechInsertion.appended("and spoken", to: "typed"))
+        store.keepDraftForRelaunch(now: written)
+        XCTAssertEqual(RelaunchDraft.take(from: draftURL, build: "8", now: written),
+                       .restored(SpeechInsertion.appended("and spoken", to: "typed")))
     }
 
     func testALostInputFailsTheControlAndTurnsTheMarkOff() async {

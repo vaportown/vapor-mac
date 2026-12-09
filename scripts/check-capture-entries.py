@@ -96,7 +96,8 @@ FAMILIES = {
          "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, CHUNKED_MAC, APPLE_SPEECH, TERMINAL, SPEECH_LINK},
     ),
     # Web views, whose pages could ask for the microphone through WebKit. Today: the plugin
-    # slot renderer and the model it reads.
+    # slot renderer and the model it reads. Any import of WebKit counts too (`WEBKIT_IMPORT`),
+    # so SwiftUI's `WebView` and `WebPage`, which need it, are caught in a new file.
     "web views": (
         ["WKWebView", "WKUIDelegate", "getUserMedia", "mediaDevices", "requestMediaCapturePermission", "WKMediaCapture"],
         {"Sources/VaporMacCore/VaporSurfaceModels.swift", "Sources/VaporUI/VaporSlotRenderer.swift"},
@@ -422,7 +423,11 @@ def process_info(member):
     return lambda data: direct.search(data) is not None or alias.search(data) is not None
 
 
-EXTRA_MATCH = {"launch arguments": process_info(rb"arguments"), "environment": process_info(rb"environment")}
+# An import of WebKit, whole or of one declaration, with or without attributes.
+WEBKIT_IMPORT = re.compile(rb"(?<![A-Za-z0-9_])import\s+(?:(?:typealias|struct|class|enum|protocol|let|var|func)\s+)?WebKit(?![A-Za-z0-9_])")
+
+EXTRA_MATCH = {"launch arguments": process_info(rb"arguments"), "environment": process_info(rb"environment"),
+               "web views": lambda data: WEBKIT_IMPORT.search(data) is not None}
 
 
 def sources(root=ROOT):
