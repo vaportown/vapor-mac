@@ -1,0 +1,682 @@
+{
+ "format": 1,
+ "offsets": "utf8-bytes from the start of the line",
+ "spans": "[kind, start, end]",
+ "lines": "split at CRLF, LF, or a lone CR; line endings are kept and are not part of a line",
+ "cases": [
+  {
+   "name": "blocks of every kind",
+   "text": "# Title **bold**\n\nSome *em* and `code` and [link](https://x.y).\n- item\n  - nested\n1. one\n- [ ] box\n- [x] done\n> quote\n```swift\nlet a = 1\n```",
+   "lines": [
+    {
+     "block": "heading",
+     "level": 1,
+     "spans": [
+      [
+       "heading",
+       0,
+       16
+      ],
+      [
+       "markup",
+       0,
+       1
+      ],
+      [
+       "strong",
+       8,
+       16
+      ],
+      [
+       "markup",
+       8,
+       10
+      ],
+      [
+       "markup",
+       14,
+       16
+      ]
+     ]
+    },
+    {
+     "block": "blank",
+     "spans": []
+    },
+    {
+     "block": "paragraph",
+     "spans": [
+      [
+       "emphasis",
+       5,
+       9
+      ],
+      [
+       "markup",
+       5,
+       6
+      ],
+      [
+       "markup",
+       8,
+       9
+      ],
+      [
+       "inline-code",
+       14,
+       20
+      ],
+      [
+       "markup",
+       14,
+       15
+      ],
+      [
+       "markup",
+       19,
+       20
+      ],
+      [
+       "link",
+       25,
+       44
+      ],
+      [
+       "markup",
+       25,
+       26
+      ],
+      [
+       "link-text",
+       26,
+       30
+      ],
+      [
+       "markup",
+       30,
+       32
+      ],
+      [
+       "link-destination",
+       32,
+       43
+      ],
+      [
+       "markup",
+       43,
+       44
+      ]
+     ]
+    },
+    {
+     "block": "bullet-item",
+     "level": 0,
+     "spans": [
+      [
+       "list-marker",
+       0,
+       1
+      ]
+     ]
+    },
+    {
+     "block": "bullet-item",
+     "level": 1,
+     "spans": [
+      [
+       "list-marker",
+       2,
+       3
+      ]
+     ]
+    },
+    {
+     "block": "ordered-item",
+     "level": 0,
+     "spans": [
+      [
+       "list-marker",
+       0,
+       2
+      ]
+     ]
+    },
+    {
+     "block": "checkbox-item",
+     "level": 0,
+     "spans": [
+      [
+       "list-marker",
+       0,
+       1
+      ],
+      [
+       "checkbox",
+       2,
+       5
+      ]
+     ]
+    },
+    {
+     "block": "checkbox-item",
+     "level": 0,
+     "spans": [
+      [
+       "list-marker",
+       0,
+       1
+      ],
+      [
+       "checkbox",
+       2,
+       5
+      ]
+     ]
+    },
+    {
+     "block": "paragraph",
+     "quoteDepth": 1,
+     "spans": [
+      [
+       "markup",
+       0,
+       1
+      ],
+      [
+       "quote",
+       2,
+       7
+      ]
+     ]
+    },
+    {
+     "block": "fence-open",
+     "spans": [
+      [
+       "code-block",
+       0,
+       8
+      ],
+      [
+       "markup",
+       0,
+       3
+      ]
+     ]
+    },
+    {
+     "block": "code",
+     "spans": [
+      [
+       "code-block",
+       0,
+       9
+      ]
+     ]
+    },
+    {
+     "block": "fence-close",
+     "spans": [
+      [
+       "code-block",
+       0,
+       3
+      ],
+      [
+       "markup",
+       0,
+       3
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "offsets are UTF-8 bytes in the fixture",
+   "text": "## Café **ü**",
+   "lines": [
+    {
+     "block": "heading",
+     "level": 2,
+     "spans": [
+      [
+       "heading",
+       0,
+       15
+      ],
+      [
+       "markup",
+       0,
+       2
+      ],
+      [
+       "strong",
+       9,
+       15
+      ],
+      [
+       "markup",
+       9,
+       11
+      ],
+      [
+       "markup",
+       13,
+       15
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "strong inside emphasis",
+   "text": "***a***",
+   "lines": [
+    {
+     "block": "paragraph",
+     "spans": [
+      [
+       "emphasis",
+       0,
+       7
+      ],
+      [
+       "markup",
+       0,
+       1
+      ],
+      [
+       "strong",
+       1,
+       6
+      ],
+      [
+       "markup",
+       1,
+       3
+      ],
+      [
+       "markup",
+       4,
+       6
+      ],
+      [
+       "markup",
+       6,
+       7
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "underscores inside words are text",
+   "text": "snake_case_word and _em_",
+   "lines": [
+    {
+     "block": "paragraph",
+     "spans": [
+      [
+       "emphasis",
+       20,
+       24
+      ],
+      [
+       "markup",
+       20,
+       21
+      ],
+      [
+       "markup",
+       23,
+       24
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "escaped markup is text",
+   "text": "\\*not\\* \\`code\\`",
+   "lines": [
+    {
+     "block": "paragraph",
+     "spans": []
+    }
+   ]
+  },
+  {
+   "name": "chips as links and as placeholders",
+   "text": "see ![img](att:a1) and ￼",
+   "lines": [
+    {
+     "block": "paragraph",
+     "spans": [
+      [
+       "chip",
+       4,
+       18
+      ],
+      [
+       "chip",
+       23,
+       26
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a list in a nested quote",
+   "text": "> > - x",
+   "lines": [
+    {
+     "block": "bullet-item",
+     "level": 0,
+     "quoteDepth": 2,
+     "spans": [
+      [
+       "markup",
+       0,
+       1
+      ],
+      [
+       "markup",
+       2,
+       3
+      ],
+      [
+       "quote",
+       4,
+       7
+      ],
+      [
+       "list-marker",
+       4,
+       5
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "list items continue over a blank line",
+   "text": "- a\n\n  b\nc",
+   "lines": [
+    {
+     "block": "bullet-item"
+    },
+    {
+     "block": "blank"
+    },
+    {
+     "block": "paragraph"
+    },
+    {
+     "block": "paragraph"
+    }
+   ]
+  },
+  {
+   "name": "heading levels",
+   "text": "####### x\n#x\n#\n###### six",
+   "lines": [
+    {
+     "block": "paragraph",
+     "spans": []
+    },
+    {
+     "block": "paragraph",
+     "spans": []
+    },
+    {
+     "block": "heading",
+     "level": 1,
+     "spans": [
+      [
+       "heading",
+       0,
+       1
+      ],
+      [
+       "markup",
+       0,
+       1
+      ]
+     ]
+    },
+    {
+     "block": "heading",
+     "level": 6
+    }
+   ]
+  },
+  {
+   "name": "a fence closes only with its own marker, at least as long",
+   "text": "~~~~\n~~~\n```\ncode\n~~~~~",
+   "lines": [
+    {
+     "block": "fence-open"
+    },
+    {
+     "block": "code"
+    },
+    {
+     "block": "code"
+    },
+    {
+     "block": "code"
+    },
+    {
+     "block": "fence-close"
+    }
+   ]
+  },
+  {
+   "name": "code spans need a matching run",
+   "text": "a `b\n`` a ` b ``",
+   "lines": [
+    {
+     "block": "paragraph",
+     "spans": []
+    },
+    {
+     "block": "paragraph",
+     "spans": [
+      [
+       "inline-code",
+       0,
+       11
+      ],
+      [
+       "markup",
+       0,
+       2
+      ],
+      [
+       "markup",
+       9,
+       11
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a list item number needs a space after it",
+   "text": "1.5 apples\n\n2.\n3)x",
+   "lines": [
+    {
+     "block": "paragraph"
+    },
+    {
+     "block": "blank"
+    },
+    {
+     "block": "ordered-item",
+     "spans": [
+      [
+       "list-marker",
+       0,
+       2
+      ]
+     ]
+    },
+    {
+     "block": "paragraph"
+    }
+   ]
+  },
+  {
+   "name": "a blank line ends a list for unindented text",
+   "text": "- a\n\nb\n  - c",
+   "lines": [
+    {
+     "block": "bullet-item",
+     "level": 0
+    },
+    {
+     "block": "blank"
+    },
+    {
+     "block": "paragraph"
+    },
+    {
+     "block": "bullet-item",
+     "level": 0
+    }
+   ]
+  },
+  {
+   "name": "CRLF and lone CR end lines for fences",
+   "text": "```\r\ncode\r\n```\r\n[b](att:a2)\ra\rb",
+   "lines": [
+    {
+     "block": "fence-open",
+     "spans": [
+      [
+       "code-block",
+       0,
+       3
+      ],
+      [
+       "markup",
+       0,
+       3
+      ]
+     ]
+    },
+    {
+     "block": "code"
+    },
+    {
+     "block": "fence-close",
+     "spans": [
+      [
+       "code-block",
+       0,
+       3
+      ],
+      [
+       "markup",
+       0,
+       3
+      ]
+     ]
+    },
+    {
+     "block": "paragraph",
+     "spans": [
+      [
+       "chip",
+       0,
+       11
+      ]
+     ]
+    },
+    {
+     "block": "paragraph"
+    },
+    {
+     "block": "paragraph"
+    }
+   ]
+  },
+  {
+   "name": "CR after a bullet ends the line",
+   "text": "-\r\n- x",
+   "lines": [
+    {
+     "block": "bullet-item",
+     "spans": [
+      [
+       "list-marker",
+       0,
+       1
+      ]
+     ]
+    },
+    {
+     "block": "bullet-item",
+     "spans": [
+      [
+       "list-marker",
+       0,
+       1
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a year after a sentence is text",
+   "text": "I was born in\n1984.",
+   "lines": [
+    {
+     "block": "paragraph"
+    },
+    {
+     "block": "paragraph",
+     "spans": []
+    }
+   ]
+  },
+  {
+   "name": "a dash under a title is text",
+   "text": "Title\n-",
+   "lines": [
+    {
+     "block": "paragraph"
+    },
+    {
+     "block": "paragraph",
+     "spans": []
+    }
+   ]
+  },
+  {
+   "name": "a new list after a sentence starts at 1 with text",
+   "text": "Steps:\n1. one\n2. two\n\nNotes:\n- a",
+   "lines": [
+    {
+     "block": "paragraph"
+    },
+    {
+     "block": "ordered-item"
+    },
+    {
+     "block": "ordered-item"
+    },
+    {
+     "block": "blank"
+    },
+    {
+     "block": "paragraph"
+    },
+    {
+     "block": "bullet-item"
+    }
+   ]
+  }
+ ]
+}

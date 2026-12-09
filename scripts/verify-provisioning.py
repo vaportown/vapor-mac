@@ -131,22 +131,18 @@ def check(profile, entitlements, bundle_id, leaf_der=None, now=None, signing_tea
                                         "macOS would kill the app at launch")
             log.append(f"granted {key}")
 
-    # App groups are validation-required, not restricted, on macOS: an unlisted claim never stops
-    # launch. A Team ID prefix keeps the Group Container reachable without a consent prompt on
-    # macOS 15 and later. Any other group must be granted by the profile.
+    # App groups are validation-required on macOS: an unlisted group never stops launch, but macOS
+    # then clears the entitlements-validated flag, and with it whether services that read the
+    # profile (time-sensitive notifications) honour its grants. The profile must list every group.
     groups = entitlements.get(APP_GROUPS, [])
     if not isinstance(groups, list) or not all(isinstance(group, str) for group in groups):
         raise ProvisioningError(f"{APP_GROUPS} must be a list of strings")
     allowed_groups = granted_entitlements.get(APP_GROUPS, [])
     for group in groups:
-        if granted(allowed_groups, group):
-            log.append(f"granted app group {group}")
-        elif group.startswith(f"{team}."):
-            log.append(f"warning: app group {group} carries the team prefix but the profile does not list it; "
-                       "launch and Group Container access are unaffected, but macOS clears the "
-                       "entitlements-validated flag")
-        else:
-            raise ProvisioningError(f"app group {group} lacks the team prefix and the profile does not grant it")
+        if not granted(allowed_groups, group):
+            raise ProvisioningError(f"profile does not grant app group {group}; macOS would launch the app "
+                                    "without validating its entitlements")
+        log.append(f"granted app group {group}")
 
     if leaf_der is not None:
         leaf = hashlib.sha256(leaf_der).hexdigest()
@@ -213,7 +209,7 @@ def check_app(app):
                  leaf_der=leaf, signing_team=team)
 
 
-def launch(app, timeout=60):
+def launch(app, timeout=60, require_validated=False):
     """Exec the main executable in its no-UI mode. AMFI rejects a bad signature here."""
     app = pathlib.Path(app).resolve(strict=True)
     _, executable = app_info(app)
@@ -228,7 +224,17 @@ def launch(app, timeout=60):
     lines = [line for line in result.stdout.splitlines() if line.startswith(LAUNCH_OK)]
     if result.returncode != 0 or not lines:
         raise ProvisioningError(f"--launch-check exited {result.returncode}: {(result.stdout + result.stderr).strip()}")
+    if require_validated and not all(validated(line) for line in lines):
+        # Not yet fatal: no release has shown the flag set with a profile that lists every claim.
+        # Make this an error once one has.
+        lines.append(f"warning: macOS launched the app without validating its entitlements: {lines[-1]}; "
+                     "time-sensitive notifications may arrive at the active level")
     return lines
+
+
+def validated(line):
+    """Whether a launch-check line reports that macOS validated the entitlements against the profile."""
+    return "entitlements_validated=yes" in line.split()
 
 
 def kernel_canary(app, timeout=60):
@@ -264,7 +270,7 @@ def main(argv):
     if len(argv) == 2 and argv[1] == "repo":
         log = check_repo()
     elif len(argv) == 3 and argv[1] == "app":
-        log = check_app(argv[2]) + kernel_canary(argv[2]) + launch(argv[2])
+        log = check_app(argv[2]) + kernel_canary(argv[2]) + launch(argv[2], require_validated=True)
     elif len(argv) == 3 and argv[1] == "unsigned":
         if (pathlib.Path(argv[2]) / "Contents/embedded.provisionprofile").exists():
             raise ProvisioningError("an ad-hoc build must not embed the Developer ID profile")

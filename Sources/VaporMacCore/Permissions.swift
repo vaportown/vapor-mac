@@ -100,3 +100,33 @@ public enum OnboardingPolicy {
         return !existingDefaultsKeys.contains { $0.hasPrefix("vapor.") && $0 != completedKey }
     }
 }
+
+/// Whether Vapor posts needs-you notifications. They are on until the person turns them off:
+/// someone away from the Mac relies on them to learn that a session is waiting.
+public enum NotificationPreference {
+    public static let key = "vapor.notificationsEnabled"
+
+    /// `stored` is the saved switch, or nil when the person never chose. Never choosing means on;
+    /// only a saved `false` (Settings, Notifications off) means off.
+    public static func isEnabled(stored: Bool?) -> Bool { stored ?? true }
+}
+
+/// What macOS allows for Vapor's notifications, reduced to what Vapor acts on.
+public enum NotificationAuthorization: Equatable, Sendable {
+    /// macOS shows its prompt when Vapor asks.
+    case notDetermined
+    /// Turned off in System Settings; only the person can turn it back on there.
+    case denied
+    /// macOS delivers Vapor's notifications.
+    case allowed
+}
+
+public enum NotificationLaunchPolicy {
+    /// Vapor asks macOS at launch only when its own switch is on and macOS has never asked.
+    /// A denial is left alone: Settings shows how to allow it in System Settings. The welcome
+    /// window asks on its own page, so a launch that opens it does not ask as well.
+    public static func asksAtLaunch(enabled: Bool, authorization: NotificationAuthorization,
+                                    welcomeShown: Bool) -> Bool {
+        enabled && authorization == .notDetermined && !welcomeShown
+    }
+}

@@ -153,9 +153,7 @@ final class AccountOnboardingTests: XCTestCase {
                                    "VAPOR_INSTALL_DIR": destination.path]
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
-            try process.run()
-            process.waitUntilExit()
-            return (process.terminationStatus, files.fileExists(atPath: download.path))
+            return (try runToExit(process), files.fileExists(atPath: download.path))
         }
         let pin = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
         for (cli, daemon, fetch) in [(nil, nil, true), ("0.7.5", "0.7.5", true),
@@ -193,9 +191,7 @@ final class AccountOnboardingTests: XCTestCase {
             process.arguments = ["-c", plan.terminalCommand]
             process.environment = ["PATH": bin.path + ":/usr/bin:/bin", "DENY_LOGIN": deny ? "1" : ""]
             process.standardError = FileHandle.nullDevice
-            try process.run()
-            process.waitUntilExit()
-            return process.terminationStatus
+            return try runToExit(process)
         }
         func plan(_ home: URL) throws -> ProfileLoginPlan {
             try ProfileLoginPlan.build(provider: .claude, label: "work", homeDirectory: home.path)
@@ -222,4 +218,21 @@ final class AccountOnboardingTests: XCTestCase {
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: external.path), [])
     }
 
+}
+
+/// Runs `process` and returns its exit status as soon as it exits. Foundation's
+/// `waitUntilExit()` polls a run loop in 50 ms steps on Linux, so each wait cost up to 50 ms
+/// more than the script took; the termination handler fires on exit. A script that has not
+/// exited after 10 s is terminated and fails the test.
+private func runToExit(_ process: Process, file: StaticString = #filePath, line: UInt = #line) throws -> Int32 {
+    let exited = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in exited.signal() }
+    try process.run()
+    if exited.wait(timeout: .now() + 10) == .timedOut {
+        process.terminate()
+        XCTFail("The script did not exit within 10 s.", file: file, line: line)
+        _ = exited.wait(timeout: .now() + 5)
+        return -1
+    }
+    return process.terminationStatus
 }

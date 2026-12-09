@@ -26,6 +26,12 @@ var targets: [Target] = nativeFrameworks + [
     ),
     // Pure speech tests run in their own CI step, outside the timed VaporMacCoreTests run.
     .testTarget(name: "VaporMacSpeechTests", dependencies: ["VaporMacCore"]),
+    // Pure composer editor tests run in their own CI step, timed against compose_test_ms.
+    .testTarget(name: "VaporMacComposeTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")]),
+    // Chunked capture's pipeline, recovery, and kill tests, timed in their own CI step.
+    .testTarget(name: "VaporMacCaptureTests", dependencies: ["VaporMacCore"]),
+    // Two hours of stub audio through the capture pipeline, in its own CI job.
+    .testTarget(name: "VaporMacCaptureLongRunTests", dependencies: ["VaporMacCore"]),
 ]
 
 #if os(macOS)

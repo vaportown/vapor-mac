@@ -1,0 +1,392 @@
+{
+ "format": 1,
+ "offsets": "none: whole strings",
+ "rule": "Normalise to NFC. A word is a run of letters, marks, and digits; inside it a hyphen joins any two of them, a full stop or apostrophe joins two letters or two digits, and a comma joins two digits; a trailing full stop is never part of a word; zero-width joiners stay inside, a zero-width space separates. Each Han ideograph and Hiragana or Katakana letter is one word. Korean counts by spaces. Thai, Lao, Khmer, and Burmese count each unbroken run as one word. Chips, link destinations, fence lines, list markers and numbers, and checkboxes are not counted. Every implementation matches these cases, not a library default.",
+ "lines": "split at CRLF, LF, or a lone CR; line endings are kept and are not part of a line",
+ "cases": [
+  {
+   "body": "",
+   "words": 0,
+   "note": "empty"
+  },
+  {
+   "body": "   \n\t\n",
+   "words": 0,
+   "note": "whitespace only"
+  },
+  {
+   "body": "word",
+   "words": 1
+  },
+  {
+   "body": "two words",
+   "words": 2
+  },
+  {
+   "body": "Look at the release workflow and find why",
+   "words": 8
+  },
+  {
+   "body": "  leading and trailing  ",
+   "words": 3
+  },
+  {
+   "body": "one\ntwo\r\nthree\rfour",
+   "words": 4,
+   "note": "CRLF, LF, and lone CR end lines"
+  },
+  {
+   "body": "Hello, world!",
+   "words": 2,
+   "note": "punctuation is not a word"
+  },
+  {
+   "body": "- - - * * *",
+   "words": 0,
+   "note": "markup alone"
+  },
+  {
+   "body": "# Heading words",
+   "words": 2,
+   "note": "heading markers are not words"
+  },
+  {
+   "body": "**strong** and _emphasis_",
+   "words": 3
+  },
+  {
+   "body": "`inline code` counts",
+   "words": 3,
+   "note": "code text counts"
+  },
+  {
+   "body": "- compare the two zips\n- check it",
+   "words": 6
+  },
+  {
+   "body": "1. first\n2. second",
+   "words": 2,
+   "note": "list numbers are markup"
+  },
+  {
+   "body": "1984. was a year",
+   "words": 3,
+   "note": "a number that starts a list is markup"
+  },
+  {
+   "body": "I was born in\n1984.",
+   "words": 5,
+   "note": "a year after a sentence is text"
+  },
+  {
+   "body": "> quoted text",
+   "words": 2
+  },
+  {
+   "body": "- [ ] open box\n- [x] done",
+   "words": 3,
+   "note": "a checkbox is markup"
+  },
+  {
+   "body": "```swift\nlet x = 1\n```",
+   "words": 3,
+   "note": "fence lines are not counted; code is"
+  },
+  {
+   "body": "~~~\nfn main() {}\n~~~",
+   "words": 2
+  },
+  {
+   "body": "```\nunclosed fence text",
+   "words": 3,
+   "note": "an unclosed fence: only its fence line is dropped"
+  },
+  {
+   "body": "see [the docs](https://example.com/a/b)",
+   "words": 3,
+   "note": "a link destination is not counted"
+  },
+  {
+   "body": "![Pasted image](att:a1)",
+   "words": 0,
+   "note": "an image chip counts as none"
+  },
+  {
+   "body": "[report.pdf](att:a2)",
+   "words": 0,
+   "note": "a file chip counts as none"
+  },
+  {
+   "body": "[Fix the release hash](vapor://trail/tr_01JEK4)",
+   "words": 0,
+   "note": "a reference chip counts as none"
+  },
+  {
+   "body": "compare ![Pasted image](att:a1) and [report.pdf](att:a2) now",
+   "words": 3
+  },
+  {
+   "body": "a ￼ b",
+   "words": 2,
+   "note": "a chip placeholder counts as none"
+  },
+  {
+   "body": "[x](https://a.b)[y](https://c.d)",
+   "words": 2,
+   "note": "two links, their text counts"
+  },
+  {
+   "body": "can't won't",
+   "words": 2,
+   "note": "an apostrophe joins"
+  },
+  {
+   "body": "can’t",
+   "words": 1,
+   "note": "a right single quotation mark joins"
+  },
+  {
+   "body": "well-known it's",
+   "words": 2,
+   "note": "a hyphen joins"
+  },
+  {
+   "body": "a--b",
+   "words": 2,
+   "note": "two hyphens do not join"
+  },
+  {
+   "body": "-a-",
+   "words": 1
+  },
+  {
+   "body": "e.g. i.e.",
+   "words": 2,
+   "note": "a full stop between letters joins; a trailing one does not"
+  },
+  {
+   "body": "3.14 1,000",
+   "words": 2,
+   "note": "a full stop and a comma join digits"
+  },
+  {
+   "body": "x:y",
+   "words": 2,
+   "note": "a colon separates"
+  },
+  {
+   "body": "snake_case_word",
+   "words": 3,
+   "note": "an underscore separates"
+  },
+  {
+   "body": "___",
+   "words": 0
+  },
+  {
+   "body": "abc123 123abc",
+   "words": 2,
+   "note": "letters and digits join"
+  },
+  {
+   "body": "naïve café",
+   "words": 2
+  },
+  {
+   "body": "café",
+   "words": 1,
+   "note": "normalised first"
+  },
+  {
+   "body": "été",
+   "words": 1,
+   "note": "combining marks stay in the word"
+  },
+  {
+   "body": "über straße",
+   "words": 2
+  },
+  {
+   "body": "日本語",
+   "words": 3,
+   "note": "each Han character is a word"
+  },
+  {
+   "body": "中文测试",
+   "words": 4
+  },
+  {
+   "body": "ひらがな",
+   "words": 4,
+   "note": "each Hiragana letter is a word"
+  },
+  {
+   "body": "カタカナ",
+   "words": 4,
+   "note": "each Katakana letter is a word"
+  },
+  {
+   "body": "が",
+   "words": 1,
+   "note": "a decomposed voiced kana is one"
+  },
+  {
+   "body": "東京・大阪",
+   "words": 4,
+   "note": "the Katakana middle dot is not a word"
+  },
+  {
+   "body": "゛゜",
+   "words": 0,
+   "note": "spacing voicing marks are not words"
+  },
+  {
+   "body": "日本語のテキスト",
+   "words": 8
+  },
+  {
+   "body": "Vapor は速い",
+   "words": 4,
+   "note": "Latin and Japanese together"
+  },
+  {
+   "body": "ﾃｽﾄ",
+   "words": 3,
+   "note": "halfwidth Katakana"
+  },
+  {
+   "body": "한국어 문장",
+   "words": 2,
+   "note": "Korean counts by spaces"
+  },
+  {
+   "body": "한국어 문장입니다",
+   "words": 2
+  },
+  {
+   "body": "한국",
+   "words": 1,
+   "note": "decomposed Hangul is one word"
+  },
+  {
+   "body": "ไทยภาษา",
+   "words": 1,
+   "note": "Thai: each unbroken run is one word"
+  },
+  {
+   "body": "ไทย ภาษา",
+   "words": 2
+  },
+  {
+   "body": "ລາວ",
+   "words": 1,
+   "note": "Lao"
+  },
+  {
+   "body": "ភាសាខ្មែរ",
+   "words": 1,
+   "note": "Khmer"
+  },
+  {
+   "body": "မြန်မာ",
+   "words": 1,
+   "note": "Burmese"
+  },
+  {
+   "body": "שלום עולם",
+   "words": 2,
+   "note": "Hebrew"
+  },
+  {
+   "body": "مرحبا بالعالم",
+   "words": 2,
+   "note": "Arabic"
+  },
+  {
+   "body": "Привет мир",
+   "words": 2,
+   "note": "Cyrillic"
+  },
+  {
+   "body": "😀 👩‍💻 🇫🇷",
+   "words": 0,
+   "note": "emoji are not words"
+  },
+  {
+   "body": "hi😀there",
+   "words": 2,
+   "note": "an emoji separates"
+  },
+  {
+   "body": "١٢٣ ٤٥",
+   "words": 2,
+   "note": "Arabic-Indic digits"
+  },
+  {
+   "body": "x² y³",
+   "words": 2,
+   "note": "superscripts are not digits"
+  },
+  {
+   "body": "foo​bar",
+   "words": 2,
+   "note": "a zero-width space separates"
+  },
+  {
+   "body": "a‍b",
+   "words": 1,
+   "note": "a zero-width joiner stays in the word"
+  },
+  {
+   "body": "[a\\]b](att:z)",
+   "words": 0,
+   "note": "a chip with an escaped bracket"
+  },
+  {
+   "body": "\\*not emphasis\\*",
+   "words": 2
+  },
+  {
+   "body": "# Title\n\nBody text.\n\n```\ncode here\n```\n\n- item [link](https://x.y) ![i](att:a1)",
+   "words": 7,
+   "note": "a mixed body"
+  },
+  {
+   "body": "a.b. c.",
+   "words": 2
+  },
+  {
+   "body": "1.5. 2,5",
+   "words": 2,
+   "note": "a comma joins digits"
+  },
+  {
+   "body": "x,y",
+   "words": 2,
+   "note": "a comma does not join letters"
+  },
+  {
+   "body": "a.1 1.a",
+   "words": 4,
+   "note": "a full stop joins only the same kind"
+  },
+  {
+   "body": "it's 'quoted'",
+   "words": 2,
+   "note": "a leading or trailing apostrophe does not join"
+  },
+  {
+   "body": "well-known 3-4 a-1",
+   "words": 3,
+   "note": "a hyphen joins letters and digits"
+  },
+  {
+   "body": "End.",
+   "words": 1
+  },
+  {
+   "body": "U.S.A. today",
+   "words": 2
+  }
+ ]
+}

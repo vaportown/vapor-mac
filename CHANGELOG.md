@@ -2,6 +2,29 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.2
+
+- A prompt that `vapord` took but did not answer in time reads `No answer yet · the session may open late`. When the session opens and it can only be that prompt's, the row turns into it. When Vapor cannot tell (the same prompt sent twice, several Macs with none chosen, or a session list that had not loaded when the prompt was sent), the row stays beside the session and reads `a listed session may be this one` until you dismiss it. After 15 minutes with the session list loaded and no session, the row says `no session opened`.
+- Error text tells a request that timed out apart from a daemon that could not be reached, and names `vapord` on this Mac or vapor.town instead of "the configured host". A 504 or 408 from vapor.town counts as no answer, because the Mac may have taken the prompt.
+- Click a queued or failed prompt to read all of it: the whole prompt, the whole error, where it was aimed, and Retry, Edit, Dismiss, and Copy error. The arrow keys reach these cells too.
+- A queued prompt counts its seconds and says when it is taking longer than usual.
+- Drag the line between the session grid and the panel to resize them. Double-click it to go back to the automatic width.
+- While `vapord` is slow, Vapor asks it for usage less often and says `vapord is answering slowly` in the window footer and the menu bar panel. The note goes away when `vapord` answers, or five minutes after the last request that timed out.
+- Error banners say what failed, such as `Couldn't open this session in Rex`.
+- A prompt with no session yet is kept when Vapor quits or updates, and listed again on the next launch, on the connection it was sent on. A single 401 from vapor.town does not erase it, and neither does switching connection while it is being sent. A prompt sent on a connection that is not in use goes a week after it was sent.
+- Press `⇧⌘C` in the prompt to dictate, again to pause, and again to resume. The microphone button sits at the right end of the prompt's control row with its shortcut beneath it; it reads "Starting…" until the microphone opens, shows the elapsed time and the input level while listening, and shows Resume, the elapsed time, and Done while paused. Typing or Escape pauses listening.
+- Spoken text goes in at the caret, or replaces the selection, when listening pauses, and one Undo removes it. Words join the text around them with one space between words, no space in scripts written without spaces, and no capital forced in the middle of a sentence; capitals the recogniser gives, such as names, stay.
+- Holding Right Option still puts words into the prompt as you speak. A hold now always finishes when you release the key, and Right Option does nothing while a toggled recording is paused.
+- Command-Return outside the prompt and the main window's send key now wait, like the send button, until Vapor is not busy with another send.
+- In the app, the microphone opens only for a prompt whose window is key and on screen, and listening pauses when that window loses the keyboard, closes, or Vapor hides. The terminal's dictation and the handling of sleep are unchanged in this release.
+- After you allow microphone access, if the prompt had lost the keyboard to the system alert, the control says "Microphone access is on. Press ⇧⌘C to dictate."
+- With VoiceOver running, a short sound plays before the microphone opens.
+- Escape or typing while the control reads "Starting…" cancels the start. If the window is not yet on screen when you press `⇧⌘C`, Vapor checks again briefly, then starts or says why it did not.
+- The menu bar icon carries a red mark while the microphone is open.
+- Dictation text names no speech model, and the microphone permission prompt reads "Vapor turns your speech into text on this device. Audio is not sent to any speech service."
+- Notifications for a session that needs you arrive as Time Sensitive, so they reach you during a Focus that allows time-sensitive notifications.
+- Vapor installs and offers `vapord` 0.7.8. It runs at interactive priority and keeps answering while every core on the Mac is busy, where 0.7.7 left a prompt queued for a minute and then failed it. A Mac on 0.7.7 is offered the update; `vapor daemon restart` applies the priority to a service installed earlier.
+
 ## 0.14.1
 
 - A session whose pull request vapord is landing stays under Working and shows the checks that have passed, such as `Landing #84 · 3/5 checks`, then `Merged #84` once it merges.

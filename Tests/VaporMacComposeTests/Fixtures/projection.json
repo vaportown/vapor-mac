@@ -1,0 +1,164 @@
+{
+ "format": 1,
+ "offsets": "none: whole strings and bytes (bodyHex is UTF-8 bytes in hex)",
+ "lines": "split at CRLF, LF, or a lone CR; line endings are kept and are not part of a line",
+ "cases": [
+  {
+   "name": "design example with an image and a file",
+   "body": "Look at the release workflow and find why\nthe asset hash differs between ![Pasted image](att:a1) runs.\n- compare the two zips\n- check [release.yml](att:a2) ...",
+   "editingText": "Look at the release workflow and find why\nthe asset hash differs between ￼ runs.\n- compare the two zips\n- check ￼ ...",
+   "chips": [
+    "![Pasted image](att:a1)",
+    "[release.yml](att:a2)"
+   ]
+  },
+  {
+   "name": "session, note, and recording references",
+   "body": "[Fix the release hash](vapor://trail/tr_01JEK4) and [Kickoff notes](vapor://writing/wr_01JF2) with [Recording, 38 min](vapor://recording/rec_7)",
+   "editingText": "￼ and ￼ with ￼",
+   "chips": [
+    "[Fix the release hash](vapor://trail/tr_01JEK4)",
+    "[Kickoff notes](vapor://writing/wr_01JF2)",
+    "[Recording, 38 min](vapor://recording/rec_7)"
+   ]
+  },
+  {
+   "name": "adjacent chips at line starts and ends",
+   "body": "[a](att:a1)[b](att:a2)\n[c](att:a3)",
+   "editingText": "￼￼\n￼",
+   "chips": [
+    "[a](att:a1)",
+    "[b](att:a2)",
+    "[c](att:a3)"
+   ]
+  },
+  {
+   "name": "chips inside a list item and a quote",
+   "body": "- [a](att:a1)\n> ![b](att:a2)",
+   "editingText": "- ￼\n> ￼",
+   "chips": [
+    "[a](att:a1)",
+    "![b](att:a2)"
+   ]
+  },
+  {
+   "name": "a link to the web is text",
+   "body": "see [the docs](https://example.com)",
+   "editingText": "see [the docs](https://example.com)",
+   "chips": []
+  },
+  {
+   "name": "chips in a fenced block are code",
+   "body": "```\n[a](att:a1)\n```\n[b](att:a2)",
+   "editingText": "```\n[a](att:a1)\n```\n￼",
+   "chips": [
+    "[b](att:a2)"
+   ]
+  },
+  {
+   "name": "a chip in a code span is code",
+   "body": "`[a](att:a1)` [b](att:a2)",
+   "editingText": "`[a](att:a1)` ￼",
+   "chips": [
+    "[b](att:a2)"
+   ]
+  },
+  {
+   "name": "an escaped bracket is not a chip",
+   "body": "\\[a](att:a1)",
+   "editingText": "\\[a](att:a1)",
+   "chips": []
+  },
+  {
+   "name": "a malformed reference stays text",
+   "body": "[x](vapor://Trail/1) [y](vapor://trail/) [z](att:) [w](att:a b)",
+   "editingText": "[x](vapor://Trail/1) [y](vapor://trail/) [z](att:) [w](att:a b)",
+   "chips": []
+  },
+  {
+   "name": "an image of a reference stays text",
+   "body": "![x](vapor://trail/tr_1)",
+   "editingText": "![x](vapor://trail/tr_1)",
+   "chips": []
+  },
+  {
+   "name": "a literal object replacement character stays text",
+   "body": "a ￼ b [c](att:a1)",
+   "editingText": "a ￼ b ￼",
+   "chips": [
+    "[c](att:a1)"
+   ]
+  },
+  {
+   "name": "line endings and combining marks around chips are kept",
+   "body": "é[a](att:a1)́\r\n😀[b](att:a2)\r\n",
+   "editingText": "é￼́\r\n😀￼\r\n",
+   "chips": [
+    "[a](att:a1)",
+    "[b](att:a2)"
+   ]
+  },
+  {
+   "name": "an escaped bracket inside a label",
+   "body": "[a\\]b](att:a1)",
+   "editingText": "￼",
+   "chips": [
+    "[a\\]b](att:a1)"
+   ]
+  },
+  {
+   "name": "an empty body",
+   "body": "",
+   "editingText": "",
+   "chips": []
+  },
+  {
+   "name": "CRLF fences close and chips after them project",
+   "body": "```\r\ncode\r\n```\r\n[b](att:a2)",
+   "editingText": "```\r\ncode\r\n```\r\n￼",
+   "chips": [
+    "[b](att:a2)"
+   ]
+  },
+  {
+   "name": "a lone CR ends a line",
+   "body": "```\r[a](att:a1)\r```\r[b](att:a2)",
+   "editingText": "```\r[a](att:a1)\r```\r￼",
+   "chips": [
+    "[b](att:a2)"
+   ]
+  },
+  {
+   "name": "a parenthesis cannot end a reference early",
+   "body": "[Fix the build](vapor://mission/fix)x)",
+   "editingText": "￼x)",
+   "chips": [
+    "[Fix the build](vapor://mission/fix)"
+   ]
+  },
+  {
+   "name": "bytes that are not UTF-8 are refused, never repaired",
+   "bodyHex": "61ff62",
+   "refused": true
+  },
+  {
+   "name": "an encoded surrogate is not UTF-8",
+   "bodyHex": "eda080",
+   "refused": true
+  },
+  {
+   "name": "a byte order mark is kept",
+   "bodyHex": "efbbbf5b615d286174743a613129",
+   "editingText": "﻿￼",
+   "chips": [
+    "[a](att:a1)"
+   ]
+  },
+  {
+   "name": "a lone CR before an emoji",
+   "body": "# _1. ```\r😀",
+   "editingText": "# _1. ```\r😀",
+   "chips": []
+  }
+ ]
+}

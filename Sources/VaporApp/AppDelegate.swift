@@ -291,9 +291,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         installDiagnosticsSignalHandler()
 
         // A new install opens the welcome; harness and journey runs never do.
-        if welcomeAtLaunch, NotificationManager.isBundledApp, !Self.isWindowMode, !Self.opensMainWindowAtLaunch,
-           ProcessInfo.processInfo.environment["VAPOR_DAEMON_URL"] == nil {
+        let personLaunch = NotificationManager.isBundledApp && !Self.isWindowMode && !Self.opensMainWindowAtLaunch
+            && ProcessInfo.processInfo.environment["VAPOR_DAEMON_URL"] == nil && store.allowConnections
+        let welcomeShown = welcomeAtLaunch && personLaunch
+        if welcomeShown {
             showOnboarding()
+        }
+        // Needs-you notifications are on until the person turns them off. An install that
+        // skipped the welcome has never been asked, so macOS asks once here.
+        if personLaunch {
+            let store = self.store
+            Task { @MainActor in
+                let result = await NotificationLaunch.prepare(enabled: store.notificationsEnabled,
+                                                              welcomeShown: welcomeShown,
+                                                              center: NotificationManager.shared)
+                store.recorder.record(level: .info, event: "notifications_at_launch",
+                                      detail: "enabled=\(store.notificationsEnabled) macos=\(result)")
+            }
         }
 
         if Self.isWindowMode {

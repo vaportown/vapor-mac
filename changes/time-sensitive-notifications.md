@@ -1,1 +1,0 @@
-- Notifications for a session that needs you arrive as Time Sensitive, so they reach you during a Focus that allows time-sensitive notifications.

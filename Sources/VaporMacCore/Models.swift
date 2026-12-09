@@ -2,8 +2,8 @@ import Foundation
 
 /// Build and distribution metadata for Vapor for macOS.
 public enum VaporMacVersion {
-    public static let current = "0.14.1"
-    public static let buildNumber = "44"
+    public static let current = "0.14.2"
+    public static let buildNumber = "45"
     public static let sparklePublicKey = "q3Sn8WkrC5wZWxnaTYiCt/EMw2ioJXjHJ+vm21jgf2Q="
 }
 
@@ -829,6 +829,21 @@ public struct TaskLanding: Equatable, Hashable, Sendable {
     public let checksPassed: Int
     public let checksTotal: Int
     public let detail: String
+    /// `false` for `vapor land --no-merge`: vapord watches the checks and queues no merge.
+    public let merge: Bool
+
+    /// The reason vapord gives once the forge refused the merge three times.
+    public static let mergeRefusedDetail = "the merge could not be queued"
+
+    /// A check failed or the forge refused the merge, so the landing goes no further
+    /// until a commit is pushed or someone merges it.
+    public var isStuck: Bool {
+        switch phase {
+        case .failed: return true
+        case .checking: return detail.trimmingCharacters(in: .whitespacesAndNewlines) == Self.mergeRefusedDetail
+        case .merging, .merged, .advisory, .abandoned, .unknown: return false
+        }
+    }
 
     public init(
         repo: String = "",
@@ -837,7 +852,8 @@ public struct TaskLanding: Equatable, Hashable, Sendable {
         phase: LandingPhase,
         checksPassed: Int = 0,
         checksTotal: Int = 0,
-        detail: String = ""
+        detail: String = "",
+        merge: Bool = true
     ) {
         self.repo = repo
         self.pr = pr
@@ -846,10 +862,12 @@ public struct TaskLanding: Equatable, Hashable, Sendable {
         self.checksPassed = checksPassed
         self.checksTotal = checksTotal
         self.detail = detail
+        self.merge = merge
     }
 
     /// Reads the facet. `nil` unless it names a pull request and a phase; the other fields
-    /// fall back to empty so a partial facet still shows.
+    /// fall back to empty so a partial facet still shows, and a facet without `merge` is
+    /// one vapord merges.
     public init?(facet: JSONValue) {
         guard let number = facet["pr"]?.intValue, number > 0, let pr = Int(exactly: number),
               let phase = facet["phase"]?.stringValue, !phase.isEmpty else { return nil }
@@ -863,7 +881,8 @@ public struct TaskLanding: Equatable, Hashable, Sendable {
             phase: LandingPhase(rawValue: phase),
             checksPassed: count("checks_passed"),
             checksTotal: count("checks_total"),
-            detail: facet["detail"]?.stringValue ?? ""
+            detail: facet["detail"]?.stringValue ?? "",
+            merge: facet["merge"]?.boolValue ?? true
         )
     }
 }

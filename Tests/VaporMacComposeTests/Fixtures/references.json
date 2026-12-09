@@ -1,0 +1,241 @@
+{
+ "format": 1,
+ "offsets": "none: whole strings",
+ "grammar": "kind/id[#fragment][@host]; kind: lowercase ASCII letters, digits, -, starting with a letter, at most 32; id, fragment, host: 1 to 256 of ASCII letters, digits, . _ - ~ and %XX with upper-case hex digits, where %XX never escapes one of those characters, /, or a control character (%00 to %1F, %7F), and the decoded bytes are UTF-8, and not made only of . and - as written or decoded; a host has no upper-case letters",
+ "cases": [
+  {
+   "text": "trail/tr_01JEK4",
+   "reference": {
+    "kind": "trail",
+    "id": "tr_01JEK4"
+   }
+  },
+  {
+   "text": "writing/wr_01JF2",
+   "reference": {
+    "kind": "writing",
+    "id": "wr_01JF2"
+   }
+  },
+  {
+   "text": "library/li_1#r3.c2",
+   "reference": {
+    "kind": "library",
+    "id": "li_1",
+    "fragment": "r3.c2"
+   }
+  },
+  {
+   "text": "post/p_1#c4",
+   "reference": {
+    "kind": "post",
+    "id": "p_1",
+    "fragment": "c4"
+   }
+  },
+  {
+   "text": "trail/tr_1@mac-mini",
+   "reference": {
+    "kind": "trail",
+    "id": "tr_1",
+    "host": "mac-mini"
+   }
+  },
+  {
+   "text": "trail/tr_1#e9@host.local",
+   "reference": {
+    "kind": "trail",
+    "id": "tr_1",
+    "fragment": "e9",
+    "host": "host.local"
+   }
+  },
+  {
+   "text": "trail/",
+   "reference": null
+  },
+  {
+   "text": "/tr_1",
+   "reference": null
+  },
+  {
+   "text": "trail",
+   "reference": null
+  },
+  {
+   "text": "Trail/tr_1",
+   "reference": null
+  },
+  {
+   "text": "tra il/tr_1",
+   "reference": null
+  },
+  {
+   "text": "trail/tr 1",
+   "reference": null
+  },
+  {
+   "text": "trail/tr_1#",
+   "reference": null
+  },
+  {
+   "text": "trail/tr_1@",
+   "reference": null
+  },
+  {
+   "text": "trail/tr_1@host#e1",
+   "reference": null
+  },
+  {
+   "text": "trail/tr_1#a#b",
+   "reference": null
+  },
+  {
+   "text": "trail/a@b@c",
+   "reference": null
+  },
+  {
+   "text": "abcdefghijklmnopqrstuvwxyz0123456/x",
+   "reference": null
+  },
+  {
+   "text": "abcdefghijklmnopqrstuvwxyz012345/x",
+   "reference": {
+    "kind": "abcdefghijklmnopqrstuvwxyz012345",
+    "id": "x"
+   }
+  },
+  {
+   "text": "trail/\u0007",
+   "reference": null
+  },
+  {
+   "text": "plugin-page/a/b/c",
+   "reference": null
+  },
+  {
+   "text": "trail/é😀",
+   "reference": null
+  },
+  {
+   "text": "mission/fix)x",
+   "reference": null
+  },
+  {
+   "text": "trail/́x",
+   "reference": null
+  },
+  {
+   "text": "trail/x#́y",
+   "reference": null
+  },
+  {
+   "text": "trail/.",
+   "reference": null
+  },
+  {
+   "text": "trail/..",
+   "reference": null
+  },
+  {
+   "text": "trail/x@-.-",
+   "reference": null
+  },
+  {
+   "text": "0trail/x",
+   "reference": null
+  },
+  {
+   "text": "trail/a%2",
+   "reference": null
+  },
+  {
+   "text": "trail/a~b.c_d-e",
+   "reference": {
+    "kind": "trail",
+    "id": "a~b.c_d-e"
+   }
+  },
+  {
+   "text": "trail/x@Mac_Mini.local",
+   "reference": null
+  },
+  {
+   "text": "trail/x@mac_mini.local",
+   "reference": {
+    "kind": "trail",
+    "id": "x",
+    "host": "mac_mini.local"
+   }
+  },
+  {
+   "text": "trail/%2E%2E",
+   "reference": null
+  },
+  {
+   "text": "trail/a%2F..",
+   "reference": null
+  },
+  {
+   "text": "trail/a%2Fb",
+   "reference": null
+  },
+  {
+   "text": "trail/%41",
+   "reference": null
+  },
+  {
+   "text": "trail/a%7E",
+   "reference": null
+  },
+  {
+   "text": "trail/a%20b",
+   "reference": {
+    "kind": "trail",
+    "id": "a%20b"
+   }
+  },
+  {
+   "text": "trail/a%2fb",
+   "reference": null
+  },
+  {
+   "text": "trail/a%3A",
+   "reference": {
+    "kind": "trail",
+    "id": "a%3A"
+   }
+  },
+  {
+   "text": "trail/a%3a",
+   "reference": null
+  },
+  {
+   "text": "trail/a%00",
+   "reference": null
+  },
+  {
+   "text": "trail/a%1F",
+   "reference": null
+  },
+  {
+   "text": "trail/a%7F",
+   "reference": null
+  },
+  {
+   "text": "trail/a%FF",
+   "reference": null
+  },
+  {
+   "text": "trail/caf%C3%A9",
+   "reference": {
+    "kind": "trail",
+    "id": "caf%C3%A9"
+   }
+  },
+  {
+   "text": "trail/caf%c3%a9",
+   "reference": null
+  }
+ ]
+}

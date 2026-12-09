@@ -3,9 +3,19 @@ import Foundation
 import UserNotifications
 import VaporMacCore
 
+/// How macOS shows Vapor's notifications. Only the person can change it, in System Settings.
+enum NotificationDelivery: Equatable {
+    /// Alerts stay on screen until dismissed.
+    case alerts
+    /// Banners leave after a few seconds.
+    case banners
+    /// Notifications for Vapor are turned off in System Settings.
+    case blocked
+}
+
 /// Bundle-guarded wrapper around `UNUserNotificationCenter`.
 @MainActor
-final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
+final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, NotificationAuthorizing {
     static let shared = NotificationManager()
 
     var isPopoverOpen = false
@@ -79,13 +89,31 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// `true` when macOS shows Vapor's notifications as alerts, which stay on screen until
-    /// dismissed. Banners leave after a few seconds; only the person can change the style.
-    func showsPersistentAlerts() async -> Bool? {
+    func authorization() async -> NotificationAuthorization {
+        guard Self.isBundledApp else { return .denied }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        return Self.authorization(settings.authorizationStatus)
+    }
+
+    nonisolated static func authorization(_ status: UNAuthorizationStatus) -> NotificationAuthorization {
+        switch status {
+        // Quiet provisional delivery never shows an alert, so Vapor still asks for one.
+        case .notDetermined, .provisional: return .notDetermined
+        case .denied: return .denied
+        default: return .allowed
+        }
+    }
+
+    /// How macOS shows Vapor's notifications, for the hint under Settings, Notifications.
+    /// `nil` outside an app bundle or before macOS has asked.
+    func delivery() async -> NotificationDelivery? {
         guard Self.isBundledApp else { return nil }
         let settings = await UNUserNotificationCenter.current().notificationSettings()
-        guard settings.authorizationStatus == .authorized else { return nil }
-        return settings.alertStyle == .alert
+        switch Self.authorization(settings.authorizationStatus) {
+        case .notDetermined: return nil
+        case .denied: return .blocked
+        case .allowed: return settings.alertStyle == .alert ? .alerts : .banners
+        }
     }
 
     /// Opens Vapor's page in System Settings, Notifications.
