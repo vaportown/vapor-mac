@@ -56,11 +56,13 @@ LIBRARIES = {
     "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
     "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
     "/System/Library/Frameworks/CryptoKit.framework/Versions/A/CryptoKit",
-    # The capture set: the microphone through AVAudioEngine, and sleep through IOKit.
+    # The capture set: the microphone through AVAudioEngine, and sleep through IOKit. The Swift
+    # overlays below are the ones AVFAudio's interface pulls in; which of them a build links
+    # depends on the SDK (CI's links CoreMedia's, a newer local one does not).
     "/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio",
     "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
 } | {f"/usr/lib/swift/libswift{name}.dylib" for name in ("Core", "CoreFoundation", "Darwin", "Dispatch", "IOKit", "ObjectiveC", "XPC", "os")} \
-  | {f"/usr/lib/swift/libswift{name}.dylib" for name in ("AVFoundation", "CoreAudio", "CoreImage", "CoreMIDI", "Metal", "OSLog",
+  | {f"/usr/lib/swift/libswift{name}.dylib" for name in ("AVFoundation", "CoreAudio", "CoreImage", "CoreMedia", "CoreMIDI", "Metal", "OSLog",
                                                         "QuartzCore", "Spatial", "UniformTypeIdentifiers", "simd")}
 # Selectors that load a bundle's code or look a class up in one: with `NSBundle`, which the
 # service imports for its own Info.plist, they would reach a capture framework by path.
