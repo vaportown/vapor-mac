@@ -33,15 +33,20 @@ print(t[0])")"
     xcodegen generate --spec project.yml >/dev/null
     mkdir -p VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
     cp "$ROOT_DIR/Package.resolved" VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
+    case "$DRIVE_DIR" in "$ROOT_DIR"/dist/*) ;; *) echo "VAPOR_DRIVE_DIR must be under $ROOT_DIR/dist" >&2; exit 2 ;; esac
+    if [[ -f "$DRIVE_DIR/pid" ]] && kill -0 "$(cat "$DRIVE_DIR/pid")" 2>/dev/null; then echo "driver already running" >&2; exit 1; fi
     rm -rf "$DRIVE_DIR"; mkdir -p "$DRIVE_DIR"
     TEST_RUNNER_VAPOR_DRIVE_DIR="$DRIVE_DIR" xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet \
       -project VaporIOS.xcodeproj -scheme VaporIOS -configuration Debug -destination "id=$id" \
-      -derivedDataPath "$BUILD_DIR" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO test > "$DRIVE_DIR/xcodebuild.log" 2>&1 &
+      -derivedDataPath "$BUILD_DIR" ARCHS=arm64 CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO test > "$DRIVE_DIR/xcodebuild.log" 2>&1 &
     echo $! > "$DRIVE_DIR/pid"
     for _ in $(seq 1 600); do [[ -f "$DRIVE_DIR/ready" ]] && { echo "driver ready ($id)"; exit 0; }
       kill -0 "$(cat "$DRIVE_DIR/pid")" 2>/dev/null || { tail -20 "$DRIVE_DIR/xcodebuild.log"; exit 1; }; sleep 2; done
     echo "driver did not start" >&2; exit 1 ;;
   send)
+    # One sender at a time: a lock directory serializes the command numbers.
+    until mkdir "$DRIVE_DIR/send.lock" 2>/dev/null; do sleep 0.2; done
+    trap 'rmdir "$DRIVE_DIR/send.lock" 2>/dev/null' EXIT
     n="$(printf '%04d' "$(( $(ls "$DRIVE_DIR/in" | wc -l) + 1 ))")"
     printf '%s' "$2" > "$DRIVE_DIR/in/$n.tmp" && mv "$DRIVE_DIR/in/$n.tmp" "$DRIVE_DIR/in/$n.json"
     for _ in $(seq 1 120); do [[ -f "$DRIVE_DIR/out/$n.json" ]] && { cat "$DRIVE_DIR/out/$n.json"; echo; exit 0; }; sleep 0.5; done

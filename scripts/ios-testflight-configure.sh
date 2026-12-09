@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # One-time connection of this repository to App Store Connect, run on the Mac that holds Apple's downloaded team key.
+# The key needs the Admin role: the upload signs with a cloud-managed distribution certificate.
 # The key's contents never leave this script: they go straight into the main-only `ios-testflight` environment.
 #   scripts/ios-testflight-configure.sh /path/to/AuthKey_KEYID.p8 ISSUER_ID APPLE_TEAM_ID
 set -euo pipefail
@@ -18,7 +19,8 @@ env=ios-testflight
 # The environment exists, and only main may use it.
 gh api -X PUT "repos/$repo/environments/$env" \
   -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true' >/dev/null
-for existing in $(gh api "repos/$repo/environments/$env/deployment-branch-policies" --jq '.branch_policies[] | select(.name != "main") | .id'); do
+others=$(gh api "repos/$repo/environments/$env/deployment-branch-policies" --jq '.branch_policies[] | select(.name != "main") | .id')
+for existing in $others; do
   gh api -X DELETE "repos/$repo/environments/$env/deployment-branch-policies/$existing"
 done
 gh api "repos/$repo/environments/$env/deployment-branch-policies" --jq '.branch_policies[].name' | grep -qx main \

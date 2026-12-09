@@ -134,9 +134,18 @@ public struct VaporHostFilterBar: View {
         self.onSelect = onSelect
     }
 
+    // iPhone pills meet the 36pt touch row of the iOS design (Sources/VaporIOS/IOSDesign.swift); the Mac keeps its compact row.
+    #if os(iOS)
+    private static let spacing: CGFloat = 8, inset: CGFloat = 16, fontSize: CGFloat = 12.5, pillInset: CGFloat = 12
+    private static let pillHeight: CGFloat = 36, radius: CGFloat = 8
+    #else
+    private static let spacing: CGFloat = 6, inset: CGFloat = 10, fontSize: CGFloat = 11.5, pillInset: CGFloat = 9
+    private static let pillHeight: CGFloat = 0, radius: CGFloat = 7
+    #endif
+
     public var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: Self.spacing) {
                 filterPill(title: "All Macs", online: nil, isSelected: selectedHostId == nil) {
                     onSelect(nil)
                 }
@@ -151,7 +160,7 @@ public struct VaporHostFilterBar: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Self.inset)
             .padding(.vertical, 6)
         }
     }
@@ -170,14 +179,15 @@ public struct VaporHostFilterBar: View {
                         .frame(width: 6, height: 6)
                 }
                 Text(title)
-                    .font(isSelected ? VaporFont.bold(12.5) : VaporFont.regular(12.5))
+                    .font(isSelected ? VaporFont.bold(Self.fontSize) : VaporFont.regular(Self.fontSize))
                     .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 36)
+            .padding(.horizontal, Self.pillInset)
+            .padding(.vertical, Self.pillHeight > 0 ? 0 : 5)
+            .frame(minHeight: Self.pillHeight > 0 ? Self.pillHeight : nil)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
                     .fill(isSelected ? VaporTheme.tabActiveBg : VaporTheme.fieldBg)
             )
             .overlay(

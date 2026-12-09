@@ -5,9 +5,10 @@
   ios-testflight.py entitlements APP                     the archived app carries production push and its App Group
   ios-testflight.py processed --version V --build N      wait for Apple to process the build, then test it internally
 
-Needs ASC_KEY_PATH, ASC_KEY_ID and ASC_ISSUER_ID for the App Store Connect commands. Nothing here prints the key.
+Needs ASC_KEY_ID, ASC_ISSUER_ID, and the key as ASC_KEY_P8_BASE64 (CI) or ASC_KEY_PATH (a local file) for the App Store
+Connect commands. A key given in base64 lives in a private temporary file for this process only. Nothing here prints it.
 """
-import argparse, base64, json, os, plistlib, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, atexit, base64, json, os, plistlib, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 BUNDLE_ID = "town.vapor.ios"
 APP_GROUP = "group.com.hraness.models"
@@ -31,12 +32,28 @@ def der_to_raw(der: bytes) -> bytes:
     return b"".join(parts)
 
 
+_key_path = None
+
+
+def key_path() -> str:
+    global _key_path
+    if _key_path is None:
+        if os.environ.get("ASC_KEY_PATH"):
+            _key_path = os.environ["ASC_KEY_PATH"]
+        else:
+            fd, _key_path = tempfile.mkstemp(suffix=".p8")  # mode 0600
+            atexit.register(os.remove, _key_path)
+            with os.fdopen(fd, "wb") as f:
+                f.write(base64.b64decode(os.environ["ASC_KEY_P8_BASE64"]))
+    return _key_path
+
+
 def token() -> str:
     header = b64(json.dumps({"alg": "ES256", "kid": os.environ["ASC_KEY_ID"], "typ": "JWT"}).encode())
     now = int(time.time())
     claims = b64(json.dumps({"iss": os.environ["ASC_ISSUER_ID"], "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"}).encode())
     signing_input = f"{header}.{claims}".encode()
-    der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", os.environ["ASC_KEY_PATH"]], input=signing_input,
+    der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", key_path()], input=signing_input,
                          capture_output=True, check=True).stdout
     return f"{header}.{claims}.{b64(der_to_raw(der))}"
 
@@ -44,19 +61,29 @@ def token() -> str:
 def api(path: str, method: str = "GET", body=None):
     request = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body else None,
                                      headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            raw = response.read()
-            return json.loads(raw) if raw else {}
-    except urllib.error.HTTPError as error:
-        detail = error.read().decode(errors="replace")[:400]
-        sys.exit(f"::error::App Store Connect {method} {path.split('?')[0]} failed: {error.code} {detail}")
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                raw = response.read()
+                return json.loads(raw) if raw else {}
+        except urllib.error.HTTPError as error:
+            if error.code >= 500 and attempt < 3:
+                time.sleep(15 * (attempt + 1))
+                continue
+            detail = error.read().decode(errors="replace")[:400]
+            hint = " The team key needs the Admin role (cloud signing)." if error.code in (401, 403) else ""
+            sys.exit(f"::error::App Store Connect {method} {path.split('?')[0]} failed: {error.code} {detail}{hint}")
+        except (urllib.error.URLError, TimeoutError) as error:
+            if attempt < 3:
+                time.sleep(15 * (attempt + 1))
+                continue
+            sys.exit(f"::error::App Store Connect {method} {path.split('?')[0]} unreachable: {error}")
 
 
 def find_app() -> str:
     apps = api("/v1/apps?" + urllib.parse.urlencode({"filter[bundleId]": BUNDLE_ID}))["data"]
     if not apps:
-        sys.exit(f"::error::No App Store Connect app has bundle ID {BUNDLE_ID}. Create the app record first (docs/ios-release.md).")
+        sys.exit(f"::error::No App Store Connect app has bundle ID {BUNDLE_ID}. Create the app record in App Store Connect first.")
     return apps[0]["id"]
 
 
