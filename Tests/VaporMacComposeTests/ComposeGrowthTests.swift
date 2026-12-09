@@ -4,7 +4,7 @@ import XCTest
 
 /// Styling, projecting, and editing are linear in the text's length: four times the text takes
 /// about four times as long, where a quadratic scan takes sixteen. Each shape is one that
-/// makes naive Markdown scanners quadratic; the larger text is 40,000 characters.
+/// makes naive Markdown scanners quadratic; the larger text is 20,000 characters.
 final class ComposeGrowthTests: XCTestCase {
     private static let shapes = [
         "Some prose with **strong**, _emphasis_, `code`, and [a link](https://example.com). ",
@@ -21,9 +21,9 @@ final class ComposeGrowthTests: XCTestCase {
         }.min()!
     }
 
-    /// Times `work` on each shape at 10,000 and 40,000 characters. Quadratic growth would be
-    /// 16 times; 8 leaves room for a stalled runner. Below 10 ms the larger run passes: a
-    /// quadratic scan of 40,000 characters cannot finish in that time.
+    /// Times `work` on each shape at 5,000 and 20,000 characters. Quadratic growth would be
+    /// 16 times; 8 leaves room for a stalled runner. Below 5 ms the larger run passes: a
+    /// quadratic scan of 20,000 characters cannot finish in that time.
     private func checkGrowth(_ what: String, file: StaticString = #filePath, line: UInt = #line,
                              _ work: @escaping (String) -> Void) {
         checkGrowth(what, file: file, line: line, prepare: { $0 }, work: { work($0) })
@@ -32,14 +32,14 @@ final class ComposeGrowthTests: XCTestCase {
     private func checkGrowth<T>(_ what: String, file: StaticString = #filePath, line: UInt = #line,
                                 prepare: (String) -> T, work: (inout T) -> Void) {
         for shape in Self.shapes {
-            let count = 10_000 / shape.count + 1
+            let count = 5_000 / shape.count + 1
             let small = String(repeating: shape, count: count)
             let large = String(repeating: shape, count: count * 4)
             let smallTime = fastest({ prepare(small) }, work)
             let largeTime = fastest({ prepare(large) }, work)
-            print("compose: \(what) \(shape.prefix(8).debugDescription), 10,000 and 40,000 characters: "
+            print("compose: \(what) \(shape.prefix(8).debugDescription), 5,000 and 20,000 characters: "
                   + String(format: "%.1f and %.1f ms", smallTime, largeTime))
-            XCTAssertLessThan(largeTime, max(smallTime * 8, 10),
+            XCTAssertLessThan(largeTime, max(smallTime * 8, 5),
                               "\(what) \(shape.prefix(12).debugDescription)… grew faster than its length", file: file, line: line)
         }
     }
