@@ -53,6 +53,38 @@ final class SpeechStreamPacerTests: XCTestCase {
         XCTAssertEqual(pacer.offer(.level(peakMilli: 6), now: 3_000), .level(peakMilli: 6))
     }
 
+    /// A level whose reply never comes (an error in its place) does not hold its stream: after
+    /// the timeout it counts as lost, a caption's reply makes the app read again, and levels
+    /// flow again.
+    func testALostReplyDoesNotHoldItsStream() {
+        var pacer = SpeechStreamPacer()
+        XCTAssertEqual(pacer.offer(.level(peakMilli: 1), now: 0), .level(peakMilli: 1))
+        XCTAssertEqual(pacer.offer(.caption(text: "a"), now: 0), .caption(text: "a"))
+        XCTAssertNil(pacer.replied(.caption, now: 10))
+        XCTAssertEqual(pacer.tick(now: SpeechStreamPacer.replyTimeoutMs), [])
+        XCTAssertFalse(pacer.appIsReading)
+        XCTAssertFalse(pacer.isAwaiting(.level), "the overdue level counts as lost")
+        XCTAssertNil(pacer.nextDeadline())
+        XCTAssertEqual(pacer.offer(.caption(text: "b"), now: 2_100), nil, "dropped while the app is not reading")
+        // The caption stream answers nothing awaited, so only a reply for the lost level can
+        // tell the service the app reads again; it comes late.
+        XCTAssertNil(pacer.replied(.level, now: 2_500))
+        XCTAssertTrue(pacer.appIsReading)
+        XCTAssertEqual(pacer.offer(.level(peakMilli: 2), now: 2_600), .level(peakMilli: 2))
+        XCTAssertEqual(pacer.offer(.caption(text: "c"), now: 2_600), .caption(text: "c"))
+        // A second level lost while the caption keeps answering: the caption's next reply
+        // restores reading, and the level stream is free again.
+        XCTAssertNil(pacer.replied(.caption, now: 2_610))
+        XCTAssertEqual(pacer.tick(now: 2_600 + SpeechStreamPacer.replyTimeoutMs), [])
+        XCTAssertFalse(pacer.appIsReading)
+        XCTAssertNil(pacer.replied(.caption, now: 5_000), "nothing of the caption awaits")
+        XCTAssertFalse(pacer.appIsReading)
+        XCTAssertNil(pacer.replied(.level, now: 5_100))
+        XCTAssertTrue(pacer.appIsReading)
+        XCTAssertFalse(pacer.isAwaiting(.level))
+        XCTAssertEqual(pacer.offer(.level(peakMilli: 3), now: 5_200), .level(peakMilli: 3))
+    }
+
     func testOtherRepliesAreNotPaced() {
         var pacer = SpeechStreamPacer()
         let state = SpeechServiceReply.state(request: nil, recording: nil)

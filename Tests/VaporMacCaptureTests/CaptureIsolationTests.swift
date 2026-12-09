@@ -113,9 +113,12 @@ final class CaptureIsolationTests: XCTestCase {
             "a capture type named in the app": adding("let offer: RecoveryOffer? = nil", to: "Sources/VaporApp/SettingsView.swift"),
             "a capture type named in the phone app": ["ios/Planted.swift": "let capture: ChunkedCapture? = nil\n"],
             "an argument read in the speech service": adding("let flag = CommandLine.arguments.count",
-                                                             to: "Sources/VaporSpeechXPC/SpeechServiceProcess.swift"),
+                                                             to: "Sources/VaporSpeech/SpeechServiceProcess.swift"),
             "an environment read in the speech service": adding(#"let flag = ProcessInfo.processInfo.environment["X"]"#,
-                                                                to: "Sources/VaporSpeechXPC/SpeechServiceProcess.swift"),
+                                                                to: "Sources/VaporSpeech/SpeechServiceProcess.swift"),
+            "a defaults read in the app's door to the service": adding(#"let flag = UserDefaults.standard.bool(forKey: "x")"#, to: Self.doorFile),
+            "an on switch in the app's door to the service": adding("let captureOn = ChunkedCaptureSwitch(isOn: true)", to: Self.doorFile),
+            "the service's client named in the app outside its door": adding("let client: SpeechXPCClient? = nil", to: "Sources/VaporApp/PoolStore.swift"),
         ]
         for (name, overrides) in fixtures.sorted(by: { $0.key < $1.key }) {
             let planted = lexed.merging(overrides.mapValues(SwiftTokens.lex)) { $1 }
@@ -148,9 +151,15 @@ final class CaptureIsolationTests: XCTestCase {
     /// The speech service's XPC adapter and process drive the core: they find no folder and
     /// read no setting, argument, or environment variable either.
     static let serviceFolder = "Sources/VaporSpeechXPC/"
+    static let serviceProcessFolder = "Sources/VaporSpeech/"
+    /// The app's one door to the speech service. It is held to the slice's rules, and its own
+    /// types are the only ones the rest of the app may name: they connect to nothing while the
+    /// switch is off.
+    static let doorFile = "Sources/VaporApp/SpeechServiceLink.swift"
 
     static func isSlice(_ path: String) -> Bool {
-        path.hasPrefix(sliceFolder) || path.hasPrefix(sealFolder) || path.hasPrefix(serviceFolder) || path == adapterFile
+        path.hasPrefix(sliceFolder) || path.hasPrefix(sealFolder) || path.hasPrefix(serviceFolder) || path.hasPrefix(serviceProcessFolder) || path == adapterFile
+            || path == doorFile
     }
 
     /// The switch file's code, token by token: one stored `Bool`, a `fileprivate` initialiser,
@@ -224,7 +233,7 @@ final class CaptureIsolationTests: XCTestCase {
         }
         // 3. No code outside the slice names a capture type or an alias of one.
         var declared: Set<String> = []
-        for (path, tokens) in lexed where isSlice(path) { declared.formUnion(tokens.topLevelTypes) }
+        for (path, tokens) in lexed where isSlice(path) && path != doorFile { declared.formUnion(tokens.topLevelTypes) }
         let captureNames = closure(declared)
         for (path, tokens) in lexed where !isSlice(path) {
             for word in tokens.wordSet.intersection(captureNames) { found.append("\(path) names \(word)") }

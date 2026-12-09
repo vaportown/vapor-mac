@@ -20,7 +20,7 @@ class AppleCoverageTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
         subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
-        self.sources = ['Sources/VaporApp/View.swift', 'Sources/VaporIOS/View.swift', 'Sources/VaporSpeechXPC/Service.swift',
+        self.sources = ['Sources/VaporApp/View.swift', 'Sources/VaporIOS/View.swift', 'Sources/VaporSpeechXPC/Service.swift', 'Sources/VaporSpeech/main.swift',
                         'Sources/VaporMacCore/Shared.swift']
         for name in self.sources:
             path = self.root / name
@@ -36,7 +36,7 @@ class AppleCoverageTests(unittest.TestCase):
         self.run_data = {'invocations': [{'executionSuccessful': True, 'toolExecutionNotifications': self.notes}]}
 
     def test_exact_typed_sources_for_each_platform_and_shared_code(self):
-        for platform, excluded in [('macos', ('VaporIOS',)), ('iphoneos', ('VaporApp', 'VaporSpeechXPC'))]:
+        for platform, excluded in [('macos', ('VaporIOS',)), ('iphoneos', ('VaporApp', 'VaporSpeechXPC', 'VaporSpeech/'))]:
             with self.subTest(platform=platform), contextlib.redirect_stdout(io.StringIO()):
                 self.notes[0]['locations'] = [loc for name, loc in zip(self.sources, self.locations) if not any(e in name for e in excluded)]
                 verify(self.run_data, self.root, self.root, platform)

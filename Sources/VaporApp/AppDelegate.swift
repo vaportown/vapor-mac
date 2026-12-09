@@ -55,9 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var onboarding: OnboardingWindowController?
     #if DEBUG
     private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested, marksURL: SessionMarksStore.appURL(),
-                                  pendingDispatchesURL: PendingDispatchStore.appURL())
+                                  pendingDispatchesURL: PendingDispatchStore.appURL(),
+                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()))
     #else
-    private let store = PoolStore(marksURL: SessionMarksStore.appURL(), pendingDispatchesURL: PendingDispatchStore.appURL())
+    private let store = PoolStore(marksURL: SessionMarksStore.appURL(), pendingDispatchesURL: PendingDispatchStore.appURL(),
+                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()))
     #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
     private var statusItem: NSStatusItem?
@@ -79,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var dogfoodWindow: NSWindow?
     private var sigusr1Source: DispatchSourceSignal?
     private var updaterController: SPUStandardUpdaterController?
+    /// Holds an update's relaunch while a recording is open.
+    private let updateGate = UpdateRecordingGate()
+    private lazy var updaterDelegate = RecordingAwareUpdaterDelegate(gate: updateGate)
     private let panelShortcut = PanelShortcutController.shared
     private var escapeKeyMonitor: Any?
     private var clickOutsideMonitor: Any?
@@ -198,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if NotificationManager.isBundledApp {
             updaterController = SPUStandardUpdaterController(
                 startingUpdater: true,
-                updaterDelegate: nil,
+                updaterDelegate: updaterDelegate,
                 userDriverDelegate: nil
             )
             NotificationManager.shared.registerDelegateIfBundled()
@@ -281,6 +286,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self else { return }
             self.isMicrophoneOpen = open
             self.updateStatusIcon(for: self.shownBadge ?? self.store.state.statusBadge, force: true)
+        }
+        store.onDictationHoldChange = { [weak self] holds in
+            self?.updateGate.dictationActiveChanged(holds)
+        }
+        updateGate.beforeRelaunch = { [weak self] in self?.store.keepDraftForRelaunch() }
+        updateGate.onHoldChange = { [weak self] held in
+            guard let self else { return }
+            if held {
+                self.store.showNotice(UpdateHoldNotices.held(relaunchNow: { [weak self] in self?.updateGate.relaunchNow() }))
+            } else if UpdateHoldNotices.isUpdateHoldNotice(self.store.notice) {
+                self.store.dismissNotice()
+            }
+        }
+        updateGate.onAskAgain = { [weak self] in
+            guard let self else { return }
+            self.store.showNotice(UpdateHoldNotices.askAgain(
+                relaunchNow: { [weak self] in self?.updateGate.relaunchNow() },
+                keepWaiting: { [weak self] in self?.updateGate.keepWaiting() }))
         }
         store.onOpenMainWindow = { [weak self] pane, taskId in
             self?.showMainWindow(pane: pane, selecting: taskId)

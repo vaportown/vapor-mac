@@ -76,7 +76,9 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertEqual(found, ["launch flags: -recordNow is not listed"])
 
     def test_a_new_web_view_is_caught(self):
-        for text in ["let view = WKWebView(frame: .zero)\n", 'let js = "navigator.mediaDevices.getUserMedia({audio: true})"\n']:
+        for text in ["let view = WKWebView(frame: .zero)\n", 'let js = "navigator.mediaDevices.getUserMedia({audio: true})"\n',
+                     "import SwiftUI\nimport WebKit\nlet page = WebPage()\nlet view = WebView(page)\n",
+                     "@preconcurrency import WebKit\n", "import struct WebKit.WebPage\n"]:
             with self.subTest(text):
                 self.assertIn("web views: Sources/VaporUI/Planted.swift is not listed", problems_with("Sources/VaporUI/Planted.swift", text))
 
@@ -136,7 +138,8 @@ class CaptureEntryTests(unittest.TestCase):
     def test_every_mach_o_file_in_the_bundle_is_read(self):
         sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
         self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n"
-                                                                     "_OBJC_CLASS_$_AVCaptureDevice\n", sparkle: "_objc_msgSend\n_dlsym\n_NSClassFromString\n"}), [])
+                                                                     "_OBJC_CLASS_$_AVCaptureDevice\n", entries.SPEECH_EXECUTABLE: "",
+                                               sparkle: "_objc_msgSend\n_dlsym\n_NSClassFromString\n"}), [])
         self.assertIn(f"capture symbols in {sparkle}: _AudioQueueNewInput is not listed",
                       entries.scan_symbols({entries.MAIN_EXECUTABLE: "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n"
                                                                      "_OBJC_CLASS_$_AVCaptureDevice\n", sparkle: "_AudioQueueNewInput\n"}))
@@ -154,7 +157,7 @@ class CaptureEntryTests(unittest.TestCase):
         main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
         sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
         browser = "Contents/Helpers/VaporBrowser.app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
-        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main + "_dlsym\n_NSClassFromString\n",
+        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main + "_dlsym\n_NSClassFromString\n", entries.SPEECH_EXECUTABLE: "",
                                                sparkle: "_dlsym\n_NSClassFromString\n", browser: "_dlsym\n"}), [])
         for path, planted in [(entries.SPEECH_EXECUTABLE, "_dlsym"), (entries.SPEECH_EXECUTABLE, "_objc_getClass"),
                               (browser, "_NSClassFromString"), ("Contents/Frameworks/libswift_Planted.dylib", "_objc_lookUpClass"),
@@ -186,14 +189,97 @@ class CaptureEntryTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertIn(f"launch flags: {entries.DELEGATE} escapes a character of a string literal", problems_with(entries.DELEGATE, text))
 
+    def test_raw_escapes_and_interpolated_flags_are_caught(self):
+        for text in ['\nlet planted = CommandLine.arguments.contains(#"--rec\\#u{6F}rd"#)\n',
+                     '\nlet planted = CommandLine.arguments.contains(#"--rec\\#(tail)"#)\n',
+                     '\nlet planted = CommandLine.arguments.contains("\\(prefix)ord")\n',
+                     '\nlet planted = CommandLine.arguments.contains("--rec\\(tail)")\n']:
+            with self.subTest(text):
+                self.assertIn(f"launch flags: {entries.DELEGATE} escapes a character of a string literal", problems_with(entries.DELEGATE, text))
+        # An ordinary interpolation is not a flag.
+        self.assertEqual(problems_with(entries.DELEGATE, '\nlet planted = "\\(count), recording"\n'), [])
+
+    def test_whole_domain_and_other_preferences_reads_are_caught(self):
+        for text, key in [('\nlet planted = CFPreferencesGetAppBooleanValue("recordNow" as CFString, app, nil)\n', '"recordNow"'),
+                          ('\nlet planted = CFPreferencesGetAppIntegerValue("recordNow" as CFString, app, nil)\n', '"recordNow"'),
+                          ('\nlet planted = CFPreferencesCopyValue(key, app, user, host)\n', "key"),
+                          ('\nlet planted = CFPreferencesCopyMultiple(nil, app, user, host)\n', "nil"),
+                          ('\nlet planted = UserDefaults.standard.persistentDomain(forName: "town.vapor.mac")\n', "persistentDomain"),
+                          ('\nlet planted = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)\n', "volatileDomain")]:
+            with self.subTest(text):
+                self.assertIn(f"defaults keys: Sources/VaporApp/PoolStore.swift: {key} is not listed",
+                              problems_with("Sources/VaporApp/PoolStore.swift", text))
+
+    def test_the_one_web_view_must_deny_media_capture(self):
+        renderer = entries.RENDERER
+        text = SOURCES[renderer].decode()
+        maker = "let webView = WKWebView(frame: .zero, configuration: config)"
+        answer = "                        initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {\n        Self.mediaCaptureDecision\n"
+        for old, new in [
+            # The decision, the method, or the delegate changed.
+            ("public static let mediaCaptureDecision: WKPermissionDecision = .deny",
+             "public static let mediaCaptureDecision: WKPermissionDecision = .grant"),
+            ("decideMediaCapturePermissionsFor origin", "decideOtherPermissionsFor origin"),
+            ("webView.uiDelegate = handler", "_ = handler"),
+            # A second web view in the same file, with no delegate.
+            (maker, maker + "\n    let spare = WKWebView(frame: .zero, configuration: config)\n    _ = spare"),
+            # A web view made with `.init`, beside or instead of the pinned one.
+            (maker, maker + "\n    _ = WKWebView.init(frame: .zero, configuration: config)"),
+            (maker, "let webView = WKWebView.init(frame: .zero, configuration: config)"),
+            ("func makeNSView(context: Context) -> WKWebView {", "func makeNSView(context: Context) -> WKWebView {\n        _ = WKWebView .init(frame: .zero)"),
+            # The delegate taken away after it is set, here or in an update.
+            ("webView.uiDelegate = handler", "webView.uiDelegate = handler\n    webView.uiDelegate = nil"),
+            ("func updateNSView(_ view: WKWebView, context: Context) {", "func updateNSView(_ view: WKWebView, context: Context) {\n        view.uiDelegate = nil"),
+            # The method answering grant while the constant stays `.deny`.
+            (answer, answer.replace("Self.mediaCaptureDecision", ".grant")),
+            (answer, answer.replace("Self.mediaCaptureDecision", "Self.mediaCaptureDecision == .deny ? .grant : .deny")),
+            # A web view hidden in a comment-looking string or behind an interpolation.
+            (maker, maker + '\n    _ = "//\\(WKWebView(frame: .zero))"'),
+        ]:
+            with self.subTest(new):
+                self.assertIn(old, text)
+                files = dict(SOURCES)
+                files[renderer] = text.replace(old, new, 1).encode()
+                problems = [p for p in entries.scan_sources(files) if p.startswith("web views:")]
+                self.assertTrue(problems, "the change passes the web view pins")
+        # Comments change nothing.
+        files = dict(SOURCES)
+        files[renderer] = text.replace(maker, maker + "\n    // WKWebView(frame: .zero) .grant uiDelegate = nil\n    /* WKWebView.init( */").encode()
+        self.assertEqual([p for p in entries.scan_sources(files) if p.startswith("web views:")], [])
+
+    def test_a_file_naming_a_web_view_must_be_pinned(self):
+        files = dict(SOURCES)
+        files["Sources/VaporUI/Planted.swift"] = b"import WebKit\nlet planted = WKWebView(frame: .zero)\n"
+        self.assertIn("web views: Sources/VaporUI/Planted.swift names WKWebView and is not pinned", entries.scan_sources(files))
+
+    def test_the_swift_tokens_follow_strings_comments_and_interpolation(self):
+        self.assertEqual(entries.swift_tokens('let a = "x // y" // gone\nlet b = 1 /* gone /* nested */ gone */ -> c'),
+                         ["let", "a", "=", "x", "y", "let", "b", "=", "1", "->", "c"])
+        self.assertEqual(entries.swift_tokens('"a\\("//")b" ; d'), ["a", "b", ";", "d"])
+        self.assertEqual(entries.swift_tokens('#"raw \\#(f(x)) \\(y)"# z'), ["raw", "f", "(", "x", ")", "y", "z"])
+        self.assertEqual(entries.swift_tokens('"""\nmulti " // still \\(q)\n""" w'), ["multi", "still", "q", "w"])
+
+    def test_every_executable_of_the_app_is_listed_and_the_service_holds_none(self):
+        main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
+        self.assertEqual(entries.CAPTURE_SYMBOLS[entries.SPEECH_EXECUTABLE], set())
+        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "_xpc_main\n"}), [])
+        self.assertIn(f"capture symbols: {entries.SPEECH_EXECUTABLE} is not in the bundle",
+                      entries.scan_symbols({entries.MAIN_EXECUTABLE: main}))
+        self.assertIn(f"capture symbols in {entries.SPEECH_EXECUTABLE}: _OBJC_CLASS_$_AVCaptureDevice is not listed",
+                      entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "_OBJC_CLASS_$_AVCaptureDevice\n"}))
+        for unlisted in ["Contents/MacOS/VaporHelper", "Contents/XPCServices/Other.xpc/Contents/MacOS/Other"]:
+            with self.subTest(unlisted):
+                self.assertIn(f"capture symbols: {unlisted} is an executable with no pinned list",
+                              entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "", unlisted: "_objc_msgSend\n"}))
+
     def test_the_speech_service_is_pinned(self):
         self.assertIn("XPC connections: Sources/VaporApp/Planted.swift is not listed",
                       problems_with("Sources/VaporApp/Planted.swift", "let c = xpc_connection_create(nil, nil)\n"))
         self.assertIn("XPC connections: Sources/VaporApp/Planted.swift is not listed",
                       problems_with("Sources/VaporApp/Planted.swift", "let c = NSXPCConnection(serviceName: \"x\")\n"))
-        self.assertIn("launch arguments: Sources/VaporSpeechXPC/SpeechServiceProcess.swift is not listed",
+        self.assertIn("launch arguments: Sources/VaporSpeech/SpeechServiceProcess.swift is not listed",
                       problems_with(entries.SPEECH_PROCESS, "\nlet planted = CommandLine.arguments\n"))
-        self.assertIn("environment: Sources/VaporSpeechXPC/SpeechServiceProcess.swift is not listed",
+        self.assertIn("environment: Sources/VaporSpeech/SpeechServiceProcess.swift is not listed",
                       problems_with(entries.SPEECH_PROCESS, '\nlet planted = ProcessInfo.processInfo.environment["X"]\n'))
 
     def test_the_new_run_time_lookups_are_caught(self):
