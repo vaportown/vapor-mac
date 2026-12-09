@@ -1,0 +1,1 @@
+- Vapor installs and offers `vapord` 0.7.8. It runs at interactive priority and keeps answering while every core on the Mac is busy, where 0.7.7 left a prompt queued for a minute and then failed it. A Mac on 0.7.7 is offered the update; `vapor daemon restart` applies the priority to a service installed earlier.

@@ -285,7 +285,7 @@ public enum AccountDisplayFormatter {
 public enum LocalDaemonDiscovery {
     /// The `vapor`/`vapord` release this app installs. Its tag is immutable, so the
     /// installer script and the checksummed archive it fetches can't change under users.
-    public static let pinnedRelease = "v0.7.7"
+    public static let pinnedRelease = "v0.7.8"
     public static let installCommand = "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/\(pinnedRelease)/scripts/install.sh | VAPOR_VERSION=\(pinnedRelease) sh"
 
     /// Run the same destination check in Terminal and when the user copies the update
@@ -369,7 +369,9 @@ public enum LocalDaemonDiscovery {
         let current = HostVersion(version)
         if needsAccountDiscoveryUpdate(version) {
             let feature: String
-            if current?.meets((0, 7, 2)) == true {
+            if current?.meets((0, 7, 7)) == true {
+                feature = "keep dispatching while this Mac is busy"
+            } else if current?.meets((0, 7, 2)) == true {
                 feature = "recover a dispatch when the selected harness reaches its limit"
             } else if current?.meets((0, 7, 0)) == true {
                 feature = "view shared fuel from a paired device"
