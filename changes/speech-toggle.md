@@ -1,4 +1,6 @@
-- Press `⇧⌘C` in the prompt to dictate, again to pause, and again to resume. The microphone button sits at the right end of the prompt's control row with its shortcut beneath it; while listening it shows the elapsed time and the input level, and while paused it shows Resume and Done. Typing or Escape pauses listening.
-- Spoken text goes in at the caret, or replaces the selection, when listening pauses, and one Undo removes it. Holding Right Option inserts the same way when you release it.
+- Press `⇧⌘C` in the prompt to dictate, again to pause, and again to resume. The microphone button sits at the right end of the prompt's control row with its shortcut beneath it; it reads "Starting…" until the microphone opens, shows the elapsed time and the input level while listening, and shows Resume, the elapsed time, and Done while paused. Typing or Escape pauses listening.
+- Spoken text goes in at the caret, or replaces the selection, when listening pauses, and one Undo removes it. Words join the text around them with one space between words, no space in scripts written without spaces, and no capital in the middle of a sentence.
+- Holding Right Option still puts words into the prompt as you speak, as before.
+- Listening pauses when the prompt's window loses the keyboard, closes, or Vapor hides, so the microphone is never open with no control on screen. Sending while listening puts the spoken text in first, then sends.
 - The menu bar icon carries a red mark while the microphone is open.
 - Dictation text names no speech model, and the microphone permission prompt reads "Vapor turns your speech into text on this device. Audio is not sent to any speech service."

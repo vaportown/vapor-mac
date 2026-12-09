@@ -247,6 +247,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         statusItem = item
         updateStatusIcon(for: store.state.statusBadge)
 
+        // A recording never continues while its composer's window is not key: any window
+        // losing the keyboard or closing, and the app leaving the front, re-check the owner.
+        let center = NotificationCenter.default
+        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification,
+                     NSApplication.didResignActiveNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.store.enforceSpeechOwner() }
+            }
+        }
+
         let panelRect = NSRect(x: 0, y: 0, width: VaporTheme.panelWidth, height: VaporTheme.panelHeight)
         let floatingPanel = FloatingPanel(contentRect: panelRect)
         let hostingView = NSHostingView(rootView: makeRootView())
@@ -361,9 +371,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                self.store.page == .pool,
                !(event.window?.firstResponder is VaporComposerTextView)
             {
-                if case .connected = self.store.state.connection {
-                    Task { await self.store.dispatchTask() }
-                }
+                // The spoken text goes in before the send.
+                self.store.sendPrompt()
                 return nil
             }
             guard event.keyCode == 53 else {
@@ -377,7 +386,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return nil
         }
         #if DEBUG
-        MenuBarJourney.startIfRequested(button: item.button, panel: { [weak self] in self?.panel })
+        MenuBarJourney.startIfRequested(button: item.button, panel: { [weak self] in self?.panel },
+                                        microphone: { [weak self] open in self?.store.onMicrophoneOpenChange?(open) })
         #endif
     }
 
@@ -385,6 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if store.isPopoverOpen || panelPresentation != nil {
             closePanel(reason: "app_hidden", restoreFocus: false)
         }
+        store.closeMicrophone(.focusLost)
     }
 
     /// Opening the app again while it runs (Finder, Spotlight, the Dock) shows the main
@@ -750,6 +761,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         panel?.orderOut(nil)
         removeClickOutsideMonitor()
         store.setPopoverOpen(false)
+        store.enforceSpeechOwner()
         // The panel never activates Vapor, so the app the person was using is still
         // active, or they just clicked into another one. Hand focus back only if Vapor
         // took it (a file chooser, an alert) and the main window is not up in front.

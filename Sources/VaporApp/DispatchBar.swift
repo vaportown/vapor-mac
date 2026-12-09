@@ -13,6 +13,8 @@ struct DispatchBar: View {
     /// The rule under the bar that separates it from a list below.
     var showsRule = true
     @State private var isPromptFocused = false
+    /// This bar's composer, so the speech control acts on the prompt beside it.
+    @State private var composerID = UUID()
 
     var body: some View {
         topCommandArea
@@ -230,7 +232,7 @@ struct DispatchBar: View {
                         control: store.speech,
                         levels: store.dictationLevels,
                         isEnabled: isConnected,
-                        onPress: { store.toggleSpeech() },
+                        onPress: { store.toggleSpeech(from: composerID) },
                         onFinish: { store.finishSpeech() }
                     )
                     .fixedSize()
@@ -316,12 +318,12 @@ struct DispatchBar: View {
 
     /// Command-Return or the send button. While listening, the spoken text goes in first.
     private func submitDispatch() {
-        guard store.speechSend(), canDispatch else { return }
-        Task { await store.dispatchTask() }
+        store.sendPrompt()
     }
 
     private var composerSpeech: ComposerSpeech {
         ComposerSpeech(
+            composerID: composerID,
             control: store.speech,
             insertion: store.speechInsertion,
             ownerID: store.speechComposerID,
@@ -332,9 +334,10 @@ struct DispatchBar: View {
             onHoldEnded: { store.speechHoldEnded(send: $0) },
             onTyped: { store.speechTyped() },
             onFocus: { store.speechComposerFocused($0) },
-            onFocusLost: { store.speechFocusLost() },
+            onFocusLost: { store.enforceSpeechOwner() },
             onInserted: { store.speechInserted($0) },
-            onGone: { store.speechComposerGone($0) }
+            onRegister: { store.registerSpeechComposer($0, isKeyAndVisible: $1) },
+            onUnregister: { store.unregisterSpeechComposer($0, token: $1) }
         )
     }
 }

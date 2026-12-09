@@ -289,6 +289,8 @@ enum VaporComposerMetrics {
 /// What a composer needs from the speech control: its state, the text waiting to be
 /// inserted, and where to report presses, typing, and insertions.
 struct ComposerSpeech {
+    /// Identifies the composer to the store. The coordinator reads it once, when the view is made.
+    var composerID = UUID()
     var control = SpeechControl()
     var insertion: SpeechInsertionRequest?
     /// The composer that holds the recording's anchor.
@@ -301,9 +303,80 @@ struct ComposerSpeech {
     var onHoldEnded: (Bool) -> Void = { _ in }
     var onTyped: () -> Void = {}
     var onFocus: (UUID) -> Void = { _ in }
+    /// The composer's window lost the keyboard or the view left it.
     var onFocusLost: () -> Void = {}
     var onInserted: (UUID) -> Void = { _ in }
-    var onGone: (UUID) -> Void = { _ in }
+    /// The composer is on screen. The check says whether its window is key and visible.
+    var onRegister: (UUID, @escaping @MainActor () -> Bool) -> UUID? = { _, _ in nil }
+    /// The composer left the screen.
+    var onUnregister: (UUID, UUID) -> Void = { _, _ in }
+}
+
+/// Puts spoken text into a composer's text view: tracks the anchor through edits, waits for
+/// an input method to commit, and applies each insertion as one undo step named Dictation.
+@MainActor
+final class ComposerSpeechInserter {
+    private(set) var anchor: SpeechAnchor?
+    private var appliedInsertion: UUID?
+    /// True while spoken text is applied, so the anchor ignores that edit.
+    private(set) var isInserting = false
+
+    /// Listening starts, or resumes, from the caret or selection as it is.
+    func listeningBegan(in textView: NSTextView) {
+        let selection = textView.selectedRange()
+        anchor = SpeechAnchor(selection: SpeechTextRange(location: selection.location, length: selection.length))
+    }
+
+    func follow(edit range: NSRange, replacement: String) {
+        guard !isInserting else { return }
+        anchor?.follow(
+            edit: SpeechTextRange(location: range.location, length: range.length),
+            replacementLength: (replacement as NSString).length
+        )
+    }
+
+    func textReplaced(newLength: Int) {
+        anchor?.textReplaced(newLength: newLength)
+    }
+
+    func clear() {
+        anchor = nil
+    }
+
+    /// Applies `request` once. Returns false while an input method composes, so the caller
+    /// tries again when it commits.
+    @discardableResult
+    func apply(_ request: SpeechInsertionRequest, to textView: NSTextView, undoManager: UndoManager?) -> Bool {
+        guard request.id != appliedInsertion else { return true }
+        let selected = textView.selectedRange()
+        let selection = SpeechTextRange(location: selected.location, length: selected.length)
+        let marked = textView.hasMarkedText() ? textView.markedRange() : nil
+        let plan = SpeechInsertion.plan(
+            text: textView.string,
+            anchor: anchor ?? SpeechAnchor(selection: selection),
+            transcript: request.text,
+            selection: selection,
+            markedRange: marked.map { SpeechTextRange(location: $0.location, length: $0.length) },
+            movesCaret: request.movesCaret
+        )
+        if plan == .waitForComposition { return false }
+        // Marked first: inserting changes the text, which calls back into the caller.
+        appliedInsertion = request.id
+        guard case .replace(let edit, let caret) = plan else { return true }
+        let range = NSRange(location: edit.range.location, length: edit.range.length)
+        isInserting = true
+        textView.breakUndoCoalescing()
+        undoManager?.beginUndoGrouping()
+        textView.insertText(edit.replacement, replacementRange: range)
+        undoManager?.setActionName("Dictation")
+        undoManager?.endUndoGrouping()
+        textView.breakUndoCoalescing()
+        isInserting = false
+        let length = (textView.string as NSString).length
+        textView.setSelectedRange(NSRange(location: min(caret, length), length: 0))
+        anchor = SpeechAnchor(selection: SpeechTextRange(location: min(caret, length)))
+        return true
+    }
 }
 
 // MARK: - Prompt Text View
@@ -1024,6 +1097,10 @@ private struct VaporComposerTextArea: NSViewRepresentable {
         }
 
         coordinator.scrollView = scrollView
+        coordinator.speechRegistration = speech.onRegister(coordinator.composerID) { [weak textView] in
+            guard let window = textView?.window else { return false }
+            return window.isKeyWindow && window.isVisible
+        }
         coordinator.update(scrollView)
         return scrollView
     }
@@ -1045,9 +1122,11 @@ private struct VaporComposerTextArea: NSViewRepresentable {
         textView.onSpeechToggle = nil
         textView.onSpeechTyped = nil
         textView.onSpeechFocusLost = nil
-        let gone = coordinator.parent.speech.onGone
-        let composer = coordinator.composerID
-        Task { @MainActor in gone(composer) }
+        // Unregister at once: a recording this composer owns pauses before the view goes.
+        if let token = coordinator.speechRegistration {
+            coordinator.speechRegistration = nil
+            coordinator.parent.speech.onUnregister(coordinator.composerID, token)
+        }
         textView.onFocusChange = nil
         textView.onMoveToWindow = nil
         nsView.onWidthChange = nil
@@ -1063,17 +1142,15 @@ private struct VaporComposerTextArea: NSViewRepresentable {
         private var wantsFocus = false
         private var hadFocusWhenDisabled = false
         /// Identifies this composer to the store, which inserts spoken text only in the
-        /// composer that started the recording.
-        let composerID = UUID()
-        /// Where the next spoken text goes, moved by every edit until it is inserted.
-        private var speechAnchor: SpeechAnchor?
+        /// composer that owns the recording.
+        let composerID: UUID
+        var speechRegistration: UUID?
+        private let inserter = ComposerSpeechInserter()
         private var lastSpeechPhase: SpeechPhase = .idle
-        private var appliedInsertion: UUID?
-        /// True while this coordinator applies spoken text, so the anchor ignores that edit.
-        private var isInsertingSpeech = false
 
         init(_ parent: VaporComposerTextArea) {
             self.parent = parent
+            composerID = parent.speech.composerID
         }
 
         func update(_ scrollView: VaporComposerScrollView) {
@@ -1110,7 +1187,7 @@ private struct VaporComposerTextArea: NSViewRepresentable {
                 composerUndoManager.removeAllActions()
                 textView.needsDisplay = true
                 scrollView.settleScrollPosition()
-                speechAnchor?.textReplaced(newLength: (parent.text as NSString).length)
+                inserter.textReplaced(newLength: (parent.text as NSString).length)
             }
             updateSpeech(textView)
 
@@ -1144,11 +1221,8 @@ private struct VaporComposerTextArea: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
-            if !isInsertingSpeech, let replacementString {
-                speechAnchor?.follow(
-                    edit: SpeechTextRange(location: affectedCharRange.location, length: affectedCharRange.length),
-                    replacementLength: (replacementString as NSString).length
-                )
+            if let replacementString {
+                inserter.follow(edit: affectedCharRange, replacement: replacementString)
             }
             return true
         }
@@ -1162,57 +1236,23 @@ private struct VaporComposerTextArea: NSViewRepresentable {
             let opening: Set<SpeechPhase> = [.arming, .listening]
             // The engine can open the microphone within one update, so arming may never be seen.
             if opening.contains(control.phase), !opening.contains(lastSpeechPhase), owns {
-                // Listening starts, or resumes, from the caret or selection as it is.
-                let selection = textView.selectedRange()
-                speechAnchor = SpeechAnchor(selection: SpeechTextRange(location: selection.location, length: selection.length))
+                inserter.listeningBegan(in: textView)
             }
             lastSpeechPhase = control.phase
             applyInsertion(to: textView)
             if control.phase == .idle, parent.speech.insertion == nil {
-                speechAnchor = nil
+                inserter.clear()
             }
         }
 
         /// Inserts the pending spoken text at the anchor as one undo step.
         private func applyInsertion(to textView: VaporComposerTextView) {
-            guard let request = parent.speech.insertion, request.composer == composerID,
-                  request.id != appliedInsertion else { return }
-            let selected = textView.selectedRange()
-            let selection = SpeechTextRange(location: selected.location, length: selected.length)
-            let marked = textView.hasMarkedText() ? textView.markedRange() : nil
-            let plan = SpeechInsertion.plan(
-                text: textView.string,
-                anchor: speechAnchor ?? SpeechAnchor(selection: selection),
-                transcript: request.text,
-                selection: selection,
-                markedRange: marked.map { SpeechTextRange(location: $0.location, length: $0.length) },
-                movesCaret: request.movesCaret
-            )
-            if plan == .waitForComposition { return }
-            // Marked first: inserting changes the text, which calls back here.
-            appliedInsertion = request.id
-            switch plan {
-            case .waitForComposition:
-                return
-            case .nothing:
-                break
-            case .replace(let edit, let caret):
-                let range = NSRange(location: edit.range.location, length: edit.range.length)
-                isInsertingSpeech = true
-                textView.breakUndoCoalescing()
-                composerUndoManager.beginUndoGrouping()
-                textView.insertText(edit.replacement, replacementRange: range)
-                composerUndoManager.setActionName("Dictation")
-                composerUndoManager.endUndoGrouping()
-                textView.breakUndoCoalescing()
-                isInsertingSpeech = false
-                let length = (textView.string as NSString).length
-                textView.setSelectedRange(NSRange(location: min(caret, length), length: 0))
-                speechAnchor = SpeechAnchor(selection: SpeechTextRange(location: min(caret, length)))
-                scrollView?.settleScrollPosition()
-            }
+            guard let request = parent.speech.insertion, request.composer == composerID else { return }
+            guard inserter.apply(request, to: textView, undoManager: composerUndoManager) else { return }
+            scrollView?.settleScrollPosition()
             let inserted = parent.speech.onInserted
-            Task { @MainActor in inserted(request.id) }
+            let id = request.id
+            Task { @MainActor in inserted(id) }
         }
 
         func undoManager(for view: NSTextView) -> UndoManager? {

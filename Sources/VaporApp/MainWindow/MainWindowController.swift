@@ -469,9 +469,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                 }
             }
         case .dispatch:
-            if store.isConnected {
-                Task { await store.dispatchTask() }
-            }
+            // The spoken text goes in before the send.
+            store.sendPrompt()
         case .escape:
             if !model.handleEscape() {
                 // Nothing to back out of: let go of whatever field holds the keyboard.

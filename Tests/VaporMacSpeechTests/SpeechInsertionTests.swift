@@ -51,7 +51,7 @@ final class SpeechInsertionTests: XCTestCase {
 
     func testInsertsIntoAnEmptyPrompt() {
         let result = insert("  hello  ", into: "", anchor: SpeechAnchor(selection: caret(0)))
-        XCTAssertEqual(result?.text, "hello")
+        XCTAssertEqual(result?.text, "Hello", "a sentence start takes a capital")
     }
 
     func testNoSpaceBeforePunctuation() {
@@ -81,8 +81,8 @@ final class SpeechInsertionTests: XCTestCase {
         committed.follow(edit: marked, replacementLength: 1)
         let after = "前に漢"
         let result = insert("words", into: after, anchor: committed, selection: caret(3), movesCaret: false)
-        XCTAssertEqual(result?.text, "前に words 漢")
-        XCTAssertEqual(result?.caret, 10, "the caret stays after the committed text")
+        XCTAssertEqual(result?.text, "前にwords漢")
+        XCTAssertEqual(result?.caret, 8, "the caret stays after the committed text")
     }
 
     func testEmptyTranscriptChangesNothing() {
@@ -93,13 +93,64 @@ final class SpeechInsertionTests: XCTestCase {
         XCTAssertEqual(plan, .nothing)
     }
 
-    func testOneInsertionIsOneUndoableEdit() {
+    func testOneInsertionIsOneReplacement() {
         let text = "Open the file"
         let anchor = SpeechAnchor(selection: SpeechTextRange(location: 9, length: 4))
         guard let result = insert("readme", into: text, anchor: anchor) else { return }
         XCTAssertEqual(result.text, "Open the readme")
-        let undo = result.edit.inverse(in: text)
-        XCTAssertEqual(undo.apply(to: result.text), text, "undoing the one edit restores the text")
+        XCTAssertEqual(result.edit.range, SpeechTextRange(location: 9, length: 4), "the app applies it with one insertText call")
+    }
+
+    // MARK: Text at the join
+
+    func testNoCapitalOrFullStopForcedMidSentence() {
+        let result = insert("Login.", into: "Fix the bug in parser", anchor: SpeechAnchor(selection: caret(15)))
+        XCTAssertEqual(result?.text, "Fix the bug in login parser")
+    }
+
+    func testCapitalAtASentenceStart() {
+        XCTAssertEqual(insert("then ship it.", into: "Done. ", anchor: SpeechAnchor(selection: caret(6)))?.text,
+                       "Done. Then ship it.")
+        XCTAssertEqual(insert("first line", into: "", anchor: SpeechAnchor(selection: caret(0)))?.text, "First line")
+        XCTAssertEqual(insert("next", into: "a\n", anchor: SpeechAnchor(selection: caret(2)))?.text, "a\nNext")
+    }
+
+    func testCapitalsInsideWordsAndAcronymsStay() {
+        XCTAssertEqual(SpeechInsertion.join(before: "open ", transcript: "GitHub", after: ""), "GitHub")
+        XCTAssertEqual(SpeechInsertion.join(before: "ask ", transcript: "API keys", after: ""), "API keys")
+        XCTAssertEqual(SpeechInsertion.join(before: "and ", transcript: "I think so", after: ""), "I think so")
+    }
+
+    func testAFullStopStaysBeforeANewSentenceOrLine() {
+        XCTAssertEqual(SpeechInsertion.join(before: "a ", transcript: "done.", after: " Next"), "done.")
+        XCTAssertEqual(SpeechInsertion.join(before: "a ", transcript: "done.", after: "\nnext"), "done.")
+    }
+
+    func testExactlyOneSpaceBetweenWords() {
+        XCTAssertEqual(SpeechInsertion.join(before: "a", transcript: "  b  ", after: "c"), " b ")
+        XCTAssertEqual(SpeechInsertion.join(before: "a ", transcript: "b", after: " c"), "b")
+        XCTAssertEqual(SpeechInsertion.join(before: "(", transcript: "note", after: ")"), "note")
+        XCTAssertEqual(SpeechInsertion.join(before: "x ", transcript: "y", after: ", z"), "y")
+    }
+
+    func testNoSpacesInScriptsWrittenWithoutThem() {
+        XCTAssertEqual(SpeechInsertion.join(before: "我们", transcript: "明天发布", after: "吧"), "明天发布")
+        XCTAssertEqual(SpeechInsertion.join(before: "これは", transcript: "テスト", after: "です"), "テスト")
+        XCTAssertEqual(SpeechInsertion.join(before: "ภาษา", transcript: "ไทย", after: ""), "ไทย")
+    }
+
+    func testMixedScriptsJoinWithoutStrayOrMissingSpaces() {
+        XCTAssertEqual(SpeechInsertion.join(before: "deploy ", transcript: "到生产", after: ""), "到生产")
+        XCTAssertEqual(SpeechInsertion.join(before: "用", transcript: "Swift", after: "写"), "Swift")
+        XCTAssertEqual(SpeechInsertion.join(before: "run", transcript: "测试", after: " now"), "测试")
+        XCTAssertEqual(SpeechInsertion.join(before: "Fix", transcript: "Rust code", after: "now"), " rust code ")
+    }
+
+    func testMergedTranscriptsKeepEveryWord() {
+        XCTAssertEqual(SpeechInsertion.merged("first part", "second part"), "first part second part")
+        XCTAssertEqual(SpeechInsertion.merged("第一", "第二"), "第一第二")
+        XCTAssertEqual(SpeechInsertion.merged("", "only"), "only")
+        XCTAssertEqual(SpeechInsertion.merged("end", ", more"), "end, more")
     }
 
     func testAnchorFollowsEditsBeforeIt() {

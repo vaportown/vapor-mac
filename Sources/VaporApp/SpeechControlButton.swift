@@ -5,7 +5,7 @@ import VaporUI
 /// The speech control at the right end of the prompt's control row: a large muted
 /// microphone with its shortcut beneath it. While listening or paused it widens leftward in
 /// place: listening shows the level and elapsed time around a pause control, and paused
-/// shows Resume, the largest control in the row, with the elapsed time and Done.
+/// shows Resume, the largest control in the row, then the elapsed time and Done.
 struct SpeechControlButton: View {
     static let diameter: CGFloat = 36
 
@@ -48,7 +48,9 @@ struct SpeechControlButton: View {
             listening(at: now)
         case .paused:
             paused(at: now)
-        case .idle, .arming, .processing, .failed:
+        case .arming:
+            starting(at: now)
+        case .idle, .processing, .failed:
             idle(at: now)
         }
     }
@@ -60,7 +62,7 @@ struct SpeechControlButton: View {
                 .frame(width: Self.diameter, height: Self.diameter)
                 .background(Circle().fill(VaporTheme.fieldBg))
                 .overlay(Circle().strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5))
-                .opacity(control.phase == .arming || control.phase == .processing ? 0.6 : 1)
+                .opacity(control.phase == .processing ? 0.6 : 1)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -100,23 +102,29 @@ struct SpeechControlButton: View {
         .modifier(SpeechAccessibility(control: control, now: now))
     }
 
+    /// Shown from the press until the microphone opens, the permission alert included.
+    /// A press here cancels the start.
+    private func starting(at now: Date) -> some View {
+        Button(action: onPress) {
+            HStack(spacing: 6) {
+                VaporGlyphIcon(glyph: .mic, size: 15)
+                Text(SpeechControlWords.starting)
+                    .font(VaporFont.regular(12))
+            }
+            .foregroundStyle(VaporTheme.inkMuted)
+            .padding(.horizontal, 12)
+            .frame(height: Self.diameter)
+            .background(Capsule().fill(VaporTheme.fieldBg))
+            .overlay(Capsule().strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Cancel (⇧⌘C)")
+        .modifier(SpeechAccessibility(control: control, now: now))
+    }
+
     private func paused(at now: Date) -> some View {
         HStack(spacing: 6) {
-            Text(SpeechControlWords.clock(control.elapsed(at: now)))
-                .font(VaporFont.regular(12))
-                .monospacedDigit()
-                .foregroundStyle(VaporTheme.inkMuted)
-                .accessibilityHidden(true)
-            Button(action: onFinish) {
-                VaporGlyphIcon(glyph: .check, size: 13)
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Done")
-            .accessibilityLabel("Done")
-            .accessibilityIdentifier("vapor.dispatch.speech.done")
             Button(action: onPress) {
                 HStack(spacing: 6) {
                     VaporGlyphIcon(glyph: .mic, size: 15)
@@ -133,6 +141,21 @@ struct SpeechControlButton: View {
             .disabled(!isEnabled)
             .help("Resume (⇧⌘C)")
             .modifier(SpeechAccessibility(control: control, now: now))
+            Text(SpeechControlWords.clock(control.elapsed(at: now)))
+                .font(VaporFont.regular(12))
+                .monospacedDigit()
+                .foregroundStyle(VaporTheme.inkMuted)
+                .accessibilityHidden(true)
+            Button(action: onFinish) {
+                VaporGlyphIcon(glyph: .check, size: 13)
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .frame(width: 24, height: 24)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Done")
+            .accessibilityLabel("Done")
+            .accessibilityIdentifier("vapor.dispatch.speech.done")
         }
     }
 

@@ -28,6 +28,17 @@ public enum SpeechPauseReason: String, Sendable, Equatable {
     case holdRelease
     case focusLost
     case send
+    /// The audio input stopped by itself: a device went away or the engine failed.
+    case captureLost
+}
+
+/// Why the composer that owns a recording can no longer show it.
+public enum SpeechTeardown: String, Sendable, Equatable {
+    /// The composer left the screen: its view was removed or its window closed.
+    case ownerGone
+    /// The owner's window is no longer the key window: the popover closed, the app was
+    /// hidden or left the front, or another window took the keyboard.
+    case focusLost
 }
 
 /// What the app must do after an event. The machine never touches the engine itself.
@@ -46,21 +57,19 @@ public enum SpeechEffect: Sendable, Equatable {
 /// The speech control's state machine.
 ///
 /// Covers the six states, the shortcut toggling listen, pause, and resume, Escape
-/// pausing, typing pausing, and elapsed time that stops while paused.
+/// pausing, typing pausing, teardown, and elapsed time that stops while paused.
 public struct SpeechControl: Sendable, Equatable {
-    /// Hold to talk finishes the recording on release when it is shorter than this.
-    public static let holdFinishLimit: TimeInterval = 120
-
     public private(set) var phase: SpeechPhase = .idle
-    /// Set while `processing`: where the machine goes when the text arrives.
+    /// Set while `processing`: the recording ends when the text arrives.
     public private(set) var finishesAfterProcessing = false
-    /// The recording was started or resumed by holding Right Option.
+    /// The recording was started by holding Right Option. Its words go into the text as
+    /// they are recognised, and releasing the key ends it.
     public private(set) var isHold = false
     /// Send the prompt once the text from this pause is in.
     public private(set) var sendsAfterInsert = false
     public private(set) var lastPauseReason: SpeechPauseReason?
     public private(set) var failure: String?
-    /// Words put into the text by this recording, for the announcement.
+    /// Words put into the text by the last pause, for the announcement.
     public private(set) var insertedWords = 0
     private var hasInserted = false
     private var accumulated: TimeInterval = 0
@@ -68,10 +77,11 @@ public struct SpeechControl: Sendable, Equatable {
 
     public init() {}
 
-    /// True while the microphone is open. The menu bar mark follows this.
+    /// True while the control says the microphone is open. The menu bar mark shows when
+    /// this or the engine's own capture state says so.
     public var isMicrophoneOpen: Bool { phase == .listening }
 
-    /// A recording is open in the composer: listening, paused, or between the two.
+    /// A recording is open in the composer: starting, listening, paused, or between the two.
     public var isRecordingOpen: Bool {
         switch phase {
         case .arming, .listening, .paused, .processing: return true
@@ -95,9 +105,7 @@ public struct SpeechControl: Sendable, Equatable {
             return .startEngine
         case .arming:
             // A second press before the microphone opened cancels the start.
-            phase = hasInserted ? .paused : .idle
-            if phase == .idle { reset() }
-            return .cancelStart
+            return cancelArming()
         case .listening:
             return pause(.toggle, at: now)
         case .paused:
@@ -108,31 +116,29 @@ public struct SpeechControl: Sendable, Equatable {
         }
     }
 
-    /// Right Option held alone past the delay.
+    /// Right Option held alone past the delay. A hold starts its own recording, so it does
+    /// nothing while a toggled recording is open.
     public mutating func holdBegan() -> SpeechEffect {
         switch phase {
         case .idle, .failed:
             begin(hold: true, fresh: true)
             return .startEngine
-        case .paused:
-            begin(hold: true, fresh: false)
-            return .startEngine
-        case .arming, .listening, .processing:
+        case .arming, .listening, .paused, .processing:
             return .none
         }
     }
 
     /// Right Option released. `send` is true when Return was pressed during the hold.
+    /// Release always ends a hold.
     public mutating func holdEnded(send: Bool, at now: Date) -> SpeechEffect {
+        guard isHold else { return .none }
         switch phase {
-        case .arming where isHold:
-            phase = hasInserted ? .paused : .idle
-            if phase == .idle { reset() }
-            return .cancelStart
-        case .listening where isHold:
+        case .arming:
+            return cancelArming()
+        case .listening:
             let effect = pause(.holdRelease, at: now)
             sendsAfterInsert = send
-            finishesAfterProcessing = elapsed(at: now) < Self.holdFinishLimit
+            finishesAfterProcessing = true
             return effect
         default:
             return .none
@@ -173,14 +179,30 @@ public struct SpeechControl: Sendable, Equatable {
         return pause(.typing, at: now)
     }
 
-    /// The composer's window lost the keyboard or closed. There is no floating bar yet,
-    /// so listening never continues out of sight.
-    public mutating func focusLost(at now: Date) -> SpeechEffect {
-        guard phase == .listening else { return .none }
-        return pause(.focusLost, at: now)
+    /// The owner composer left the screen or lost the keyboard. Listening pauses and a start
+    /// is cancelled, so the microphone never stays open or opens out of sight. While the
+    /// system asks for microphone access, the alert itself takes the keyboard, so only the
+    /// owner's removal cancels then; the app checks the owner again before the input opens.
+    public mutating func teardown(_ reason: SpeechTeardown, awaitingPermission: Bool, at now: Date) -> SpeechEffect {
+        switch phase {
+        case .listening:
+            return pause(.focusLost, at: now)
+        case .arming:
+            if awaitingPermission, reason == .focusLost { return .none }
+            return cancelArming()
+        case .idle, .paused, .processing, .failed:
+            return .none
+        }
     }
 
-    /// Command-Return. Listening pauses and sends once the text is in; paused finishes.
+    /// The audio input stopped without being asked to.
+    public mutating func captureLost(at now: Date) -> SpeechEffect {
+        guard phase == .listening else { return .none }
+        return pause(.captureLost, at: now)
+    }
+
+    /// Command-Return or the send button. Returns whether the prompt may be sent now; if not,
+    /// it is sent once the spoken text is in.
     public mutating func send(at now: Date) -> (sendsNow: Bool, effect: SpeechEffect) {
         switch phase {
         case .listening:
@@ -188,14 +210,19 @@ public struct SpeechControl: Sendable, Equatable {
             sendsAfterInsert = true
             finishesAfterProcessing = true
             return (false, effect)
+        case .processing:
+            // The last words are being recognised: send them with the rest.
+            sendsAfterInsert = true
+            finishesAfterProcessing = true
+            return (false, .none)
         case .paused:
             reset()
             return (true, .none)
         case .arming:
             reset()
             return (true, .cancelStart)
-        case .idle, .failed, .processing:
-            return (phase != .processing, .none)
+        case .idle, .failed:
+            return (true, .none)
         }
     }
 
@@ -206,40 +233,38 @@ public struct SpeechControl: Sendable, Equatable {
             let effect = pause(.toggle, at: now)
             finishesAfterProcessing = true
             return effect
-        case .paused:
+        case .paused, .failed:
             reset()
             return .none
         case .arming:
             reset()
             return .cancelStart
-        case .failed:
-            reset()
-            return .none
         case .idle, .processing:
             return .none
         }
     }
 
-    /// The engine finished recognising after a pause. A failure with no text leaves the text untouched.
+    /// The engine finished recognising after a pause. A failure with no text leaves the text
+    /// untouched. A requested send survives every outcome, so the app sends or says why not.
     public mutating func transcribed(_ text: String, error: String?) -> SpeechEffect {
         guard phase == .processing else { return .none }
         let words = SpeechControl.wordCount(text)
+        let sends = sendsAfterInsert
         if words == 0, let error, !hasInserted {
             reset()
             phase = .failed
             failure = error
+            sendsAfterInsert = sends
             return .none
         }
         failure = error
-        if words > 0 {
-            hasInserted = true
-            insertedWords = words
-        } else {
-            insertedWords = 0
-        }
+        if words > 0 { hasInserted = true }
+        insertedWords = words
         if finishesAfterProcessing {
-            let sends = sendsAfterInsert
+            let wasHold = isHold
             reset()
+            isHold = wasHold
+            insertedWords = words
             sendsAfterInsert = sends
         } else {
             phase = .paused
@@ -252,7 +277,7 @@ public struct SpeechControl: Sendable, Equatable {
         if phase == .failed { reset() }
     }
 
-    /// Clears the send request once the app has sent.
+    /// Clears the send request once the app has sent or said why not.
     public mutating func sendHandled() {
         sendsAfterInsert = false
     }
@@ -266,6 +291,15 @@ public struct SpeechControl: Sendable, Equatable {
         sendsAfterInsert = false
         finishesAfterProcessing = false
         failure = nil
+    }
+
+    private mutating func cancelArming() -> SpeechEffect {
+        if hasInserted {
+            phase = .paused
+        } else {
+            reset()
+        }
+        return .cancelStart
     }
 
     private mutating func pause(_ reason: SpeechPauseReason, at now: Date) -> SpeechEffect {
@@ -293,12 +327,16 @@ public enum SpeechControlWords {
     public static let shortcutSymbols = "⇧⌘C"
     public static let shortcutSpoken = "Command-Shift-C"
     public static let idleTooltip = "Dictate (⇧⌘C). Hold Right Option to talk."
+    public static let starting = "Starting…"
     public static let microphoneOff = "Microphone access is off"
-    public static let downloadNotice = "Speech recognition needs a one-time 630 MB download."
+    /// The size of the speech recognition download, as its manifest pins it (632,165,199 bytes).
+    public static let downloadNotice = "Speech recognition needs a one-time 632 MB download."
     public static let downloadAction = "Download"
     public static let downloading = "Downloading speech recognition…"
     public static let ready = "Dictation is ready."
     public static let microphoneUnavailable = "The microphone could not start."
+    public static let microphoneStopped = "The microphone stopped."
+    public static let nothingToSend = "Nothing to send: no speech was recognised."
 
     /// `0:42`, then `1:02:13`.
     public static func clock(_ seconds: TimeInterval) -> String {
@@ -332,21 +370,23 @@ public enum SpeechControlWords {
     /// The control's accessibility label: what a press does.
     public static func label(_ control: SpeechControl) -> String {
         switch control.phase {
-        case .idle, .failed, .arming: return "Dictate"
+        case .idle, .failed: return "Dictate"
+        case .arming: return "Cancel dictation"
         case .listening: return "Pause dictation"
         case .paused: return "Resume dictation"
         case .processing: return "Dictation"
         }
     }
 
-    /// The control's accessibility value: its state in words, with the elapsed time.
+    /// The control's accessibility value: its state in words, with the elapsed time. The
+    /// shortcut is the hint, so it is read once.
     public static func value(_ control: SpeechControl, at now: Date) -> String {
         let time = spokenDuration(control.elapsed(at: now))
         switch control.phase {
-        case .idle: return "Not listening, \(shortcutSpoken)"
+        case .idle: return "Not listening"
         case .arming: return "Starting"
-        case .listening: return "Listening, \(time), \(shortcutSpoken)"
-        case .paused: return "Paused, \(time), \(shortcutSpoken)"
+        case .listening: return "Listening, \(time)"
+        case .paused: return "Paused, \(time)"
         case .processing: return "Finishing"
         case .failed: return "Failed: \(control.failure ?? "dictation stopped")"
         }
@@ -361,19 +401,30 @@ public enum SpeechControlWords {
         }
     }
 
-    /// What to announce when the state changes from `old` to `new`, or nil for no change.
+    /// What to announce when the state changes from `old` to `new`, or nil.
+    ///
+    /// Listening is never announced: VoiceOver would speak the word into the open
+    /// microphone, and macOS gives no signal when an announcement has finished, so waiting
+    /// for it before opening the input cannot be done reliably. The control's value says
+    /// "Listening", and the pause that follows is announced.
     public static func announcement(from old: SpeechControl, to new: SpeechControl) -> String? {
         guard old.phase != new.phase else { return nil }
         switch new.phase {
-        case .listening: return "Listening"
         case .paused:
             let words = new.insertedWords
             return "Paused, \(words) word\(words == 1 ? "" : "s") inserted"
-        case .processing: return nil
         case .idle:
             return old.phase == .processing || old.phase == .paused ? "Finished" : nil
-        case .failed: return "Recording failed: \((new.failure ?? "dictation stopped").lowercased())"
-        case .arming: return nil
+        case .failed:
+            return "Recording failed: \(sentenceCaseLowered(new.failure ?? "Dictation stopped"))"
+        case .listening, .processing, .arming:
+            return nil
         }
+    }
+
+    /// Lowers only the first letter, so units and names keep their case ("632 MB").
+    private static func sentenceCaseLowered(_ text: String) -> String {
+        guard let first = text.first else { return text }
+        return first.lowercased() + text.dropFirst()
     }
 }
