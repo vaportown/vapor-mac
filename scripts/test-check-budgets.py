@@ -63,12 +63,17 @@ class RecordedReadingsTests(unittest.TestCase):
     def test_runner_stalls_in_different_classes_do_not_count(self):
         names = list(RECORDED["runs"][0]["classes"])
         clean, _, _ = check_budgets.figures(self.runs(), classes_of(names))
-        stalled = []
+        # Each run gains a 100 ms stall in up to four classes that were not fastest in it.
+        fastest = {n: min(r["classes"][n] for r in RECORDED["runs"]) for n in names}
+        stalled, used = [], set()
         for i, run in enumerate(self.runs()):
             times = dict(RECORDED["runs"][i]["classes"])
-            for name in names[i::3][:4]:
+            hit = [n for n in names if n not in used and times[n] > fastest[n]][:4]
+            self.assertTrue(hit)
+            for name in hit:
                 times[name] += 100
-            stalled.append((True, run[1] + 400, log_for(times), False))
+                used.add(name)
+            stalled.append((True, run[1] + 100 * len(hit), log_for(times), False))
         class_sum, _, _ = check_budgets.figures(stalled, classes_of(names))
         self.assertEqual(class_sum, clean)
 
