@@ -114,4 +114,6 @@ python3 scripts/test-codeql-database-publisher.py
 python3 scripts/test-browser-helper.py
 python3 scripts/test-cut-release.py
 python3 scripts/test-stage-browser-release.py
+python3 scripts/test-verify-provisioning.py
+python3 scripts/verify-provisioning.py repo
 python3 scripts/stage-browser-release.py --pin Resources/Builtins/browser-release.json --check-pin

@@ -2,3 +2,4 @@ Sources/VaporCoreBindings/vapor_app_core.swift linguist-generated=true -whitespa
 Vendor/WhistleRuntime/generated/** linguist-generated=true
 # This license aggregate is copied byte-for-byte from its immutable SDK release.
 Resources/Builtins/VaporAppCore-NOTICES.txt -text whitespace=-blank-at-eol
+Resources/Vapor.provisionprofile binary

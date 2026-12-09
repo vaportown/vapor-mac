@@ -94,6 +94,9 @@ jobs:
       - name: Build Vapor (warnings-as-errors) and run native tests
         run: bash scripts/check-apple.sh
 
+      - name: Check that the launch gate fails when macOS kills an app at exec
+        run: python3 scripts/test-verify-provisioning.py
+
       - name: Assemble and verify the app from the CI-built products
         env:
           GH_TOKEN: ${{ github.token }}
