@@ -31,6 +31,18 @@ final class DaemonFeaturesTests: XCTestCase {
         XCTAssertEqual(set.updateMessage, "vapord 0.8.1 is installed and restarts when its 2 sessions finish.")
     }
 
+    func testPendingUpdateWaitsForRunningJobs() throws {
+        func message(_ counts: String) throws -> String? {
+            let features = try meta(#"{"features":[],"version":"0.8.0","updatePending":{"version":"0.8.1"},"# + counts + "}")
+            return DaemonCapabilitySet(healthVersion: "0.8.0", features: features).updateMessage
+        }
+        XCTAssertEqual(try message(#""liveSessions":0,"runningJobs":1"#), "vapord 0.8.1 is installed and restarts when its job finishes.")
+        XCTAssertEqual(try message(#""liveSessions":1,"runningJobs":3"#),
+                       "vapord 0.8.1 is installed and restarts when its session and 3 jobs finish.")
+        XCTAssertEqual(try message(#""liveSessions":1"#), "vapord 0.8.1 is installed and restarts when its session finishes.")
+        XCTAssertEqual(try message(#""liveSessions":0,"runningJobs":0"#), "vapord 0.8.1 is installed and restarts shortly.")
+    }
+
     func testUnsupportedProtocolNeedsUpdate() throws {
         let features = try meta(#"{"features":[],"version":"2.0.0","daemonProtocol":{"min":3,"max":4}}"#)
         XCTAssertTrue(DaemonCapabilitySet(healthVersion: nil, features: features).needsUpdate)
@@ -83,5 +95,15 @@ final class DaemonFeaturesTests: XCTestCase {
         XCTAssertEqual(process.terminationStatus, 0)
         XCTAssertTrue(files.fileExists(atPath: root.appendingPathComponent("updated").path))
         XCTAssertTrue(LocalDaemonDiscovery.updateCommand.contains(LocalDaemonDiscovery.legacyUpdateCommand))
+    }
+
+    func testFailedCLIUpdateFallsBackToThePinnedInstaller() throws {
+        let command = LocalDaemonDiscovery.updateCommand
+        let update = try XCTUnwrap(command.range(of: #""$cli" update --yes"#))
+        let fallback = try XCTUnwrap(command.range(of: "vapor update failed; installing the pinned release"))
+        let legacy = try XCTUnwrap(command.range(of: LocalDaemonDiscovery.legacyUpdateCommand))
+        XCTAssertLessThan(update.lowerBound, fallback.lowerBound)
+        XCTAssertLessThan(fallback.lowerBound, legacy.lowerBound)
+        XCTAssertTrue(command.contains(#"if [ "$updated" = false ]; then"#))
     }
 }

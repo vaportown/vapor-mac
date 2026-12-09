@@ -2,7 +2,7 @@ import Foundation
 
 /// `GET /v2/meta` from vapord (contract C6, amended): the feature names the daemon serves and,
 /// from daemons that publish them, its version, protocol range, a staged update waiting for
-/// idle, and its live session count. Other fields of the document are ignored here.
+/// idle, and its live session and running job counts. Other fields of the document are ignored here.
 public struct DaemonFeatures: Codable, Equatable, Sendable {
     public struct ProtocolRange: Codable, Equatable, Sendable {
         public let min: Int
@@ -21,14 +21,18 @@ public struct DaemonFeatures: Codable, Equatable, Sendable {
     public let features: [String]
     public let updatePending: PendingUpdate?
     public let liveSessions: Int?
+    /// Work vapord itself is doing (trigger runs, landings); it never restarts for an update
+    /// while this is above zero either.
+    public let runningJobs: Int?
 
     public init(version: String?, daemonProtocol: ProtocolRange? = ProtocolRange(min: 1, max: 1), features: [String],
-                updatePending: PendingUpdate? = nil, liveSessions: Int? = nil) {
+                updatePending: PendingUpdate? = nil, liveSessions: Int? = nil, runningJobs: Int? = nil) {
         self.version = version
         self.daemonProtocol = daemonProtocol
         self.features = features
         self.updatePending = updatePending
         self.liveSessions = liveSessions
+        self.runningJobs = runningJobs
     }
 
     public init(from decoder: any Decoder) throws {
@@ -39,9 +43,10 @@ public struct DaemonFeatures: Codable, Equatable, Sendable {
         features = try container.decodeIfPresent([FeatureEntry].self, forKey: .features)?.map(\.name) ?? []
         updatePending = try container.decodeIfPresent(PendingUpdate.self, forKey: .updatePending)
         liveSessions = try container.decodeIfPresent(Int.self, forKey: .liveSessions)
+        runningJobs = try container.decodeIfPresent(Int.self, forKey: .runningJobs)
     }
 
-    enum CodingKeys: String, CodingKey { case version, daemonProtocol, features, updatePending, liveSessions }
+    enum CodingKeys: String, CodingKey { case version, daemonProtocol, features, updatePending, liveSessions, runningJobs }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
@@ -50,6 +55,7 @@ public struct DaemonFeatures: Codable, Equatable, Sendable {
         try container.encode(features.map { FeatureEntry(name: $0) }, forKey: .features)
         try container.encodeIfPresent(updatePending, forKey: .updatePending)
         try container.encodeIfPresent(liveSessions, forKey: .liveSessions)
+        try container.encodeIfPresent(runningJobs, forKey: .runningJobs)
     }
 
     /// The daemon publishes its version here, so features it had before the list existed
@@ -148,10 +154,12 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
     public var updateMessage: String? {
         guard let features = current else { return LocalDaemonDiscovery.updateMessage(for: healthVersion) }
         if let pending = pendingVersion {
-            let sessions = features.liveSessions ?? 0
-            return sessions > 0
-                ? "vapord \(pending) is installed and restarts when its \(sessions == 1 ? "session finishes" : "\(sessions) sessions finish")."
-                : "vapord \(pending) is installed and restarts shortly."
+            var busy: [String] = []
+            if let sessions = features.liveSessions, sessions > 0 { busy.append(sessions == 1 ? "session" : "\(sessions) sessions") }
+            if let jobs = features.runningJobs, jobs > 0 { busy.append(jobs == 1 ? "job" : "\(jobs) jobs") }
+            guard !busy.isEmpty else { return "vapord \(pending) is installed and restarts shortly." }
+            let finish = busy.count == 1 && busy[0].first?.isNumber != true ? "finishes" : "finish"
+            return "vapord \(pending) is installed and restarts when its \(busy.joined(separator: " and ")) \(finish)."
         }
         if needsUpdate {
             return "Update vapord to use every feature of this app. vapord restarts when its sessions finish."

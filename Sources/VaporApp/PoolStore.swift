@@ -282,6 +282,7 @@ final class PoolStore {
                 maybeAutoSyncUsage(maxAgeSecs: 45)
             }
             refreshBrowserStatus()
+            refreshDaemonFeatures()
         } else if !isPopoverOpen && !isMainWindowOpen {
             stopTickTimer()
         }
@@ -2257,9 +2258,11 @@ final class PoolStore {
         DaemonCapabilitySet(healthVersion: daemonVersion, features: connectionMode.isLocalLoopback ? daemonFeatures : nil)
     }
 
-    /// Reads `/v2/meta` from the local daemon. Also called while an update is pending,
-    /// so the note clears once vapord has restarted into it.
-    func refreshDaemonFeatures() {
+    /// Reads `/v2/meta` from the local daemon: when its version changes, when the panel opens,
+    /// and after an update starts. Also polled while an update is pending, so the note clears
+    /// once vapord has restarted into it. `followUps` keeps polling every 15 s, that many times,
+    /// until the update shows up as staged or no longer needed.
+    func refreshDaemonFeatures(followUps: Int = 0) {
         daemonFeaturesTask?.cancel()
         guard connectionMode.isLocalLoopback, daemonVersion != nil else {
             daemonFeatures = nil
@@ -2270,13 +2273,16 @@ final class PoolStore {
         daemonFeaturesTask = Task { [weak self] in
             let result: DaemonFeatures??
             do { result = .some(try await activeClient.fetchFeatures()) } catch { result = .none }
-            guard let self, !Task.isCancelled, self.client.mode == activeClient.mode, self.daemonVersion == version,
-                  // A failed request keeps what was known; a daemon without the route has no list.
-                  let result else { return }
-            self.daemonFeatures = result
-            guard result?.updatePending != nil else { return }
-            try? await Task.sleep(for: .seconds(60))
-            if !Task.isCancelled { self.refreshDaemonFeatures() }
+            guard let self, !Task.isCancelled, self.client.mode == activeClient.mode, self.daemonVersion == version else { return }
+            // A failed request keeps what was known; a daemon without the route has no list.
+            if let result { self.daemonFeatures = result }
+            if self.daemonFeatures?.updatePending != nil {
+                try? await Task.sleep(for: .seconds(60))
+                if !Task.isCancelled { self.refreshDaemonFeatures() }
+            } else if followUps > 0, self.daemonCapabilities.needsUpdate {
+                try? await Task.sleep(for: .seconds(15))
+                if !Task.isCancelled { self.refreshDaemonFeatures(followUps: followUps - 1) }
+            }
         }
     }
 
@@ -2291,6 +2297,8 @@ final class PoolStore {
                 prefix: "vapor-daemon-install"
             )
             recorder.record(level: .info, event: "install_local_daemon", detail: "launched_terminal_script")
+            // The Terminal script stages the update; follow it for up to five minutes.
+            if expectedVersion != nil { refreshDaemonFeatures(followUps: 20) }
         } catch {
             showNotice(
                 VaporNotice(

@@ -1,4 +1,4 @@
-- Update vapord runs `vapor update --yes` when the CLI has it, and the harness list shows a staged vapord release that restarts when its sessions finish.
+- Update vapord runs `vapor update --yes` when the CLI has it, falling back to the pinned installer if that fails, and the harness list shows a staged vapord release that restarts when its sessions and jobs finish.
 - Vapor for Mac reads the features a daemon serves from `/v2/meta`, and uses its version only for daemons too old to list them.
 - Scheduled app updates appear as a reminder in the panel instead of a window. `defaults write town.vapor.mac vapor.updates.beta -bool true` adds the beta channel.
 - `install.sh --with-vapor` installs the vapor release this app pins (or `--vapor-version latest`) instead of the main branch.

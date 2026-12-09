@@ -290,15 +290,18 @@ public enum LocalDaemonDiscovery {
 
     /// Updates with the command-line tool's own `vapor update`, which verifies a signed
     /// release and stages it; vapord restarts into it when its sessions finish. A tool too
-    /// old to have `update` falls back to the pinned installer (`legacyUpdateCommand`).
+    /// old to have `update`, or an update that fails, falls back to the pinned installer
+    /// (`legacyUpdateCommand`).
     public static var updateCommand: String {
         #"""
         (
           set -eu
           cli="${VAPOR_INSTALL_DIR:-$HOME/.local/bin}/vapor"
+          updated=false
           if [ -x "$cli" ] && "$cli" update --help >/dev/null 2>&1; then
-            "$cli" update --yes
-          else
+            if "$cli" update --yes; then updated=true; else echo "vapor update failed; installing the pinned release"; fi
+          fi
+          if [ "$updated" = false ]; then
         """# + "\n" + legacyUpdateCommand + "\n" + #"""
           fi
         )
