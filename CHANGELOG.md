@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.5
+
+- Vapor 0.14.4 was not published: its release build stopped while bundling the speech service. This release carries everything listed under 0.14.4.
+
 ## 0.14.4
 
 - Claim Reset in Vapor for Mac and Vapor for iOS tells `vapord` a person asked, so a daemon that redeems at most one automatic claim per limit window redeems yours.
