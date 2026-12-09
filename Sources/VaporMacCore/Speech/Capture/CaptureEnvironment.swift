@@ -68,6 +68,8 @@ public protocol CaptureFileSystem: AnyObject {
     func create(_ path: CapturePath) throws -> CaptureFile
     /// Opens a file that exists, for appending.
     func openForAppending(_ path: CapturePath) throws -> CaptureFile
+    /// Opens a file that exists, read-only, to force it: a write through it fails.
+    func openForForcing(_ path: CapturePath) throws -> CaptureFile
     func write(_ file: CaptureFile, _ bytes: UnsafeRawBufferPointer) throws
     /// Forces what was written to the file to stable storage.
     func sync(_ file: CaptureFile) throws

@@ -205,7 +205,7 @@ final class AudioSealTamperTests: XCTestCase {
         let reader = try AudioSealReader(size: Int64(bytes.count), read: { offset, count in
             reads += 1
             return Array(bytes[Int(offset)..<min(bytes.count, Int(offset) + count)])
-        }, key: key, recording: recording, limit: nil)
+        }, key: key, recording: recording, line: nil)
         XCTAssertEqual(reader.length, plaintext.count)
         var rng = SeededGenerator(seed: 41)
         for _ in 0..<200 {
@@ -216,13 +216,47 @@ final class AudioSealTamperTests: XCTestCase {
         _ = try reader.read(at: 10, count: 10)
         _ = try reader.read(at: 20, count: 10)
         XCTAssertLessThanOrEqual(reads - before, 1, "one segment, cached")
-        let limited = try AudioSealReader(size: Int64(bytes.count), read: { offset, count in
+        let limited = try makeReader(bytes, .init(bytes: 3_200, open: true))
+        XCTAssertEqual(try limited.read(at: 0, count: 10_000), Array(plaintext.prefix(3_200)))
+        XCTAssertThrowsError(try makeReader(bytes, .init(bytes: plaintext.count + 1, open: false)))
+        // A count near Int.max does not overflow.
+        XCTAssertEqual(try reader.read(at: 5, count: Int.max), Array(plaintext[5...]))
+        XCTAssertEqual(try reader.read(at: plaintext.count - 1, count: Int.max - 1), [plaintext.last!])
+    }
+
+    func makeReader(_ bytes: [UInt8], _ line: AudioSealReader.Line?) throws -> AudioSealReader {
+        try AudioSealReader(size: Int64(bytes.count), read: { offset, count in
             Array(bytes[Int(offset)..<min(bytes.count, Int(offset) + count)])
-        }, key: key, recording: recording, limit: 4_000)
-        XCTAssertEqual(try limited.read(at: 0, count: 10_000), Array(plaintext.prefix(4_000)))
-        XCTAssertThrowsError(try AudioSealReader(size: Int64(bytes.count), read: { offset, count in
-            Array(bytes[Int(offset)..<min(bytes.count, Int(offset) + count)])
-        }, key: key, recording: recording, limit: plaintext.count + 1))
+        }, key: key, recording: recording, line: line)
+    }
+
+    /// The streaming reader applies the line's rule, as the whole-file open does: a file
+    /// whose final segment was cut is cut, never whole, for a `stop` or `forced` line, even
+    /// when its plaintext is a whole number of segments and the final segment held nothing;
+    /// an `open` line takes whole verified segments only.
+    func testTheReaderAppliesTheLinesCut() throws {
+        let whole = (0..<(2 * 3_200)).map { UInt8(truncatingIfNeeded: $0 &* 13) }
+        let file = try AudioSeal.seal(whole, fields: fields, key: key, recording: recording)
+        XCTAssertEqual(file.count, 80 + 2 * 3_216 + 16, "an empty final segment")
+        let cut = Array(file.dropLast(16))
+        for kind in CutKind.allCases where kind != .open {
+            XCTAssertEqual(try makeReader(file, .init(bytes: whole.count, open: false)).read(at: 0, count: .max), whole, "\(kind)")
+            XCTAssertThrowsError(try makeReader(cut, .init(bytes: whole.count, open: false)), "\(kind): a cut file is never whole") {
+                XCTAssertEqual($0 as? AudioSealFailure, .shorterThanLine)
+            }
+            XCTAssertEqual(AudioSeal.open(cut, key: key, recording: recording).success?.audio(forLineOf: whole.count, open: false).failure,
+                           .shorterThanLine, "the whole-file rule agrees")
+        }
+        // The same cut file serves an open line of its whole segments.
+        XCTAssertEqual(try makeReader(cut, .init(bytes: whole.count, open: true)).read(at: 0, count: .max), whole)
+        XCTAssertThrowsError(try makeReader(cut, .init(bytes: whole.count + 2, open: true)))
+        XCTAssertThrowsError(try makeReader(cut, .init(bytes: 0, open: true)))
+        // A complete file with more than the line names is another line's file.
+        XCTAssertThrowsError(try makeReader(file, .init(bytes: whole.count - 2, open: false))) {
+            XCTAssertEqual($0 as? AudioSealFailure, .useMismatch)
+        }
+        // An open line may name a complete file's whole segments.
+        XCTAssertEqual(try makeReader(file, .init(bytes: 3_200, open: true)).length, 3_200)
     }
 
     /// The key file: a flip in any field, another recording, another device key: nothing opens.

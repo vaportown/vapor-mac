@@ -136,6 +136,9 @@ public enum RecordingConversion {
               header.version == ManifestFormat.plainVersion,
               Set(try RecordingFolder.chunksWithAudio(id, files: files).keys).isSubset(of: Set(replay.state.pieces.keys))
         else { throw KeptError(reason: .notConvertible) }
+        // C5 removes the original whole, so it must hold only what its manifest and these
+        // steps account for: an unknown or sealed file is left, and the recording reported.
+        guard try onlyAccountedFiles(original, files: files) else { throw KeptError(reason: .notConvertible) }
         let snapshot = try fileTimes(original, files: files)
         // C1: the key first; nothing is touched without it.
         let made = try keys.newRecording(id)
@@ -183,6 +186,28 @@ public enum RecordingConversion {
         try files.rename(sealing, to: original)
         try files.syncDirectory(.root)
         try SealedFolder.remove(unsealed, files: files)
+        return true
+    }
+
+    /// True when `folder` holds only its manifest, its lock, and an audio folder of plain
+    /// chunk files (or files too short to hold a header), and nothing else.
+    static func onlyAccountedFiles(_ folder: CapturePath, files: CaptureFileSystem) throws -> Bool {
+        let allowed: Set<String> = [RecordingFolder.manifest, RecordingFolder.lock, RecordingFolder.audio]
+        guard Set(try files.list(folder)).isSubset(of: allowed) else { return false }
+        guard let audio = folder.appending(RecordingFolder.audio) else { return false }
+        guard files.isDirectory(audio) else { return !(try files.list(folder)).contains(RecordingFolder.audio) }
+        for name in try files.list(audio) {
+            guard RecordingFolder.chunkIndex(name) != nil, let path = audio.appending(name), !files.isDirectory(path) else { return false }
+            let size = try files.size(path)
+            let prefix = try files.read(path, at: 0, count: AudioSealLayout.headerBytes)
+            switch AudioSealLayout.inspect(prefix: prefix, fileSize: size) {
+            case .plain, .empty: continue
+            case .garbage where size < Int64(CAFAudio.headerBytes) && Array("caff".utf8).starts(with: prefix.prefix(4)):
+                // A plain chunk whose header a stop cut short: no audio, and the format's own.
+                continue
+            default: return false
+            }
+        }
         return true
     }
 

@@ -182,11 +182,36 @@ enum SealedFolder {
         guard let audio = folder.appending(RecordingFolder.audio), let path = audio.appending(RecordingFolder.chunkName(index)) else {
             return .failure(.useMismatch)
         }
-        let bytes = try files.readAll(path)
-        if case .sealed(let header) = AudioSealLayout.inspect(prefix: Array(bytes.prefix(AudioSealLayout.headerBytes)), fileSize: Int64(bytes.count)) {
+        let size = try files.size(path)
+        let prefix = try files.read(path, at: 0, count: AudioSealLayout.headerBytes)
+        if case .sealed(let header) = AudioSealLayout.inspect(prefix: prefix, fileSize: size) {
             if let failure = useFailure(header.fields, index: index, seal: seal, rate: rate, mode: mode) { return .failure(failure) }
         }
-        return seal.open(bytes)
+        switch try boundedChunk(path, files: files) {
+        case .failure(let failure): return .failure(failure)
+        case .success(let bytes): return seal.open(bytes)
+        }
+    }
+
+    /// The bytes of a sealed chunk, read only when its size is no more than its header's
+    /// longest piece needs: a planted or corrupted file of any size is refused before it is
+    /// read, never read whole into memory.
+    static func boundedChunk(_ path: CapturePath, files: CaptureFileSystem) throws -> Result<[UInt8], AudioSealFailure> {
+        let size = try files.size(path)
+        let prefix = try files.read(path, at: 0, count: AudioSealLayout.headerBytes)
+        switch AudioSealLayout.inspect(prefix: prefix, fileSize: size) {
+        case .sealed(let header):
+            let fields = header.fields
+            let most = AudioSealLayout.sealedSize(plaintextBytes: Int(ManifestFormat.maxPieceSamples(rate: fields.rate)) * 2 * fields.channels,
+                                                  segmentSize: fields.segmentSize)
+            guard size <= Int64(most) else { return .failure(.tooManySegments) }
+            return .success(try files.read(path, at: 0, count: Int(size)))
+        case .sealedNewer(let version): return .failure(.newerVersion(version))
+        default:
+            // Not this format's chunk: only its header is needed to say so.
+            guard size <= Int64(AudioSealLayout.headerBytes) else { return .failure(.badHeader) }
+            return .success(prefix)
+        }
     }
 
     static func useFailure(_ fields: AudioSealFields, index: Int, seal: any RecordingSeal, rate: Int64?, mode: RecordingMode?) -> AudioSealFailure? {

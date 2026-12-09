@@ -308,7 +308,7 @@ final class SealedCaptureTests: XCTestCase {
                     continue
                 }
                 XCTAssertEqual(run.final.failedChunks, 1, "\(point)")
-                XCTAssertFalse(run.entries.contains(where: Self.isGone), "\(point)")
+                XCTAssertFalse(run.entries.contains(where: Self.isGone), "\(point) \(String(describing: run.final.failure))")
                 try checkTiling(run)
                 // An open line names only whole segments.
                 for case .piece(_, let range, .open, _, _) in run.entries { XCTAssertEqual(range.length % 3_200, 0) }

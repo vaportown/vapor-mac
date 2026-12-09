@@ -97,6 +97,17 @@ final class MemoryFileSystem: CaptureFileSystem {
         return handle(path)
     }
 
+    /// Handles opened read-only, to force: a write through one fails.
+    private var readOnly: Set<Int> = []
+
+    func openForForcing(_ path: CapturePath) throws -> CaptureFile {
+        try step(path, "openforce")
+        guard nodes[path]?.isDirectory == false else { throw CaptureFileError.missing(path.description) }
+        let made = handle(path)
+        readOnly.insert(made.id)
+        return made
+    }
+
     private func handle(_ path: CapturePath) -> CaptureFile {
         nextId += 1
         handles[nextId] = path
@@ -105,6 +116,7 @@ final class MemoryFileSystem: CaptureFileSystem {
 
     func write(_ file: CaptureFile, _ bytes: UnsafeRawBufferPointer) throws {
         guard let path = handles[file.id] else { throw CaptureFileError.io("closed", 9) }
+        guard !readOnly.contains(file.id) else { throw CaptureFileError.io("read-only", 9) }
         if !crashed, operations + 1 == shortWriteAt {
             operations += 1
             log.append(("write", path))
@@ -129,6 +141,7 @@ final class MemoryFileSystem: CaptureFileSystem {
 
     func close(_ file: CaptureFile) {
         handles[file.id] = nil
+        readOnly.remove(file.id)
     }
 
     func syncDirectory(_ path: CapturePath) throws {
@@ -143,8 +156,13 @@ final class MemoryFileSystem: CaptureFileSystem {
         try step(path, "read")
         guard let node = nodes[path], !node.isDirectory else { throw CaptureFileError.missing(path.description) }
         let start = Int(min(Int64(node.data.count), max(0, offset)))
-        return Array(node.data[start..<min(node.data.count, start + count)])
+        let out = Array(node.data[start..<(start + min(node.data.count - start, max(0, count)))])
+        largestRead = max(largestRead, out.count)
+        return out
     }
+
+    /// The most bytes one read returned.
+    private(set) var largestRead = 0
 
     func size(_ path: CapturePath) throws -> Int64 {
         try step(path)

@@ -422,6 +422,9 @@ public final class ChunkedCapture {
                 switch item {
                 case .samples(let count):
                     try ingest(count)
+                    // A force after every drained block that appended a segment, so a backlog
+                    // never holds more than one block unforced.
+                    try endDrain()
                     if let reason = pendingPause {
                         pendingPause = nil
                         try pauseListening(reason)
@@ -441,7 +444,8 @@ public final class ChunkedCapture {
         }
     }
 
-    /// A drain ends: a sealed chunk that had a segment appended is forced.
+    /// A drained block, or the drain, ends: a sealed chunk that had a segment appended since
+    /// its last force is forced.
     private func endDrain() throws {
         defer { appendedThisDrain = false }
         guard appendedThisDrain else { return }
@@ -503,7 +507,9 @@ public final class ChunkedCapture {
         var after: Int64 = 0
         drained: while true {
             switch drain.withUnsafeMutableBufferPointer({ queue.take(into: $0) }) {
-            case .samples(let count): try ingest(count)
+            case .samples(let count):
+                try ingest(count)
+                try endDrain()
             case .gap(let dropped): try recordGap(dropped)
             case .inputChanged: try append(.event(.routeChanged, atMs: clock.nowMs()))
             case .pause:
@@ -772,7 +778,8 @@ public final class ChunkedCapture {
         }
         sink?.fail()
         var segments = segmentsForced
-        if !afterForce, (try? files.sync(file)) != nil, case .success(let opened)? = (try? files.readAll(path)).map(seal.open) {
+        if !afterForce, (try? files.sync(file)) != nil, case .success(let bytes)? = try? SealedFolder.boundedChunk(path, files: files),
+           case .success(let opened) = seal.open(bytes) {
             segments = opened.verifiedSegments
         }
         files.close(file)
@@ -784,7 +791,7 @@ public final class ChunkedCapture {
         let from = pieceStart
         let named = Int64(segments) * (rate / 5)
         let dropped = written - from - named
-        // Until its lines are in, a capture failure names this file's covered segments only.
+        // Until its line is in, a capture failure names this file's covered segments only.
         failedOpenPiece = (index, named)
         if named > 0 {
             try append(.piece(index: index, range: SampleRange(from, from + named), kind: .open, rate: rate, startedAtMs: pieceStartedAtMs))
@@ -792,8 +799,15 @@ public final class ChunkedCapture {
             current.skipPast(index: index)
             writer = current
         }
-        if dropped > 0 { try append(.event(.gap(droppedSamples: dropped), atMs: clock.nowMs())) }
         failedOpenPiece = nil
+        // The next chunk's name is durable before the gap's line: the failed file is never
+        // again the highest, so no later run names its samples after the gap counted them.
+        // Until the gap's line is in, the failed file's samples sit before the next chunk and
+        // a later run can name them only where they were heard.
+        if dropped > 0 {
+            _ = try openChunk()
+            try append(.event(.gap(droppedSamples: dropped), atMs: clock.nowMs()))
+        }
         silences.removeAll { $0.to <= written }
         nextDiskCheck = written + SampleClock(rate: rate).samples(seconds: settings.diskCheckSeconds)
     }
@@ -804,7 +818,10 @@ public final class ChunkedCapture {
         guard position > start else { return }
         try writeHeld(upTo: position)
         if seal != nil {
-            guard chunk != nil, try finishSealedChunk(), let file = chunk, let index = chunkIndex else { return }
+            // A chunk that failed while its samples were written has its lines, and the next
+            // piece starts after them, in a new chunk.
+            let start = pieceStart
+            guard position > start, chunk != nil, try finishSealedChunk(), let file = chunk, let index = chunkIndex else { return }
             try append(.piece(index: index, range: SampleRange(start, position), kind: kind, rate: rate, startedAtMs: pieceStartedAtMs))
             files.close(file)
             chunk = nil
@@ -892,7 +909,6 @@ public final class ChunkedCapture {
             guard again.state.recording.phase == .listening else { return }
             // The open piece's audio on disk, unless its line made it into the file: the lowest
             // file holding audio above every named index. An empty file is no piece.
-            if let chunk { try? files.sync(chunk) }
             var withAudio: [Int: Int64] = [:]
             var finished = false
             if let failedOpenPiece {
@@ -901,12 +917,22 @@ public final class ChunkedCapture {
                 if failedOpenPiece.samples > 0 { withAudio[failedOpenPiece.index] = failedOpenPiece.samples }
             } else if let seal, let folder = RecordingFolder.folder(id) {
                 sink?.fail()
-                if let open = try SealedFolder.openPiece(in: folder, seal: seal, rate: rate, mode: again.state.header?.mode,
-                                                         named: again.highestNamedIndex, files: files) {
-                    withAudio[open.index] = open.samples
-                    finished = open.complete
+                // Only the open chunk can be the open piece. After a force that succeeded, its
+                // verified prefix read back; after one that failed, only the segments an
+                // earlier force covered, never what the page cache returns.
+                if let chunk, let index = chunkIndex {
+                    if (try? files.sync(chunk)) != nil {
+                        if let open = try SealedFolder.openPiece(in: folder, seal: seal, rate: rate, mode: again.state.header?.mode,
+                                                                 named: again.highestNamedIndex, files: files), open.index == index {
+                            withAudio[open.index] = open.samples
+                            finished = open.complete
+                        }
+                    } else if segmentsForced > 0 {
+                        withAudio[index] = Int64(segmentsForced) * (rate / 5)
+                    }
                 }
             } else {
+                if let chunk { try? files.sync(chunk) }
                 withAudio = try RecordingFolder.chunksWithAudio(id, files: files).mapValues(\.samples)
             }
             var flushed: Int64 = 0

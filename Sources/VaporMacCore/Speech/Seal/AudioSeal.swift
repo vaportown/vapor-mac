@@ -319,10 +319,23 @@ public final class AudioSealReader {
     private let read: (Int64, Int) throws -> [UInt8]
     private var cached: (index: Int, bytes: [UInt8])?
 
-    /// Nil-free: fails as `open` does, and with `shorterThanLine` when `limit` asks for more
-    /// than verified.
+    /// The bytes a manifest line names, and whether its cut is `open`.
+    public struct Line: Sendable, Equatable {
+        public var bytes: Int
+        public var open: Bool
+        public init(bytes: Int, open: Bool) {
+            self.bytes = bytes
+            self.open = open
+        }
+    }
+
+    /// Fails as `open` does, and by the line's rule, the same as
+    /// `AudioOpened.audio(forLineOf:open:)`: an `open` line needs at least its bytes in
+    /// verified whole segments; any other line needs the file complete, with exactly its
+    /// bytes. A file whose final segment is missing is cut, never whole, whatever its line
+    /// says. With no line, the verified bytes are served.
     public init(size: Int64, read: @escaping (Int64, Int) throws -> [UInt8], key: SymmetricKey, recording: String,
-                limit: Int?) throws(AudioSealFailure) {
+                line: Line?) throws(AudioSealFailure) {
         let opener: SegmentOpener
         switch SegmentOpener.make(size: size, key: key, recording: recording, read: read) {
         case .failure(let failure): throw failure
@@ -333,11 +346,19 @@ public final class AudioSealReader {
         let final = opener.finalSegment(read: read)
         let (state, verified) = AudioSealLayout.readState(wholeOpens: outcomes, finalOpens: final != nil)
         if case .damaged(let segment) = state { throw .damaged(segment: segment) }
-        let available = verified * opener.header.fields.segmentSize + (state == .complete ? final?.count ?? 0 : 0)
-        if let limit, limit > available { throw .shorterThanLine }
+        let whole = verified * opener.header.fields.segmentSize
+        let available = whole + (state == .complete ? final?.count ?? 0 : 0)
+        if let line {
+            if line.open {
+                guard line.bytes > 0, whole >= line.bytes else { throw .shorterThanLine }
+            } else {
+                guard state == .complete, available >= line.bytes else { throw .shorterThanLine }
+                guard available == line.bytes else { throw .useMismatch }
+            }
+        }
         header = opener.header
         self.state = state
-        length = limit ?? available
+        length = line?.bytes ?? available
         self.opener = opener
         self.read = read
     }
@@ -345,7 +366,7 @@ public final class AudioSealReader {
     /// Up to `count` verified bytes from plaintext offset `at`.
     public func read(at offset: Int, count: Int) throws(AudioSealFailure) -> [UInt8] {
         guard offset >= 0, count >= 0, offset < length else { return [] }
-        let end = min(length, offset + count)
+        let end = offset + min(count, length - offset)
         let size = header.fields.segmentSize
         var out: [UInt8] = []
         out.reserveCapacity(end - offset)

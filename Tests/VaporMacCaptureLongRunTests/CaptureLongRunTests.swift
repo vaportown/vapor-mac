@@ -187,6 +187,7 @@ final class CountingFileSystem: CaptureFileSystem {
         return handle(path)
     }
     func openForAppending(_ path: CapturePath) throws -> CaptureFile { handle(path) }
+    func openForForcing(_ path: CapturePath) throws -> CaptureFile { handle(path) }
     private func handle(_ path: CapturePath) -> CaptureFile {
         next += 1
         handles[next] = path

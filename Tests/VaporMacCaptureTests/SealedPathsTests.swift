@@ -312,22 +312,21 @@ final class SealedPathsTests: XCTestCase {
     /// only the handle that created a file writes it, recovery writes no chunk, and every
     /// sealed file's salt, so its file key and nonces, is its own. A key file's nonce is too.
     func testNoNonceIsEverUsedTwice() throws {
-        var salts: Set<[UInt8]> = []
-        var keyNonces: Set<[UInt8]> = []
-        var files = 0
-        func collect(_ fs: MemoryFileSystem, _ label: String) {
+        var salts = NonceLedger(), keyNonces = NonceLedger()
+        func collect(_ fs: MemoryFileSystem, _ scope: String, _ label: String) {
             for (path, bytes) in Self.allFiles(fs) {
                 if Self.isChunk(path), bytes.count >= 80, case .success(let header) = AudioSealHeader.parse(Array(bytes.prefix(80))) {
-                    if salts.insert(header.salt).inserted { files += 1 }
+                    salts.add(header.salt, file: "\(scope) \(path)")
                 }
-                if path.name == AudioSealLayout.keyFileName, let layout = AudioKeyFileLayout.parse(bytes) { keyNonces.insert(layout.nonce) }
+                if path.name == AudioSealLayout.keyFileName, let layout = AudioKeyFileLayout.parse(bytes) {
+                    keyNonces.add(layout.nonce, file: "\(scope) \(path)")
+                }
             }
             var created: [CapturePath: Int] = [:]
             for entry in fs.log where entry.kind == "create" && Self.isChunk(entry.path) { created[entry.path, default: 0] += 1 }
             XCTAssertTrue(created.values.allSatisfy { $0 == 1 }, "\(label): a chunk created twice")
             XCTAssertTrue(fs.writes.allSatisfy { !Self.isChunk($0.path) || $0.byCreator }, "\(label): a chunk written by another handle")
         }
-        var seenSalts = 0
         for seed in 0..<100 {
             var rng = SeededGenerator(seed: UInt64(seed) &+ 0xA11CE)
             let store = InMemoryAudioKeyStore()
@@ -346,29 +345,60 @@ final class SealedPathsTests: XCTestCase {
             live.feed(TestAudio.loud(TestAudio.seconds(1.5)))
             fs.failOnceAt = []
             let image = fs.crashImage(&rng)
-            collect(fs, "seed \(seed) live")
+            collect(fs, "seed \(seed) live", "seed \(seed) live")
             for _ in 0..<2 {
                 _ = try? RecordingRecovery.markInterrupted(CaptureRig.on, atRest: .sealed(store), id: id, files: image, device: CaptureRig.device,
                                                            clock: StubClock())
                 XCTAssertFalse(image.writes.contains { Self.isChunk($0.path) }, "seed \(seed): recovery wrote a chunk")
             }
-            collect(image, "seed \(seed) recovered")
+            collect(image, "seed \(seed) live", "seed \(seed) recovered")
             if seed % 10 == 0 {
                 let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
                 let samples: [Float] = (0..<(8_000 * 3)).map { _ in Float(rng.int(0...100)) / 200 }
                 try LegacyDictationMigrationTests.put(LegacyDictationMigrationTests.legacyFile(samples: samples, rate: 8_000), named: oldName, in: legacy)
                 _ = try LegacyDictationMigration.migrate(CaptureRig.on, atRest: .sealed(store), legacy: legacy, recordings: recordings, device: "dev",
                                                          clock: StubClock())
-                collect(recordings, "seed \(seed) migration")
+                collect(recordings, "seed \(seed) migration", "seed \(seed) migration")
                 let (plain, _) = try plainRecording()
                 _ = try RecordingConversion.convertAll(CaptureRig.on, atRest: .sealed(store), files: plain)
-                collect(plain, "seed \(seed) conversion")
+                collect(plain, "seed \(seed) conversion", "seed \(seed) conversion")
             }
-            seenSalts = files
         }
-        XCTAssertEqual(salts.count, seenSalts)
-        XCTAssertGreaterThan(salts.count, 150)
-        XCTAssertGreaterThanOrEqual(keyNonces.count, 120)
+        XCTAssertEqual(salts.repeats, [], "a salt, so a file key and its nonces, under two files")
+        XCTAssertEqual(keyNonces.repeats, [])
+        XCTAssertEqual(salts.distinctValues, salts.files)
+        XCTAssertGreaterThan(salts.files, 150)
+        XCTAssertGreaterThanOrEqual(keyNonces.files, 120)
+    }
+
+    /// The ledger fails on a repeat: the same sealed file copied under a second name, a file
+    /// whose salt changed, and a second wrap with a key file's nonce.
+    func testTheNonceLedgerCatchesARepeat() throws {
+        let key = SymmetricKey(size: .bits256)
+        let fields = AudioSealFields.chunk(index: 0, rate: 16_000, channels: 1, dek: AudioKeyId([1, 2, 3, 4, 5, 6, 7, 8])!)
+        let a = try AudioSeal.seal([1, 2], fields: fields, key: key, recording: id)
+        let b = try AudioSeal.seal([1, 2], fields: fields, key: key, recording: id)
+        var ledger = NonceLedger()
+        ledger.add(Array(a[48..<80]), file: "x/c000000.caf")
+        ledger.add(Array(b[48..<80]), file: "x/c000001.caf")
+        ledger.add(Array(a[48..<80]), file: "x/c000000.caf")
+        XCTAssertEqual(ledger.repeats, [], "the same file seen twice is one file")
+        XCTAssertEqual(ledger.files, 2)
+        ledger.add(Array(a[48..<80]), file: "y/c000000.caf")
+        XCTAssertEqual(ledger.repeats, ["y/c000000.caf repeats x/c000000.caf"])
+        var changed = NonceLedger()
+        changed.add(Array(a[48..<80]), file: "x/c000000.caf")
+        changed.add(Array(b[48..<80]), file: "x/c000000.caf")
+        XCTAssertEqual(changed.repeats, ["x/c000000.caf has a second salt"])
+        #if AUDIO_SEAL_TEST_SALT
+        // A deliberate repeat through the known-answer entry, as a writer reusing a salt would.
+        let salt = Array(a[48..<80])
+        let again = try AudioSeal.seal([3, 4], fields: fields, salt: salt, key: key, recording: id)
+        var reused = NonceLedger()
+        reused.add(Array(a[48..<80]), file: "x/c000000.caf")
+        reused.add(Array(again[48..<80]), file: "z/c000000.caf")
+        XCTAssertEqual(reused.repeats.count, 1)
+        #endif
     }
 
     // MARK: The test file system
@@ -396,6 +426,28 @@ final class SealedPathsTests: XCTestCase {
         XCTAssertTrue(kept.isDirectory(to))
         XCTAssertFalse(kept.isDirectory(from))
         XCTAssertEqual(kept.data(to.appending("f")!), [1, 2, 3])
+    }
+}
+/// Every sealed file's salt (or key file's nonce) by the file's identity: a repeat is a salt
+/// under two identities, or one identity with two salts.
+struct NonceLedger {
+    private var byValue: [[UInt8]: String] = [:]
+    private var byFile: [String: [UInt8]] = [:]
+    private(set) var repeats: [String] = []
+    var files: Int { byFile.count }
+    var distinctValues: Int { byValue.count }
+
+    mutating func add(_ value: [UInt8], file: String) {
+        if let seen = byFile[file] {
+            if seen != value { repeats.append("\(file) has a second salt") }
+            return
+        }
+        byFile[file] = value
+        if let other = byValue[value] {
+            repeats.append("\(file) repeats \(other)")
+        } else {
+            byValue[value] = file
+        }
     }
 }
 #endif

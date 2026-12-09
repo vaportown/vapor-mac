@@ -96,9 +96,10 @@ public enum RecordingRecovery {
     /// A sealed recording (format 2) needs its key first: without it nothing is written, not
     /// even the torn tail's cut (`CaptureError.key`: `locked` waits for an unlock, `missing`
     /// and `denied` are unreadable). Its open piece is the chunk with the highest index, when
-    /// above every named one: the file is forced, writing no byte, then opened, and its line
-    /// names its verified whole segments with cut kind `open` (or, when it holds its final
-    /// segment, all its samples as a `stop`). Nothing is written into the file or cut from it.
+    /// above every named one: the file is forced through a read-only descriptor before the
+    /// manifest is touched, then opened, and its line names its verified whole segments with
+    /// cut kind `open` (or, when it holds its final segment, all its samples as a `stop`).
+    /// Nothing is written into the file or cut from it.
     @discardableResult
     public static func markInterrupted(_ captureSwitch: ChunkedCaptureSwitch, atRest: CaptureAtRest, id: String, files: CaptureFileSystem,
                                        device: String, clock: CaptureClock) throws -> ManifestState {
@@ -106,16 +107,18 @@ public enum RecordingRecovery {
         return try withRecording(captureSwitch, id: id, files: files, device: device, before: { replay in
             guard replay.state.isSealed || (try? files.size(keyPath(id))) != nil, let folder = RecordingFolder.folder(id) else { return }
             seal = try SealedFolder.openKey(in: folder, id: id, keyLine: replay.state.keyId, keys: atRest.keys, files: files)
+            // The top chunk is forced, through a read-only descriptor, before anything is
+            // written, the torn tail's cut included: a failed force writes nothing.
+            let named = ManifestWriter(continuing: replay, piecesOnDisk: try RecordingFolder.chunksOnDisk(id, files: files))?.highestNamedIndex ?? -1
+            if let top = try SealedFolder.chunkIndices(in: folder, files: files).max(), top > named {
+                let file = try files.openForForcing(SealedFolder.chunkPath(folder, top))
+                defer { files.close(file) }
+                try files.sync(file)
+            }
         }) { _, lines in
             let phase = lines.writer.state.recording.phase
             if let seal, let folder = RecordingFolder.folder(id) {
                 let state = lines.writer.state
-                if let top = try SealedFolder.chunkIndices(in: folder, files: files).max(), top > lines.writer.highestNamedIndex {
-                    let path = SealedFolder.chunkPath(folder, top)
-                    let file = try files.openForAppending(path)
-                    defer { files.close(file) }
-                    try files.sync(file)
-                }
                 if let open = try SealedFolder.openPiece(in: folder, seal: seal, rate: state.rate, mode: state.header?.mode,
                                                          named: lines.writer.highestNamedIndex, files: files),
                    case .success(let prepared) = lines.writer.closeOpenPiece(
