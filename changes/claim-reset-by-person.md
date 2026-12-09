@@ -1,0 +1,1 @@
+- Claim Reset in Vapor for Mac and Vapor for iOS tells `vapord` a person asked, so a daemon that redeems at most one automatic claim per limit window redeems yours.
