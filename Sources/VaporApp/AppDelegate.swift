@@ -60,6 +60,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
     private var statusItem: NSStatusItem?
+    /// The microphone is open for dictation: the menu bar icon carries a red mark.
+    private var isMicrophoneOpen = false
     private var panel: FloatingPanel?
     private var panelPresentation: Task<Void, Never>?
     private var previousFrontmostApp: NSRunningApplication?
@@ -245,6 +247,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         statusItem = item
         updateStatusIcon(for: store.state.statusBadge)
 
+        // A recording never continues while its composer's window is not key: any window
+        // losing the keyboard or closing, and the app leaving the front, re-check the owner.
+        let center = NotificationCenter.default
+        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification,
+                     NSApplication.didResignActiveNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.store.enforceSpeechOwner() }
+            }
+        }
+
         let panelRect = NSRect(x: 0, y: 0, width: VaporTheme.panelWidth, height: VaporTheme.panelHeight)
         let floatingPanel = FloatingPanel(contentRect: panelRect)
         let hostingView = NSHostingView(rootView: makeRootView())
@@ -256,6 +268,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
         store.onBadgeChange = { [weak self] badge in
             self?.updateStatusIcon(for: badge)
+        }
+        store.onMicrophoneOpenChange = { [weak self] open in
+            guard let self else { return }
+            self.isMicrophoneOpen = open
+            self.updateStatusIcon(for: self.shownBadge ?? self.store.state.statusBadge, force: true)
         }
         store.onOpenMainWindow = { [weak self] pane, taskId in
             self?.showMainWindow(pane: pane, selecting: taskId)
@@ -331,6 +348,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true {
                 return event
             }
+            // Escape pauses listening before it closes a menu or the panel. It never discards.
+            if event.keyCode == 53, self.store.speechEscape() {
+                return nil
+            }
             if self.overlayCoordinator.handleKeyDown(event) {
                 return nil
             }
@@ -350,9 +371,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                self.store.page == .pool,
                !(event.window?.firstResponder is VaporComposerTextView)
             {
-                if case .connected = self.store.state.connection {
-                    Task { await self.store.dispatchTask() }
-                }
+                // The spoken text goes in before the send.
+                self.store.sendPrompt()
                 return nil
             }
             guard event.keyCode == 53 else {
@@ -366,7 +386,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             return nil
         }
         #if DEBUG
-        MenuBarJourney.startIfRequested(button: item.button, panel: { [weak self] in self?.panel })
+        MenuBarJourney.startIfRequested(button: item.button, panel: { [weak self] in self?.panel },
+                                        microphone: { [weak self] open in self?.store.onMicrophoneOpenChange?(open) })
         #endif
     }
 
@@ -374,6 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if store.isPopoverOpen || panelPresentation != nil {
             closePanel(reason: "app_hidden", restoreFocus: false)
         }
+        store.closeMicrophone(.focusLost)
     }
 
     /// Opening the app again while it runs (Finder, Spotlight, the Dock) shows the main
@@ -739,6 +761,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         panel?.orderOut(nil)
         removeClickOutsideMonitor()
         store.setPopoverOpen(false)
+        store.enforceSpeechOwner()
         // The panel never activates Vapor, so the app the person was using is still
         // active, or they just clicked into another one. Hand focus back only if Vapor
         // took it (a file chooser, an alert) and the main window is not up in front.
@@ -842,10 +865,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     /// The menu bar item shows the plain icon, dimmed when the daemon is unreachable, and a
     /// count badge only while sessions are waiting on the person.
-    private func updateStatusIcon(for badge: PoolBadgeState) {
-        guard let button = statusItem?.button, badge != shownBadge else { return }
+    private func updateStatusIcon(for badge: PoolBadgeState, force: Bool = false) {
+        guard let button = statusItem?.button, force || badge != shownBadge else { return }
         shownBadge = badge
-        let description = TaskPresentation.badgeDescription(badge)
+        let badgeDescription = TaskPresentation.badgeDescription(badge)
+        // A recording mark drawn by the app whenever the microphone is open.
+        let description = isMicrophoneOpen ? "\(badgeDescription), recording" : badgeDescription
 
         if let custom = menuBarIcon {
             button.image = custom
@@ -869,9 +894,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             NSApp.dockTile.badgeLabel = nil
         }
 
-        if case .needsYou(let count) = badge {
+        var count: Int?
+        if case .needsYou(let waiting) = badge { count = waiting }
+        if count != nil || isMicrophoneOpen {
             button.imagePosition = .imageLeading
-            button.attributedTitle = StatusItemBadge.title(count: count)
+            button.attributedTitle = StatusItemBadge.title(count: count, recording: isMicrophoneOpen)
         } else {
             button.imagePosition = .imageOnly
             button.attributedTitle = NSAttributedString(string: "")

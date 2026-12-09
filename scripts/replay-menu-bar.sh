@@ -41,3 +41,4 @@ PY
 test -s "$OUT_DIR/01-open-hidden-app.png"
 test -s "$OUT_DIR/02-recovered-main-window.png"
 test -s "$OUT_DIR/03-transparent-panel-recovery.png"
+test -s "$OUT_DIR/04-recording-mark.png"

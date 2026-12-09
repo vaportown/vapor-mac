@@ -269,7 +269,7 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <key>NSAppleEventsUsageDescription</key>
   <string>Show the session you open in Rex.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Dictate a prompt using on-device speech recognition.</string>
+  <string>Vapor turns your speech into text on this device. Audio is not sent to any speech service.</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>

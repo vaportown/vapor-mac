@@ -36,7 +36,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Dictate a prompt using on-device speech recognition.</string>
+	<string>Vapor turns your speech into text on this device. Audio is not sent to any speech service.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Fonts/OpenMonoNerd-Regular.ttf</string>

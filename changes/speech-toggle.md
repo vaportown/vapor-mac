@@ -1,0 +1,10 @@
+- Press `⇧⌘C` in the prompt to dictate, again to pause, and again to resume. The microphone button sits at the right end of the prompt's control row with its shortcut beneath it; it reads "Starting…" until the microphone opens, shows the elapsed time and the input level while listening, and shows Resume, the elapsed time, and Done while paused. Typing or Escape pauses listening.
+- Spoken text goes in at the caret, or replaces the selection, when listening pauses, and one Undo removes it. Words join the text around them with one space between words, no space in scripts written without spaces, and no capital forced in the middle of a sentence; capitals the recogniser gives, such as names, stay.
+- Holding Right Option still puts words into the prompt as you speak. A hold now always finishes when you release the key, and Right Option does nothing while a toggled recording is paused.
+- Command-Return outside the prompt and the main window's send key now wait, like the send button, until Vapor is not busy with another send.
+- In the app, the microphone opens only for a prompt whose window is key and on screen, and listening pauses when that window loses the keyboard, closes, or Vapor hides. The terminal's dictation and the handling of sleep are unchanged in this release.
+- After you allow microphone access, if the prompt had lost the keyboard to the system alert, the control says "Microphone access is on. Press ⇧⌘C to dictate."
+- With VoiceOver running, a short sound plays before the microphone opens.
+- Escape or typing while the control reads "Starting…" cancels the start. If the window is not yet on screen when you press `⇧⌘C`, Vapor checks again briefly, then starts or says why it did not.
+- The menu bar icon carries a red mark while the microphone is open.
+- Dictation text names no speech model, and the microphone permission prompt reads "Vapor turns your speech into text on this device. Audio is not sent to any speech service."

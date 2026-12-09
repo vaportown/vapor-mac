@@ -54,7 +54,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         BGTaskSchedulerPermittedIdentifiers: ["town.vapor.ios.dictation.*"]
         UIBackgroundModes: [processing]
-        NSMicrophoneUsageDescription: Dictate a prompt using on-device speech recognition.
+        NSMicrophoneUsageDescription: "Vapor turns your speech into text on this device. Audio is not sent to any speech service."
         UIAppFonts:
           - Fonts/OpenMonoNerd-Regular.ttf
           - Fonts/OpenMonoNerd-Bold.ttf
