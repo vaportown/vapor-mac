@@ -401,7 +401,11 @@ final class SpeechStoreTests: XCTestCase {
                                  launchedAt: written.addingTimeInterval(30)).dispatchPrompt, "", "the kept draft comes back once")
         first.keepDraftForRelaunch(now: written)
         XCTAssertEqual(PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL, appBuild: "7",
-                                 launchedAt: written.addingTimeInterval(30)).dispatchPrompt, "", "a relaunch that did not update restores nothing")
+                                 launchedAt: written.addingTimeInterval(30)).dispatchPrompt, "typed",
+                       "an install that failed relaunches the same build, and the words still come back")
+        first.keepDraftForRelaunch(now: written)
+        XCTAssertEqual(PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL, appBuild: "8",
+                                 launchedAt: written.addingTimeInterval(11 * 60)).dispatchPrompt, "", "a draft older than ten minutes is not")
         XCTAssertFalse(FileManager.default.fileExists(atPath: draftURL.path))
 
         store = PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL, appBuild: "7")
@@ -423,7 +427,7 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertNotNil(store.speechInsertion, "the composer has not taken the words")
         store.keepDraftForRelaunch(now: written)
         XCTAssertEqual(RelaunchDraft.take(from: draftURL, build: "8", now: written),
-                       .restored(SpeechInsertion.appended("and spoken", to: "typed")))
+                       .restored(SpeechInsertion.appended("and spoken", to: "typed"), buildChanged: true))
     }
 
     func testALostInputFailsTheControlAndTurnsTheMarkOff() async {

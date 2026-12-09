@@ -5,8 +5,9 @@ import VaporMacCore
 /// across the one relaunch an update makes, so dictated or typed words in the composer are
 /// never dropped by it. Written only just before an update relaunches, with the build that
 /// wrote it and when. Read once, when the next store is made, and always removed then: it is
-/// put back only when the running build differs (the update happened) and it is at most
-/// `maxAge` old. A relaunch that failed leaves nothing to come back at some later launch.
+/// put back when it is at most `maxAge` old, whatever the build, so the words also come back
+/// when the install failed and the same build relaunched. A draft left by a relaunch that never
+/// came is not put back at some much later launch.
 /// Only the app as a person runs it is given a file.
 enum RelaunchDraft {
     static let fileName = "relaunch-draft.txt"
@@ -40,14 +41,15 @@ enum RelaunchDraft {
     /// Why a kept draft was or was not put back.
     enum Outcome: Equatable {
         case missing
-        case restored(String)
+        /// Put back; `buildChanged` is false when the update did not install.
+        case restored(String, buildChanged: Bool)
         /// Not a regular file owned by this user, or too large: removed unread.
         case refused
-        /// Unreadable, written by this same build (no update happened), or too old: removed.
+        /// Unreadable, empty, older than `maxAge`, or dated in the future: removed.
         case discarded
     }
 
-    /// Reads and removes the kept draft. It comes back only from another build, within `maxAge`.
+    /// Reads and removes the kept draft. It comes back within `maxAge`, from any build.
     static func take(from url: URL, build: String, now: Date, fileManager: FileManager = .default) -> Outcome {
         var info = stat()
         guard lstat(url.path, &info) == 0 else { return .missing }
@@ -65,7 +67,7 @@ enum RelaunchDraft {
             return .discarded
         }
         let age = now.timeIntervalSince1970 - document.savedAt
-        guard document.build != build, age >= 0, age <= maxAge, !document.text.isEmpty else { return .discarded }
-        return .restored(document.text)
+        guard age >= 0, age <= maxAge, !document.text.isEmpty else { return .discarded }
+        return .restored(document.text, buildChanged: document.build != build)
     }
 }

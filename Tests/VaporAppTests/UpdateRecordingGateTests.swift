@@ -123,27 +123,30 @@ final class UpdateRecordingGateTests: XCTestCase {
         try RelaunchDraft.save("dictated words", build: "7", now: written, to: url)
         let mode = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
         XCTAssertEqual(mode, 0o600)
-        XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written.addingTimeInterval(9 * 60)), .restored("dictated words"))
+        XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written.addingTimeInterval(9 * 60)), .restored("dictated words", buildChanged: true))
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
         XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written), .missing, "it comes back once")
         try RelaunchDraft.save("", build: "7", now: written, to: url)
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
-    func testADraftFromTheSameBuildIsRemovedNotRestored() throws {
+    /// The install failed and the same build came back: the words still do.
+    func testADraftFromTheSameBuildWithinTenMinutesIsRestored() throws {
         let url = draftFolder().appendingPathComponent(RelaunchDraft.fileName)
         try RelaunchDraft.save("words", build: "7", now: written, to: url)
-        XCTAssertEqual(RelaunchDraft.take(from: url, build: "7", now: written.addingTimeInterval(5)), .discarded,
-                       "the update did not happen")
+        XCTAssertEqual(RelaunchDraft.take(from: url, build: "7", now: written.addingTimeInterval(5)),
+                       .restored("words", buildChanged: false))
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
     func testAnOldOrFutureDraftIsRemovedNotRestored() throws {
         let url = draftFolder().appendingPathComponent(RelaunchDraft.fileName)
-        for now in [written.addingTimeInterval(10 * 60 + 1), written.addingTimeInterval(-60)] {
-            try RelaunchDraft.save("words", build: "7", now: written, to: url)
-            XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: now), .discarded)
-            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        for build in ["7", "8"] {
+            for now in [written.addingTimeInterval(10 * 60 + 1), written.addingTimeInterval(-60)] {
+                try RelaunchDraft.save("words", build: "7", now: written, to: url)
+                XCTAssertEqual(RelaunchDraft.take(from: url, build: build, now: now), .discarded, "build \(build) at \(now)")
+                XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+            }
         }
     }
 

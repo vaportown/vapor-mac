@@ -518,9 +518,10 @@ final class PoolStore {
         if let relaunchDraftURL {
             switch RelaunchDraft.take(from: relaunchDraftURL, build: appBuild, now: launchedAt) {
             case .missing: break
-            case .restored(let draft):
+            case .restored(let draft, let buildChanged):
                 dispatchPrompt = draft
-                recorder.record(level: .info, event: "relaunch_draft_restored", detail: "chars=\(draft.count)")
+                recorder.record(level: .info, event: "relaunch_draft_restored",
+                                detail: "chars=\(draft.count) build_changed=\(buildChanged)")
             case .refused: recorder.record(level: .warn, event: "relaunch_draft_refused", detail: "removed")
             case .discarded: recorder.record(level: .info, event: "relaunch_draft_discarded", detail: "removed")
             }
