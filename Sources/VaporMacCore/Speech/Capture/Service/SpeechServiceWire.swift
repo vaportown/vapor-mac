@@ -76,6 +76,7 @@ public enum SpeechWire {
         parts.append(String(rest))
         return parts.enumerated().map { .words(recording: recording, text: $1, more: $0 < parts.count - 1) }
     }
+
     /// The longest build (`CFBundleVersion`) a `hello` or `welcome` carries.
     public static let maxBuildBytes = 32
 
@@ -385,7 +386,7 @@ extension SpeechWire {
         enum CodingKeys: String, CodingKey {
             case kind
             case version = "protocol"
-            case capability, session, request, recording, mode, reason, code, peak_milli, text, build
+            case capability, session, request, recording, mode, reason, code, peak_milli, text, more, build
         }
 
         /// As synthesised, except that a `recording` of null is kept apart from no `recording`.
@@ -404,6 +405,7 @@ extension SpeechWire {
             code = try container.decodeIfPresent(String.self, forKey: .code)
             peak_milli = try container.decodeIfPresent(Int.self, forKey: .peak_milli)
             text = try container.decodeIfPresent(String.self, forKey: .text)
+            more = try container.decodeIfPresent(Bool.self, forKey: .more)
             build = try container.decodeIfPresent(String.self, forKey: .build)
         }
 

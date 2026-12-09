@@ -38,7 +38,26 @@ final class SpeechWireTests: XCTestCase {
         (.refused(request: nil, code: .version), #"{"kind":"refused","request":null,"code":"version"}"#),
         (.level(peakMilli: 420), #"{"kind":"level","peak_milli":420}"#),
         (.caption(text: "say \"hi\"\n"), #"{"kind":"caption","text":"say \"hi\"\n"}"#),
+        (.words(recording: "rec_01JEXAMPLE", text: "hello"), #"{"kind":"words","recording":"rec_01JEXAMPLE","text":"hello"}"#),
+        (.words(recording: "rec_01JEXAMPLE", text: "he", more: true), #"{"kind":"words","recording":"rec_01JEXAMPLE","text":"he","more":true}"#),
+        (.words(recording: "rec_01JEXAMPLE", text: nil), #"{"kind":"words","recording":"rec_01JEXAMPLE"}"#),
     ]
+
+    /// Long words go in parts of at most 2 KiB, split after a space, and join back exactly.
+    func testWordsAreSplitIntoBoundedParts() {
+        let text = String(repeating: "word ", count: 1_000) + "é"
+        let parts = SpeechWire.words(recording: "rec_01JEXAMPLE", text: text)
+        var joined = ""
+        for (index, part) in parts.enumerated() {
+            guard case .words(_, let piece?, let more) = part else { return XCTFail("\(part)") }
+            XCTAssertLessThanOrEqual(piece.utf8.count, SpeechWire.maxWordsBytes)
+            XCTAssertEqual(more, index < parts.count - 1)
+            if more { XCTAssertTrue(piece.hasSuffix(" ")) }
+            joined += piece
+        }
+        XCTAssertEqual(joined, text)
+        XCTAssertNil(SpeechWire.decodeReply(Array(#"{"kind":"words","recording":"rec_01JEXAMPLE","more":true}"#.utf8)))
+    }
 
     func testRequestsMatchTheirFixtures() {
         for (request, line) in Self.requestFixtures {

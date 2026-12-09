@@ -54,7 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         existingDefaultsKeys: UserDefaults.standard.dictionaryRepresentation().keys)
     private var onboarding: OnboardingWindowController?
     #if DEBUG
-    private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested, marksURL: SessionMarksStore.appURL(),
+    private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested && !SpeechServiceJourney.isRequested, marksURL: SessionMarksStore.appURL(),
                                   pendingDispatchesURL: PendingDispatchStore.appURL(),
                                   relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()))
     #else
@@ -433,6 +433,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         #if DEBUG
         MenuBarJourney.startIfRequested(button: item.button, panel: { [weak self] in self?.panel },
                                         microphone: { [weak self] open in self?.store.onMicrophoneOpenChange?(open) })
+        SpeechServiceJourney.startIfRequested()
         #endif
     }
 
