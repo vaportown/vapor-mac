@@ -2,6 +2,20 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.3
+
+- A landing with a failed check or a refused merge carries the failed mark, in the menu bar panel and the main window.
+- In the menu bar panel, the project and model give way before a landing's status is cut.
+- A landing that `vapor land --no-merge` only watches reads Watching in place of Landing.
+- A session whose pull request is landing says when its merge is queued, when its checks passed with no merge to follow, why a merge could not be queued, and which check failed after the merge.
+- Needs-you notifications are on unless you turn them off in Settings. Updating from an earlier version with no saved choice turns them on, and macOS asks once whether Vapor may notify you. Turning them off in Settings stays off.
+- When notifications for Vapor are off in System Settings, Settings says so and **Open Notifications settings** takes you to the switch. Vapor does not ask again.
+- Open in Rex brings Rex forward once the session is on screen there, so Rex arrives on the session you clicked and stays put when the session has closed.
+- Clicking a second session while the first is slow to open ends on the second. The first click's late answer changes nothing.
+- With Remote Control off in Rex, a session is opened by name only when one session has that name. Two sessions named after the same project are told apart by id.
+- Open in Rex gives up after 15 seconds with the reason, where it used to wait up to a minute.
+- Needs-you notifications can break through Focus: macOS now fully validates Vapor's time-sensitive permission.
+
 ## 0.14.2
 
 - A prompt that `vapord` took but did not answer in time reads `No answer yet · the session may open late`. When the session opens and it can only be that prompt's, the row turns into it. When Vapor cannot tell (the same prompt sent twice, several Macs with none chosen, or a session list that had not loaded when the prompt was sent), the row stays beside the session and reads `a listed session may be this one` until you dismiss it. After 15 minutes with the session list loaded and no session, the row says `no session opened`.

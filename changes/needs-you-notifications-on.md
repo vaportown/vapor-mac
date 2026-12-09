@@ -1,2 +1,0 @@
-- Needs-you notifications are on unless you turn them off in Settings. Updating from an earlier version with no saved choice turns them on, and macOS asks once whether Vapor may notify you. Turning them off in Settings stays off.
-- When notifications for Vapor are off in System Settings, Settings says so and **Open Notifications settings** takes you to the switch. Vapor does not ask again.
