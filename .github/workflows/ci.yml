@@ -45,7 +45,7 @@ jobs:
     name: Capture long run (Linux)
     runs-on: ubuntu-latest
     container: swift:6.0-jammy
-    timeout-minutes: 15
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -58,7 +58,7 @@ jobs:
       # The capture stopped and failed at every file operation, and the migration stopped at
       # every one: the exhaustive forms of the sampled per-pull-request tests.
       - name: Stop capture and migration at every file operation
-        timeout-minutes: 6
+        timeout-minutes: 4
         env:
           VAPOR_CAPTURE_EXHAUSTIVE: "1"
         run: swift test --skip-build --filter VaporMacCaptureTests.CaptureExhaustiveTests

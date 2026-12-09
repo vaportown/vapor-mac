@@ -33,11 +33,11 @@
       "note": "Time the VaporMacSpeechTests runs spend outside test classes: the smallest, across the three runs, of a run's wall time minus its own class sum. It read 19 to 22 ms on AMD EPYC 7763, AMD EPYC 9V74, and Intel Xeon Platinum 8573C; the limit matches core_test_overhead_ms."
     },
     "speech_capture_test_ms": {
-      "max": 17350,
+      "max": 15700,
       "unit": "ms",
       "ratchet": false,
       "suite": "VaporMacCaptureTests",
-      "note": "Sum over the VaporMacCaptureTests classes of each class's fastest time across three runs of the built test binary on Linux, in its own step after speech_test_ms. Set to about 1.3 times the slowest reading, rounded up to the next 50, by CPU: Intel Xeon Platinum 8370C 13,317 ms; AMD EPYC 9V74 9,129 ms. Most of it is the migration stopped at every file operation (about 5 s) and the capture kill tests (about 3 s), which check recovery at every one of the session's 754 file operations."
+      "note": "Sum over the VaporMacCaptureTests classes of each class's fastest time across three runs of the built test binary on Linux, in its own step after speech_test_ms. Set to about 1.3 times the slowest reading, rounded up to the next 50, by CPU: AMD EPYC 7763 11,239, 11,390, 11,987 and 12,054 ms. Intel Xeon Platinum 8573C has no reading yet (three reruns ran on EPYC 7763). Most of it is the crash at every file operation (about 3.5 s), the sampled migration stops (about 2 s), the leftover-staging test (about 1.1 s), and the two source scans (about 1.5 s). The exhaustive forms run in the capture-long-run job."
     },
     "speech_capture_test_overhead_ms": {
       "max": 250,
@@ -48,11 +48,11 @@
       "note": "Time the VaporMacCaptureTests runs spend outside test classes: the smallest, across the three runs, of a run's wall time minus its own class sum. It read 18 to 20 ms on AMD EPYC 7763 and AMD EPYC 9V74; the limit matches speech_test_overhead_ms."
     },
     "speech_long_run_ms": {
-      "max": 4250,
+      "max": 5400,
       "unit": "ms",
       "ratchet": false,
       "suite": "VaporMacCaptureLongRunTests",
-      "note": "Two hours of 16 kHz stub audio through the capture pipeline, in the capture-long-run job: the class's fastest time across three runs of the built test binary on Linux. The test itself fails below 50 times real time, on more than 16 MB of peak resident growth after minute 10, on any change in the capture's buffer sizes, and on a piece count other than the cut rules' 308. Set to about 1.3 times the slowest reading, rounded up to the next 50, by CPU: AMD EPYC 7763 3,266 ms (about 2,200 times real time, 0.35 to 0.39 MB growth); AMD EPYC 9V74 2,149 ms (about 3,350 times, 0.35 to 0.41 MB)."
+      "note": "Two hours of 16 kHz stub audio through the capture pipeline, and half an hour on a slow disk, in the capture-long-run job: the class's fastest time across three runs of the built test binary on Linux. The tests fail below 50 times real time, on 1 MB or more of peak resident growth after minute 10, on any change in the capture's buffer sizes or a queue other than 6 s, on a piece count other than the cut rules' 308, and on a slow disk that grows the queue or loses a sample outside a recorded gap. Set to about 1.3 times the slowest reading, rounded up to the next 50, by CPU: AMD EPYC 7763 4,147 ms (about 2,150 times real time, 0.34 to 0.43 MB growth); AMD EPYC 9V45 2,477 ms (about 3,550 times, 0.34 to 0.44 MB). Intel Xeon Platinum 8573C has no reading yet. The job's exhaustive step, which this key does not time, took 43 s on EPYC 9V45 and the whole job 2 to 3 minutes."
     },
     "speech_long_run_overhead_ms": {
       "max": 250,
