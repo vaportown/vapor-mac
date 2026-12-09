@@ -1,9 +1,9 @@
 // The composer's Markdown styler: which ranges of a line to draw as what, with every character
 // of markup left in place. Styling never edits text; the editor sets attributes from these ranges.
 //
-// A line is styled from its own characters and a small state carried from the line before:
-// whether a fenced block is open (and with which fence), the open list levels, and whether the
-// line before was blank. Styling a line costs time linear in its length, so a document costs
+// A line is styled from its own characters (without its line ending) and a small state carried
+// from the line before: whether a fenced block is open (and with which fence), the open list
+// levels, whether the line before was blank, and whether it was paragraph text. Styling a line costs time linear in its length, so a document costs
 // time linear in its length. After an edit, only the edited lines are restyled, then the lines
 // after them until a line starts in the same state as before.
 
@@ -64,11 +64,15 @@ public struct MarkdownLineState: Sendable, Equatable, Hashable {
     struct ListLevel: Sendable, Equatable, Hashable {
         var markerColumn: Int
         var contentColumn: Int
+        /// The bullet character, or the delimiter of a numbered list: items of one list share it.
+        var signature: UInt16
     }
 
     var fence: Fence?
     var lists: [ListLevel] = []
     var afterBlank = true
+    /// The quote depth of the paragraph the line before was text of, or nil.
+    var paragraph: Int?
 
     /// The state of a document's first line.
     public static let start = MarkdownLineState()
@@ -98,14 +102,18 @@ public enum MarkdownLineStyler {
     /// Styles every line of `text`.
     public static func style(text: String) -> [MarkdownLineStyle] {
         var state = MarkdownLineState.start
-        return ComposeUnits.lines(Array(text.utf16)).map { line in
-            let (style, next) = style(line, state: state)
+        let units = Array(text.utf16)
+        return ComposeUnits.lines(units).map { line in
+            let (style, next) = style(units[line.content], state: state)
             state = next
             return style
         }
     }
 
-    static func style(_ line: ArraySlice<UInt16>, state: MarkdownLineState) -> (MarkdownLineStyle, MarkdownLineState) {
+    /// Styles one line. With `emphasis` false, emphasis spans are left out (the composer's
+    /// document needs only blocks, code, and links to find chips).
+    static func style(_ line: ArraySlice<UInt16>, state: MarkdownLineState,
+                      emphasis: Bool = true) -> (MarkdownLineStyle, MarkdownLineState) {
         let units = Array(line)[...]
         var next = state
         var spans: [MarkdownSpan] = []
@@ -118,6 +126,7 @@ public enum MarkdownLineStyler {
                 spans.append(MarkdownSpan(.markup, run))
                 next.fence = nil
                 next.afterBlank = false
+                next.paragraph = nil
                 return (finish(.fenceClose, 0, prefix.quoteMarkers.count, spans), next)
             }
             return (finish(.code, 0, prefix.quoteMarkers.count, spans), next)
@@ -131,9 +140,11 @@ public enum MarkdownLineStyler {
         let rest = prefix.indentEnd
         if units[rest...].allSatisfy(ComposeUnits.isWhitespace) {
             next.afterBlank = true
+            next.paragraph = nil
             return (finish(.blank, 0, quoteDepth, spans), next)
         }
-        defer { next.afterBlank = false }
+        next.afterBlank = false
+        next.paragraph = nil
         if prefix.indentColumns < 4 || !state.lists.isEmpty, let run = openingFence(units, at: rest) {
             spans.append(MarkdownSpan(.codeBlock, rest..<units.count))
             spans.append(MarkdownSpan(.markup, run))
@@ -141,7 +152,7 @@ public enum MarkdownLineStyler {
             closeLists(&next, indent: prefix.indentColumns, afterBlank: state.afterBlank)
             return (finish(.fenceOpen, 0, quoteDepth, spans), next)
         }
-        if let marker = prefix.marker {
+        if let marker = prefix.marker, startsItem(prefix, marker: marker, units: units, state: state, quoteDepth: quoteDepth) {
             spans.append(MarkdownSpan(.listMarker, rest..<prefix.markerEnd))
             var kind: MarkdownBlockKind
             switch marker {
@@ -153,19 +164,39 @@ public enum MarkdownLineStyler {
                 spans.append(MarkdownSpan(.checkbox, box.range))
             }
             while let top = next.lists.last, top.contentColumn > prefix.indentColumns { next.lists.removeLast() }
-            next.lists.append(.init(markerColumn: prefix.indentColumns, contentColumn: prefix.contentColumn))
-            spans += MarkdownInline.spans(units, from: prefix.contentStart)
+            next.lists.append(.init(markerColumn: prefix.indentColumns, contentColumn: prefix.contentColumn,
+                                    signature: marker.signature))
+            spans += MarkdownInline.spans(units, from: prefix.contentStart, emphasis: emphasis)
+            if !units[prefix.contentStart...].allSatisfy(ComposeUnits.isWhitespace) { next.paragraph = quoteDepth }
             return (finish(kind, next.lists.count - 1, quoteDepth, spans), next)
         }
         closeLists(&next, indent: prefix.indentColumns, afterBlank: state.afterBlank)
         if prefix.indentColumns < 4, let level = headingLevel(units, at: rest) {
             spans.append(MarkdownSpan(.heading, rest..<units.count))
             spans.append(MarkdownSpan(.markup, rest..<(rest + level)))
-            spans += MarkdownInline.spans(units, from: rest + level)
+            spans += MarkdownInline.spans(units, from: rest + level, emphasis: emphasis)
             return (finish(.heading, level, quoteDepth, spans), next)
         }
-        spans += MarkdownInline.spans(units, from: rest)
+        spans += MarkdownInline.spans(units, from: rest, emphasis: emphasis)
+        next.paragraph = quoteDepth
         return (finish(.paragraph, 0, quoteDepth, spans), next)
+    }
+
+    /// Whether a line with a list marker starts a list item. Right after paragraph text, a
+    /// marker that is not a sibling of an open item starts one only when its number (if any) is
+    /// 1 and it has text or sits in an open list; otherwise the line is paragraph text. So
+    /// `1984.` after a sentence, or a `-` under a title, is text and never markup.
+    private static func startsItem(_ prefix: MarkdownLinePrefix, marker: MarkdownLinePrefix.Marker,
+                                   units: ArraySlice<UInt16>, state: MarkdownLineState, quoteDepth: Int) -> Bool {
+        guard let paragraph = state.paragraph, paragraph == quoteDepth else { return true }
+        var lists = state.lists
+        var closed: MarkdownLineState.ListLevel?
+        while let top = lists.last, top.contentColumn > prefix.indentColumns { closed = lists.removeLast() }
+        if let closed, closed.markerColumn <= prefix.indentColumns, closed.signature == marker.signature { return true }
+        if case .ordered(let number, _, _) = marker, number != 1 { return false }
+        // Inside an open list, an empty item is the start of a nested list being written.
+        let empty = units[prefix.markerEnd...].allSatisfy(ComposeUnits.isWhitespace)
+        return !empty || !state.lists.isEmpty
     }
 
     /// After a blank line, a line indented less than an open item's text ends that item.
@@ -232,7 +263,9 @@ enum MarkdownInline {
             || unit == 0x3E
     }
 
-    /// Whether `label` can be a chip's label: one line, and every `[`, `]`, and backtick escaped.
+    /// Whether `label` can be a chip's label: one line; every `[`, `]`, and backtick escaped; no
+    /// unescaped `&` before a letter or `#` (a character reference); and no bidirectional control
+    /// or zero-width character.
     static func isChipLabel(_ label: ArraySlice<UInt16>) -> Bool {
         var index = label.startIndex
         while index < label.endIndex {
@@ -242,16 +275,28 @@ enum MarkdownInline {
                 continue
             }
             if unit == ComposeUnits.lineFeed || unit == ComposeUnits.carriageReturn || unit == 0x5B || unit == 0x5D
-                || unit == 0x60 {
+                || unit == 0x60 || isHiddenFormat(UInt32(unit)) {
                 return false
+            }
+            if unit == 0x26, index + 1 < label.endIndex {
+                let next = label[index + 1]
+                if next == 0x23 || (0x41...0x5A).contains(next) || (0x61...0x7A).contains(next) { return false }
             }
             index += 1
         }
         return true
     }
 
+    /// Bidirectional controls and zero-width characters: they change how text reads without showing.
+    static func isHiddenFormat(_ value: UInt32) -> Bool {
+        switch value {
+        case 0x061C, 0x180E, 0x200B...0x200F, 0x202A...0x202E, 0x2060...0x2064, 0x2066...0x2069, 0xFEFF: true
+        default: false
+        }
+    }
+
     /// The spans of the text of `units` from `start` to the end of the line.
-    static func spans(_ units: ArraySlice<UInt16>, from start: Int) -> [MarkdownSpan] {
+    static func spans(_ units: ArraySlice<UInt16>, from start: Int, emphasis withEmphasis: Bool = true) -> [MarkdownSpan] {
         guard start < units.endIndex else { return [] }
         let escaped = escapes(units, from: start)
         var spans: [MarkdownSpan] = []
@@ -286,7 +331,7 @@ enum MarkdownInline {
                 index = found.range.upperBound
                 continue
             }
-            index += 1
+            index = ComposeUnits.next(units, from: index + 1, 0x5B, 0x21, ComposeUnits.objectReplacement)
         }
         opaque.sort { $0.lowerBound < $1.lowerBound }
         var innerIndex = 0
@@ -311,16 +356,16 @@ enum MarkdownInline {
                 inner.append(code[innerIndex].range)
                 innerIndex += 1
             }
-            spans += emphasis(units, in: found.text, opaque: inner, escaped: escaped, base: start)
+            if withEmphasis { spans += emphasis(units, in: found.text, opaque: inner, escaped: escaped, base: start) }
         }
-        spans += emphasis(units, in: start..<units.endIndex, opaque: opaque, escaped: escaped, base: start)
+        if withEmphasis { spans += emphasis(units, in: start..<units.endIndex, opaque: opaque, escaped: escaped, base: start) }
         return spans
     }
 
     /// `escaped[i - base]` is true when the character at `i` follows a backslash that escapes it.
     private static func escapes(_ units: ArraySlice<UInt16>, from start: Int) -> [Bool] {
         var escaped = [Bool](repeating: false, count: units.endIndex - start)
-        var index = start
+        var index = ComposeUnits.next(units, from: start, 0x5C)
         while index < units.endIndex {
             if units[index] == 0x5C, index + 1 < units.endIndex, ComposeUnits.isASCIIPunctuation(units[index + 1]) {
                 escaped[index + 1 - start] = true
@@ -343,7 +388,7 @@ enum MarkdownInline {
         var runs: [Range<Int>] = []
         var index = start
         while index < units.endIndex {
-            guard units[index] == 0x60 else { index += 1; continue }
+            guard units[index] == 0x60 else { index = ComposeUnits.next(units, from: index + 1, 0x60); continue }
             var end = index
             while end < units.endIndex, units[end] == 0x60 { end += 1 }
             // An escaped first backtick is text; the run starts after it.
@@ -419,7 +464,7 @@ enum MarkdownInline {
         let destination = (close + 2)..<end
         var found = Link(range: index..<(end + 1), text: text, destination: destination, isImage: isImage)
         if isChipLabel(units[text]), let target = ComposerChipTarget.parse(ComposeUnits.string(units[destination])) {
-            found.chip = ComposerChip(isImage: isImage, label: ComposeUnits.string(units[text]), target: target)
+            found.chip = ComposerChip.found(isImage: isImage, label: ComposeUnits.string(units[text]), target: target)
         }
         return found
     }
@@ -540,7 +585,10 @@ enum MarkdownInline {
 /// A document's lines and their styles, kept up to date edit by edit.
 public struct MarkdownStyledText: Sendable, Equatable {
     public struct Line: Sendable, Equatable {
+        /// The line's text, without its ending.
         public let text: [UInt16]
+        /// The line ending: line feed, carriage return, both, or nothing for the last line.
+        public let terminator: [UInt16]
         public let state: MarkdownLineState
         public let style: MarkdownLineStyle
     }
@@ -548,73 +596,84 @@ public struct MarkdownStyledText: Sendable, Equatable {
     public private(set) var lines: [Line]
 
     public init(_ text: String) {
-        lines = []
-        var state = MarkdownLineState.start
-        for line in ComposeUnits.lines(Array(text.utf16)) {
-            let (style, next) = MarkdownLineStyler.style(line, state: state)
-            lines.append(Line(text: Array(line), state: state, style: style))
-            state = next
-        }
+        lines = Self.styled(Array(text.utf16), from: .start).lines
     }
 
     public var text: String {
-        String(decoding: Array(lines.map(\.text).joined(separator: [ComposeUnits.lineFeed])), as: UTF16.self)
+        var units: [UInt16] = []
+        for line in lines { units += line.text; units += line.terminator }
+        return String(decoding: units, as: UTF16.self)
     }
 
     public var styles: [MarkdownLineStyle] { lines.map(\.style) }
 
+    static func styled(_ units: [UInt16], from start: MarkdownLineState) -> (lines: [Line], state: MarkdownLineState) {
+        var state = start
+        var result: [Line] = []
+        for line in ComposeUnits.lines(units) {
+            let (style, next) = MarkdownLineStyler.style(units[line.content], state: state)
+            result.append(Line(text: Array(units[line.content]), terminator: Array(units[line.terminator]),
+                               state: state, style: style))
+            state = next
+        }
+        return (result, state)
+    }
+
     /// Replaces `range` (UTF-16 code units of the current text, clamped to it) with `replacement`
-    /// and restyles what the edit can change: the edited lines, then each following line whose
-    /// starting state changed. Returns the indices of the restyled lines in the new text.
+    /// and restyles what the edit can change: the edited lines (and the line before, when the
+    /// edit starts right after a lone carriage return it could join to a line feed), then each
+    /// following line whose starting state changed. Returns the indices of the restyled lines in the new text.
     @discardableResult
     public mutating func replace(_ range: ComposeTextRange, with replacement: String) -> Range<Int> {
+        var starts: [Int] = []
+        starts.reserveCapacity(lines.count)
         var offset = 0
-        var first = lines.count - 1
-        var firstStart = 0
-        var last = lines.count - 1
-        var lastStart = 0
-        var foundFirst = false
-        for index in lines.indices {
-            let end = offset + lines[index].text.count
-            if !foundFirst, range.location <= end {
-                first = index
-                firstStart = offset
-                foundFirst = true
-            }
-            if range.end <= end {
-                last = index
-                lastStart = offset
-                break
-            }
-            lastStart = offset
-            offset = end + 1
+        for line in lines {
+            starts.append(offset)
+            offset += line.text.count + line.terminator.count
         }
-        if !foundFirst { firstStart = lastStart }
-        last = max(last, first)
-        let head = lines[first].text
-        let tail = lines[last].text
-        let headCut = min(max(0, range.location - firstStart), head.count)
-        var tailCut = min(max(0, range.end - lastStart), tail.count)
-        if first == last { tailCut = max(tailCut, headCut) }
-        var middle = Array(head[..<headCut])
-        middle += Array(replacement.utf16)
-        middle += Array(tail[tailCut...])
-        let newTexts = ComposeUnits.lines(middle)
-        var state = lines[first].state
-        var replaced: [Line] = []
-        for text in newTexts {
-            let (style, next) = MarkdownLineStyler.style(text, state: state)
-            replaced.append(Line(text: Array(text), state: state, style: style))
-            state = next
+        let location = min(range.location, offset)
+        let end = min(max(range.end, location), offset)
+        let (first, last) = Self.edited(location: location, end: end, starts: starts,
+                                        endsWithCarriageReturn: { lines[$0].terminator == [ComposeUnits.carriageReturn] })
+        var segment: [UInt16] = []
+        for line in lines[first...last] { segment += line.text; segment += line.terminator }
+        let base = starts[first]
+        segment.replaceSubrange((location - base)..<(end - base), with: Array(replacement.utf16))
+        // A segment that does not end the text ends with its last line's ending; drop the empty
+        // line the split adds after it.
+        var (replaced, state) = Self.styled(segment, from: lines[first].state)
+        if last < lines.count - 1, replaced.count > 1, replaced.last?.text.isEmpty == true,
+           replaced.last?.terminator.isEmpty == true {
+            state = replaced.removeLast().state
         }
         lines.replaceSubrange(first...last, with: replaced)
         var index = first + replaced.count
         while index < lines.count, lines[index].state != state {
             let (style, next) = MarkdownLineStyler.style(lines[index].text[...], state: state)
-            lines[index] = Line(text: lines[index].text, state: state, style: style)
+            lines[index] = Line(text: lines[index].text, terminator: lines[index].terminator, state: state, style: style)
             state = next
             index += 1
         }
         return first..<index
+    }
+
+    /// The lines an edit of `location..<end` touches.
+    static func edited(location: Int, end: Int, starts: [Int],
+                       endsWithCarriageReturn: (Int) -> Bool) -> (first: Int, last: Int) {
+        var first = line(containing: location, starts: starts)
+        if first > 0, starts[first] == location, endsWithCarriageReturn(first - 1) { first -= 1 }
+        return (first, max(first, line(containing: end, starts: starts)))
+    }
+
+    /// The last line whose start is at or before `offset`.
+    static func line(containing offset: Int, starts: [Int]) -> Int {
+        var low = 0
+        var high = starts.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if starts[middle] <= offset { low = middle } else { high = middle - 1 }
+        }
+        return low
     }
 }

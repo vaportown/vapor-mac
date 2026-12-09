@@ -5,17 +5,32 @@ import XCTest
 final class ComposerDocumentTests: XCTestCase {
     private struct ProjectionCase: Decodable {
         var name: String
-        var body: String
-        var editingText: String
-        var chips: [String]
+        var body: String?
+        /// The body as UTF-8 bytes in hex, for bodies a JSON string cannot hold.
+        var bodyHex: String?
+        var refused: Bool?
+        var editingText: String?
+        var chips: [String]?
+    }
+
+    private static func hex(_ text: String) -> [UInt8] {
+        let digits = Array(text.utf8)
+        return stride(from: 0, to: digits.count, by: 2).map { UInt8(String(decoding: digits[$0..<($0 + 2)], as: UTF8.self), radix: 16)! }
     }
 
     func testProjectionFixtures() throws {
-        for item in try fixture("projection", as: [ProjectionCase].self) {
-            let projection = ComposerDocument.project(item.body)
-            XCTAssertEqual(projection.editingText, item.editingText, item.name)
-            XCTAssertEqual(projection.chips.map(\.chip.source), item.chips, item.name)
-            XCTAssertEqual(ComposerDocument.serialize(projection), item.body, item.name)
+        for item in try fixture("projection", as: ProjectionCase.self) {
+            let stored = item.bodyHex.map(Self.hex) ?? Array((item.body ?? "").utf8)
+            guard let document = ComposerDocument(storedUTF8: stored) else {
+                XCTAssertEqual(item.refused, true, item.name)
+                continue
+            }
+            XCTAssertNotEqual(item.refused, true, item.name)
+            let projection = document.projection
+            XCTAssertSameBytes(projection.editingText, item.editingText ?? "", item.name)
+            XCTAssertEqual(projection.chips.map { bytes($0.chip.source) }, (item.chips ?? []).map(bytes), item.name)
+            XCTAssertEqual(bytes(ComposerDocument.serialize(projection)), stored, item.name)
+            XCTAssertEqual(document.storedUTF8, stored, item.name)
         }
     }
 
@@ -81,34 +96,86 @@ final class ComposerDocumentTests: XCTestCase {
                 model.replaceSubrange(start..<end, with: inserted)
                 if result.followUp != nil { return "an edit of plain text changed the projection: \(String(describing: result.followUp))" }
                 let expected = String(decoding: model.joined(), as: UTF16.self)
-                if document.body != expected {
+                if bytes(document.body) != bytes(expected) {
                     return "body \(document.body.debugDescription) != model \(expected.debugDescription)"
                 }
-                if ComposerDocument.serialize(document.projection) != document.body { return "round trip broke after an edit" }
+                if bytes(ComposerDocument.serialize(document.projection)) != bytes(document.body) {
+                    return "round trip broke after an edit"
+                }
             }
             return nil
         }
     }
 
+    /// Any edit the editor makes, at any UTF-16 range (cutting a character or not), applied by
+    /// the editor as it asked and then followed by the follow-up, leaves the editor's text
+    /// equal to the document's projection.
     func testArbitraryEditsKeepTheProjectionInStepWithTheBody() {
         property("arbitrary edits") { generator in
             var document = ComposerDocument(body: TextGenerator.anyText(&generator, maxPieces: 20))
+            var editor = Array(document.projection.editingText.utf16)
             for _ in 0..<Int.random(in: 1...6, using: &generator) {
-                let count = document.projection.editingText.utf16.count
+                let count = editor.count
                 let start = Int.random(in: -2...(count + 2), using: &generator)
                 let length = Int.random(in: 0...6, using: &generator)
-                let text = TextGenerator.anyText(&generator, maxPieces: 3)
-                var naive = Array(document.projection.editingText.utf16)
+                var text = TextGenerator.anyText(&generator, maxPieces: 3)
+                if Int.random(in: 0..<4, using: &generator) == 0 { text = "" }
                 let result = document.apply(ComposerEdit(range: ComposeTextRange(location: start, length: length), text: text))
-                naive.replaceSubrange(result.applied.location..<result.applied.end, with: Array(text.utf16))
-                let edited = String(decoding: naive, as: UTF16.self)
-                let followed = result.followUp.map { ComposeReplacement.apply([$0], to: edited) } ?? edited
-                if followed != document.projection.editingText { return "the follow-up does not bring the editor in step" }
-                if ComposerDocument.project(document.body) != document.projection { return "projection is stale" }
-                if ComposerDocument.serialize(document.projection) != document.body { return "round trip broke" }
+                // The editor makes the edit as it asked, clamped to its text.
+                let asked = ComposeTextRange(location: start, length: length)
+                let low = min(asked.location, count)
+                editor.replaceSubrange(low..<min(asked.end, count), with: Array(text.utf16))
+                if let followUp = result.followUp {
+                    editor.replaceSubrange(followUp.range.location..<followUp.range.end, with: Array(followUp.text.utf16))
+                }
+                let projection = document.projection
+                if editor != Array(projection.editingText.utf16) {
+                    return "the follow-up does not bring the editor in step: edit \(start) \(length) \(text.debugDescription), "
+                        + "\(result), editor \(String(decoding: editor, as: UTF16.self).debugDescription), "
+                        + "projection \(projection.editingText.debugDescription)"
+                }
+                if ComposerDocument.project(document.body) != projection { return "projection is stale" }
+                if bytes(ComposerDocument.serialize(projection)) != bytes(document.body) { return "round trip broke" }
             }
             return nil
         }
+    }
+
+    func testDeletingHalfOfASurrogatePairKeepsTheEditorInStep() {
+        var document = ComposerDocument(body: "a😀b")
+        let result = document.apply(ComposerEdit(range: ComposeTextRange(location: 2, length: 1), text: ""))
+        XCTAssertSameBytes(document.body, "ab")
+        XCTAssertEqual(result.applied, [ComposeTextRange(location: 1, length: 2)])
+        var editor = Array("a😀b".utf16)
+        editor.removeSubrange(2..<3)
+        let followUp = try? XCTUnwrap(result.followUp)
+        editor.replaceSubrange(followUp!.range.location..<followUp!.range.end, with: Array(followUp!.text.utf16))
+        XCTAssertEqual(editor, Array("ab".utf16))
+    }
+
+    func testLineEndingsAreKeptByteForByteAndEndLines() {
+        let body = "```\r\n[a](att:a1)\r\n```\r\n[b](att:a2)\rtail\r"
+        var document = ComposerDocument(body: body)
+        XCTAssertSameBytes(document.projection.editingText, "```\r\n[a](att:a1)\r\n```\r\n\u{FFFC}\rtail\r")
+        // Removing the LF of the fence's closing line leaves a lone CR, which still ends the line.
+        let lf = "```\r\n[a](att:a1)\r\n```\r".utf16.count
+        let result = document.apply(ComposerEdit(range: ComposeTextRange(location: lf, length: 1), text: ""))
+        XCTAssertNil(result.followUp)
+        XCTAssertSameBytes(document.body, "```\r\n[a](att:a1)\r\n```\r[b](att:a2)\rtail\r")
+        // Typing a LF after a lone CR makes one CRLF line ending.
+        let insert = "```\r\n[a](att:a1)\r\n```\r".utf16.count
+        document.apply(ComposerEdit(range: ComposeTextRange(location: insert), text: "\n"))
+        XCTAssertSameBytes(document.body, body)
+        XCTAssertEqual(document, ComposerDocument(body: body))
+    }
+
+    func testAFollowUpWaitsForAnInputMethodComposition() {
+        var document = ComposerDocument(body: "see [report.pdf](att:a2")
+        let result = document.apply(ComposerEdit(range: ComposeTextRange(location: 23), text: ")"), hasMarkedText: true)
+        XCTAssertNotNil(result.followUp)
+        XCTAssertEqual(result.followUpTiming, .afterComposition)
+        var plain = ComposerDocument(body: "abc")
+        XCTAssertEqual(plain.apply(ComposerEdit(range: ComposeTextRange(location: 1), text: "x"), hasMarkedText: true).followUpTiming, .run)
     }
 
     func testTypingTheLastCharacterOfALinkMakesAChipThroughTheFollowUp() {
@@ -137,24 +204,8 @@ final class ComposerDocumentTests: XCTestCase {
     func testAnEditInsideASurrogatePairIsWidenedToTheWholeScalar() {
         var document = ComposerDocument(body: "a😀b")
         let result = document.apply(ComposerEdit(range: ComposeTextRange(location: 2, length: 0), text: "x"))
-        XCTAssertEqual(result.applied, ComposeTextRange(location: 1, length: 0))
+        XCTAssertEqual(result.applied, [ComposeTextRange(location: 1, length: 0)])
         XCTAssertEqual(document.body, "ax😀b")
     }
 
-    func testProjectingAndSavingALargeBodyWithManyChipsIsQuick() {
-        var body = ""
-        for index in 0..<200 {
-            body += String(repeating: "Some words of a long prompt, with **markup** and `code`. ", count: 90)
-            body += "[file \(index).pdf](att:a\(index))\n"
-        }
-        XCTAssertGreaterThan(body.utf8.count, 1_000_000)
-        let start = Date()
-        let projection = ComposerDocument.project(body)
-        let saved = ComposerDocument.serialize(projection)
-        let elapsed = Date().timeIntervalSince(start)
-        XCTAssertEqual(projection.chips.count, 200)
-        XCTAssertEqual(saved, body)
-        print("compose: project and serialize of a 1 MiB body with 200 chips: \(Int(elapsed * 1000)) ms")
-        XCTAssertLessThan(elapsed, 10, "project and serialize of a 1 MiB body took \(elapsed) s")
-    }
 }

@@ -37,9 +37,10 @@ final class MarkdownLineStylerTests: XCTestCase {
     }
 
     func testStyleFixtures() throws {
-        for item in try fixture("styles", as: [StyleCase].self) {
+        for item in try fixture("styles", as: StyleCase.self) {
             let styles = MarkdownLineStyler.style(text: item.text)
-            let lines = item.text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            let units = Array(item.text.utf16)
+            let lines = ComposeUnits.lines(units).map { String(decoding: units[$0.content], as: UTF16.self) }
             XCTAssertEqual(styles.count, item.lines.count, item.name)
             for (index, (style, expected)) in zip(styles, item.lines).enumerated() {
                 let label = "\(item.name), line \(index + 1)"
@@ -66,8 +67,8 @@ final class MarkdownLineStylerTests: XCTestCase {
             let lines = ComposeUnits.lines(Array(text.utf16))
             for (style, line) in zip(MarkdownLineStyler.style(text: text), lines) {
                 for span in style.spans {
-                    if span.range.lowerBound < 0 || span.range.upperBound > line.count || span.range.isEmpty {
-                        return "span \(span) outside line of \(line.count) in \(text.debugDescription)"
+                    if span.range.lowerBound < 0 || span.range.upperBound > line.content.count || span.range.isEmpty {
+                        return "span \(span) outside line of \(line.content.count) in \(text.debugDescription)"
                     }
                 }
                 for (first, a) in style.spans.enumerated() {
@@ -97,7 +98,7 @@ final class MarkdownLineStylerTests: XCTestCase {
                               with: String(decoding: units[position..<end], as: UTF16.self))
                 position = end
             }
-            if typed.text != target { return "typed text differs" }
+            if bytes(typed.text) != bytes(target) { return "typed text differs" }
             let fresh = MarkdownStyledText(target)
             if typed != fresh { return "styles typed in pieces differ from a fresh styling of \(target.debugDescription)" }
             // Then random edits anywhere.
@@ -122,6 +123,11 @@ final class MarkdownLineStylerTests: XCTestCase {
     func testAnEditInsideAParagraphRestylesOneLine() {
         var styled = MarkdownStyledText("# Title\n\nSome words here.\n- item\n")
         XCTAssertEqual(styled.replace(ComposeTextRange(location: 14), with: "more "), 2..<3)
+        var crlf = MarkdownStyledText("a\r\nb\r\nc")
+        XCTAssertEqual(crlf.replace(ComposeTextRange(location: 3), with: "x"), 1..<2)
+        var lone = MarkdownStyledText("a\rb")
+        XCTAssertEqual(lone.replace(ComposeTextRange(location: 2), with: "\n"), 0..<2)
+        XCTAssertEqual(lone.lines.map(\.terminator), [[0x0D, 0x0A], []])
         XCTAssertEqual(styled.text, "# Title\n\nSome more words here.\n- item\n")
     }
 
@@ -132,25 +138,29 @@ final class MarkdownLineStylerTests: XCTestCase {
         XCTAssertEqual(styled.styles.map(\.block), [.fenceOpen, .code, .code, .code])
     }
 
+    /// The styler is linear in the text's length: styling twice the text takes about twice as
+    /// long, where a quadratic scanner takes four times. Each shape is one that makes naive
+    /// Markdown scanners quadratic; the larger is 50,000 characters.
     func testNeverThrowsAndStaysLinearOnLargeAndHostileDocuments() {
-        // The styler is linear in the text's length; these documents are each 200,000 characters
-        // and include the shapes that make naive Markdown scanners quadratic.
         let shapes = [
-            String(repeating: "Some prose with **strong**, _emphasis_, `code`, and [a link](https://example.com). ", count: 2_400),
-            String(repeating: "[", count: 200_000),
-            String(repeating: "*a ", count: 66_667),
-            String(repeating: "`` ` ", count: 40_000),
-            String(repeating: "![x](att:a1)", count: 16_667),
-            String(repeating: "- item\n  - nested\n", count: 11_112),
-            String(repeating: "_*", count: 100_000),
-            String(repeating: "[a](", count: 50_000),
+            "Some prose with **strong**, _emphasis_, `code`, and [a link](https://example.com). ",
+            "[", "*a ", "`` ` ", "![x](att:a1)", "- item\n  - nested\n", "_*", "[a](", "a\r\n",
         ]
+        func time(_ text: String) -> Double {
+            (0..<3).map { _ -> Double in
+                let start = DispatchTime.now().uptimeNanoseconds
+                XCTAssertFalse(MarkdownLineStyler.style(text: text).isEmpty)
+                return Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+            }.min()!
+        }
         for shape in shapes {
-            let start = Date()
-            let styles = MarkdownLineStyler.style(text: shape)
-            let elapsed = Date().timeIntervalSince(start)
-            XCTAssertFalse(styles.isEmpty)
-            XCTAssertLessThan(elapsed, 5, "styling \(shape.prefix(12).debugDescription)… took \(elapsed) s")
+            let count = 25_000 / shape.count + 1
+            let small = time(String(repeating: shape, count: count))
+            let large = time(String(repeating: shape, count: count * 2))
+            print("compose: styling \(shape.prefix(8).debugDescription), 25,000 and 50,000 characters: "
+                  + String(format: "%.1f and %.1f ms", small, large))
+            // Quadratic growth would be 4 times; 3 leaves room for noise on a few milliseconds.
+            XCTAssertLessThan(large, max(small * 3, 5), "styling \(shape.prefix(12).debugDescription)… grew faster than its length")
         }
     }
 }

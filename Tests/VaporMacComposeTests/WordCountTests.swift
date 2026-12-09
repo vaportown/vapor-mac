@@ -11,7 +11,7 @@ final class WordCountTests: XCTestCase {
 
     // spec: writing.words (not yet in the pinned spec)
     func testWordCountFixtures() throws {
-        let cases = try fixture("word-count", as: [CountCase].self)
+        let cases = try fixture("word-count", as: CountCase.self)
         XCTAssertGreaterThanOrEqual(cases.count, 60)
         for item in cases {
             XCTAssertEqual(WordCount.count(item.body), item.words, "\(item.body.debugDescription) \(item.note ?? "")")
@@ -23,6 +23,8 @@ final class WordCountTests: XCTestCase {
             let body = TextGenerator.plainWithChips(&generator)
             let projection = ComposerDocument.project(body)
             let (a, b) = (WordCount.count(body), WordCount.count(projection.editingText))
+            let decomposed = WordCount.count(body.decomposedStringWithCanonicalMapping)
+            if decomposed != a { return "decomposed text counts \(decomposed), composed \(a): \(body.debugDescription)" }
             return a == b ? nil : "body counts \(a), editing text counts \(b): \(body.debugDescription)"
         }
     }
@@ -32,7 +34,7 @@ final class WordCountTests: XCTestCase {
         let blocks = ["Fix the release hash", "- compare the two zips", "1. check [release.yml](att:a2)",
                       "```swift\nlet x = 1\n```", "# Heading words", "> quoted text here", "日本語のテキスト",
                       "naïve café can't 3.14", "", "![Pasted image](att:a1)", "see [the docs](https://example.com/a)",
-                      "`inline code` and **strong**", "ไทยภาษา และ", "a_b c-d e.g.", "😀 👩‍💻 🇫🇷"]
+                      "`inline code` and **strong**", "ไทยภาษา และ", "a_b c-d e.g.", "한국어 문장", "foo\u{200B}bar", "1984. a year", "- [x] done", "😀 👩‍💻 🇫🇷"]
         property("additive") { generator in
             var a: [String] = []
             var b: [String] = []

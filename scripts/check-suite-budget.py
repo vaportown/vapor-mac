@@ -9,6 +9,9 @@ test discovery, and printing the test log happen outside the span.
 
 Hosted runners differ in speed, so a run over the limit is timed again, up to three runs, and
 the fastest one is judged. A test failure in any run fails the check.
+
+Other budgets naming the same suite are `PERF_METRIC <key>=<value>` lines the suite prints;
+each is judged by its smallest value across the runs.
 """
 import json
 import os
@@ -57,6 +60,12 @@ def time_runs(run_once, max_ms, attempts=ATTEMPTS):
     return readings, None
 
 
+def metrics(log):
+    """The `PERF_METRIC key=value` lines of a run's log."""
+    return {m.group(1): float(m.group(2))
+            for m in re.finditer(r"PERF_METRIC\s+([a-zA-Z0-9_]+)=([0-9]+(?:\.[0-9]+)?)", log)}
+
+
 def run_binary(binary, classes):
     """Run the selected classes once; time only the test process."""
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
@@ -71,7 +80,8 @@ def main(argv):
     if len(argv) != 4:
         sys.exit(__doc__)
     budgets_path, key, binary = argv[1:]
-    budget = json.load(open(budgets_path, encoding="utf-8"))["budgets"][key]
+    budgets = json.load(open(budgets_path, encoding="utf-8"))["budgets"]
+    budget = budgets[key]
     suite = budget["suite"]
     max_ms = float(budget["max"])
     if not os.access(binary, os.X_OK):
@@ -93,6 +103,20 @@ def main(argv):
     fastest = min(ms for ms, _ in readings)
     passed = failed_log is None and fastest <= max_ms
     status = "FAIL" if not passed else "OK"
+    rows = [f"| `{key}` | **{fastest} ms** | <= {max_ms:g} ms | {status} |"]
+    for metric, spec in budgets.items():
+        if metric == key or spec.get("suite") != suite:
+            continue
+        values = [v for v in (metrics(log).get(metric) for _, log in readings) if v is not None]
+        unit = spec.get("unit", "")
+        if not values:
+            passed = False
+            rows.append(f"| `{metric}` | **MISSING** | <= {spec['max']:g} {unit} | FAIL |")
+            continue
+        value = min(values)
+        ok = value <= float(spec["max"])
+        passed = passed and ok
+        rows.append(f"| `{metric}` | **{value:.3f} {unit}** | <= {spec['max']:g} {unit} | {'OK' if ok else 'FAIL'} |")
     md = "\n".join([
         f"### `{key}` (`{suite}`)",
         "",
@@ -101,7 +125,9 @@ def main(argv):
         f"Readings: {', '.join(f'{ms} ms' for ms, _ in readings)}"
         + (" (a test failed)" if failed_log is not None else " (fastest judged)"),
         "",
-        f"| `{key}` | **{fastest} ms** | <= {max_ms:g} ms | {status} |",
+        "| Metric | Reading | Limit | Status |",
+        "| :--- | ---: | ---: | :---: |",
+        *rows,
         "",
     ])
     print(md)

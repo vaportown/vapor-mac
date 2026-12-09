@@ -20,11 +20,16 @@ struct SeededGenerator: RandomNumberGenerator {
 /// The number of cases each property runs.
 let propertyCases = 200
 
-/// The first seed of a property run: `COMPOSE_SEED` when set, so a printed seed can be replayed.
-let propertyBaseSeed: UInt64 = ProcessInfo.processInfo.environment["COMPOSE_SEED"].flatMap { UInt64($0) }
-    ?? 0x5EED_C0DE_2026_1208
+/// The first seed of this run's properties: fresh each run, or `COMPOSE_SEED` to replay one.
+/// The seed is printed once, so any run, passing or failing, can be repeated exactly.
+let propertyBaseSeed: UInt64 = {
+    let seed = ProcessInfo.processInfo.environment["COMPOSE_SEED"].flatMap { UInt64($0) }
+        ?? UInt64.random(in: 0...UInt64.max)
+    print("compose: property seed \(seed) (replay with COMPOSE_SEED=\(seed))")
+    return seed
+}()
 
-/// Runs `check` for `propertyCases` seeds. A failing case reports its seed; run it alone with
+/// Runs `check` for `cases` seeds. A failing case reports its seed; run it alone with
 /// `COMPOSE_SEED=<seed>`.
 func property(_ name: String, cases: Int = propertyCases, file: StaticString = #filePath, line: UInt = #line,
               _ check: (inout SeededGenerator) -> String?) {
@@ -38,10 +43,41 @@ func property(_ name: String, cases: Int = propertyCases, file: StaticString = #
     }
 }
 
-/// Reads a fixture file shared with other implementations.
-func fixture<T: Decodable>(_ name: String, as type: T.Type) throws -> T {
+/// Text compared as its UTF-8 bytes: Swift's `==` on strings treats canonically equivalent
+/// text as equal, and the composer must keep every byte.
+func bytes(_ text: String) -> [UInt8] { Array(text.utf8) }
+
+func XCTAssertSameBytes(_ actual: String, _ expected: String, _ message: @autoclosure () -> String = "",
+                        file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertEqual(bytes(actual), bytes(expected), "\(message()): \(actual.debugDescription) != \(expected.debugDescription)",
+                   file: file, line: line)
+}
+
+/// A fixture file shared with other implementations: `format` 1, a statement of what its
+/// offsets count, and its cases.
+struct FixtureFile<Case: Decodable>: Decodable {
+    var format: Int
+    var offsets: String
+    var cases: [Case]
+}
+
+/// Reads the cases of a fixture file shared with other implementations.
+func fixture<T: Decodable>(_ name: String, as type: T.Type) throws -> [T] {
     let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures"))
-    return try JSONDecoder().decode(T.self, from: Data(contentsOf: url))
+    let file = try JSONDecoder().decode(FixtureFile<T>.self, from: Data(contentsOf: url))
+    XCTAssertEqual(file.format, 1, name)
+    XCTAssertFalse(file.offsets.isEmpty, name)
+    return file.cases
+}
+
+/// The UTF-16 offset of a UTF-8 byte offset in `text`.
+func utf16Offset(_ text: String, utf8 offset: Int) -> Int {
+    String(decoding: Array(text.utf8)[..<offset], as: UTF8.self).utf16.count
+}
+
+/// The UTF-8 byte offset of a UTF-16 offset in `text`.
+func utf8Offset(_ text: String, utf16 offset: Int) -> Int {
+    String(decoding: Array(text.utf16)[..<offset], as: UTF16.self).utf8.count
 }
 
 /// Random composer text: words in several scripts, Markdown markup, chips, line endings,
@@ -57,6 +93,7 @@ enum TextGenerator {
         "![Pasted image](att:a1)", "[report.pdf](att:a2)", "[Fix the release hash](vapor://trail/tr_01JEK4)",
         "[Kickoff notes](vapor://writing/wr_01JF2)", "[Recording, 38 min](vapor://recording/rec_7)",
         "[item](vapor://library/li_9#r2.c3)", "[turn](vapor://trail/tr_1#e42@mac-mini)", "[a\\]b](att:z.9)",
+        "[a%2Fb](vapor://trail/a%2Fb~c)",
         "[](att:empty)",
     ]
 

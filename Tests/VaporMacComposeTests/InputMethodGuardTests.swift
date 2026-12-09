@@ -8,9 +8,15 @@ final class InputMethodGuardTests: XCTestCase {
             XCTAssertEqual(InputMethodGuard.decide(action, hasMarkedText: false), .run, action.rawValue)
             XCTAssertNotEqual(InputMethodGuard.decide(action, hasMarkedText: true), .run, action.rawValue)
         }
-        for action in [ComposerAction.send, .continueList, .indentList, .outdentList, .chooseMenuItem, .wrapSelection] {
+        // Keys are the input method's while it composes.
+        for action in [ComposerAction.send, .continueList, .indentList, .outdentList, .chooseMenuItem, .wrapSelection,
+                       .deleteMarker] {
             XCTAssertEqual(InputMethodGuard.decide(action, hasMarkedText: true), .leaveToInputMethod, action.rawValue)
         }
-        XCTAssertEqual(InputMethodGuard.decide(.restyle, hasMarkedText: true), .afterComposition)
+        // Every other change to the text, its styling, or its saved copy waits for the composition.
+        for action in [ComposerAction.insertChip, .restyle, .countWords, .applyFollowUp, .saveBody, .insertDictation,
+                       .applyRemoteChange, .transformText] {
+            XCTAssertEqual(InputMethodGuard.decide(action, hasMarkedText: true), .afterComposition, action.rawValue)
+        }
     }
 }

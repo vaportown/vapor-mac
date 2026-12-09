@@ -25,6 +25,18 @@
       "unit": "ms",
       "goal": 1,
       "note": "p99 of 101 samples: filter and arrange 30 sessions and read each cell's title, pin, and archive state, against 600 stored marks (the reads a grid evaluation makes on each change). A read that scanned the stored marks per cell would cost tens of ms. Measured 0.27 ms on CI Linux (run 48152667052). Frame times while scrolling are not measured offscreen."
+    },
+    "compose_keystroke_ms_p99": {
+      "max": 3,
+      "unit": "ms",
+      "suite": "VaporMacComposeTests",
+      "note": "p99 of 500 samples: ComposerDocument.apply of one typed character at a random place in a 50,000-word body (restyle and re-project of the edited lines), from ComposePerformanceTests in the debug test build. The design's target is 1 ms in the shipping build; a release build read 0.025 ms on an Apple M5 Max. Provisional until CI readings set it at 1.5 times the slowest runner class."
+    },
+    "compose_project_ms": {
+      "max": 150,
+      "unit": "ms",
+      "suite": "VaporMacComposeTests",
+      "note": "Project plus serialize of a 1 MiB body with 200 chips, fastest of three, from ComposePerformanceTests in the debug test build. The design's target is 20 ms in the shipping build; a release build read 8.1 ms on an Apple M5 Max. Provisional until CI readings set it at 1.5 times the slowest runner class."
     }
   }
 }

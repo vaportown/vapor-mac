@@ -1,8 +1,9 @@
 // Shared text helpers for the composer's pure core.
 //
 // Every offset here counts UTF-16 code units, as `NSTextView` ranges do, so the editor passes
-// its ranges through unchanged. Lines are split on line feed (U+000A) only: a carriage return
-// before it stays part of the line, so no line ending is ever rewritten.
+// its ranges through unchanged. A line ends at a line feed, a carriage return, or a carriage
+// return and line feed. The ending is kept byte for byte and is not part of the line's text,
+// so styling, fences, and list keys read the same line whatever the ending.
 
 /// A range of UTF-16 code units in a text.
 public struct ComposeTextRange: Sendable, Equatable, Hashable, Codable {
@@ -52,16 +53,50 @@ enum ComposeUnits {
     static let tab: UInt16 = 0x09
     static let objectReplacement: UInt16 = 0xFFFC
 
-    /// The lines of `units`, split on line feed. A text of n line feeds has n + 1 lines.
-    static func lines(_ units: [UInt16]) -> [ArraySlice<UInt16>] {
-        var result: [ArraySlice<UInt16>] = []
-        var start = 0
-        for index in units.indices where units[index] == lineFeed {
-            result.append(units[start..<index])
-            start = index + 1
+    /// One line: its text and its ending (empty for the last line).
+    struct Line: Equatable {
+        var content: Range<Int>
+        var terminator: Range<Int>
+    }
+
+    /// The lines of `units`. A text of n line endings has n + 1 lines.
+    static func lines(_ units: [UInt16]) -> [Line] {
+        units.withUnsafeBufferPointer { buffer in
+            var result: [Line] = []
+            var start = 0
+            var index = 0
+            let count = buffer.count
+            while index < count {
+                let unit = buffer[index]
+                if unit == lineFeed || unit == carriageReturn {
+                    var end = index + 1
+                    if unit == carriageReturn, end < count, buffer[end] == lineFeed { end += 1 }
+                    result.append(Line(content: start..<index, terminator: index..<end))
+                    start = end
+                    index = end
+                } else {
+                    index += 1
+                }
+            }
+            result.append(Line(content: start..<count, terminator: count..<count))
+            return result
         }
-        result.append(units[start..<units.count])
-        return result
+    }
+
+    /// The first index at or after `start` holding `a`, `b`, or `c`, or the end of `units`.
+    static func next(_ units: ArraySlice<UInt16>, from start: Int, _ a: UInt16, _ b: UInt16? = nil,
+                     _ c: UInt16? = nil) -> Int {
+        let b = b ?? a
+        let c = c ?? a
+        return units.withUnsafeBufferPointer { buffer in
+            var offset = max(0, start - units.startIndex)
+            while offset < buffer.count {
+                let unit = buffer[offset]
+                if unit == a || unit == b || unit == c { break }
+                offset += 1
+            }
+            return units.startIndex + offset
+        }
     }
 
     /// The Unicode scalar starting at `index`, or nil at a lone surrogate.
@@ -129,6 +164,14 @@ struct MarkdownLinePrefix: Equatable {
         case bullet(UInt16)
         /// One to nine digits and `.` or `)`.
         case ordered(number: Int, digits: Int, delimiter: UInt16)
+
+        /// What items of one list share: the bullet character or the number's delimiter.
+        var signature: UInt16 {
+            switch self {
+            case .bullet(let bullet): bullet
+            case .ordered(_, _, let delimiter): delimiter
+            }
+        }
     }
 
     /// Where each `>` marker of a block quote sits.
