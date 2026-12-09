@@ -41,7 +41,7 @@ class ProfileTests(unittest.TestCase):
     def test_committed_profile_grants_committed_entitlements(self):
         log = GATE.check_repo()
         self.assertIn(f"granted {TIME_SENSITIVE}", log)
-        self.assertEqual(self.profile["UUID"], "5c62e2b1-f64b-4319-b047-04206f1568e3")
+        self.assertEqual(self.profile["UUID"], "127f8b16-5a66-4efc-a21c-21a42cc5a7d9")
         self.assertEqual(self.profile["Entitlements"]["com.apple.application-identifier"], f"{TEAM}.{BUNDLE}")
         self.assertIs(self.entitlements[TIME_SENSITIVE], True)
 
@@ -107,16 +107,25 @@ class ProfileTests(unittest.TestCase):
                 self.run_check(profile={**copy.deepcopy(self.profile), **change})
 
     def test_app_groups(self):
-        log = self.run_check()
-        self.assertTrue(any(line.startswith(f"warning: app group {TEAM}.com.hraness.models") for line in log))
-        with self.assertRaisesRegex(GATE.ProvisioningError, "lacks the team prefix"):
+        self.assertIn(f"granted app group {TEAM}.com.hraness.models", self.run_check())
+        profile = copy.deepcopy(self.profile)
+        del profile["Entitlements"][GROUPS]
+        with self.assertRaisesRegex(GATE.ProvisioningError, "does not grant app group"):
+            self.run_check(profile=profile)
+        with self.assertRaisesRegex(GATE.ProvisioningError, "does not grant app group"):
             self.run_check(entitlements={**self.entitlements, GROUPS: ["group.com.hraness.models"]})
         profile = copy.deepcopy(self.profile)
         profile["Entitlements"][GROUPS] = [f"{TEAM}.*", "group.com.hraness.models"]
         log = self.run_check(profile=profile, entitlements={
             **self.entitlements, GROUPS: [f"{TEAM}.com.hraness.models", "group.com.hraness.models"]})
-        self.assertIn(f"granted app group {TEAM}.com.hraness.models", log)
         self.assertIn("granted app group group.com.hraness.models", log)
+
+    def test_launch_line_reports_validation(self):
+        self.assertTrue(GATE.validated("Vapor launch check: ok cs_flags=0x22011311 entitlements_validated=yes"))
+        for line in ["Vapor launch check: ok cs_flags=0x22011311 entitlements_validated=no",
+                     "Vapor launch check: ok cs_flags=0x22011311",
+                     "Vapor launch check: ok entitlements_validated=yesno"]:
+            self.assertFalse(GATE.validated(line), line)
 
     def test_unrestricted_claims_need_no_grant(self):
         self.run_check(entitlements={**self.entitlements, "com.apple.security.cs.disable-library-validation": True})
