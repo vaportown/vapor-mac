@@ -14,9 +14,9 @@ public enum CompanionStorePolicy {
     public static let subscribeURL = RelayConnectionMode.defaultPricingURL
     public static let subscribeTitle = "Subscribe on vapor.town"
     /// Shown in every storefront when the signed-in account has no Cloud Relay.
-    public static let noAccessMessage = "This account doesn't include Cloud Relay."
+    public static let noAccessMessage = "This vapor.town account doesn't include Cloud Relay."
     /// Shown under the sign-in button. It names no plan, price, or place to buy.
-    public static let signInFooter = "Sign in with the Vapor account you use on your Mac."
+    public static let signInFooter = "Sign in with the vapor.town account you use on your Mac."
 
     /// True in the App Store build. Every shared view there shows `noAccessMessage` for a 402,
     /// because the relay's own text names a price.
@@ -210,7 +210,7 @@ public struct AccountDeletionFlow: Equatable, Sendable {
     static func failureText(status: Int, message: String) -> String {
         let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count <= 200, !text.contains("<"), !text.contains("{") else {
-            return "vapor.town could not delete the account (HTTP \(status)). Try again later."
+            return "vapor.town could not finish the deletion (HTTP \(status)). Try again later."
         }
         return text
     }

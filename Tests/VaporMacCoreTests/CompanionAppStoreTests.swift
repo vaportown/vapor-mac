@@ -202,10 +202,10 @@ final class CompanionAppStoreTests: XCTestCase {
         flow.typedEmail = "a@b.test"
         _ = flow.submit()
         flow.finish(error: VaporClient.classifyHTTPError(statusCode: 502, data: Data("<html><body>Bad gateway</body></html>".utf8)))
-        XCTAssertEqual(flow.phase, .failed("vapor.town could not delete the account (HTTP 502). Try again later."))
+        XCTAssertEqual(flow.phase, .failed("vapor.town could not finish the deletion (HTTP 502). Try again later."))
         _ = flow.submit()
         flow.finish(error: VaporClientError.httpError(statusCode: 500, message: String(repeating: "x", count: 500)))
-        XCTAssertEqual(flow.phase, .failed("vapor.town could not delete the account (HTTP 500). Try again later."))
+        XCTAssertEqual(flow.phase, .failed("vapor.town could not finish the deletion (HTTP 500). Try again later."))
         XCTAssertFalse(flow.earlierAttemptUnanswered)
     }
 

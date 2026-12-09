@@ -147,7 +147,7 @@ struct IOSSettingsView: View {
                             store.signOut()
                         }
                         .font(VaporFont.bold(13))
-                        Button("Delete account", role: .destructive) {
+                        Button("Delete vapor.town account", role: .destructive) {
                             store.beginAccountDeletion()
                         }
                         .font(VaporFont.bold(13))

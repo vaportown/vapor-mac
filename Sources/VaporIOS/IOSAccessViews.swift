@@ -90,14 +90,14 @@ struct IOSDeleteAccountView: View {
         let flow = store.accountDeletion
         let deleting = flow.phase == .deleting
         VStack(alignment: .leading, spacing: 14) {
-            Text("This permanently deletes your Vapor account and its synced data on vapor.town, ends any subscription on it, and signs out all of your devices. Sessions on your Macs stay on your Macs.")
+            Text("This permanently deletes your vapor.town account and its synced data, ends any subscription on it, and signs out all of your devices. Sessions on your Macs stay on your Macs.")
                 .font(VaporFont.regular(13))
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(flow.accountEmail.map { "Type \($0) to confirm." } ?? "Type your account email to confirm.")
+            Text(flow.accountEmail.map { "Type \($0) to confirm." } ?? "Type the email of your vapor.town account to confirm.")
                 .font(VaporFont.regular(13))
                 .foregroundStyle(VaporTheme.ink)
-            TextField("Account email", text: $store.accountDeletion.typedEmail)
+            TextField("Email", text: $store.accountDeletion.typedEmail)
                 .textContentType(.emailAddress)
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
@@ -113,7 +113,7 @@ struct IOSDeleteAccountView: View {
                     .foregroundStyle(VaporTheme.err)
             }
             HStack(spacing: 12) {
-                Button(deleting ? "Deleting" : "Delete account") {
+                Button(deleting ? "Deleting" : "Delete vapor.town account") {
                     Task { await store.confirmAccountDeletion() }
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .destructive))
@@ -128,7 +128,7 @@ struct IOSDeleteAccountView: View {
         }
         .padding(18)
         .background(VaporTheme.panelBg)
-        .navigationTitle("Delete account")
+        .navigationTitle("Delete vapor.town account")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(deleting)
     }
