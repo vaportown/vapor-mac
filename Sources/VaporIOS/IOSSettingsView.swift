@@ -36,7 +36,7 @@ struct IOSSettingsView: View {
                                            hostName: nil, enabled: store.isSignedIn && !store.isPreview, onDevice: true)
                             .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
                     }
-                    IOSGroup(title: "Vapor account") {
+                    IOSGroup(title: "vapor.town account") {
                         IOSValueRow(label: "Email", value: store.billing?.email ?? "Signed in")
                         IOSRowDivider()
                         let isPro = store.billing?.isPro == true

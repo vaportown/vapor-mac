@@ -143,6 +143,11 @@ struct OnboardingSignInView: View {
                     .ignoresSafeArea()
             }
         }
+        // Approval happens in the sheet, but the app learns of it by polling: close the sheet as soon as the
+        // pairing ends, whether it was approved, denied, or expired.
+        .onChange(of: store.isSigningIn) { _, signingIn in
+            if !signingIn { safariURL = nil }
+        }
     }
 }
 
