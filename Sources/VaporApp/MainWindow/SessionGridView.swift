@@ -40,7 +40,7 @@ struct SessionGridView: View {
 
     @ViewBuilder
     private func content(layout: SessionGridLayout, density: GridDensity, columns: Int, width: CGFloat) -> some View {
-        let pending = model.showsArchive ? [] : visiblePending
+        let pending = model.drawnPending(store)
         if layout.isEmpty && pending.isEmpty {
             emptyState
         } else {
@@ -97,13 +97,6 @@ struct SessionGridView: View {
         return ids
     }
 
-    private var visiblePending: [PendingDispatch] {
-        let pending = store.pendingDispatches.visible(selectedHostId: store.state.selectedHostId)
-        let query = model.filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return pending }
-        return pending.filter { $0.prompt.localizedCaseInsensitiveContains(query) }
-    }
-
     /// Shown once after the marks file could not be read: the arrangement started fresh
     /// and the old file is kept where this says.
     private func setAsideNotice(_ path: String) -> some View {
@@ -143,7 +136,8 @@ struct SessionGridView: View {
         let shown = tasks.filter { !store.pendingDispatches.hides($0) }
         let hidden = total - tasks.count
         VStack(alignment: .leading, spacing: 6) {
-            VaporSectionHeader(header(section.title, count: shown.count + pending.count + hidden),
+            // A prompt that did not start is listed, and is not a session to count.
+            VaporSectionHeader(header(section.title, count: shown.count + pending.filter { !$0.isFailed }.count + hidden),
                                dotColor: section == .pinned ? VaporTheme.inkMuted : nil) {
                 // The archive pages like Recent, so the grid never draws more than a page
                 // of cells it does not need.
@@ -167,7 +161,8 @@ struct SessionGridView: View {
 
     @ViewBuilder
     private func recentSection(_ tasks: [TaskRecord], density: GridDensity, columns: Int, width: CGFloat) -> some View {
-        let shown = Array(tasks.prefix(model.recentShown))
+        // A failed session drawn as its failed prompt has no second cell here.
+        let shown = tasks.prefix(model.recentShown).filter { !store.pendingDispatches.hides($0) }
         let startOfToday = UInt64(Calendar.current.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(store.nowSecs))).timeIntervalSince1970)
         let days = Dictionary(grouping: shown) { RecentDay.of($0.updatedAtSecs, startOfTodaySecs: startOfToday) }
         VStack(alignment: .leading, spacing: 6) {
@@ -192,6 +187,16 @@ struct SessionGridView: View {
                     cells(items: group.map(GridItem.task), section: .recent, density: density, columns: columns, width: width)
                 }
             }
+        }
+    }
+
+    /// Lines a queued prompt's cell has for its state or its error, under the title.
+    private static func pendingLines(_ density: GridDensity) -> Int {
+        switch density {
+        case .list: return 1
+        case .compact: return 2
+        case .standard: return 4
+        case .large: return 6
         }
     }
 
@@ -222,9 +227,20 @@ struct SessionGridView: View {
             ForEach(items) { item in
                 switch item {
                 case .queued(let pending):
-                    QueuedDispatchRow(pending: pending, store: store, verticalPadding: 8)
+                    QueuedDispatchRow(pending: pending, store: store, verticalPadding: 8,
+                                      metaLines: Self.pendingLines(density), isCell: true,
+                                      isSelected: model.pane == .sessions && model.pendingSelection == pending.id,
+                                      onSelect: { model.selectPending(pending.id, pushCompactDetail: model.compactLayout) })
                         .frame(width: size.width, height: size.height, alignment: .topLeading)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.calloutBg))
+                        // Like a session's cell, so an arrow key that lands here scrolls it into view.
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: SelectedSessionFrameKey.self,
+                                    value: model.pendingSelection == pending.id ? geo.frame(in: .named("vaporSessionGrid")) : .zero
+                                )
+                            }
+                        )
                 case .task(let task):
                     SessionCell(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator,
                                 section: section, density: density)

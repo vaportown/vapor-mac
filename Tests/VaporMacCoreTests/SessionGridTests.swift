@@ -190,6 +190,21 @@ final class SessionGridTests: XCTestCase {
         XCTAssertEqual(layout.pinned.map(\.id), ["t1"])
     }
 
+    func testTheWalkOrderHoldsEveryCellDrawnWithPromptsAtTheHeadOfSessions() {
+        var marks = SessionMarks()
+        marks.update(task("p", created: 5), nowMs: 1) { $0.pinned = true }
+        let (_, _, layout) = arranged(marks)
+        XCTAssertEqual(layout.pinned.map(\.id), ["p"])
+        let walk = SessionGrid.walkOrder(layout, archived: false, recentShown: 10, pending: ["dispatch-2", "dispatch-1"],
+                                         hidden: ["c"])
+        XCTAssertEqual(walk, ["p", "dispatch-2", "dispatch-1", "a", "b", "d", "e"],
+                       "pinned, the prompts, the sessions without the one drawn as its failed prompt, then recent")
+        XCTAssertEqual(SessionGrid.walkOrder(layout, archived: false, recentShown: 0, pending: [], hidden: []),
+                       SessionGrid.drawnOrder(layout, archived: false, recentShown: 0).map(\.hostIdentity))
+        XCTAssertEqual(SessionGrid.walkOrder(layout, archived: true, recentShown: 10, pending: ["dispatch-1"], hidden: []), [],
+                       "the archive draws no prompts")
+    }
+
     // MARK: - Arranging
 
     /// Sessions a (newest) to d, with e finished and p pinned.
