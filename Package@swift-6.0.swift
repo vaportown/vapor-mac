@@ -16,6 +16,7 @@ let package = Package(
         .testTarget(name: "VaporMacCaptureTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")],
                     swiftSettings: audioSealTestSalt),
         .testTarget(name: "VaporMacCaptureLongRunTests", dependencies: ["VaporMacCore"]),
+        .testTarget(name: "VaporMacSpeechServiceTests", dependencies: ["VaporMacCore"]),
     ],
     swiftLanguageModes: [.v6]
 )

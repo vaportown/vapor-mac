@@ -1,1 +1,0 @@
-- Needs-you notifications can break through Focus: macOS now fully validates Vapor's time-sensitive permission.

@@ -17,6 +17,8 @@ final class SpeechStoreTests: XCTestCase {
     private var tokens: [UUID: UUID] = [:]
     private let first = UUID()
     private let second = UUID()
+    /// Every timed wait in the store runs on this clock; no test here reads wall time.
+    private var clock: ManualSpeechClock!
 
     override func setUp() async throws {
         let marks = FileManager.default.temporaryDirectory
@@ -36,7 +38,14 @@ final class SpeechStoreTests: XCTestCase {
                 await withCheckedContinuation { self.accessRequest = $0 }
             }
         )
+        clock = ManualSpeechClock()
+        store.speechServices.clock = clock.speechClock
         register(first)
+    }
+
+    override func tearDown() async throws {
+        clock.releaseAll()
+        await settle()
     }
 
     private func register(_ composer: UUID, key: Bool = true) {
@@ -211,11 +220,14 @@ final class SpeechStoreTests: XCTestCase {
     func testAStartSoundWhoseFinishNeverArrivesOpensAfterTheFallbackOnce() async throws {
         var cue: (@MainActor () -> Void)?
         store.speechServices.isVoiceOverRunning = { true }
-        store.speechServices.startCueFallback = .milliseconds(50)
         store.speechServices.playStartCue = { cue = $0 }
         store.toggleSpeech(from: first)
         XCTAssertEqual(store.speech.phase, .arming)
-        try await Task.sleep(for: .milliseconds(250))
+        try await clock.waitForSleepers()
+        await clock.advance(by: .milliseconds(1_999))
+        XCTAssertEqual(store.speech.phase, .arming, "the fallback is 2 s")
+        XCTAssertTrue(captures.isEmpty)
+        await clock.advance(by: .milliseconds(1))
         XCTAssertEqual(store.speech.phase, .listening, "the start does not hang in Starting")
         XCTAssertEqual(captures.count, 1)
         cue?()
@@ -229,10 +241,13 @@ final class SpeechStoreTests: XCTestCase {
         store.toggleSpeech(from: first)
         XCTAssertEqual(store.speech.phase, .arming, "stays in Starting while it re-checks")
         XCTAssertTrue(captures.isEmpty, "never opens without the full check")
-        try await Task.sleep(for: .milliseconds(80))
+        try await clock.waitForSleepers()
+        await clock.advance(by: .milliseconds(30))
+        await clock.advance(by: .milliseconds(30))
+        XCTAssertEqual(store.speech.phase, .arming)
         XCTAssertTrue(captures.isEmpty)
         onScreen[first] = true
-        try await Task.sleep(for: .milliseconds(150))
+        await clock.advance(by: .milliseconds(30))
         XCTAssertEqual(store.speech.phase, .listening)
         XCTAssertEqual(captures.count, 1)
     }
@@ -240,32 +255,50 @@ final class SpeechStoreTests: XCTestCase {
     func testAWindowThatNeverComesOnScreenReturnsToIdleWithAReason() async throws {
         onScreen[first] = false
         store.toggleSpeech(from: first)
-        try await Task.sleep(for: .milliseconds(600))
+        try await clock.waitForSleepers()
+        for _ in 0..<9 { await clock.advance(by: .milliseconds(30)) }
+        XCTAssertEqual(store.speech.phase, .arming, "still checking before 300 ms")
+        await clock.advance(by: .milliseconds(30))
         XCTAssertTrue(captures.isEmpty)
         XCTAssertEqual(store.speech.phase, .idle)
         XCTAssertEqual(store.speechHint, SpeechControlWords.windowNotShown)
     }
 
+    func testALateWakeUpStillLooksAtTheWindowBeforeGivingUp() async throws {
+        onScreen[first] = false
+        store.toggleSpeech(from: first)
+        try await clock.waitForSleepers()
+        onScreen[first] = true
+        // One wake-up long after the limit, as on a busy machine.
+        await clock.advance(by: .seconds(5))
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertEqual(captures.count, 1)
+    }
+
     func testEscapeCancelsAStartWaitingForTheWindow() async throws {
         onScreen[first] = false
         store.toggleSpeech(from: first)
+        try await clock.waitForSleepers()
         XCTAssertTrue(store.speechEscape())
         onScreen[first] = true
-        try await Task.sleep(for: .milliseconds(150))
+        await clock.advance(by: .milliseconds(30))
         XCTAssertTrue(captures.isEmpty)
         XCTAssertEqual(store.speech.phase, .idle)
+        XCTAssertEqual(clock.sleeperCount, 0, "the re-check stopped")
     }
 
     func testKeyLossCancelsAStartWaitingForTheWindow() async throws {
         onScreen[first] = false
         store.toggleSpeech(from: first)
+        try await clock.waitForSleepers()
         keys[first] = false
         store.enforceSpeechOwner()
         onScreen[first] = true
         keys[first] = true
-        try await Task.sleep(for: .milliseconds(150))
+        await clock.advance(by: .milliseconds(30))
         XCTAssertTrue(captures.isEmpty)
         XCTAssertEqual(store.speech.phase, .idle)
+        XCTAssertEqual(clock.sleeperCount, 0, "the re-check stopped")
     }
 
     // MARK: The menu bar mark follows the input
@@ -431,5 +464,48 @@ final class FakeSpeechCapture: SpeechCapture {
         let text = committed
         committed = ""
         return (text, nil)
+    }
+}
+
+/// A clock for the store's timed waits that moves only when a test advances it.
+@MainActor
+final class ManualSpeechClock {
+    private var now: Duration = .zero
+    private var sleepers: [(deadline: Duration, wake: CheckedContinuation<Void, Never>)] = []
+
+    var sleeperCount: Int { sleepers.count }
+
+    struct NoTimedWait: Error {}
+
+    var speechClock: SpeechClock {
+        SpeechClock(
+            now: { [unowned self] in self.now },
+            sleep: { [unowned self] duration in
+                let deadline = self.now + duration
+                await withCheckedContinuation { self.sleepers.append((deadline, $0)) }
+            }
+        )
+    }
+
+    /// Lets queued main-actor work run until a wait is registered. Counts turns, not time.
+    func waitForSleepers(_ count: Int = 1) async throws {
+        for _ in 0..<10_000 where sleepers.count < count { await Task.yield() }
+        guard sleepers.count >= count else { throw NoTimedWait() }
+    }
+
+    /// Moves time on, wakes every wait that is due, earliest deadline first, and lets the
+    /// woken work run up to its next wait.
+    func advance(by duration: Duration) async {
+        now += duration
+        let due = sleepers.filter { $0.deadline <= now }.sorted { $0.deadline < $1.deadline }
+        sleepers.removeAll { $0.deadline <= now }
+        for sleeper in due { sleeper.wake.resume() }
+        for _ in 0..<200 { await Task.yield() }
+    }
+
+    func releaseAll() {
+        let all = sleepers
+        sleepers.removeAll()
+        for sleeper in all { sleeper.wake.resume() }
     }
 }

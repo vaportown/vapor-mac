@@ -1,0 +1,255 @@
+import Foundation
+import XCTest
+import VaporMacCore
+@testable import VaporApp
+
+/// A daemon that answers `POST /v1/tasks/{id}/focus` as the test says, per session, and
+/// can hold an answer until the test lets it go.
+private final class FocusProtocol: URLProtocol, @unchecked Sendable {
+    struct Reply: Sendable {
+        var status = 200
+        var body = ""
+        /// Answer only once the test calls `release(_:)` for this session.
+        var held = false
+    }
+
+    final class Fixture: @unchecked Sendable {
+        private let lock = NSLock()
+        private var replies: [String: Reply] = [:]
+        private var gates: [String: DispatchSemaphore] = [:]
+        private var arrived: [String: DispatchSemaphore] = [:]
+
+        func reset() { lock.withLock { replies = [:]; gates = [:]; arrived = [:] } }
+        func set(_ id: String, _ reply: Reply) {
+            lock.withLock {
+                replies[id] = reply
+                gates[id] = DispatchSemaphore(value: 0)
+                arrived[id] = DispatchSemaphore(value: 0)
+            }
+        }
+        func reply(_ id: String) -> (Reply, DispatchSemaphore?, DispatchSemaphore?) {
+            lock.withLock { (replies[id] ?? Reply(status: 404), gates[id], arrived[id]) }
+        }
+        func release(_ id: String) { lock.withLock { gates[id] }?.signal() }
+        /// Returns once the daemon has the request for `id`.
+        func waitForRequest(_ id: String) async {
+            let arrived = lock.withLock { self.arrived[id] }
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global().async {
+                    arrived?.wait()
+                    continuation.resume()
+                }
+            }
+        }
+    }
+
+    static let fixture = Fixture()
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        let parts = request.url?.pathComponents ?? []
+        let id = parts.count >= 2 ? parts[parts.count - 2] : ""
+        let (reply, gate, arrived) = Self.fixture.reply(id)
+        arrived?.signal()
+        if reply.held {
+            DispatchQueue.global().async { [self] in
+                gate?.wait()
+                answer(reply)
+            }
+        } else {
+            answer(reply)
+        }
+    }
+    private func answer(_ reply: Reply) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+/// What the store asked of Rex, in place of the Rex that is running.
+@MainActor
+private final class PresentedRex {
+    /// One entry per time Rex was brought forward: the script it was given, if any.
+    var scripts: [String?] = []
+    var scriptError: Int?
+
+    var presenter: RexPresenter {
+        RexPresenter(yieldActivation: {}, present: { script in
+            self.scripts.append(script)
+            return script == nil ? nil : self.scriptError
+        })
+    }
+}
+
+@MainActor
+final class OpenInRexTests: XCTestCase {
+    private var rex: PresentedRex!
+    private var session: URLSession!
+
+    override func setUp() async throws {
+        FocusProtocol.fixture.reset()
+        rex = PresentedRex()
+    }
+
+    override func tearDown() async throws {
+        session?.invalidateAndCancel()
+    }
+
+    private func makeStore(mode: RelayConnectionMode = .local(.defaultLocal)) -> PoolStore {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [FocusProtocol.self]
+        session = URLSession(configuration: configuration)
+        return PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845",
+            "VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false, connectionModeOverride: mode,
+            rexPresenter: rex.presenter)
+    }
+
+    private func task(_ id: String, block: String? = "block:1") -> TaskRecord {
+        TaskRecord(id: id, prompt: "fix the flaky test", title: id, provider: .claude, cwd: "/src/vapor", project: "vapor",
+                   rexSession: "session:\(id)", rexBlock: block, state: .working, headline: "", createdAtSecs: 1,
+                   updatedAtSecs: 1)
+    }
+
+    private func found(_ id: String, shown: Bool, focusedBlock: Bool = true) -> String {
+        """
+        {"focused_block":\(focusedBlock),"needs_app_activate":\(!shown),"rex_session":"session:\(id)",\
+        "rex_window":"window:1","rex_block":"block:1","rex_session_label":"vapor"}
+        """
+    }
+
+    /// Lets the unstructured task that brings Rex forward run.
+    private func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+    }
+
+    func testRexComesForwardOnceTheDaemonHasShownTheSession() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("a", .init(body: found("a", shown: true)))
+
+        await store.focusTask(task("a"))
+        await settle()
+
+        // Rex's app switched itself, so there is no script to run: it is brought forward.
+        XCTAssertEqual(rex.scripts.count, 1)
+        XCTAssertNil(rex.scripts.first ?? "unset")
+        XCTAssertNil(store.notice)
+        XCTAssertNil(store.errorMessage)
+    }
+
+    func testTheScriptShowsTheSessionWhenRexsAppDidNot() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("a", .init(body: found("a", shown: false)))
+        rex.scriptError = -1743
+
+        await store.focusTask(task("a"))
+        await settle()
+
+        XCTAssertEqual(rex.scripts.count, 1)
+        XCTAssertTrue(rex.scripts.first??.contains(#"whose id ends with "a""#) == true)
+        // macOS refused Automation: the notice names the setting.
+        XCTAssertTrue(store.notice?.message.contains("Automation") == true)
+    }
+
+    func testRexStaysWhereItIsWhenTheSessionIsGone() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("a", .init(body: """
+            {"focused_block":false,"needs_app_activate":true,"rex_session":"","rex_block":"block:1"}
+            """))
+
+        await store.focusTask(task("a"))
+        await settle()
+
+        XCTAssertTrue(rex.scripts.isEmpty)
+        XCTAssertEqual(store.notice?.message, "That session is no longer open in Rex.")
+    }
+
+    func testAClosedPaneIsSaidWithItsWindowInFront() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("a", .init(body: found("a", shown: true, focusedBlock: false)))
+
+        await store.focusTask(task("a"))
+        await settle()
+
+        XCTAssertEqual(rex.scripts.count, 1)
+        XCTAssertEqual(store.notice?.message, "That session's pane is no longer open in Rex. Its window is in front.")
+    }
+
+    /// The daemon skips a request when a later one, for another session, arrived before
+    /// its turn. Nothing failed, and Rex shows the later session.
+    func testARequestTheDaemonReplacedIsNotAnError() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("a", .init(status: 409, body: "A later request to open another session in Rex replaced this one."))
+
+        await store.focusTask(task("a"))
+        await settle()
+
+        XCTAssertTrue(rex.scripts.isEmpty)
+        XCTAssertNil(store.errorMessage)
+        XCTAssertNil(store.notice)
+    }
+
+    /// A click on a second session while the first is slow: the second one's answer
+    /// acts, and the first one's answer, when it comes, changes nothing.
+    func testOnlyTheLatestClicksAnswerActs() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("slow", .init(body: found("slow", shown: false), held: true))
+        FocusProtocol.fixture.set("b", .init(body: found("b", shown: true)))
+
+        let first = Task { await store.focusTask(task("slow")) }
+        await FocusProtocol.fixture.waitForRequest("slow")
+        await store.focusTask(task("b"))
+        await settle()
+        XCTAssertEqual(rex.scripts.count, 1)
+
+        FocusProtocol.fixture.release("slow")
+        await first.value
+        await settle()
+        // The slow answer asked for a script: none ran, and Rex was not brought forward again.
+        XCTAssertEqual(rex.scripts.count, 1)
+        XCTAssertNil(rex.scripts.first ?? "unset")
+        XCTAssertNil(store.notice)
+    }
+
+    func testAnEarlierClicksFailureIsNotShown() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("slow", .init(status: 502, body: "Rex did not answer in time. Try again.", held: true))
+        FocusProtocol.fixture.set("b", .init(body: found("b", shown: true)))
+
+        let first = Task { await store.focusTask(task("slow")) }
+        await FocusProtocol.fixture.waitForRequest("slow")
+        await store.focusTask(task("b"))
+        FocusProtocol.fixture.release("slow")
+        await first.value
+        await settle()
+
+        XCTAssertNil(store.errorMessage)
+        XCTAssertEqual(rex.scripts.count, 1)
+    }
+
+    func testTheLatestClicksFailureIsShown() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("a", .init(status: 502, body: "Rex did not answer in time. Try again."))
+
+        await store.focusTask(task("a"))
+        await settle()
+
+        XCTAssertEqual(store.errorMessage, "Couldn't open this session in Rex: Rex did not answer in time. Try again.")
+        XCTAssertTrue(rex.scripts.isEmpty)
+    }
+
+    /// A session on another Mac is shown in the Rex there. The Rex on this Mac is left alone.
+    func testASessionOnAnotherHostLeavesThisMacsRexAlone() async {
+        let store = makeStore(mode: .local(DaemonEndpoint.parse("http://studio.example:7845")!))
+        FocusProtocol.fixture.set("a", .init(body: found("a", shown: true, focusedBlock: false)))
+
+        await store.focusTask(task("a"))
+        await settle()
+
+        XCTAssertTrue(rex.scripts.isEmpty)
+        XCTAssertEqual(store.notice?.message, "That session's pane is no longer open in Rex on its host.")
+    }
+}

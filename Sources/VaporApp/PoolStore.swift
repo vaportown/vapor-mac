@@ -153,6 +153,10 @@ final class PoolStore {
     var rexAppURL: URL?
     /// Finds Rex on this Mac. Tests and mock daemons replace it.
     let locateRex: () -> URL?
+    /// Brings Rex forward. Tests replace it.
+    @ObservationIgnored private let rexPresenter: RexPresenter
+    /// Counts the requests to open a session in Rex. Only the latest one's answer acts.
+    @ObservationIgnored private var focusRequests = 0
     var rexInstallPhase: RexInstallPhase = .idle
     var isSetupHidden = UserDefaults.standard.bool(forKey: PoolStore.setupHiddenKey) {
         didSet { UserDefaults.standard.set(isSetupHidden, forKey: Self.setupHiddenKey) }
@@ -380,7 +384,8 @@ final class PoolStore {
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
          localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil,
-         pendingDispatchesURL: URL? = nil, notificationDefaults: UserDefaults = .standard) {
+         pendingDispatchesURL: URL? = nil, notificationDefaults: UserDefaults = .standard,
+         rexPresenter: RexPresenter = .live) {
         let env = environment ?? ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
         let homeDir = NSHomeDirectory()
@@ -464,6 +469,7 @@ final class PoolStore {
         }
         self.locateRex = locateRex ?? { RexInstaller.installedURL() }
         self.rexAppURL = self.locateRex()
+        self.rexPresenter = rexPresenter
         self.installBrowser = installBrowser ?? {
             guard browserURL == LocalBrowserDiscovery.defaultBaseURL else {
                 throw BrowserActionError.message("Start the configured VaporBrowser instance at \(browserURL.absoluteString), then try Open VaporBrowser again.")
@@ -1428,30 +1434,51 @@ final class PoolStore {
         }
     }
 
+    /// Shows a session in Rex. The daemon finds where the session's pane is now, makes its
+    /// tab the active one, and asks Rex to show it. On this Mac the app then brings Rex
+    /// forward, once the daemon has said the session is there: Rex comes to the front
+    /// already on the right session, and stays where it is when the session is gone.
+    ///
+    /// Only the latest request's answer acts. A person who clicks another session while
+    /// the first is slow gets the second, and the first one's answer, late or failed,
+    /// changes nothing.
     func focusTask(_ task: TaskRecord) async {
         let start = Date()
         let isLocal = connectionMode.isLocalLoopback
-        if isLocal, NSApp.isActive,
-           let rexApp = NSWorkspace.shared.runningApplications.first(where: {
-               $0.bundleIdentifier == "com.superlogical.rex" || $0.localizedName == "Rex"
-           })
-        {
-            // Cooperative activation on macOS 14+: yield before asking vapord so `rex -C`
-            // Remote Control can bring Rex in front of Vapor's main window.
-            NSApp.yieldActivation(to: rexApp)
-        }
+        focusRequests &+= 1
+        let request = focusRequests
+        if isLocal { rexPresenter.yieldActivation() }
         await performBusyAction(eventName: "focus_task", failure: "Couldn't open this session in Rex") {
-            let resp = try await self.client.focusTask(id: task.id, hostId: task.hostId)
+            let resp: FocusTaskResponse
+            do {
+                resp = try await self.client.focusTask(id: task.id, hostId: task.hostId)
+            } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
+                // The daemon skipped this request for a later one, and Rex shows that session.
+                self.recorder.record(level: .info, event: "open_in_rex_replaced", detail: "id=\(task.id)")
+                return
+            } catch let error where request != self.focusRequests {
+                // An earlier click failed after a later one asked for another session.
+                self.recorder.record(level: .warn, event: "open_in_rex_stale_failed",
+                                     detail: "id=\(task.id) \(error.localizedDescription)")
+                return
+            }
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
+            let latest = request == self.focusRequests
             self.recorder.record(
                 level: .info,
                 event: "focus_task",
-                detail: "id=\(task.id) session=\(resp.rexSession) block=\(resp.focusedBlock)",
+                detail: "id=\(task.id) session=\(resp.rexSession) block=\(resp.focusedBlock) "
+                    + "shown=\(!resp.needsAppActivate) latest=\(latest)",
                 ms: elapsedMs
             )
+            guard latest else { return }
             let sessionFound = !resp.rexSession.isEmpty
-            if resp.needsAppActivate, isLocal, sessionFound {
-                self.activateRex(session: resp.rexSession, label: resp.rexSessionLabel)
+            if isLocal, sessionFound {
+                // Rex's app refused or was not there to ask: its script interface shows the session.
+                let script = resp.needsAppActivate
+                    ? RexFocusHelper.appleScript(session: resp.rexSession, label: resp.rexSessionLabel)
+                    : nil
+                self.presentRex(script: script)
             }
             if !resp.focusedBlock {
                 if !sessionFound {
@@ -1601,42 +1628,22 @@ final class PoolStore {
         NSWorkspace.shared.activateFileViewerSelecting([revealTarget])
     }
 
-    private func activateRex(session: String, label: String?) {
-        let scriptSource = RexFocusHelper.appleScript(session: session, label: label)
-        Task.detached(priority: .userInitiated) {
-            var errorInfo: NSDictionary?
-            if let script = NSAppleScript(source: scriptSource) {
-                script.executeAndReturnError(&errorInfo)
-            }
-            let errorCode = errorInfo?[NSAppleScript.errorNumber] as? Int
-            await MainActor.run {
-                if let errorCode {
-                    self.recorder.record(level: .warn, event: "focus_task_script", detail: "code=\(errorCode)")
-                    self.showNotice(VaporNotice(
-                        tone: .warning,
-                        message: RexFocusHelper.failureMessage(errorCode: errorCode),
-                        primaryAction: errorCode == -1743
-                            ? VaporNoticeAction(label: "Open Automation Settings") {
-                                NSWorkspace.shared.open(PermissionKind.automation.settingsURL)
-                            }
-                            : nil
-                    ))
-                }
-                let rexURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.superlogical.rex")
-                    ?? {
-                        let fallback = URL(fileURLWithPath: "/Applications/Rex.app")
-                        return FileManager.default.fileExists(atPath: fallback.path) ? fallback : nil
-                    }()
-                if let rexURL {
-                    let config = NSWorkspace.OpenConfiguration()
-                    config.activates = true
-                    NSWorkspace.shared.openApplication(at: rexURL, configuration: config)
-                } else if let running = NSWorkspace.shared.runningApplications.first(where: {
-                    $0.bundleIdentifier == "com.superlogical.rex" || $0.localizedName == "Rex"
-                }) {
-                    running.activate(options: [.activateAllWindows])
-                }
-            }
+    /// Brings Rex forward, after running `script` when the daemon could not make Rex's
+    /// app show the session itself.
+    private func presentRex(script: String?) {
+        let presenter = rexPresenter
+        Task { @MainActor in
+            guard let errorCode = await presenter.present(script) else { return }
+            self.recorder.record(level: .warn, event: "focus_task_script", detail: "code=\(errorCode)")
+            self.showNotice(VaporNotice(
+                tone: .warning,
+                message: RexFocusHelper.failureMessage(errorCode: errorCode),
+                primaryAction: errorCode == -1743
+                    ? VaporNoticeAction(label: "Open Automation Settings") {
+                        NSWorkspace.shared.open(PermissionKind.automation.settingsURL)
+                    }
+                    : nil
+            ))
         }
     }
 
@@ -3116,8 +3123,9 @@ final class PoolStore {
             self.speechCuePlayed = false
         }
         let fallback = speechServices.startCueFallback
+        let clock = speechServices.clock
         Task { @MainActor in
-            try? await Task.sleep(for: fallback)
+            await clock.sleep(fallback)
             finished()
         }
         speechServices.playStartCue(finished)
@@ -3129,10 +3137,11 @@ final class PoolStore {
         let wait = UUID()
         speechOwnerWait = wait
         let interval = speechServices.ownerRecheckInterval
-        let deadline = ContinuousClock.now + speechServices.ownerRecheckLimit
+        let clock = speechServices.clock
+        let deadline = clock.now() + speechServices.ownerRecheckLimit
         Task { @MainActor [weak self] in
             while true {
-                try? await Task.sleep(for: interval)
+                await clock.sleep(interval)
                 guard let self, self.speechOwnerWait == wait, self.speech.phase == .arming else { return }
                 let window = self.speechOwnerWindow
                 if window?.allowsCapture == true {
@@ -3141,7 +3150,8 @@ final class PoolStore {
                     return
                 }
                 let keyAndVisible = window.map { $0.isKey && $0.isVisible } ?? false
-                if !keyAndVisible || ContinuousClock.now >= deadline {
+                // Checked after the window: a late wake-up still gets its last look.
+                if !keyAndVisible || clock.now() >= deadline {
                     self.speechOwnerWait = nil
                     self.updateSpeech { $0.teardown(.ownerGone, awaitingPermission: false, at: Date()) }
                     if keyAndVisible { self.speechHint = SpeechControlWords.windowNotShown }
