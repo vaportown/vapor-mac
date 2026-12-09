@@ -1,1 +1,1 @@
-- When Vapor moves a session to another harness, the session's Vapor activity shows why under the switch, such as `Why  5h rate limit reached`.
+- When Vapor moves a session to another harness, the session's Vapor activity shows why under the switch, such as "5h rate limit reached".

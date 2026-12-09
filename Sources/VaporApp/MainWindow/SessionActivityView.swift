@@ -166,6 +166,8 @@ struct SessionActivityView: View {
             Spacer(minLength: 0)
         }
         .padding(.vertical, 7)
+        // Keep the reason line's own identifier instead of letting the row's replace it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.main.detail.activity.switch.\(receipt.swapEpoch)")
     }
 }
