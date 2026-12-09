@@ -22,8 +22,8 @@ extension SnapshotRenderer {
                     .preferredColorScheme(.dark)
             )
         }
-        let panel = CGSize(width: VaporTheme.panelWidth, height: 700)
-        let narrow = CGSize(width: 280, height: 700)
+        let panel = CGSize(width: VaporTheme.panelWidth, height: 800)
+        let narrow = CGSize(width: 280, height: 800)
         let specs: [WindowSpec] = [
             ("94-home-landing.png", panel, { list(panel) }),
             ("95-home-landing-narrow.png", narrow, { list(narrow) }),
@@ -43,7 +43,7 @@ extension SnapshotRenderer {
     /// working, one that is ready, and one that needs the person.
     static func landingTasks(nowSecs: UInt64) -> [TaskRecord] {
         func facet(_ phase: String, pr: Int64 = 84, repo: String = "vaportown/vapor",
-                   passed: Int64, total: Int64, detail: String = "") -> JSONValue {
+                   passed: Int64, total: Int64, detail: String = "", merge: Bool = true) -> JSONValue {
             var object: [String: JSONValue] = [
                 "repo": .string(repo), "pr": .int(pr),
                 "url": .string("https://github.com/\(repo)/pull/\(pr)"),
@@ -51,6 +51,8 @@ extension SnapshotRenderer {
                 "checks_passed": .int(passed), "checks_total": .int(total),
             ]
             if !detail.isEmpty { object["detail"] = .string(detail) }
+            // vapord leaves the field out for a landing it merges.
+            if !merge { object["merge"] = .bool(false) }
             return .object(object)
         }
         var age: UInt64 = 0
@@ -87,7 +89,11 @@ extension SnapshotRenderer {
             session("checks-running", landing: facet("checking", pr: 85, passed: 3, total: 5)),
             session("check-failed", landing: facet("failed", pr: 86, passed: 4, total: 5, detail: "Required failed")),
             session("merge-queued", landing: facet("merging", pr: 87, passed: 5, total: 5)),
-            session("watch-only-passed", landing: facet("checking", pr: 88, passed: 5, total: 5, detail: "checks passed")),
+            session("watch-only-running", landing: facet("checking", pr: 94, passed: 3, total: 5, merge: false)),
+            session("watch-only-passed", landing: facet("checking", pr: 88, passed: 5, total: 5, detail: "checks passed",
+                                                        merge: false)),
+            session("watch-only-failed", landing: facet("failed", pr: 95, passed: 4, total: 5, detail: "Required failed",
+                                                        merge: false)),
             session("merge-refused", landing: facet("checking", pr: 89, passed: 5, total: 5,
                                                     detail: "the merge could not be queued")),
             session("relay-worker-durable-object-migration", project: "vapor-cloud-relay-worker",

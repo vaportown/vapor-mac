@@ -830,17 +830,17 @@
       "steps": [
         {
           "action": "Look at Home's session list with one landing in each phase, beside a session that needs you, one that is working, and one that is ready.",
-          "expect": "Landings that are checking, failed, or queued to merge sit at the top of Working with the working mark, and each second line differs: Landing #84 with 0/5 checks, #85 with 3/5 checks, #86 with Required failed, #87 with merge queued, #88 with checks passed, and #89 with the reason the merge could not be queued. Merged landings sit under Ready and read Merged #90, Merged #91 with checks running, and Merged #92 with the check that failed after the merge. The cancelled landing reads what its session last reported.",
+          "expect": "Landings that are checking, failed, or queued to merge sit at the top of Working. A failed check and a merge the forge refused carry the red failed mark with their landing text in red; the others carry the working mark. Each second line differs: Landing #84 with 0/5 checks, #85 with 3/5 checks, #86 with Required failed, #87 with merge queued, and #89 with merge refused. The three landings vapord only watches read Watching #94 with 3/5 checks, Watching #88 with checks passed, and Watching #95 with Required failed. No landing text is cut while the project or model beside it has room to give: the long project name ends in an ellipsis first. Merged landings sit under Ready and read Merged #90, Merged #91 with checks running, and Merged #92 with CodeQL failed. The cancelled landing reads what its session last reported.",
           "image": "94-home-landing.png"
         },
         {
           "action": "Draw the same list 280 points wide.",
-          "expect": "Titles and second lines end in an ellipsis inside the row, and each age keeps its place at the right edge.",
+          "expect": "The project and model give up their width before the landing text does, nothing draws outside its row, and each age keeps its place at the right edge.",
           "image": "95-home-landing-narrow.png"
         },
         {
           "action": "Open the main window with the same sessions.",
-          "expect": "Each cell shows the same landing text as its last report, wrapped over two lines where it is long. The long project name is cut in the middle of its chip.",
+          "expect": "Each cell shows the same landing text as its last report, wrapped over two lines where it is long. Cells with a failed check or a refused merge carry the failed mark and red text. The long project name is cut in the middle of its chip.",
           "image": "96-main-landing.png"
         },
         {

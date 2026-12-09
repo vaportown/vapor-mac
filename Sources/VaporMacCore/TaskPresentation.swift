@@ -114,7 +114,11 @@ public enum TaskPresentation {
         switch task.state {
         case .launching: return .launching
         case .working, .waiting: return .working
-        case .idle: return task.holdsWorking ? .working : .ready
+        case .idle:
+            guard task.holdsWorking else { return .ready }
+            // The agent is at an empty prompt and its landing cannot go on: a failed check
+            // or a refused merge is marked like a failure, where it is listed stays the same.
+            return task.landing?.isStuck == true ? .failed : .working
         case .exited, .unknown: return .done
         case .failed: return .failed
         }
@@ -188,26 +192,65 @@ public enum TaskPresentation {
         return folder.isEmpty ? "Untitled session" : folder
     }
 
+    /// The parts of the muted line under the title: where the session runs, on what, and
+    /// what it last said. A part that would repeat the title, or has nothing to say, is empty.
+    public struct MetaSegments: Equatable, Sendable {
+        public var place: String
+        public var model: String
+        public var status: String
+
+        public var line: String {
+            [place, model, status].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+
+        /// What comes before the status, from whole to nothing, for a row that keeps its
+        /// status whole: the place is cut first and then the model, each down to three
+        /// characters, and then they go, the place first. Each ends with the separator.
+        public var leads: [String] {
+            func cut(_ text: String, _ length: Int) -> String {
+                text.count <= length + 1 ? text : "\(text.prefix(length))…"
+            }
+            func lead(_ place: String, _ model: String) -> String {
+                [place, model].filter { !$0.isEmpty }.map { "\($0) · " }.joined()
+            }
+            let lengths = [16, 12, 8, 5, 3]
+            var leads = [lead(place, model)]
+            leads += lengths.map { lead(cut(place, $0), model) }
+            leads += lengths.suffix(2).map { lead(cut(place, 3), cut(model, $0)) }
+            leads += [lead("", cut(model, 3)), ""]
+            return leads.reduce(into: []) { kept, next in
+                if kept.last != next { kept.append(next) }
+            }
+        }
+    }
+
+    public static func metaSegments(task: TaskRecord, modelLabel: String?) -> MetaSegments {
+        var place: [String] = []
+        let project = task.project.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !project.isEmpty, project.caseInsensitiveCompare(title(task)) != .orderedSame {
+            place.append(project)
+        }
+        if task.isTerminalSession {
+            place.append("terminal")
+        }
+        return MetaSegments(
+            place: place.joined(separator: " · "),
+            model: modelLabel?.trimmingCharacters(in: .whitespaces) ?? "",
+            status: statusText(task) ?? ""
+        )
+    }
+
     /// The single muted line under the title: where it runs, on what, and what it last said.
     /// Parts that would repeat the title are dropped.
     public static func metaLine(task: TaskRecord, modelLabel: String?) -> String {
-        var parts: [String] = []
-        let shownTitle = title(task)
+        metaSegments(task: task, modelLabel: modelLabel).line
+    }
 
-        let project = task.project.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !project.isEmpty, project.caseInsensitiveCompare(shownTitle) != .orderedSame {
-            parts.append(project)
-        }
-        if task.isTerminalSession {
-            parts.append("terminal")
-        }
-        if let modelLabel = modelLabel?.trimmingCharacters(in: .whitespaces), !modelLabel.isEmpty {
-            parts.append(modelLabel)
-        }
-        if let status = statusText(task) {
-            parts.append(status)
-        }
-        return parts.joined(separator: " · ")
+    /// Where the session's pull request stands, when that is what its row reports: a request
+    /// for a person outranks it, and a landing that shows nothing is not reported.
+    public static func landingStatus(_ task: TaskRecord) -> String? {
+        guard !task.needsYou, let landing = task.landing else { return nil }
+        return landingText(landing)
     }
 
     /// What the task last reported, cleaned up for one line. `nil` when it adds nothing.
@@ -216,7 +259,7 @@ public enum TaskPresentation {
             let message = oneLine(attention.message)
             return message.isEmpty ? attention.kind.label : "\(attention.kind.label): \(message)"
         }
-        if let landing = task.landing, let text = landingText(landing) {
+        if let text = landingStatus(task) {
             return text
         }
         let headline = oneLine(task.headline)
@@ -238,22 +281,28 @@ public enum TaskPresentation {
 
     /// Where the session's pull request stands. `nil` for a landing that was given up on or
     /// is in a phase this build does not know, so the row says what the session last did.
+    /// A landing vapord only watches opens with Watching, so it never reads as a merge on the way.
     public static func landingText(_ landing: TaskLanding) -> String? {
         let detail = oneLine(landing.detail)
+        let lead = "\(landing.merge ? "Landing" : "Watching") #\(landing.pr)"
         switch landing.phase {
         case .checking:
             // While it watches, vapord gives a reason only once the checks passed and no
             // merge follows: watch only, a draft, the hold label, or a merge the forge refused.
-            if !detail.isEmpty { return "Landing #\(landing.pr) · \(detail)" }
-            guard landing.checksTotal > 0 else { return "Landing #\(landing.pr)" }
-            return "Landing #\(landing.pr) · \(landing.checksPassed)/\(landing.checksTotal) checks"
+            // The refusal is said in two words so it fits the menu bar panel beside a project.
+            if landing.isStuck { return "\(lead) · merge refused" }
+            if !detail.isEmpty { return "\(lead) · \(detail)" }
+            guard landing.checksTotal > 0 else { return lead }
+            return "\(lead) · \(landing.checksPassed)/\(landing.checksTotal) checks"
         case .merging:
-            return "Landing #\(landing.pr) · merge queued"
+            return "\(lead) · merge queued"
         case .failed:
-            return "Landing #\(landing.pr) · \(detail.isEmpty ? "a check failed" : detail)"
+            return "\(lead) · \(detail.isEmpty ? "a check failed" : detail)"
         case .merged:
-            // The reason here is a check that failed after the merge.
-            return detail.isEmpty ? "Merged #\(landing.pr)" : "Merged #\(landing.pr) · \(detail)"
+            // The reason here is a check that failed after the merge, which Merged says already.
+            let afterMerge = " after the merge"
+            let reason = detail.hasSuffix(afterMerge) ? String(detail.dropLast(afterMerge.count)) : detail
+            return reason.isEmpty ? "Merged #\(landing.pr)" : "Merged #\(landing.pr) · \(reason)"
         case .advisory:
             return "Merged #\(landing.pr) · checks running"
         case .abandoned, .unknown:
