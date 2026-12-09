@@ -48,6 +48,7 @@ targets:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes: [vapor]
         VaporAPNSEnvironment: $(APNS_ENVIRONMENT)
+        VaporOfficialBuild: $(VAPOR_OFFICIAL_BUILD)
         # Only standard TLS (URLSession and rustls) and CryptoKit for data on the device.
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
@@ -77,6 +78,8 @@ targets:
         SUPPORTS_MACCATALYST: NO
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
+        # YES only in the TestFlight workflow's archive (telemetry's official-build gate, C1).
+        VAPOR_OFFICIAL_BUILD: "NO"
       configs:
         Debug:
           APNS_ENVIRONMENT: development

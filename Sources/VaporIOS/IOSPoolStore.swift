@@ -3,6 +3,7 @@ import Observation
 import StoreKit
 import UIKit
 import VaporMacCore
+import VaporUI
 
 enum IOSTab: String, CaseIterable, Hashable, Sendable {
     case tasks
@@ -325,6 +326,7 @@ final class IOSPoolStore {
             }
         }
         UIApplication.shared.unregisterForRemoteNotifications()
+        TelemetryController.shared.signedOut()
         keychain.delete()
         cloudToken = nil
         billing = nil
@@ -352,6 +354,7 @@ final class IOSPoolStore {
             let status = try await client.fetchBillingStatus(token: token)
             guard cloudToken == token, !Task.isCancelled else { return }
             billing = status
+            TelemetryController.shared.learnUserId(client: client, token: token)
             if status.subscriptionRequired {
                 suspendReplica()
                 clearConfirmedViews()
@@ -480,6 +483,7 @@ final class IOSPoolStore {
                         isSigningIn = false
                         deviceAuth = nil
                         recorder.record(level: .info, event: "ios_auth_approved")
+                        if let userId = poll.userId { TelemetryController.shared.signedIn(userId: userId, freshSignIn: true) }
                         await refreshBilling()
                         guard !Task.isCancelled, authGeneration == generation, cloudToken == token else { return }
                         await registerPushTokenIfReady()
