@@ -493,11 +493,11 @@ final class ManualSpeechClock {
         guard sleepers.count >= count else { throw NoTimedWait() }
     }
 
-    /// Moves time on, wakes every wait that is due, and lets the woken work run up to its
-    /// next wait.
+    /// Moves time on, wakes every wait that is due, earliest deadline first, and lets the
+    /// woken work run up to its next wait.
     func advance(by duration: Duration) async {
         now += duration
-        let due = sleepers.filter { $0.deadline <= now }
+        let due = sleepers.filter { $0.deadline <= now }.sorted { $0.deadline < $1.deadline }
         sleepers.removeAll { $0.deadline <= now }
         for sleeper in due { sleeper.wake.resume() }
         for _ in 0..<200 { await Task.yield() }
