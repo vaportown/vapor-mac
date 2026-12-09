@@ -18,36 +18,6 @@ final class StubServiceClock: SpeechServiceClock, CaptureClock {
     func advance(_ ms: Int64) { now += ms }
 }
 
-/// Gives the verdicts it is told, in order, then its default.
-final class StubVerifier: SpeechPeerVerifier {
-    var queue: [PeerVerdict] = []
-    var otherwise: PeerVerdict
-    private(set) var checks = 0
-
-    init(_ otherwise: PeerVerdict = .app) { self.otherwise = otherwise }
-
-    func verify(descriptor: Int32) -> PeerVerdict {
-        checks += 1
-        return queue.isEmpty ? otherwise : queue.removeFirst()
-    }
-}
-
-/// A token check with a set token and verdict, recording the tokens it judged.
-final class StubTokenVerifier: SpeechPeerTokenVerifier {
-    var tokenValue: SpeechPeerToken?
-    var verdict: PeerVerdict = .app
-    private(set) var checked: [SpeechPeerToken] = []
-
-    init(token: SpeechPeerToken?) { tokenValue = token }
-
-    func verify(descriptor: Int32) -> PeerVerdict { tokenValue.map(verify(token:)) ?? .refused(.noCredentials(0)) }
-    func token(_ descriptor: Int32) -> SpeechPeerToken? { tokenValue }
-    func verify(token: SpeechPeerToken) -> PeerVerdict {
-        checked.append(token)
-        return verdict
-    }
-}
-
 /// A recorder that keeps a status and counts what it was asked.
 final class StubRecorder: SpeechServiceRecorder {
     var status: SpeechRecordingStatus?
@@ -109,7 +79,7 @@ final class StubRecorder: SpeechServiceRecorder {
 }
 
 /// A fresh folder under the system's temporary folder, removed when the test ends. Every
-/// path a test gives the service or a store is inside one of these.
+/// path a test gives capture is inside one of these.
 final class TemporaryFolder {
     let path: String
 
@@ -126,71 +96,8 @@ final class TemporaryFolder {
 
     func sub(_ name: String) -> String { path + "/" + name }
 
-    func mode(_ name: String) -> Int? {
-        var info = stat()
-        guard lstat(sub(name), &info) == 0 else { return nil }
-        return Int(info.st_mode & 0o7777)
-    }
-
-    func names() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? []).sorted() }
 }
 
-/// The test's end of a socket pair: writes requests, reads replies without blocking.
-final class StubPeer {
-    let descriptor: Int32
-    private var buffer = SpeechLineBuffer()
-    private(set) var bytesReceived = 0
-    private(set) var closed = false
-
-    /// A pair: the peer's end and the end to give the service.
-    static func pair() throws -> (peer: StubPeer, service: Int32) {
-        var ends: [Int32] = [-1, -1]
-        #if canImport(Darwin)
-        let made = socketpair(AF_UNIX, SOCK_STREAM, 0, &ends)
-        #else
-        let made = socketpair(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0, &ends)
-        #endif
-        guard made == 0 else { throw XCTSkip("no socket pair") }
-        guard prepareConnection(ends[0]) else { throw XCTSkip("socket options") }
-        return (StubPeer(descriptor: ends[0]), ends[1])
-    }
-
-    init(descriptor: Int32) { self.descriptor = descriptor }
-
-    deinit { _ = closeDescriptor(descriptor) }
-
-    func send(_ request: SpeechAppRequest) { sendRaw(SpeechWire.encode(request)) }
-
-    func sendRaw(_ bytes: [UInt8]) { _ = sendSome(descriptor, bytes[...]) }
-
-    /// Every reply waiting; marks the peer closed at the end of the stream.
-    func replies() -> [SpeechServiceReply] {
-        var out: [SpeechServiceReply] = []
-        var chunk = [UInt8](repeating: 0, count: 4096)
-        while !closed {
-            let count = chunk.withUnsafeMutableBytes { recv(descriptor, $0.baseAddress!, $0.count, 0) }
-            if count < 0 {
-                if errno == EINTR { continue }
-                if errno == EAGAIN || errno == EWOULDBLOCK { break }
-                closed = true
-                break
-            }
-            if count == 0 {
-                closed = true
-                break
-            }
-            bytesReceived += count
-            for line in buffer.append(chunk[0..<count]) {
-                if let reply = SpeechWire.decodeReply(line) { out.append(reply) } else { XCTFail("not a reply: \(String(decoding: line, as: UTF8.self))") }
-            }
-        }
-        return out
-    }
-
-    func close() { _ = shutdown(descriptor, Int32(SHUT_RDWR)) }
-}
-
-/// A deterministic random source.
 struct SeededGenerator: RandomNumberGenerator {
     var state: UInt64
     mutating func next() -> UInt64 {

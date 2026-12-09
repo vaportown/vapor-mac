@@ -1,7 +1,7 @@
 import XCTest
 @testable import VaporMacCore
 
-/// The speech socket's lines and the ML socket's request head, against fixed fixtures.
+/// The speech service's messages and the ML socket's request head, against fixed fixtures.
 final class SpeechWireTests: XCTestCase {
     static let capability = String(repeating: "A", count: 43) + "="
     static let session = String(repeating: "B", count: 43) + "="

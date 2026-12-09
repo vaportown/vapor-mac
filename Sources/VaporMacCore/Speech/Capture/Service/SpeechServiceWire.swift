@@ -1,10 +1,9 @@
 import Foundation
 
-// The speech service's control socket, `speech.sock`: newline-delimited JSON, one object per
-// line, UTF-8, at most `SpeechWire.maxLineBytes` a line. The service checks each peer's code
-// signature before it reads a byte (see `SpeechPeerCheck`) and closes a connection that fails
-// with nothing sent. That check is a second barrier: what lets a connection act is a secret,
-// the capability in the first `hello` and the session secret in every `attach`.
+// The speech service's control messages: JSON, one object per message, UTF-8, at most
+// `SpeechWire.maxLineBytes` a message. On a byte stream they are newline-delimited
+// (`SpeechLineBuffer`). The transport is not in this code. What lets a connection act is a
+// secret, the capability in the first `hello` and the session secret in every `attach`.
 //
 // The app sends, each line with a `kind`:
 //
@@ -33,7 +32,7 @@ import Foundation
 // skips keys it does not know, and skips a line whose `kind` it does not know, so a later
 // kind never breaks an older reader. A line that is not valid for its kind is refused.
 
-/// The speech socket's line format.
+/// The speech service's message format.
 public enum SpeechWire {
     /// The protocol this code speaks.
     public static let version = 1
@@ -484,9 +483,10 @@ func zeroBytes(_ bytes: inout [UInt8]) {
 
 // MARK: - ml.sock
 
-// The ML socket, `ml.sock`, keeps its HTTP/1.1 wire when it moves into the speech service:
-// one request per connection, `Connection: close`. These types are its request head, its
-// routes, and its response head, with the limits today's server applies.
+// The ML socket, `ml.sock`, keeps its HTTP/1.1 wire: one request per connection,
+// `Connection: close`. These types are its request head, its routes, and its response head,
+// with the limits today's server applies. The speech service never serves it; where it is
+// served when its callers move is decided with them.
 
 public enum MLSocketWire {
     /// The most bytes before the end of the head.

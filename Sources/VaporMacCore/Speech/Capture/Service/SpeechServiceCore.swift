@@ -1,28 +1,29 @@
-// The speech service's rules, apart from its sockets: who becomes the app, what the app may
+// The speech service's rules, apart from any transport: who becomes the app, what the app may
 // ask, and what happens when the app goes away. Every input is a call with the time read
 // from an injected clock, and every output is a list of things to send, connections to close,
 // or the service's exit, so tests drive it with a stub clock and no waiting.
 //
 // - Until the app that started the service says `hello` with the one-time capability, the
 //   service serves nothing. No `hello` within 10 s of the start: the service exits.
-// - A peer that fails the code-signature check is closed with nothing sent. A peer that
-//   passes must say `hello` or `attach` within 2 s, as its first line, or it is closed.
+// - The transport decides which connections reach these rules and gives each an id; this
+//   code trusts none of them for that. A connection must say `hello` or `attach` within 2 s,
+//   as its first message, or it is closed.
 // - The capability is consumed by the first `hello` that matches. A later `hello` is a
 //   replay: closed. A wrong one: closed.
-// - No connection is served on the peer check alone: the check is a second barrier, not
-//   proof of who sends the lines (see `SpeechPeerCheck.swift`). Every connection presents a
-//   secret before any request but `hello` is honoured: the capability for the first `hello`,
-//   and afterwards the session secret of the newest `welcome`.
+// - No connection is served on its identity alone. Every connection presents a secret before
+//   any request but `hello` is honoured: the capability for the first `hello`, and afterwards
+//   the session secret of the newest `welcome`.
 // - Each `welcome` carries a new session secret. The app keeps it in memory only.
 // - `attach` carries that secret, and is accepted only with it, whether the app is attached
 //   (the same app's new connection takes over) or gone (the same app instance returns within
-//   the orphan window). Any peer without it, even one signed like the app, is refused with
+//   the orphan window). Any connection without it, even one from a copy of the app, is refused with
 //   `noSecret` and closed, learns nothing of the recording, and changes nothing; the attached
 //   app is not disturbed. The recording keeps its state: a paused recording stays paused.
 // - A relaunched app holds no secret, so it does not reattach: its recording is paused and
 //   closed here, and the new app continues it from disk through a new service. Reattaching
 //   across a relaunch comes back when the app can keep the secret in its keychain item.
-// - When the app's connection goes and no app returns: after 10 s a listening recording is
+// - The orphan rules below apply where the service can outlive the app's connection. When the
+//   app's connection goes and no app returns: after 10 s a listening recording is
 //   paused with `appClosed` ("Paused while Vapor was closed"); if that pause does not take,
 //   the recorder is shut down at once. 60 s after the pause the service exits, whatever the
 //   recorder reports, and shuts the recorder down.
@@ -36,8 +37,6 @@ public struct SpeechConnectionId: Sendable, Hashable, CustomStringConvertible {
 
 /// Why the service ended.
 public enum SpeechServiceExit: Sendable, Equatable {
-    /// The capability did not arrive: the service never served.
-    case refusedAtStart(CapabilityRefusal)
     /// No app said `hello` in time.
     case noApp
     /// The app went away and did not return.
@@ -81,7 +80,7 @@ extension SpeechRecordingStatus {
 }
 
 public final class SpeechServiceCore {
-    /// A checked peer must say `hello` or `attach` within this.
+    /// A connection must say `hello` or `attach` within this.
     public static let handshakeMs: Int64 = 2_000
     /// A listening recording pauses this long after the app went.
     public static let orphanPauseMs: Int64 = 10_000
@@ -113,7 +112,6 @@ public final class SpeechServiceCore {
     private var lastReported: SpeechRecordingStatus?
 
     /// Counts, for tests and diagnostics; no audio or text is kept.
-    public private(set) var refusedPeers = 0
     public private(set) var refusedHellos = 0
     public private(set) var refusedAttaches = 0
 
@@ -166,12 +164,8 @@ public final class SpeechServiceCore {
 
     // MARK: Inputs
 
-    /// A peer connected, and the code-signature check gave `verdict`.
-    public func connected(_ id: SpeechConnectionId, verdict: PeerVerdict) -> [SpeechServiceOutput] {
-        guard case .app = verdict else {
-            refusedPeers += 1
-            return [.close(id)]
-        }
+    /// A connection opened. It is served nothing until it presents a secret.
+    public func connected(_ id: SpeechConnectionId) -> [SpeechServiceOutput] {
         if case .exited = phaseValue { return [.close(id)] }
         guard connections.count < Self.maxConnections, connections[id] == nil else { return [.close(id)] }
         connections[id] = Connection(openedAt: clock.monotonicMs())

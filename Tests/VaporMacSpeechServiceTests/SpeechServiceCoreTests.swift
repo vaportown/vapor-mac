@@ -38,7 +38,7 @@ final class SpeechServiceCoreTests: XCTestCase {
 
     /// Connects `id` as the app that started the service.
     private func attachApp(_ id: SpeechConnectionId) {
-        XCTAssertEqual(core.connected(id, verdict: .app), [])
+        XCTAssertEqual(core.connected(id), [])
         XCTAssertEqual(say(id, .hello(version: 1, capability: capability.wireText)), [.send(id, welcome(nil))])
         XCTAssertEqual(core.phase, .attached)
     }
@@ -58,24 +58,23 @@ final class SpeechServiceCoreTests: XCTestCase {
         XCTAssertEqual(core.tick(), [.exit(.noApp)])
         XCTAssertEqual(core.phase, .exited(.noApp))
         XCTAssertEqual(recorder.starts, 0)
-        XCTAssertEqual(core.connected(a, verdict: .app), [.close(a)], "an exited service serves no one")
+        XCTAssertEqual(core.connected(a), [.close(a)], "an exited service serves no one")
     }
 
-    func testAPeerThatFailsTheCheckIsClosedWithNothingSent() {
-        for refusal in [PeerRefusal.notTheApp(-67050), .noCode(-67065), .noCredentials(9), .otherUser, .unsupported, .requirementInvalid(-67052)] {
-            XCTAssertEqual(core.connected(a, verdict: .refused(refusal)), [.close(a)])
-        }
-        XCTAssertEqual(core.refusedPeers, 6)
+    /// A connection that closes before its handshake leaves nothing behind.
+    func testAClosedConnectionsLinesGoNowhere() {
+        _ = core.connected(a)
+        XCTAssertEqual(core.disconnected(a), [])
         XCTAssertEqual(core.connectionCount, 0)
         XCTAssertEqual(say(a, .hello(version: 1, capability: capability.wireText)), [], "a closed connection's lines go nowhere")
         XCTAssertFalse(core.capabilityConsumed)
     }
 
     func testAWrongCapabilityIsClosed() {
-        _ = core.connected(a, verdict: .app)
+        _ = core.connected(a)
         var other = SeededGenerator(state: 12)
         XCTAssertEqual(say(a, .hello(version: 1, capability: SpeechServiceCapability.mint(using: &other).wireText)), [.close(a)])
-        _ = core.connected(b, verdict: .app)
+        _ = core.connected(b)
         XCTAssertEqual(say(b, .hello(version: 1, capability: "not base64")), [.close(b)])
         XCTAssertEqual(core.refusedHellos, 2)
         XCTAssertFalse(core.capabilityConsumed)
@@ -84,18 +83,18 @@ final class SpeechServiceCoreTests: XCTestCase {
 
     func testAReplayedHelloIsRefused() {
         attachApp(a)
-        _ = core.connected(b, verdict: .app)
+        _ = core.connected(b)
         XCTAssertEqual(say(b, .hello(version: 1, capability: capability.wireText)), [.close(b)])
         XCTAssertEqual(core.appConnection, a)
         // After the app has gone, too.
         _ = core.disconnected(a)
-        _ = core.connected(c, verdict: .app)
+        _ = core.connected(c)
         XCTAssertEqual(say(c, .hello(version: 1, capability: capability.wireText)), [.close(c)])
         XCTAssertEqual(core.refusedHellos, 2)
     }
 
     func testAttachBeforeTheHelloIsRefused() {
-        _ = core.connected(a, verdict: .app)
+        _ = core.connected(a)
         XCTAssertEqual(say(a, .attach(version: 1, session: nil)), [.close(a)])
         XCTAssertEqual(core.phase, .awaitingApp)
     }
@@ -105,22 +104,22 @@ final class SpeechServiceCoreTests: XCTestCase {
                                             .resume(request: 1), .finish(request: 1), .status(request: 1), .unknown(kind: "terminal")]
         for (offset, request) in requests.enumerated() {
             let id = SpeechConnectionId(10 + offset)
-            _ = core.connected(id, verdict: .app)
+            _ = core.connected(id)
             XCTAssertEqual(say(id, request), [.close(id)], "\(request)")
         }
-        _ = core.connected(a, verdict: .app)
+        _ = core.connected(a)
         XCTAssertEqual(core.received(a, line: Array("garbage".utf8)), [.close(a)])
         XCTAssertEqual(recorder.calls, [])
     }
 
     func testAnotherProtocolIsRefused() {
-        _ = core.connected(a, verdict: .app)
+        _ = core.connected(a)
         XCTAssertEqual(say(a, .hello(version: 2, capability: capability.wireText)), [.send(a, .refused(request: nil, code: .version)), .close(a)])
         XCTAssertFalse(core.capabilityConsumed)
     }
 
     func testAnUnansweredHandshakeIsClosedAfterTwoSeconds() {
-        _ = core.connected(a, verdict: .app)
+        _ = core.connected(a)
         clock.advance(SpeechServiceCore.handshakeMs - 1)
         XCTAssertEqual(core.tick(), [])
         clock.advance(1)
@@ -128,9 +127,9 @@ final class SpeechServiceCoreTests: XCTestCase {
     }
 
     func testConnectionsAreBounded() {
-        for value in 1...SpeechServiceCore.maxConnections { XCTAssertEqual(core.connected(SpeechConnectionId(value), verdict: .app), []) }
+        for value in 1...SpeechServiceCore.maxConnections { XCTAssertEqual(core.connected(SpeechConnectionId(value)), []) }
         let extra = SpeechConnectionId(99)
-        XCTAssertEqual(core.connected(extra, verdict: .app), [.close(extra)])
+        XCTAssertEqual(core.connected(extra), [.close(extra)])
     }
 
     // MARK: Requests
@@ -228,7 +227,7 @@ final class SpeechServiceCoreTests: XCTestCase {
         _ = core.disconnected(a)
         clock.advance(9_000)
         XCTAssertEqual(core.tick(), [])
-        _ = core.connected(b, verdict: .app)
+        _ = core.connected(b)
         XCTAssertEqual(say(b, .attach(version: 1, session: secret)), [.send(b, welcome(recorder.status))])
         XCTAssertEqual(recorder.status?.phase, .listening)
         clock.advance(120_000)
@@ -244,7 +243,7 @@ final class SpeechServiceCoreTests: XCTestCase {
         _ = core.disconnected(a)
         clock.advance(30_000)
         _ = core.tick()
-        _ = core.connected(b, verdict: .app)
+        _ = core.connected(b)
         let paused = SpeechRecordingStatus(id: "rec_01JTEST", mode: .meeting, phase: .paused, reason: .appClosed, speechMs: 0)
         XCTAssertEqual(say(b, .attach(version: 1, session: secret)), [.send(b, welcome(paused))])
         XCTAssertEqual(core.tick(), [])
@@ -253,7 +252,7 @@ final class SpeechServiceCoreTests: XCTestCase {
         XCTAssertEqual(recorder.status?.phase, .listening)
     }
 
-    /// An orphaned recording gives a peer that passes the check but lacks the secret (a
+    /// An orphaned recording gives a connection that lacks the secret (a
     /// relaunched app included, which holds none) nothing: no status, no finish, no new
     /// recording. The recording is paused at 10 s and the service exits on time.
     func testAPeerWithoutTheSecretGetsNothingFromAnOrphanedRecording() {
@@ -271,7 +270,7 @@ final class SpeechServiceCoreTests: XCTestCase {
             let callsBefore = recorder.calls, statusBefore = recorder.status
             for (offset, session) in [nil, wrong, capability.wireText, String(secret.dropLast(2)) + "A=", "not base64"].enumerated() {
                 let id = SpeechConnectionId(30 + offset + (paused ? 10 : 0))
-                XCTAssertEqual(core.connected(id, verdict: .app), [])
+                XCTAssertEqual(core.connected(id), [])
                 XCTAssertEqual(say(id, .attach(version: 1, session: session)), [.send(id, .refused(request: nil, code: .noSecret)), .close(id)])
                 for request in [SpeechAppRequest.status(request: 2), .finish(request: 3), .start(request: 4, recording: "rec_01JNEW", mode: .prompt)] {
                     XCTAssertEqual(say(id, request), [], "\(request)")
@@ -279,7 +278,7 @@ final class SpeechServiceCoreTests: XCTestCase {
             }
             for request in [SpeechAppRequest.status(request: 2), .finish(request: 3), .start(request: 4, recording: "rec_01JNEW", mode: .prompt), .resume(request: 5)] {
                 let id = SpeechConnectionId(60 + (paused ? 1 : 0))
-                _ = core.connected(id, verdict: .app)
+                _ = core.connected(id)
                 XCTAssertEqual(say(id, request), [.close(id)], "a request before any secret")
             }
             XCTAssertEqual(recorder.calls, callsBefore)
@@ -289,17 +288,6 @@ final class SpeechServiceCoreTests: XCTestCase {
         XCTAssertEqual(recorder.status?.reason, .appClosed)
         clock.advance(SpeechServiceCore.orphanExitMs)
         XCTAssertEqual(core.tick(), [.exit(.orphaned)])
-    }
-
-    /// A returning app must still pass the check; a refused one leaves the orphan timer going.
-    func testAReturningPeerThatFailsTheCheckChangesNothing() {
-        attachApp(a)
-        _ = say(a, .start(request: 1, recording: "rec_01JTEST", mode: .prompt))
-        _ = core.disconnected(a)
-        XCTAssertEqual(core.connected(b, verdict: .refused(.notTheApp(-67050))), [.close(b)])
-        clock.advance(SpeechServiceCore.orphanPauseMs)
-        _ = core.tick()
-        XCTAssertEqual(recorder.status?.reason, .appClosed)
     }
 
     /// If the pause does not take, the recorder is shut down at once and the service still
@@ -326,17 +314,17 @@ final class SpeechServiceCoreTests: XCTestCase {
         attachApp(a)
         _ = say(a, .start(request: 1, recording: "rec_01JTEST", mode: .prompt))
         let first = issued.last!.wireText
-        _ = core.connected(b, verdict: .app)
+        _ = core.connected(b)
         XCTAssertEqual(say(b, .attach(version: 1, session: first)), [.close(a), .send(b, welcome(recorder.status))])
         XCTAssertEqual(core.appConnection, b)
         XCTAssertNotEqual(issued.last!.wireText, first)
         XCTAssertEqual(say(a, .status(request: 1)), [], "the old connection is gone")
-        _ = core.connected(c, verdict: .app)
+        _ = core.connected(c)
         XCTAssertEqual(say(c, .attach(version: 1, session: first)), [.send(c, .refused(request: nil, code: .noSecret)), .close(c)])
         XCTAssertEqual(core.appConnection, b)
     }
 
-    /// A second peer that passes the check (a second signed copy of the app) without the
+    /// A second connection (a second signed copy of the app) without the
     /// secret is refused with `noSecret`, and the attached app is not disturbed.
     func testASecondSignedCopyWithoutTheSecretIsRefused() {
         attachApp(a)
@@ -344,7 +332,7 @@ final class SpeechServiceCoreTests: XCTestCase {
         var other = SeededGenerator(state: 99)
         for (offset, session) in [nil, SpeechSessionSecret.mint(using: &other).wireText, capability.wireText, "not base64"].enumerated() {
             let id = SpeechConnectionId(20 + offset)
-            _ = core.connected(id, verdict: .app)
+            _ = core.connected(id)
             XCTAssertEqual(say(id, .attach(version: 1, session: session)), [.send(id, .refused(request: nil, code: .noSecret)), .close(id)])
             XCTAssertEqual(say(id, .pause(request: 2, reason: .toggle)), [])
         }
@@ -354,8 +342,8 @@ final class SpeechServiceCoreTests: XCTestCase {
         XCTAssertEqual(say(a, .status(request: 3)), [.send(a, .state(request: 3, recording: recorder.status))])
     }
 
-    /// No sequence of requests from peers without the newest secret, whether they pass the
-    /// check or not, changes a recording or reads its status, live or orphaned: the recorder
+    /// No sequence of requests from connections without the newest secret changes a recording
+    /// or reads its status, live or orphaned: the recorder
     /// ends each step exactly as a twin service's does, which saw the same clock and no peers
     /// at all, and those peers get only refusals.
     func testNoPeerWithoutTheSecretChangesOrReadsARecording() {
@@ -376,16 +364,16 @@ final class SpeechServiceCoreTests: XCTestCase {
             }
             var twinIssued: [SpeechSessionSecret] = []
             attachApp(a)
-            _ = twin.connected(a, verdict: .app)
+            _ = twin.connected(a)
             if case .send(_, .welcome(_, let session, _))? = twin.received(a, line: Array(SpeechWire.encode(.hello(version: 1, capability: capability.wireText)).dropLast())).first {
                 twinIssued.append(SpeechSessionSecret(wireText: session)!)
             }
             both { core, _ in _ = core.received(a, line: Array(SpeechWire.encode(.start(request: 1, recording: "rec_01JLIVE", mode: .meeting)).dropLast())) }
             // The app reconnects once with its secret, so an old secret exists to replay.
             let old = issued.last!.wireText
-            _ = core.connected(b, verdict: .app)
+            _ = core.connected(b)
             _ = say(b, .attach(version: 1, session: old))
-            _ = twin.connected(b, verdict: .app)
+            _ = twin.connected(b)
             _ = twin.received(b, line: Array(SpeechWire.encode(.attach(version: 1, session: twinIssued.last!.wireText)).dropLast()))
             if run % 2 == 1 { both { core, _ in _ = core.received(b, line: Array(SpeechWire.encode(.pause(request: 2, reason: .toggle)).dropLast())) } }
             if orphaned { both { core, _ in _ = core.disconnected(b) } }
@@ -397,7 +385,7 @@ final class SpeechServiceCoreTests: XCTestCase {
                 let roll = Int(random.next() % 14)
                 if roll < 3 || peers.isEmpty {
                     let id = SpeechConnectionId(100 + run * 100 + step)
-                    if core.connected(id, verdict: random.next() % 4 == 0 ? .refused(.notTheApp(-67050)) : .app).isEmpty { peers.append(id) }
+                    if core.connected(id).isEmpty { peers.append(id) }
                     continue
                 }
                 let peer = peers[Int(random.next() % UInt64(peers.count))]

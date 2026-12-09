@@ -40,7 +40,6 @@ PERMISSIONS = "Sources/VaporApp/PermissionCenter.swift"
 DELEGATE = "Sources/VaporApp/AppDelegate.swift"
 MARKS = "Sources/VaporApp/MainWindow/SessionMarksStore.swift"
 DISPATCH = "Sources/VaporApp/PendingDispatchStore.swift"
-LAUNCH_PLAN = "Sources/VaporMacCore/Speech/Capture/Service/SpeechServiceCapability.swift"
 
 # Each family: the words (matched at a word start) and the files that may hold any of them.
 FAMILIES = {
@@ -88,10 +87,10 @@ FAMILIES = {
         {"Sources/VaporApp/LaunchCheck.swift", MARKS, DISPATCH, "Sources/VaporMacCore/VaporAppCoreBridge.swift"},
     ),
     # Launch arguments. The app's four flags are read in the delegate; two stores read the
-    # arguments for a render or journey's file location; the service's launch plan builds argv.
+    # arguments for a render or journey's file location.
     "launch arguments": (
         ["CommandLine", "_NSGetArgv", "NSProcessInfo", "argv", "argc", "NSArgumentDomain"],
-        {DELEGATE, MARKS, DISPATCH, LAUNCH_PLAN},
+        {DELEGATE, MARKS, DISPATCH},
     ),
     # Environment variables: the C calls, and `ProcessInfo` with `.environment` in one file.
     # Each reader picks a file location, a test window, or a server address; the names are
@@ -132,7 +131,7 @@ URL_OPEN_FILES = {DELEGATE}
 # The app's launch flags: every string literal starting with `-` in a file that reads the
 # launch arguments. Such a file may not join a string literal with `+`, so a flag cannot be
 # built from pieces there.
-LAUNCH_FLAGS = {"--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots", "--speech-service"}
+LAUNCH_FLAGS = {"--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots"}
 JOINED_LITERAL = re.compile(rb'"(?:[^"\\\n]|\\.)*"\s*\+|\+\s*"(?:[^"\\\n]|\\.)*"')
 
 # The keys each defaults reader reads: the expression after every `forKey:` (or in

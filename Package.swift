@@ -18,8 +18,7 @@ nativeFrameworks = [
 coreDependencies.append("VaporCoreBindings")
 #endif
 var targets: [Target] = nativeFrameworks + [
-    // libbsm reads the speech service's peer audit tokens (`audit_token_to_pid`).
-    .target(name: "VaporMacCore", dependencies: coreDependencies, linkerSettings: [.linkedLibrary("bsm", .when(platforms: [.macOS]))]),
+    .target(name: "VaporMacCore", dependencies: coreDependencies),
     .testTarget(
         name: "VaporMacCoreTests",
         dependencies: ["VaporMacCore"],
@@ -33,7 +32,7 @@ var targets: [Target] = nativeFrameworks + [
     .testTarget(name: "VaporMacCaptureTests", dependencies: ["VaporMacCore"]),
     // Two hours of stub audio through the capture pipeline, in its own CI job.
     .testTarget(name: "VaporMacCaptureLongRunTests", dependencies: ["VaporMacCore"]),
-    // The speech service's wire, capability, peer check, and rules, timed in their own CI step.
+    // The speech service's rules, wire, and secrets, timed in their own CI step.
     .testTarget(name: "VaporMacSpeechServiceTests", dependencies: ["VaporMacCore"]),
 ]
 
