@@ -14,6 +14,12 @@
       "goal": 20,
       "note": "p99 PoolReducer.reduce() latency across 1,000 mixed snapshot/limitHit/resetEligible events (ratcheted 250 -> 50 -> 35 us; measured 7.29 us)."
     },
+    "compose_test_ms": {
+      "max": 30000,
+      "unit": "ms",
+      "suite": "VaporMacComposeTests",
+      "note": "Provisional while CI is measured."
+    },
     "grid_arrange_ms_p99": {
       "max": 3,
       "unit": "ms",

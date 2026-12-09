@@ -30,6 +30,8 @@ rows = []
 failed = False
 
 for key, spec in cfg["budgets"].items():
+    if "suite" in spec:
+        continue  # timed in its own CI step by check-suite-budget.py
     unit = spec.get("unit", "")
     mx = float(spec["max"])
     goal = spec.get("goal")

@@ -1,0 +1,303 @@
+[
+ {
+  "body": "",
+  "words": 0,
+  "note": "empty"
+ },
+ {
+  "body": "   \n\t\n",
+  "words": 0,
+  "note": "whitespace only"
+ },
+ {
+  "body": "word",
+  "words": 1
+ },
+ {
+  "body": "two words",
+  "words": 2
+ },
+ {
+  "body": "Look at the release workflow and find why",
+  "words": 8
+ },
+ {
+  "body": "  leading and trailing  ",
+  "words": 3
+ },
+ {
+  "body": "one\ntwo\r\nthree",
+  "words": 3,
+  "note": "line endings break words"
+ },
+ {
+  "body": "Hello, world!",
+  "words": 2,
+  "note": "punctuation is not a word"
+ },
+ {
+  "body": "- - - * * *",
+  "words": 0,
+  "note": "markup alone"
+ },
+ {
+  "body": "# Heading words",
+  "words": 2,
+  "note": "heading markers are not words"
+ },
+ {
+  "body": "**strong** and _emphasis_",
+  "words": 3
+ },
+ {
+  "body": "`inline code` counts",
+  "words": 3,
+  "note": "code text counts"
+ },
+ {
+  "body": "- compare the two zips\n- check it",
+  "words": 6
+ },
+ {
+  "body": "1. first\n2. second",
+  "words": 4,
+  "note": "a list number is a digit word: only chips, link destinations, and fence lines are removed"
+ },
+ {
+  "body": "> quoted text",
+  "words": 2
+ },
+ {
+  "body": "- [ ] open box\n- [x] done",
+  "words": 4,
+  "note": "the x of a checked box is a letter word, by the same rule"
+ },
+ {
+  "body": "```swift\nlet x = 1\n```",
+  "words": 3,
+  "note": "fence lines are not counted; code is"
+ },
+ {
+  "body": "~~~\nfn main() {}\n~~~",
+  "words": 2
+ },
+ {
+  "body": "```\nunclosed fence text",
+  "words": 3,
+  "note": "an unclosed fence: only its fence line is dropped"
+ },
+ {
+  "body": "see [the docs](https://example.com/a/b)",
+  "words": 3,
+  "note": "a link destination is not counted"
+ },
+ {
+  "body": "![Pasted image](att:a1)",
+  "words": 0,
+  "note": "an image chip counts as none"
+ },
+ {
+  "body": "[report.pdf](att:a2)",
+  "words": 0,
+  "note": "a file chip counts as none"
+ },
+ {
+  "body": "[Fix the release hash](vapor://trail/tr_01JEK4)",
+  "words": 0,
+  "note": "a reference chip counts as none"
+ },
+ {
+  "body": "compare ![Pasted image](att:a1) and [report.pdf](att:a2) now",
+  "words": 3
+ },
+ {
+  "body": "a ￼ b",
+  "words": 2,
+  "note": "a chip placeholder counts as none"
+ },
+ {
+  "body": "[x](https://a.b)[y](https://c.d)",
+  "words": 2,
+  "note": "two links, their text counts"
+ },
+ {
+  "body": "can't won't",
+  "words": 2,
+  "note": "an apostrophe joins letters"
+ },
+ {
+  "body": "can’t",
+  "words": 1,
+  "note": "a right single quotation mark joins letters"
+ },
+ {
+  "body": "e.g. i.e.",
+  "words": 2,
+  "note": "a full stop between letters joins"
+ },
+ {
+  "body": "3.14 1,000 2.5.6",
+  "words": 3,
+  "note": "separators between digits join"
+ },
+ {
+  "body": "a.b.c.",
+  "words": 1
+ },
+ {
+  "body": "end.",
+  "words": 1
+ },
+ {
+  "body": "x:y",
+  "words": 1,
+  "note": "a colon joins letters"
+ },
+ {
+  "body": "1:2",
+  "words": 2,
+  "note": "a colon does not join digits"
+ },
+ {
+  "body": "a,b",
+  "words": 2,
+  "note": "a comma does not join letters"
+ },
+ {
+  "body": "snake_case_word",
+  "words": 1,
+  "note": "a connector joins"
+ },
+ {
+  "body": "__init__",
+  "words": 1
+ },
+ {
+  "body": "___",
+  "words": 0,
+  "note": "connectors alone are not a word"
+ },
+ {
+  "body": "abc123 123abc",
+  "words": 2,
+  "note": "letters and digits join"
+ },
+ {
+  "body": "well-known",
+  "words": 2,
+  "note": "a hyphen breaks"
+ },
+ {
+  "body": "naïve café",
+  "words": 2
+ },
+ {
+  "body": "été",
+  "words": 1,
+  "note": "combining marks stay in the word"
+ },
+ {
+  "body": "über straße",
+  "words": 2
+ },
+ {
+  "body": "日本語",
+  "words": 3,
+  "note": "each Han character is a word"
+ },
+ {
+  "body": "中文测试",
+  "words": 4
+ },
+ {
+  "body": "ひらがな",
+  "words": 4,
+  "note": "each Hiragana character is a word"
+ },
+ {
+  "body": "カタカナ",
+  "words": 4,
+  "note": "each Katakana character is a word"
+ },
+ {
+  "body": "한국어 문장",
+  "words": 5,
+  "note": "each Hangul syllable is a word"
+ },
+ {
+  "body": "日本語のテキスト",
+  "words": 8
+ },
+ {
+  "body": "Vapor は速い",
+  "words": 4,
+  "note": "Latin and Japanese together"
+ },
+ {
+  "body": "ﾃｽﾄ",
+  "words": 3,
+  "note": "halfwidth Katakana"
+ },
+ {
+  "body": "ไทยภาษา",
+  "words": 1,
+  "note": "Thai without a dictionary is one segment"
+ },
+ {
+  "body": "ไทย ภาษา",
+  "words": 2
+ },
+ {
+  "body": "שלום עולם",
+  "words": 2,
+  "note": "Hebrew"
+ },
+ {
+  "body": "مرحبا بالعالم",
+  "words": 2,
+  "note": "Arabic"
+ },
+ {
+  "body": "Привет мир",
+  "words": 2,
+  "note": "Cyrillic"
+ },
+ {
+  "body": "😀 👩‍💻 🇫🇷",
+  "words": 0,
+  "note": "emoji are not words"
+ },
+ {
+  "body": "hi😀there",
+  "words": 2,
+  "note": "an emoji breaks a word"
+ },
+ {
+  "body": "١٢٣ ٤٥",
+  "words": 2,
+  "note": "Arabic-Indic digits"
+ },
+ {
+  "body": "x² y³",
+  "words": 2
+ },
+ {
+  "body": "a‍b",
+  "words": 1,
+  "note": "a zero width joiner stays in the word"
+ },
+ {
+  "body": "[a\\]b](att:z)",
+  "words": 0,
+  "note": "a chip with an escaped bracket"
+ },
+ {
+  "body": "\\*not emphasis\\*",
+  "words": 2
+ },
+ {
+  "body": "# Title\n\nBody text.\n\n```\ncode here\n```\n\n- item [link](https://x.y) ![i](att:a1)",
+  "words": 7,
+  "note": "a mixed body"
+ }
+]

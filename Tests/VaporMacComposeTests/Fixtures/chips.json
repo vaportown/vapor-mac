@@ -1,0 +1,176 @@
+[
+ {
+  "source": "![Pasted image](att:a1)",
+  "chip": {
+   "kind": "image",
+   "name": "Pasted image",
+   "attachment": "a1"
+  }
+ },
+ {
+  "source": "[report.pdf](att:a2)",
+  "chip": {
+   "kind": "file",
+   "name": "report.pdf",
+   "attachment": "a2"
+  }
+ },
+ {
+  "source": "[Fix the release hash](vapor://trail/tr_01JEK4)",
+  "chip": {
+   "kind": "reference",
+   "name": "Fix the release hash",
+   "reference": {
+    "kind": "trail",
+    "id": "tr_01JEK4"
+   }
+  }
+ },
+ {
+  "source": "[Kickoff notes](vapor://writing/wr_01JF2)",
+  "chip": {
+   "kind": "reference",
+   "name": "Kickoff notes",
+   "reference": {
+    "kind": "writing",
+    "id": "wr_01JF2"
+   }
+  }
+ },
+ {
+  "source": "[Recording, 38 min](vapor://recording/rec_7)",
+  "chip": {
+   "kind": "reference",
+   "name": "Recording, 38 min",
+   "reference": {
+    "kind": "recording",
+    "id": "rec_7"
+   }
+  }
+ },
+ {
+  "source": "[Section](vapor://library/li_9#r2.c3)",
+  "chip": {
+   "kind": "reference",
+   "name": "Section",
+   "reference": {
+    "kind": "library",
+    "id": "li_9",
+    "fragment": "r2.c3"
+   }
+  }
+ },
+ {
+  "source": "[Turn](vapor://trail/tr_1#e42@mac-mini)",
+  "chip": {
+   "kind": "reference",
+   "name": "Turn",
+   "reference": {
+    "kind": "trail",
+    "id": "tr_1",
+    "fragment": "e42",
+    "host": "mac-mini"
+   }
+  }
+ },
+ {
+  "source": "[Run](vapor://trail/tr_1@mac-mini)",
+  "chip": {
+   "kind": "reference",
+   "name": "Run",
+   "reference": {
+    "kind": "trail",
+    "id": "tr_1",
+    "host": "mac-mini"
+   }
+  }
+ },
+ {
+  "source": "[a\\]b \\\\ c](att:z.9)",
+  "chip": {
+   "kind": "file",
+   "name": "a]b \\ c",
+   "attachment": "z.9"
+  }
+ },
+ {
+  "source": "[](att:empty)",
+  "chip": {
+   "kind": "file",
+   "name": "",
+   "attachment": "empty"
+  }
+ },
+ {
+  "source": "[x](https://example.com)",
+  "chip": null
+ },
+ {
+  "source": "[x](att:)",
+  "chip": null
+ },
+ {
+  "source": "[x](att:a b)",
+  "chip": null
+ },
+ {
+  "source": "[x](att:a/b)",
+  "chip": null
+ },
+ {
+  "source": "[x](vapor://trail)",
+  "chip": null
+ },
+ {
+  "source": "[x](vapor:/trail/1)",
+  "chip": null
+ },
+ {
+  "source": "[x](vapor://TRAIL/1)",
+  "chip": null
+ },
+ {
+  "source": "[x](vapor://trail/1#)",
+  "chip": null
+ },
+ {
+  "source": "[x](vapor://trail/1@)",
+  "chip": null
+ },
+ {
+  "source": "[x](vapor://trail/1#a#b)",
+  "chip": null
+ },
+ {
+  "source": "[x](vapor://trail/1@h@g)",
+  "chip": null
+ },
+ {
+  "source": "![x](vapor://trail/1)",
+  "chip": null
+ },
+ {
+  "source": "[a`b](att:a1)",
+  "chip": null
+ },
+ {
+  "source": "[a[b](att:a1)",
+  "chip": null
+ },
+ {
+  "source": "[x](att:a1 \"title\")",
+  "chip": null
+ },
+ {
+  "source": "[x](att:a1",
+  "chip": null
+ },
+ {
+  "source": "[x] (att:a1)",
+  "chip": null
+ },
+ {
+  "source": "\\[x](att:a1)",
+  "chip": null
+ }
+]

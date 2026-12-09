@@ -9,6 +9,7 @@ let package = Package(
         .target(name: "VaporMacCore"),
         .testTarget(name: "VaporMacCoreTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "VaporMacSpeechTests", dependencies: ["VaporMacCore"]),
+        .testTarget(name: "VaporMacComposeTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")]),
     ],
     swiftLanguageModes: [.v6]
 )

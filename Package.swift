@@ -26,6 +26,8 @@ var targets: [Target] = nativeFrameworks + [
     ),
     // Pure speech tests run in their own CI step, outside the timed VaporMacCoreTests run.
     .testTarget(name: "VaporMacSpeechTests", dependencies: ["VaporMacCore"]),
+    // Pure composer editor tests run in their own CI step, timed against compose_test_ms.
+    .testTarget(name: "VaporMacComposeTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")]),
 ]
 
 #if os(macOS)

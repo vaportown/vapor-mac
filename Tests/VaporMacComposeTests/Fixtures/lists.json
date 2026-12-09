@@ -1,0 +1,164 @@
+[
+ {
+  "name": "a bullet continues",
+  "before": "- one|",
+  "key": "return",
+  "after": "- one\n- |"
+ },
+ {
+  "name": "a checked box continues unchecked",
+  "before": "- [x] done|",
+  "key": "return",
+  "after": "- [x] done\n- [ ] |"
+ },
+ {
+  "name": "numbers continue and the items after are renumbered",
+  "before": "1. one|\n2. two\n3. three",
+  "key": "return",
+  "after": "1. one\n2. |\n3. two\n4. three"
+ },
+ {
+  "name": "numbers out of sequence are left alone",
+  "before": "1) a|\n5) b",
+  "key": "return",
+  "after": "1) a\n2) |\n5) b"
+ },
+ {
+  "name": "renumbering skips nested items",
+  "before": "1. a|\n   - x\n2. b",
+  "key": "return",
+  "after": "1. a\n2. |\n   - x\n3. b"
+ },
+ {
+  "name": "zero padded numbers keep their width",
+  "before": "09. a|",
+  "key": "return",
+  "after": "09. a\n10. |"
+ },
+ {
+  "name": "an empty item ends the list",
+  "before": "- a\n- |",
+  "key": "return",
+  "after": "- a\n|"
+ },
+ {
+  "name": "an empty nested item ends the list",
+  "before": "  - |",
+  "key": "return",
+  "after": "|"
+ },
+ {
+  "name": "an empty box ends the list",
+  "before": "- [ ] |",
+  "key": "return",
+  "after": "|"
+ },
+ {
+  "name": "a quote continues",
+  "before": "> quoted|",
+  "key": "return",
+  "after": "> quoted\n> |"
+ },
+ {
+  "name": "an empty quote line ends the quote",
+  "before": "> |",
+  "key": "return",
+  "after": "|"
+ },
+ {
+  "name": "a list in a quote continues",
+  "before": "> - a|",
+  "key": "return",
+  "after": "> - a\n> - |"
+ },
+ {
+  "name": "an empty list item in a quote keeps the quote",
+  "before": "> - |",
+  "key": "return",
+  "after": "> |"
+ },
+ {
+  "name": "text after the caret moves to the new item",
+  "before": "- one|two",
+  "key": "return",
+  "after": "- one\n- |two"
+ },
+ {
+  "name": "the spacing after the marker is kept",
+  "before": "-   a|",
+  "key": "return",
+  "after": "-   a\n-   |"
+ },
+ {
+  "name": "another bullet character is kept",
+  "before": "* a|",
+  "key": "return",
+  "after": "* a\n* |"
+ },
+ {
+  "name": "a paragraph is not a list",
+  "before": "plain|",
+  "key": "return",
+  "after": null
+ },
+ {
+  "name": "a list line in a fenced block is code",
+  "before": "```\n- a|\n```",
+  "key": "return",
+  "after": null
+ },
+ {
+  "name": "the caret before the marker is not the list's",
+  "before": "|- a",
+  "key": "return",
+  "after": null
+ },
+ {
+  "name": "tab nests under the item before",
+  "before": "- a\n- b|",
+  "key": "tab",
+  "after": "- a\n  - b|"
+ },
+ {
+  "name": "tab nests a numbered item under its sibling's text",
+  "before": "1. a\n2. b|",
+  "key": "tab",
+  "after": "1. a\n   2. b|"
+ },
+ {
+  "name": "tab on a first item changes nothing",
+  "before": "- a|",
+  "key": "tab",
+  "after": "- a|"
+ },
+ {
+  "name": "tab outside a list is the editor's",
+  "before": "a|",
+  "key": "tab",
+  "after": null
+ },
+ {
+  "name": "shift-tab moves out one level",
+  "before": "- a\n  - b\n    - c|",
+  "key": "shiftTab",
+  "after": "- a\n  - b\n  - c|"
+ },
+ {
+  "name": "shift-tab moves to the left edge",
+  "before": "- a\n  - b|",
+  "key": "shiftTab",
+  "after": "- a\n- b|"
+ },
+ {
+  "name": "shift-tab removes a tab",
+  "before": "- a\n\t- b|",
+  "key": "shiftTab",
+  "after": "- a\n- b|"
+ },
+ {
+  "name": "shift-tab at the left edge changes nothing",
+  "before": "- a|",
+  "key": "shiftTab",
+  "after": "- a|"
+ }
+]
