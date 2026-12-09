@@ -99,7 +99,7 @@ FAMILIES = {
         ["getenv", "setenv", "unsetenv", "environ$", "_NSGetEnviron"],
         {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", DISPATCH,
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/RexInstaller.swift", "Sources/VaporApp/SnapshotRenderer.swift",
-         "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "Sources/VaporML/LocalLLMRouter.swift",
+         "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
          "Sources/VaporML/ModelArtifactStore.swift", "Vendor/BonsaiEngine/VAE.swift"},
     ),
     # Defaults, which a `-key value` launch argument sets for one run. No reader starts a
@@ -154,7 +154,7 @@ DEFAULTS_KEYS = {
 
 # Every environment name the readers above name.
 ENVIRONMENT_NAMES = {
-    "BONSAI_GEMM_CONV", "VAPOR_BLOBS_DIR", "VAPOR_BROWSER_URL", "VAPOR_DAEMON_URL", "VAPOR_IOS_PREVIEW_SCENARIO",
+    "BONSAI_GEMM_CONV", "VAPOR_BLOBS_DIR", "VAPOR_BROWSER_URL", "VAPOR_DAEMON_URL", "VAPOR_DRIVE_DIR", "VAPOR_IOS_PREVIEW_SCENARIO",
     "VAPOR_LOCAL_MLX_URL", "VAPOR_MAC_LOG_PATH", "VAPOR_MAC_MAIN_WINDOW", "VAPOR_MAC_MAIN_WINDOW_SCRIPT", "VAPOR_MAC_MAIN_WINDOW_SHOT",
     "VAPOR_MAC_MARKS_PATH", "VAPOR_MAC_MENU_BAR_JOURNEY", "VAPOR_MAC_PENDING_DISPATCHES_PATH", "VAPOR_MAC_STATE_PATH", "VAPOR_MAC_WINDOW_MODE", "VAPOR_MODELS_DIR", "VAPOR_SNAPSHOT_APPEARANCE",
 }
