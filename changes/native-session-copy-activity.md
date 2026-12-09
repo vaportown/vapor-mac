@@ -1,0 +1,1 @@
+- A session's activity shows when Vapor had Claude Code copy a session that another login started to the harness it switched to.

@@ -288,6 +288,68 @@ final class ApprovalsTests: XCTestCase {
         )
     }
 
+    // A copy Vapor had the client make is a row with the Vapor mark, beside the switch it
+    // belongs to. An older app reads the same bytes as an unknown event.
+    func testANativeSessionCopyIsARowWithTheVaporMark() throws {
+        let json = """
+        {"type": "native_session_copied", "session_id": "wrap-1", "account_id": "claude-2",
+         "provider": "claude", "from_id": "0f8e6c1a-aaaa-4bbb-8ccc-0123456789ab",
+         "to_id": "0f8e6c1a-bbbb-4bbb-8ccc-0123456789ab", "copied_at_secs": 1012,
+         "outcome": "continued"}
+        """
+        let event = try JSONDecoder().decode(PoolEvent.self, from: Data(json.utf8))
+        guard case .nativeSessionCopied(let copy) = event else { return XCTFail("\(event)") }
+        XCTAssertEqual(copy.toId, "0f8e6c1a-bbbb-4bbb-8ccc-0123456789ab")
+        XCTAssertEqual(copy.outcome, .continued)
+        let encoded = try JSONEncoder().encode(event)
+        XCTAssertEqual(try JSONDecoder().decode(PoolEvent.self, from: encoded), event)
+
+        var state = connected()
+        _ = PoolReducer.reduce(state: &state, event: .handoffCommitted(HandoffReceipt(
+            sessionId: "wrap-1", swapEpoch: 1, fromAccount: "claude-1", toAccount: "claude-2",
+            toProvider: .claude, committedAtSecs: 1_010
+        )), nowSecs: 1_010)
+        XCTAssertEqual(PoolReducer.reduce(state: &state, event: event, nowSecs: 1_012), [])
+        // The same report twice is one row.
+        _ = PoolReducer.reduce(state: &state, event: event, nowSecs: 1_013)
+        let passedOver = NativeSessionCopy(
+            sessionId: "wrap-1", accountId: "claude-3", provider: .claude,
+            fromId: copy.fromId, toId: nil, copiedAtSecs: 1_005, outcome: .removed
+        )
+        _ = PoolReducer.reduce(state: &state, event: .nativeSessionCopied(passedOver), nowSecs: 1_013)
+
+        let rows = state.activity(for: task())
+        XCTAssertEqual(rows.count, 3)
+        XCTAssertTrue(rows[0].id.hasPrefix("copy:wrap-1:claude-2:"))
+        XCTAssertEqual(rows[1].id, "switch:wrap-1:1")
+        XCTAssertEqual(rows.map(\.byVapor), [true, true, true])
+        XCTAssertEqual(ApprovalPresentation.copyOutcome(copy), "Vapor copied the session's history")
+        XCTAssertEqual(
+            ApprovalPresentation.copyLine(copy, label: { $0 }),
+            "Copied from another login to claude-2 (Claude)"
+        )
+        guard case .copied(let removed) = rows[2].kind else { return XCTFail() }
+        XCTAssertEqual(ApprovalPresentation.copyOutcome(removed), "Vapor removed an unused copy")
+
+        // An outcome from a newer daemon, and a report from before `outcome`, both read.
+        let newer = try JSONDecoder().decode(PoolEvent.self, from: Data(json.replacingOccurrences(of: "continued", with: "archived").utf8))
+        guard case .nativeSessionCopied(let later) = newer else { return XCTFail() }
+        XCTAssertEqual(later.outcome, .unknown("archived"))
+        let older = try JSONDecoder().decode(PoolEvent.self, from: Data(json.replacingOccurrences(of: "\"outcome\": \"continued\"", with: "\"extra\": 1").utf8))
+        guard case .nativeSessionCopied(let earlier) = older else { return XCTFail() }
+        XCTAssertEqual(earlier.outcome, .continued)
+        XCTAssertEqual(ApprovalPresentation.copyOutcome(later), "Vapor made a copy")
+
+        // A copy whose id the wrapper never found reads without one.
+        let unfound = try JSONDecoder().decode(PoolEvent.self, from: Data(json.replacingOccurrences(of: "\"0f8e6c1a-bbbb-4bbb-8ccc-0123456789ab\"", with: "null").utf8))
+        guard case .nativeSessionCopied(let noId) = unfound else { return XCTFail() }
+        XCTAssertNil(noId.toId)
+
+        // A later report of the same copy replaces its row instead of adding one.
+        _ = PoolReducer.reduce(state: &state, event: unfound, nowSecs: 1_014)
+        XCTAssertEqual(state.activity(for: task()).count, 3)
+    }
+
     func testASwitchReasonIsOneLineAndAbsentWhenEmpty() throws {
         func receipt(_ reason: String?) -> HandoffReceipt {
             HandoffReceipt(
