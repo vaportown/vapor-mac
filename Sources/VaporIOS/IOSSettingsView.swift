@@ -26,16 +26,6 @@ struct IOSSettingsView: View {
                     IOSGroup {
                         IOSActionRow(title: "Connected Macs", chevron: true) { store.selectedTab = .hosts }
                     }
-                    VaporFormGroup {
-                        SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
-                                           hostName: store.state.hostName(for: store.state.selectedHostId), enabled: store.isSignedIn && !store.isPreview)
-                            .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
-                    }
-                    VaporFormGroup {
-                        SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
-                                           hostName: nil, enabled: store.isSignedIn && !store.isPreview, onDevice: true)
-                            .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
-                    }
                     IOSGroup(title: "vapor.town account") {
                         IOSValueRow(label: "Email", value: store.billing?.email ?? "Signed in")
                         IOSRowDivider()
@@ -82,6 +72,16 @@ struct IOSSettingsView: View {
                         }
                     }
 
+                    VaporFormGroup {
+                        SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
+                                           hostName: store.state.hostName(for: store.state.selectedHostId), enabled: store.isSignedIn && !store.isPreview)
+                            .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
+                    }
+                    VaporFormGroup {
+                        SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
+                                           hostName: nil, enabled: store.isSignedIn && !store.isPreview, onDevice: true)
+                            .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
+                    }
                     IOSGroup(title: "Diagnostics") {
                         IOSActionRow(title: copiedDiagnostics ? "Copied diagnostics JSON" : "Copy diagnostics") {
                             UIPasteboard.general.string = store.diagnosticsJSON()

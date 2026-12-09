@@ -42,6 +42,16 @@ struct IOSTasksView: View {
                 }
                 if !showMissions && !showHistory && regular { Rectangle().fill(VaporTheme.rule).frame(width: 1) }
                 if showMissions {
+                  VStack(spacing: 0) {
+                    IOSHeader(title: "Missions", leading: {
+                        IOSIconButton(glyph: .chevronLeft, label: "Back to sessions") { showMissions = false; missionSeed = nil }
+                            .padding(.leading, -10)
+                    }, trailing: {
+                        if let name = store.state.hostName(for: store.state.selectedHostId) {
+                            Text(name).font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
+                                .padding(.trailing, 10)
+                        }
+                    })
                     VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
                                           projects: store.state.projects, online: missionsOnline,
                                           seed: missionSeed, close: { showMissions = false; missionSeed = nil }) { task in
@@ -58,6 +68,7 @@ struct IOSTasksView: View {
                             showMissions = false
                         }
                     }.id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
+                  }
                 } else if showHistory {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) { showHistory = false }
                         .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
@@ -96,9 +107,7 @@ struct IOSTasksView: View {
         VStack(spacing: 0) {
             IOSHeader("Sessions") {
                 connectionPill.padding(.trailing, 2)
-                Button("Missions") { missionSeed = nil; showMissions = true }
-                    .buttonStyle(.ios(.ghost))
-                    .foregroundStyle(VaporTheme.accent)
+                IOSIconButton(glyph: .sparkle, label: "Missions") { missionSeed = nil; showMissions = true }
                 IOSIconButton(glyph: .history, label: "Session history") { showHistory = true }
                 IOSIconButton(glyph: .add, label: "New session", tint: VaporTheme.accent) { showNewTaskSheet = true }
             }
