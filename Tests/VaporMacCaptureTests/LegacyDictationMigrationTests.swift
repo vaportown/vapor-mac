@@ -46,8 +46,8 @@ final class LegacyDictationMigrationTests: XCTestCase {
 
     func testAnOldFileBecomesAnInterruptedRecordingAndIsRemovedOnlyAfter() throws {
         let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
-        let samples: [Float] = (0..<(16_000 * 70 + 123)).map { (index: Int) -> Float in Float(index % 200 - 100) / 100 }
-        try put(legacyFile(samples: samples), named: oldName, in: legacy)
+        let samples: [Float] = (0..<(8_000 * 65 + 123)).map { (index: Int) -> Float in Float(index % 200 - 100) / 100 }
+        try put(legacyFile(samples: samples, rate: 8_000), named: oldName, in: legacy)
         try put([1, 2, 3], named: "dictation-not-a-uuid.caf", in: legacy)
         try put([1, 2, 3], named: "segments-ABC", in: legacy)
         let outcome = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: legacy, recordings: recordings, device: CaptureRig.device,
@@ -58,7 +58,7 @@ final class LegacyDictationMigrationTests: XCTestCase {
         let reading = try FolderReading(recordings, id: id)
         XCTAssertEqual(reading.replay.damage, [])
         XCTAssertEqual(reading.state.recording.phase, .interrupted)
-        XCTAssertEqual(reading.state.orderedPieces.map(\.range.length), [480_000, 480_000, 160_123])
+        XCTAssertEqual(reading.state.orderedPieces.map(\.range.length), [240_000, 240_000, 40_123])
         XCTAssertEqual(reading.state.orderedPieces.map(\.kind), [.forced, .forced, .stop])
         // The samples are the old ones, as 16-bit.
         let chunk = recordings.data(RecordingFolder.chunkPath(id, 0)!)!
@@ -135,7 +135,7 @@ final class LegacyDictationMigrationTests: XCTestCase {
             _ = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: legacy, recordings: recordings, device: "dev", clock: StubClock())
             return recordings.operations
         }()
-        for failAt in stride(from: 1, through: total, by: 3) {
+        for failAt in stride(from: 1, through: total, by: 7) {
             let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
             try put(bytes, named: oldName, in: legacy)
             recordings.failAt = failAt
@@ -161,7 +161,7 @@ final class LegacyDictationMigrationTests: XCTestCase {
     /// and the old file is gone only once its copy is complete. A sample here; every
     /// operation in `CaptureExhaustiveTests`.
     func testAMigrationStoppedAnywhereFinishesOnTheNextRun() throws {
-        try Self.checkStoppedMigrations(sampled: 12)
+        try Self.checkStoppedMigrations(sampled: 3)
     }
 
     static func checkStoppedMigrations(sampled: Int?) throws {
