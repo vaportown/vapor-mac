@@ -443,7 +443,22 @@ final class WireContractTests: XCTestCase {
                   "committed_at_secs": 1765000115
                 }
                 """,
-                { if case .handoffCommitted(let r) = $0 { return r.sessionId == "sess-01" && r.swapEpoch == 1 && r.fromAccount == "codex:team" && r.toAccount == "claude:work" } else { return false } }
+                { if case .handoffCommitted(let r) = $0 { return r.sessionId == "sess-01" && r.swapEpoch == 1 && r.fromAccount == "codex:team" && r.toAccount == "claude:work" && r.reason == nil } else { return false } }
+            ),
+            (
+                """
+                {
+                  "type": "handoff_committed",
+                  "session_id": "sess-01",
+                  "swap_epoch": 2,
+                  "from_account": "claude:work",
+                  "to_account": "codex:team",
+                  "to_provider": "codex",
+                  "committed_at_secs": 1765000215,
+                  "reason": "5h rate limit reached"
+                }
+                """,
+                { if case .handoffCommitted(let r) = $0 { return r.swapEpoch == 2 && r.toProvider == .codex && r.reason == "5h rate limit reached" } else { return false } }
             ),
             (
                 """
@@ -697,7 +712,7 @@ final class WireContractTests: XCTestCase {
                 clientReason: "Run the tests after the lint fix",
                 cwd: "/Users/dev/src/vapor",
                 state: .approved,
-                judge: ApprovalJudge(provider: .codex, model: "sol", accountId: "codex:team"),
+                judge: ApprovalJudge(provider: .claude, model: "opus", accountId: "claude:home"),
                 rationale: "Running the tests is part of the lint fix the person asked for.",
                 requestedAtSecs: 1765000116,
                 decidedAtSecs: 1765000119

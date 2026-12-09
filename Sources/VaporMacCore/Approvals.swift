@@ -369,7 +369,12 @@ public struct SessionActivityLog: Equatable, Sendable {
 public enum ApprovalPresentation {
     /// The client's request on one line, cut to fit a row.
     public static func summaryLine(_ record: ApprovalRecord, limit: Int = 160) -> String {
-        let flat = record.summary
+        oneLine(record.summary, limit: limit)
+    }
+
+    /// Joins a text's lines into one line and cuts it to `limit` characters.
+    static func oneLine(_ text: String, limit: Int) -> String {
+        let flat = text
             .split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty }
@@ -403,6 +408,13 @@ public enum ApprovalPresentation {
     /// One line for a switch: "Moved from A to B (Claude)".
     public static func switchLine(_ receipt: HandoffReceipt, label: (String) -> String) -> String {
         "Moved from \(label(receipt.fromAccount)) to \(label(receipt.toAccount)) (\(receipt.toProvider.displayName))"
+    }
+
+    /// Why Vapor switched the session, on one line cut to fit a row, or `nil` when the
+    /// daemon sent no reason.
+    public static func switchReason(_ receipt: HandoffReceipt, limit: Int = 160) -> String? {
+        let line = oneLine(receipt.reason ?? "", limit: limit)
+        return line.isEmpty ? nil : line
     }
 }
 

@@ -5,7 +5,7 @@ import VaporUI
 /// What Vapor did in one session, newest first: the requests it approved or left for the
 /// person, and the moves to another harness. Rows Vapor acted on by itself carry the Vapor
 /// mark, so a person can see where the session was moved along without them.
-/// spec[ref session.switch.shown]
+/// spec[impl session.switch.shown]
 struct SessionActivityView: View {
     let entries: [SessionActivityEntry]
     let nowSecs: UInt64
@@ -158,10 +158,16 @@ struct SessionActivityView: View {
                     .foregroundStyle(VaporTheme.ink.opacity(0.88))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                if let reason = ApprovalPresentation.switchReason(receipt) {
+                    fact("Why", reason)
+                        .accessibilityIdentifier("vapor.main.detail.activity.switch.\(receipt.swapEpoch).reason")
+                }
             }
             Spacer(minLength: 0)
         }
         .padding(.vertical, 7)
+        // Keep the reason line's own identifier instead of letting the row's replace it.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.main.detail.activity.switch.\(receipt.swapEpoch)")
     }
 }
