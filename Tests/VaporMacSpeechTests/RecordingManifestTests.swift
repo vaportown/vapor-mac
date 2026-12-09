@@ -296,9 +296,11 @@ final class RecordingManifestTests: XCTestCase {
     // MARK: Properties
 
     /// A crash can stop the append at any byte. Replaying any prefix gives exactly the state
-    /// of the whole lines in it, no damage, and the rest as a torn tail. Each line is verified
-    /// once and the prefix assembled from those results, the same steps `replay` runs; one
-    /// prefix per line is also replayed from the first byte.
+    /// of the whole lines in it, no damage, and the rest as a torn tail. Splitting is local
+    /// (bytes after a newline never change the lines before it), so each offset inside line
+    /// `i` is checked by splitting from the start of line `i`, which must give no line and a
+    /// torn tail reaching the offset; the lines before it are assembled once per line, as
+    /// `replay` assembles them. One offset per line is also replayed from the first byte.
     func testReplayAtEveryByteOffset() {
         property("manifest-every-offset") { rng in
             let sim = ManifestSimulation.random(&rng, steps: 4...14)
@@ -309,29 +311,31 @@ final class RecordingManifestTests: XCTestCase {
                 _ = running.append(entry)
                 states.append(running.state)
             }
-            var ends: [Int] = []
-            for line in sim.lines { ends.append((ends.last ?? 0) + line.count) }
-            var cache: [Range<Int>: ManifestLine.Verified] = [:]
-            var whole = 0
-            for offset in 0...bytes.count {
-                while whole < ends.count, ends[whole] <= offset { whole += 1 }
-                let (lines, torn) = ManifestReplay.split(bytes[..<offset])
-                let verified = lines.map { line in
-                    if let known = cache[line.range] { return known }
-                    let fresh = ManifestReplay.verify(bytes[line.range])
-                    cache[line.range] = fresh
-                    return fresh
-                }
-                let result = ManifestReplay.assemble(lines: lines, verified: verified, bytes: bytes[..<offset], tornTailBytes: torn)
-                XCTAssertEqual(result.state, states[whole], "offset \(offset) of \(bytes.count)")
+            var starts = [0]
+            for line in sim.lines { starts.append(starts.last! + line.count) }
+            let (allLines, finalTorn) = ManifestReplay.split(bytes[...])
+            XCTAssertEqual(allLines.count, sim.lines.count)
+            XCTAssertEqual(finalTorn, 0)
+            let verified = allLines.map { ManifestReplay.verify(bytes[$0.range]) }
+            for index in 0...sim.lines.count {
+                let start = starts[index]
+                let (lines, torn) = ManifestReplay.split(bytes[..<start])
+                XCTAssertEqual(lines, Array(allLines.prefix(index)))
+                XCTAssertEqual(torn, 0)
+                let result = ManifestReplay.assemble(lines: lines, verified: Array(verified.prefix(index)), bytes: bytes[..<start], tornTailBytes: 0)
+                XCTAssertEqual(result.state, states[index], "line \(index)")
                 XCTAssertEqual(result.damage, [])
-                XCTAssertEqual(torn, offset - (whole == 0 ? 0 : ends[whole - 1]))
-                if result.state != states[whole] { return }
-            }
-            for (index, end) in ends.enumerated() {
-                let start = index == 0 ? 0 : ends[index - 1]
-                let offset = rng.int(start...(end - 1))
-                XCTAssertEqual(ManifestReplay.replay(Array(bytes[..<offset])).state, states[index])
+                guard index < sim.lines.count else { break }
+                for offset in start..<starts[index + 1] {
+                    let (partial, tail) = ManifestReplay.split(bytes[start..<offset])
+                    XCTAssertTrue(partial.isEmpty, "a torn line read as a line at offset \(offset)")
+                    XCTAssertEqual(tail, offset - start)
+                }
+                let offset = rng.int(start...(starts[index + 1] - 1))
+                let replayed = ManifestReplay.replay(Array(bytes[..<offset]))
+                XCTAssertEqual(replayed.state, states[index])
+                XCTAssertEqual(replayed.damage, [])
+                XCTAssertEqual(replayed.tornTailBytes, offset - start)
             }
             XCTAssertEqual(states.last, sim.state)
         }

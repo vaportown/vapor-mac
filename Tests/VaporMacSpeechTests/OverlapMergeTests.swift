@@ -121,6 +121,15 @@ final class OverlapMergeTests: XCTestCase {
 
     // MARK: Properties
 
+    /// Whether `words` holds `w` or its twin: the same spelling within the tolerance.
+    private func keeps(_ w: SpokenWord, in index: [String: [Int64]]) -> Bool {
+        index[w.matchKey]?.contains { abs($0 - w.midMs) <= OverlapMerge.tolerance } == true
+    }
+
+    private func timesByKey(_ words: [SpokenWord]) -> [String: [Int64]] {
+        Dictionary(grouping: words, by: \.matchKey).mapValues { $0.map(\.midMs) }
+    }
+
     /// The three promises of a merge, for any `left`, `right`, and `window`: words in
     /// non-decreasing time order, no word lost (each input word or its twin, same spelling
     /// within the tolerance, is in the output), and nothing invented (each output word is an
@@ -129,9 +138,9 @@ final class OverlapMergeTests: XCTestCase {
                                file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(zip(result.words, result.words.dropFirst()).allSatisfy { $0.midMs <= $1.midMs }, "reordered", file: file, line: line)
         XCTAssertEqual(result.words.count, left.count + right.count - result.paired, file: file, line: line)
+        let index = timesByKey(result.words)
         for w in left + right {
-            XCTAssertTrue(result.words.contains { $0 == w || ($0.matchKey == w.matchKey && abs($0.midMs - w.midMs) <= OverlapMerge.tolerance) },
-                          "lost \(w.text) at \(w.startMs)", file: file, line: line)
+            XCTAssertTrue(keeps(w, in: index), "lost \(w.text) at \(w.startMs)", file: file, line: line)
         }
         var available: [SpokenWord: Int] = [:]
         for w in left + right { available[w, default: 0] += 1 }
@@ -204,9 +213,9 @@ final class OverlapMergeTests: XCTestCase {
             }
             let merged = OverlapMerge.mergeAll(rough, windows: windows)
             XCTAssertTrue(zip(merged, merged.dropFirst()).allSatisfy { $0.midMs <= $1.midMs })
+            let index = timesByKey(merged)
             for w in rough.joined() {
-                XCTAssertTrue(merged.contains { $0 == w || ($0.matchKey == w.matchKey && abs($0.midMs - w.midMs) <= OverlapMerge.tolerance) },
-                              "lost \(w.text) at \(w.startMs)")
+                XCTAssertTrue(keeps(w, in: index), "lost \(w.text) at \(w.startMs)")
             }
         }
     }
