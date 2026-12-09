@@ -177,4 +177,16 @@ enum Glue {
         return Glibc.write(descriptor, buffer, count)
         #endif
     }
+
+    /// A consumed capability or secret is zeroed and matches nothing, not even itself.
+    func testAWipedCapabilityMatchesNothing() {
+        var generator = SeededGenerator(state: 3)
+        let kept = SpeechServiceCapability.mint(using: &generator)
+        var wiped = kept
+        wiped.wipe()
+        XCTAssertEqual(wiped.bytes, [])
+        XCTAssertFalse(wiped.matches(kept))
+        XCTAssertFalse(kept.matches(wiped))
+        XCTAssertTrue(kept.matches(kept), "the copy that was not wiped keeps its own bytes")
+    }
 }

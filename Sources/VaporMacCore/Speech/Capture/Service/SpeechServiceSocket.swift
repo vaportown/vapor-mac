@@ -186,6 +186,48 @@ final class SpeechSocketListener {
     }
 }
 
+/// The app's side of `speech.sock`.
+///
+/// For part B, which wires the app: every descriptor the app's client holds is close-on-exec
+/// from the call that makes it. Darwin has no `SOCK_CLOEXEC`, so the flag is set on the line
+/// after `socket`, before `connect`, and the app starts children only through Foundation's
+/// `Process` or `POSIX_SPAWN_CLOEXEC_DEFAULT`. A leaked client socket would hand a child an
+/// already-checked connection to the service. Before it sends `hello`, the app checks the
+/// peer with `SpeechServicePeerCheck`.
+public enum SpeechSocketClient {
+    /// A blocking connection to the service's socket, close-on-exec and without SIGPIPE.
+    public static func connect(_ paths: SpeechServicePaths) throws -> Int32 {
+        #if canImport(Darwin)
+        let descriptor = socket(AF_UNIX, SOCK_STREAM, 0)
+        #else
+        let descriptor = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+        #endif
+        guard descriptor >= 0 else { throw SpeechServiceError.system("socket", errno) }
+        guard fcntl(descriptor, F_SETFD, FD_CLOEXEC) == 0 else {
+            let code = errno
+            _ = closeDescriptor(descriptor)
+            throw SpeechServiceError.system("socket", code)
+        }
+        #if canImport(Darwin)
+        var on: Int32 = 1
+        _ = setsockopt(descriptor, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        #endif
+        do {
+            var address = try SocketAddress(path: paths.socketPath)
+            #if canImport(Darwin)
+            let status = address.withPointer { Darwin.connect(descriptor, $0, $1) }
+            #else
+            let status = address.withPointer { Glibc.connect(descriptor, $0, $1) }
+            #endif
+            guard status == 0 else { throw SpeechServiceError.system("connect", errno) }
+        } catch {
+            _ = closeDescriptor(descriptor)
+            throw error
+        }
+        return descriptor
+    }
+}
+
 /// A Unix socket address.
 struct SocketAddress {
     private var storage = sockaddr_un()
@@ -288,6 +330,13 @@ public final class SpeechServiceRunner {
     public static let pumpMs: Int64 = 250
     /// The most bytes waiting to be sent to one connection; past it the connection is closed.
     static let maxPendingBytes = 262_144
+    /// The most connections taken from the backlog in one step. A connection taken while the
+    /// rules hold their most connections is closed before its peer is checked.
+    static let maxAcceptsPerStep = 16
+    /// Refused peers counted per window; when a window fills, the backlog is left alone until
+    /// the window ends, and the kernel refuses what does not fit in it.
+    static let refusalWindowMs: Int64 = 1_000
+    static let maxRefusalsPerWindow = 64
 
     private struct Connection {
         var descriptor: Int32
@@ -303,6 +352,8 @@ public final class SpeechServiceRunner {
     private var connections: [SpeechConnectionId: Connection] = [:]
     private var nextId = 0
     private var exitReason: SpeechServiceExit?
+    private var windowStart: Int64?
+    private var refusalsInWindow = 0
 
     /// Opens `speech.sock` in the configured folder. Refuses, touching nothing, when the
     /// switch is off or no paths were given.
@@ -349,35 +400,53 @@ public final class SpeechServiceRunner {
     public func step(timeoutMs: Int32) -> SpeechServiceExit? {
         if let exitReason { return exitReason }
         var wait = Int64(timeoutMs)
-        if let deadline = core.nextDeadline { wait = min(wait, max(0, deadline - clock.monotonicMs())) }
+        let now = clock.monotonicMs()
+        if let deadline = core.nextDeadline { wait = min(wait, max(0, deadline - now)) }
+        let listening = !windowFull(now)
+        if !listening, let windowStart { wait = min(wait, max(0, windowStart + Self.refusalWindowMs - now)) }
         let ids = connections.keys.sorted { $0.value < $1.value }
-        var pollers = [pollfd(fd: listener.descriptor, events: Int16(POLLIN), revents: 0)]
+        var pollers = [pollfd(fd: listener.descriptor, events: listening ? Int16(POLLIN) : 0, revents: 0)]
         for id in ids {
             let connection = connections[id]!
             let events = Int16(POLLIN) | (connection.outgoing.isEmpty ? 0 : Int16(POLLOUT))
             pollers.append(pollfd(fd: connection.descriptor, events: events, revents: 0))
         }
         let ready = poll(&pollers, nfds_t(pollers.count), Int32(clamping: wait))
+        // The recorder first, so no backlog of peers delays what was captured.
+        recorder.pump()
         if ready > 0 {
-            if pollers[0].revents & Int16(POLLIN) != 0 {
-                while let client = listener.accept() { _ = admit(client) }
-            }
             for (offset, id) in ids.enumerated() where pollers[offset + 1].revents != 0 {
                 if pollers[offset + 1].revents & Int16(POLLOUT) != 0 { flush(id) }
                 if pollers[offset + 1].revents & (Int16(POLLIN) | Int16(POLLHUP) | Int16(POLLERR)) != 0 { readFrom(id) }
             }
+            if pollers[0].revents & Int16(POLLIN) != 0 {
+                var taken = 0
+                while taken < Self.maxAcceptsPerStep, !windowFull(clock.monotonicMs()), let client = listener.accept() {
+                    taken += 1
+                    _ = admit(client)
+                }
+            }
         }
-        recorder.pump()
         apply(core.tick())
         return exitReason
+    }
+
+    private func windowFull(_ now: Int64) -> Bool {
+        if windowStart.map({ now - $0 >= Self.refusalWindowMs }) ?? true {
+            windowStart = now
+            refusalsInWindow = 0
+        }
+        return refusalsInWindow >= Self.maxRefusalsPerWindow
     }
 
     private func admit(_ descriptor: Int32) -> SpeechConnectionId? {
         nextId += 1
         let id = SpeechConnectionId(nextId)
-        let verdict = verifier.verify(descriptor: descriptor)
+        // A full house is refused before the check runs: the check is the costly part.
+        let verdict = core.connectionCount >= SpeechServiceCore.maxConnections ? .refused(.notChecked) : verifier.verify(descriptor: descriptor)
         connections[id] = Connection(descriptor: descriptor)
         apply(core.connected(id, verdict: verdict))
+        if connections[id] == nil { refusalsInWindow += 1 }
         return connections[id] == nil ? nil : id
     }
 

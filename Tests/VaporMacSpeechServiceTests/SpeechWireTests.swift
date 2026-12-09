@@ -4,11 +4,13 @@ import XCTest
 /// The speech socket's lines and the ML socket's request head, against fixed fixtures.
 final class SpeechWireTests: XCTestCase {
     static let capability = String(repeating: "A", count: 43) + "="
+    static let session = String(repeating: "B", count: 43) + "="
 
     /// Each request and its exact line.
     static let requestFixtures: [(SpeechAppRequest, String)] = [
         (.hello(version: 1, capability: capability), #"{"kind":"hello","protocol":1,"capability":"\#(capability)"}"#),
-        (.attach(version: 1), #"{"kind":"attach","protocol":1}"#),
+        (.attach(version: 1, session: nil), #"{"kind":"attach","protocol":1}"#),
+        (.attach(version: 1, session: session), #"{"kind":"attach","protocol":1,"session":"\#(session)"}"#),
         (.start(request: 7, recording: "rec_01JEXAMPLE", mode: .prompt), #"{"kind":"start","request":7,"recording":"rec_01JEXAMPLE","mode":"prompt"}"#),
         (.start(request: 8, recording: "rec_01JMEET", mode: .meeting), #"{"kind":"start","request":8,"recording":"rec_01JMEET","mode":"meeting"}"#),
         (.pause(request: 9, reason: .toggle), #"{"kind":"pause","request":9,"reason":"toggle"}"#),
@@ -22,9 +24,9 @@ final class SpeechWireTests: XCTestCase {
 
     /// Each reply and its exact line.
     static let replyFixtures: [(SpeechServiceReply, String)] = [
-        (.welcome(version: 1, recording: nil), #"{"kind":"welcome","protocol":1,"recording":null}"#),
-        (.welcome(version: 1, recording: paused),
-         #"{"kind":"welcome","protocol":1,"recording":{"id":"rec_01JEXAMPLE","mode":"prompt","phase":"paused","reason":"appClosed","speech_ms":42000}}"#),
+        (.welcome(version: 1, session: session, recording: nil), #"{"kind":"welcome","protocol":1,"session":"\#(session)","recording":null}"#),
+        (.welcome(version: 1, session: session, recording: paused),
+         #"{"kind":"welcome","protocol":1,"session":"\#(session)","recording":{"id":"rec_01JEXAMPLE","mode":"prompt","phase":"paused","reason":"appClosed","speech_ms":42000}}"#),
         (.state(request: 7, recording: listening),
          #"{"kind":"state","request":7,"recording":{"id":"rec_01JEXAMPLE","mode":"meeting","phase":"listening","reason":null,"speech_ms":1250}}"#),
         (.state(request: nil, recording: nil), #"{"kind":"state","request":null,"recording":null}"#),
@@ -46,6 +48,18 @@ final class SpeechWireTests: XCTestCase {
             XCTAssertEqual(String(decoding: SpeechWire.encode(reply), as: UTF8.self), line + "\n")
             XCTAssertEqual(SpeechWire.decodeReply(Array(line.utf8)), reply, line)
         }
+    }
+
+    /// Neither the capability, the session secret, nor caption text appears in a description.
+    func testDescriptionsHideSecretsAndText() {
+        let printed = [SpeechAppRequest.hello(version: 1, capability: Self.capability), .attach(version: 1, session: Self.session)].map { "\($0)" }
+            + [SpeechServiceReply.welcome(version: 1, session: Self.session, recording: nil), .caption(text: "private words")].map { "\($0)" }
+            + ["\(SpeechServiceCapability.mint())"]
+        for text in printed {
+            XCTAssertFalse(text.contains(Self.capability) || text.contains(Self.session) || text.contains("private words"), text)
+        }
+        XCTAssertTrue(printed[0].contains("<redacted>"))
+        XCTAssertEqual("\(SpeechAppRequest.attach(version: 1, session: nil))", "attach(version: 1, session: none)")
     }
 
     func testEveryRefusalCodeRoundTrips() {
@@ -84,7 +98,8 @@ final class SpeechWireTests: XCTestCase {
             #"{"kind":"state","request":1,"recording":{"id":"rec_01J","mode":"prompt","phase":"paused","reason":"bored","speech_ms":0}}"#,
             #"{"kind":"state","request":1,"recording":{"id":"rec_01J","mode":"prompt","phase":"paused","reason":null,"speech_ms":-1}}"#,
             #"{"kind":"state","request":1}"#,
-            #"{"kind":"welcome","protocol":1,"recording":"rec_01J"}"#,
+            #"{"kind":"welcome","protocol":1,"session":"x","recording":"rec_01J"}"#,
+            #"{"kind":"welcome","protocol":1,"recording":null}"#,
             #"{"kind":"refused","request":1,"code":"nope"}"#,
             #"{"kind":"level","peak_milli":1001}"#,
         ]

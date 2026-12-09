@@ -8,7 +8,8 @@ import Foundation
 // The app sends, each line with a `kind`:
 //
 //     {"kind":"hello","protocol":1,"capability":"<base64 of 32 bytes>"}   the app that started the service
-//     {"kind":"attach","protocol":1}                                      an app that returns later
+//     {"kind":"attach","protocol":1}                                      an app that returns to an orphaned recording
+//     {"kind":"attach","protocol":1,"session":"<base64 of 32 bytes>"}     the attached app reconnecting
 //     {"kind":"start","request":7,"recording":"rec_…","mode":"prompt"}
 //     {"kind":"pause","request":8,"reason":"toggle"}
 //     {"kind":"resume","request":9}
@@ -17,13 +18,16 @@ import Foundation
 //
 // The service answers:
 //
-//     {"kind":"welcome","protocol":1,"recording":{…}|null}
+//     {"kind":"welcome","protocol":1,"session":"<base64 of 32 bytes>","recording":{…}|null}
 //     {"kind":"state","request":7|null,"recording":{…}|null}
 //     {"kind":"refused","request":7|null,"code":"busy"}
 //
 // and later, for the recording bar and the terminal (not sent yet): `level` (`peak_milli`,
 // 0 to 1000) and `caption` (`text`). A recording's status is
 // `{"id":"rec_…","mode":"prompt","phase":"paused","reason":"appClosed"|null,"speech_ms":42000}`.
+//
+// The capability and the session secret are never logged: the descriptions of the types that
+// carry them print a placeholder.
 //
 // Lines are written with their keys in the order above. A reader takes keys in any order,
 // skips keys it does not know, and skips a line whose `kind` it does not know, so a later
@@ -43,8 +47,9 @@ public enum SpeechWire {
 public enum SpeechAppRequest: Sendable, Equatable {
     /// The app that started the service, presenting the one-time capability it handed over.
     case hello(version: Int, capability: String)
-    /// An app that comes back to a running service.
-    case attach(version: Int)
+    /// An app that comes back to a running service. `session` is the secret of the newest
+    /// `welcome`: needed only to take over from an app that is still attached.
+    case attach(version: Int, session: String?)
     case start(request: Int, recording: String, mode: RecordingMode)
     /// Only the person's own pause reasons are accepted from the app.
     case pause(request: Int, reason: RecordingPauseReason)
@@ -60,6 +65,22 @@ public enum SpeechAppRequest: Sendable, Equatable {
             return request
         case .hello, .attach, .unknown:
             return nil
+        }
+    }
+}
+
+extension SpeechAppRequest: CustomStringConvertible {
+    /// The request with its capability or session secret replaced by a placeholder.
+    public var description: String {
+        switch self {
+        case .hello(let version, _): return "hello(version: \(version), capability: <redacted>)"
+        case .attach(let version, let session): return "attach(version: \(version), session: \(session == nil ? "none" : "<redacted>"))"
+        case .start(let request, let recording, let mode): return "start(request: \(request), recording: \(recording), mode: \(mode.rawValue))"
+        case .pause(let request, let reason): return "pause(request: \(request), reason: \(reason.rawValue))"
+        case .resume(let request): return "resume(request: \(request))"
+        case .finish(let request): return "finish(request: \(request))"
+        case .status(let request): return "status(request: \(request))"
+        case .unknown(let kind): return "unknown(kind: \(kind))"
         }
     }
 }
@@ -101,11 +122,15 @@ public enum SpeechRefusal: String, Sendable, Equatable, CaseIterable {
     case failed
     /// Speech capture is switched off in this build.
     case switchedOff
+    /// Another app is attached, and `attach` did not carry its session secret.
+    case appAttached
 }
 
 /// What the service says to the app.
 public enum SpeechServiceReply: Sendable, Equatable {
-    case welcome(version: Int, recording: SpeechRecordingStatus?)
+    /// The app is attached. `session` is a new secret for this attachment, which the same app
+    /// presents in `attach` to take over its own connection.
+    case welcome(version: Int, session: String, recording: SpeechRecordingStatus?)
     /// The open recording, or nil when none is open; `request` names the request it answers.
     case state(request: Int?, recording: SpeechRecordingStatus?)
     case refused(request: Int?, code: SpeechRefusal)
@@ -117,6 +142,20 @@ public enum SpeechServiceReply: Sendable, Equatable {
     case unknown(kind: String)
 }
 
+extension SpeechServiceReply: CustomStringConvertible {
+    /// The reply with its session secret and caption text replaced by placeholders.
+    public var description: String {
+        switch self {
+        case .welcome(let version, _, let recording): return "welcome(version: \(version), session: <redacted>, recording: \(recording.map { "\($0)" } ?? "nil"))"
+        case .state(let request, let recording): return "state(request: \(request.map(String.init) ?? "nil"), recording: \(recording.map { "\($0)" } ?? "nil"))"
+        case .refused(let request, let code): return "refused(request: \(request.map(String.init) ?? "nil"), code: \(code.rawValue))"
+        case .level(let peak): return "level(peakMilli: \(peak))"
+        case .caption(let text): return "caption(<\(text.count) characters>)"
+        case .unknown(let kind): return "unknown(kind: \(kind))"
+        }
+    }
+}
+
 extension SpeechWire {
     // MARK: Encoding
 
@@ -125,8 +164,9 @@ extension SpeechWire {
         switch request {
         case .hello(let version, let capability):
             line.string("kind", "hello"); line.int("protocol", version); line.string("capability", capability)
-        case .attach(let version):
+        case .attach(let version, let session):
             line.string("kind", "attach"); line.int("protocol", version)
+            if let session { line.string("session", session) }
         case .start(let request, let recording, let mode):
             line.string("kind", "start"); line.int("request", request); line.string("recording", recording); line.string("mode", mode.rawValue)
         case .pause(let request, let reason):
@@ -146,8 +186,8 @@ extension SpeechWire {
     public static func encode(_ reply: SpeechServiceReply) -> [UInt8] {
         var line = JSONLine()
         switch reply {
-        case .welcome(let version, let recording):
-            line.string("kind", "welcome"); line.int("protocol", version); line.status("recording", recording)
+        case .welcome(let version, let session, let recording):
+            line.string("kind", "welcome"); line.int("protocol", version); line.string("session", session); line.status("recording", recording)
         case .state(let request, let recording):
             line.string("kind", "state"); line.optionalInt("request", request); line.status("recording", recording)
         case .refused(let request, let code):
@@ -173,7 +213,7 @@ extension SpeechWire {
             return .hello(version: version, capability: capability)
         case "attach":
             guard let version = frame.version else { return nil }
-            return .attach(version: version)
+            return .attach(version: version, session: frame.session)
         case "start":
             guard let request = frame.validRequest, let id = frame.recordingId, RecordingFolder.isRecordingId(id),
                   let mode = frame.mode.flatMap(RecordingMode.init(rawValue:))
@@ -198,8 +238,8 @@ extension SpeechWire {
         guard let frame = Frame.decode(line) else { return nil }
         switch frame.kind {
         case "welcome":
-            guard let version = frame.version, let recording = frame.recordingStatus else { return nil }
-            return .welcome(version: version, recording: recording.value)
+            guard let version = frame.version, let session = frame.session, let recording = frame.recordingStatus else { return nil }
+            return .welcome(version: version, session: session, recording: recording.value)
         case "state":
             guard frame.requestIsValidOrAbsent, let recording = frame.recordingStatus else { return nil }
             return .state(request: frame.request, recording: recording.value)
@@ -234,6 +274,7 @@ extension SpeechWire {
         var kind: String
         var version: Int?
         var capability: String?
+        var session: String?
         var request: Int?
         var recording: RecordingValue?
         var mode: String?
@@ -262,7 +303,7 @@ extension SpeechWire {
         enum CodingKeys: String, CodingKey {
             case kind
             case version = "protocol"
-            case capability, request, recording, mode, reason, code, peak_milli, text
+            case capability, session, request, recording, mode, reason, code, peak_milli, text
         }
 
         /// As synthesised, except that a `recording` of null is kept apart from no `recording`.
@@ -271,6 +312,7 @@ extension SpeechWire {
             kind = try container.decode(String.self, forKey: .kind)
             version = try container.decodeIfPresent(Int.self, forKey: .version)
             capability = try container.decodeIfPresent(String.self, forKey: .capability)
+            session = try container.decodeIfPresent(String.self, forKey: .session)
             request = try container.decodeIfPresent(Int.self, forKey: .request)
             if container.contains(.recording) {
                 recording = try container.decodeNil(forKey: .recording) ? .null : container.decode(RecordingValue.self, forKey: .recording)

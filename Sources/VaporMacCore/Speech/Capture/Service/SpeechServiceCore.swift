@@ -9,12 +9,17 @@
 //   passes must say `hello` or `attach` within 2 s, as its first line, or it is closed.
 // - The capability is consumed by the first `hello` that matches. A later `hello` is a
 //   replay: closed. A wrong one: closed.
+// - Each `welcome` carries a new session secret for the app it attaches.
 // - `attach` is how a returning app comes back. It is accepted only after the capability was
-//   consumed, from a peer that passed the check; the newest app wins, and the older
-//   connection is closed. The recording keeps its state: a paused recording stays paused.
+//   consumed, from a peer that passed the check, and only while no app is attached (the
+//   recording is orphaned). While an app is attached, `attach` takes over only with the
+//   secret of that app's newest `welcome`: the same app reconnecting wins; any other peer,
+//   even one signed like the app, is refused with `appAttached` and closed, and the attached
+//   app is not disturbed. The recording keeps its state: a paused recording stays paused.
 // - When the app's connection goes and no app returns: after 10 s a listening recording is
-//   paused with `appClosed` ("Paused while Vapor was closed"), and 60 s after that, with
-//   nothing listening, the service exits.
+//   paused with `appClosed` ("Paused while Vapor was closed"); if that pause does not take,
+//   the recorder is shut down at once. 60 s after the pause the service exits, whatever the
+//   recorder reports.
 
 /// One connection of the service.
 public struct SpeechConnectionId: Sendable, Hashable, CustomStringConvertible {
@@ -93,7 +98,10 @@ public final class SpeechServiceCore {
 
     private let recorder: SpeechServiceRecorder
     private let clock: SpeechServiceClock
+    private let makeSecret: () -> SpeechSessionSecret
     private var capability: SpeechServiceCapability?
+    /// The secret of the newest `welcome`, while an app is attached.
+    private var session: SpeechSessionSecret?
     private var phaseValue: Phase
     private var connections: [SpeechConnectionId: Connection] = [:]
     private var lastReported: SpeechRecordingStatus?
@@ -101,12 +109,21 @@ public final class SpeechServiceCore {
     /// Counts, for tests and diagnostics; no audio or text is kept.
     public private(set) var refusedPeers = 0
     public private(set) var refusedHellos = 0
+    public private(set) var refusedAttaches = 0
 
-    /// A service that received `capability` now.
-    public init(capability: SpeechServiceCapability, recorder: SpeechServiceRecorder, clock: SpeechServiceClock) {
+    /// A service that received `capability` now. Session secrets come from the system's
+    /// secure random source.
+    public convenience init(capability: SpeechServiceCapability, recorder: SpeechServiceRecorder, clock: SpeechServiceClock) {
+        self.init(capability: capability, recorder: recorder, clock: clock, makeSecret: { SpeechSessionSecret.mint() })
+    }
+
+    /// Any source of session secrets, for tests.
+    init(capability: SpeechServiceCapability, recorder: SpeechServiceRecorder, clock: SpeechServiceClock,
+         makeSecret: @escaping () -> SpeechSessionSecret) {
         self.capability = capability
         self.recorder = recorder
         self.clock = clock
+        self.makeSecret = makeSecret
         phaseValue = .awaitingApp(deadline: clock.monotonicMs() + SpeechServiceCapability.presentationMs)
     }
 
@@ -125,7 +142,7 @@ public final class SpeechServiceCore {
     }
 
     /// Whether the capability is still waiting for its `hello`.
-    public var capabilityConsumed: Bool { capability == nil }
+    public private(set) var capabilityConsumed = false
 
     public var connectionCount: Int { connections.count }
 
@@ -169,6 +186,8 @@ public final class SpeechServiceCore {
     public func disconnected(_ id: SpeechConnectionId) -> [SpeechServiceOutput] {
         guard connections.removeValue(forKey: id) != nil else { return [] }
         if case .attached(id) = phaseValue {
+            session?.wipe()
+            session = nil
             phaseValue = .orphaned(since: clock.monotonicMs(), pausedAt: nil)
         }
         return []
@@ -189,11 +208,14 @@ public final class SpeechServiceCore {
             if now >= deadline { return out + exit(.noApp) }
         case .orphaned(let since, nil):
             if now - since >= Self.orphanPauseMs {
-                if recorder.status?.phase == .listening { _ = recorder.pause(.appClosed) }
+                if recorder.status?.phase == .listening {
+                    // A pause that does not take must not leave the microphone open.
+                    if recorder.pause(.appClosed) != nil || recorder.status?.phase == .listening { recorder.shutdown() }
+                }
                 phaseValue = .orphaned(since: since, pausedAt: now)
             }
         case .orphaned(_, let pausedAt?):
-            if now - pausedAt >= Self.orphanExitMs, recorder.status?.phase != .listening { return out + exit(.orphaned) }
+            if now - pausedAt >= Self.orphanExitMs { return out + exit(.orphaned) }
         case .attached(let app):
             let status = recorder.status
             if status != lastReported {
@@ -210,20 +232,33 @@ public final class SpeechServiceCore {
         switch request {
         case .hello(let version, let text)?:
             guard version == SpeechWire.version else { return [.send(id, .refused(request: nil, code: .version))] + drop(id) }
-            guard case .awaitingApp = phaseValue, let expected = capability, let presented = SpeechServiceCapability(wireText: text),
+            guard case .awaitingApp = phaseValue, let expected = capability, var presented = SpeechServiceCapability(wireText: text),
                   expected.matches(presented)
             else {
                 refusedHellos += 1
                 return drop(id)
             }
+            presented.wipe()
+            capability?.wipe()
             capability = nil
+            capabilityConsumed = true
             return becomeApp(id)
-        case .attach(let version)?:
+        case .attach(let version, let text)?:
             guard version == SpeechWire.version else { return [.send(id, .refused(request: nil, code: .version))] + drop(id) }
-            guard capability == nil else { return drop(id) }
+            guard capabilityConsumed else { return drop(id) }
             switch phaseValue {
-            case .attached, .orphaned: return becomeApp(id)
-            case .awaitingApp, .exited: return drop(id)
+            case .orphaned:
+                return becomeApp(id)
+            case .attached:
+                // Only the attached app, by the secret of its newest `welcome`, takes over.
+                guard let expected = session, let text, var presented = SpeechSessionSecret(wireText: text), expected.matches(presented) else {
+                    refusedAttaches += 1
+                    return [.send(id, .refused(request: nil, code: .appAttached))] + drop(id)
+                }
+                presented.wipe()
+                return becomeApp(id)
+            case .awaitingApp, .exited:
+                return drop(id)
             }
         default:
             return drop(id)
@@ -235,9 +270,12 @@ public final class SpeechServiceCore {
         if case .attached(let old) = phaseValue, old != id { out += drop(old) }
         connections[id]?.isApp = true
         phaseValue = .attached(id)
+        session?.wipe()
+        let secret = makeSecret()
+        session = secret
         let status = recorder.status
         lastReported = status
-        out.append(.send(id, .welcome(version: SpeechWire.version, recording: status)))
+        out.append(.send(id, .welcome(version: SpeechWire.version, session: secret.wireText, recording: status)))
         return out
     }
 
@@ -280,6 +318,10 @@ public final class SpeechServiceCore {
 
     private func exit(_ reason: SpeechServiceExit) -> [SpeechServiceOutput] {
         recorder.shutdown()
+        session?.wipe()
+        session = nil
+        capability?.wipe()
+        capability = nil
         let out = connections.keys.sorted { $0.value < $1.value }.map { SpeechServiceOutput.close($0) }
         connections.removeAll()
         phaseValue = .exited(reason)

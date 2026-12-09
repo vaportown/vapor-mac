@@ -14,8 +14,15 @@ import Glibc
 // anyone until a peer that passes the code-signature check says `hello` with these bytes,
 // within 10 s of the service starting. The first such `hello` consumes it; any later
 // `hello` (a replay) is refused and its connection closed. An app that returns to a running
-// service says `attach`, which is accepted only from a peer that passes the same check and
-// only after the capability was consumed.
+// service says `attach`, which is accepted only from a peer that passes the same check, only
+// after the capability was consumed, and only while no app is attached, unless it carries the
+// session secret the service gave the attached app in its newest `welcome` (the same app
+// reconnecting). The secret has the capability's form: 32 random bytes, compared in constant
+// time, never logged, and new at every `welcome`.
+//
+// Buffers that held the bytes are zeroed when the code is done with them, as far as Swift
+// lets it: an array the code still uniquely owns is zeroed in place; copies made by the
+// runtime are not reachable from here.
 
 /// The one-time capability the app hands the speech service.
 public struct SpeechServiceCapability: Sendable, CustomStringConvertible {
@@ -27,7 +34,7 @@ public struct SpeechServiceCapability: Sendable, CustomStringConvertible {
     /// How long the service waits for the app's `hello` before it exits.
     public static let presentationMs: Int64 = 10_000
 
-    let bytes: [UInt8]
+    private(set) var bytes: [UInt8]
 
     init?(bytes: [UInt8]) {
         guard bytes.count == Self.byteCount else { return nil }
@@ -64,6 +71,7 @@ public struct SpeechServiceCapability: Sendable, CustomStringConvertible {
 
     /// Compares in time that does not depend on where the bytes differ.
     func matches(_ other: SpeechServiceCapability) -> Bool {
+        guard bytes.count == Self.byteCount, other.bytes.count == Self.byteCount else { return false }
         var difference: UInt8 = 0
         for index in 0..<Self.byteCount { difference |= bytes[index] ^ other.bytes[index] }
         return difference == 0
@@ -71,7 +79,19 @@ public struct SpeechServiceCapability: Sendable, CustomStringConvertible {
 
     /// Never the bytes.
     public var description: String { "SpeechServiceCapability(redacted)" }
+
+    /// Zeroes the bytes this value holds; it matches nothing after.
+    mutating func wipe() {
+        bytes.withUnsafeMutableBufferPointer { buffer in
+            for index in buffer.indices { buffer[index] = 0 }
+        }
+        bytes = []
+    }
 }
+
+/// The secret a `welcome` gives the attached app, which the same app presents to take over its
+/// own connection. Same form and handling as the capability.
+public typealias SpeechSessionSecret = SpeechServiceCapability
 
 /// A monotonic clock in milliseconds, for deadlines. Tests give a stub.
 public protocol SpeechServiceClock: AnyObject {
@@ -118,6 +138,7 @@ public enum SpeechServiceBoot {
         guard flags >= 0, fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0 else { return .failure(.readFailed(errno)) }
         let start = clock.monotonicMs()
         var buffer = [UInt8](repeating: 0, count: SpeechServiceCapability.byteCount + 1)
+        defer { buffer.withUnsafeMutableBufferPointer { for index in $0.indices { $0[index] = 0 } } }
         var received = 0
         while true {
             let remaining = deadlineMs - (clock.monotonicMs() - start)
@@ -188,6 +209,12 @@ public enum SpeechServiceLauncher {
         // Neither end reaches any other child; the file action below gives the read end to
         // this one as descriptor 3 only. The read end is moved above 9 first: a file action
         // that duplicates descriptor 3 onto itself would leave it closed at exec.
+        //
+        // Darwin has no `pipe2`, so close-on-exec is set just after `pipe`. A spawn on another
+        // thread in that window that does not close stray descriptors by default could
+        // inherit an end; the app starts children only through Foundation's `Process` and
+        // `POSIX_SPAWN_CLOEXEC_DEFAULT`, which pass none. Either leak fails closed: a held
+        // write end times the service out, a taken read end makes its read short.
         _ = fcntl(ends[0], F_SETFD, FD_CLOEXEC)
         let writeEnd = ends[1]
         _ = fcntl(writeEnd, F_SETFD, FD_CLOEXEC)

@@ -34,7 +34,10 @@ final class SpeechServiceRunnerTests: XCTestCase {
         XCTAssertNotNil(runner.adopt(descriptor: end))
         peer.send(.hello(version: 1, capability: capability.wireText))
         runner.step(timeoutMs: 0)
-        XCTAssertEqual(peer.replies().first, .welcome(version: 1, recording: nil))
+        guard case .welcome(1, _, nil)? = peer.replies().first else {
+            XCTFail("no welcome")
+            return peer
+        }
         return peer
     }
 
@@ -243,14 +246,74 @@ final class SpeechServiceRunnerTests: XCTestCase {
 
         let (second, end) = try StubPeer.pair()
         service.adopt(descriptor: end)
-        second.send(.attach(version: 1))
+        second.send(.attach(version: 1, session: nil))
         service.step(timeoutMs: 0)
-        guard case .welcome(1, let status?)? = second.replies().first else { return XCTFail("no welcome") }
+        guard case .welcome(1, _, let status?)? = second.replies().first else { return XCTFail("no welcome") }
         XCTAssertEqual(status.id, "rec_01JRESTART")
         XCTAssertEqual(status.phase, .listening)
         XCTAssertEqual(service.core.phase, .attached)
         clock.advance(SpeechServiceCore.orphanPauseMs)
         service.step(timeoutMs: 0)
         XCTAssertTrue(rig.source.isOpen)
+    }
+
+    // MARK: Many peers at once
+
+    /// A connection made without blocking, which may fail when the backlog is full.
+    private func knock() -> Int32? {
+        #if canImport(Darwin)
+        let client = socket(AF_UNIX, SOCK_STREAM, 0)
+        #else
+        let client = socket(AF_UNIX, Int32(SOCK_STREAM.rawValue), 0)
+        #endif
+        guard client >= 0, fcntl(client, F_SETFL, O_NONBLOCK) == 0, var address = try? SocketAddress(path: paths.socketPath) else { return nil }
+        guard address.withPointer({ connect(client, $0, $1) }) == 0 else {
+            _ = closeDescriptor(client)
+            return nil
+        }
+        return client
+    }
+
+    /// One step takes at most 16 peers from the backlog, and a peer that arrives while the
+    /// rules hold their most connections is closed before the check runs.
+    func testAStepChecksOnlyWhatItCanHold() throws {
+        let verifier = StubVerifier()
+        let service = try runner(StubRecorder(), verifier: verifier)
+        var clients: [Int32] = []
+        defer { for client in clients { _ = closeDescriptor(client) } }
+        for _ in 0..<8 { if let client = knock() { clients.append(client) } }
+        XCTAssertGreaterThanOrEqual(clients.count, 5)
+        service.step(timeoutMs: 0)
+        XCTAssertEqual(verifier.checks, SpeechServiceCore.maxConnections, "only the peers that fit were checked")
+        XCTAssertEqual(service.core.connectionCount, SpeechServiceCore.maxConnections)
+        XCTAssertLessThanOrEqual(service.core.refusedPeers, SpeechServiceRunner.maxAcceptsPerStep)
+    }
+
+    /// When refusals fill a window, the backlog is left for the rest of the window.
+    func testAFloodOfRefusedPeersIsLeftInTheBacklogUntilTheWindowEnds() throws {
+        let verifier = StubVerifier(.refused(.notTheApp(-67050)))
+        let service = try runner(StubRecorder(), verifier: verifier)
+        var clients: [Int32] = []
+        defer { for client in clients { _ = closeDescriptor(client) } }
+        for _ in 0..<20 {
+            for _ in 0..<8 { if let client = knock() { clients.append(client) } }
+            service.step(timeoutMs: 0)
+        }
+        XCTAssertEqual(service.core.refusedPeers, SpeechServiceRunner.maxRefusalsPerWindow)
+        XCTAssertEqual(verifier.checks, SpeechServiceRunner.maxRefusalsPerWindow)
+        clock.advance(SpeechServiceRunner.refusalWindowMs)
+        service.step(timeoutMs: 0)
+        XCTAssertGreaterThan(verifier.checks, SpeechServiceRunner.maxRefusalsPerWindow, "a new window takes the backlog again")
+    }
+
+    /// The app's connection to the service is close-on-exec from the start.
+    func testTheAppsConnectionIsCloseOnExec() throws {
+        let service = try runner(StubRecorder())
+        let client = try SpeechSocketClient.connect(paths)
+        defer { _ = closeDescriptor(client) }
+        XCTAssertNotEqual(fcntl(client, F_GETFD) & FD_CLOEXEC, 0)
+        service.step(timeoutMs: 0)
+        XCTAssertEqual(service.core.connectionCount, 1)
+        XCTAssertThrowsError(try SpeechSocketClient.connect(XCTUnwrap(SpeechServicePaths(stateFolder: folder.sub("none")))))
     }
 }

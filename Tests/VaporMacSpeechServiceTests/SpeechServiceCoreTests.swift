@@ -8,13 +8,26 @@ final class SpeechServiceCoreTests: XCTestCase {
     private var recorder: StubRecorder!
     private var capability: SpeechServiceCapability!
     private var core: SpeechServiceCore!
+    /// Every session secret the service issued, oldest first.
+    private var issued: [SpeechSessionSecret] = []
 
     override func setUp() {
         clock = StubServiceClock()
         recorder = StubRecorder()
         var generator = SeededGenerator(state: 11)
         capability = SpeechServiceCapability.mint(using: &generator)
-        core = SpeechServiceCore(capability: capability, recorder: recorder, clock: clock)
+        issued = []
+        var secrets = SeededGenerator(state: 12)
+        core = SpeechServiceCore(capability: capability, recorder: recorder, clock: clock) { [unowned self] in
+            let secret = SpeechSessionSecret.mint(using: &secrets)
+            self.issued.append(secret)
+            return secret
+        }
+    }
+
+    /// The `welcome` the service just sent, with the newest secret.
+    private func welcome(_ recording: SpeechRecordingStatus?) -> SpeechServiceReply {
+        .welcome(version: 1, session: issued.last!.wireText, recording: recording)
     }
 
     private let a = SpeechConnectionId(1), b = SpeechConnectionId(2), c = SpeechConnectionId(3)
@@ -26,7 +39,7 @@ final class SpeechServiceCoreTests: XCTestCase {
     /// Connects `id` as the app that started the service.
     private func attachApp(_ id: SpeechConnectionId) {
         XCTAssertEqual(core.connected(id, verdict: .app), [])
-        XCTAssertEqual(say(id, .hello(version: 1, capability: capability.wireText)), [.send(id, .welcome(version: 1, recording: nil))])
+        XCTAssertEqual(say(id, .hello(version: 1, capability: capability.wireText)), [.send(id, welcome(nil))])
         XCTAssertEqual(core.phase, .attached)
     }
 
@@ -83,7 +96,7 @@ final class SpeechServiceCoreTests: XCTestCase {
 
     func testAttachBeforeTheHelloIsRefused() {
         _ = core.connected(a, verdict: .app)
-        XCTAssertEqual(say(a, .attach(version: 1)), [.close(a)])
+        XCTAssertEqual(say(a, .attach(version: 1, session: nil)), [.close(a)])
         XCTAssertEqual(core.phase, .awaitingApp)
     }
 
@@ -214,7 +227,7 @@ final class SpeechServiceCoreTests: XCTestCase {
         clock.advance(9_000)
         XCTAssertEqual(core.tick(), [])
         _ = core.connected(b, verdict: .app)
-        XCTAssertEqual(say(b, .attach(version: 1)), [.send(b, .welcome(version: 1, recording: recorder.status))])
+        XCTAssertEqual(say(b, .attach(version: 1, session: nil)), [.send(b, welcome(recorder.status))])
         XCTAssertEqual(recorder.status?.phase, .listening)
         clock.advance(120_000)
         XCTAssertEqual(core.tick(), [])
@@ -230,7 +243,7 @@ final class SpeechServiceCoreTests: XCTestCase {
         _ = core.tick()
         _ = core.connected(b, verdict: .app)
         let paused = SpeechRecordingStatus(id: "rec_01JTEST", mode: .meeting, phase: .paused, reason: .appClosed, speechMs: 0)
-        XCTAssertEqual(say(b, .attach(version: 1)), [.send(b, .welcome(version: 1, recording: paused))])
+        XCTAssertEqual(say(b, .attach(version: 1, session: nil)), [.send(b, welcome(paused))])
         XCTAssertEqual(core.tick(), [])
         XCTAssertEqual(recorder.calls, ["start", "pause:appClosed"], "nothing resumes by itself")
         XCTAssertEqual(say(b, .resume(request: 2)).count, 1)
@@ -248,11 +261,118 @@ final class SpeechServiceCoreTests: XCTestCase {
         XCTAssertEqual(recorder.status?.reason, .appClosed)
     }
 
-    func testTheNewestAppWins() {
+    /// If the pause does not take, the recorder is shut down at once and the service still
+    /// exits at its deadline, whatever the recorder reports.
+    func testAnOrphanWhosePauseFailsIsShutDownAndTheServiceStillExits() {
         attachApp(a)
+        _ = say(a, .start(request: 1, recording: "rec_01JTEST", mode: .meeting))
+        recorder.stuck = true
+        _ = core.disconnected(a)
+        clock.advance(SpeechServiceCore.orphanPauseMs)
+        XCTAssertEqual(core.tick(), [])
+        XCTAssertEqual(recorder.calls, ["start", "pause:appClosed", "shutdown"])
+        XCTAssertEqual(recorder.status?.phase, .listening, "the stub still says listening")
+        clock.advance(SpeechServiceCore.orphanExitMs)
+        XCTAssertEqual(core.tick(), [.exit(.orphaned)])
+        XCTAssertEqual(core.phase, .exited(.orphaned))
+    }
+
+    // MARK: Who may take over a live recording
+
+    /// The attached app reconnecting with the secret of its newest `welcome` takes over; the
+    /// secret is new at every `welcome`, so the old one opens nothing.
+    func testTheSameAppReconnectingWithItsSecretWins() {
+        attachApp(a)
+        _ = say(a, .start(request: 1, recording: "rec_01JTEST", mode: .prompt))
+        let first = issued.last!.wireText
         _ = core.connected(b, verdict: .app)
-        XCTAssertEqual(say(b, .attach(version: 1)), [.close(a), .send(b, .welcome(version: 1, recording: nil))])
+        XCTAssertEqual(say(b, .attach(version: 1, session: first)), [.close(a), .send(b, welcome(recorder.status))])
         XCTAssertEqual(core.appConnection, b)
+        XCTAssertNotEqual(issued.last!.wireText, first)
         XCTAssertEqual(say(a, .status(request: 1)), [], "the old connection is gone")
+        _ = core.connected(c, verdict: .app)
+        XCTAssertEqual(say(c, .attach(version: 1, session: first)), [.send(c, .refused(request: nil, code: .appAttached)), .close(c)])
+        XCTAssertEqual(core.appConnection, b)
+    }
+
+    /// A second peer that passes the check (a second signed copy of the app) without the
+    /// secret is refused with `appAttached`, and the attached app is not disturbed.
+    func testASecondSignedCopyWithoutTheSecretIsRefused() {
+        attachApp(a)
+        _ = say(a, .start(request: 1, recording: "rec_01JTEST", mode: .prompt))
+        var other = SeededGenerator(state: 99)
+        for (offset, session) in [nil, SpeechSessionSecret.mint(using: &other).wireText, capability.wireText, "not base64"].enumerated() {
+            let id = SpeechConnectionId(20 + offset)
+            _ = core.connected(id, verdict: .app)
+            XCTAssertEqual(say(id, .attach(version: 1, session: session)), [.send(id, .refused(request: nil, code: .appAttached)), .close(id)])
+            XCTAssertEqual(say(id, .pause(request: 2, reason: .toggle)), [])
+        }
+        XCTAssertEqual(core.refusedAttaches, 4)
+        XCTAssertEqual(core.appConnection, a)
+        XCTAssertEqual(recorder.calls, ["start"])
+        XCTAssertEqual(say(a, .status(request: 3)), [.send(a, .state(request: 3, recording: recorder.status))])
+    }
+
+    /// No sequence of requests from peers that pass the check but lack the attached app's
+    /// secret changes a live recording, keeps a connection, or gets anything but a refusal.
+    func testNoPeerWithoutTheSecretChangesALiveRecording() {
+        var random = SeededGenerator(state: 2_024)
+        var refusedAttaches = 0
+        defer { XCTAssertGreaterThan(refusedAttaches, 1_000, "the runs tried many takeovers") }
+        for run in 0..<300 {
+            defer { refusedAttaches += core.refusedAttaches }
+            setUp()
+            attachApp(a)
+            _ = say(a, .start(request: 1, recording: "rec_01JLIVE", mode: .meeting))
+            // The app reconnects once with its secret, so an old secret exists to replay.
+            let old = issued.last!.wireText
+            _ = core.connected(b, verdict: .app)
+            _ = say(b, .attach(version: 1, session: old))
+            if run % 2 == 1 { _ = say(b, .pause(request: 2, reason: .toggle)) }
+            let baseline = (recorder.calls, recorder.status, core.appConnection)
+            var wrong = SeededGenerator(state: UInt64(run) + 5_000)
+            let wrongSecret = SpeechSessionSecret.mint(using: &wrong).wireText
+            var peers: [SpeechConnectionId] = []
+            for step in 0..<40 {
+                let roll = Int(random.next() % 14)
+                if roll < 3 || peers.isEmpty {
+                    let id = SpeechConnectionId(100 + run * 100 + step)
+                    if core.connected(id, verdict: random.next() % 4 == 0 ? .refused(.notTheApp(-67050)) : .app).isEmpty { peers.append(id) }
+                    continue
+                }
+                let peer = peers[Int(random.next() % UInt64(peers.count))]
+                let requests: [SpeechAppRequest] = [
+                    .attach(version: 1, session: nil), .attach(version: 1, session: old), .attach(version: 1, session: wrongSecret),
+                    .attach(version: 2, session: nil), .hello(version: 1, capability: capability.wireText), .hello(version: 1, capability: wrongSecret),
+                    .start(request: 3, recording: "rec_01JOTHER", mode: .prompt), .pause(request: 4, reason: .toggle),
+                    .pause(request: 5, reason: .appClosed), .resume(request: 6), .finish(request: 7), .status(request: 8),
+                ]
+                var outputs: [SpeechServiceOutput]
+                switch roll {
+                case 13: outputs = core.disconnected(peer); peers.removeAll { $0 == peer }
+                case 12: clock.advance(Int64(random.next() % 3_000)); outputs = core.tick()
+                default:
+                    // Half the lines are handshakes, the first line a peer must send.
+                    let pick = random.next() % 2 == 0 ? Int(random.next() % 6) : Int(random.next() % UInt64(requests.count))
+                    outputs = say(peer, requests[pick])
+                }
+                for output in outputs {
+                    switch output {
+                    case .send(let id, let reply):
+                        if id == b { continue }
+                        XCTAssertTrue(reply == .refused(request: nil, code: .appAttached) || reply == .refused(request: nil, code: .version),
+                                      "run \(run) step \(step): \(reply)")
+                    case .close(let id):
+                        XCTAssertNotEqual(id, b, "run \(run) step \(step)")
+                        peers.removeAll { $0 == id }
+                    case .exit: XCTFail("run \(run) step \(step): exit")
+                    }
+                }
+                XCTAssertEqual(recorder.calls, baseline.0, "run \(run) step \(step)")
+                XCTAssertEqual(recorder.status, baseline.1, "run \(run) step \(step)")
+                XCTAssertEqual(core.appConnection, baseline.2, "run \(run) step \(step)")
+                if recorder.calls != baseline.0 || core.appConnection != baseline.2 { return }
+            }
+        }
     }
 }

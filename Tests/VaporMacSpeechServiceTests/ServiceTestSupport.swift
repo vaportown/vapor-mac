@@ -34,10 +34,12 @@ final class StubVerifier: SpeechPeerVerifier {
 
 /// A recorder that keeps a status and counts what it was asked.
 final class StubRecorder: SpeechServiceRecorder {
-    private(set) var status: SpeechRecordingStatus?
+    var status: SpeechRecordingStatus?
     private(set) var starts = 0
     private(set) var calls: [String] = []
     var refuseStart: SpeechRefusal?
+    /// A recorder whose pause and shutdown fail and whose phase stays listening.
+    var stuck = false
 
     func start(id: String, mode: RecordingMode) -> SpeechRefusal? {
         calls.append("start")
@@ -49,6 +51,7 @@ final class StubRecorder: SpeechServiceRecorder {
 
     func pause(_ reason: RecordingPauseReason) -> SpeechRefusal? {
         calls.append("pause:\(reason.rawValue)")
+        if stuck { return .failed }
         guard status?.phase == .listening else { return .notListening }
         status?.phase = .paused
         status?.reason = reason
@@ -74,7 +77,7 @@ final class StubRecorder: SpeechServiceRecorder {
 
     func shutdown() {
         calls.append("shutdown")
-        if status?.phase == .listening {
+        if !stuck, status?.phase == .listening {
             status?.phase = .paused
             status?.reason = .appClosed
         }

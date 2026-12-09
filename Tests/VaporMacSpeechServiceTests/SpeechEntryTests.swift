@@ -8,11 +8,14 @@ import Glibc
 #endif
 
 /// Every way to start a recording, listed, and each refused unless it comes from the app the
-/// person is using. The service's own entries are run; the rest of the repository is read as
-/// source, so a new way in fails this test until it is listed here with its guard.
+/// person is using. The service's own entries are run here. The rest of the repository is
+/// read by `scripts/check-capture-entries.py` (every source language, vendored code
+/// included, and the Info.plist keys) and the built app's imports by its `--binary` mode in
+/// CI; `Self.entries` names, for each way in, what stops it and which check holds it.
 ///
-/// Out of this repository's reach, and checked where they live: the daemon's routes, the CLI's
-/// verbs, trigger actions, and plugin hooks (none may start, resume, or extend a recording).
+/// Out of this repository's reach, and enumerated by the slices that add them: the daemon's
+/// routes (`PUT /v2/recordings` included), the command line's verbs, trigger actions, plugin
+/// hooks, the terminal's key and socket, and today's callers of `ml.sock`.
 final class SpeechEntryTests: XCTestCase {
     private func pipeEnds() throws -> (read: Int32, write: Int32) {
         var ends: [Int32] = [-1, -1]
@@ -75,7 +78,7 @@ final class SpeechEntryTests: XCTestCase {
         let attempts: [[SpeechAppRequest]] = [
             [.start(request: 1, recording: "rec_01JAGENT", mode: .meeting)],
             [.hello(version: 1, capability: SpeechServiceCapability.mint(using: &other).wireText), .start(request: 1, recording: "rec_01JAGENT", mode: .prompt)],
-            [.attach(version: 1), .resume(request: 1)],
+            [.attach(version: 1, session: nil), .resume(request: 1)],
         ]
         for attempt in attempts {
             let (peer, end) = try StubPeer.pair()
@@ -112,11 +115,31 @@ final class SpeechEntryTests: XCTestCase {
         XCTAssertTrue(replay.closed)
         XCTAssertEqual(recorder.starts, 0)
 
-        // 7. The service serves one socket. The terminal's socket comes with terminal voice
+        // 7. Another copy of the same signed binary while the app is attached: `--dictate-prompt`
+        //    from a terminal, a render, or a second launch. It passes the signature check, but
+        //    it holds neither the capability nor the attached app's session secret: refused
+        //    with `appAttached`, and the app keeps its connection.
+        recorder.status = SpeechRecordingStatus(id: "rec_01JLIVE", mode: .prompt, phase: .listening, reason: nil, speechMs: 0)
+        let callsBefore = recorder.calls
+        var guesser = SeededGenerator(state: 78)
+        for session in [nil, SpeechSessionSecret.mint(using: &guesser).wireText] {
+            let (copy, copyEnd) = try StubPeer.pair()
+            replayService.adopt(descriptor: copyEnd)
+            copy.send(.attach(version: 1, session: session))
+            copy.send(.pause(request: 1, reason: .toggle))
+            replayService.step(timeoutMs: 0)
+            XCTAssertEqual(copy.replies(), [.refused(request: nil, code: .appAttached)])
+            XCTAssertTrue(copy.closed)
+        }
+        XCTAssertFalse(app.closed)
+        XCTAssertEqual(replayService.core.phase, .attached)
+        XCTAssertEqual(recorder.calls, callsBefore)
+
+        // 8. The service serves one socket. The terminal's socket comes with terminal voice
         //    through the app, and passes requests to the app; it starts nothing itself.
         XCTAssertEqual(replayService.socketNames, [SpeechServicePaths.socketName])
 
-        // 8. In the shipped build, nothing runs at all.
+        // 9. In the shipped build, nothing runs at all.
         XCTAssertThrowsError(try SpeechServiceBoot.start(.off, configuration: configuration, descriptor: readEnd, verifier: StubVerifier(),
                                                          recorder: recorder, clock: clock)) {
             XCTAssertEqual($0 as? SpeechServiceStartFailure, .service(.switchedOff))
@@ -124,171 +147,70 @@ final class SpeechEntryTests: XCTestCase {
     }
 
     /// The retired terminal entry prints one line and starts nothing. Today's entry still
-    /// records for the terminal; the source check below pins where it is.
+    /// records for the terminal; the source scan pins where it is.
     func testTheRetiredTerminalEntrySaysToUpdate() {
         XCTAssertEqual(SpeechWire.decodeReply(RetiredDictationEntry.line.dropLast()), .unknown(kind: "error"))
         XCTAssertTrue(String(decoding: RetiredDictationEntry.line, as: UTF8.self).contains(RetiredDictationEntry.message))
     }
 
-    // MARK: The rest of the repository
+    // MARK: Every way in
 
-    /// Each way to open the microphone or to ask for a recording, and the files it is in. A
-    /// file missing from a list, or a new file, fails: list it here with the person's action
-    /// that guards it.
-    static let pinnedUses: [String: Set<String>] = [
-        // Today's engine, and the three places that start it: the person's dictation key or
-        // button in the Mac app, the person's hold in the phone app, and `--dictate-prompt`,
-        // which the speech service retires.
-        "startMicrophoneCapture": ["Sources/VaporML/RealtimeDictationEngine.swift", "Sources/VaporApp/SpeechCapture.swift",
-                                   "Sources/VaporIOS/IOSTasksView.swift", "Sources/VaporML/TerminalDictation.swift"],
-        // The microphone taps: today's engine and chunked capture's Mac source (switched off).
-        "installTap": ["Sources/VaporML/RealtimeDictationEngine.swift", "Sources/VaporML/ChunkedCaptureMac.swift"],
-        // `--dictate-prompt`: its runner and the one launch check that reaches it.
-        "TerminalDictation": ["Sources/VaporML/TerminalDictation.swift", "Sources/VaporApp/AppDelegate.swift"],
-        // The phone's record permission, asked at the person's first hold.
-        "requestRecordPermission": ["Sources/VaporIOS/IOSTasksView.swift"],
-        // Other ways to record or to be asked to: none exist.
-        "AVAudioRecorder": [], "AVCaptureSession": [], "AudioHardwareCreateProcessTap": [], "AudioQueueNewInput": [],
-        "AppIntent": [], "AudioRecordingIntent": [], "AppShortcutsProvider": [], "INIntent": [], "NSScriptCommand": [],
-        "servicesProvider": [], "NSUserActivity": [],
+    /// How a way in is held.
+    enum Check: Equatable {
+        /// Run in this file.
+        case runHere
+        /// A family of `scripts/check-capture-entries.py`, with its pinned files.
+        case family(String)
+        /// Pinned by the script outside its families (flags, names, Info.plist keys, symbols).
+        case pinned(String)
+    }
+
+    /// Every way into a recording, what stops it without the person, and which check holds it.
+    static let entries: [(entry: String, guardedBy: String, check: Check)] = [
+        ("`Vapor --speech-service` without the capability", "no descriptor 3, or not 32 bytes and end in 2 s: refuses to run", .runHere),
+        ("A peer that is not the signed app", "code-signature check on the audit token: closed with nothing sent", .runHere),
+        ("A signed copy of the app while the app is attached (a second launch, `--dictate-prompt`, a render)",
+         "no capability and no session secret: `appAttached`, the app undisturbed", .runHere),
+        ("A replayed `hello`", "the capability is consumed by the first", .runHere),
+        ("An audio capture API in any source language or vendored code", "pinned to today's files, each started by the person", .family("audio capture")),
+        ("The audio capture symbols the built app imports", "pinned list on the CI-built app", .pinned("capture symbols")),
+        ("App Intents, Shortcuts, scripting, Services, user activities", "none exist", .family("intents, scripting, and services")),
+        ("Class or symbol names built at run time", "pinned to test detection and the core's loader", .family("names built at run time")),
+        ("Launch arguments, read anywhere in the app", "pinned readers; the flags are pinned", .family("launch arguments")),
+        ("The app's launch flags", "`--launch-check`, `--dictate-prompt`, the two renders, `--speech-service`", .pinned("launch flags")),
+        ("Environment variables (`VAPOR_MAC_*`, `VAPOR_DAEMON_URL`, `VAPOR_LOCAL_MLX_URL`, others)",
+         "pinned readers and names: file locations, test windows, server addresses; none starts a recording", .family("environment")),
+        ("Environment variable names", "pinned", .pinned("environment names")),
+        ("Defaults, which `-key value` arguments set for one run", "pinned readers: window, onboarding, shortcut, permission, and model settings",
+         .family("defaults")),
+        ("The `vapor:` URL handler", "opens a workspace page only (`application(_:open:)` in the delegate)", .pinned("URL handler")),
+        ("Other URL handlers (the phone's `onOpenURL`)", "pinned", .family("URL handler")),
+        ("Info.plist entries (URL schemes, services, scripting, document types)", "pinned keys and the `vapor` scheme",
+         .pinned("Info.plist keys")),
+        ("The global hot key and key monitors", "the person's own key press", .family("key monitors")),
     ]
 
-    /// The launch flags of the app, all of them.
-    static let pinnedFlags: Set<String> = ["--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots"]
-
-    func testTheSourcesHoldNoOtherWayToRecord() throws {
-        let sources = try Self.sources()
-        XCTAssertGreaterThan(sources.count, 50, "the sources were found")
-        let words = try Self.wordSets()
-        for (word, expected) in Self.pinnedUses {
-            let found = Set(words.filter { $0.value.contains(word) }.keys)
-            XCTAssertEqual(found, expected, word)
+    /// Each family of the script is in the list, and each family the list names is in the
+    /// script, so neither grows alone.
+    func testTheListAndTheScanAgree() throws {
+        let script = try String(contentsOf: Self.repository.appendingPathComponent("scripts/check-capture-entries.py"), encoding: .utf8)
+        let block = try XCTUnwrap(script.range(of: "FAMILIES = {").map { script[$0.upperBound...] })
+        let end = try XCTUnwrap(block.range(of: "\n}\n"))
+        var families: Set<String> = []
+        for line in block[..<end.lowerBound].split(separator: "\n") where line.hasPrefix("    \"") {
+            families.insert(String(line.dropFirst(5).prefix { $0 != "\"" }))
         }
-        // Only the service starts chunked capture: its rules ask its recorder, on the app's
-        // request, and the recorder starts the capture.
-        let starters = Set(sources.filter { path, code in
-            words[path]?.contains("start") == true && Self.containsText(code, "start(id:") && Self.containsText(Array(String(decoding: code, as: UTF8.self).replacingOccurrences(of: "func start(id:", with: "").utf8), "start(id:")
-        }.keys)
-        XCTAssertEqual(starters, ["Sources/VaporMacCore/Speech/Capture/Service/CaptureRecorder.swift",
-                                  "Sources/VaporMacCore/Speech/Capture/Service/SpeechServiceCore.swift"])
-        // The app's launch flags.
-        let delegate = try XCTUnwrap(sources["Sources/VaporApp/AppDelegate.swift"])
-        let flags = Set(Self.stringLiterals(delegate).filter { $0.hasPrefix("--") })
-        XCTAssertEqual(flags, Self.pinnedFlags)
-        // The service flag is named only by the launch plan.
-        let serviceFlag = Set(sources.filter { path, code in
-            words[path]?.contains("speech") == true && Self.stringLiterals(code).contains(SpeechServiceLaunchPlan.serviceFlag)
-        }.keys)
-        XCTAssertEqual(serviceFlag, ["Sources/VaporMacCore/Speech/Capture/Service/SpeechServiceCapability.swift"])
-    }
-
-    /// The check catches a planted way in.
-    func testAPlantedWayInIsCaught() throws {
-        var sources = try Self.sources()
-        sources["Sources/VaporApp/Planted.swift"] = Array("struct StartRecording: AppIntent {}\n".utf8)
-        let found = Set(sources.filter { Self.words($0.value).contains("AppIntent") }.keys)
-        XCTAssertNotEqual(found, Self.pinnedUses["AppIntent"])
-        XCTAssertFalse(Self.words(Self.withoutComments(Array("// AppIntent in a comment\n/* AppIntent */ AppIntents".utf8))).contains("AppIntent"))
-    }
-
-    // MARK: Reading the sources
-
-    /// The code of every Swift file in `Sources` and `ios`, comments removed, by path. Read once.
-    static func sources() throws -> [String: [UInt8]] {
-        if let cached { return cached }
-        let repository = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        var out: [String: [UInt8]] = [:]
-        for folder in ["Sources", "ios"] {
-            guard let walker = FileManager.default.enumerator(at: repository.appendingPathComponent(folder), includingPropertiesForKeys: nil) else { continue }
-            for case let url as URL in walker where url.pathExtension == "swift" {
-                let path = url.resolvingSymlinksInPath().path
-                let relative = String(path.dropFirst(repository.resolvingSymlinksInPath().path.count + 1))
-                out[relative] = withoutComments(Array(try Data(contentsOf: url)))
-            }
+        let listed = Set(Self.entries.compactMap { if case .family(let name) = $0.check { return name } else { return nil } })
+        XCTAssertEqual(listed, families)
+        XCTAssertEqual(families.count, 8)
+        for case .pinned(let label) in Self.entries.map(\.check) {
+            XCTAssertTrue(script.contains("\(label)\""), label)
         }
-        cached = out
-        return out
+        XCTAssertTrue(try String(contentsOf: Self.repository.appendingPathComponent("scripts/verify-repo.sh"), encoding: .utf8)
+            .contains("python3 scripts/check-capture-entries.py\n"))
     }
 
-    nonisolated(unsafe) private static var cached: [String: [UInt8]]?
-    nonisolated(unsafe) private static var cachedWords: [String: Set<String>]?
-
-    /// Each file's words (runs of letters, digits, and `_`), read once.
-    static func wordSets() throws -> [String: Set<String>] {
-        if let cachedWords { return cachedWords }
-        let out = try sources().mapValues(words)
-        cachedWords = out
-        return out
-    }
-
-    static func words(_ code: [UInt8]) -> Set<String> {
-        var out: Set<String> = []
-        var start: Int?
-        for index in 0...code.count {
-            if index < code.count, isWordByte(code[index]) {
-                if start == nil { start = index }
-            } else if let first = start {
-                out.insert(String(decoding: code[first..<index], as: UTF8.self))
-                start = nil
-            }
-        }
-        return out
-    }
-
-    static func withoutComments(_ text: [UInt8]) -> [UInt8] {
-        var out: [UInt8] = []
-        out.reserveCapacity(text.count)
-        var index = 0
-        var depth = 0
-        let slash = UInt8(ascii: "/"), star = UInt8(ascii: "*"), newline = UInt8(ascii: "\n")
-        while index < text.count {
-            let next = index + 1 < text.count ? text[index + 1] : 0
-            if depth == 0, text[index] == slash, next == slash {
-                while index < text.count, text[index] != newline { index += 1 }
-            } else if text[index] == slash, next == star {
-                depth += 1
-                index += 2
-            } else if depth > 0, text[index] == star, next == slash {
-                depth -= 1
-                index += 2
-            } else {
-                if depth == 0 { out.append(text[index]) }
-                index += 1
-            }
-        }
-        return out
-    }
-
-    private static func isWordByte(_ byte: UInt8) -> Bool {
-        (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) || byte == 95 || byte >= 0x80
-    }
-
-    static func containsText(_ code: [UInt8], _ text: String) -> Bool {
-        let text = Array(text.utf8)
-        guard code.count >= text.count else { return false }
-        for start in 0...(code.count - text.count) where code[start] == text[0] && code[start..<(start + text.count)].elementsEqual(text) {
-            return true
-        }
-        return false
-    }
-
-    static func stringLiterals(_ code: [UInt8]) -> [String] {
-        var out: [String] = []
-        var current: [UInt8]?
-        var escaped = false
-        for byte in code {
-            if escaped {
-                escaped = false
-                current?.append(byte)
-            } else if byte == UInt8(ascii: "\\"), current != nil {
-                escaped = true
-            } else if byte == UInt8(ascii: "\"") {
-                if let text = current { out.append(String(decoding: text, as: UTF8.self)); current = nil } else { current = [] }
-            } else if current != nil {
-                current!.append(byte)
-            }
-        }
-        return out
+    static var repository: URL {
+        URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
     }
 }
