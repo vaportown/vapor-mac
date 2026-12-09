@@ -1,0 +1,383 @@
+{
+ "format": 1,
+ "offsets": "none: whole strings",
+ "grammar": "![label](att:id), [label](att:id), [label](vapor://kind/id[#fragment][@host]); id, fragment, host, and attachment id use ASCII letters, digits, . _ - ~ and %XX with upper-case hex digits (never escaping one of those, /, or a control character; decoded bytes are UTF-8), and are not made only of . and -, as written or decoded; a host has no upper-case letters; a label holds no line break and no hidden character (bidirectional controls, zero-width characters, Hangul fillers, soft hyphen), except a zero-width joiner between two emoji",
+ "cases": [
+  {
+   "source": "![Pasted image](att:a1)",
+   "chip": {
+    "kind": "image",
+    "name": "Pasted image",
+    "attachment": "a1"
+   }
+  },
+  {
+   "source": "[report.pdf](att:a2)",
+   "chip": {
+    "kind": "file",
+    "name": "report.pdf",
+    "attachment": "a2"
+   }
+  },
+  {
+   "source": "[Fix the release hash](vapor://trail/tr_01JEK4)",
+   "chip": {
+    "kind": "reference",
+    "name": "Fix the release hash",
+    "reference": {
+     "kind": "trail",
+     "id": "tr_01JEK4"
+    }
+   }
+  },
+  {
+   "source": "[Kickoff notes](vapor://writing/wr_01JF2)",
+   "chip": {
+    "kind": "reference",
+    "name": "Kickoff notes",
+    "reference": {
+     "kind": "writing",
+     "id": "wr_01JF2"
+    }
+   }
+  },
+  {
+   "source": "[Recording, 38 min](vapor://recording/rec_7)",
+   "chip": {
+    "kind": "reference",
+    "name": "Recording, 38 min",
+    "reference": {
+     "kind": "recording",
+     "id": "rec_7"
+    }
+   }
+  },
+  {
+   "source": "[Section](vapor://library/li_9#r2.c3)",
+   "chip": {
+    "kind": "reference",
+    "name": "Section",
+    "reference": {
+     "kind": "library",
+     "id": "li_9",
+     "fragment": "r2.c3"
+    }
+   }
+  },
+  {
+   "source": "[Turn](vapor://trail/tr_1#e42@mac-mini)",
+   "chip": {
+    "kind": "reference",
+    "name": "Turn",
+    "reference": {
+     "kind": "trail",
+     "id": "tr_1",
+     "fragment": "e42",
+     "host": "mac-mini"
+    }
+   }
+  },
+  {
+   "source": "[Run](vapor://trail/tr_1@mac-mini)",
+   "chip": {
+    "kind": "reference",
+    "name": "Run",
+    "reference": {
+     "kind": "trail",
+     "id": "tr_1",
+     "host": "mac-mini"
+    }
+   }
+  },
+  {
+   "source": "[](att:empty)",
+   "chip": {
+    "kind": "file",
+    "name": "",
+    "attachment": "empty"
+   }
+  },
+  {
+   "source": "[x](https://example.com)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:a b)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:a/b)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor:/trail/1)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://TRAIL/1)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/1#)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/1@)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/1#a#b)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/1@h@g)",
+   "chip": null
+  },
+  {
+   "source": "![x](vapor://trail/1)",
+   "chip": null
+  },
+  {
+   "source": "[a`b](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[a[b](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:a1 \"title\")",
+   "chip": null
+  },
+  {
+   "source": "[x](att:a1",
+   "chip": null
+  },
+  {
+   "source": "[x] (att:a1)",
+   "chip": null
+  },
+  {
+   "source": "\\[x](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[a\\]b \\\\ c](att:z.9)",
+   "chip": {
+    "kind": "file",
+    "name": "a]b \\ c",
+    "attachment": "z.9"
+   }
+  },
+  {
+   "source": "[Fix the build](vapor://mission/fix)x)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/́x)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/x#́y)",
+   "chip": null
+  },
+  {
+   "source": "[Fix ‮fdp.exe](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[x​](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/x​)",
+   "chip": null
+  },
+  {
+   "source": "[a&amp;b](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[a\\&amp;b](att:a1)",
+   "chip": {
+    "kind": "file",
+    "name": "a&amp;b",
+    "attachment": "a1"
+   }
+  },
+  {
+   "source": "[a & b](att:a1)",
+   "chip": {
+    "kind": "file",
+    "name": "a & b",
+    "attachment": "a1"
+   }
+  },
+  {
+   "source": "[x](vapor://trail/tr_a\\_b)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/tr_a&#x62;)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/a`b)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:.)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:..)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/..)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/x@..)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://0/x)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://-/x)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/x/y)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/a%zz)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/a%2Fb~c)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/%2E%2E)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/a%2F..)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:%2E%2E)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/a%20b)",
+   "chip": {
+    "kind": "reference",
+    "name": "x",
+    "reference": {
+     "kind": "trail",
+     "id": "a%20b"
+    }
+   }
+  },
+  {
+   "source": "[👩‍💻 notes](att:a1)",
+   "chip": {
+    "kind": "file",
+    "name": "👩‍💻 notes",
+    "attachment": "a1"
+   }
+  },
+  {
+   "source": "[👍🏽‍👍 x](att:a1)",
+   "chip": {
+    "kind": "file",
+    "name": "👍🏽‍👍 x",
+    "attachment": "a1"
+   }
+  },
+  {
+   "source": "[a‍b](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[👩‍](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[ㅤ](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[aᅟb](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[soft­hyphen](att:a1)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/x@Mac)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/x@mac)",
+   "chip": {
+    "kind": "reference",
+    "name": "x",
+    "reference": {
+     "kind": "trail",
+     "id": "x",
+     "host": "mac"
+    }
+   }
+  },
+  {
+   "source": "[x](vapor://trail/a%3A)",
+   "chip": {
+    "kind": "reference",
+    "name": "x",
+    "reference": {
+     "kind": "trail",
+     "id": "a%3A"
+    }
+   }
+  },
+  {
+   "source": "[x](vapor://trail/a%3a)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/a%00)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:a%7F)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:a%FF)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:caf%C3%A9)",
+   "chip": {
+    "kind": "file",
+    "name": "x",
+    "attachment": "caf%C3%A9"
+   }
+  }
+ ]
+}

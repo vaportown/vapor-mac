@@ -33,6 +33,10 @@ jobs:
       - name: Test the speech control, insertion, and keys
         run: swift test --skip-build --filter VaporMacSpeechTests
 
+      # Timed against compose_test_ms and the composer's PERF_METRIC budgets, outside core_test_ms.
+      - name: Test the composer's editor core & enforce its budget
+        run: bash scripts/check-budgets.sh VaporMacComposeTests compose_test_ms
+
   detect-mac-changes:
     name: Detect macOS surface changes
     runs-on: ubuntu-latest
