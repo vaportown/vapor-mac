@@ -48,9 +48,14 @@ struct IOSTasksView: View {
                         Task {
                             do {
                                 _ = try await store.client.focusTask(id: task.id, hostId: task.hostId)
-                                store.inspectedTaskIdentity = task.hostIdentity
-                                showMissions = false
-                            } catch { store.errorMessage = error.localizedDescription }
+                            } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
+                                // The host skipped this request for a later one. The session still opens here.
+                            } catch {
+                                store.errorMessage = error.localizedDescription
+                                return
+                            }
+                            store.inspectedTaskIdentity = task.hostIdentity
+                            showMissions = false
                         }
                     }.id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
                 } else if showHistory {

@@ -486,10 +486,19 @@ public struct VaporClient: Sendable {
         return try await sendDecoded(method: "POST", path: "/v1/dispatch", body: body)
     }
 
+    /// Shows a session in Rex. The daemon answers 409 when a later request for another
+    /// session took this one's place.
     public func focusTask(id: String, hostId: String? = nil) async throws -> FocusTaskResponse {
         let encoded = Self.encodePathSegment(id)
-        return try await sendDecoded(method: "POST", path: "/v1/tasks/\(encoded)/focus", queryItems: hostQuery(hostId))
+        var request = try buildRequest(method: "POST", path: "/v1/tasks/\(encoded)/focus", queryItems: hostQuery(hostId))
+        request.timeoutInterval = Self.focusTimeout
+        return try JSONDecoder().decode(FocusTaskResponse.self, from: try await executeRaw(request))
     }
+
+    /// The daemon gives Rex six seconds to answer, after any request already in Rex has
+    /// had its six. A person who clicked is not kept a minute for an answer that would
+    /// say only that Rex is slow.
+    static let focusTimeout: TimeInterval = 15
 
     public func dismissTask(id: String, hostId: String? = nil) async throws -> DismissTaskResponse {
         let encoded = Self.encodePathSegment(id)

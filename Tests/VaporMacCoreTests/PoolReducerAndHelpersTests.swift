@@ -494,14 +494,16 @@ final class PoolReducerAndHelpersTests: XCTestCase {
 
     func testRexFocusScriptLooksUpTheSessionByIdThenByLabel() {
         XCTAssertEqual(
-            RexFocusHelper.appleScript(session: "8f2c", label: "api"),
+            RexFocusHelper.appleScript(session: "session:01a2-8f2c", label: "api"),
             """
             tell application "Rex"
                 try
-                    show (first session whose id ends with "8f2c")
+                    show (first session whose id ends with "01a2-8f2c")
                 on error
                     try
-                        show "api"
+                        set candidates to (every session whose name is "api")
+                        if (count of candidates) is not 1 then error "No one session has that name." number -1728
+                        show (item 1 of candidates)
                     on error errMsg number errNum
                         activate
                         error errMsg number errNum
@@ -511,16 +513,18 @@ final class PoolReducerAndHelpersTests: XCTestCase {
             """
         )
         // A daemon before 0.5 sends the label in the session field and no label.
-        XCTAssertTrue(
-            RexFocusHelper.appleScript(session: "vapor", label: nil).contains(#"show "vapor""#)
-        )
+        let old = RexFocusHelper.appleScript(session: "vapor", label: nil)
+        XCTAssertTrue(old.contains(#"show (first session whose id ends with "vapor")"#))
+        XCTAssertTrue(old.contains(#"every session whose name is "vapor""#))
         // No session found: nothing to look up by id, the label or just Rex itself.
         XCTAssertEqual(
             RexFocusHelper.appleScript(session: "", label: "api"),
             """
             tell application "Rex"
                 try
-                    show "api"
+                    set candidates to (every session whose name is "api")
+                    if (count of candidates) is not 1 then error "No one session has that name." number -1728
+                    show (item 1 of candidates)
                 on error errMsg number errNum
                     activate
                     error errMsg number errNum
@@ -532,8 +536,22 @@ final class PoolReducerAndHelpersTests: XCTestCase {
         // Quotes in a label cannot end the string early.
         XCTAssertTrue(
             RexFocusHelper.appleScript(session: #"a"b"#, label: #"x" & (do shell script "id") & ""#)
-                .contains(#"show "x\" & (do shell script \"id\") & \"""#)
+                .contains(#"name is "x\" & (do shell script \"id\") & \"""#)
         )
+    }
+
+    /// Rex allows two sessions with one label, and its `show "label"` takes the first.
+    /// The script never hands Rex a bare label: it shows a session by name only when
+    /// one session has that name.
+    func testRexFocusScriptNeverShowsTheFirstOfSeveralSessionsWithOneName() {
+        for script in [
+            RexFocusHelper.appleScript(session: "session:01a2", label: "vapor"),
+            RexFocusHelper.appleScript(session: "vapor", label: nil),
+            RexFocusHelper.appleScript(session: "", label: "vapor"),
+        ] {
+            XCTAssertFalse(script.contains(#"show "vapor""#), script)
+            XCTAssertTrue(script.contains("if (count of candidates) is not 1 then error"), script)
+        }
     }
 
     func testRexFocusFailureNamesTheAutomationSetting() {
