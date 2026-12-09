@@ -118,6 +118,11 @@ class CoreTestDecisionTests(unittest.TestCase):
         rows, failed = check_budgets.budget_rows(budgets, {"speech_test_ms": 200.0}, "VaporMacSpeechTests")
         self.assertFalse(failed)
         self.assertEqual(len(rows), 1)
+    def test_the_speech_budget_is_judged_only_by_the_speech_run(self):
+        self.assertIn("speech_test_ms", check_budgets.suite_budgets(BUDGETS, "VaporMacSpeechTests"))
+        self.assertNotIn("speech_test_ms", check_budgets.suite_budgets(BUDGETS))
+        self.assertEqual(list(check_budgets.suite_budgets(BUDGETS, "VaporMacSpeechTests")), ["speech_test_ms"])
+
 
 if __name__ == "__main__":
     unittest.main()

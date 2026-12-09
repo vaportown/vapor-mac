@@ -9,6 +9,14 @@
       "ratchet": false,
       "note": "Wall-clock run of the built VaporMacCoreTests classes on Linux; the build, package loading, test discovery, and test log are outside the span, and the fastest of up to three runs is judged. The earlier 3,500 ms limit (ratcheted from 12000 ms) timed swift test as a whole, which added about 1 s of package loading and discovery and about 0.7 s of process-wait polling in two onboarding tests. This limit was set from readings of the new span by CPU: AMD EPYC 7763 1001, 903, 891, 802, 788 ms; AMD EPYC 9V74 1409, 816, 689 ms (single timings there ranged 689 to 1803 ms); Intel Xeon Platinum 8573C 831 ms; AMD EPYC 9V45 601 ms."
     },
+    "speech_test_ms": {
+      "max": 5000,
+      "unit": "ms",
+      "goal": 1000,
+      "ratchet": false,
+      "suite": "VaporMacSpeechTests",
+      "note": "Placeholder until the first CI readings."
+    },
     "reducer_event_us_p99": {
       "max": 35,
       "unit": "us",
