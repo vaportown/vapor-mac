@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Time one test target's run and check the budgets in budgets.json that belong to it.
+"""Time one Linux test target and check the budgets in budgets.json that belong to it.
 
 Usage: check-budgets.py BUDGETS_JSON TEST_BINARY [SUITE BUDGET_KEY]
 
 TEST_BINARY is the built Linux XCTest executable. SUITE (default VaporMacCoreTests) is
-the test target to time, and BUDGET_KEY (default core_test_ms) the budget its run time
-is judged against. A budget belongs to the run whose SUITE matches its "suite" field,
-which defaults to VaporMacCoreTests; PERF_METRIC lines in that run's log fill the others.
+the test target to time. BUDGET_KEY (default core_test_ms) names its class-sum budget;
+the wall-time budget has the same name with `_wall` before `_ms`. Either may be absent
+from budgets.json. A budget belongs to the run whose SUITE matches its "suite" field,
+which defaults to VaporMacCoreTests.
 
-Only the test run is timed: the build, `swift test`'s package loading, test discovery,
-and printing the test log happen outside the span. The log goes to a file and is
-printed afterwards.
+The target runs three times. Hosted runners stall a process in 100 ms steps, and a
+stall lands in a different test class each run, so the class-sum figure adds up, over
+the test classes, each class's fastest time across the three runs: a stall is dropped,
+and a real regression is in every run. The wall figure is the fastest whole run, which
+also sees time spent between classes. PERF_METRIC lines are read from the first run.
 
-Hosted runners differ in speed, so a run over the limit is timed again, up to three
-runs, and the fastest one is judged. A test failure in any run fails the check.
+The build, `swift test`'s package loading, and test discovery are outside every timing.
+Each run writes its log to a file, has 60 s to finish, and its log is printed when it
+ends. A run fails the check if it fails a test, times out, or runs a different number
+of tests from the listing.
 """
 import json
 import os
@@ -25,7 +30,14 @@ import time
 
 DEFAULT_SUITE = "VaporMacCoreTests"
 DEFAULT_BUDGET = "core_test_ms"
-ATTEMPTS = 3
+RUNS = 3
+RUN_TIMEOUT_S = 60
+USAGE = "usage: check-budgets.py BUDGETS_JSON TEST_BINARY [SUITE BUDGET_KEY]"
+
+CLASS_RESULT = re.compile(
+    r"Test Suite '([^']+)' (passed|failed) at [^\n]*\n\s*Executed (\d+) tests?, with (\d+) failures? "
+    r"\((\d+) unexpected\) in ([0-9.]+) \("
+)
 
 
 def runner_cpu():
@@ -42,44 +54,81 @@ def runner_cpu():
     return f"{model} ({os.cpu_count()} logical CPUs)"
 
 
+def wall_key(key):
+    """The wall-time budget key that goes with a class-sum key."""
+    return key[: -len("_ms")] + "_wall_ms" if key.endswith("_ms") else key + "_wall"
+
+
+def listed_tests(list_output, suite=DEFAULT_SUITE):
+    """The tests of `suite` in the binary's `--list-tests` output."""
+    return re.findall(rf"^({re.escape(suite)}\.[A-Za-z0-9_]+/[A-Za-z0-9_]+)$", list_output, re.MULTILINE)
+
+
 def suite_classes(list_output, suite=DEFAULT_SUITE):
     """The test classes of `suite`, from the binary's `--list-tests` output."""
-    found = re.findall(rf"^({re.escape(suite)}\.[A-Za-z0-9_]+)/", list_output, re.MULTILINE)
-    return sorted(set(found))
+    return sorted({name.split("/")[0] for name in listed_tests(list_output, suite)})
 
 
-def time_runs(run_once, max_ms, attempts=ATTEMPTS):
-    """Run the suite until a run is within `max_ms`, at most `attempts` times.
-
-    `run_once()` returns `(passed, elapsed_ms, log)`. Returns `(readings, failed_log)`:
-    the elapsed time of every run, and the log of the first failing run or None.
-    """
-    readings = []
-    for _ in range(attempts):
-        passed, elapsed_ms, log = run_once()
-        readings.append((elapsed_ms, log))
-        if not passed:
-            return readings, log
-        if min(ms for ms, _ in readings) <= max_ms:
-            break
-    return readings, None
+def class_times(log, classes):
+    """Each listed class's duration in ms, and the 'Selected tests' (executed, failures)."""
+    short = {c.split(".", 1)[1] for c in classes}
+    times, total = {}, None
+    for name, _, executed, failures, _, seconds in CLASS_RESULT.findall(log):
+        if name == "Selected tests":
+            total = (int(executed), int(failures))
+        elif name in short:
+            times[name] = float(seconds) * 1000
+    return times, total
 
 
-def judge_runs(readings, failed_log, max_ms):
-    """Whether the suite passes: no run failed and the fastest run is within `max_ms`."""
-    if failed_log is not None or not readings:
-        return False
-    return min(ms for ms, _ in readings) <= max_ms
+def check_run(run, classes, listed_count):
+    """Problems with one run: (passed, wall_ms, log, timed_out) -> list of messages."""
+    passed, _, log, timed_out = run
+    if timed_out:
+        return [f"timed out after {RUN_TIMEOUT_S} s"]
+    problems = [] if passed else ["a test failed or the test binary crashed"]
+    times, total = class_times(log, classes)
+    if total is None:
+        problems.append("no 'Selected tests' summary in the log")
+    else:
+        executed, failures = total
+        if executed == 0 or executed != listed_count:
+            problems.append(f"ran {executed} tests, but the listing has {listed_count}")
+        if failures:
+            problems.append(f"{failures} test failures")
+    missing = sorted({c.split(".", 1)[1] for c in classes} - set(times))
+    if missing:
+        problems.append(f"no duration for {', '.join(missing)}")
+    return problems
+
+
+def figures(runs, classes):
+    """(class-sum ms, fastest wall ms, {class: [ms per run]}) for healthy runs."""
+    per_class = {}
+    for _, _, log, _ in runs:
+        times, _ = class_times(log, classes)
+        for name, ms in times.items():
+            per_class.setdefault(name, []).append(ms)
+    class_sum = sum(min(v) for v in per_class.values())
+    return round(class_sum), min(r[1] for r in runs), per_class
+
+
+def perf_metrics(log):
+    return {m.group(1): float(m.group(2)) for m in re.finditer(r"PERF_METRIC\s+([a-zA-Z0-9_]+)=([0-9]+(?:\.[0-9]+)?)", log)}
 
 
 def run_binary(binary, classes):
-    """Run the selected classes once; time only the test process."""
+    """Run the selected classes once with a timeout: (passed, wall_ms, log, timed_out)."""
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as log:
         start = time.monotonic()
-        code = subprocess.run([binary, ",".join(classes)], stdout=log, stderr=subprocess.STDOUT).returncode
-        elapsed_ms = int(round((time.monotonic() - start) * 1000))
+        try:
+            code = subprocess.run([binary, ",".join(classes)], stdout=log, stderr=subprocess.STDOUT, timeout=RUN_TIMEOUT_S).returncode
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            code, timed_out = None, True
+        wall_ms = int(round((time.monotonic() - start) * 1000))
         log.seek(0)
-        return code == 0, elapsed_ms, log.read()
+        return code == 0, wall_ms, log.read(), timed_out
 
 
 def suite_budgets(budgets, suite=DEFAULT_SUITE):
@@ -110,49 +159,76 @@ def budget_rows(budgets, measured, suite=DEFAULT_SUITE):
     return rows, failed
 
 
+def class_table(per_class):
+    """Markdown: each class's time in every run and the fastest, slowest classes first."""
+    lines = ["| Class | " + " | ".join(f"Run {i + 1}" for i in range(RUNS)) + " | Fastest |",
+             "| :--- |" + " ---: |" * (RUNS + 1)]
+    for name, values in sorted(per_class.items(), key=lambda kv: -min(kv[1])):
+        lines.append(f"| {name} | " + " | ".join(f"{v:.0f}" for v in values) + f" | {min(values):.0f} |")
+    return lines
+
+
 def main(argv):
+    if len(argv) not in (3, 5):
+        print(USAGE, file=sys.stderr)
+        return 2
     budgets_path, binary = argv[1], argv[2]
-    suite, key = (argv[3], argv[4]) if len(argv) > 4 else (DEFAULT_SUITE, DEFAULT_BUDGET)
+    suite, key = (argv[3], argv[4]) if len(argv) == 5 else (DEFAULT_SUITE, DEFAULT_BUDGET)
     budgets = json.load(open(budgets_path, encoding="utf-8"))
-    if key not in suite_budgets(budgets, suite):
-        sys.exit(f"budgets.json has no {key} budget for {suite}.")
-    max_ms = float(budgets["budgets"][key]["max"])
-    if not os.access(binary, os.X_OK):
-        sys.exit(f"{binary} is not an executable test binary; this check runs on Linux.")
+    mine = suite_budgets(budgets, suite)
+    if key not in mine and wall_key(key) not in mine:
+        print(f"budgets.json has neither {key} nor {wall_key(key)} for {suite}.", file=sys.stderr)
+        return 2
+    if not (os.path.isfile(binary) and os.access(binary, os.X_OK)):
+        print(f"{binary} is not an executable test binary; this check runs on Linux.", file=sys.stderr)
+        return 2
 
     listing = subprocess.run([binary, "--list-tests"], capture_output=True, text=True, check=True).stdout
     classes = suite_classes(listing, suite)
+    listed_count = len(listed_tests(listing, suite))
     if not classes:
-        sys.exit(f"No {suite} classes found in {binary} --list-tests.")
+        print(f"No {suite} classes found in {binary} --list-tests.", file=sys.stderr)
+        return 1
 
     cpu = runner_cpu()
     print(f"Runner CPU: {cpu}")
-    readings, failed_log = time_runs(lambda: run_binary(binary, classes), max_ms)
-    for ms, _ in readings:
-        print(f"{suite}: {ms} ms (budget {max_ms:g} ms)")
-    # Print the log after timing: the failing run's, else the fastest run's.
-    shown = failed_log if failed_log is not None else min(readings, key=lambda r: r[0])[1]
-    print(shown, end="" if shown.endswith("\n") else "\n")
+    runs, problems = [], []
+    for i in range(RUNS):
+        run = run_binary(binary, classes)
+        runs.append(run)
+        print(f"::group::{suite} run {i + 1}: {run[1]} ms")
+        print(run[2], end="" if run[2].endswith("\n") else "\n")
+        print("::endgroup::")
+        problems = [f"run {i + 1}: {p}" for p in check_run(run, classes, listed_count)]
+        if problems:
+            break
 
-    measured = {key: float(min(ms for ms, _ in readings))}
-    for m in re.finditer(r"PERF_METRIC\s+([a-zA-Z0-9_]+)=([0-9]+(?:\.[0-9]+)?)", shown):
-        measured[m.group(1)] = float(m.group(2))
-    rows, failed = budget_rows(budgets, measured, suite)
-    passed = judge_runs(readings, failed_log, max_ms) and not failed
-
-    md = "\n".join([
-        f"### Performance & Test Budgets (`vapor-mac`, {suite})",
-        "",
-        f"Runner CPU: {cpu}",
-        "",
-        f"`{key}` readings: {', '.join(f'{ms} ms' for ms, _ in readings)}"
-        + (" (a test failed)" if failed_log is not None else " (fastest judged)"),
-        "",
-        "| Metric | Actual | Max Budget | Burn-Down Goal | Status |",
-        "| :--- | ---: | ---: | ---: | :---: |",
-        *rows,
-        "",
-    ])
+    lines = ["### Performance & Test Budgets (`vapor-mac`, " + suite + ")", "", f"Runner CPU: {cpu}", ""]
+    if problems:
+        lines += ["**Failed:** " + "; ".join(problems), ""]
+        passed = False
+    else:
+        class_sum, wall, per_class = figures(runs, classes)
+        measured = {key: float(class_sum), wall_key(key): float(wall)}
+        measured.update(perf_metrics(runs[0][2]))
+        rows, failed = budget_rows(budgets, measured, suite)
+        passed = not failed
+        lines += [
+            f"Wall time per run: {', '.join(f'{r[1]} ms' for r in runs)}; fastest {wall} ms.",
+            f"Class sum (each class's fastest run): {class_sum} ms. PERF_METRIC values are from run 1.",
+            "",
+            "| Metric | Actual | Max Budget | Burn-Down Goal | Status |",
+            "| :--- | ---: | ---: | ---: | :---: |",
+            *rows,
+            "",
+            "<details><summary>Per-class times (ms)</summary>",
+            "",
+            *class_table(per_class),
+            "",
+            "</details>",
+            "",
+        ]
+    md = "\n".join(lines)
     print(md)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as f:

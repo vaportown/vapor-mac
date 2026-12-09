@@ -104,7 +104,11 @@ final class AccountOnboardingTests: XCTestCase {
             XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("dispatch") == true, version)
         }
-        for version in ["0.7.7", "0.7.7+build.1", "0.7.12"] {
+        for version in ["0.7.7", "0.7.7+build.1", "0.7.8-rc.1"] {
+            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
+            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("while this Mac is busy") == true, version)
+        }
+        for version in ["0.7.8", "0.7.8+build.1", "0.7.12"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: version), version)
         }
@@ -112,7 +116,7 @@ final class AccountOnboardingTests: XCTestCase {
         XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: "0.6.7")?.contains("run Missions on this host") == true)
         XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: "0.7.0")?.contains("view shared fuel from a paired device") == true)
         XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: nil))
-        XCTAssertEqual(LocalDaemonDiscovery.installCommand, "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/v0.7.7/scripts/install.sh | VAPOR_VERSION=v0.7.7 sh")
+        XCTAssertEqual(LocalDaemonDiscovery.installCommand, "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/v0.7.8/scripts/install.sh | VAPOR_VERSION=v0.7.8 sh")
         let script = LocalDaemonDiscovery.installScript()
         XCTAssertTrue(script.contains("launchctl print"))
         XCTAssertFalse(script.contains("daemon restart"))
@@ -218,11 +222,17 @@ final class AccountOnboardingTests: XCTestCase {
 
 /// Runs `process` and returns its exit status as soon as it exits. Foundation's
 /// `waitUntilExit()` polls a run loop in 50 ms steps on Linux, so each wait cost up to 50 ms
-/// more than the script took; the termination handler fires on exit.
-private func runToExit(_ process: Process) throws -> Int32 {
+/// more than the script took; the termination handler fires on exit. A script that has not
+/// exited after 10 s is terminated and fails the test.
+private func runToExit(_ process: Process, file: StaticString = #filePath, line: UInt = #line) throws -> Int32 {
     let exited = DispatchSemaphore(value: 0)
     process.terminationHandler = { _ in exited.signal() }
     try process.run()
-    exited.wait()
+    if exited.wait(timeout: .now() + 10) == .timedOut {
+        process.terminate()
+        XCTFail("The script did not exit within 10 s.", file: file, line: line)
+        _ = exited.wait(timeout: .now() + 5)
+        return -1
+    }
     return process.terminationStatus
 }

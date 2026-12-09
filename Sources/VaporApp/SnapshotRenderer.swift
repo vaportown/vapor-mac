@@ -479,6 +479,9 @@ enum SnapshotRenderer {
             ("82-menu-bar-row-menu.png", {
                 menuBarRowMenu(baseNow: baseNow)
             }),
+            ("90-menu-bar-dispatch-no-answer.png", {
+                menuBarUnansweredDispatch(baseNow: baseNow)
+            }),
         ]
 
         var writtenPaths: [String] = []
@@ -827,7 +830,7 @@ enum SnapshotRenderer {
                     .preferredColorScheme(.dark))
             }),
             ("49-session-history-retry.png", MainWindowMetrics.compactPreviewSize, {
-                AnyView(VaporSessionHistoryView(hosts: [], hostID: nil, requiresHost: false, load: { _, _, _ in throw VaporClientError.transportUnavailable }, close: {})
+                AnyView(VaporSessionHistoryView(hosts: [], hostID: nil, requiresHost: false, load: { _, _, _ in throw VaporClientError.transportUnavailable(.localDaemon) }, close: {})
                     .preferredColorScheme(.dark))
             }),
             ("46-device-extension-approval.png", MainWindowMetrics.minimumSize, {
@@ -869,7 +872,7 @@ enum SnapshotRenderer {
                     }
                 }
             }),
-        ] + gridSpecs(baseNow: baseNow)
+        ] + gridSpecs(baseNow: baseNow) + dispatchSpecs(baseNow: baseNow)
     }
 
     static func makeRoot(
@@ -1029,6 +1032,7 @@ enum SnapshotRenderer {
         store.localDaemonPath = "/usr/local/bin/vapord"
         store.selectedProvider = .claude
         store.daemonVersion = daemonVersion
+        store.sessionsLoaded = true
         store.state = PoolState(
             connection: .connected(hasInitialSnapshot: true),
             accounts: sampleAccounts(nowSecs: nowSecs),

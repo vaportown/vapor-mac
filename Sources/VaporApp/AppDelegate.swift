@@ -54,9 +54,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         existingDefaultsKeys: UserDefaults.standard.dictionaryRepresentation().keys)
     private var onboarding: OnboardingWindowController?
     #if DEBUG
-    private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested, marksURL: SessionMarksStore.appURL())
+    private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested, marksURL: SessionMarksStore.appURL(),
+                                  pendingDispatchesURL: PendingDispatchStore.appURL())
     #else
-    private let store = PoolStore(marksURL: SessionMarksStore.appURL())
+    private let store = PoolStore(marksURL: SessionMarksStore.appURL(), pendingDispatchesURL: PendingDispatchStore.appURL())
     #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
     private var statusItem: NSStatusItem?
@@ -584,6 +585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        store.flushPendingDispatches()
         sigusr1Source?.cancel()
         sigusr1Source = nil
         panelShortcut.stop()

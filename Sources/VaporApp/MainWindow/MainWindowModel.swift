@@ -63,9 +63,17 @@ final class MainWindowModel {
             if selection == nil {
                 panelDelay?.cancel()
                 panelSelection = nil
+            } else {
+                pendingSelection = nil
             }
         }
     }
+    /// The queued or failed prompt the panel shows in place of a session (`PendingDispatch.id`).
+    private(set) var pendingSelection: String?
+    /// The grid column's width after the person dragged the divider; nil follows the
+    /// window. A drag changes it many times a second: `keepGridWidth` stores it once the
+    /// drag ends.
+    var chosenGridWidth: Double?
     /// The session the panel shows.
     private(set) var panelSelection: String?
     /// Return asks the panel to take keyboard focus.
@@ -108,11 +116,13 @@ final class MainWindowModel {
 
     @ObservationIgnored private let densityDefaults: UserDefaults?
     private static let densityKey = "vapor.grid.density"
+    private static let gridWidthKey = "vapor.main.gridWidth"
 
     /// `defaults == nil` (journeys) starts at the standard size and remembers nothing.
     init(defaults: UserDefaults? = .standard) {
         densityDefaults = defaults
         density = defaults?.string(forKey: Self.densityKey).flatMap(GridDensity.init(rawValue:)) ?? .standard
+        chosenGridWidth = (defaults?.object(forKey: Self.gridWidthKey) as? NSNumber)?.doubleValue
     }
 
     /// Set by a keyboard move so the grid scrolls the new selection into view once.
@@ -159,6 +169,56 @@ final class MainWindowModel {
         return store.state.filteredTasks.first { $0.hostIdentity == panelSelection }
     }
 
+    /// Stores the divider's place on this Mac, when a drag ends or a double click resets it.
+    func keepGridWidth() {
+        if let chosenGridWidth {
+            densityDefaults?.set(chosenGridWidth, forKey: Self.gridWidthKey)
+        } else {
+            densityDefaults?.removeObject(forKey: Self.gridWidthKey)
+        }
+    }
+
+    /// The queued and failed prompts the grid draws at the head of Sessions: none in the
+    /// archive, and only the ones the filter text matches.
+    func drawnPending(_ store: PoolStore) -> [PendingDispatch] {
+        guard !showsArchive else { return [] }
+        let pending = store.visiblePendingDispatches
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return pending }
+        return pending.filter { $0.prompt.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// Every cell on screen by row key, in the order the arrow keys walk them: sessions
+    /// by `hostIdentity`, queued and failed prompts by row id.
+    func walkOrder(_ store: PoolStore) -> [String] {
+        SessionGrid.walkOrder(layout(store), archived: showsArchive, recentShown: showsArchive ? archiveShown : recentShown,
+                              pending: drawnPending(store).map(\.id), hidden: store.pendingDispatches.hiddenTasks)
+    }
+
+    /// The queued or failed prompt the panel shows, while its row is listed.
+    func panelPending(_ store: PoolStore) -> PendingDispatch? {
+        guard let pendingSelection else { return nil }
+        return store.visiblePendingDispatches.first { $0.id == pendingSelection }
+    }
+
+    /// Opens a queued or failed prompt in the panel: its full text, its state, and why it
+    /// has no session.
+    func selectPending(_ id: String, pushCompactDetail: Bool = false) {
+        if renamingTaskId != nil { cancelRename() }
+        selection = nil
+        pendingSelection = id
+        pane = .sessions
+        if pushCompactDetail {
+            compactShowsDetail = true
+        }
+    }
+
+    func closePending() {
+        guard pendingSelection != nil else { return }
+        pendingSelection = nil
+        compactShowsDetail = false
+    }
+
     /// Opens the panel on the selected cell without waiting.
     func openPanelNow() {
         panelDelay?.cancel()
@@ -168,6 +228,14 @@ final class MainWindowModel {
     /// Closes the session panel when its session leaves the list or the filter hides it.
     /// The grid itself never moves a cell to follow a selection.
     func syncSelection(_ store: PoolStore) {
+        if let pending = pendingSelection, panelPending(store) == nil {
+            // The prompt got its session: the panel follows the row it turned into.
+            if let task = store.state.filteredTasks.first(where: { store.pendingDispatches.rowKey(for: $0) == pending }) {
+                select(task.hostIdentity, store: store, pushCompactDetail: compactShowsDetail)
+            } else {
+                closePending()
+            }
+        }
         guard let current = selection else { return }
         if !store.state.filteredTasks.contains(where: { $0.hostIdentity == current }) {
             selection = nil
@@ -212,13 +280,19 @@ final class MainWindowModel {
         }
     }
 
-    /// Up and down move by a row of cells, left and right by one.
+    /// Up and down move by a row of cells, left and right by one. Queued and failed
+    /// prompts are cells like any other: landing on one opens its panel.
     func moveSelection(by delta: Int, store: PoolStore, across: Bool = false) {
-        let ordered = drawn(store)
         let step = across ? delta : delta * max(1, gridColumns)
-        guard let next = SessionBrowser.move(selection: selection, by: step, in: ordered), next != selection else { return }
+        let current = pendingSelection ?? selection
+        guard let next = SessionBrowser.move(selection: current, by: step, among: walkOrder(store)), next != current else { return }
         revealsSelection = true
         if renamingTaskId != nil { cancelRename() }
+        if store.visiblePendingDispatches.contains(where: { $0.id == next }) {
+            panelDelay?.cancel()
+            selectPending(next)
+            return
+        }
         selection = next
         pane = .sessions
         // Holding an arrow passes many cells; the panel follows once the selection rests.
@@ -282,6 +356,7 @@ final class MainWindowModel {
         cancelRename()
         compactShowsDetail = false
         showsArchive.toggle()
+        pendingSelection = nil
         selection = nil
         pane = .sessions
     }
@@ -376,6 +451,7 @@ final class MainWindowModel {
         if compactShowsDetail {
             compactShowsDetail = false
             selection = nil
+            pendingSelection = nil
             return true
         }
         if pane != .sessions {
@@ -384,6 +460,10 @@ final class MainWindowModel {
         }
         if selection != nil {
             selection = nil
+            return true
+        }
+        if pendingSelection != nil {
+            pendingSelection = nil
             return true
         }
         if !filter.isEmpty {
