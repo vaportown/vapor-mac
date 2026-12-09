@@ -153,6 +153,62 @@ final class CompanionAppStoreTests: XCTestCase {
         XCTAssertEqual(flow.phase, .signedOut)
     }
 
+    func testCompanionNeverShowsTheRelayPriceText() throws {
+        // The production relay's 402 body, from vaportown apps/web/src/worker.ts.
+        let production = Data(#"{"ok":false,"error":{"code":"SUBSCRIPTION_REQUIRED","message":"Vapor Pro ($10/mo) is required for Cloud Relay.","upgradeUrl":"https://vapor.town/pricing"}}"#.utf8)
+        guard case .subscriptionRequired(_, let message) = VaporClient.classifyHTTPError(statusCode: 402, data: production) else {
+            return XCTFail("402 is a subscription error")
+        }
+        XCTAssertEqual(message, "Vapor Pro ($10/mo) is required for Cloud Relay.")
+        let companion = CompanionStorePolicy.subscriptionRequiredDescription(serverMessage: message, companion: true)
+        XCTAssertEqual(companion, CompanionStorePolicy.noAccessMessage)
+        XCTAssertFalse(companion.contains("$"))
+        XCTAssertEqual(CompanionStorePolicy.subscriptionRequiredDescription(serverMessage: message, companion: false), message,
+                       "Vapor for Mac keeps the relay's words")
+        XCTAssertEqual(CompanionStorePolicy.subscriptionRequiredDescription(serverMessage: "", companion: false),
+                       CompanionStorePolicy.noAccessMessage)
+        #if os(iOS)
+        XCTAssertEqual(VaporClient.classifyHTTPError(statusCode: 402, data: production).localizedDescription,
+                       CompanionStorePolicy.noAccessMessage)
+        #else
+        XCTAssertFalse(CompanionStorePolicy.isCompanionBuild)
+        #endif
+    }
+
+    func testAnUnansweredDeleteMakesALaterSignOutSayTheAccountMayBeGone() {
+        var flow = AccountDeletionFlow()
+        flow.begin(accountEmail: "a@b.test")
+        flow.typedEmail = "a@b.test"
+        _ = flow.submit()
+        flow.finish(error: VaporClientError.requestTimedOut(.relay))
+        XCTAssertTrue(flow.earlierAttemptUnanswered)
+        guard case .failed = flow.phase else { return XCTFail("A timeout can be retried") }
+        _ = flow.submit()
+        flow.finish(error: VaporClientError.unauthorized)
+        XCTAssertEqual(flow.phase, .signedOut)
+        XCTAssertEqual(flow.signedOutNotice, AccountDeletionFlow.possiblyDeletedNotice)
+
+        var plain = AccountDeletionFlow()
+        plain.begin(accountEmail: "a@b.test")
+        plain.typedEmail = "a@b.test"
+        _ = plain.submit()
+        plain.finish(error: VaporClientError.unauthorized)
+        XCTAssertEqual(plain.signedOutNotice, AccountDeletionFlow.signInExpiredNotice)
+    }
+
+    func testDeleteFailureTextIsShortAndNeverAPage() {
+        var flow = AccountDeletionFlow()
+        flow.begin(accountEmail: "a@b.test")
+        flow.typedEmail = "a@b.test"
+        _ = flow.submit()
+        flow.finish(error: VaporClient.classifyHTTPError(statusCode: 502, data: Data("<html><body>Bad gateway</body></html>".utf8)))
+        XCTAssertEqual(flow.phase, .failed("vapor.town could not delete the account (HTTP 502). Try again later."))
+        _ = flow.submit()
+        flow.finish(error: VaporClientError.httpError(statusCode: 500, message: String(repeating: "x", count: 500)))
+        XCTAssertEqual(flow.phase, .failed("vapor.town could not delete the account (HTTP 500). Try again later."))
+        XCTAssertFalse(flow.earlierAttemptUnanswered)
+    }
+
     func testRelayPriceTextIsNotTheDefault() {
         let withPrice = Data(#"{"ok":false,"error":{"code":"SUBSCRIPTION_REQUIRED","message":"Vapor Pro ($10/mo) is required for Cloud Relay.","upgradeUrl":"https://vapor.town/pricing"}}"#.utf8)
         guard case .subscriptionRequired(_, let message) = VaporClient.classifyHTTPError(statusCode: 402, data: withPrice) else {

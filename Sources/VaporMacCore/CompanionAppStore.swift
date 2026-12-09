@@ -18,6 +18,21 @@ public enum CompanionStorePolicy {
     /// Shown under the sign-in button. It names no plan, price, or place to buy.
     public static let signInFooter = "Sign in with the Vapor account you use on your Mac."
 
+    /// True in the App Store build. Every shared view there shows `noAccessMessage` for a 402,
+    /// because the relay's own text names a price.
+    #if os(iOS)
+    public static let isCompanionBuild = true
+    #else
+    public static let isCompanionBuild = false
+    #endif
+
+    /// The text of `VaporClientError.subscriptionRequired`. The companion never shows the
+    /// server's message; the Mac shows it when present.
+    public static func subscriptionRequiredDescription(serverMessage: String?, companion: Bool = isCompanionBuild) -> String {
+        guard !companion, let serverMessage, !serverMessage.isEmpty else { return noAccessMessage }
+        return serverMessage
+    }
+
     /// The link-out to show, or nil. An unknown storefront shows nothing.
     public static func purchaseLink(storefrontCountryCode: String?, remoteEnabled: Bool) -> URL? {
         guard remoteEnabled, let code = storefrontCountryCode?.trimmingCharacters(in: .whitespaces).uppercased(),
@@ -114,9 +129,15 @@ public struct AccountDeletionFlow: Equatable, Sendable {
         case signedOut
     }
 
+    public static let deletedNotice = "Your vapor.town account was deleted."
+    public static let signInExpiredNotice = "Your sign-in expired. Sign in again to reconnect."
+    public static let possiblyDeletedNotice = "This iPhone was signed out. Your vapor.town account may already be deleted."
+
     public private(set) var phase: Phase = .idle
     public private(set) var accountEmail: String?
     public var typedEmail = ""
+    /// An earlier request got no answer, so vapor.town may have deleted the account already.
+    public private(set) var earlierAttemptUnanswered = false
 
     public init() {}
 
@@ -164,11 +185,34 @@ public struct AccountDeletionFlow: Equatable, Sendable {
             phase = .deleted
             return
         }
-        if case VaporClientError.unauthorized = error {
+        switch error {
+        case VaporClientError.unauthorized:
             phase = .signedOut
-        } else {
+        case let failure as VaporClientError where failure.isTemporaryTransportFailure || failure.isGatewayTimeout:
+            earlierAttemptUnanswered = true
+            phase = .failed("vapor.town did not answer. Check your connection and try again.")
+        case is URLError:
+            earlierAttemptUnanswered = true
+            phase = .failed("vapor.town did not answer. Check your connection and try again.")
+        case VaporClientError.httpError(let status, let message):
+            phase = .failed(Self.failureText(status: status, message: message))
+        default:
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    /// What to show after signing out because the token stopped working.
+    public var signedOutNotice: String {
+        earlierAttemptUnanswered ? Self.possiblyDeletedNotice : Self.signInExpiredNotice
+    }
+
+    /// A short server message is shown as is; an HTML page, a long body, or nothing reads generic.
+    static func failureText(status: Int, message: String) -> String {
+        let text = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text.count <= 200, !text.contains("<"), !text.contains("{") else {
+            return "vapor.town could not delete the account (HTTP \(status)). Try again later."
+        }
+        return text
     }
 }
 

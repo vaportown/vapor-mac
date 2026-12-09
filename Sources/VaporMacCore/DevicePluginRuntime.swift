@@ -70,6 +70,16 @@ private final class DevicePluginRuntimes: @unchecked Sendable {
         return (scope, directory)
     }
 
+    /// Forget this sign-in's device extensions and paired replica, then remove their files.
+    func erase(for mode: RelayConnectionMode) throws {
+        try lock.withLock {
+            let (scope, directory) = try location(for: mode)
+            if last?.scope == scope { last = nil }
+            if lastReplica?.scope == scope { lastReplica = nil }
+            if FileManager.default.fileExists(atPath: directory.path) { try FileManager.default.removeItem(at: directory) }
+        }
+    }
+
     private func prepare(_ path: URL) throws {
         var directory = path
         var fileAttributes: [FileAttributeKey: Any] = [.posixPermissions: 0o700]
@@ -186,6 +196,13 @@ public extension VaporAppCoreBridge {
 
 
 public extension PairedOfflineWorkspace {
+    /// After the account is deleted: remove the replica and device extensions kept for that sign-in.
+    static func eraseLocalData(for mode: RelayConnectionMode) throws {
+        #if canImport(VaporCoreBindings)
+        try DevicePluginRuntimes.shared.erase(for: mode)
+        #endif
+    }
+
     static func open(for mode: RelayConnectionMode) throws -> PairedOfflineWorkspace {
         #if canImport(VaporCoreBindings)
         return try DevicePluginRuntimes.shared.replica(for: mode)

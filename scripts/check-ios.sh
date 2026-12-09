@@ -55,8 +55,11 @@ import os
 with open(os.path.join(os.path.dirname(sys.argv[1]), 'PrivacyInfo.xcprivacy'), 'rb') as f:
     privacy = plistlib.load(f)
 assert privacy['NSPrivacyTracking'] is False and privacy['NSPrivacyTrackingDomains'] == []
-assert {t['NSPrivacyAccessedAPIType'] for t in privacy['NSPrivacyAccessedAPITypes']} >= {
-    'NSPrivacyAccessedAPICategoryUserDefaults', 'NSPrivacyAccessedAPICategoryFileTimestamp'}
+reasons = {t['NSPrivacyAccessedAPIType']: t['NSPrivacyAccessedAPITypeReasons'] for t in privacy['NSPrivacyAccessedAPITypes']}
+# Model downloads in mlx-swift-lm and FluidAudio read volumeAvailableCapacity* before writing.
+assert reasons.get('NSPrivacyAccessedAPICategoryUserDefaults') == ['CA92.1'], reasons
+assert reasons.get('NSPrivacyAccessedAPICategoryFileTimestamp') == ['C617.1'], reasons
+assert reasons.get('NSPrivacyAccessedAPICategoryDiskSpace') == ['E174.1'], reasons
 assert not any(t['NSPrivacyCollectedDataTypeTracking'] for t in privacy['NSPrivacyCollectedDataTypes'])
 print(f"iOS {sys.argv[2]} build, bundled Metal and APNs configuration verified at {sys.argv[1]}.")
 PY

@@ -13,16 +13,18 @@ Vapor for iOS is a free, login-required companion to Vapor for Mac. It sells not
 >
 > Deleting the vapor.town account: open Settings and tap the delete button at the bottom. The person types their email to confirm; the app calls vapor.town, which deletes the vapor.town account and its data, ends any subscription, and signs out every device.
 >
-> Outside the United States storefront the app shows no prices, no purchase wording, and no link to buy. In the United States storefront it shows a "Subscribe on vapor.town" button that opens Safari, as allowed for that storefront.
+> Vapor for iOS is a free companion to a paid service people use on their Mac (guideline 3.1.3(f), free stand-alone apps, and 3.1.3(b), multiplatform services). Outside the United States storefront the app shows no prices, no purchase wording, and no link to buy. In the United States storefront it shows a "Subscribe on vapor.town" button that opens Safari, as allowed for that storefront.
 
 ## Owner work before the first submission
 
+- Do not submit until vaportown#184 is merged and deployed. The app depends on its deletion endpoint accepting the device token, `client=ios` on the device page, and `iosPurchaseLinkEnabled` on the vapor-ios update check.
 - Create the demo vapor.town account with an active (comped) Vapor Pro entitlement, and keep a demo Mac running `vapord` paired to it so the relay has a reachable host. The entitlement must stay active through review; a trial that ends mid-review gets the app rejected.
 - Give App Review a way to finish the magic-link or passkey sign-in on vapor.town (a shared inbox, or a demo sign-in path the vaportown side provides). Fill both placeholders above.
 - Create the App Store Connect record for `town.vapor.ios`, then set `CompanionAppStore.appID` in `Sources/VaporMacCore/CompanionAppStore.swift` so the update-required screen links to the listing. Until then that screen names the App Store without a button.
 - Confirm the App ID has Push Notifications and the App Group `group.com.hraness.models` enabled, matching `ios/VaporIOS.entitlements`.
-- Fill the App Privacy questionnaire to match `ios/PrivacyInfo.xcprivacy`: Email Address, User ID, and Other User Content for app functionality; Crash Data, Performance Data, Product Interaction, and User ID for analytics. All are linked to the user only while signed in, and none are used for tracking.
-- Answer export compliance as "uses only exempt encryption". `ITSAppUsesNonExemptEncryption` is `false` in `ios/project.yml`: the app uses HTTPS (URLSession and rustls) and CryptoKit for data stored on the device. Revisit this if the app adds its own encryption protocol.
+- Fill the App Privacy questionnaire to match `ios/PrivacyInfo.xcprivacy`: Email Address, User ID, and Other User Content for app functionality; Crash Data, Performance Data, Product Interaction, and User ID for analytics. All are linked to the user only while signed in, and none are used for tracking. The analytics types assume the iOS telemetry work (contracts C1 and C2) ships in the same build; if it does not, remove Crash Data, Performance Data, and Product Interaction, and drop Analytics from User ID, before submitting.
+- Never raise `minSupported` for `vapor-ios` in vaportown's `update-policy.json` above the version live on the App Store. A higher value blocks every installed copy with no update to install.
+- Confirm the export compliance answers. `ITSAppUsesNonExemptEncryption` is `false` in `ios/project.yml`. The app bundles encryption beyond what iOS provides: rustls with ring in the Rust core for TLS, swift-crypto (BoringSSL) through a dependency, and CryptoKit for data stored on the device. All of it implements standard algorithms for HTTPS, authentication, and local data protection, which qualifies for the mass-market exemption (EAR 740.17(b)(1)) with no proprietary protocol. The owner confirms this before the first upload, and revisits it if the app adds its own encryption protocol or ships to France.
 - Add `"iosPurchaseLinkEnabled": true` to the `vapor-ios` entry of `apps/web/src/data/update-policy.json` in vaportown (contract C4). Setting it to `false` removes the United States link-out from every installed copy within one update check.
 
 ## Where each rule lives

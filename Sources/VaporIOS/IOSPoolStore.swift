@@ -51,9 +51,10 @@ final class IOSPoolStore {
     var purchaseLinkEnabled = UserDefaults.standard.object(forKey: IOSPoolStore.purchaseLinkKey) as? Bool ?? true
     var minimumSupportedVersion = UserDefaults.standard.string(forKey: IOSPoolStore.minSupportedKey)
     private var lastPolicyCheck: Date?
+    private var signInExpiredWhileDeleting = false
     static let purchaseLinkKey = "companion.iosPurchaseLinkEnabled"
     static let minSupportedKey = "companion.minSupported"
-    static let signInExpiredNotice = "Your sign-in expired. Sign in again to reconnect."
+    static let signInExpiredNotice = AccountDeletionFlow.signInExpiredNotice
 
     /// The United States link-out, or nil in every other storefront and when vapor.town turns it off.
     var purchaseLinkURL: URL? {
@@ -295,10 +296,16 @@ final class IOSPoolStore {
     /// A revoked or expired device token (401, including `DEVICE_TOKEN_EXPIRED`): forget it
     /// and return to sign-in so the person pairs this iPhone again.
     private func handleSignInExpired() {
+        // A delete in flight decides what happened; it signs out when its answer arrives.
+        guard accountDeletion.phase != .deleting else {
+            signInExpiredWhileDeleting = true
+            return
+        }
         endPairing(revokeRemote: false, notice: Self.signInExpiredNotice)
     }
 
     private func endPairing(revokeRemote: Bool, notice: String? = nil) {
+        if accountDeletion.phase != .deleting { accountDeletion = AccountDeletionFlow() }
         suspendReplica()
         clearConfirmedViews()
         inspectedTaskIdentity = nil
@@ -366,54 +373,93 @@ final class IOSPoolStore {
 
     func confirmAccountDeletion() async {
         guard !isPreview, let token = cloudToken, !token.isEmpty, let confirm = accountDeletion.submit() else { return }
-        let target = client
+        let target = client, mode = client.mode
         do {
             try await target.deleteCloudAccount(confirmEmail: confirm, token: token)
             accountDeletion.finish(error: nil)
         } catch {
             accountDeletion.finish(error: error)
         }
-        guard cloudToken == token else { return }
+        let expiredMeanwhile = signInExpiredWhileDeleting
+        signInExpiredWhileDeleting = false
         switch accountDeletion.phase {
         case .deleted:
             recorder.record(level: .info, event: "ios_account_deleted")
             accountDeletion = AccountDeletionFlow()
-            endPairing(revokeRemote: false, notice: "Your Vapor account was deleted.")
+            if cloudToken == token { endPairing(revokeRemote: false, notice: AccountDeletionFlow.deletedNotice) }
+            errorMessage = AccountDeletionFlow.deletedNotice
+            eraseLocalData(for: mode)
         case .signedOut:
+            let notice = accountDeletion.signedOutNotice
             accountDeletion = AccountDeletionFlow()
-            handleSignInExpired()
+            if cloudToken == token { endPairing(revokeRemote: false, notice: notice) }
         default:
             recorder.record(level: .warn, event: "ios_account_delete_failed")
+            if expiredMeanwhile, cloudToken == token {
+                accountDeletion = AccountDeletionFlow()
+                handleSignInExpired()
+            }
+        }
+    }
+
+    /// Removes what this iPhone kept for the deleted account: confirmed views, the paired
+    /// replica, and device extensions. The Keychain token is gone already.
+    private func eraseLocalData(for mode: RelayConnectionMode) {
+        PairedDeviceCache(mode: mode)?.clear()
+        let suspension = replicaSuspension
+        let recorder = recorder
+        Task.detached {
+            await suspension?.value
+            do { try PairedOfflineWorkspace.eraseLocalData(for: mode) }
+            catch { recorder.record(level: .warn, event: "ios_local_data_erase_failed") }
         }
     }
 
     // MARK: - Storefront and update policy
 
-    private static var installMethod: String {
+    /// `appstore`, `testflight` (the sandbox receipt environment), or `source` for local builds.
+    private nonisolated static func installMethod() async -> String {
         #if DEBUG
-        "source"
+        return "source"
         #else
-        "appstore"
+        guard let result = try? await AppTransaction.shared else { return "appstore" }
+        let transaction: AppTransaction
+        switch result {
+        case .verified(let value), .unverified(let value, _): transaction = value
+        }
+        switch transaction.environment {
+        case .sandbox: return "testflight"
+        case .xcode: return "source"
+        default: return "appstore"
+        }
         #endif
     }
 
+    private nonisolated static func fetchPolicy(_ client: VaporClient?) async -> CompanionUpdatePolicy? {
+        guard let client else { return nil }
+        return try? await client.fetchCompanionUpdatePolicy(version: VaporMacVersion.current, install: installMethod())
+    }
+
     /// Reads the App Store storefront (never the device locale or IP) and, at most every ten
-    /// minutes, the vapor.town update policy. A failed check changes nothing.
+    /// minutes, the vapor.town update policy, at the same time. A failed check changes nothing.
     func refreshStorePolicy() async {
         guard !isPreview else { return }
-        storefrontCountryCode = await Storefront.current?.countryCode
-        if let lastPolicyCheck, Date().timeIntervalSince(lastPolicyCheck) < 600 { return }
-        lastPolicyCheck = Date()
-        do {
-            let policy = try await client.fetchCompanionUpdatePolicy(version: VaporMacVersion.current, install: Self.installMethod)
-            purchaseLinkEnabled = policy.purchaseLinkEnabled
-            minimumSupportedVersion = policy.minSupported
-            UserDefaults.standard.set(policy.purchaseLinkEnabled, forKey: Self.purchaseLinkKey)
-            UserDefaults.standard.set(policy.minSupported, forKey: Self.minSupportedKey)
-        } catch {
+        let checkPolicy = lastPolicyCheck.map { Date().timeIntervalSince($0) >= 600 } ?? true
+        if checkPolicy { lastPolicyCheck = Date() }
+        async let country = Storefront.current?.countryCode
+        async let fetched = Self.fetchPolicy(checkPolicy ? client : nil)
+        storefrontCountryCode = await country
+        let policy = await fetched
+        guard checkPolicy else { return }
+        guard let policy else {
             lastPolicyCheck = nil
             recorder.record(level: .warn, event: "ios_update_check_failed")
+            return
         }
+        purchaseLinkEnabled = policy.purchaseLinkEnabled
+        minimumSupportedVersion = policy.minSupported
+        UserDefaults.standard.set(policy.purchaseLinkEnabled, forKey: Self.purchaseLinkKey)
+        UserDefaults.standard.set(policy.minSupported, forKey: Self.minSupportedKey)
     }
 
     private func pollAuthLoop(deviceCode: String, intervalSecs: Int, deadline: Date, generation: UUID) async {

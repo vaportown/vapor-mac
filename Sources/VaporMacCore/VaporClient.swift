@@ -78,7 +78,7 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
         case .unauthorized:
             return "Sign-in expired. Please sign in to vapor.town again."
         case .subscriptionRequired(_, let message):
-            return message ?? CompanionStorePolicy.noAccessMessage
+            return CompanionStorePolicy.subscriptionRequiredDescription(serverMessage: message)
         case .conflict(let activeSessions):
             return "This harness has \(activeSessions) active session\(activeSessions == 1 ? "" : "s")."
         case .httpError(let statusCode, let message):
