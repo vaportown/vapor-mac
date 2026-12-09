@@ -9,8 +9,9 @@ the overhead budget has the same name with `_overhead` before `_ms`. Either may 
 absent from budgets.json. A budget belongs to the run whose SUITE matches its "suite"
 field, which defaults to VaporMacCoreTests.
 
-The target runs three times. Hosted runners stall a process in 100 ms steps, and a
-stall lands in a different test class each run, so the class-sum figure adds up, over
+The target runs three times. On Linux, XCTest waits for each test's async set-up and
+tear-down in 100 ms run-loop slices and can miss the wake-up, so a test can read a 100 ms
+step it did not spend. Such a stall usually lands in a different test class each run, so the class-sum figure adds up, over
 the test classes, each class's fastest time across the three runs: a stall is dropped,
 and a real regression is in every run. The overhead figure is the time outside test classes
 (process start, XCTest set-up, gaps between classes, exit): the smallest, across the
@@ -111,6 +112,19 @@ def test_sum(runs, classes):
         if len(values) != len(logs):
             missing.add(name)
     return round(sum(min(v) for v in per_test.values())), per_test, sorted(missing)
+
+
+def per_test_problems(per_test, missing, listing, suite):
+    """Why a test sum cannot be trusted: listed tests without a time in every run, or times for unlisted tests."""
+    listed = {name.split(".", 1)[1].replace("/", ".") for name in listed_tests(listing, suite)}
+    problems = []
+    absent = sorted((listed - set(per_test)) | (set(missing) & listed))
+    unlisted = sorted(set(per_test) - listed)
+    if absent:
+        problems.append(f"no per-test time in every run for {', '.join(absent)}")
+    if unlisted:
+        problems.append(f"per-test times for tests not in the listing: {', '.join(unlisted)}")
+    return problems
 
 
 def check_run(run, classes, listed_count):
@@ -262,9 +276,7 @@ def main(argv):
         figure_line = []
         if by_test:
             tests_sum, per_test, missing = test_sum(runs, classes)
-            if len(per_test) != listed_count or missing:
-                problems = [f"per-test times for {len(per_test)} tests ({len(missing)} not in every run), "
-                            f"but the listing has {listed_count}"]
+            problems = per_test_problems(per_test, missing, listing, suite)
             figure_line = [f"`{key}` is a test sum (each test's fastest run, summed over tests): {tests_sum} ms. "
                            "It is not comparable with class-sum figures.", ""]
         measured = {key: float(tests_sum if by_test else class_sum), overhead_key(key): float(overhead)}

@@ -240,21 +240,6 @@ printf "PERF_METRIC reducer_event_us_p99=3.0\\nPERF_METRIC grid_arrange_ms_p99=0
 """
 
 
-# Two tests; a counter file makes testD stall by 100 ms in runs 1 and 2 and testE in run 3,
-# so the class carries a stall in every run.
-STALLING_BINARY = """#!/bin/sh
-if [ "$1" = --list-tests ]; then
-  printf 'VaporMacSpeechServiceTests.DTests/testD\\nVaporMacSpeechServiceTests.DTests/testE\\n'
-  exit 0
-fi
-n=$(cat COUNTER 2>/dev/null || echo 0); n=$((n + 1)); echo $n > COUNTER
-d=0.010; e=0.010; [ $n -le 2 ] && d=0.110; [ $n -eq 3 ] && e=0.110; t=0.120
-printf "Test Case 'DTests.testD' passed ($d seconds)\\nTest Case 'DTests.testE' passed ($e seconds)\\n"
-printf "Test Suite 'DTests' passed at x\\n\\t Executed 2 tests, with 0 failures (0 unexpected) in $t ($t) seconds\\n"
-printf "Test Suite 'Selected tests' passed at x\\n\\t Executed 2 tests, with 0 failures (0 unexpected) in $t ($t) seconds\\n"
-"""
-
-
 class MainTests(unittest.TestCase):
     def main(self, *args, executed=2):
         with tempfile.TemporaryDirectory() as tmp:
@@ -276,29 +261,6 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("Class sum (each class's fastest run): 30 ms", out)
         self.assertEqual(out.count("::group::VaporMacCoreTests run"), 3)
-
-    def test_a_test_sum_budget_reads_each_tests_fastest_run(self):
-        budgets = {"budgets": {"speech_service_test_ms": {"max": 30, "unit": "ms", "suite": "VaporMacSpeechServiceTests",
-                                                          "measure": "test-sum"}}}
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "budgets.json"
-            path.write_text(json.dumps(budgets), encoding="utf-8")
-            binary = Path(tmp) / "VaporMacPackageTests.xctest"
-            binary.write_text(STALLING_BINARY.replace("COUNTER", str(Path(tmp) / "count")))
-            binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
-            out = io.StringIO()
-            env = os.environ.pop("GITHUB_STEP_SUMMARY", None)
-            try:
-                with contextlib.redirect_stdout(out):
-                    code = check_budgets.main(["check-budgets.py", str(path), str(binary),
-                                               "VaporMacSpeechServiceTests", "speech_service_test_ms"])
-            finally:
-                if env is not None:
-                    os.environ["GITHUB_STEP_SUMMARY"] = env
-        self.assertEqual(code, 0, out.getvalue())
-        self.assertIn("`speech_service_test_ms` is a test sum (each test's fastest run, summed over tests): 20 ms", out.getvalue())
-        self.assertIn("| `speech_service_test_ms` | **20 ms** |", out.getvalue())
-        self.assertIn("Class sum (each class's fastest run): 120 ms", out.getvalue())
 
     def test_a_run_of_fewer_tests_than_listed_fails(self):
         code, out = self.main(executed=1)
@@ -338,6 +300,85 @@ class MainTests(unittest.TestCase):
                 code = check_budgets.main(["check-budgets.py", str(ROOT / "budgets.json"), tmp])
         self.assertEqual(code, 2)
         self.assertIn("not an executable test binary", err.getvalue())
+
+
+class TestSumMainTests(unittest.TestCase):
+    """The whole check on a test-sum budget: three runs of DTests, whose class carries a 100 ms
+    stall in every run (testD in runs 1 and 2, testE in run 3), and a skipped testF."""
+
+    budgets = {"budgets": {
+        "speech_service_test_ms": {"max": 30, "unit": "ms", "suite": "VaporMacSpeechServiceTests", "measure": "test-sum"},
+        "speech_service_test_overhead_ms": {"max": 250, "unit": "ms", "suite": "VaporMacSpeechServiceTests"},
+    }}
+    listing = ["DTests/testD", "DTests/testE", "DTests/testF"]
+
+    @staticmethod
+    def log(tests):
+        """A run's log: ("DTests.testX", "passed" or "skipped", ms) per test, the class total, the summary."""
+        lines = [f"Test Case '{name}' {result} ({ms / 1000:.3f} seconds)" for name, result, ms in tests]
+        total = sum(ms for _, _, ms in tests) / 1000
+        lines += [f"Test Suite 'DTests' passed at x", f"\t Executed 3 tests, with 0 failures (0 unexpected) in {total:.3f} ({total:.3f}) seconds",
+                  "Test Suite 'Selected tests' passed at x",
+                  f"\t Executed 3 tests, with 1 test skipped and 0 failures (0 unexpected) in {total:.3f} ({total:.3f}) seconds"]
+        return "\n".join(lines) + "\n"
+
+    def stalled_runs(self):
+        d, e = [110, 110, 10], [10, 10, 110]
+        return [[("DTests.testD", "passed", d[i]), ("DTests.testE", "passed", e[i]), ("DTests.testF", "skipped", 2)] for i in range(3)]
+
+    def main(self, runs, walls=(140.0, 150.0, 137.0)):
+        """Run main() with the listing from a fake binary and each run's log and wall time given."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "budgets.json"
+            path.write_text(json.dumps(self.budgets), encoding="utf-8")
+            binary = Path(tmp) / "VaporMacPackageTests.xctest"
+            listing = "".join(f"VaporMacSpeechServiceTests.{name}\\n" for name in self.listing)
+            binary.write_text(f"#!/bin/sh\nprintf '{listing}'\n")
+            binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
+            logs = iter([(True, wall, self.log(tests), False) for tests, wall in zip(runs, walls)])
+            saved = check_budgets.run_binary
+            check_budgets.run_binary = lambda *_: next(logs)
+            out = io.StringIO()
+            env = os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            try:
+                with contextlib.redirect_stdout(out):
+                    code = check_budgets.main(["check-budgets.py", str(path), str(binary),
+                                               "VaporMacSpeechServiceTests", "speech_service_test_ms"])
+            finally:
+                check_budgets.run_binary = saved
+                if env is not None:
+                    os.environ["GITHUB_STEP_SUMMARY"] = env
+            return code, out.getvalue()
+
+    def test_a_test_sum_budget_reads_each_tests_fastest_run(self):
+        code, out = self.main(self.stalled_runs())
+        self.assertEqual(code, 0, out)
+        # testD 10 + testE 10 + the skipped testF 2, against a class sum of 122 in every run.
+        self.assertIn("`speech_service_test_ms` is a test sum (each test's fastest run, summed over tests): 22 ms", out)
+        self.assertIn("| `speech_service_test_ms` | **22 ms** |", out)
+        self.assertIn("Class sum (each class's fastest run): 122 ms", out)
+        # The overhead is the class-sum one for both measures: the smallest wall minus class sum.
+        self.assertIn("Overhead (smallest run): 15 ms", out)
+        self.assertIn("| `speech_service_test_overhead_ms` | **15 ms** |", out)
+
+    def test_a_test_without_a_time_in_one_run_fails_the_check(self):
+        runs = self.stalled_runs()
+        runs[1] = runs[1][1:]
+        code, out = self.main(runs)
+        self.assertEqual(code, 1, out)
+        self.assertIn("| per-test times | **no per-test time in every run for DTests.testD** | | | FAIL |", out)
+
+    def test_a_test_without_a_time_in_any_run_fails_the_check(self):
+        code, out = self.main([tests[1:] for tests in self.stalled_runs()])
+        self.assertEqual(code, 1, out)
+        self.assertIn("| per-test times | **no per-test time in every run for DTests.testD** | | | FAIL |", out)
+
+    def test_a_time_for_an_unlisted_test_in_place_of_a_listed_one_fails_the_check(self):
+        runs = [[("DTests.testG" if name == "DTests.testD" else name, result, ms) for name, result, ms in tests]
+                for tests in self.stalled_runs()]
+        code, out = self.main(runs)
+        self.assertEqual(code, 1, out)
+        self.assertIn("no per-test time in every run for DTests.testD; per-test times for tests not in the listing: DTests.testG", out)
 
 
 if __name__ == "__main__":
