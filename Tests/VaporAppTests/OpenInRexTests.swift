@@ -6,7 +6,7 @@ import VaporMacCore
 /// A daemon that answers `POST /v1/tasks/{id}/focus` as the test says, per session, and
 /// can hold an answer until the test lets it go.
 private final class FocusProtocol: URLProtocol, @unchecked Sendable {
-    struct Reply {
+    struct Reply: Sendable {
         var status = 200
         var body = ""
         /// Answer only once the test calls `release(_:)` for this session.
@@ -50,22 +50,22 @@ private final class FocusProtocol: URLProtocol, @unchecked Sendable {
         let parts = request.url?.pathComponents ?? []
         let id = parts.count >= 2 ? parts[parts.count - 2] : ""
         let (reply, gate, arrived) = Self.fixture.reply(id)
-        let finish = { [self] in
-            let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1",
-                                           headerFields: ["Content-Type": "application/json"])!
-            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-            client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
-            client?.urlProtocolDidFinishLoading(self)
-        }
         arrived?.signal()
         if reply.held {
-            DispatchQueue.global().async {
+            DispatchQueue.global().async { [self] in
                 gate?.wait()
-                finish()
+                answer(reply)
             }
         } else {
-            finish()
+            answer(reply)
         }
+    }
+    private func answer(_ reply: Reply) {
+        let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1",
+                                       headerFields: ["Content-Type": "application/json"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(reply.body.utf8))
+        client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
 }
