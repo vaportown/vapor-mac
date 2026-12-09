@@ -1,7 +1,7 @@
 {
  "format": 1,
  "offsets": "none: whole strings",
- "grammar": "![label](att:id), [label](att:id), [label](vapor://kind/id[#fragment][@host]); id, fragment, host, and attachment id use ASCII letters, digits, . _ - ~ and %XX (never escaping one of those or /), and are not made only of . and -, as written or decoded; a host has no upper-case letters; a label holds no line break and no hidden character (bidirectional controls, zero-width characters, Hangul fillers, soft hyphen), except a zero-width joiner between two emoji",
+ "grammar": "![label](att:id), [label](att:id), [label](vapor://kind/id[#fragment][@host]); id, fragment, host, and attachment id use ASCII letters, digits, . _ - ~ and %XX with upper-case hex digits (never escaping one of those, /, or a control character; decoded bytes are UTF-8), and are not made only of . and -, as written or decoded; a host has no upper-case letters; a label holds no line break and no hidden character (bidirectional controls, zero-width characters, Hangul fillers, soft hyphen), except a zero-width joiner between two emoji",
  "cases": [
   {
    "source": "![Pasted image](att:a1)",
@@ -342,6 +342,41 @@
      "id": "x",
      "host": "mac"
     }
+   }
+  },
+  {
+   "source": "[x](vapor://trail/a%3A)",
+   "chip": {
+    "kind": "reference",
+    "name": "x",
+    "reference": {
+     "kind": "trail",
+     "id": "a%3A"
+    }
+   }
+  },
+  {
+   "source": "[x](vapor://trail/a%3a)",
+   "chip": null
+  },
+  {
+   "source": "[x](vapor://trail/a%00)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:a%7F)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:a%FF)",
+   "chip": null
+  },
+  {
+   "source": "[x](att:caf%C3%A9)",
+   "chip": {
+    "kind": "file",
+    "name": "x",
+    "attachment": "caf%C3%A9"
    }
   }
  ]

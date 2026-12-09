@@ -2,9 +2,10 @@
 //
 // - `kind`: 1 to 32 lowercase ASCII letters, digits, or `-`, starting with a letter.
 // - `id`, `fragment`, and `host`: 1 to 256 ASCII letters, digits, `.`, `_`, `-`, `~`, and `%`
-//   followed by two hex digits. An escape of a character the set already holds, or of `/`, is
-//   refused, so a part has exactly one spelling; a part made only of `.` and `-` (such as `.`
-//   or `..`), as written or decoded, is refused.
+//   followed by two upper-case hex digits. An escape of a character the set already holds, of
+//   `/`, or of a control character is refused, so a part has exactly one spelling; the decoded
+//   bytes are UTF-8; a part made only of `.` and `-` (such as `.` or `..`), as written or
+//   decoded, is refused.
 // - A host has no upper-case letters: hosts compare without regard to case, so a host given in
 //   upper case is stored and printed in lower case, and one written in upper case is not a
 //   reference (reading it as one would change the text).
@@ -87,8 +88,8 @@ public struct VaporReference: Sendable, Equatable, Hashable {
                 guard index + 2 < bytes.count, let high = hexValue(bytes[index + 1]),
                       let low = hexValue(bytes[index + 2]) else { return false }
                 let value = high << 4 | low
-                // One spelling only: no escape of a character the set holds, or of `/`.
-                if isUnreserved(value) || value == 0x2F { return false }
+                // One spelling only: no escape of a character the set holds, of `/`, or of a control.
+                if isUnreserved(value) || value == 0x2F || value < 0x20 || value == 0x7F { return false }
                 decoded.append(value)
                 index += 3
                 continue
@@ -100,7 +101,15 @@ public struct VaporReference: Sendable, Equatable, Hashable {
         if bytes.allSatisfy({ $0 == 0x2E || $0 == 0x2D }) || decoded.allSatisfy({ $0 == 0x2E || $0 == 0x2D }) {
             return false
         }
-        return true
+        var decoder = UTF8()
+        var iterator = decoded.makeIterator()
+        while true {
+            switch decoder.decode(&iterator) {
+            case .scalarValue: continue
+            case .emptyInput: return true
+            case .error: return false
+            }
+        }
     }
 
     private static func isUnreserved(_ byte: UInt8) -> Bool {
@@ -112,7 +121,6 @@ public struct VaporReference: Sendable, Equatable, Hashable {
         switch byte {
         case 0x30...0x39: byte - 0x30
         case 0x41...0x46: byte - 0x41 + 10
-        case 0x61...0x66: byte - 0x61 + 10
         default: nil
         }
     }
