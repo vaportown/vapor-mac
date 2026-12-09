@@ -19,7 +19,7 @@ public enum RecordingPhase: String, Sendable, Equatable, CaseIterable {
     case recovering
     /// The person discarded the recording.
     case discarded
-    /// Nothing was captured, or capture could not start.
+    /// Capture could not start, or stopped before any audio reached the disk: nothing was kept.
     case failed
 
     /// No event changes a recording in one of these phases.
@@ -74,7 +74,7 @@ public enum RecordingEvent: Sendable, Equatable {
     /// Done, or Send: the microphone closes for good.
     case finish
     /// Recognition, speakers, and fixes finished; `failedSteps` lists any step that failed.
-    case processed(failedSteps: [String])
+    case processed(failedSteps: [ProcessingStep])
     /// The person discarded the recording. `confirmed` is their answer to the question asked
     /// for a recording past `RecordingState.discardConfirmSamples`.
     case discard(confirmed: Bool)
@@ -85,8 +85,16 @@ public enum RecordingEvent: Sendable, Equatable {
     case recover(sameDevice: Bool)
     /// Recovery re-ran recognition; the recording continues as paused.
     case recovered
-    /// Capture stopped with an error.
-    case captureFailed
+    /// Capture stopped with an error. `flushedSamples` is the audio of the open piece that
+    /// reached the disk before it stopped.
+    case captureFailed(flushedSamples: Int64)
+}
+
+/// The steps of processing that can fail on their own.
+public enum ProcessingStep: String, Sendable, Equatable, CaseIterable {
+    case recognition
+    case speakers
+    case fix
 }
 
 /// Why the reducer refused an event. A refused event changes nothing.
@@ -101,8 +109,8 @@ public enum RecordingRejection: Sendable, Equatable {
 
 /// A recording's state and the reducer that moves it.
 public struct RecordingState: Sendable, Equatable {
-    /// 30 seconds at 16 kHz: discarding more speech than this asks first.
-    public static let discardConfirmSamples: Int64 = 30 * 16_000
+    /// Discarding more than this much speech asks first.
+    public static let discardConfirmSeconds: Int64 = 30
 
     public private(set) var phase: RecordingPhase
     /// Samples captured so far: the recording's speech time. Pauses add nothing.
@@ -112,13 +120,32 @@ public struct RecordingState: Sendable, Equatable {
     /// Microphone changes recorded while listening.
     public private(set) var routeChanges = 0
     /// Steps of processing that failed; the recording is still done.
-    public private(set) var failedSteps: [String] = []
+    public private(set) var failedSteps: [ProcessingStep] = []
     /// The phase the recording was in when its owner went away.
     public private(set) var interruptedFrom: RecordingPhase?
 
+    /// Samples a second, for the discard threshold.
+    public let rate: Int64
+
     /// A recording starts when its microphone opens.
-    public init() {
+    public init(rate: Int64 = 16_000) {
         phase = .listening
+        self.rate = max(1, rate)
+    }
+
+    /// Samples past which a discard needs the person's confirmation.
+    public var discardConfirmSamples: Int64 {
+        let (samples, overflow) = Self.discardConfirmSeconds.multipliedReportingOverflow(by: rate)
+        return overflow ? .max : samples
+    }
+
+    /// Adds a closed piece's samples whatever the phase. Replay uses it to keep a piece whose
+    /// line verifies even when the line before it, which put the recording in this phase,
+    /// was lost.
+    mutating func absorb(samples: Int64) {
+        guard samples > 0 else { return }
+        let (sum, overflow) = speechSamples.addingReportingOverflow(samples)
+        speechSamples = overflow ? .max : sum
     }
 
     /// Applies `event`, or returns why not and leaves the state unchanged.
@@ -127,15 +154,20 @@ public struct RecordingState: Sendable, Equatable {
         switch (phase, event) {
         case (.listening, .pieceClosed(let samples)):
             guard samples > 0 else { return .notInPhase(phase) }
-            speechSamples += samples
+            absorb(samples: samples)
         case (.listening, .pause(let reason)):
             guard reason != .recovered else { return .notInPhase(phase) }
             phase = .paused
             pauseReason = reason
         case (.listening, .routeChanged):
             routeChanges += 1
-        case (.listening, .captureFailed):
-            if speechSamples == 0 {
+        case (.listening, .captureFailed(let flushed)):
+            if flushed > 0 {
+                // Audio of the open piece is on disk but in no piece line: recovery lists it.
+                interruptedFrom = .listening
+                phase = .interrupted
+                pauseReason = .captureLost
+            } else if speechSamples == 0 {
                 phase = .failed
             } else {
                 phase = .paused
@@ -150,7 +182,7 @@ public struct RecordingState: Sendable, Equatable {
             phase = .done
             failedSteps = steps
         case (.paused, .discard(let confirmed)), (.interrupted, .discard(let confirmed)):
-            if speechSamples > Self.discardConfirmSamples, !confirmed { return .needsConfirmation }
+            if speechSamples > discardConfirmSamples, !confirmed { return .needsConfirmation }
             phase = .discarded
         case (.listening, .ownerGone), (.paused, .ownerGone), (.processing, .ownerGone), (.recovering, .ownerGone):
             interruptedFrom = phase == .recovering ? interruptedFrom : phase
@@ -159,8 +191,14 @@ public struct RecordingState: Sendable, Equatable {
             guard sameDevice else { return .otherDevice }
             phase = .recovering
         case (.recovering, .recovered):
-            phase = .paused
-            pauseReason = .recovered
+            // A recording that was already finishing goes back to finishing: a prompt that was
+            // sent is never extended after a crash.
+            if interruptedFrom == .processing {
+                phase = .processing
+            } else {
+                phase = .paused
+                pauseReason = .recovered
+            }
         default:
             return .notInPhase(phase)
         }

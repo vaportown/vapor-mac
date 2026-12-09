@@ -1,8 +1,9 @@
 import Foundation
 
-// The Markdown form of a recording's transcript: front matter for machines, then speaker
-// turns headed `**Name** · 0:31`, each followed by its paragraphs. A prompt with one speaker
-// has no speaker lines and no times, only paragraphs. A pause in the recording ends a
+// The Markdown form of a recording's transcript: YAML front matter for machines, then speaker
+// turns headed `**Name** · 0:31`, each followed by its paragraphs. A prompt shows speakers
+// only when two or more each hold 15 percent of the words; otherwise it is plain paragraphs
+// with no times. A pause in the recording, or 2 s of silence between words, ends a
 // paragraph. The same document always renders to the same bytes.
 
 /// What a transcript renders from.
@@ -21,9 +22,12 @@ public struct TranscriptDocument: Sendable, Equatable {
     public var speakerNames: [String: String]
     /// Changes the fixing pass made, if it ran.
     public var fixedChanges: Int?
+    /// The person's title for the recording, if any.
+    public var title: String?
 
     public init(recordingId: String, mode: RecordingMode, startedAtMs: Int64, speechMs: Int64, words: [SpokenWord],
-                pausesMs: [Int64] = [], speakerNames: [String: String] = [:], fixedChanges: Int? = nil) {
+                pausesMs: [Int64] = [], speakerNames: [String: String] = [:], fixedChanges: Int? = nil, title: String? = nil) {
+        self.title = title
         self.recordingId = recordingId
         self.mode = mode
         self.startedAtMs = startedAtMs
@@ -55,6 +59,20 @@ public enum TranscriptMarkdown {
 
     /// The share of words a language needs to be listed: 5 percent.
     public static let languageShare = 0.05
+    /// The share of words each of two speakers needs before a prompt shows speakers.
+    public static let promptSpeakerShare = 0.15
+    /// Silence between two words that ends a paragraph, in milliseconds.
+    public static let paragraphSilenceMs: Int64 = 2000
+
+    /// Whether `name` may be shown for a speaker. A name the generated labels could take
+    /// ("Speaker 3") is refused, so two speakers never share a label; the speaker keeps its
+    /// generated one.
+    public static func acceptsName(_ name: String) -> Bool {
+        let cleaned = clean(name)
+        guard !cleaned.isEmpty else { return false }
+        let parts = cleaned.lowercased().split(separator: " ")
+        return !(parts.count == 2 && parts[0] == "speaker" && parts[1].allSatisfy(\.isNumber))
+    }
 
     public static func layout(_ document: TranscriptDocument) -> Layout {
         // A word with no speaker takes the speaker before it, or after it at the start.
@@ -68,22 +86,31 @@ public enum TranscriptMarkdown {
         var order: [String] = []
         for case let key? in keys where !order.contains(key) { order.append(key) }
         let names = Dictionary(uniqueKeysWithValues: order.enumerated().map { index, key in
-            (key, document.speakerNames[key].map(oneLine).flatMap { $0.isEmpty ? nil : $0 } ?? "Speaker \(index + 1)")
+            (key, document.speakerNames[key].flatMap { acceptsName($0) ? clean($0) : nil } ?? "Speaker \(index + 1)")
         })
-        let showsSpeakers = document.mode == .meeting ? !order.isEmpty : order.count >= 2
+        let showsSpeakers: Bool
+        if document.mode == .meeting {
+            showsSpeakers = !order.isEmpty
+        } else {
+            var counts: [String: Int] = [:]
+            for case let key? in keys { counts[key, default: 0] += 1 }
+            let total = Double(keys.count)
+            showsSpeakers = counts.values.filter { Double($0) >= promptSpeakerShare * total }.count >= 2
+        }
 
         let pauses = document.pausesMs.sorted()
         var turns: [Turn] = []
         var paragraph: [String] = []
         var lastKey: String?? = nil
         var lastPauses = -1
+        var lastEndMs: Int64?
         func flushParagraph() {
             guard !paragraph.isEmpty else { return }
             turns[turns.count - 1].paragraphs.append(paragraph.joined(separator: " "))
             paragraph = []
         }
         for (word, key) in zip(document.words, keys) {
-            let text = oneLine(word.text)
+            let text = clean(word.text)
             if text.isEmpty { continue }
             let pausesBefore = pauses.prefix { $0 <= word.startMs }.count
             let newTurn = turns.isEmpty || (showsSpeakers && lastKey != .some(key))
@@ -91,12 +118,13 @@ public enum TranscriptMarkdown {
                 flushParagraph()
                 turns.append(Turn(speaker: showsSpeakers ? key.flatMap { names[$0] } ?? "Speaker 1" : nil,
                                   atSeconds: max(0, word.startMs) / 1000, paragraphs: []))
-            } else if pausesBefore != lastPauses {
+            } else if pausesBefore != lastPauses || lastEndMs.map({ word.startMs - $0 >= paragraphSilenceMs }) == true {
                 flushParagraph()
             }
             paragraph.append(text)
             lastKey = .some(key)
             lastPauses = pausesBefore
+            lastEndMs = word.endMs
         }
         flushParagraph()
         if !showsSpeakers, turns.count == 1 { turns[0].atSeconds = 0 }
@@ -117,10 +145,12 @@ public enum TranscriptMarkdown {
     /// `transcript.md`: front matter, then the body.
     public static func render(_ document: TranscriptDocument) -> String {
         let layout = layout(document)
-        var lines = ["---", "recording: \(scalar(document.recordingId))", "mode: \(document.mode.rawValue)",
-                     "started: \(iso8601(document.startedAtMs))", "duration: \(clock(seconds: document.speechMs / 1000))"]
-        if !layout.languages.isEmpty { lines.append("languages: \(layout.languages.map(scalar).joined(separator: ", "))") }
-        if !layout.speakers.isEmpty { lines.append("speakers: \(layout.speakers.map(scalar).joined(separator: ", "))") }
+        var lines = ["---", "recording: \(yaml(document.recordingId))"]
+        if let title = document.title.map(clean), !title.isEmpty { lines.append("title: \(yaml(title))") }
+        lines += ["mode: \(document.mode.rawValue)", "started: \(iso8601(document.startedAtMs))",
+                  "duration: \(yaml(clock(seconds: document.speechMs / 1000)))"]
+        if !layout.languages.isEmpty { lines.append("languages: [\(layout.languages.map { yaml(clean($0)) }.joined(separator: ", "))]") }
+        if !layout.speakers.isEmpty { lines.append("speakers: [\(layout.speakers.map(yaml).joined(separator: ", "))]") }
         if let fixed = document.fixedChanges, fixed > 0 {
             lines.append("fixed: \(fixed) change\(fixed == 1 ? "" : "s") (show changes in Vapor)")
         }
@@ -202,25 +232,39 @@ public enum TranscriptMarkdown {
         return "\(pad(year, 4))-\(pad(month, 2))-\(pad(day, 2))T\(pad(secondOfDay / 3600, 2)):\(pad(secondOfDay % 3600 / 60, 2)):\(pad(secondOfDay % 60, 2))Z"
     }
 
-    private static func oneLine(_ text: String) -> String {
-        text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+    /// Text as one line: control characters, C1 controls, and bidirectional overrides and
+    /// isolates removed, runs of white space made one space.
+    static func clean(_ text: String) -> String {
+        let kept = text.unicodeScalars.filter { scalar in
+            switch scalar.value {
+            case 0x09, 0x0A, 0x0D: return true  // white space, collapsed below
+            case 0x00..<0x20, 0x7F...0x9F, 0x061C, 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: return false
+            default: return true
+            }
+        }
+        return String(String.UnicodeScalarView(kept)).split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
     }
 
-    /// A front matter value: bare when it is safe in YAML and in a comma-separated list,
-    /// otherwise double-quoted with JSON escapes.
-    static func scalar(_ value: String) -> String {
-        let safe = !value.isEmpty && value.unicodeScalars.allSatisfy {
-            $0.properties.isAlphabetic || ("0"..."9").contains($0) || " _.'-".unicodeScalars.contains($0)
-        } && value.first != " " && value.last != " " && value.first != "-" && value.first != "'"
-        guard !safe else { return value }
+    /// YAML 1.1 and 1.2 words a plain scalar would turn into a boolean or null.
+    private static let yamlKeywords: Set<String> = ["y", "n", "yes", "no", "true", "false", "on", "off", "null"]
+
+    /// A front matter value, valid YAML in a block mapping or a flow sequence: plain when it
+    /// is letters, digits, spaces, and `_ . ' -`, starts with a letter, does not end in a
+    /// space or `.`, and is not a YAML keyword; otherwise double-quoted with `\\`, `\"`, and
+    /// `\uXXXX` escapes. A plain value can therefore never be a number, date, or boolean.
+    static func yaml(_ value: String) -> String {
+        let scalars = value.unicodeScalars
+        let plain = scalars.first.map { $0.properties.isAlphabetic } == true
+            && scalars.allSatisfy { $0.properties.isAlphabetic || ("0"..."9").contains($0) || " _.'-".unicodeScalars.contains($0) }
+            && !value.hasSuffix(" ") && !value.hasSuffix(".") && !yamlKeywords.contains(value.lowercased())
+        guard !plain else { return value }
         var out = "\""
-        for scalar in value.unicodeScalars {
+        for scalar in scalars {
             switch scalar {
             case "\"": out += "\\\""
             case "\\": out += "\\\\"
-            case "\n": out += "\\n"
             default:
-                if scalar.value < 0x20 {
+                if scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value) {
                     let hex = String(scalar.value, radix: 16)
                     out += "\\u" + String(repeating: "0", count: 4 - hex.count) + hex
                 } else {
@@ -231,18 +275,33 @@ public enum TranscriptMarkdown {
         return out + "\""
     }
 
-    /// Backslash-escapes what would change the structure: `\` and `*` anywhere, and a mark
-    /// that starts a heading, quote, list, rule, fence, or table at the start of a paragraph.
+    /// Characters escaped wherever they are: emphasis, code, links and images, reference
+    /// definitions and footnotes, HTML and comments, entities, strikethrough, tables, and
+    /// e-mail autolinks.
+    static let escapedEverywhere: Set<Character> = ["\\", "*", "_", "`", "[", "]", "<", ">", "!", "&", "~", "|", "@"]
+    /// Characters escaped at the start of a paragraph: headings, quotes, lists, rules, and
+    /// setext underlines.
+    static let escapedAtStart: Set<Character> = ["#", "-", "+", "="]
+
+    /// The escaping rule for spoken text, so a word can never become structure: a backslash
+    /// goes before every character of `escapedEverywhere`; before a character of
+    /// `escapedAtStart` at the start of a paragraph; before the `.` or `)` that follows a run
+    /// of digits at the start of a paragraph (an ordered list); before the `:` of `://` and
+    /// the `.` of a leading `www.` (web autolinks). CommonMark lets any ASCII punctuation be
+    /// escaped this way, so the text shows unchanged and nothing else in it has meaning.
     static func escape(_ text: String, atLineStart: Bool) -> String {
         var out = ""
-        for (index, character) in text.enumerated() {
-            if character == "\\" || character == "*" || character == "`" || character == "_" {
-                out.append("\\")
-            } else if atLineStart, index == 0, "#>-+=|~<".contains(character) {
-                out.append("\\")
-            } else if atLineStart, index > 0, ".)".contains(character), text.prefix(index).allSatisfy(\.isNumber) {
-                out.append("\\")
+        let characters = Array(text)
+        for (index, character) in characters.enumerated() {
+            var escapes = escapedEverywhere.contains(character)
+            if atLineStart, index == 0, escapedAtStart.contains(character) { escapes = true }
+            if atLineStart, index > 0, ".)".contains(character), characters[..<index].allSatisfy(\.isNumber) { escapes = true }
+            if character == ":", characters[(index + 1)...].starts(with: ["/", "/"]) { escapes = true }
+            if character == ".", index >= 3, characters[(index - 3)..<index].map({ $0.lowercased() }).joined() == "www",
+               index == 3 || !(characters[index - 4].isLetter || characters[index - 4].isNumber) {
+                escapes = true
             }
+            if escapes { out.append("\\") }
             out.append(character)
         }
         return out

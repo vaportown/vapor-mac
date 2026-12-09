@@ -24,17 +24,27 @@ public struct CutRules: Sendable, Equatable {
     public var silence: SampleCount
     /// How far the segment after a forced cut reaches back.
     public var overlap: SampleCount
+    /// How late the voice activity detector reports silence. A forced cut waits this long
+    /// past the half-silence after 30 s, so a pause the detector is still reporting wins.
+    public var detectorLatency: SampleCount
 
-    public init(minimum: SampleCount, maximum: SampleCount, silence: SampleCount, overlap: SampleCount) {
-        precondition(0 < minimum && minimum <= maximum && silence >= 0 && overlap >= 0)
+    public init(minimum: SampleCount, maximum: SampleCount, silence: SampleCount, overlap: SampleCount, detectorLatency: SampleCount = 0) {
+        precondition(0 < minimum && minimum <= maximum && silence >= 0 && overlap >= 0 && detectorLatency >= 0)
         self.minimum = minimum
         self.maximum = maximum
         self.silence = silence
         self.overlap = overlap
+        self.detectorLatency = detectorLatency
     }
 
-    /// 20 s, 30 s, 300 ms, and 2 s at the capture rate.
-    public static let standard = CutRules(minimum: 20 * 16_000, maximum: 30 * 16_000, silence: 4_800, overlap: 2 * 16_000)
+    /// 20 s, 30 s, 300 ms, 2 s, and a detector latency of 100 ms, at `clock`'s rate.
+    public static func standard(_ clock: SampleClock) -> CutRules {
+        CutRules(minimum: clock.samples(seconds: 20), maximum: clock.samples(seconds: 30), silence: clock.samples(milliseconds: 300),
+                 overlap: clock.samples(seconds: 2), detectorLatency: clock.samples(milliseconds: 100))
+    }
+
+    /// The standard rules at the capture rate.
+    public static let standard = CutRules.standard(.capture)
 
     private var before: SampleCount { silence / 2 }
     private var after: SampleCount { silence - silence / 2 }
@@ -42,9 +52,10 @@ public struct CutRules: Sendable, Equatable {
     /// What to do with the piece that began at `start`, having heard audio up to `heard` and
     /// the silences found so far (sorted, disjoint; the last may still be growing at `heard`).
     /// Returns the cut, or nil to keep listening. `final` says no audio follows `heard` before
-    /// a stop. A forced cut waits until the half-silence after 30 s has been heard, so a pause
-    /// that ends right at 30 s still wins; that is 150 ms the writer holds in memory. A stop is
-    /// the caller's: it closes the piece at the stop when no cut came first.
+    /// a stop. A forced cut waits until the half-silence after 30 s and the detector's latency
+    /// have passed, so a pause that ends right at 30 s still wins; that is 250 ms the writer
+    /// holds in memory. A stop is the caller's: it closes the piece at the stop when no cut
+    /// came first.
     public func cut(pieceStart start: SampleCount, heard: SampleCount, silences: [SampleRange], final: Bool = false) -> (at: SampleCount, kind: CutKind)? {
         let earliest = start + minimum
         let latest = start + maximum
@@ -55,7 +66,7 @@ public struct CutRules: Sendable, Equatable {
             if point + after <= gap.to, point + after <= heard { return (point, .silence) }
             if point + after > heard { break }
         }
-        return heard >= latest + (final ? 0 : after) ? (latest, .forced) : nil
+        return heard >= latest + (final ? 0 : after + detectorLatency) ? (latest, .forced) : nil
     }
 
     /// Cuts a whole recording offline: `stops` are the sample positions where it paused and

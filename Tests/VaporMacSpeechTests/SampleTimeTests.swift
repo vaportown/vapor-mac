@@ -42,8 +42,8 @@ final class SampleTimeTests: XCTestCase {
             var state = ManifestState(), shifted = ManifestState()
             var previous: Int64 = 0
             for (index, entry) in sim.entries.enumerated() {
-                XCTAssertTrue(state.apply(entry))
-                XCTAssertTrue(shifted.apply(index >= shiftAfter ? shiftWall(entry, by: shift) : entry))
+                XCTAssertTrue(state.apply(entry) == (nil, nil))
+                XCTAssertTrue(shifted.apply(index >= shiftAfter ? shiftWall(entry, by: shift) : entry) == (nil, nil))
                 let elapsed = state.timeline.elapsedMs
                 XCTAssertGreaterThanOrEqual(elapsed, previous)
                 if case .piece = entry {} else { XCTAssertEqual(elapsed, previous, "\(entry) moved speech time") }
@@ -52,9 +52,9 @@ final class SampleTimeTests: XCTestCase {
                 XCTAssertEqual(shifted.timeline.pauses, state.timeline.pauses)
                 previous = elapsed
             }
-            let total = state.pieces.reduce(Int64(0)) { $0 + $1.range.length }
+            let total = state.pieces.values.reduce(Int64(0)) { $0 + $1.range.length }
             XCTAssertEqual(state.timeline.endSample, total)
-            XCTAssertEqual(state.timeline.elapsedMs, clock.milliseconds(total))
+            XCTAssertEqual(state.timeline.elapsedMs, state.clock.milliseconds(total))
             XCTAssertEqual(state.recording.speechSamples, total)
         }
     }
@@ -65,7 +65,7 @@ final class SampleTimeTests: XCTestCase {
             let sim = ManifestSimulation.random(&rng, steps: 20...60)
             let state = sim.state
             var end: Int64 = 0
-            for part in state.parts {
+            for part in state.parts.keys.sorted().map({ state.parts[$0]! }) {
                 let bounds = state.timeline.bounds(of: part)
                 XCTAssertEqual(bounds.startMs, end)
                 XCTAssertGreaterThan(bounds.endMs, bounds.startMs)
@@ -73,6 +73,16 @@ final class SampleTimeTests: XCTestCase {
             }
             XCTAssertLessThanOrEqual(end, state.timeline.elapsedMs)
         }
+    }
+
+    /// No input traps, and negative input counts as zero.
+    func testConversionSaturatesAndClampsInsteadOfTrapping() {
+        let clock = SampleClock(rate: 48_000)
+        XCTAssertEqual(clock.milliseconds(-1), 0)
+        XCTAssertEqual(clock.samples(milliseconds: -1), 0)
+        XCTAssertEqual(clock.samples(milliseconds: .max), .max)
+        XCTAssertEqual(clock.samples(seconds: .max), .max)
+        XCTAssertEqual(clock.milliseconds(.max), Int64.max / 48_000 * 1000 + (Int64.max % 48_000) * 1000 / 48_000)
     }
 
     /// Conversion is monotonic, and a millisecond converted to samples and back is itself.

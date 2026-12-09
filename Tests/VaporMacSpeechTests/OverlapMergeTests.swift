@@ -33,7 +33,28 @@ final class OverlapMergeTests: XCTestCase {
         let right = [word("flu", 28_100, 28_400), word("a", 28_450, 28_500), word("dio", 28_600, 29_000), word("works", 30_100, 30_500)]
         let result = OverlapMerge.merge(left, right, window: (28_000, 30_000))
         XCTAssertFalse(result.confident)
-        XCTAssertEqual(texts(result.words), ["so", "fluid", "audio", "flu", "a", "dio", "works"])
+        XCTAssertEqual(texts(result.words), ["so", "flu", "fluid", "a", "audio", "dio", "works"],
+                       "both sides are kept, in time order, left first on a tie")
+    }
+
+    /// The reviewer's case: the left heard "tuesday" where the right heard "on". The old merge
+    /// put "on" after "tuesday"; every word now sits at its time.
+    func testNeverReordersWhatWasSaid() {
+        let left = [word("we", 26_850, 27_150), word("ship", 28_100, 28_400), word("tuesday", 29_300, 29_600), word("then", 29_800, 30_100)]
+        let right = [word("ship", 28_100, 28_400), word("on", 28_600, 28_900), word("then", 29_800, 30_100), word("fix", 30_200, 30_500)]
+        let result = OverlapMerge.merge(left, right, window: (28_000, 30_000))
+        XCTAssertTrue(result.confident)
+        XCTAssertEqual(result.paired, 2)
+        XCTAssertEqual(texts(result.words), ["we", "ship", "on", "tuesday", "then", "fix"])
+    }
+
+    /// Confidence is judged against the shorter side: one side that heard little still aligns.
+    func testConfidenceCountsAgainstTheShorterSide() {
+        let left = [word("a", 28_100, 28_300), word("b", 28_400, 28_600), word("c", 28_700, 28_900), word("d", 29_000, 29_200)]
+        let right = [word("d", 29_000, 29_200)]
+        let result = OverlapMerge.merge(left, right, window: (28_000, 30_000))
+        XCTAssertTrue(result.confident)
+        XCTAssertEqual(texts(result.words), ["a", "b", "c", "d"])
     }
 
     func testSameSpellingFarApartIsNotAPair() {
@@ -100,25 +121,48 @@ final class OverlapMergeTests: XCTestCase {
 
     // MARK: Properties
 
-    /// No word of either side is lost: every input word is in the output, or its twin is (same
-    /// spelling, within the tolerance). Nothing is invented, and only pairs are counted once.
+    /// The three promises of a merge, for any `left`, `right`, and `window`: words in
+    /// non-decreasing time order, no word lost (each input word or its twin, same spelling
+    /// within the tolerance, is in the output), and nothing invented (each output word is an
+    /// input word, used no more often than it was given).
+    private func checkPromises(_ left: [SpokenWord], _ right: [SpokenWord], _ result: OverlapMerge.Result,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(zip(result.words, result.words.dropFirst()).allSatisfy { $0.midMs <= $1.midMs }, "reordered", file: file, line: line)
+        XCTAssertEqual(result.words.count, left.count + right.count - result.paired, file: file, line: line)
+        for w in left + right {
+            XCTAssertTrue(result.words.contains { $0 == w || ($0.matchKey == w.matchKey && abs($0.midMs - w.midMs) <= OverlapMerge.tolerance) },
+                          "lost \(w.text) at \(w.startMs)", file: file, line: line)
+        }
+        var available: [SpokenWord: Int] = [:]
+        for w in left + right { available[w, default: 0] += 1 }
+        for w in result.words { available[w, default: 0] -= 1 }
+        XCTAssertTrue(available.values.allSatisfy { $0 >= 0 }, "a word was invented", file: file, line: line)
+    }
+
     func testNoWordOfEitherSideIsLost() {
         property("merge-no-loss") { rng in
             let (left, right, window) = randomBoundary(&rng)
             let result = OverlapMerge.merge(left, right, window: window)
-            XCTAssertEqual(result.words.count, left.count + right.count - result.paired)
-            for w in left + right {
-                XCTAssertTrue(result.words.contains { $0 == w || ($0.matchKey == w.matchKey && abs($0.midMs - w.midMs) <= OverlapMerge.tolerance) },
-                              "lost \(w.text) at \(w.startMs)")
+            checkPromises(left, right, result)
+            if !result.confident {
+                XCTAssertEqual(result.words.count, left.count + right.count, "weak alignment keeps both sides")
             }
-            let inputs = Set(left + right)
-            XCTAssertTrue(result.words.allSatisfy(inputs.contains), "a word was invented")
-            if !result.confident { XCTAssertEqual(result.words, left + right) }
-            // What lies outside the window stays as it was, at the start and at the end.
-            let before = left.prefix { $0.midMs < window.startMs }
-            let after = right.drop { $0.midMs < window.endMs }
-            XCTAssertEqual(Array(result.words.prefix(before.count)), Array(before))
-            XCTAssertEqual(Array(result.words.suffix(after.count)), Array(after))
+        }
+    }
+
+    /// The same promises for inputs no recogniser would give: any words, any order, any
+    /// window, repeated spellings and equal times.
+    func testAnyInputComesOutInTimeOrder() {
+        property("merge-order-any-input") { rng in
+            func words(_ rng: inout SeededGenerator) -> [SpokenWord] {
+                (0..<rng.int(0...12)).map { _ in
+                    let start = rng.int64(25_000...33_000)
+                    return word(rng.pick(["so", "we", "ship", "on", "tuesday", "then"]), start, start + rng.int64(0...600))
+                }
+            }
+            let left = words(&rng), right = words(&rng)
+            let start = rng.int64(25_000...32_000)
+            checkPromises(left, right, OverlapMerge.merge(left, right, window: (start, start + rng.int64(0...4_000))))
         }
     }
 
@@ -137,8 +181,9 @@ final class OverlapMergeTests: XCTestCase {
         }
     }
 
-    /// Words heard whole by every segment merge, left to right, back into the speech exactly;
-    /// with errors near the edges, merging left to right equals merging right to left.
+    /// Words heard whole by every segment merge, left to right, back into the speech exactly
+    /// (a small full case of the whole chain). With errors near the edges the result is still
+    /// in time order and keeps every word some segment heard.
     func testMergingLeftToRightRebuildsTheSpeech() {
         property("merge-fold") { rng in
             let count = rng.int(2...5)
@@ -157,11 +202,12 @@ final class OverlapMergeTests: XCTestCase {
                 rough[index] = roughen(rough[index], &rng, window: window, leftSide: true)
                 rough[index + 1] = roughen(rough[index + 1], &rng, window: window, leftSide: false)
             }
-            var fromRight = rough.last!
-            for index in stride(from: rough.count - 2, through: 0, by: -1) {
-                fromRight = OverlapMerge.merge(rough[index], fromRight, window: windows[index]).words
+            let merged = OverlapMerge.mergeAll(rough, windows: windows)
+            XCTAssertTrue(zip(merged, merged.dropFirst()).allSatisfy { $0.midMs <= $1.midMs })
+            for w in rough.joined() {
+                XCTAssertTrue(merged.contains { $0 == w || ($0.matchKey == w.matchKey && abs($0.midMs - w.midMs) <= OverlapMerge.tolerance) },
+                              "lost \(w.text) at \(w.startMs)")
             }
-            XCTAssertEqual(OverlapMerge.mergeAll(rough, windows: windows), fromRight)
         }
     }
 }

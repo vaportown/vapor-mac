@@ -34,17 +34,29 @@ public struct SampleClock: Sendable, Equatable {
         self.rate = rate
     }
 
-    /// Milliseconds from the start to `samples`, rounded down.
+    /// Milliseconds from the start to `samples`, rounded down. Negative input counts as 0 and
+    /// a result past `Int64.max` stops there: no input traps.
     public func milliseconds(_ samples: SampleCount) -> Int64 {
-        samples * 1000 / rate
+        let positive = max(0, samples)
+        let (whole, rest) = positive.quotientAndRemainder(dividingBy: rate)
+        let (wholeMs, overflow1) = whole.multipliedReportingOverflow(by: 1000)
+        let (sum, overflow2) = wholeMs.addingReportingOverflow(rest * 1000 / rate)
+        return overflow1 || overflow2 ? .max : sum
     }
 
-    /// The first sample at or after `milliseconds`.
+    /// The first sample at or after `milliseconds`, with the same bounds.
     public func samples(milliseconds: Int64) -> SampleCount {
-        (milliseconds * rate + 999) / 1000
+        let positive = max(0, milliseconds)
+        let (whole, rest) = positive.quotientAndRemainder(dividingBy: 1000)
+        let (wholeSamples, overflow1) = whole.multipliedReportingOverflow(by: rate)
+        let (sum, overflow2) = wholeSamples.addingReportingOverflow((rest * rate + 999) / 1000)
+        return overflow1 || overflow2 ? .max : sum
     }
 
-    public func samples(seconds: Int64) -> SampleCount { seconds * rate }
+    public func samples(seconds: Int64) -> SampleCount {
+        let (value, overflow) = max(0, seconds).multipliedReportingOverflow(by: rate)
+        return overflow ? .max : value
+    }
 }
 
 /// A recording's timeline: its closed pieces in order, and where its pauses fall.
@@ -86,9 +98,23 @@ public struct RecordingTimeline: Sendable, Equatable {
         return true
     }
 
+    /// Adds a closed piece in its place by position, leaving a gap where a piece is missing.
+    /// A piece that overlaps another is refused.
+    public mutating func insert(_ piece: Piece) -> Bool {
+        guard piece.range.length > 0 else { return false }
+        let at = pieces.firstIndex { $0.range.from >= piece.range.to } ?? pieces.count
+        if at > 0, pieces[at - 1].range.to > piece.range.from { return false }
+        pieces.insert(piece, at: at)
+        return true
+    }
+
     /// Records a pause at the current end. Two pauses with nothing between them are one.
     public mutating func pause() {
         if pauses.last != endSample { pauses.append(endSample) }
+    }
+
+    mutating func setPauses(_ positions: [SampleCount]) {
+        pauses = positions
     }
 
     /// The index of the piece that holds `sample`, or nil past the end.

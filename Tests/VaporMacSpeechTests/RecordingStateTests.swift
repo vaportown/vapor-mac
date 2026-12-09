@@ -28,16 +28,26 @@ final class RecordingStateTests: XCTestCase {
     }
 
     func testAFailedStepStillEndsDone() {
-        let state = recording([.pieceClosed(samples: second), .finish, .processed(failedSteps: ["speakers"])])
+        let state = recording([.pieceClosed(samples: second), .finish, .processed(failedSteps: [.speakers])])
         XCTAssertEqual(state.phase, .done)
-        XCTAssertEqual(state.failedSteps, ["speakers"])
+        XCTAssertEqual(state.failedSteps, [.speakers])
     }
 
-    func testCaptureFailureFailsOnlyWithoutSpeech() {
-        XCTAssertEqual(recording([.captureFailed]).phase, .failed)
-        let kept = recording([.pieceClosed(samples: second), .captureFailed])
+    func testCaptureFailureFailsOnlyWhenNothingWasKept() {
+        XCTAssertEqual(recording([.captureFailed(flushedSamples: 0)]).phase, .failed)
+        let kept = recording([.pieceClosed(samples: second), .captureFailed(flushedSamples: 0)])
         XCTAssertEqual(kept.phase, .paused, "captured speech is never failed as a whole")
         XCTAssertEqual(kept.pauseReason, .captureLost)
+    }
+
+    /// A failure before the first cut with audio already flushed leaves a recording to recover.
+    func testCaptureFailureBeforeTheFirstCutWithFlushedAudioIsRecoverable() {
+        var state = recording([.captureFailed(flushedSamples: 5 * second)])
+        XCTAssertEqual(state.phase, .interrupted)
+        XCTAssertEqual(state.interruptedFrom, .listening)
+        XCTAssertNil(state.apply(.recover(sameDevice: true)))
+        XCTAssertNil(state.apply(.recovered))
+        XCTAssertEqual(state.phase, .paused)
     }
 
     func testInterruptionsPauseAndNeverResumeThemselves() {
@@ -46,7 +56,7 @@ final class RecordingStateTests: XCTestCase {
             XCTAssertEqual(state.phase, .paused)
             XCTAssertEqual(state.pauseReason, reason)
             // Every event other than the person's resume leaves it not listening.
-            for event in [RecordingEvent.routeChanged, .pieceClosed(samples: 1), .captureFailed, .recovered] {
+            for event in [RecordingEvent.routeChanged, .pieceClosed(samples: 1), .captureFailed(flushedSamples: 1), .recovered] {
                 _ = state.apply(event)
                 XCTAssertNotEqual(state.phase, .listening, "\(event) after \(reason)")
             }
@@ -73,6 +83,26 @@ final class RecordingStateTests: XCTestCase {
         XCTAssertNil(state.apply(.recovered))
         XCTAssertEqual(state.phase, .paused)
         XCTAssertEqual(state.pauseReason, .recovered)
+    }
+
+    /// A crash while processing recovers to processing: a sent prompt is never resumed.
+    func testACrashWhileProcessingRecoversToProcessing() {
+        var state = recording([.pieceClosed(samples: 10 * second), .finish, .ownerGone])
+        XCTAssertEqual(state.interruptedFrom, .processing)
+        XCTAssertNil(state.apply(.recover(sameDevice: true)))
+        XCTAssertNil(state.apply(.recovered))
+        XCTAssertEqual(state.phase, .processing)
+        XCTAssertEqual(state.apply(.resume), .notInPhase(.processing))
+        XCTAssertNil(state.apply(.processed(failedSteps: [])))
+        XCTAssertEqual(state.phase, .done)
+    }
+
+    func testTheDiscardThresholdFollowsTheRate() {
+        var state = RecordingState(rate: 48_000)
+        XCTAssertEqual(state.discardConfirmSamples, 30 * 48_000)
+        XCTAssertNil(state.apply(.pieceClosed(samples: 30 * 16_000 + 1)))
+        XCTAssertNil(state.apply(.pause(.toggle)))
+        XCTAssertNil(state.apply(.discard(confirmed: false)), "11 s at 48 kHz is under 30 s")
     }
 
     func testDiscardPastThirtySecondsNeedsConfirmation() {
@@ -107,12 +137,12 @@ final class RecordingStateTests: XCTestCase {
                 case 3: event = .resume
                 case 4: event = .routeChanged
                 case 5: event = .finish
-                case 6: event = .processed(failedSteps: rng.chance(0.5) ? [] : ["speakers"])
+                case 6: event = .processed(failedSteps: rng.chance(0.5) ? [] : [rng.pick(ProcessingStep.allCases)])
                 case 7: event = .discard(confirmed: rng.chance(0.5))
                 case 8: event = .ownerGone
                 case 9: event = .recover(sameDevice: rng.chance(0.7))
                 case 10: event = .recovered
-                default: event = .captureFailed
+                default: event = .captureFailed(flushedSamples: rng.chance(0.5) ? 0 : rng.int64(1...second))
                 }
                 let before = state
                 let rejection = state.apply(event)
@@ -125,15 +155,28 @@ final class RecordingStateTests: XCTestCase {
                     XCTAssertEqual(event, .resume)
                     XCTAssertEqual(before.phase, .paused)
                 }
-                if state.phase == .failed { XCTAssertEqual(state.speechSamples, 0) }
+                if state.phase == .failed {
+                    XCTAssertEqual(state.speechSamples, 0)
+                    XCTAssertEqual(event, .captureFailed(flushedSamples: 0), "failed means nothing was kept")
+                }
+                if before.phase == .processing || before.interruptedFrom == .processing, before.phase != .listening {
+                    XCTAssertNotEqual(state.phase, .listening, "a recording that was finishing is never resumed")
+                    XCTAssertNotEqual(state.phase, .paused)
+                }
                 if state.speechSamples != before.speechSamples {
                     guard case .pieceClosed(let samples) = event else { return XCTFail("speech time moved on \(event)") }
                     XCTAssertEqual(before.phase, .listening)
                     XCTAssertEqual(state.speechSamples, before.speechSamples + samples)
                 }
                 XCTAssertGreaterThanOrEqual(state.speechSamples, before.speechSamples)
-                if state.phase == .interrupted, before.phase != .interrupted { XCTAssertEqual(event, .ownerGone) }
-                if state.phase == .discarded, state.speechSamples > RecordingState.discardConfirmSamples {
+                if state.phase == .interrupted, before.phase != .interrupted {
+                    switch event {
+                    case .ownerGone: break
+                    case .captureFailed(let flushed): XCTAssertGreaterThan(flushed, 0)
+                    default: XCTFail("interrupted by \(event)")
+                    }
+                }
+                if state.phase == .discarded, state.speechSamples > state.discardConfirmSamples {
                     XCTAssertEqual(event, .discard(confirmed: true))
                 }
             }

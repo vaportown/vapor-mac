@@ -7,14 +7,16 @@
 //    segment whose midpoint is at or after its end, are kept as they are.
 // 2. The words in the window from each side are aligned by the longest common subsequence
 //    of their spellings (lower case, letters and digits), where two words may pair only if
-//    their midpoints are within `tolerance` of each other.
-// 3. If at least half of the longer side pairs, the alignment is confident: each pair is one
-//    word, taken from the side that holds it farther from that segment's edge, and every
-//    unpaired word of either side is kept in place.
-// 4. Otherwise both sides' words in the window are kept in full, left then right. A
-//    duplicated phrase can be read past or fixed; a dropped one cannot be recovered.
+//    their midpoints are within `tolerance` (200 ms) of each other.
+// 3. If at least half of the shorter side pairs, the alignment is confident: each pair is
+//    one word, taken from the side that holds it farther from that segment's edge, and every
+//    unpaired word of either side is kept.
+// 4. Otherwise every word in the window from both sides is kept.
 //
-// So no word of either side is ever dropped except as the twin of a word that is kept.
+// Either way the result is ordered by word time (midpoint), stable on ties, left side before
+// right: the merge never reorders what was said. No word of either side is dropped except
+// as the twin of a word that is kept; a duplicated phrase can be read past or fixed, a
+// dropped one cannot be recovered.
 
 /// A recognised word with its times in speech milliseconds from the recording's start.
 public struct SpokenWord: Sendable, Equatable, Hashable {
@@ -45,7 +47,7 @@ public struct SpokenWord: Sendable, Equatable, Hashable {
 
 public enum OverlapMerge {
     /// How far apart two copies of one word may be, in milliseconds.
-    public static let tolerance: Int64 = 500
+    public static let tolerance: Int64 = 200
 
     public struct Result: Sendable, Equatable {
         public var words: [SpokenWord]
@@ -55,33 +57,34 @@ public enum OverlapMerge {
         public var paired: Int
     }
 
-    /// Merges `left` and `right` (each in time order) that both heard `window`.
+    /// Merges `left` and `right`, which both heard `window`. The result is in time order
+    /// whatever order the inputs are in.
     public static func merge(_ left: [SpokenWord], _ right: [SpokenWord], window: (startMs: Int64, endMs: Int64)) -> Result {
-        let leftSplit = left.firstIndex { $0.midMs >= window.startMs } ?? left.count
-        let rightSplit = right.firstIndex { $0.midMs >= window.endMs } ?? right.count
-        let a = Array(left[leftSplit...])
-        let b = Array(right[..<rightSplit])
+        let keptLeft = left.filter { $0.midMs < window.startMs }
+        let a = left.filter { $0.midMs >= window.startMs }
+        let b = right.filter { $0.midMs < window.endMs }
+        let keptRight = right.filter { $0.midMs >= window.endMs }
         let pairs = align(a, b)
-        let longer = max(a.count, b.count)
-        var words = Array(left[..<leftSplit])
-        guard pairs.count * 2 >= longer else {
-            words += a + b + right[rightSplit...]
-            return Result(words: words, confident: false, paired: 0)
+        let shorter = min(a.count, b.count)
+        let confident = shorter == 0 || pairs.count * 2 >= shorter
+        var middle: [SpokenWord] = []
+        if confident {
+            let pairedLeft = Set(pairs.map(\.0)), pairedRight = Set(pairs.map(\.1))
+            for (pi, pj) in pairs {
+                let fromLeftEdge = window.endMs - a[pi].midMs
+                let fromRightEdge = b[pj].midMs - window.startMs
+                middle.append(fromLeftEdge >= fromRightEdge ? a[pi] : b[pj])
+            }
+            middle += a.indices.filter { !pairedLeft.contains($0) }.map { a[$0] }
+            middle += b.indices.filter { !pairedRight.contains($0) }.map { b[$0] }
+        } else {
+            middle = a + b
         }
-        var i = 0, j = 0
-        for (pi, pj) in pairs {
-            words += a[i..<pi]
-            words += b[j..<pj]
-            let fromLeftEdge = window.endMs - a[pi].midMs
-            let fromRightEdge = b[pj].midMs - window.startMs
-            words.append(fromLeftEdge >= fromRightEdge ? a[pi] : b[pj])
-            i = pi + 1
-            j = pj + 1
-        }
-        words += a[i...]
-        words += b[j...]
-        words += right[rightSplit...]
-        return Result(words: words, confident: true, paired: pairs.count)
+        // Stable by time; ties keep the order above, which puts the left side first.
+        let words = (keptLeft + middle + keptRight).enumerated()
+            .sorted { ($0.element.midMs, $0.offset) < ($1.element.midMs, $1.offset) }
+            .map(\.element)
+        return Result(words: words, confident: confident, paired: confident ? pairs.count : 0)
     }
 
     /// Merges segments left to right, each boundary with its own window: the order in which

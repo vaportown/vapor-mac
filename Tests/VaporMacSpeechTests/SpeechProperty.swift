@@ -17,15 +17,22 @@ struct SeededGenerator: RandomNumberGenerator {
         return z ^ (z >> 31)
     }
 
-    mutating func int(_ range: ClosedRange<Int>) -> Int { Int.random(in: range, using: &self) }
-    mutating func int64(_ range: ClosedRange<Int64>) -> Int64 { Int64.random(in: range, using: &self) }
-    mutating func chance(_ probability: Double) -> Bool { Double.random(in: 0..<1, using: &self) < probability }
+    // Drawn here rather than by the standard library's `random(in:using:)`, whose method may
+    // change between releases: a seed names the same case on every toolchain.
+    mutating func int(_ range: ClosedRange<Int>) -> Int { Int(int64(Int64(range.lowerBound)...Int64(range.upperBound))) }
+    mutating func int64(_ range: ClosedRange<Int64>) -> Int64 {
+        let span = UInt64(bitPattern: range.upperBound &- range.lowerBound) &+ 1
+        let offset = span == 0 ? next() : next().multipliedFullWidth(by: span).high
+        return range.lowerBound &+ Int64(bitPattern: offset)
+    }
+    mutating func chance(_ probability: Double) -> Bool { Double(next() >> 11) * 0x1p-53 < probability }
     mutating func pick<T>(_ items: [T]) -> T { items[int(0...(items.count - 1))] }
 }
 
 extension XCTestCase {
     /// Runs `body` for `cases` seeds derived from `name`. On the first failing case it prints
-    /// the seed and stops. Set `VAPOR_SPEECH_SEED` to run one seed again.
+    /// the seed and stops. Set `VAPOR_SPEECH_SEED` to run one seed again, or
+    /// `VAPOR_SPEECH_CASES` to run more seeds than the default.
     func property(_ name: String, cases: Int = 100, file: StaticString = #filePath, line: UInt = #line,
                   _ body: (inout SeededGenerator) throws -> Void) rethrows {
         let base = name.utf8.reduce(UInt64(0xCBF2_9CE4_8422_2325)) { ($0 ^ UInt64($1)) &* 0x100_0000_01B3 }
@@ -33,7 +40,8 @@ extension XCTestCase {
         if let text = ProcessInfo.processInfo.environment["VAPOR_SPEECH_SEED"], let seed = UInt64(text) {
             seeds = [seed]
         } else {
-            seeds = (0..<UInt64(cases)).map { base &+ $0 }
+            let count = ProcessInfo.processInfo.environment["VAPOR_SPEECH_CASES"].flatMap(Int.init) ?? cases
+            seeds = (0..<UInt64(max(1, count))).map { base &+ $0 }
         }
         for seed in seeds {
             let before = testRun?.failureCount ?? 0
