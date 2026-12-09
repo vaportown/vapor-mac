@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 @testable import VaporMacCore
+@testable import VaporSpeechCore
 
 final class ComposerKeysTests: XCTestCase {
     private func intent(

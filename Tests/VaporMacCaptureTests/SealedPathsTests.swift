@@ -1,7 +1,7 @@
 #if canImport(CryptoKit)
 import CryptoKit
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// Every write path that seals: a stop at every file operation of each, with the invariants
 /// checked on every crash image and after the next run; nonce uniqueness as a property over

@@ -102,8 +102,9 @@ def swiftpm_package_sources(root, build):
 def verify_swift(run, database, root, platform, packages=()):
     tracked = subprocess.check_output(['git', 'ls-files', '-z', 'Sources', 'Vendor'], cwd=root).decode().split('\0')
     expected = {name for name in tracked if name.endswith('.swift')}
-    product, other = {'macos': ('VaporApp', 'VaporIOS'), 'iphoneos': ('VaporIOS', 'VaporApp')}[platform]
-    expected = {name for name in expected if not name.startswith(f'Sources/{other}/')}
+    # The speech service's XPC adapter is macOS only: the app's scheme builds it, the phone's cannot.
+    product, others = {'macos': ('VaporApp', ('VaporIOS',)), 'iphoneos': ('VaporIOS', ('VaporApp', 'VaporSpeechXPC'))}[platform]
+    expected = {name for name in expected if not name.startswith(tuple(f'Sources/{other}/' for other in others))}
     if not any(name.startswith(f'Sources/{product}/') for name in expected):
         raise ValueError(f'No tracked Swift sources for {product}')
     expected.update(packages)

@@ -11,13 +11,20 @@ Comments are not removed, so a comment cannot hide a pinned word.
 
 Run with --binary PATH (the built app bundle, or one file), it lists the audio capture symbols
 that every Mach-O file under PATH imports (`nm -u`) and compares them, file by file, with the
-pinned lists, which do not depend on how the source spells them.
+pinned lists, which do not depend on how the source spells them. In every file but the app's
+main executable, the run-time lookups (`dlopen`, `dlsym`, `NSClassFromString`,
+`NSSelectorFromString`, `NSProtocolFromString`, `objc_getClass`, `objc_getRequiredClass`,
+`objc_getMetaClass`, `objc_lookUpClass`) count as capture symbols too, since a bundled helper could reach a capture
+class through them without importing it. The speech service's executable,
+Contents/XPCServices/VaporSpeech.xpc, imports none of them: it cannot record in this build.
 
 What it cannot see: a new use of a class or function a pinned file or binary already uses; a
-name assembled so that no piece of it is a pinned word, reached through a way to look names up
-that is not pinned; code loaded at run time from outside the bundle; and what a web page does
-inside a web view (the web view files are pinned, their pages are not read). The operating
-system's own checks, not this scan, are what can prove which process opens the microphone.
+capture API in no family's word list or symbol pattern; a name assembled so that no piece of it
+is a pinned word, reached through a way to look names up that is not pinned; a flag kept in a
+constant in a file that does not read the arguments; code loaded at run time from outside the
+bundle; and what a web page does inside a web view (the web view files are pinned, their pages
+are not read). The operating system's own checks, not this scan, are what can prove which
+process opens the microphone.
 """
 
 import functools
@@ -40,6 +47,12 @@ PERMISSIONS = "Sources/VaporApp/PermissionCenter.swift"
 DELEGATE = "Sources/VaporApp/AppDelegate.swift"
 MARKS = "Sources/VaporApp/MainWindow/SessionMarksStore.swift"
 DISPATCH = "Sources/VaporApp/PendingDispatchStore.swift"
+SPEECH_SERVICE = "Sources/VaporSpeechXPC/SpeechXPCService.swift"
+SPEECH_CLIENT = "Sources/VaporSpeechXPC/SpeechXPCClient.swift"
+SPEECH_PROCESS = "Sources/VaporSpeechXPC/SpeechServiceProcess.swift"
+SPEECH_REQUIREMENT = "Sources/VaporSpeechXPC/SpeechServiceRequirement.swift"
+SPEECH_MAIN = "Sources/VaporSpeech/main.c"
+SERVICE_PLIST = "Resources/SpeechService/Info.plist"
 
 # Each family: the words (matched at a word start) and the files that may hold any of them.
 FAMILIES = {
@@ -55,8 +68,15 @@ FAMILIES = {
          "kAudioUnitSubType_RemoteIO", "kAudioHardwarePropertyDefaultInputDevice", "AudioComponentInstanceNew", "AUAudioUnit",
          "isInputEnabled", "AudioHardwareCreateProcessTap", "CATapDescription", "AudioHardwareCreateAggregateDevice",
          "ScreenCaptureKit", "SCStream", "SCShareableContent", "SCContentFilter", "captureMicrophone", "capturesAudio",
-         "SFSpeech", "startMicrophoneCapture"],
+         "SFSpeech", "startMicrophoneCapture", "NSSpeechRecognizer", "ShazamKit", "SHManagedSession"],
         {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PERMISSIONS},
+    ),
+    # XPC: the speech service's two ends and its process, which start nothing while capture is
+    # off. Its executable's C main is pinned too: it hands the process to xpc_main.
+    "XPC connections": (
+        ["xpc_connection", "xpc_main", "xpc_listener", "xpc_session", "xpc_endpoint", "xpc_transaction", "NSXPCConnection",
+         "XPCSession", "XPCListener", "XPCPeerRequirement"],
+        {SPEECH_SERVICE, SPEECH_CLIENT, SPEECH_PROCESS, SPEECH_REQUIREMENT, SPEECH_MAIN},
     ),
     # Ways another program can ask the app to act: none exist.
     "intents, scripting, and services": (
@@ -133,11 +153,16 @@ URL_OPEN_FILES = {DELEGATE}
 # built from pieces there.
 LAUNCH_FLAGS = {"--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots"}
 JOINED_LITERAL = re.compile(rb'"(?:[^"\\\n]|\\.)*"\s*\+|\+\s*"(?:[^"\\\n]|\\.)*"')
+# Nor may it spell a character of a literal as a Unicode escape, or start a literal with an
+# interpolated literal, so a flag cannot be hidden from LAUNCH_FLAGS that way.
+ESCAPED_LITERAL = re.compile(rb'\\u\{|"\\\(\s*"')
 
-# The keys each defaults reader reads: the expression after every `forKey:` (or in
-# `AppStorage(`), and `dictionaryRepresentation`, which reads them all. A `-key value` launch
-# argument sets any key for one run, so a new key read is a new way in.
-DEFAULTS_KEY = re.compile(rb'(?:forKey\s*:|AppStorage\()\s*("[^"\n]*"|[A-Za-z_][A-Za-z0-9_.]*)|(dictionaryRepresentation)')
+# The keys each defaults reader reads: the expression after every `forKey:`, `forKeyPath:`, or
+# `forKeys:` (or in `AppStorage(` or `CFPreferencesCopyAppValue(`), and
+# `dictionaryRepresentation`, which reads them all. A `-key value` launch argument sets any key
+# for one run, so a new key read is a new way in.
+DEFAULTS_KEY = re.compile(rb'(?:forKey(?:Path)?\s*:|forKeys\s*:|AppStorage\(|CFPreferencesCopyAppValue\s*\()\s*'
+                          rb'("[^"\n]*"|\[[^\]\n]*\]|[A-Za-z_][A-Za-z0-9_.]*)|(dictionaryRepresentation)')
 DEFAULTS_KEYS = {
     "Sources/VaporApp/AppDelegate.swift": {"OnboardingPolicy.completedKey", "dictionaryRepresentation"},
     "Sources/VaporApp/MainWindow/MainWindowModel.swift": {"Self.densityKey", "Self.gridWidthKey"},
@@ -175,6 +200,13 @@ PHONE_PLIST_KEYS = {
     "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "NSMicrophoneUsageDescription",
     "UIAppFonts", "UIBackgroundModes", "UILaunchScreen", "UISupportedInterfaceOrientations~ipad", "VaporAPNSEnvironment",
 }
+# The speech service's Info.plist: no URL types, no document types, nothing but what launchd and
+# the microphone prompt read.
+SERVICE_PLIST_KEYS = {
+    "CFBundleDevelopmentRegion", "CFBundleDisplayName", "CFBundleExecutable", "CFBundleIdentifier", "CFBundleInfoDictionaryVersion",
+    "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleVersion", "JoinExistingSession",
+    "LSMinimumSystemVersion", "NSMicrophoneUsageDescription", "ServiceType", "XPCService",
+}
 URL_SCHEMES = {"vapor"}
 
 # Audio capture symbols each Mach-O file of the built bundle imports, from `nm -u`, by path
@@ -188,8 +220,13 @@ CAPTURE_SYMBOL = re.compile(
     r"|AudioQueueNewInput|AudioDeviceCreateIOProc|AudioDeviceAddIOProc|AudioDeviceStart|AudioOutputUnitStart"
     r"|AudioComponentInstanceNew|AudioComponentInstantiate|AudioUnitSetProperty|AUAudioUnit|AUGraph"
     r"|AudioHardwareCreateProcessTap|CATapDescription|AudioHardwareCreateAggregateDevice|MTAudioProcessingTap|CMIO"
-    r"|SCStream|SCShareableContent|SCContentFilter|SFSpeech|CFBundleGetFunctionPointer|CFBundleGetDataPointer")
+    r"|SCStream|SCShareableContent|SCContentFilter|SFSpeech|CFBundleGetFunctionPointer|CFBundleGetDataPointer"
+    r"|NSSpeechRecognizer|SHManagedSession")
+# Run-time lookups, which count as capture symbols in every file but the main executable.
+RUNTIME_LOOKUP = re.compile(r"^_(?:dlsym|dlopen|NSClassFromString|NSSelectorFromString|NSProtocolFromString|objc_getClass"
+                            r"|objc_getRequiredClass|objc_getMetaClass|objc_lookUpClass)$")
 MAIN_EXECUTABLE = "Contents/MacOS/Vapor"
+SPEECH_EXECUTABLE = "Contents/XPCServices/VaporSpeech.xpc/Contents/MacOS/VaporSpeech"
 SYMBOL_LABEL = "capture symbols"
 CAPTURE_SYMBOLS = {
     MAIN_EXECUTABLE: {
@@ -198,6 +235,17 @@ CAPTURE_SYMBOLS = {
         "_OBJC_CLASS_$_AVCaptureDevice",
     },
 }
+# Sparkle's run-time lookups, in the app's copy and in the bundled Browser's: it loads its own
+# classes and system functions by name. Neither copy imports a capture symbol.
+SPARKLE_LOOKUPS = {
+    "Versions/B/Sparkle": {"_dlsym", "_NSClassFromString"},
+    "Versions/B/Autoupdate": {"_dlsym"},
+    "Versions/B/Updater.app/Contents/MacOS/Updater": {"_dlsym"},
+    "Versions/B/XPCServices/Installer.xpc/Contents/MacOS/Installer": {"_dlsym"},
+}
+for _framework in ("Contents/Frameworks/Sparkle.framework", "Contents/Helpers/VaporBrowser.app/Contents/Frameworks/Sparkle.framework"):
+    for _file, _symbols in SPARKLE_LOOKUPS.items():
+        CAPTURE_SYMBOLS[f"{_framework}/{_file}"] = _symbols
 
 WORD_BYTE = re.compile(rb"[A-Za-z0-9_]")
 
@@ -271,6 +319,8 @@ def scan_sources(files):
     for path in sorted(path for path, fact in known.items() if "launch arguments" in fact[0]):
         if JOINED_LITERAL.search(files[path]):
             problems.append(f"launch flags: {path} joins a string literal with +")
+        if ESCAPED_LITERAL.search(files[path]):
+            problems.append(f"launch flags: {path} escapes a character of a string literal")
     # The keys each defaults reader reads.
     keys = {f"{path}: {key}" for path, fact in known.items() if "defaults" in fact[0]
             for key in (a.decode() or b.decode() for a, b in DEFAULTS_KEY.findall(files[path]))}
@@ -302,14 +352,19 @@ def scan_plists(root=ROOT):
 
     walk(phone)
     compare(problems, "phone Info.plist keys", keys, PHONE_PLIST_KEYS)
+    service, keys = plistlib.loads((root / SERVICE_PLIST).read_bytes()), set()
+    walk(service)
+    compare(problems, "speech service Info.plist keys", keys, SERVICE_PLIST_KEYS)
     for text in re.findall(r"CFBundleURLSchemes</key>\s*<array>(.*?)</array>", bundle, re.S):
         schemes.update(re.findall(r"<string>([^<]*)</string>", text))
     compare(problems, "URL schemes", schemes, URL_SCHEMES)
     return problems
 
 
-def capture_symbols(nm_output):
-    return {line.strip().split()[-1] for line in nm_output.splitlines() if line.strip() and CAPTURE_SYMBOL.search(line)}
+def capture_symbols(nm_output, lookups=False):
+    """The capture symbols in an `nm -u -j` listing; with `lookups`, the run-time lookups too."""
+    names = {line.strip().split()[-1] for line in nm_output.splitlines() if line.strip()}
+    return {name for name in names if CAPTURE_SYMBOL.search(name) or (lookups and RUNTIME_LOOKUP.match(name))}
 
 
 MACH_O_MAGIC = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"}
@@ -344,8 +399,10 @@ def scan_symbols(listings):
     if isinstance(listings, str):
         listings = {MAIN_EXECUTABLE: listings}
     problems = []
-    for name in sorted(set(listings) | set(CAPTURE_SYMBOLS)):
-        found = capture_symbols(listings.get(name, ""))
+    # Every file read, and the main executable even when it is missing. A pinned helper file the
+    # bundle does not hold (an app built without the Browser) is not a problem.
+    for name in sorted(set(listings) | {MAIN_EXECUTABLE}):
+        found = capture_symbols(listings.get(name, ""), lookups=name != MAIN_EXECUTABLE)
         before = len(problems)
         compare(problems, f"{SYMBOL_LABEL} in {name}", found, CAPTURE_SYMBOLS.get(name, set()))
         if len(problems) > before:

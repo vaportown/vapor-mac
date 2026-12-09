@@ -27,6 +27,21 @@
 //   paused with `appClosed` ("Paused while Vapor was closed"); if that pause does not take,
 //   the recorder is shut down at once. 60 s after the pause the service exits, whatever the
 //   recorder reports, and shuts the recorder down.
+//
+// The XPC service (`SpeechServiceCore(xpcBuild:…)`) is started by launchd for the one app
+// instance whose bundle holds it, and the system checks a code-signing requirement on every
+// message in both directions; that, the per-instance service, and the launch constraints are
+// the gate. Its rules differ from the above in four ways:
+// - There is no capability: launchd passes nothing. The first `hello` names the app's build
+//   and carries no capability; a build other than the service's is refused with `build` and
+//   closed, and so is a `hello` with none. The `welcome` names the service's build.
+// - The session secret is still issued, and no request but `hello` is honoured on a
+//   connection that has not become the app. It is bookkeeping and a second barrier only: the
+//   app's process is the only one that holds it and the only one that can connect.
+// - `attach` is refused whatever it carries: a new app instance gets a new service.
+// - When the app's connection goes, the service does not wait for it: the recording pauses
+//   with `appClosed`, the recorder lets go (its lock included), and the service exits. A
+//   termination (`SIGTERM`, or the system's termination-imminent) does the same.
 
 /// One connection of the service.
 public struct SpeechConnectionId: Sendable, Hashable, CustomStringConvertible {
@@ -41,6 +56,18 @@ public enum SpeechServiceExit: Sendable, Equatable {
     case noApp
     /// The app went away and did not return.
     case orphaned
+    /// The XPC service's app went away: its connection was invalidated.
+    case appGone
+    /// The system ended the service: `SIGTERM`, or termination-imminent.
+    case terminated
+}
+
+/// How the service was started.
+public enum SpeechServiceLaunch: Sendable {
+    /// By the app, with a one-time capability out of band.
+    case capability(SpeechServiceCapability)
+    /// By launchd, as the XPC service in the app's bundle, whose build is `build`.
+    case xpc(build: String)
 }
 
 /// What the service does next.
@@ -104,6 +131,8 @@ public final class SpeechServiceCore {
     private let recorder: SpeechServiceRecorder
     private let clock: SpeechServiceClock
     private let makeSecret: () -> SpeechSessionSecret
+    /// The service's build, in the XPC arrangement; nil where a capability was given.
+    public let xpcBuild: String?
     private var capability: SpeechServiceCapability?
     /// The secret of the newest `welcome`, kept until the service exits.
     private var session: SpeechSessionSecret?
@@ -118,13 +147,30 @@ public final class SpeechServiceCore {
     /// A service that received `capability` now. Session secrets come from the system's
     /// secure random source.
     public convenience init(capability: SpeechServiceCapability, recorder: SpeechServiceRecorder, clock: SpeechServiceClock) {
-        self.init(capability: capability, recorder: recorder, clock: clock, makeSecret: { SpeechSessionSecret.mint() })
+        self.init(launch: .capability(capability), recorder: recorder, clock: clock, makeSecret: { SpeechSessionSecret.mint() })
+    }
+
+    /// The XPC service of build `xpcBuild` (its `CFBundleVersion`), started by launchd.
+    public convenience init(xpcBuild: String, recorder: SpeechServiceRecorder, clock: SpeechServiceClock) {
+        self.init(launch: .xpc(build: xpcBuild), recorder: recorder, clock: clock, makeSecret: { SpeechSessionSecret.mint() })
     }
 
     /// Any source of session secrets, for tests.
-    init(capability: SpeechServiceCapability, recorder: SpeechServiceRecorder, clock: SpeechServiceClock,
+    convenience init(capability: SpeechServiceCapability, recorder: SpeechServiceRecorder, clock: SpeechServiceClock,
+                     makeSecret: @escaping () -> SpeechSessionSecret) {
+        self.init(launch: .capability(capability), recorder: recorder, clock: clock, makeSecret: makeSecret)
+    }
+
+    init(launch: SpeechServiceLaunch, recorder: SpeechServiceRecorder, clock: SpeechServiceClock,
          makeSecret: @escaping () -> SpeechSessionSecret) {
-        self.capability = capability
+        switch launch {
+        case .capability(let given):
+            capability = given
+            xpcBuild = nil
+        case .xpc(let build):
+            capability = nil
+            xpcBuild = build
+        }
         self.recorder = recorder
         self.clock = clock
         self.makeSecret = makeSecret
@@ -182,13 +228,21 @@ public final class SpeechServiceCore {
         return serve(id, request)
     }
 
-    /// A connection ended from the other side.
+    /// A connection ended from the other side. The XPC service's app leaving ends the service.
     public func disconnected(_ id: SpeechConnectionId) -> [SpeechServiceOutput] {
         guard connections.removeValue(forKey: id) != nil else { return [] }
         if case .attached(id) = phaseValue {
+            if xpcBuild != nil { return exit(.appGone) }
             phaseValue = .orphaned(since: clock.monotonicMs(), pausedAt: nil)
         }
         return []
+    }
+
+    /// The system is ending the service (`SIGTERM`, or termination-imminent): a listening
+    /// recording pauses with `appClosed`, the recorder lets go, and the service exits.
+    public func terminate() -> [SpeechServiceOutput] {
+        if case .exited = phaseValue { return [] }
+        return exit(.terminated)
     }
 
     /// Acts on the time: handshakes that took too long, the app's absence, and a change in
@@ -227,11 +281,12 @@ public final class SpeechServiceCore {
     // MARK: The handshake
 
     private func handshake(_ id: SpeechConnectionId, _ request: SpeechAppRequest?) -> [SpeechServiceOutput] {
+        if let build = xpcBuild { return xpcHandshake(id, request, build: build) }
         switch request {
-        case .hello(let version, let text)?:
+        case .hello(let version, let text, _)?:
             guard version == SpeechWire.version else { return [.send(id, .refused(request: nil, code: .version))] + drop(id) }
             // The presented bytes are zeroed whether or not they match.
-            var presented = SpeechServiceCapability(wireText: text)
+            var presented = text.flatMap { SpeechServiceCapability(wireText: $0) }
             var awaiting = false
             if case .awaitingApp = phaseValue { awaiting = true }
             let matched = awaiting && capability != nil && presented.map { capability!.matches($0) } == true
@@ -267,6 +322,29 @@ public final class SpeechServiceCore {
         }
     }
 
+    /// The XPC service's first message on a connection: the app's `hello` with its build, once
+    /// in the service's life. `attach` is refused whatever it carries.
+    private func xpcHandshake(_ id: SpeechConnectionId, _ request: SpeechAppRequest?, build: String) -> [SpeechServiceOutput] {
+        switch request {
+        case .hello(let version, let capability, let appBuild)?:
+            guard version == SpeechWire.version else { return [.send(id, .refused(request: nil, code: .version))] + drop(id) }
+            guard case .awaitingApp = phaseValue, capability == nil else {
+                refusedHellos += 1
+                return drop(id)
+            }
+            guard appBuild == build else {
+                refusedHellos += 1
+                return [.send(id, .refused(request: nil, code: .build))] + drop(id)
+            }
+            return becomeApp(id)
+        case .attach?:
+            refusedAttaches += 1
+            return drop(id)
+        default:
+            return drop(id)
+        }
+    }
+
     private func becomeApp(_ id: SpeechConnectionId) -> [SpeechServiceOutput] {
         var out: [SpeechServiceOutput] = []
         if case .attached(let old) = phaseValue, old != id { out += drop(old) }
@@ -277,7 +355,7 @@ public final class SpeechServiceCore {
         session = secret
         let status = recorder.status
         lastReported = status
-        out.append(.send(id, .welcome(version: SpeechWire.version, session: secret.wireText, recording: status)))
+        out.append(.send(id, .welcome(version: SpeechWire.version, session: secret.wireText, recording: status, build: xpcBuild)))
         return out
     }
 

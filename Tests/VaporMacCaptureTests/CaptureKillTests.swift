@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// Stops capture between every pair of file operations, then runs recovery as the next
 /// launch would, records on, stops again, and recovers again, checking what the folder keeps.

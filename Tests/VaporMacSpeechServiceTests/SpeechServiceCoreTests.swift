@@ -1,5 +1,5 @@
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The service's rules with a stub recorder and a stub clock: the handshake, the requests,
 /// the orphan pause and exit, and reattaching.

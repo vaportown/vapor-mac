@@ -1,7 +1,7 @@
 #if canImport(CryptoKit)
 import CryptoKit
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// What a sealed file binds: every header field, every segment, the recording, the order, and
 /// the end. Truncation at any byte gives exactly the verified prefix.

@@ -1,7 +1,7 @@
 #if canImport(CryptoKit)
 import CryptoKit
 import Foundation
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The key store's double: device audio keys and the index item in memory, with the real
 /// store's layout and rules, and each operation told to answer each error. It exists only in

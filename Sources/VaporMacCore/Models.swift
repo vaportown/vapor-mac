@@ -534,6 +534,95 @@ public struct HandoffReceipt: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// A native session another login started, which Vapor had Claude Code copy to the login
+/// of the harness the session moved to. Newer daemons only; older ones never send it.
+public struct NativeSessionCopy: Codable, Equatable, Hashable, Sendable {
+    /// What became of the copy.
+    public enum Outcome: Equatable, Hashable, Sendable {
+        /// The session continues on the copy.
+        case continued
+        /// The switch passed over the harness and Vapor removed the copy it had made.
+        case removed
+        /// The switch passed over the harness and the copy stays there.
+        case kept
+        case unknown(String)
+    }
+
+    public let sessionId: String
+    public let accountId: String
+    public let provider: ProviderKind
+    public let fromId: String
+    public let toId: String?
+    public let copiedAtSecs: UInt64
+    public let outcome: Outcome
+
+    enum CodingKeys: String, CodingKey {
+        case sessionId = "session_id"
+        case accountId = "account_id"
+        case provider
+        case fromId = "from_id"
+        case toId = "to_id"
+        case copiedAtSecs = "copied_at_secs"
+        case outcome
+    }
+
+    public init(
+        sessionId: String,
+        accountId: String,
+        provider: ProviderKind,
+        fromId: String,
+        toId: String?,
+        copiedAtSecs: UInt64,
+        outcome: Outcome
+    ) {
+        self.sessionId = sessionId
+        self.accountId = accountId
+        self.provider = provider
+        self.fromId = fromId
+        self.toId = toId
+        self.copiedAtSecs = copiedAtSecs
+        self.outcome = outcome
+    }
+}
+
+extension NativeSessionCopy.Outcome: Codable {
+    public var rawValue: String {
+        switch self {
+        case .continued: return "continued"
+        case .removed: return "removed"
+        case .kept: return "kept"
+        case .unknown(let value): return value
+        }
+    }
+
+    public init(from decoder: any Decoder) throws {
+        switch try decoder.singleValueContainer().decode(String.self) {
+        case "continued": self = .continued
+        case "removed": self = .removed
+        case "kept": self = .kept
+        case let other: self = .unknown(other)
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+}
+
+extension NativeSessionCopy {
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        sessionId = try container.decode(String.self, forKey: .sessionId)
+        accountId = try container.decode(String.self, forKey: .accountId)
+        provider = try container.decode(ProviderKind.self, forKey: .provider)
+        fromId = try container.decode(String.self, forKey: .fromId)
+        toId = try container.decodeIfPresent(String.self, forKey: .toId)
+        copiedAtSecs = try container.decode(UInt64.self, forKey: .copiedAtSecs)
+        outcome = try container.decodeIfPresent(Outcome.self, forKey: .outcome) ?? .continued
+    }
+}
+
 /// Who asks for an earned reset claim. The daemon treats a claim as unattended unless it is
 /// marked as a person's, and refuses an unattended one when a reset was already redeemed for
 /// the account's current limit window.
@@ -1406,6 +1495,7 @@ public enum PoolEvent: Equatable, Hashable, Sendable {
     case taskUpdated(TaskRecord)
     case taskRemoved(taskId: String)
     case approvalUpdated(ApprovalRecord)
+    case nativeSessionCopied(NativeSessionCopy)
     case unknown(String)
 
     public var eventTypeName: String {
@@ -1423,6 +1513,7 @@ public enum PoolEvent: Equatable, Hashable, Sendable {
         case .taskUpdated: return "task_updated"
         case .taskRemoved: return "task_removed"
         case .approvalUpdated: return "approval_updated"
+        case .nativeSessionCopied: return "native_session_copied"
         case .unknown(let name): return name
         }
     }
@@ -1516,6 +1607,8 @@ extension PoolEvent: Codable {
             self = .taskRemoved(taskId: taskId)
         case "approval_updated":
             self = .approvalUpdated(try ApprovalRecord(from: decoder))
+        case "native_session_copied":
+            self = .nativeSessionCopied(try NativeSessionCopy(from: decoder))
         default:
             self = .unknown(typeName)
         }
@@ -1570,6 +1663,8 @@ extension PoolEvent: Codable {
             try container.encode(taskId, forKey: .taskId)
         case .approvalUpdated(let record):
             try record.encode(to: encoder)
+        case .nativeSessionCopied(let copy):
+            try copy.encode(to: encoder)
         case .unknown:
             break
         }

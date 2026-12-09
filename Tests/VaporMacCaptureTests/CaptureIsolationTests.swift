@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// Chunked capture is unreachable in the shipped configuration, and no code of this slice
 /// finds a real folder or reads a setting by itself. The checks read the sources as Swift
@@ -112,6 +112,10 @@ final class CaptureIsolationTests: XCTestCase {
                 .merging(adding("let flag = Store.standard.bool(forKey: \"x\")", to: capture)) { $1 },
             "a capture type named in the app": adding("let offer: RecoveryOffer? = nil", to: "Sources/VaporApp/SettingsView.swift"),
             "a capture type named in the phone app": ["ios/Planted.swift": "let capture: ChunkedCapture? = nil\n"],
+            "an argument read in the speech service": adding("let flag = CommandLine.arguments.count",
+                                                             to: "Sources/VaporSpeechXPC/SpeechServiceProcess.swift"),
+            "an environment read in the speech service": adding(#"let flag = ProcessInfo.processInfo.environment["X"]"#,
+                                                                to: "Sources/VaporSpeechXPC/SpeechServiceProcess.swift"),
         ]
         for (name, overrides) in fixtures.sorted(by: { $0.key < $1.key }) {
             let planted = lexed.merging(overrides.mapValues(SwiftTokens.lex)) { $1 }
@@ -141,8 +145,13 @@ final class CaptureIsolationTests: XCTestCase {
     /// The sealer is part of the slice: it finds no folder and reads no setting either.
     static let sealFolder = "Sources/VaporMacCore/Speech/Seal/"
     static let adapterFile = "Sources/VaporML/ChunkedCaptureMac.swift"
+    /// The speech service's XPC adapter and process drive the core: they find no folder and
+    /// read no setting, argument, or environment variable either.
+    static let serviceFolder = "Sources/VaporSpeechXPC/"
 
-    static func isSlice(_ path: String) -> Bool { path.hasPrefix(sliceFolder) || path.hasPrefix(sealFolder) || path == adapterFile }
+    static func isSlice(_ path: String) -> Bool {
+        path.hasPrefix(sliceFolder) || path.hasPrefix(sealFolder) || path.hasPrefix(serviceFolder) || path == adapterFile
+    }
 
     /// The switch file's code, token by token: one stored `Bool`, a `fileprivate` initialiser,
     /// `.off`, and the debug-only test hook. No conformance beyond `Sendable` and `Equatable`.

@@ -1,5 +1,5 @@
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 final class RecordingStateTests: XCTestCase {
     private let second: Int64 = 16_000

@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 final class TranscriptMarkdownTests: XCTestCase {
     /// Words from `text`, one every 300 ms from `atMs`.
