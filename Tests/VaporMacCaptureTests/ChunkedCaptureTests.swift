@@ -242,7 +242,7 @@ final class ChunkedCaptureTests: XCTestCase {
         XCTAssertEqual(state.recording.pauseReason, .sleep)
         XCTAssertEqual(state.orderedPieces.last?.range.to, 52_000)
         XCTAssertEqual(state.recording.droppedSamples, 20 * 1024)
-        XCTAssertEqual(state.pauses, [52_000 + 20 * 1024])
+        XCTAssertEqual(state.pauses, [SampleCount(52_000 + 20 * 1024)])
     }
 
     /// Dropping a listening capture, or calling `shutdown`, closes the microphone, removes the
