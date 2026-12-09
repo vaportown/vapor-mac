@@ -11,19 +11,25 @@ final class ComposeGrowthTests: XCTestCase {
         "[", "*a ", "`` ` ", "![x](att:a1)", "- item\n  - nested\n", "_*", "[a](", "a\r\n",
     ]
 
-    /// The fastest of two runs of `work` on a fresh `prepare()`; only `work` is timed.
-    private func fastest<T>(_ prepare: () -> T, _ work: (inout T) -> Void) -> Double {
-        (0..<2).map { _ -> Double in
-            var value = prepare()
-            let start = DispatchTime.now().uptimeNanoseconds
-            work(&value)
-            return Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
-        }.min()!
+    /// Times `work` on `prepare()` of `text`; only `work` is timed.
+    private func time<T>(_ text: String, _ prepare: (String) -> T, _ work: (inout T) -> Void) -> Double {
+        var value = prepare(text)
+        let start = DispatchTime.now().uptimeNanoseconds
+        work(&value)
+        return Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
     }
 
-    /// Times `work` on each shape at 5,000 and 20,000 characters. Quadratic growth would be
-    /// 16 times; 8 leaves room for a stalled runner. Below 5 ms the larger run passes: a
-    /// quadratic scan of 20,000 characters cannot finish in that time.
+    /// Times `work` on each shape at 5,000 and 20,000 characters, each the fastest of two runs,
+    /// taken in turn (small, large, small, large) so a busy stretch of the runner slows both.
+    ///
+    /// Linear growth is 4 times and quadratic 16; a shape passes below 8 times. Below 5 ms the
+    /// larger run passes: a quadratic scan of 20,000 characters cannot finish in that time.
+    ///
+    /// A loaded runner can stall one run by more than the small run takes (a macOS runner once
+    /// read 2.8 and 25.6 ms for a shape that reads 4.0 times on Linux). So a shape over the
+    /// limit is measured again, up to four attempts, and fails only when every attempt is over
+    /// it. A stall is rare and lands in a different run each time; a quadratic path is over the
+    /// limit on every attempt. Retries cost time only when a shape is over the limit.
     private func checkGrowth(_ what: String, file: StaticString = #filePath, line: UInt = #line,
                              _ work: @escaping (String) -> Void) {
         checkGrowth(what, file: file, line: line, prepare: { $0 }, work: { work($0) })
@@ -35,12 +41,23 @@ final class ComposeGrowthTests: XCTestCase {
             let count = 5_000 / shape.count + 1
             let small = String(repeating: shape, count: count)
             let large = String(repeating: shape, count: count * 4)
-            let smallTime = fastest({ prepare(small) }, work)
-            let largeTime = fastest({ prepare(large) }, work)
+            var readings: [(small: Double, large: Double)] = []
+            for _ in 0..<4 {
+                var smallTime = Double.infinity
+                var largeTime = Double.infinity
+                for _ in 0..<2 {
+                    smallTime = min(smallTime, time(small, prepare, work))
+                    largeTime = min(largeTime, time(large, prepare, work))
+                }
+                readings.append((smallTime, largeTime))
+                if largeTime < max(smallTime * 8, 5) { break }
+            }
+            let shown = readings.map { String(format: "%.1f and %.1f ms (%.1f times)", $0.small, $0.large, $0.large / $0.small) }
             print("compose: \(what) \(shape.prefix(8).debugDescription), 5,000 and 20,000 characters: "
-                  + String(format: "%.1f and %.1f ms", smallTime, largeTime))
-            XCTAssertLessThan(largeTime, max(smallTime * 8, 5),
-                              "\(what) \(shape.prefix(12).debugDescription)… grew faster than its length", file: file, line: line)
+                  + shown.joined(separator: "; then "))
+            let passed = readings.contains { $0.large < max($0.small * 8, 5) }
+            XCTAssertTrue(passed, "\(what) \(shape.prefix(12).debugDescription)… grew faster than its length on every attempt: "
+                          + shown.joined(separator: "; "), file: file, line: line)
         }
     }
 
