@@ -450,6 +450,7 @@ public enum ApprovalPresentation {
         case .continued: return "Vapor copied the session's history"
         case .removed: return "Vapor removed an unused copy"
         case .kept: return "Vapor left a copy in place"
+        case .placementKept: return "Vapor left the session's history in place"
         case .unknown: return "Vapor made a copy"
         }
     }
@@ -460,6 +461,7 @@ public enum ApprovalPresentation {
         case .continued: return "Copied from another login to \(label(copy.accountId)) (\(copy.provider.displayName))"
         case .removed: return "On \(label(copy.accountId)), which the switch passed over"
         case .kept: return "On \(label(copy.accountId)), which the switch passed over, kept because Vapor could not show it was unused"
+        case .placementKept: return "On \(label(copy.accountId)), which the switch passed over, kept because it changed after Vapor put it there"
         case .unknown: return "On \(label(copy.accountId)) (\(copy.provider.displayName))"
         }
     }

@@ -339,6 +339,12 @@ final class ApprovalsTests: XCTestCase {
         guard case .nativeSessionCopied(let earlier) = older else { return XCTFail() }
         XCTAssertEqual(earlier.outcome, .continued)
         XCTAssertEqual(ApprovalPresentation.copyOutcome(later), "Vapor made a copy")
+        // History Vapor placed and left, because the passed-over client changed it.
+        let placed = try JSONDecoder().decode(PoolEvent.self, from: Data(json.replacingOccurrences(of: "continued", with: "placement_kept").utf8))
+        guard case .nativeSessionCopied(let left) = placed else { return XCTFail() }
+        XCTAssertEqual(left.outcome, .placementKept)
+        XCTAssertEqual(ApprovalPresentation.copyOutcome(left), "Vapor left the session's history in place")
+        XCTAssertEqual(try JSONDecoder().decode(PoolEvent.self, from: JSONEncoder().encode(placed)), placed)
 
         // A copy whose id the wrapper never found reads without one.
         let unfound = try JSONDecoder().decode(PoolEvent.self, from: Data(json.replacingOccurrences(of: "\"0f8e6c1a-bbbb-4bbb-8ccc-0123456789ab\"", with: "null").utf8))

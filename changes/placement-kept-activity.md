@@ -1,0 +1,1 @@
+- A session's activity shows when a switch passed over a harness and Vapor left the session's history it had placed there, because it changed.
