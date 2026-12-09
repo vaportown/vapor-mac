@@ -23,34 +23,61 @@ struct IOSForumPage: View {
         !Task.isCancelled && !suspended && !store.isPreview && !store.state.subscriptionRequired && target == scope
     }
 
+    private var canStartThread: Bool {
+        scope.hostId == nil && cachedAt != nil && !store.state.subscriptionRequired
+    }
+
+    private var threadFieldBackground: some View {
+        RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous).fill(VaporTheme.fieldBg)
+            .overlay(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
+                .strokeBorder(VaporTheme.rule, lineWidth: 0.75))
+    }
+
     var body: some View {
         VStack(spacing: 0) {
+            IOSHeader("Forum") {
+                if canStartThread && !showingNewThread {
+                    IOSIconButton(glyph: .add, label: "New thread", tint: VaporTheme.accent) { showingNewThread = true }
+                }
+            }
             if let cachedAt {
                 Text("Last saved " + cachedAt.formatted(date: .abbreviated, time: .shortened))
-                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                    .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
+                    .padding(.horizontal, IOSMetric.gutter).padding(.top, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if pending > 0 {
                 Text("Changes saved on this device. Waiting to sync.")
-                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                    .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
+                    .padding(.horizontal, IOSMetric.gutter).padding(.top, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if let failure {
-                Text(failure).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.warn)
-                Button("Retry") { Task { await refresh(scope) } }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
-            }
-            if scope.hostId == nil, cachedAt != nil, !store.state.subscriptionRequired {
-                if showingNewThread {
-                    VStack(alignment: .leading, spacing: 6) {
-                        TextField("Thread title", text: $title)
-                        TextField("Opening post", text: $bodyText, axis: .vertical)
-                        HStack {
-                            Button("Post") { Task { await createThread() } }
-                                .disabled(creating || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                            Button("Cancel") { showingNewThread = false }.disabled(creating)
-                        }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
-                    }.font(VaporFont.regular(13)).padding(10)
-                } else {
-                    Button("New thread") { showingNewThread = true }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
+                HStack(spacing: 10) {
+                    Text(failure).font(IOSType.meta).foregroundStyle(VaporTheme.warn)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Retry") { Task { await refresh(scope) } }.buttonStyle(.ios(.secondary, compact: true))
                 }
+                .padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8)
+            }
+            if canStartThread, showingNewThread {
+                VStack(alignment: .leading, spacing: 10) {
+                    TextField("", text: $title, prompt: Text("Thread title").foregroundStyle(VaporTheme.inkSubtle))
+                        .padding(12).background(threadFieldBackground)
+                    TextField("", text: $bodyText, prompt: Text("Opening post").foregroundStyle(VaporTheme.inkSubtle), axis: .vertical)
+                        .lineLimit(3...8)
+                        .padding(12).background(threadFieldBackground)
+                    HStack(spacing: 10) {
+                        Button("Cancel") { showingNewThread = false }
+                            .buttonStyle(.ios(.secondary)).disabled(creating)
+                        Button("Post") { Task { await createThread() } }
+                            .buttonStyle(.ios(.primary))
+                            .disabled(creating || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                .font(IOSType.body).foregroundStyle(VaporTheme.ink)
+                .padding(IOSMetric.gutter)
+                VaporHairline()
             }
             VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $selection, filter: $filter,
                 client: store.isPreview ? nil : store.client, hostId: scope.hostId,

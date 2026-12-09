@@ -7,7 +7,11 @@ struct IOSPoolView: View {
     let store: IOSPoolStore
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            IOSHeader("Pool") {
+                IOSIconButton(glyph: .refresh, label: "Refresh quotas") { Task { await store.probeNow() } }
+                    .disabled(store.isBusy)
+            }
             VStack(spacing: 0) {
                 if store.state.hosts.count > 1 {
                     VaporHostFilterBar(hosts: store.state.hosts, selectedHostId: store.state.selectedHostId) {
@@ -18,7 +22,7 @@ struct IOSPoolView: View {
                     VaporUpgradeBanner(
                         upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
                     )
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, IOSMetric.gutter)
                     .padding(.vertical, 8)
                 }
 
@@ -28,7 +32,7 @@ struct IOSPoolView: View {
                             title: "No harnesses yet",
                             message: "Add Claude, Codex, or Antigravity harnesses on your Mac running vapord to monitor quotas here."
                         )
-                        .padding(16)
+                        .padding(IOSMetric.gutter)
                     }
                     .refreshable {
                         await store.probeNow()
@@ -40,7 +44,7 @@ struct IOSPoolView: View {
                                 accountRow(account)
 
                             }
-                        }.padding(14)
+                        }.padding(IOSMetric.gutter)
                     }
                     .background(VaporTheme.panelBg)
                     .refreshable {
@@ -49,19 +53,8 @@ struct IOSPoolView: View {
                 }
             }
             .background(VaporTheme.panelBg)
-            .navigationTitle("Pool")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await store.probeNow() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .disabled(store.isBusy)
-                }
-            }
         }
+        .background(VaporTheme.panelBg)
     }
 
     private func accountRow(_ account: AccountRecord) -> some View {
@@ -71,7 +64,7 @@ struct IOSPoolView: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(account.label)
-                        .font(VaporFont.bold(14))
+                        .font(IOSType.headline)
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
 
@@ -79,7 +72,7 @@ struct IOSPoolView: View {
                         VaporReadinessBadge(readiness: account.readiness)
                         if account.activeSessions > 0 {
                             Text("· \(account.activeSessions) active")
-                                .font(VaporFont.regular(12))
+                                .font(IOSType.meta)
                                 .monospacedDigit()
                                 .foregroundStyle(VaporTheme.inkMuted)
                         }
@@ -95,7 +88,7 @@ struct IOSPoolView: View {
                             }
                         }
                     }
-                    .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
+                    .buttonStyle(IOSButtonStyle(variant: .primary, compact: true))
                     .disabled(store.isBusy)
                 }
 
@@ -108,7 +101,7 @@ struct IOSPoolView: View {
                         }
                     }
                 }
-                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                .buttonStyle(IOSButtonStyle(variant: .secondary, compact: true))
                 .disabled(store.isBusy)
             }
 

@@ -1,0 +1,349 @@
+import SwiftUI
+import VaporMacCore
+import VaporUI
+
+// MARK: - Vapor iOS design system
+//
+// One rule: the iPhone app draws its own chrome from Vapor tokens. It never uses system navigation bars,
+// toolbars, `.searchable`, bordered/glass button styles or system-font controls, because iOS 26 renders all
+// of those as Liquid Glass, which fights the flat OpenMonoNerd surface used everywhere else.
+//
+//  - Surface:  flat `panelBg`; groups sit on `fieldBg` with a 0.5pt `rule` stroke. No blur, shadow or glass.
+//  - Type:     OpenMonoNerd only. Title 20 bold, headline 15 bold, body 14, meta 12.5, micro 11.5 (the floor).
+//  - Layout:   16pt gutters, 44pt minimum touch targets, 8pt radius for controls, 10pt for groups.
+//  - Color:    ink for primary text, accent only for the one primary action and selection, err for destructive.
+//  - Buttons:  primary (accent tint), secondary (field fill + rule), ghost (text only), destructive.
+//  - Chrome:   IOSHeader on screens, IOSSheetHeader on full-pane flows, IOSTabBar at the bottom.
+
+enum IOSMetric {
+    static let gutter: CGFloat = 16
+    static let touch: CGFloat = 44
+    static let controlRadius: CGFloat = 8
+    static let groupRadius: CGFloat = 10
+    static let headerHeight: CGFloat = 52
+}
+
+enum IOSType {
+    static let title = VaporFont.bold(20)
+    static let headline = VaporFont.bold(15)
+    static let body = VaporFont.regular(14)
+    static let bodyBold = VaporFont.bold(14)
+    static let meta = VaporFont.regular(12.5)
+    static let micro = VaporFont.regular(11.5)
+}
+
+// MARK: Buttons
+
+enum IOSButtonVariant { case primary, secondary, ghost, destructive }
+
+struct IOSButtonStyle: ButtonStyle {
+    var variant: IOSButtonVariant = .secondary
+    /// Compact buttons sit inside rows (36pt); the default is the 44pt touch target.
+    var compact = false
+    var fill = false
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let shape = RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
+        configuration.label
+            .font(variant == .ghost ? IOSType.body : IOSType.bodyBold)
+            .foregroundStyle(isEnabled ? foreground : VaporTheme.inkSubtle)
+            .padding(.horizontal, variant == .ghost ? 8 : 14)
+            .frame(minHeight: compact ? 36 : IOSMetric.touch)
+            .frame(maxWidth: fill ? .infinity : nil)
+            .background(shape.fill(isEnabled ? background(configuration.isPressed) : VaporTheme.calloutBg))
+            .overlay(shape.strokeBorder(isEnabled ? stroke : VaporTheme.ruleSubtle, lineWidth: 0.75))
+            .contentShape(shape)
+    }
+
+    private var foreground: Color {
+        switch variant {
+        case .primary: VaporTheme.accent
+        case .secondary, .ghost: VaporTheme.ink
+        case .destructive: VaporTheme.err
+        }
+    }
+
+    private func background(_ pressed: Bool) -> Color {
+        switch variant {
+        case .primary: VaporTheme.accent.opacity(pressed ? 0.28 : 0.14)
+        case .secondary: pressed ? VaporTheme.pressFill : VaporTheme.fieldBg
+        case .ghost: pressed ? VaporTheme.hoverFill : .clear
+        case .destructive: VaporTheme.err.opacity(pressed ? 0.22 : 0.10)
+        }
+    }
+
+    private var stroke: Color {
+        switch variant {
+        case .primary: VaporTheme.accent.opacity(0.40)
+        case .secondary: VaporTheme.rule
+        case .ghost: .clear
+        case .destructive: VaporTheme.err.opacity(0.32)
+        }
+    }
+}
+
+extension ButtonStyle where Self == IOSButtonStyle {
+    static func ios(_ variant: IOSButtonVariant = .secondary, compact: Bool = false, fill: Bool = false) -> IOSButtonStyle {
+        IOSButtonStyle(variant: variant, compact: compact, fill: fill)
+    }
+}
+
+/// A flat 44x44 icon target. No capsule, no glass: the glyph is the control.
+struct IOSIconButton: View {
+    let glyph: VaporGlyph
+    let label: String
+    var tint: Color = VaporTheme.ink
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VaporGlyphIcon(glyph: glyph, size: 17)
+                .foregroundStyle(tint)
+                .frame(width: IOSMetric.touch, height: IOSMetric.touch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+// MARK: Chrome
+
+/// Screen header: leading content, left-aligned title, trailing actions, hairline below.
+struct IOSHeader<Leading: View, Trailing: View>: View {
+    let title: String
+    @ViewBuilder var leading: () -> Leading
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                leading()
+                Text(title)
+                    .font(IOSType.title)
+                    .foregroundStyle(VaporTheme.ink)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                trailing()
+            }
+            .padding(.leading, IOSMetric.gutter)
+            .padding(.trailing, IOSMetric.gutter - 10)
+            .frame(height: IOSMetric.headerHeight)
+            VaporHairline()
+        }
+        .background(VaporTheme.panelBg)
+    }
+}
+
+extension IOSHeader where Leading == EmptyView {
+    init(_ title: String, @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.init(title: title, leading: { EmptyView() }, trailing: trailing)
+    }
+}
+
+extension IOSHeader where Leading == EmptyView, Trailing == EmptyView {
+    init(_ title: String) { self.init(title: title, leading: { EmptyView() }, trailing: { EmptyView() }) }
+}
+
+/// Header for full-pane flows: a close/cancel action, a centered title and one primary action.
+struct IOSSheetHeader<Action: View>: View {
+    let title: String
+    let cancelTitle: String
+    let onCancel: () -> Void
+    @ViewBuilder var action: () -> Action
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(title)
+                    .font(IOSType.headline)
+                    .foregroundStyle(VaporTheme.ink)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                HStack {
+                    Button(cancelTitle, action: onCancel).buttonStyle(.ios(.ghost))
+                    Spacer()
+                    action()
+                }
+                .padding(.horizontal, 8)
+            }
+            .frame(height: IOSMetric.headerHeight)
+            VaporHairline()
+        }
+        .background(VaporTheme.panelBg)
+    }
+}
+
+/// Flat search field in Vapor type. Replaces `.searchable`.
+struct IOSSearchField: View {
+    let prompt: String
+    @Binding var text: String
+    var focus: FocusState<Bool>.Binding
+
+    var body: some View {
+        HStack(spacing: 8) {
+            VaporGlyphIcon(glyph: .search, size: 13).foregroundStyle(VaporTheme.inkSubtle)
+            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(VaporTheme.inkSubtle))
+                .font(IOSType.body)
+                .foregroundStyle(VaporTheme.ink)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused(focus)
+            if !text.isEmpty {
+                Button { text = "" } label: {
+                    VaporGlyphIcon(glyph: .close, size: 12)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .frame(width: IOSMetric.touch, height: IOSMetric.touch)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, text.isEmpty ? 12 : 0)
+        .frame(height: 40)
+        .background(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous).fill(VaporTheme.fieldBg))
+        .overlay(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
+            .strokeBorder(focus.wrappedValue ? VaporTheme.focusRing : VaporTheme.rule, lineWidth: 0.75))
+        .padding(.horizontal, IOSMetric.gutter)
+        .padding(.vertical, 8)
+    }
+}
+
+// MARK: Grouped content
+
+/// A titled group of rows on `fieldBg`. Rows are 44pt minimum; callers insert `IOSRowDivider` between them.
+struct IOSGroup<Content: View>: View {
+    var title: String?
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let title {
+                Text(title.uppercased())
+                    .font(IOSType.micro)
+                    .tracking(1.2)
+                    .foregroundStyle(VaporTheme.inkSubtle)
+                    .padding(.horizontal, 4)
+            }
+            VStack(alignment: .leading, spacing: 0, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: IOSMetric.groupRadius, style: .continuous).fill(VaporTheme.fieldBg))
+                .overlay(RoundedRectangle(cornerRadius: IOSMetric.groupRadius, style: .continuous)
+                    .strokeBorder(VaporTheme.rule, lineWidth: 0.5))
+        }
+    }
+}
+
+struct IOSRowDivider: View {
+    var body: some View { VaporHairline(subtle: true).padding(.leading, 14) }
+}
+
+/// A label/value row for groups. `value` is trailing; `tint` colors it for status.
+struct IOSValueRow: View {
+    let label: String
+    let value: String
+    var tint: Color = VaporTheme.ink
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(label).font(IOSType.body).foregroundStyle(VaporTheme.inkMuted)
+            Spacer(minLength: 8)
+            Text(value).font(IOSType.body).foregroundStyle(tint).lineLimit(1).truncationMode(.middle)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: IOSMetric.touch)
+    }
+}
+
+/// A tappable row for groups with a trailing chevron.
+struct IOSActionRow: View {
+    let title: String
+    var tint: Color = VaporTheme.ink
+    var detail: String?
+    var chevron = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title).font(IOSType.bodyBold).foregroundStyle(tint)
+                Spacer(minLength: 8)
+                if let detail { Text(detail).font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted) }
+                if chevron { VaporGlyphIcon(glyph: .chevronRight, size: 12).foregroundStyle(VaporTheme.inkSubtle) }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: IOSMetric.touch)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: Tab bar
+
+/// Bottom tabs: icon over label, 50pt tall, active tab in ink with an accent rule on top.
+struct IOSTabBar: View {
+    let selected: VaporSurfaceTab
+    let sessions: Int
+    let needsYou: Int
+    let select: (VaporSurfaceTab) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            VaporHairline()
+            HStack(spacing: 0) {
+                ForEach(VaporSurfaceTab.allCases, id: \.self) { tab in tabButton(tab) }
+            }
+            .frame(height: 50)
+        }
+        .background(VaporTheme.footerBg.ignoresSafeArea(edges: .bottom))
+        .accessibilityIdentifier("vapor.compact.modeBar")
+    }
+
+    private func glyph(_ tab: VaporSurfaceTab) -> VaporGlyph {
+        switch tab {
+        case .sessions: .terminal
+        case .pool: .pulse
+        case .forum: .forum
+        case .settings: .gear
+        }
+    }
+
+    private func tabButton(_ tab: VaporSurfaceTab) -> some View {
+        let isSelected = selected == tab
+        let badge = tab == .sessions ? (needsYou > 0 ? needsYou : sessions) : 0
+        let warn = tab == .sessions && needsYou > 0
+        return Button { select(tab) } label: {
+            VStack(spacing: 3) {
+                ZStack(alignment: .topTrailing) {
+                    VaporGlyphIcon(glyph: glyph(tab), size: 18)
+                    if badge > 0 {
+                        Text(TaskPresentation.badgeText(count: badge))
+                            .font(VaporFont.bold(9.5))
+                            .monospacedDigit()
+                            .foregroundStyle(warn ? VaporTheme.panelBg : VaporTheme.ink)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 15, minHeight: 15)
+                            .background(Capsule().fill(warn ? VaporTheme.warn : VaporTheme.tabActiveBg))
+                            .offset(x: 12, y: -6)
+                    }
+                }
+                Text(tab.rawValue.capitalized).font(VaporFont.regular(11)).lineLimit(1)
+            }
+            .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .top) {
+                Rectangle().fill(isSelected ? VaporTheme.accent : .clear).frame(height: 2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityIdentifier("vapor.compact.tab.\(tab.rawValue)")
+    }
+}
