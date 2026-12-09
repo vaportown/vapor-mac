@@ -232,13 +232,16 @@ public final class SpeechServiceCore {
         switch request {
         case .hello(let version, let text)?:
             guard version == SpeechWire.version else { return [.send(id, .refused(request: nil, code: .version))] + drop(id) }
-            guard case .awaitingApp = phaseValue, let expected = capability, var presented = SpeechServiceCapability(wireText: text),
-                  expected.matches(presented)
-            else {
+            // The presented bytes are zeroed whether or not they match.
+            var presented = SpeechServiceCapability(wireText: text)
+            var awaiting = false
+            if case .awaitingApp = phaseValue { awaiting = true }
+            let matched = awaiting && capability != nil && presented.map { capability!.matches($0) } == true
+            presented?.wipe()
+            guard matched else {
                 refusedHellos += 1
                 return drop(id)
             }
-            presented.wipe()
             capability?.wipe()
             capability = nil
             capabilityConsumed = true
@@ -251,11 +254,13 @@ public final class SpeechServiceCore {
                 return becomeApp(id)
             case .attached:
                 // Only the attached app, by the secret of its newest `welcome`, takes over.
-                guard let expected = session, let text, var presented = SpeechSessionSecret(wireText: text), expected.matches(presented) else {
+                var presented = text.flatMap { SpeechSessionSecret(wireText: $0) }
+                let matched = session != nil && presented.map { session!.matches($0) } == true
+                presented?.wipe()
+                guard matched else {
                     refusedAttaches += 1
                     return [.send(id, .refused(request: nil, code: .appAttached))] + drop(id)
                 }
-                presented.wipe()
                 return becomeApp(id)
             case .awaitingApp, .exited:
                 return drop(id)

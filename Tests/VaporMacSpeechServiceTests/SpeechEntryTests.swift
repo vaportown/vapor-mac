@@ -169,7 +169,10 @@ final class SpeechEntryTests: XCTestCase {
     static let entries: [(entry: String, guardedBy: String, check: Check)] = [
         ("`Vapor --speech-service` without the capability", "no descriptor 3, or not 32 bytes and end in 2 s: refuses to run", .runHere),
         ("A peer that is not the signed app", "code-signature check on the audit token: closed with nothing sent", .runHere),
-        ("A signed copy of the app while the app is attached (a second launch, `--dictate-prompt`, a render)",
+        ("Every entry of the same signed binary (a second launch, `--dictate-prompt`, a render, a run with any variable or `-key value`)",
+         "passes the signature check, which proves the binary and not the entry; it reaches no recording without the one-time capability"
+            + " (consumed by the app's first `hello`) and, while a recording is live, the attached app's session secret", .runHere),
+        ("A signed copy of the app while the app is attached",
          "no capability and no session secret: `appAttached`, the app undisturbed", .runHere),
         ("A replayed `hello`", "the capability is consumed by the first", .runHere),
         ("An audio capture API in any source language or vendored code", "pinned to today's files, each started by the person", .family("audio capture")),

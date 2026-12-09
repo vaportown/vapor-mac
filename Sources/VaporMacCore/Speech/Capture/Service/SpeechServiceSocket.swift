@@ -451,7 +451,9 @@ public final class SpeechServiceRunner {
     }
 
     private func readFrom(_ id: SpeechConnectionId) {
+        // A `hello` or `attach` line passes through here: the buffer is zeroed when done.
         var buffer = [UInt8](repeating: 0, count: 4096)
+        defer { buffer.withUnsafeMutableBufferPointer { for index in $0.indices { $0[index] = 0 } } }
         while let connection = connections[id] {
             let count = buffer.withUnsafeMutableBytes { recv(connection.descriptor, $0.baseAddress!, $0.count, 0) }
             if count < 0 {

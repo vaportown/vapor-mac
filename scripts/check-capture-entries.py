@@ -137,13 +137,16 @@ PHONE_PLIST_KEYS = {
 URL_SCHEMES = {"vapor"}
 
 # Audio capture symbols the built app imports, from `nm -u`. A symbol here is an import, not
-# a call: each is reached only through the files in the "audio capture" family.
+# a call: each is reached only through the files in the "audio capture" family. Any symbol of
+# a capture family counts, not only those that open an input: the engine's configuration
+# notification is listed because the two engines observe it.
 CAPTURE_SYMBOL = re.compile(
     r"AVCapture|AVAudioEngine|AVAudioInputNode|AVAudioSinkNode|AVAudioRecorder|AVAudioSession|AVAudioApplication"
     r"|AudioQueueNewInput|AudioDeviceCreateIOProc|AudioDeviceAddIOProc|AudioDeviceStart|AudioOutputUnitStart"
     r"|AudioComponentInstanceNew|AUAudioUnit|AudioHardwareCreateProcessTap|CATapDescription|AudioHardwareCreateAggregateDevice"
     r"|SCStream|SCShareableContent|SCContentFilter|SFSpeech")
 CAPTURE_SYMBOLS = {
+    "_AVAudioEngineConfigurationChangeNotification",
     "_OBJC_CLASS_$_AVAudioEngine",
     "_OBJC_CLASS_$_AVCaptureDevice",
 }
@@ -255,7 +258,11 @@ def capture_symbols(nm_output):
 
 
 def scan_binary(path):
-    listing = subprocess.run(["nm", "-u", "-j", path], capture_output=True, text=True, check=True).stdout
+    return scan_symbols(subprocess.run(["nm", "-u", "-j", path], capture_output=True, text=True, check=True).stdout)
+
+
+def scan_symbols(listing):
+    """What differs from the pinned capture symbols in an `nm -u -j` listing."""
     found = capture_symbols(listing)
     problems = []
     compare(problems, "capture symbols", found, CAPTURE_SYMBOLS)

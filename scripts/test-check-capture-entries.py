@@ -86,6 +86,18 @@ class CaptureEntryTests(unittest.TestCase):
     def test_a_word_inside_another_word_is_not_a_use(self):
         self.assertEqual(problems_with("Sources/VaporApp/Planted.swift", "let myAVCaptureLikeName = 1\nlet environment = 2\n"), [])
 
+    def test_the_ci_built_apps_imports_match_the_pins(self):
+        # The capture symbols `nm -u -j` listed for the app CI built from this branch, among others.
+        listing = ("_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVAudioEngine\n"
+                   "_OBJC_CLASS_$_AVCaptureDevice\n_OBJC_CLASS_$_NSView\n_objc_msgSend\n")
+        self.assertEqual(entries.scan_symbols(listing), [])
+        for planted in ["_AudioQueueNewInputWithDispatchQueue", "_OBJC_CLASS_$_AVAudioSinkNode", "_OBJC_CLASS_$_AVCaptureSession",
+                        "_AudioHardwareCreateProcessTap", "_OBJC_CLASS_$_SCStream", "_OBJC_CLASS_$_SFSpeechAudioBufferRecognitionRequest"]:
+            with self.subTest(planted):
+                self.assertIn(f"capture symbols: {planted} is not listed", entries.scan_symbols(listing + planted + "\n"))
+        self.assertIn("capture symbols: _OBJC_CLASS_$_AVCaptureDevice is listed but no longer found",
+                      entries.scan_symbols(listing.replace("_OBJC_CLASS_$_AVCaptureDevice\n", "")))
+
     def test_capture_symbols_are_read_from_nm(self):
         listing = "_OBJC_CLASS_$_AVAudioEngine\n_OBJC_CLASS_$_NSView\n_AudioQueueNewInput\n_objc_msgSend\n"
         self.assertEqual(entries.capture_symbols(listing), {"_OBJC_CLASS_$_AVAudioEngine", "_AudioQueueNewInput"})
