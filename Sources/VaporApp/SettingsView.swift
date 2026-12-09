@@ -17,7 +17,7 @@ struct SettingsView: View {
     @State private var launchAtLogin: Bool
     @State private var notificationsToggle: Bool
     /// `false` when macOS shows Vapor's notifications as banners, which leave on their own.
-    @State private var showsPersistentAlerts: Bool?
+    @State private var notificationDelivery: NotificationDelivery?
     @State private var statusNote: String?
     @FocusState private var isURLFocused: Bool
 
@@ -132,9 +132,9 @@ struct SettingsView: View {
                             Task { await updateNotifications(enabled) }
                         }
 
-                        if notificationsToggle, showsPersistentAlerts == false {
+                        if notificationsToggle, let hint = notificationHint {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("Banners leave after a few seconds. Choose Alerts for Vapor so a session that needs you stays on screen until you open it.")
+                                Text(hint)
                                     .font(VaporFont.regular(11.5))
                                     .foregroundStyle(VaporTheme.inkMuted)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -147,11 +147,11 @@ struct SettingsView: View {
                         }
                     }
                     .task(id: notificationsToggle) {
-                        showsPersistentAlerts = await NotificationManager.shared.showsPersistentAlerts()
+                        notificationDelivery = await NotificationManager.shared.delivery()
                     }
                     // The person may have changed the style in System Settings and come back.
                     .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                        Task { showsPersistentAlerts = await NotificationManager.shared.showsPersistentAlerts() }
+                        Task { notificationDelivery = await NotificationManager.shared.delivery() }
                     }
 
                     VaporHairline()
@@ -458,16 +458,26 @@ struct SettingsView: View {
         }
     }
 
+    /// What the person can change in System Settings so a session that needs them reaches them.
+    private var notificationHint: String? {
+        switch notificationDelivery {
+        case .blocked:
+            return "Notifications for Vapor are off in System Settings, so a session that needs you can't reach you. Turn on Allow notifications for Vapor."
+        case .banners:
+            return "Banners leave after a few seconds. Choose Alerts for Vapor so a session that needs you stays on screen until you open it."
+        case .alerts, nil:
+            return nil
+        }
+    }
+
+    /// Saves the person's choice, `false` included, and asks macOS when it has never asked.
+    /// A denial in System Settings keeps the switch on and shows the hint above.
     private func updateNotifications(_ enabled: Bool) async {
         guard enabled != store.notificationsEnabled else { return }
-        if enabled {
-            let granted = await NotificationManager.shared.requestAuthorization()
-            store.notificationsEnabled = granted
-            notificationsToggle = granted
-            statusNote = granted ? nil : "Notifications were denied in System Settings."
-        } else {
-            store.notificationsEnabled = false
-            statusNote = nil
-        }
+        store.notificationsEnabled = enabled
+        statusNote = nil
+        guard enabled else { return }
+        await NotificationLaunch.prepare(enabled: true, welcomeShown: false, center: NotificationManager.shared)
+        notificationDelivery = await NotificationManager.shared.delivery()
     }
 }
