@@ -172,7 +172,7 @@ MAC_PLIST_KEYS = {
 PHONE_PLIST_KEYS = {
     "BGTaskSchedulerPermittedIdentifiers", "CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIdentifier",
     "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleTypeRole",
-    "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "NSMicrophoneUsageDescription",
+    "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption", "NSMicrophoneUsageDescription",
     "UIAppFonts", "UIBackgroundModes", "UILaunchScreen", "UISupportedInterfaceOrientations~ipad", "VaporAPNSEnvironment",
 }
 URL_SCHEMES = {"vapor"}
