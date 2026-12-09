@@ -14,6 +14,10 @@ public enum CutKind: String, Sendable, Equatable, CaseIterable {
     case forced
     /// The person paused, or the recording ended.
     case stop
+    /// A sealed chunk with no final segment, named for its verified whole segments: written
+    /// only by recovery and by the live failure path, in format 2 manifests. Its length
+    /// rule is `stop`'s.
+    case open
 }
 
 /// The cut rules, in samples.
@@ -109,7 +113,7 @@ public enum PartGrouping {
     public static func groups(_ kinds: [CutKind]) -> (closed: [ClosedRange<Int>], open: Range<Int>) {
         var closed: [ClosedRange<Int>] = []
         var first = 0
-        for (index, kind) in kinds.enumerated() where kind == .stop || index - first + 1 == piecesPerPart {
+        for (index, kind) in kinds.enumerated() where kind == .stop || kind == .open || index - first + 1 == piecesPerPart {
             closed.append(first...index)
             first = index + 1
         }

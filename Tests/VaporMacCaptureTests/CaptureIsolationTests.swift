@@ -138,9 +138,11 @@ final class CaptureIsolationTests: XCTestCase {
 
     static let switchFile = "Sources/VaporMacCore/Speech/Capture/CaptureSwitch.swift"
     static let sliceFolder = "Sources/VaporMacCore/Speech/Capture/"
+    /// The sealer is part of the slice: it finds no folder and reads no setting either.
+    static let sealFolder = "Sources/VaporMacCore/Speech/Seal/"
     static let adapterFile = "Sources/VaporML/ChunkedCaptureMac.swift"
 
-    static func isSlice(_ path: String) -> Bool { path.hasPrefix(sliceFolder) || path == adapterFile }
+    static func isSlice(_ path: String) -> Bool { path.hasPrefix(sliceFolder) || path.hasPrefix(sealFolder) || path == adapterFile }
 
     /// The switch file's code, token by token: one stored `Bool`, a `fileprivate` initialiser,
     /// `.off`, and the debug-only test hook. No conformance beyond `Sendable` and `Equatable`.

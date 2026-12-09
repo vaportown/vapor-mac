@@ -4,7 +4,18 @@
 // Every write is two steps. A chunk's samples are written and forced to disk, then its
 // piece line is appended and forced, and only then does the manifest writer commit. So a
 // line never names audio that is not on disk, and the writer never gets ahead of the file.
-// The open chunk is forced once a second of audio, so a crash loses at most the last second.
+//
+// Sealed (format 2, `CaptureAtRest.sealed`): the start gets the recording key before it
+// touches anything, writes `key.seal`, then the begin and `key` lines. Each chunk is a sealed
+// file: every fifth of a second of samples released past the cut hold-back is sealed as one
+// segment and appended, the file is forced at every drain that appended a segment and at
+// every cut, and a cut seals the rest as the final segment. Every force is timed; one over
+// 250 ms is counted and reported as a miss with its duration. A failed or short write or
+// force of the live chunk is not a crash: that file's writer seals nothing more, the
+// segments a successful force covered get an `open` piece line, a `gap` line counts the
+// samples in no named segment, and the next chunk starts after them, still listening.
+//
+// Plain (format 1, debug builds only): the open chunk is forced once a second of audio.
 //
 // Memory does not grow with the recording: the pending queue (6 s), the samples held back
 // for a cut (250 ms plus one frame), and one drain buffer (250 ms) are allocated at start
@@ -21,7 +32,7 @@
 // piece ends where the loss began, a `gap` line records how many samples were lost, and the
 // next piece starts after them, so sample positions keep matching time.
 //
-// Chunks are plain PCM at rest until audio is sealed; see `ChunkedCaptureSwitch`.
+// Nothing here runs while `ChunkedCaptureSwitch` is off, which it is in every shipped build.
 
 /// Why chunked capture refused or stopped.
 public enum CaptureError: Error, Sendable, Equatable {
@@ -47,6 +58,10 @@ public enum CaptureError: Error, Sendable, Equatable {
     case rate(Int64)
     /// No piece index is left.
     case full
+    /// The key store could not give the recording's key: nothing was touched at a start.
+    case key(AudioKeyStoreError)
+    /// A sealed file or `key.seal` did not open or does not belong.
+    case sealed(AudioSealFailure)
 }
 
 /// The settings of one capture.
@@ -100,10 +115,22 @@ public struct CaptureStatus: Sendable, Equatable {
     /// Gaps recorded while listening, and the samples of time they lost.
     public var gaps: Int
     public var droppedSamples: Int64
+    /// Forces of sealed chunks, those that took longer than `ChunkedCapture.forceMissNs`,
+    /// and the longest, in nanoseconds.
+    public var forces: Int
+    public var forceMisses: Int
+    public var longestForceNs: UInt64
+    /// Live chunks ended by a failed write or force.
+    public var failedChunks: Int
 }
 
 public final class ChunkedCapture {
+    /// A force of the live chunk slower than this misses the power-loss bound for that moment.
+    public static let forceMissNs: UInt64 = 250_000_000
+
     private let captureSwitch: ChunkedCaptureSwitch
+    private let atRest: CaptureAtRest
+    private let forceClock: CaptureMonotonicClock
     private let files: CaptureFileSystem
     private let source: CaptureAudioSource
     private let clock: CaptureClock
@@ -115,6 +142,9 @@ public final class ChunkedCapture {
     /// Called from the audio or notification thread when the pending queue was empty and has
     /// something: the owner schedules `pump`.
     public var onPending: (@Sendable () -> Void)?
+    /// Called on the capture's queue with the duration, in nanoseconds, of a force that took
+    /// longer than `forceMissNs`. A number and nothing else.
+    public var onForceMiss: ((UInt64) -> Void)?
 
     private var queue: CapturePendingQueue
     private var id: String?
@@ -154,9 +184,33 @@ public final class ChunkedCapture {
     private var failure: CaptureError?
     private var diskWarning = false
 
-    public init(switch captureSwitch: ChunkedCaptureSwitch, files: CaptureFileSystem, source: CaptureAudioSource, clock: CaptureClock,
-                disk: CaptureDiskSpace, power: CapturePowerAssertion, events: CaptureSystemEvents, settings: CaptureSettings) {
+    // Sealing. `seal` is the recording key, nil in format 1.
+    private var seal: (any RecordingSeal)?
+    /// The open chunk's writer.
+    private var sink: (any AudioSegmentSink)?
+    /// Plaintext bytes not yet a whole segment.
+    private var partial: [UInt8] = []
+    /// Whole segments whose write returned, and those the last successful force covered.
+    private var segmentsAppended = 0
+    private var segmentsForced = 0
+    private var forces = 0
+    private var forceMisses = 0
+    private var longestForceNs: UInt64 = 0
+    private var failedChunks = 0
+    /// Drains that appended a segment, for the forcing rule's checks.
+    private(set) var drainsAppending = 0
+    private(set) var drainForces = 0
+    private var appendedThisDrain = false
+    /// After a chunk failure whose lines could not be written: the open piece the capture
+    /// failure names instead of reading the disk.
+    private var failedOpenPiece: (index: Int, samples: Int64)?
+
+    public init(switch captureSwitch: ChunkedCaptureSwitch, atRest: CaptureAtRest, files: CaptureFileSystem, source: CaptureAudioSource,
+                clock: CaptureClock, disk: CaptureDiskSpace, power: CapturePowerAssertion, events: CaptureSystemEvents, settings: CaptureSettings,
+                forceClock: CaptureMonotonicClock = SystemMonotonicClock()) {
         self.captureSwitch = captureSwitch
+        self.atRest = atRest
+        self.forceClock = forceClock
         self.files = files
         self.source = source
         self.clock = clock
@@ -179,7 +233,8 @@ public final class ChunkedCapture {
                              closedSamples: state?.recording.speechSamples ?? 0, openSamples: chunk == nil ? 0 : written - (state?.endSample ?? 0),
                              piecesClosed: state?.pieces.count ?? 0, diskWarning: diskWarning, failure: failure,
                              holdsPowerAssertion: holdsPower, gaps: state?.recording.gaps ?? 0,
-                             droppedSamples: state?.recording.droppedSamples ?? 0)
+                             droppedSamples: state?.recording.droppedSamples ?? 0, forces: forces, forceMisses: forceMisses,
+                             longestForceNs: longestForceNs, failedChunks: failedChunks)
     }
 
     /// The manifest's state, as written.
@@ -196,7 +251,12 @@ public final class ChunkedCapture {
     // MARK: Starting
 
     /// Starts recording `id` in a new working folder and opens the microphone. Refuses, having
-    /// touched nothing, when the switch is off or free space is under the limit.
+    /// touched nothing, when the switch is off, the recording key cannot be had, or free
+    /// space is under the limit.
+    ///
+    /// Sealed: (S1) the wrapping key, a new recording key, and its wrap, in memory; (S2) the
+    /// folder, the root forced; (S3) `key.seal`, forced with the folder; (S4) the audio folder
+    /// and the manifest; (S5) the begin and `key` lines, each forced; (S6) the microphone.
     public func start(id: String) throws {
         guard captureSwitch.isOn else { throw CaptureError.switchedOff }
         guard self.id == nil, let folder = RecordingFolder.folder(id),
@@ -204,7 +264,18 @@ public final class ChunkedCapture {
               let lockPath = RecordingFolder.lockPath(id)
         else { throw CaptureError.invalidId }
         guard ManifestFormat.rates.contains(source.rate) else { throw CaptureError.rate(source.rate) }
-        try checkDiskBeforeListening()
+        var keyFile: [UInt8]?
+        if let keys = atRest.keys {
+            let made = try keys.newRecording(id)
+            keyFile = made.keyFile
+            seal = made.seal
+        }
+        do {
+            try checkDiskBeforeListening()
+        } catch {
+            seal = nil
+            throw error
+        }
         do {
             try files.makeDirectory(.root)
             guard !files.isDirectory(folder) else { throw CaptureError.exists }
@@ -213,6 +284,7 @@ public final class ChunkedCapture {
             guard let lock = try files.lock(lockPath) else { throw CaptureError.inUse }
             ownerLock = lock
             self.id = id
+            if let keyFile { try SealedFolder.writeKeyFile(keyFile, in: folder, files: files) }
             try files.makeDirectory(audio)
             let manifest = try files.create(manifestPath)
             manifestFile = manifest
@@ -220,8 +292,10 @@ public final class ChunkedCapture {
             prepareBuffers(rate: source.rate)
             resetPiece(at: 0)
             writer = ManifestWriter(identity: ManifestIdentity(id))
-            try append(.begin(ManifestHeader(id: id, mode: settings.mode, device: settings.device, engine: settings.engine,
+            try append(.begin(ManifestHeader(version: seal == nil ? ManifestFormat.plainVersion : ManifestFormat.version, id: id,
+                                             mode: settings.mode, device: settings.device, engine: settings.engine,
                                              rate: rate, startedAtMs: clock.nowMs())))
+            if let seal { try append(.key(seal.dek)) }
         } catch {
             let reason = Self.captureError(error)
             closeAll()
@@ -249,6 +323,13 @@ public final class ChunkedCapture {
             }
             guard continued.state.recording.phase == .paused, let rate = continued.state.rate, rate == source.rate else {
                 throw CaptureError.notPaused(continued.state.recording.phase)
+            }
+            // A sealed recording continues sealed under its own key; a plain one only plain.
+            if continued.state.isSealed {
+                guard let folder = RecordingFolder.folder(id) else { throw CaptureError.invalidId }
+                seal = try SealedFolder.openKey(in: folder, id: id, keyLine: continued.state.keyId, keys: atRest.keys, files: files)
+            } else if atRest.keys != nil {
+                throw CaptureError.notWritable
             }
             if replay.tornTailBytes > 0 { try files.truncate(manifestPath, to: Int64(bytes.count - replay.tornTailBytes)) }
             manifestFile = try files.openForAppending(manifestPath)
@@ -341,6 +422,9 @@ public final class ChunkedCapture {
                 switch item {
                 case .samples(let count):
                     try ingest(count)
+                    // A force after every drained block that appended a segment, so a backlog
+                    // never holds more than one block unforced.
+                    try endDrain()
                     if let reason = pendingPause {
                         pendingPause = nil
                         try pauseListening(reason)
@@ -353,9 +437,22 @@ public final class ChunkedCapture {
                     try pauseListening(event.pauseReason ?? .captureLost)
                 case .empty:
                     try writeHeld(upTo: heard - holdback)
+                    try endDrain()
                     return
                 }
             }
+        }
+    }
+
+    /// A drained block, or the drain, ends: a sealed chunk that had a segment appended since
+    /// its last force is forced.
+    private func endDrain() throws {
+        defer { appendedThisDrain = false }
+        guard appendedThisDrain else { return }
+        drainsAppending += 1
+        if chunk != nil, segmentsAppended > segmentsForced {
+            drainForces += 1
+            try forceChunk()
         }
     }
 
@@ -410,7 +507,9 @@ public final class ChunkedCapture {
         var after: Int64 = 0
         drained: while true {
             switch drain.withUnsafeMutableBufferPointer({ queue.take(into: $0) }) {
-            case .samples(let count): try ingest(count)
+            case .samples(let count):
+                try ingest(count)
+                try endDrain()
             case .gap(let dropped): try recordGap(dropped)
             case .inputChanged: try append(.event(.routeChanged, atMs: clock.nowMs()))
             case .pause:
@@ -464,6 +563,7 @@ public final class ChunkedCapture {
         heard = position
         written = position
         synced = position
+        partial.removeAll(keepingCapacity: true)
         heldHead = 0
         frameFill = 0
         framePeak = 0
@@ -539,6 +639,7 @@ public final class ChunkedCapture {
     private func writeHeld(upTo position: SampleCount) throws {
         let end = min(position, heard)
         guard end > written else { return }
+        if seal != nil { return try sealHeld(upTo: end) }
         let file = try openChunk()
         var remaining = Int(end - written)
         while remaining > 0 {
@@ -562,6 +663,22 @@ public final class ChunkedCapture {
         guard let id, let writer, let index = writer.nextPieceIndex, let path = RecordingFolder.chunkPath(id, index),
               let audio = RecordingFolder.audioPath(id)
         else { throw CaptureError.full }
+        if let seal {
+            // L1: a new file, its header with a salt the writer drew, the file and folder forced.
+            let made = try seal.writer(.chunk(index: index, rate: rate, channels: 1, dek: seal.dek))
+            let file = try files.create(path)
+            chunk = file
+            chunkIndex = index
+            sink = made
+            segmentsAppended = 0
+            segmentsForced = 0
+            partial.removeAll(keepingCapacity: true)
+            pieceStartedAtMs = clock.nowMs()
+            try files.write(file, made.headerBytes)
+            try files.sync(file)
+            try files.syncDirectory(audio)
+            return file
+        }
         let file = try files.create(path)
         chunk = file
         chunkIndex = index
@@ -571,11 +688,149 @@ public final class ChunkedCapture {
         return file
     }
 
+    // MARK: Sealed chunks
+
+    /// L2: moves held samples before `end` into the open chunk's partial segment, sealing each
+    /// whole segment and appending the drain's segments in one write. Samples never reach the
+    /// file unsealed.
+    private func sealHeld(upTo end: SampleCount) throws {
+        let file = try openChunk()
+        guard let sink else { return }
+        let size = sink.segmentSize
+        if partial.capacity < size { partial.reserveCapacity(size) }
+        var batch: [UInt8] = []
+        var sealed = 0
+        var remaining = Int(end - written)
+        while remaining > 0 {
+            let n = min(remaining, held.count - heldHead, (size - partial.count) / 2)
+            for k in heldHead..<(heldHead + n) {
+                let value = UInt16(bitPattern: held[k])
+                partial.append(UInt8(value & 0xFF))
+                partial.append(UInt8(value >> 8))
+            }
+            heldHead = (heldHead + n) % held.count
+            written += Int64(n)
+            remaining -= n
+            if partial.count == size {
+                batch += try sink.segment(partial)
+                sealed += 1
+                partial.removeAll(keepingCapacity: true)
+            }
+        }
+        guard sealed > 0 else { return }
+        do {
+            try files.write(file, batch)
+        } catch {
+            try chunkFailed(afterForce: false, cause: error)
+            return
+        }
+        segmentsAppended += sealed
+        appendedThisDrain = true
+    }
+
+    /// Forces the open sealed chunk, timing the force; a failure ends the chunk.
+    private func forceChunk() throws {
+        guard let file = chunk else { return }
+        let started = forceClock.nanoseconds()
+        do {
+            try files.sync(file)
+        } catch {
+            try chunkFailed(afterForce: true, cause: error)
+            return
+        }
+        let elapsed = forceClock.nanoseconds() &- started
+        forces += 1
+        longestForceNs = max(longestForceNs, elapsed)
+        if elapsed > Self.forceMissNs {
+            forceMisses += 1
+            onForceMiss?(elapsed)
+        }
+        segmentsForced = segmentsAppended
+    }
+
+    /// L3: seals the partial segment as the final one, appends it, and forces the file.
+    /// False when the chunk failed instead.
+    private func finishSealedChunk() throws -> Bool {
+        guard let file = chunk, let sink else { return false }
+        let final = try sink.finish(partial)
+        partial.removeAll(keepingCapacity: true)
+        do {
+            try files.write(file, final)
+        } catch {
+            try chunkFailed(afterForce: false, cause: error)
+            return false
+        }
+        let before = failedChunks
+        try forceChunk()
+        return failedChunks == before
+    }
+
+    /// A failed or short write or force of the live chunk, in the same process. The chunk's
+    /// writer seals nothing more; the file is forced once more, writing no byte; the
+    /// segments the line may name are the verified prefix read back after a failed write
+    /// whose force then succeeded, else only those a successful force covered. Those get an
+    /// `open` piece line, the rest of the samples taken for the chunk a `gap` line, and the
+    /// next drain opens a new chunk past them. The recording keeps listening. When the
+    /// manifest cannot take these lines either, the capture stops with `capture_failed`.
+    private func chunkFailed(afterForce: Bool, cause: Error) throws {
+        guard let file = chunk, let index = chunkIndex, let id, let path = RecordingFolder.chunkPath(id, index), let seal else {
+            throw cause
+        }
+        sink?.fail()
+        var segments = segmentsForced
+        if !afterForce, (try? files.sync(file)) != nil, case .success(let bytes)? = try? SealedFolder.boundedChunk(path, files: files),
+           case .success(let opened) = seal.open(bytes) {
+            segments = opened.verifiedSegments
+        }
+        files.close(file)
+        chunk = nil
+        chunkIndex = nil
+        sink = nil
+        partial.removeAll(keepingCapacity: true)
+        failedChunks += 1
+        let from = pieceStart
+        let named = Int64(segments) * (rate / 5)
+        let dropped = written - from - named
+        // Until its line is in, a capture failure names this file's covered segments only.
+        failedOpenPiece = (index, named)
+        if named > 0 {
+            try append(.piece(index: index, range: SampleRange(from, from + named), kind: .open, rate: rate, startedAtMs: pieceStartedAtMs))
+        } else if var current = writer {
+            current.skipPast(index: index)
+            writer = current
+        }
+        failedOpenPiece = nil
+        // The next chunk's name is durable before the gap's line: the failed file is never
+        // again the highest, so no later run names its samples after the gap counted them.
+        // Until the gap's line is in, the failed file's samples sit before the next chunk and
+        // a later run can name them only where they were heard.
+        if dropped > 0 {
+            _ = try openChunk()
+            try append(.event(.gap(droppedSamples: dropped), atMs: clock.nowMs()))
+        }
+        silences.removeAll { $0.to <= written }
+        nextDiskCheck = written + SampleClock(rate: rate).samples(seconds: settings.diskCheckSeconds)
+    }
+
     /// Closes the open piece at `position`: its samples are forced to disk, then its line.
     private func closePiece(at position: SampleCount, kind: CutKind) throws {
         let start = pieceStart
         guard position > start else { return }
         try writeHeld(upTo: position)
+        if seal != nil {
+            // A chunk that failed while its samples were written has its lines, and the next
+            // piece starts after them, in a new chunk.
+            let start = pieceStart
+            guard position > start, chunk != nil, try finishSealedChunk(), let file = chunk, let index = chunkIndex else { return }
+            try append(.piece(index: index, range: SampleRange(start, position), kind: kind, rate: rate, startedAtMs: pieceStartedAtMs))
+            files.close(file)
+            chunk = nil
+            chunkIndex = nil
+            sink = nil
+            silences.removeAll { $0.to <= position }
+            nextDiskCheck = position + SampleClock(rate: rate).samples(seconds: settings.diskCheckSeconds)
+            return
+        }
         guard let file = chunk, let index = chunkIndex else { return }
         if written > synced {
             try files.sync(file)
@@ -627,6 +882,7 @@ public final class ChunkedCapture {
     /// capture failure written with the audio forced to disk, whose piece line follows; if
     /// the disk refuses that too, the launch scan does it later. Nothing is deleted.
     private func fail(_ reason: CaptureError) {
+        guard failure == nil else { return }
         failure = reason
         listening = false
         setPower(false)
@@ -653,16 +909,40 @@ public final class ChunkedCapture {
             guard again.state.recording.phase == .listening else { return }
             // The open piece's audio on disk, unless its line made it into the file: the lowest
             // file holding audio above every named index. An empty file is no piece.
-            if let chunk { try? files.sync(chunk) }
-            let withAudio = try RecordingFolder.chunksWithAudio(id, files: files)
+            var withAudio: [Int: Int64] = [:]
+            var finished = false
+            if let failedOpenPiece {
+                // A live chunk failure whose lines could not be written: only the segments a
+                // successful force covered, or that read back after one; none when that is 0.
+                if failedOpenPiece.samples > 0 { withAudio[failedOpenPiece.index] = failedOpenPiece.samples }
+            } else if let seal, let folder = RecordingFolder.folder(id) {
+                sink?.fail()
+                // Only the open chunk can be the open piece. After a force that succeeded, its
+                // verified prefix read back; after one that failed, only the segments an
+                // earlier force covered, never what the page cache returns.
+                if let chunk, let index = chunkIndex {
+                    if (try? files.sync(chunk)) != nil {
+                        if let open = try SealedFolder.openPiece(in: folder, seal: seal, rate: rate, mode: again.state.header?.mode,
+                                                                 named: again.highestNamedIndex, files: files), open.index == index {
+                            withAudio[open.index] = open.samples
+                            finished = open.complete
+                        }
+                    } else if segmentsForced > 0 {
+                        withAudio[index] = Int64(segmentsForced) * (rate / 5)
+                    }
+                }
+            } else {
+                if let chunk { try? files.sync(chunk) }
+                withAudio = try RecordingFolder.chunksWithAudio(id, files: files).mapValues(\.samples)
+            }
             var flushed: Int64 = 0
-            if let index = again.openPieceIndex(filesWithAudio: withAudio.keys), let samples = withAudio[index]?.samples {
+            if let index = again.openPieceIndex(filesWithAudio: withAudio.keys), let samples = withAudio[index] {
                 flushed = min(samples, ManifestFormat.maxPieceSamples(rate: rate))
             }
             try append(.event(.captureFailed(flushedSamples: flushed), atMs: clock.nowMs()))
             guard flushed > 0, let current = writer, let manifestFile else { return }
             if case .success(let prepared) = current.closeOpenPiece(flushedSamples: flushed, rate: rate, startedAtMs: pieceStartedAtMs,
-                                                                     filesWithAudio: withAudio.keys) {
+                                                                     filesWithAudio: withAudio.keys, finished: finished) {
                 try files.write(manifestFile, prepared.bytes)
                 try files.sync(manifestFile)
                 var next = current
@@ -677,6 +957,8 @@ public final class ChunkedCapture {
         if let chunk { files.close(chunk) }
         chunk = nil
         chunkIndex = nil
+        sink?.fail()
+        sink = nil
         if let manifestFile { files.close(manifestFile) }
         manifestFile = nil
         if let ownerLock { files.unlock(ownerLock) }

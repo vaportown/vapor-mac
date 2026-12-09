@@ -167,6 +167,7 @@ private final class DyingFileSystem: CaptureFileSystem {
     func makeDirectory(_ path: CapturePath) throws { try alive(); try base.makeDirectory(path) }
     func create(_ path: CapturePath) throws -> CaptureFile { try alive(); return try base.create(path) }
     func openForAppending(_ path: CapturePath) throws -> CaptureFile { try alive(); return try base.openForAppending(path) }
+    func openForForcing(_ path: CapturePath) throws -> CaptureFile { try alive(); return try base.openForForcing(path) }
     func write(_ file: CaptureFile, _ bytes: UnsafeRawBufferPointer) throws { try alive(); try base.write(file, bytes) }
     func sync(_ file: CaptureFile) throws { try alive(); try base.sync(file) }
     func close(_ file: CaptureFile) { base.close(file) }

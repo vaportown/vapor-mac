@@ -21,7 +21,8 @@ struct ManifestSimulation {
         let mode: RecordingMode = rng.chance(0.5) ? .prompt : .meeting
         let id = "rec_01J\(rng.int(100...999))"
         writer = ManifestWriter(identity: ManifestIdentity(id))
-        add(.begin(ManifestHeader(id: id, mode: mode, device: "dev_\(rng.int(1...9))", engine: "parakeet@95eaa59", rate: rate,
+        add(.begin(ManifestHeader(version: ManifestFormat.plainVersion, id: id, mode: mode, device: "dev_\(rng.int(1...9))",
+                                  engine: "parakeet@95eaa59", rate: rate,
                                   startedAtMs: wallMs)))
     }
 
@@ -157,7 +158,8 @@ final class RecordingManifestTests: XCTestCase {
     ]
 
     private var header: ManifestHeader {
-        ManifestHeader(id: "rec_01JEXAMPLE", mode: .meeting, device: "dev_a", engine: "parakeet@95eaa59", rate: 16_000, startedAtMs: t0)
+        ManifestHeader(version: ManifestFormat.plainVersion, id: "rec_01JEXAMPLE", mode: .meeting, device: "dev_a", engine: "parakeet@95eaa59",
+                       rate: 16_000, startedAtMs: t0)
     }
 
     private var exampleEntries: [ManifestEntry] {
@@ -257,7 +259,7 @@ final class RecordingManifestTests: XCTestCase {
 
     func testANewerFormatIsReadOnly() {
         var lines = Array(exampleLines.prefix(3)).map { Array($0.utf8) + [0x0A] }
-        lines[0] = reline(#"{"s":0,"t":"begin","v":2,"id":"rec_01JEXAMPLE","mode":"meeting","colour":"red"#)
+        lines[0] = reline(#"{"s":0,"t":"begin","v":3,"id":"rec_01JEXAMPLE","mode":"meeting","colour":"red"#)
         lines.append(reline(#"{"s":3,"t":"marker","label":"chapter 2"#))
         let result = replay(lines.flatMap { $0 })
         XCTAssertTrue(result.newerFormat)
@@ -270,7 +272,7 @@ final class RecordingManifestTests: XCTestCase {
     /// Only the first line says the format: a newer begin appended later is refused and
     /// freezes nothing before it.
     func testALaterNewerBeginDoesNotFreezeTheFile() {
-        let file = bytes(exampleLines) + reline(#"{"s":11,"t":"begin","v":2,"id":"rec_01JEXAMPLE""#)
+        let file = bytes(exampleLines) + reline(#"{"s":11,"t":"begin","v":3,"id":"rec_01JEXAMPLE""#)
         let result = replay(file)
         XCTAssertFalse(result.newerFormat)
         XCTAssertTrue(result.writable)

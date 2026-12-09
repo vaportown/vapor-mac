@@ -1,3 +1,5 @@
+import Dispatch
+
 // What chunked capture needs from the system, each behind a protocol so tests run it with
 // stubs: the audio source, the wall clock, the file system under one root, free disk space,
 // sleep and interruption notifications, and the assertion that keeps the Mac awake. Nothing
@@ -66,6 +68,8 @@ public protocol CaptureFileSystem: AnyObject {
     func create(_ path: CapturePath) throws -> CaptureFile
     /// Opens a file that exists, for appending.
     func openForAppending(_ path: CapturePath) throws -> CaptureFile
+    /// Opens a file that exists, read-only, to force it: a write through it fails.
+    func openForForcing(_ path: CapturePath) throws -> CaptureFile
     func write(_ file: CaptureFile, _ bytes: UnsafeRawBufferPointer) throws
     /// Forces what was written to the file to stable storage.
     func sync(_ file: CaptureFile) throws
@@ -111,6 +115,18 @@ extension CaptureFileSystem {
 /// The wall clock, in milliseconds since 1970. Only labels use it; positions are samples.
 public protocol CaptureClock: AnyObject {
     func nowMs() -> Int64
+}
+
+/// A clock that only moves forward, for timing forces of the live chunk; nanoseconds from
+/// any fixed start.
+public protocol CaptureMonotonicClock: AnyObject {
+    func nanoseconds() -> UInt64
+}
+
+/// The system's monotonic clock (`DispatchTime`).
+public final class SystemMonotonicClock: CaptureMonotonicClock {
+    public init() {}
+    public func nanoseconds() -> UInt64 { DispatchTime.now().uptimeNanoseconds }
 }
 
 /// Free space on the volume of the recordings folder.
