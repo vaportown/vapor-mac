@@ -242,15 +242,6 @@ if [[ -n "$ADD_REF" ]]; then
   ad screenshot --app Vapor "$OUT_DIR/04-add-account.png"
 fi
 
-echo "==> Opening Settings view..."
-SNAP_BACK="$(ad snapshot --app Vapor -i --compact)"
-SETTINGS_REF="$(find_ref "$SNAP_BACK" 'vapor\.header\.settings|Settings')"
-if [[ -n "$SETTINGS_REF" ]]; then
-  ad click "$SETTINGS_REF"
-  sleep 0.4
-  ad screenshot --app Vapor "$OUT_DIR/05-settings.png"
-fi
-
 echo "==> Triggering SIGUSR1 diagnostics snapshot..."
 kill -USR1 "$APP_PID"
 for _ in $(seq 1 20); do

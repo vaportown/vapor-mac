@@ -308,7 +308,7 @@ struct SessionGridView: View {
         if model.showsArchive { return "Archive a session from its menu to keep it here, out of the grid." }
         return store.state.filteredTasks.isEmpty
             ? "Start one with New session, or run vapor claude or vapor codex in any terminal."
-            : "Show archived (⌘⇧A) lists them."
+            : "\(VaporShortcut.showArchived.labelling("Show archived")) lists them."
     }
 }
 
@@ -688,13 +688,13 @@ enum GridMenu {
                           action: { model.beginRename(task, store: store, inCell: true) }),
         ]
         if SessionActions.canOpenInRex(task) {
-            items.append(VaporMenuItem(id: "open.\(task.id)", title: "Open in Rex", detail: "⇧⌘R", glyph: .external,
+            items.append(VaporMenuItem(id: "open.\(task.id)", title: "Open in Rex", detail: VaporShortcut.openInRex.symbols, glyph: .external,
                                        action: { Task { await store.focusTask(task) } }))
         }
         let pinned = store.marks.isPinned(task)
-        items.append(VaporMenuItem(id: "pin.\(task.id)", title: pinned ? "Unpin" : "Pin", detail: "⌘P", glyph: .pin,
+        items.append(VaporMenuItem(id: "pin.\(task.id)", title: pinned ? "Unpin" : "Pin", detail: VaporShortcut.pin.symbols, glyph: .pin,
                                    action: { model.togglePin(task, store: store) }))
-        items.append(VaporMenuItem(id: "archive.\(task.id)", title: "Archive", detail: "⌘⌫", glyph: .archive,
+        items.append(VaporMenuItem(id: "archive.\(task.id)", title: "Archive", detail: VaporShortcut.archive.symbols, glyph: .archive,
                                    accessibilityId: "vapor.grid.menu.archive",
                                    action: { model.archive(task, store: store) }))
         if section.isOrderedByPerson {
@@ -703,11 +703,11 @@ enum GridMenu {
             // Move to Start is left out so the menu fits without scrolling; dragging
             // and the keyboard cover it.
             if earlier {
-                items.append(VaporMenuItem(id: "earlier.\(task.id)", title: "Move Earlier", detail: "⌥⌘←", isDividerBefore: true,
+                items.append(VaporMenuItem(id: "earlier.\(task.id)", title: "Move Earlier", detail: VaporShortcut.moveEarlier.symbols, isDividerBefore: true,
                                            action: { model.step(task, by: -1, store: store) }))
             }
             if later {
-                items.append(VaporMenuItem(id: "later.\(task.id)", title: "Move Later", detail: "⌥⌘→", isDividerBefore: !earlier,
+                items.append(VaporMenuItem(id: "later.\(task.id)", title: "Move Later", detail: VaporShortcut.moveLater.symbols, isDividerBefore: !earlier,
                                            action: { model.step(task, by: 1, store: store) }))
             }
         }

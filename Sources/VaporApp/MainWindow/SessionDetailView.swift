@@ -105,7 +105,7 @@ struct SessionDetailView: View {
                     } label: {
                         HStack(spacing: 6) {
                             Text("Answer in Rex")
-                            VaporKeycapGroup(tokens: [.shift, .command, .text("R")], highlighted: true)
+                            VaporKeycapGroup(VaporShortcut.openInRex, highlighted: true)
                         }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
@@ -469,7 +469,7 @@ struct SessionHeaderView: View {
         .buttonStyle(.plain)
         .layoutPriority(1)
         .onHover { titleHovered = $0 }
-        .help("Rename (⌘R)")
+        .help(VaporShortcut.rename.labelling("Rename"))
         .accessibilityIdentifier("vapor.main.detail.title")
         .accessibilityLabel("Session name: \(title). Activate to rename.")
     }

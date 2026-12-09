@@ -278,4 +278,21 @@ final class ComposerAttachmentsTests: XCTestCase {
         XCTAssertEqual(ComposerAttachmentFiles.prune(directory: missing, olderThan: Date()), [])
         XCTAssertFalse(FileManager.default.fileExists(atPath: missing.path))
     }
+
+    func testAPromptIsAimedAtAProjectByOpeningWithItsName() {
+        XCTAssertEqual(ComposerPrompt.aimed("fix the flaky test", at: "vapor-mac"), "@vapor-mac fix the flaky test")
+        XCTAssertEqual(ComposerPrompt.aimed("  fix it\n", at: "api_v2.1"), "@api_v2.1 fix it")
+    }
+
+    func testAPromptThatAlreadyNamesAProjectKeepsIt() {
+        XCTAssertEqual(ComposerPrompt.aimed("@vapor fix it", at: "vapor-mac"), "@vapor fix it")
+    }
+
+    func testANameTheDaemonWouldNotReadAsAProjectIsLeftOut() {
+        XCTAssertEqual(ComposerPrompt.aimed("fix it", at: nil), "fix it")
+        XCTAssertEqual(ComposerPrompt.aimed("fix it", at: ""), "fix it")
+        XCTAssertEqual(ComposerPrompt.aimed("fix it", at: "my project"), "fix it")
+        XCTAssertEqual(ComposerPrompt.aimed("fix it", at: "trailing."), "fix it")
+        XCTAssertEqual(ComposerPrompt.aimed("fix it", at: "naïve"), "fix it")
+    }
 }

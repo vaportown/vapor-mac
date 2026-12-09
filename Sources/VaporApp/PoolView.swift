@@ -65,72 +65,69 @@ struct PoolView: View {
         }
     }
 
-    // MARK: - Rex-Style Bottom Bar (`38pt` tall, `0.5pt` top hairline)
+    // MARK: - Bottom bar (`32pt` tall, `0.5pt` top hairline)
 
+    /// The way into the app on the left; on the right, the shortcut that opens this panel
+    /// from any app, or a note that the daemon is slow. Settings live in the app's window.
     private var bottomBar: some View {
         VStack(spacing: 0) {
             VaporHairline()
 
-            HStack(spacing: 3) {
-                // The way into the main window: every session with room to read it.
+            HStack(spacing: 12) {
+                // The way into the main window: every session with room to read it, and Settings.
                 Button {
                     store.openMainWindow()
                 } label: {
-                    HStack(spacing: 4.5) {
-                        VaporGlyphIcon(glyph: .window, size: 12)
-                        Text("Open Vapor")
-                            .font(VaporFont.regular(11))
-                    }
-                    .foregroundStyle(VaporTheme.ink)
-                    .padding(.horizontal, 7)
-                    .frame(height: 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                            .fill(VaporTheme.fieldBg)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                            .strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5)
-                    )
-                    .fixedSize(horizontal: true, vertical: false)
-                    .contentShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+                    Text("Open App")
+                        .font(VaporFont.regular(11))
+                        .foregroundStyle(VaporTheme.ink)
+                        .padding(.horizontal, 8)
+                        .frame(height: 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .fill(VaporTheme.fieldBg)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                .strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5)
+                        )
+                        .fixedSize(horizontal: true, vertical: false)
+                        .contentShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help("Open the Vapor window (⌘O)")
+                .help(VaporShortcut.openApp.labelling("Open the Vapor window, with every session and Settings"))
                 .accessibilityLabel("Open Vapor window")
                 .accessibilityIdentifier("vapor.main.open")
 
-                Spacer(minLength: 4)
+                Spacer(minLength: 0)
 
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(statusDotColor)
-                        .frame(width: 6, height: 6)
-                    if !isConnected || store.isDaemonAnsweringSlowly {
-                        Text(connectionSubtitle)
-                            .font(VaporFont.regular(10.5))
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .lineLimit(1)
-                    }
+                if let note = store.slowDaemonNote {
+                    // Nothing else in the panel says so. An offline daemon has its own page.
+                    Text(note)
+                        .font(VaporFont.regular(10.5))
+                        .foregroundStyle(VaporTheme.warn)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .accessibilityIdentifier("vapor.footer.connection")
+                } else if let panelShortcut {
+                    VaporShortcutHint(panelShortcut, label: "Open from any app")
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Open Vapor from any app with \(panelShortcut.spoken)")
+                        .accessibilityIdentifier("vapor.footer.shortcut")
                 }
-                .help(connectionSubtitle)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(connectionSubtitle)
-
-                Button {
-                    store.page = .settings
-                } label: {
-                    VaporGlyphIcon(glyph: .gear, size: 14.5)
-                }
-                .buttonStyle(VaporToolButtonStyle())
-                .help("Settings")
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("vapor.header.settings")
             }
             .padding(.horizontal, VaporTheme.horizontalMargin)
             .frame(height: VaporTheme.bottomBarHeight)
             .background(VaporTheme.footerBg)
         }
+    }
+
+    /// The shortcut that opens this panel from any app, as the person recorded it, or `nil`
+    /// when it is off or macOS refused it.
+    private var panelShortcut: KeyChord? {
+        let state = PanelShortcutController.shared.state
+        if state.failure != nil, state.active == nil { return nil }
+        return state.shownBinding?.chord
     }
 
     private func focusPromptIfNeeded() {
@@ -304,6 +301,4 @@ struct PoolView: View {
     // MARK: - Helpers
 
     private var isConnected: Bool { store.isConnected }
-    private var statusDotColor: Color { store.statusDotColor }
-    private var connectionSubtitle: String { store.connectionSubtitle }
 }

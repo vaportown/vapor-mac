@@ -4,14 +4,12 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+/// The General settings, a section of the main window's Settings.
 struct SettingsView: View {
     let store: PoolStore
     let canCheckForUpdates: Bool
     let onCheckForUpdates: () -> Void
     let onQuit: () -> Void
-    /// Inside the main window the page has no header or back bar of its own, and actions
-    /// that used to return to the panel's Home stay where they are.
-    var embedded = false
 
     @State private var urlDraft: String
     @State private var launchAtLogin: Bool
@@ -29,14 +27,12 @@ struct SettingsView: View {
         store: PoolStore,
         canCheckForUpdates: Bool,
         onCheckForUpdates: @escaping () -> Void,
-        onQuit: @escaping () -> Void,
-        embedded: Bool = false
+        onQuit: @escaping () -> Void
     ) {
         self.store = store
         self.canCheckForUpdates = canCheckForUpdates
         self.onCheckForUpdates = onCheckForUpdates
         self.onQuit = onQuit
-        self.embedded = embedded
         _urlDraft = State(initialValue: store.daemonURLString)
         _launchAtLogin = State(initialValue: SMAppService.mainApp.status == .enabled)
         _notificationsToggle = State(initialValue: store.notificationsEnabled)
@@ -44,10 +40,6 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !embedded {
-                subpageHeader
-            }
-
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     // Vapor Cloud Relay (`vapor.town`)
@@ -193,12 +185,7 @@ struct SettingsView: View {
                                 return false
                             }()
                             Button("Import local harnesses") {
-                                Task {
-                                    await store.importLocalAccounts()
-                                    if !embedded {
-                                        store.page = .pool
-                                    }
-                                }
+                                Task { await store.importLocalAccounts() }
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                             .disabled(store.isBusy || !isConnected)
@@ -262,13 +249,6 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
-            if !embedded {
-                VaporSubpageBottomBar(
-                    leftLabel: "Vapor v\(VaporMacVersion.current) (\(VaporMacVersion.buildNumber))"
-                ) {
-                    store.page = .pool
-                }
-            }
         }
         .background(VaporTheme.panelBg)
     }
@@ -388,31 +368,6 @@ struct SettingsView: View {
                     .accessibilityIdentifier("vapor.settings.cloud.signIn")
                 }
             }
-        }
-    }
-
-    private var subpageHeader: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Button {
-                    store.page = .pool
-                } label: {
-                    VaporGlyphIcon(glyph: .chevronLeft, size: 13)
-                }
-                .buttonStyle(VaporToolButtonStyle())
-                .help("Back")
-                .accessibilityIdentifier("vapor.settings.back")
-
-                Text("Settings")
-                    .font(VaporFont.regular(12.5))
-                    .foregroundStyle(VaporTheme.ink)
-
-                Spacer()
-            }
-            .padding(.horizontal, VaporTheme.horizontalMargin)
-            .padding(.vertical, 10)
-
-            VaporHairline()
         }
     }
 

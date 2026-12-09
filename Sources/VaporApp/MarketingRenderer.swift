@@ -27,15 +27,22 @@ enum MarketingRenderer {
         }
         try SnapshotRenderer.renderMainWindowInChrome(store: windowStore, model: windowModel, to: windowURL)
 
+        // Settings live in the main window: the connection, sign-in, and preferences.
+        let settingsStore = makeStore(nowSecs: now, accounts: pool(nowSecs: now), tasks: activeTasks(nowSecs: now))
+        let settingsModel = MainWindowModel(defaults: nil)
+        settingsModel.showSettings(.general)
+        _ = try SnapshotRenderer.renderMainWindowInChrome(
+            store: settingsStore, model: settingsModel, to: dirURL.appendingPathComponent("settings.png")
+        )
+
         let scenes: [(filename: String, makeView: () -> AnyView)] = [
-            // Type a task, pick a project and an agent, send it. Accounts and usage stay in view.
+            // Type a prompt, pick an agent, send it. Harnesses and usage stay in view.
             ("dispatch.png", {
                 let store = makeStore(
                     nowSecs: now,
                     accounts: pool(nowSecs: now),
                     tasks: activeTasks(nowSecs: now),
-                    dispatchPrompt: "add retries to the webhook sender",
-                    selectedProject: "api"
+                    dispatchPrompt: "add retries to the webhook sender"
                 )
                 return AnyView(SnapshotRenderer.makeRoot(store: store))
             }),
@@ -117,10 +124,6 @@ enum MarketingRenderer {
                 )
                 return AnyView(SnapshotRenderer.makeRoot(store: store))
             }),
-            ("settings.png", {
-                let store = makeStore(nowSecs: now, accounts: pool(nowSecs: now), tasks: [], page: .settings)
-                return AnyView(SnapshotRenderer.makeRoot(store: store, canCheckForUpdates: true))
-            }),
             // First run on a Mac that already has agent CLIs signed in.
             ("first-run.png", {
                 let store = makeStore(nowSecs: now, accounts: [], tasks: [], browserTabs: [])
@@ -146,7 +149,6 @@ enum MarketingRenderer {
         accounts: [AccountRecord],
         tasks: [TaskRecord],
         dispatchPrompt: String = "",
-        selectedProject: String? = nil,
         page: PopoverPage = .pool,
         browserTabs: [BrowserTab]? = nil
     ) -> PoolStore {
@@ -158,7 +160,6 @@ enum MarketingRenderer {
         store.nowSecs = nowSecs
         store.page = page
         store.dispatchPrompt = dispatchPrompt
-        store.selectedProject = selectedProject
         store.localDaemonPath = "/usr/local/bin/vapord"
         // Fixed helper state, so the Settings line does not depend on the machine that renders.
         store.localBrowserPath = "/Applications/Vapor.app/Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser"

@@ -47,6 +47,7 @@ targets:
             CFBundleURLSchemes: [vapor]
         VaporAPNSEnvironment: $(APNS_ENVIRONMENT)
         UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations~ipad:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationPortraitUpsideDown
@@ -77,6 +78,21 @@ targets:
           APNS_ENVIRONMENT: development
         Release:
           APNS_ENVIRONMENT: production
+  VaporIOSUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources:
+      - path: UITests
+    dependencies:
+      - target: VaporIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: town.vapor.ios.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        TEST_TARGET_NAME: VaporIOS
+        DEVELOPMENT_TEAM: 8AAP53VTW3
 schemes:
   VaporIOS:
     build:
@@ -84,5 +100,9 @@ schemes:
         VaporIOS: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - VaporIOSUITests
     archive:
       config: Release

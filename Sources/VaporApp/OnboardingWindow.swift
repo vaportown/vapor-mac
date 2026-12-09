@@ -182,7 +182,7 @@ struct OnboardingView: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 feature(.terminal, "Dispatch from any app",
-                        "Press \((PanelShortcutController.shared.shownBinding?.displayString ?? "⌘⇧V")) and type. Each session opens in its own Rex pane.")
+                        "Press \((PanelShortcutController.shared.shownBinding?.chord ?? VaporShortcut.openPanel).symbols) and type. Each session opens in its own Rex pane.")
                 feature(.pulse, "Every subscription in one pool",
                         "Claude, Codex, and Antigravity usage side by side, with sessions moved before a limit stops them.")
                 feature(.warning, "Know when you’re needed",
@@ -297,7 +297,7 @@ struct OnboardingView: View {
             heading("You’re set",
                     "Vapor lives in the menu bar. Open it from anywhere with your shortcut.")
             HStack(spacing: 14) {
-                Text((PanelShortcutController.shared.shownBinding?.displayString ?? "⌘⇧V"))
+                Text((PanelShortcutController.shared.shownBinding?.chord ?? VaporShortcut.openPanel).symbols)
                     .font(VaporFont.bold(26))
                     .foregroundStyle(VaporTheme.ink)
                     .padding(.horizontal, 16)
@@ -306,7 +306,7 @@ struct OnboardingView: View {
                     .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(VaporTheme.rule, lineWidth: 0.5))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Type a prompt, add @project if you like, and press ⌘↩.")
+                    Text("Type a prompt, add @project if you like, and press \(VaporShortcut.dispatch.symbols).")
                         .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)
                     Text("Change the shortcut in Settings.")
                         .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
@@ -317,7 +317,7 @@ struct OnboardingView: View {
                 feature(.warning, "Needs you comes first",
                         "A session waiting on an answer moves to the top. Click it to jump to its Rex pane.")
                 feature(.window, "Every session in one window",
-                        "Press ⌘O in the panel to filter, read, and switch between sessions.")
+                        "Press \(VaporShortcut.openApp.symbols) in the panel to filter, read, and switch between sessions.")
                 feature(.mic, "Speak instead of typing",
                         "Hold the dictation key in the prompt field. Speech is turned into text on this Mac.")
             }

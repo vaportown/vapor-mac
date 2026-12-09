@@ -12,7 +12,7 @@ extension SnapshotRenderer {
         let size = MainWindowMetrics.defaultSize
         let wide = CGSize(width: 1280, height: 800)
         func store(_ tasks: [TaskRecord], marks: SessionMarks = SessionMarks()) -> PoolStore {
-            let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks, selectedProject: "vapor")
+            let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks)
             s.marks.replaceForJourney(marks, now: Date(timeIntervalSince1970: TimeInterval(baseNow)))
             return s
         }
@@ -90,7 +90,7 @@ extension SnapshotRenderer {
         let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks)
         let coordinator = VaporOverlayCoordinator()
         if let task = tasks.first(where: { $0.id == "grid-2" }) {
-            var items = [VaporMenuItem(id: "focus", title: "Open in Rex", detail: "⌥-click", glyph: .external, action: {}),
+            var items = [VaporMenuItem(id: "focus", title: "Open in Rex", detail: VaporShortcut.optionClick, glyph: .external, action: {}),
                          VaporMenuItem(id: "rename", title: "Rename…", glyph: .edit, action: {})]
             if !task.prompt.isEmpty { items.append(VaporMenuItem(id: "copy", title: "Copy Prompt", glyph: .copy, action: {})) }
             items.append(VaporMenuItem(id: "archive", title: "Archive", glyph: .archive, isDividerBefore: true, action: {}))

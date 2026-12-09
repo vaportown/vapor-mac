@@ -442,48 +442,31 @@ public struct VaporMiniMeter: View {
 
 // MARK: - Individual Crisp Keycaps (`VaporKeycap` & `VaporKeycapGroup`, matches vapor.town Kbd)
 
-public enum VaporKeyToken: Hashable, Sendable {
-    case command
-    case shift
-    case returnKey
-    case text(String)
-}
-
+/// One keycap of a shortcut. A shortcut is drawn from its `KeyChord`, so its keycaps come
+/// in the one order Vapor writes them.
 public struct VaporKeycap: View {
-    public let token: VaporKeyToken
+    public let cap: KeyChord.Cap
     public var highlighted: Bool = false
 
-    public init(text: String, highlighted: Bool = false) {
-        self.token = .text(text)
-        self.highlighted = highlighted
-    }
-
-    public init(token: VaporKeyToken, highlighted: Bool = false) {
-        self.token = token
+    public init(_ cap: KeyChord.Cap, highlighted: Bool = false) {
+        self.cap = cap
         self.highlighted = highlighted
     }
 
     public var body: some View {
         let fg = highlighted ? VaporTheme.ink : VaporTheme.inkMuted
         Group {
-            switch token {
-            case .command:
-                Image(systemName: "command")
+            if let symbolName {
+                Image(systemName: symbolName)
                     .font(.system(size: 8.5, weight: .regular))
-            case .shift:
-                Image(systemName: "shift")
-                    .font(.system(size: 8.5, weight: .regular))
-            case .returnKey:
-                Image(systemName: "return")
-                    .font(.system(size: 8.5, weight: .regular))
-            case .text(let s):
-                Text(s)
+            } else {
+                Text(cap.symbol)
                     .font(VaporFont.regular(10))
             }
         }
         .foregroundStyle(fg)
         .frame(minWidth: 16, minHeight: 16)
-        .padding(.horizontal, isSymbolToken ? 3 : 5)
+        .padding(.horizontal, symbolName != nil ? 3 : 5)
         .background(
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .fill(highlighted ? VaporTheme.tabActiveBg : VaporTheme.keycapBg)
@@ -497,24 +480,68 @@ public struct VaporKeycap: View {
         )
     }
 
-    private var isSymbolToken: Bool {
-        switch token {
-        case .command, .shift, .returnKey: return true
-        case .text: return false
+    /// The system symbol drawn for a modifier or Return, which read better than their text.
+    private var symbolName: String? {
+        switch cap {
+        case .command: return "command"
+        case .control: return "control"
+        case .option: return "option"
+        case .shift: return "shift"
+        case .key("↩"): return "return"
+        case .key: return nil
         }
     }
 }
 
+/// The keycaps of one shortcut, or of several keys shown side by side.
 public struct VaporKeycapGroup: View {
-    public init(tokens: [VaporKeyToken], highlighted: Bool = false) { self.tokens = tokens; self.highlighted = highlighted }
-    public let tokens: [VaporKeyToken]
+    public let caps: [KeyChord.Cap]
     public var highlighted: Bool = false
+
+    public init(_ chord: KeyChord, highlighted: Bool = false) {
+        self.caps = chord.caps
+        self.highlighted = highlighted
+    }
+
+    /// Keys that each act alone, such as the two arrows that browse.
+    public init(_ chords: [KeyChord], highlighted: Bool = false) {
+        self.caps = chords.flatMap(\.caps)
+        self.highlighted = highlighted
+    }
 
     public var body: some View {
         HStack(spacing: 2.5) {
-            ForEach(Array(tokens.enumerated()), id: \.offset) { _, token in
-                VaporKeycap(token: token, highlighted: highlighted)
+            ForEach(Array(caps.enumerated()), id: \.offset) { _, cap in
+                VaporKeycap(cap, highlighted: highlighted)
             }
+        }
+    }
+}
+
+/// A shortcut beside what it does, as the hint rows at the foot of a window show them.
+public struct VaporShortcutHint: View {
+    public let keys: [KeyChord]
+    public let label: String
+
+    public init(_ chord: KeyChord, label: String) {
+        self.keys = [chord]
+        self.label = label
+    }
+
+    public init(keys: [KeyChord], label: String) {
+        self.keys = keys
+        self.label = label
+    }
+
+    public var body: some View {
+        HStack(spacing: 5) {
+            VaporKeycapGroup(keys)
+                .fixedSize()
+            Text(label)
+                .font(VaporFont.regular(10.5))
+                .foregroundStyle(VaporTheme.inkSubtle)
+                .lineLimit(1)
+                .fixedSize()
         }
     }
 }
@@ -522,20 +549,24 @@ public struct VaporKeycapGroup: View {
 // MARK: - Tool Icon Button (`28×28pt`, `6pt` continuous radius, OpenMonoNerd glyphs)
 
 public struct VaporToolButtonStyle: ButtonStyle {
-    public init() {}
+    /// The button's width and height.
+    public var side: CGFloat = 28
+
+    public init(side: CGFloat = 28) { self.side = side }
     public func makeBody(configuration: Configuration) -> some View {
-        VaporToolButtonBody(configuration: configuration)
+        VaporToolButtonBody(configuration: configuration, side: side)
     }
 
     private struct VaporToolButtonBody: View {
         let configuration: Configuration
+        let side: CGFloat
         @State private var isHovered = false
         @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
             configuration.label
                 .foregroundStyle(foregroundColor)
-                .frame(width: 28, height: 28)
+                .frame(width: side, height: side)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(backgroundColor)
@@ -852,7 +883,7 @@ public struct VaporSubpageBottomBar: View {
                         Text("Back")
                             .font(VaporFont.regular(11))
                             .foregroundStyle(VaporTheme.inkMuted)
-                        VaporKeycap(text: "Esc")
+                        VaporKeycapGroup(VaporShortcut.escape)
                     }
                     .contentShape(Rectangle())
                 }

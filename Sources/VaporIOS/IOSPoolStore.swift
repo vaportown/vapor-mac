@@ -342,7 +342,14 @@ final class IOSPoolStore {
                 switch poll.status {
                 case "approved", "complete", "authorized":
                     if let token = poll.accessToken, !token.isEmpty {
-                        try keychain.save(token: token)
+                        // The server hands the token out once: a failed save cannot be retried by polling again.
+                        do { try keychain.save(token: token) } catch {
+                            isSigningIn = false
+                            deviceAuth = nil
+                            errorMessage = "Vapor couldn't save your sign-in to the Keychain. Please sign in again."
+                            recorder.record(level: .error, event: "ios_auth_keychain_failed", detail: error.localizedDescription)
+                            return
+                        }
                         cloudToken = token
                         isSigningIn = false
                         deviceAuth = nil

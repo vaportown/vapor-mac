@@ -437,7 +437,7 @@ struct DictationKeyHold {
 }
 
 /// Plain-text prompt editor for the floating panel. The app has no main menu, so the editing key
-/// equivalents (⌘V/⌘C/⌘X/⌘A/⌘Z/⇧⌘Z) and ⌘↩ are handled here.
+/// equivalents (⌘V/⌘C/⌘X/⌘A/⌘Z/⌘⇧Z) and ⌘↩ are handled here.
 final class VaporComposerTextView: NSTextView {
     var placeholder = "" {
         didSet {
@@ -454,7 +454,7 @@ final class VaporComposerTextView: NSTextView {
     var onDropTargetChange: ((Bool) -> Void)?
     var onMoveToWindow: (() -> Void)?
     var onRightOptionHoldChange: ((DictationHoldEvent) -> Void)?
-    /// Shift-Command-C or the Dictate menu item while this composer has the keyboard.
+    /// Command-Shift-C or the Dictate menu item while this composer has the keyboard.
     var onSpeechToggle: (() -> Void)?
     /// A key that changes the text: typing pauses listening.
     var onSpeechTyped: (() -> Void)?
@@ -1432,14 +1432,13 @@ private struct ComposerAttachmentChip: View {
 // MARK: - Composer
 
 /// Multi-line prompt input for the floating panel: grows with its text, pastes and drops files and
-/// screenshots as attachment chips, and submits on ⌘↩. The parent draws the field background and border.
+/// screenshots as attachment chips, and submits on ⌘↩. The parent draws the field background, the
+/// border and the send shortcut.
 struct VaporComposer: View {
     @Binding var text: String
     @Binding var attachments: [ComposerAttachment]
     var placeholder: String
     var isEnabled: Bool
-    /// Lights the ⌘↩ hint when the draft can be sent.
-    var canSubmit: Bool
     /// Incremented by the parent to request keyboard focus (the panel is shown via a global hotkey).
     /// Any value other than the last one acted on (starting at 0) focuses the text once it is in a window
     /// and enabled, so a composer created after the parent incremented the counter takes focus when it appears.
@@ -1465,7 +1464,6 @@ struct VaporComposer: View {
         attachments: Binding<[ComposerAttachment]>,
         placeholder: String,
         isEnabled: Bool,
-        canSubmit: Bool,
         focusRequest: Int,
         onFocusChange: @escaping (Bool) -> Void,
         onSubmit: @escaping () -> Void,
@@ -1478,7 +1476,6 @@ struct VaporComposer: View {
         _attachments = attachments
         self.placeholder = placeholder
         self.isEnabled = isEnabled
-        self.canSubmit = canSubmit
         self.focusRequest = focusRequest
         self.onFocusChange = onFocusChange
         self.onSubmit = onSubmit
@@ -1494,8 +1491,8 @@ struct VaporComposer: View {
 
     private var listeningHint: String {
         speech.control.isHold
-            ? "Listening… Release ⌥ to insert, or hold ⌥ and press Return to send."
-            : "Listening… Press ⇧⌘C or Escape to pause."
+            ? "Listening… Release \(VaporShortcut.optionKey) to insert, or hold \(VaporShortcut.optionKey) and press Return to send."
+            : "Listening… Press \(VaporShortcut.dictate.symbols) or Escape to pause."
     }
 
     var body: some View {
@@ -1579,34 +1576,19 @@ struct VaporComposer: View {
         }
     }
 
-    /// Attachments on the left, the send shortcut on the right. The row is there before the
-    /// first character is typed, so the list below does not jump when the draft can be sent.
+    /// The attachments, under the text. Empty until something is attached.
     private var footer: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                VaporSessionSlot(.composerChips, task: nil) {
-                    if !attachments.isEmpty {
-                        ComposerChipRow(attachments: attachments, isEnabled: isEnabled) { removed in
-                            attachments.removeAll { $0.id == removed.id }
-                        }
-                        .opacity(isEnabled ? 1 : 0.45)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityLabel("Attachments")
-                    }
+        VaporSessionSlot(.composerChips, task: nil) {
+            if !attachments.isEmpty {
+                ComposerChipRow(attachments: attachments, isEnabled: isEnabled) { removed in
+                    attachments.removeAll { $0.id == removed.id }
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            if isEnabled {
-                VaporKeycapGroup(tokens: [.command, .returnKey])
-                    .fixedSize()
-                    .opacity(canSubmit ? 1 : 0.45)
-                    .frame(height: ComposerChipRow.height)
-                    .help("Dispatch (⌘↩)")
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Dispatch with Command Return")
+                .opacity(isEnabled ? 1 : 0.45)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Attachments")
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Appends attachments whose path is not attached yet.
