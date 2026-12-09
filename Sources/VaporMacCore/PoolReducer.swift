@@ -763,8 +763,12 @@ public enum RexFocusHelper {
     /// raises the error so the caller can report it. A
     /// daemon older than 0.5 sends no label and puts the label in the session field,
     /// which the second step covers.
+    ///
+    /// The label counts only when one session has it. Rex allows two sessions with the
+    /// same label and `show "label"` takes the first, which is as likely the wrong one;
+    /// Vapor labels a session after its project, so two with one label are common.
     public static func appleScript(session: String, label: String?) -> String {
-        let id = escape(session)
+        let id = escape(idSuffix(session))
         let name = escape(label.flatMap { $0.isEmpty ? nil : $0 } ?? session)
         var lines = ["tell application \"Rex\""]
         if id.isEmpty {
@@ -781,7 +785,11 @@ public enum RexFocusHelper {
         if name.isEmpty {
             lines.append("\(indent)activate")
         } else {
-            lines.append("\(indent)show \"\(name)\"")
+            lines += [
+                "\(indent)set candidates to (every session whose name is \"\(name)\")",
+                "\(indent)if (count of candidates) is not 1 then error \"No one session has that name.\" number -1728",
+                "\(indent)show (item 1 of candidates)",
+            ]
         }
         if id.isEmpty {
             lines += [
@@ -801,6 +809,14 @@ public enum RexFocusHelper {
         }
         lines.append("end tell")
         return lines.joined(separator: "\n")
+    }
+
+    /// The part of a session id that names the session whatever is written before it.
+    /// vapord reports `session:<uuid>`; the script compares the end of Rex's own id, so
+    /// the comparison holds whether or not Rex writes the same prefix.
+    static func idSuffix(_ session: String) -> String {
+        guard session.hasPrefix("session:") else { return session }
+        return String(session.dropFirst("session:".count))
     }
 
     /// What to tell the person when the script fails. -1743 is macOS refusing Automation.
