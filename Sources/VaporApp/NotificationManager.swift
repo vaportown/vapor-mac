@@ -97,7 +97,8 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, Not
 
     nonisolated static func authorization(_ status: UNAuthorizationStatus) -> NotificationAuthorization {
         switch status {
-        case .notDetermined: return .notDetermined
+        // Quiet provisional delivery never shows an alert, so Vapor still asks for one.
+        case .notDetermined, .provisional: return .notDetermined
         case .denied: return .denied
         default: return .allowed
         }

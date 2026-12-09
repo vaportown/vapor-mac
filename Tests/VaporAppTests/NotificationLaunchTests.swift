@@ -61,13 +61,13 @@ final class NotificationLaunchTests: XCTestCase {
 
     func testTheStoreReadsAndWritesTheSwitch() {
         let defaults = makeDefaults()
-        let store = PoolStore(environment: ["VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false,
+        let store = PoolStore(environment: ["VAPOR_MAC_LOG_PATH": "/dev/null", "VAPOR_DAEMON_URL": "http://127.0.0.1:7845"], allowConnections: false,
                               notificationDefaults: defaults)
         XCTAssertTrue(store.notificationsEnabled)
         store.notificationsEnabled = false
         XCTAssertEqual(defaults.object(forKey: NotificationPreference.key) as? Bool, false)
 
-        let relaunched = PoolStore(environment: ["VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false,
+        let relaunched = PoolStore(environment: ["VAPOR_MAC_LOG_PATH": "/dev/null", "VAPOR_DAEMON_URL": "http://127.0.0.1:7845"], allowConnections: false,
                                    notificationDefaults: defaults)
         XCTAssertFalse(relaunched.notificationsEnabled)
     }

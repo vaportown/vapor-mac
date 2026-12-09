@@ -16,7 +16,7 @@ struct SettingsView: View {
     @State private var urlDraft: String
     @State private var launchAtLogin: Bool
     @State private var notificationsToggle: Bool
-    /// `false` when macOS shows Vapor's notifications as banners, which leave on their own.
+    /// How macOS shows Vapor's notifications, for the hint under the Notifications switch.
     @State private var notificationDelivery: NotificationDelivery?
     @State private var statusNote: String?
     @FocusState private var isURLFocused: Bool
@@ -475,7 +475,6 @@ struct SettingsView: View {
     private func updateNotifications(_ enabled: Bool) async {
         guard enabled != store.notificationsEnabled else { return }
         store.notificationsEnabled = enabled
-        statusNote = nil
         guard enabled else { return }
         await NotificationLaunch.prepare(enabled: true, welcomeShown: false, center: NotificationManager.shared)
         notificationDelivery = await NotificationManager.shared.delivery()
