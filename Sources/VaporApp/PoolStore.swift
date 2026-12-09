@@ -3114,8 +3114,9 @@ final class PoolStore {
             self.speechCuePlayed = false
         }
         let fallback = speechServices.startCueFallback
+        let clock = speechServices.clock
         Task { @MainActor in
-            try? await Task.sleep(for: fallback)
+            await clock.sleep(fallback)
             finished()
         }
         speechServices.playStartCue(finished)
@@ -3127,10 +3128,11 @@ final class PoolStore {
         let wait = UUID()
         speechOwnerWait = wait
         let interval = speechServices.ownerRecheckInterval
-        let deadline = ContinuousClock.now + speechServices.ownerRecheckLimit
+        let clock = speechServices.clock
+        let deadline = clock.now() + speechServices.ownerRecheckLimit
         Task { @MainActor [weak self] in
             while true {
-                try? await Task.sleep(for: interval)
+                await clock.sleep(interval)
                 guard let self, self.speechOwnerWait == wait, self.speech.phase == .arming else { return }
                 let window = self.speechOwnerWindow
                 if window?.allowsCapture == true {
@@ -3139,7 +3141,8 @@ final class PoolStore {
                     return
                 }
                 let keyAndVisible = window.map { $0.isKey && $0.isVisible } ?? false
-                if !keyAndVisible || ContinuousClock.now >= deadline {
+                // Checked after the window: a late wake-up still gets its last look.
+                if !keyAndVisible || clock.now() >= deadline {
                     self.speechOwnerWait = nil
                     self.updateSpeech { $0.teardown(.ownerGone, awaitingPermission: false, at: Date()) }
                     if keyAndVisible { self.speechHint = SpeechControlWords.windowNotShown }

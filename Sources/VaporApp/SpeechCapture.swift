@@ -39,6 +39,9 @@ struct SpeechServices {
     /// How often, and for how long, a start re-checks a window that is not yet on screen.
     var ownerRecheckInterval: Duration = .milliseconds(30)
     var ownerRecheckLimit: Duration = .milliseconds(300)
+    /// The clock behind the two timed waits: time since an arbitrary origin, and a sleep.
+    /// Tests use a clock they advance by hand.
+    var clock = SpeechClock.live
 
     static let live = SpeechServices(
         makeCapture: { EngineSpeechCapture() },
@@ -171,4 +174,19 @@ struct SpeechOwnerWindow: Equatable {
             hasScreen: window?.screen != nil
         )
     }
+}
+
+/// Time for the speech control's timed waits.
+@MainActor
+struct SpeechClock {
+    var now: @MainActor () -> Duration
+    var sleep: @MainActor (Duration) async -> Void
+
+    static let live: SpeechClock = {
+        let origin = ContinuousClock.now
+        return SpeechClock(
+            now: { ContinuousClock.now - origin },
+            sleep: { try? await Task.sleep(for: $0) }
+        )
+    }()
 }
