@@ -1352,7 +1352,7 @@ final class PoolStore {
                 let cause = cancelled ? .timedOut : Self.dispatchFailureCause(error)
                 pendingDispatches.fail(pending.id, message: cause.mayStillStart ? Self.switchedBeforeAnswerMessage : error.localizedDescription,
                                        cause: cause)
-                recorder.record(level: .warn, event: "dispatch_task_failed", detail: "cause=\(cause.rawValue) connection_changed")
+                recorder.record(level: .warn, event: "dispatch_connection_changed", detail: "cause=\(cause.rawValue) row=\(pending.id)")
                 return
             }
             let message: String
