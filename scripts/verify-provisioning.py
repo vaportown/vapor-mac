@@ -9,7 +9,8 @@ app to every user, so the signed release runs both checks below before notarizat
   repo         Compare Resources/Vapor.provisionprofile with Resources/Vapor.entitlements
                and the bundle identifier in scripts/bundle-app.sh. Runs on Linux.
   app APP      Check the Developer ID signed bundle: its embedded profile, the entitlements
-               in its signature, and its signing leaf certificate; then run `launch`.
+               in its signature, and its signing leaf certificate. Then confirm this Mac's
+               kernel kills an ad-hoc copy claiming the same entitlements, and run `launch`.
   launch APP   Exec the bundle's main executable with --launch-check. A process the kernel
                kills (exit 137) or any other failure fails the build.
   unsigned APP Check an ad-hoc build carries no profile, then run `launch`.
@@ -230,11 +231,40 @@ def launch(app, timeout=60):
     return lines
 
 
+def kernel_canary(app, timeout=60):
+    """Prove this Mac's kernel kills a restricted claim nothing grants, so a passing launch means something.
+
+    Copies the app's executable into a scratch bundle, signs it ad hoc with the release
+    entitlements (no certificate can satisfy the profile), and requires a signal at exec.
+    """
+    app = pathlib.Path(app).resolve(strict=True)
+    info, executable = app_info(app)
+    with tempfile.TemporaryDirectory() as scratch:
+        canary = pathlib.Path(scratch) / "Canary.app"
+        (canary / "Contents/MacOS").mkdir(parents=True)
+        shutil.copy2(executable, canary / "Contents/MacOS" / executable.name)
+        with (canary / "Contents/Info.plist").open("wb") as target:
+            plistlib.dump({"CFBundleIdentifier": info["CFBundleIdentifier"],
+                           "CFBundleExecutable": executable.name}, target)
+        shutil.copyfile(PROFILE, canary / "Contents/embedded.provisionprofile")
+        subprocess.run(["codesign", "--force", "--sign", "-", "--options", "runtime",
+                        "--entitlements", str(ENTITLEMENTS), str(canary)], capture_output=True, check=True)
+        try:
+            result = subprocess.run([str(canary / "Contents/MacOS" / executable.name), "--launch-check"],
+                                    capture_output=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired as error:
+            raise ProvisioningError("the kernel canary did not exit") from error
+    if result.returncode >= 0:
+        raise ProvisioningError(f"this Mac ran an ad-hoc build claiming restricted entitlements (exit {result.returncode}); "
+                                "its kernel does not enforce them, so a passing launch check proves nothing")
+    return [f"kernel canary: an ad-hoc build claiming the same entitlements was killed with signal {-result.returncode}"]
+
+
 def main(argv):
     if len(argv) == 2 and argv[1] == "repo":
         log = check_repo()
     elif len(argv) == 3 and argv[1] == "app":
-        log = check_app(argv[2]) + launch(argv[2])
+        log = check_app(argv[2]) + kernel_canary(argv[2]) + launch(argv[2])
     elif len(argv) == 3 and argv[1] == "unsigned":
         if (pathlib.Path(argv[2]) / "Contents/embedded.provisionprofile").exists():
             raise ProvisioningError("an ad-hoc build must not embed the Developer ID profile")

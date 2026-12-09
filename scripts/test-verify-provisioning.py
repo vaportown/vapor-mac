@@ -190,6 +190,22 @@ class KernelTests(unittest.TestCase):
             with self.assertRaisesRegex(GATE.ProvisioningError, "no certificates"):
                 GATE.check_app(app)
 
+    def test_kernel_canary_requires_a_kill(self):
+        with tempfile.TemporaryDirectory() as root:
+            app = self.bundle(root, "Plain")
+            self.sign(app)
+            log = GATE.kernel_canary(app)
+            self.assertTrue(log[0].startswith("kernel canary: an ad-hoc build claiming the same entitlements was killed"))
+            original = GATE.ENTITLEMENTS
+            unrestricted = pathlib.Path(root) / "unrestricted.entitlements"
+            unrestricted.write_bytes(plistlib.dumps({"com.apple.security.automation.apple-events": True}))
+            GATE.ENTITLEMENTS = unrestricted
+            try:
+                with self.assertRaisesRegex(GATE.ProvisioningError, "does not enforce"):
+                    GATE.kernel_canary(app)
+            finally:
+                GATE.ENTITLEMENTS = original
+
     def test_wrong_output_or_status_fails(self):
         with tempfile.TemporaryDirectory() as root:
             for name, output, status in [("Silent", "", 0), ("Failing", GATE.LAUNCH_OK, 1)]:
