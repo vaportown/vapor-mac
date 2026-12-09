@@ -39,7 +39,7 @@ SOURCE_FOLDERS = ("Sources", "Vendor", "ios")
 SOURCE_SUFFIXES = {".swift", ".m", ".mm", ".c", ".h"}
 
 APPLE_SPEECH = "Sources/VaporML/RealtimeDictationEngine.swift"
-CHUNKED_MAC = "Sources/VaporML/ChunkedCaptureMac.swift"
+CHUNKED_MAC = "Sources/VaporSpeech/ChunkedCaptureMac.swift"
 SPEECH_CAPTURE = "Sources/VaporApp/SpeechCapture.swift"
 TERMINAL = "Sources/VaporML/TerminalDictation.swift"
 PHONE = "Sources/VaporIOS/IOSTasksView.swift"
@@ -47,11 +47,13 @@ PERMISSIONS = "Sources/VaporApp/PermissionCenter.swift"
 DELEGATE = "Sources/VaporApp/AppDelegate.swift"
 MARKS = "Sources/VaporApp/MainWindow/SessionMarksStore.swift"
 DISPATCH = "Sources/VaporApp/PendingDispatchStore.swift"
-SPEECH_SERVICE = "Sources/VaporSpeechXPC/SpeechXPCService.swift"
+SPEECH_SERVICE = "Sources/VaporSpeech/SpeechXPCService.swift"
 SPEECH_CLIENT = "Sources/VaporSpeechXPC/SpeechXPCClient.swift"
 SPEECH_PROCESS = "Sources/VaporSpeech/SpeechServiceProcess.swift"
 SPEECH_REQUIREMENT = "Sources/VaporSpeechXPC/SpeechServiceRequirement.swift"
 SPEECH_MAIN = "Sources/VaporSpeech/main.swift"
+# The service's recorder, chosen by the switch: the microphone only when it is on.
+SPEECH_RECORDERS = "Sources/VaporSpeech/SpeechServiceRecorders.swift"
 # The app's route to the speech service, which connects only while the switch is on.
 SPEECH_LINK = "Sources/VaporApp/SpeechServiceLink.swift"
 SERVICE_PLIST = "Resources/SpeechService/Info.plist"
@@ -93,7 +95,7 @@ FAMILIES = {
          "SpeechServices", "SpeechCapture", "PermissionCenter"],
         {"Sources/VaporApp/AppDelegate.swift", "Sources/VaporApp/OnboardingWindow.swift", PERMISSIONS, "Sources/VaporApp/PoolStore.swift",
          "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/SnapshotRenderer.swift", SPEECH_CAPTURE,
-         "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, CHUNKED_MAC, APPLE_SPEECH, TERMINAL, SPEECH_LINK},
+         "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, CHUNKED_MAC, APPLE_SPEECH, TERMINAL, SPEECH_LINK, SPEECH_RECORDERS},
     ),
     # Web views, whose pages could ask for the microphone through WebKit. Today: the plugin
     # slot renderer and the model it reads. Any import of WebKit counts too (`WEBKIT_IMPORT`),
@@ -384,14 +386,15 @@ MAIN_EXECUTABLE = "Contents/MacOS/Vapor"
 SPEECH_EXECUTABLE = "Contents/XPCServices/VaporSpeech.xpc/Contents/MacOS/VaporSpeech"
 SYMBOL_LABEL = "capture symbols"
 # The two executables' lists are both pinned, so neither grows unnoticed. Until chunked capture
-# is switched on, push-to-talk captures in the app (the main executable's list), and the speech
-# service imports none: its empty list is checked against the service's own executable, which
-# must be in the bundle. The change that switches capture on moves the capture symbols to the
-# service and empties the main executable's list. Every executable the app's own `MacOS` and
+# is switched on, push-to-talk captures in the app (the main executable's list); the speech
+# service holds the recorder that captures once the switch is on (`SpeechServiceRecorders`), so
+# its executable imports the engine's two, and its list is checked against the service's own
+# executable, which must be in the bundle. The change that switches capture on empties the main
+# executable's list. Every executable the app's own `MacOS` and
 # `XPCServices` folders hold must be listed here; an unlisted one fails. Other Mach-O files
 # (frameworks, libraries, and the separately released helpers) are held to none unless listed.
 CAPTURE_SYMBOLS = {
-    SPEECH_EXECUTABLE: set(),
+    SPEECH_EXECUTABLE: {"_AVAudioEngineConfigurationChangeNotification", "_OBJC_CLASS_$_AVAudioEngine"},
     MAIN_EXECUTABLE: {
         "_AVAudioEngineConfigurationChangeNotification",
         "_OBJC_CLASS_$_AVAudioEngine",
@@ -569,8 +572,8 @@ def scan_binary(root):
 def scan_symbols(listings):
     """What differs from the pinned capture symbols in `nm -u -j` listings, by file."""
     if isinstance(listings, str):
-        # The main executable's listing, beside a speech service that imports nothing.
-        listings = {MAIN_EXECUTABLE: listings, SPEECH_EXECUTABLE: ""}
+        # The main executable's listing, beside a speech service that imports its pinned set.
+        listings = {MAIN_EXECUTABLE: listings, SPEECH_EXECUTABLE: "\n".join(sorted(CAPTURE_SYMBOLS[SPEECH_EXECUTABLE]))}
     problems = []
     for name in sorted(REQUIRED_EXECUTABLES - set(listings)):
         problems.append(f"{SYMBOL_LABEL}: {name} is not in the bundle")

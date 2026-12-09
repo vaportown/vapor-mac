@@ -24,6 +24,9 @@ import Foundation
 //     {"kind":"welcome","protocol":1,"session":"…","recording":null,"build":"42"}   from the XPC service
 //     {"kind":"state","request":7|null,"recording":{…}|null}
 //     {"kind":"refused","request":7|null,"code":"busy"}
+//     {"kind":"words","recording":"rec_…","text":"…","more":true}   a finished prompt recording's words, in parts
+//     {"kind":"words","recording":"rec_…","text":"…"}               the last part
+//     {"kind":"words","recording":"rec_…"}                          none could be recognised
 //
 // and, for the recording bar and the terminal: `level` (`peak_milli`, 0 to 1000) and `caption`
 // (`text`), which the XPC service paces with `SpeechStreamPacer`; nothing produces them yet. A recording's status is
@@ -44,6 +47,35 @@ public enum SpeechWire {
     public static let maxLineBytes = 16_384
     /// The largest request number.
     public static let maxRequest = Int(Int32.max)
+    /// The most UTF-8 bytes of text one `words` part carries: escaped at worst six bytes to
+    /// one, a part's line stays under `maxLineBytes`.
+    public static let maxWordsBytes = 2_048
+
+    /// A recording's words as `words` replies: parts of at most `maxWordsBytes`, cut after a
+    /// space where one is near the end and never inside a character, `more` on all but the last.
+    public static func words(recording: String, text: String?) -> [SpeechServiceReply] {
+        guard let text else { return [.words(recording: recording, text: nil)] }
+        var parts: [String] = []
+        var rest = Substring(text)
+        while rest.utf8.count > maxWordsBytes {
+            var end = rest.startIndex
+            var bytes = 0
+            for index in rest.indices {
+                let size = rest[index].utf8.count
+                if bytes + size > maxWordsBytes { break }
+                bytes += size
+                end = rest.index(after: index)
+            }
+            if end == rest.startIndex { end = rest.index(after: end) }
+            if let space = rest[..<end].lastIndex(where: \.isWhitespace), rest.distance(from: rest.startIndex, to: space) > 0 {
+                end = rest.index(after: space)
+            }
+            parts.append(String(rest[..<end]))
+            rest = rest[end...]
+        }
+        parts.append(String(rest))
+        return parts.enumerated().map { .words(recording: recording, text: $1, more: $0 < parts.count - 1) }
+    }
     /// The longest build (`CFBundleVersion`) a `hello` or `welcome` carries.
     public static let maxBuildBytes = 32
 
@@ -156,6 +188,10 @@ public enum SpeechServiceReply: Sendable, Equatable {
     case level(peakMilli: Int)
     /// The newest words. For the recording bar; nothing produces them yet.
     case caption(text: String)
+    /// A finished prompt recording's words, after its `finish`, in parts of at most
+    /// `SpeechWire.maxWordsBytes` with `more` on every part but the last; nil when none could
+    /// be recognised. Sent only to the app that is attached when recognition ends.
+    case words(recording: String, text: String?, more: Bool = false)
     /// A kind this code does not know: skipped.
     case unknown(kind: String)
 }
@@ -180,6 +216,8 @@ extension SpeechServiceReply: CustomStringConvertible {
         case .refused(let request, let code): return "refused(request: \(request.map(String.init) ?? "nil"), code: \(code.rawValue))"
         case .level(let peak): return "level(peakMilli: \(peak))"
         case .caption(let text): return "caption(<\(text.count) characters>)"
+        case .words(let recording, let text, let more):
+            return "words(recording: \(recording), text: \(text.map { "<\($0.count) characters>" } ?? "none"), more: \(more))"
         case .unknown(let kind): return "unknown(kind: \(kind))"
         }
     }
@@ -228,6 +266,10 @@ extension SpeechWire {
             line.string("kind", "level"); line.int("peak_milli", peak)
         case .caption(let text):
             line.string("kind", "caption"); line.string("text", text)
+        case .words(let recording, let text, let more):
+            line.string("kind", "words"); line.string("recording", recording)
+            if let text { line.string("text", text) }
+            if more { line.bool("more", true) }
         case .unknown(let kind):
             line.string("kind", kind)
         }
@@ -285,6 +327,10 @@ extension SpeechWire {
             return .level(peakMilli: peak)
         case "caption":
             return frame.text.map { .caption(text: $0) }
+        case "words":
+            guard let id = frame.recordingId, RecordingFolder.isRecordingId(id) else { return nil }
+            guard frame.more != true || frame.text != nil else { return nil }
+            return .words(recording: id, text: frame.text, more: frame.more == true)
         default:
             return .unknown(kind: frame.kind)
         }
@@ -316,6 +362,7 @@ extension SpeechWire {
         var code: String?
         var peak_milli: Int?
         var text: String?
+        var more: Bool?
         var build: String?
 
         enum RecordingValue: Decodable {
@@ -410,6 +457,11 @@ struct JSONLine {
     mutating func string(_ name: String, _ value: String) {
         key(name)
         Self.appendString(value, to: &bytes)
+    }
+
+    mutating func bool(_ name: String, _ value: Bool) {
+        key(name)
+        bytes += Array((value ? "true" : "false").utf8)
     }
 
     mutating func int(_ name: String, _ value: some BinaryInteger) {

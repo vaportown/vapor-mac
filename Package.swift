@@ -96,6 +96,9 @@ targets.append(
 // The app depends on the executable target only so that building the app builds it: an
 // executable target is built, never linked, by its dependents, and the code scans that build
 // the app's graph then read the service's sources too.
+// The client side (the codec over XPC, the requirements, and the app's client) is all the app
+// links. The service side, the Mac's capture adapters, and the recorder choice are sources of
+// the executable target itself, so no dependent links them: the app depends on it to build it.
 targets.append(.target(name: "VaporSpeechXPC", dependencies: ["VaporSpeechCore"]))
 targets.append(.executableTarget(name: "VaporSpeech", dependencies: ["VaporSpeechXPC"]))
 products.append(.executable(name: "VaporSpeech", targets: ["VaporSpeech"]))
@@ -125,7 +128,7 @@ targets.append(
 )
 targets.append(.testTarget(name: "VaporMLTests", dependencies: ["VaporML", "VaporMacCore", "ClefHalfPrecision"]))
 // The XPC adapter over an anonymous listener in this process: no launchd, no service launch.
-targets.append(.testTarget(name: "VaporSpeechXPCTests", dependencies: ["VaporSpeechXPC"]))
+targets.append(.testTarget(name: "VaporSpeechXPCTests", dependencies: ["VaporSpeechXPC", "VaporSpeech"]))
 targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC"]))
 #endif
 

@@ -448,7 +448,7 @@ final class SpeechServiceCoreTests: XCTestCase {
                         if id == app, case .exited = core.phase { continue }
                         if id == app { XCTFail("run \(run) step \(step): the app was closed") }
                         peers.removeAll { $0 == id }
-                    case .exit: break
+                    case .exit, .recognize: break
                     }
                 }
                 // One comparison a step, asserted only when it fails: the suite has a time limit.

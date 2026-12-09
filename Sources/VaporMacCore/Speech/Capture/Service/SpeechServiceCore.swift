@@ -42,6 +42,10 @@
 // - When the app's connection goes, the service does not wait for it: the recording pauses
 //   with `appClosed`, the recorder lets go (its lock included), and the service exits. A
 //   termination (`SIGTERM`, or the system's termination-imminent) does the same.
+//
+// Push-to-talk is a prompt recording. Once one finishes, the core asks for its words
+// (`recognize`); the transport runs the recogniser off this code's queue and hands the result
+// back (`recognized`), which goes to the app attached then as `words`, never to a later one.
 
 /// One connection of the service.
 public struct SpeechConnectionId: Sendable, Hashable, CustomStringConvertible {
@@ -75,6 +79,8 @@ public enum SpeechServiceOutput: Sendable, Equatable {
     case send(SpeechConnectionId, SpeechServiceReply)
     case close(SpeechConnectionId)
     case exit(SpeechServiceExit)
+    /// Recognise the finished prompt recording `recording`, then call `recognized`.
+    case recognize(recording: String)
 }
 
 /// Where the service is.
@@ -139,6 +145,8 @@ public final class SpeechServiceCore {
     private var phaseValue: Phase
     private var connections: [SpeechConnectionId: Connection] = [:]
     private var lastReported: SpeechRecordingStatus?
+    /// The prompt recording whose words are being recognised, and the app that asked.
+    private var recognizing: (recording: String, app: SpeechConnectionId)?
 
     /// Counts, for tests and diagnostics; no audio or text is kept.
     public private(set) var refusedHellos = 0
@@ -236,6 +244,15 @@ public final class SpeechServiceCore {
             phaseValue = .orphaned(since: clock.monotonicMs(), pausedAt: nil)
         }
         return []
+    }
+
+    /// The recogniser's words for `recording`, nil when it found none. They go to the app that
+    /// finished the recording, if it is still attached; otherwise nowhere.
+    public func recognized(recording: String, text: String?) -> [SpeechServiceOutput] {
+        guard let asked = recognizing, asked.recording == recording else { return [] }
+        recognizing = nil
+        guard case .attached(asked.app) = phaseValue else { return [] }
+        return SpeechWire.words(recording: recording, text: text).map { .send(asked.app, $0) }
     }
 
     /// The system is ending the service (`SIGTERM`, or termination-imminent): a listening
@@ -386,7 +403,12 @@ public final class SpeechServiceCore {
         if let refusal { return [.send(id, .refused(request: request.request, code: refusal))] }
         let status = recorder.status
         lastReported = status
-        return [.send(id, .state(request: request.request, recording: status))]
+        var out: [SpeechServiceOutput] = [.send(id, .state(request: request.request, recording: status))]
+        if case .finish = request, let status, status.mode == .prompt, !status.isOpen {
+            recognizing = (status.id, id)
+            out.append(.recognize(recording: status.id))
+        }
+        return out
     }
 
     // MARK: Ending
@@ -398,6 +420,7 @@ public final class SpeechServiceCore {
 
     private func exit(_ reason: SpeechServiceExit) -> [SpeechServiceOutput] {
         recorder.shutdown()
+        recognizing = nil
         session?.wipe()
         session = nil
         capability?.wipe()

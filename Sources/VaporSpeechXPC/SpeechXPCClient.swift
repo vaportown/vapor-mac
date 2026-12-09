@@ -10,8 +10,8 @@ import XPC
 // `build` refusal, ends the session: the bundle changed under the running app, which must be
 // relaunched.
 //
-// Nothing in the app creates a client yet: capture is switched off, and push-to-talk moves into
-// the service in a later change.
+// The app makes a client only through `SpeechServiceLink`, and only while the capture switch is
+// on, which it is in no shipped build.
 
 public final class SpeechXPCClient: @unchecked Sendable {
     /// The service's bundle identifier, which launchd looks up in the app's own bundle only.
@@ -76,6 +76,12 @@ public final class SpeechXPCClient: @unchecked Sendable {
             end(.ended)
             return
         }
+        // A message that expects a reply (`level`, `caption`) gets one before it is read, even
+        // one this build cannot decode: the reply is what lets the service send the next, so
+        // a message lost here never stops its stream for the rest of the session.
+        if let answer = xpc_dictionary_create_reply(event) {
+            xpc_connection_send_message(connection, answer)
+        }
         guard let line = SpeechXPCMessage.line(of: event), let reply = SpeechWire.decodeReply(line) else { return }
         switch reply {
         case .welcome(_, _, _, let serviceBuild) where serviceBuild != build:
@@ -88,10 +94,6 @@ public final class SpeechXPCClient: @unchecked Sendable {
             break
         }
         onEvent(.reply(reply))
-        // A `level` or `caption` expects a reply: sending it lets the service send the next.
-        if let answer = xpc_dictionary_create_reply(event) {
-            xpc_connection_send_message(connection, answer)
-        }
     }
 
     private func end(_ event: Event) {

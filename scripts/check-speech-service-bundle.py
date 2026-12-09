@@ -11,10 +11,11 @@ What it checks:
   Info.plist keys of Resources/SpeechService/Info.plist and nothing else: bundle id
   town.vapor.mac.speech, package type XPC!, ServiceType Application, JoinExistingSession, and
   the app's versions, minimum system, and microphone usage string.
-- Its executable hands the process to xpc_main, keeps no build path, links exactly the libraries
-  of LIBRARIES (no audio, speech, or screen capture framework: the capture set is added by a
-  reviewed change when the service records), imports no audio capture symbol and no run-time
-  lookup, and names no selector that loads a bundle or looks a class up in one.
+- Its executable hands the process to xpc_main, keeps no build path, links only libraries of
+  LIBRARIES (the system's, plus the capture set: AVFAudio for the microphone, IOKit for sleep,
+  and the Swift overlays they bring; no speech or screen capture framework), imports exactly
+  the capture symbols pinned for it in check-capture-entries.py and no run-time lookup, and
+  names no selector that loads a bundle or looks a class up in one.
 - It is signed with the hardened runtime, exactly the entitlements of
   Resources/SpeechService/VaporSpeech.entitlements, and two launch constraints: its parent is
   launchd (is-init-proc), and its responsible process is Vapor (team and signing identifier in
@@ -55,7 +56,12 @@ LIBRARIES = {
     "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
     "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
     "/System/Library/Frameworks/CryptoKit.framework/Versions/A/CryptoKit",
-} | {f"/usr/lib/swift/libswift{name}.dylib" for name in ("Core", "CoreFoundation", "Darwin", "Dispatch", "IOKit", "ObjectiveC", "XPC", "os")}
+    # The capture set: the microphone through AVAudioEngine, and sleep through IOKit.
+    "/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio",
+    "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
+} | {f"/usr/lib/swift/libswift{name}.dylib" for name in ("Core", "CoreFoundation", "Darwin", "Dispatch", "IOKit", "ObjectiveC", "XPC", "os")} \
+  | {f"/usr/lib/swift/libswift{name}.dylib" for name in ("AVFoundation", "CoreAudio", "CoreImage", "CoreMIDI", "Metal", "OSLog",
+                                                        "QuartzCore", "Spatial", "UniformTypeIdentifiers", "simd")}
 # Selectors that load a bundle's code or look a class up in one: with `NSBundle`, which the
 # service imports for its own Info.plist, they would reach a capture framework by path.
 BUNDLE_LOADING = {"load", "loadAndReturnError:", "preflightAndReturnError:", "classNamed:", "principalClass", "bundleWithPath:",
@@ -261,14 +267,15 @@ def check_bundle(app, root=ROOT, display=None, entitlements_of=None, nm=None, ot
     if not executable.is_file():
         return problems + [f"{EXECUTABLE} is missing"]
 
-    # The executable: xpc_main, system libraries only, no build path, no capture symbol.
+    # The executable: xpc_main, its libraries only, no build path, its pinned capture symbols.
     imports = {line.strip() for line in nm(executable).splitlines() if line.strip()}
     if "_xpc_main" not in imports:
         problems.append("the service's executable does not call xpc_main")
     capture = load_capture_scan()
     found = capture.capture_symbols("\n".join(sorted(imports)), lookups=True)
-    if found:
-        problems.append(f"the service's executable imports capture symbols or run-time lookups: {sorted(found)}")
+    pinned = capture.CAPTURE_SYMBOLS[capture.SPEECH_EXECUTABLE]
+    if found != pinned:
+        problems.append(f"the service's executable imports capture symbols or run-time lookups {sorted(found)}, pinned {sorted(pinned)}")
     for kind, value in load_commands(otool(executable)):
         if kind == "LC_RPATH" and (".build/" in value or ".xctoolchain/" in value):
             problems.append(f"the service's executable keeps the build path {value}")

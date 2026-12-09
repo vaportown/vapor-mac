@@ -12,6 +12,8 @@ spec = importlib.util.spec_from_file_location("check_capture_entries", ROOT / "s
 entries = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(entries)
 
+# The speech service's pinned capture symbols, as `nm -u -j` lists them.
+SERVICE = "_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVAudioEngine\n"
 SOURCES = entries.sources()
 
 
@@ -138,7 +140,7 @@ class CaptureEntryTests(unittest.TestCase):
     def test_every_mach_o_file_in_the_bundle_is_read(self):
         sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
         self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n"
-                                                                     "_OBJC_CLASS_$_AVCaptureDevice\n", entries.SPEECH_EXECUTABLE: "",
+                                                                     "_OBJC_CLASS_$_AVCaptureDevice\n", entries.SPEECH_EXECUTABLE: SERVICE,
                                                sparkle: "_objc_msgSend\n_dlsym\n_NSClassFromString\n"}), [])
         self.assertIn(f"capture symbols in {sparkle}: _AudioQueueNewInput is not listed",
                       entries.scan_symbols({entries.MAIN_EXECUTABLE: "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n"
@@ -157,16 +159,18 @@ class CaptureEntryTests(unittest.TestCase):
         main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
         sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
         browser = "Contents/Helpers/VaporBrowser.app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
-        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main + "_dlsym\n_NSClassFromString\n", entries.SPEECH_EXECUTABLE: "",
+        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main + "_dlsym\n_NSClassFromString\n", entries.SPEECH_EXECUTABLE: SERVICE,
                                                sparkle: "_dlsym\n_NSClassFromString\n", browser: "_dlsym\n"}), [])
         for path, planted in [(entries.SPEECH_EXECUTABLE, "_dlsym"), (entries.SPEECH_EXECUTABLE, "_objc_getClass"),
                               (browser, "_NSClassFromString"), ("Contents/Frameworks/libswift_Planted.dylib", "_objc_lookUpClass"),
                               (entries.SPEECH_EXECUTABLE, "_OBJC_CLASS_$_NSSpeechRecognizer"),
                               (entries.SPEECH_EXECUTABLE, "_OBJC_CLASS_$_SHManagedSession"),
-                              (entries.SPEECH_EXECUTABLE, "_OBJC_CLASS_$_AVAudioEngine")]:
+                              (entries.SPEECH_EXECUTABLE, "_OBJC_CLASS_$_AVCaptureDevice")]:
             with self.subTest(planted):
                 self.assertIn(f"capture symbols in {path}: {planted} is not listed",
-                              entries.scan_symbols({entries.MAIN_EXECUTABLE: main, path: planted + "\n"}))
+                              entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: SERVICE, path: SERVICE + planted + "\n"}
+                                                   if path == entries.SPEECH_EXECUTABLE else
+                                                   {entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: SERVICE, path: planted + "\n"}))
 
     # Other recognizers, defaults reads, escaped flags, and the speech service.
 
@@ -259,18 +263,21 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertEqual(entries.swift_tokens('#"raw \\#(f(x)) \\(y)"# z'), ["raw", "f", "(", "x", ")", "y", "z"])
         self.assertEqual(entries.swift_tokens('"""\nmulti " // still \\(q)\n""" w'), ["multi", "still", "q", "w"])
 
-    def test_every_executable_of_the_app_is_listed_and_the_service_holds_none(self):
+    def test_every_executable_of_the_app_is_listed_and_the_service_holds_its_pinned_set(self):
         main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
-        self.assertEqual(entries.CAPTURE_SYMBOLS[entries.SPEECH_EXECUTABLE], set())
-        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "_xpc_main\n"}), [])
+        self.assertEqual(entries.CAPTURE_SYMBOLS[entries.SPEECH_EXECUTABLE],
+                         {"_AVAudioEngineConfigurationChangeNotification", "_OBJC_CLASS_$_AVAudioEngine"})
+        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "_xpc_main\n" + SERVICE}), [])
+        self.assertIn(f"capture symbols in {entries.SPEECH_EXECUTABLE}: _OBJC_CLASS_$_AVAudioEngine is listed but no longer found",
+                      entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "_xpc_main\n"}))
         self.assertIn(f"capture symbols: {entries.SPEECH_EXECUTABLE} is not in the bundle",
                       entries.scan_symbols({entries.MAIN_EXECUTABLE: main}))
         self.assertIn(f"capture symbols in {entries.SPEECH_EXECUTABLE}: _OBJC_CLASS_$_AVCaptureDevice is not listed",
-                      entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "_OBJC_CLASS_$_AVCaptureDevice\n"}))
+                      entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: SERVICE + "_OBJC_CLASS_$_AVCaptureDevice\n"}))
         for unlisted in ["Contents/MacOS/VaporHelper", "Contents/XPCServices/Other.xpc/Contents/MacOS/Other"]:
             with self.subTest(unlisted):
                 self.assertIn(f"capture symbols: {unlisted} is an executable with no pinned list",
-                              entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "", unlisted: "_objc_msgSend\n"}))
+                              entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: SERVICE, unlisted: "_objc_msgSend\n"}))
 
     def test_the_speech_service_is_pinned(self):
         self.assertIn("XPC connections: Sources/VaporApp/Planted.swift is not listed",
@@ -287,7 +294,7 @@ class CaptureEntryTests(unittest.TestCase):
         for planted in ["_dlopen", "_NSSelectorFromString", "_NSProtocolFromString", "_objc_getRequiredClass", "_objc_getMetaClass"]:
             with self.subTest(planted):
                 self.assertIn(f"capture symbols in {entries.SPEECH_EXECUTABLE}: {planted} is not listed",
-                              entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: planted + "\n"}))
+                              entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: SERVICE + planted + "\n"}))
 
     def test_a_bundle_listing_without_the_main_executable_fails(self):
         sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"

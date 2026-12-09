@@ -4,6 +4,7 @@ import XCTest
 import XPC
 @testable import VaporSpeechCore
 @testable import VaporSpeechXPC
+@testable import VaporSpeech
 
 // The speech service's XPC adapter over an anonymous listener in this test process: no
 // launchd, no bundle, and no service launched. The peers are connections this process makes
@@ -36,7 +37,10 @@ final class StubRecorder: SpeechServiceRecorder, @unchecked Sendable {
 
     func finish() -> SpeechRefusal? {
         calls.append("finish")
-        return .noRecording
+        guard status?.isOpen == true else { return .noRecording }
+        status?.phase = .processing
+        status?.reason = nil
+        return nil
     }
 
     func pump() {}
@@ -174,10 +178,11 @@ final class ServiceRig: @unchecked Sendable {
     let exits = ExitBox()
     let service: SpeechXPCService
 
-    init(requirement: String = ServiceRig.selfRequirement, build: String = "7") {
+    init(requirement: String = ServiceRig.selfRequirement, build: String = "7",
+         recognizer: SpeechServiceRecognizer = NoSpeechRecognizer()) {
         listener = xpc_connection_create(nil, queue)
         let exits = exits
-        service = SpeechXPCService(build: build, recorder: recorder, requirement: requirement, queue: queue,
+        service = SpeechXPCService(build: build, recorder: recorder, recognizer: recognizer, requirement: requirement, queue: queue,
                                    keepAlive: keepAlive) { exits.record($0) }
         let service = self.service
         xpc_connection_set_event_handler(listener) { peer in
@@ -221,4 +226,17 @@ final class ServiceRig: @unchecked Sendable {
         else { return "" }
         return text as String
     }()
+}
+
+/// A recogniser that answers with fixed words, off the service's queue.
+final class FixedRecognizer: SpeechServiceRecognizer, @unchecked Sendable {
+    let text: String?
+    private(set) var asked: [String] = []
+    init(_ text: String?) { self.text = text }
+
+    func recognize(recording: String, completion: @escaping @Sendable (String?) -> Void) {
+        asked.append(recording)
+        let text = text
+        DispatchQueue.global().async { completion(text) }
+    }
 }
