@@ -288,9 +288,26 @@ public enum LocalDaemonDiscovery {
     public static let pinnedRelease = "v0.7.8"
     public static let installCommand = "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/\(pinnedRelease)/scripts/install.sh | VAPOR_VERSION=\(pinnedRelease) sh"
 
+    /// Updates with the command-line tool's own `vapor update`, which verifies a signed
+    /// release and stages it; vapord restarts into it when its sessions finish. A tool too
+    /// old to have `update` falls back to the pinned installer (`legacyUpdateCommand`).
+    public static var updateCommand: String {
+        #"""
+        (
+          set -eu
+          cli="${VAPOR_INSTALL_DIR:-$HOME/.local/bin}/vapor"
+          if [ -x "$cli" ] && "$cli" update --help >/dev/null 2>&1; then
+            "$cli" update --yes
+          else
+        """# + "\n" + legacyUpdateCommand + "\n" + #"""
+          fi
+        )
+        """#
+    }
+
     /// Run the same destination check in Terminal and when the user copies the update
     /// command. The running daemon keeps its old version until its sessions finish.
-    public static var updateCommand: String {
+    public static var legacyUpdateCommand: String {
         #"""
         (
           set -eu
@@ -382,6 +399,12 @@ public enum LocalDaemonDiscovery {
         }
         if current?.supportsPairedFuel == true { return nil }
         return "Managing shared fuel from a paired device requires a stable Vapor host 0.7.2 or later. Use vapor mission pool and vapor mission share directly on this host."
+    }
+
+    /// For daemons that publish no feature list: the version is at least `minimum`.
+    static func legacyMeets(_ version: String?, _ minimum: (Int, Int, Int), stableOnly: Bool = false) -> Bool {
+        guard let current = HostVersion(version), !(stableOnly && current.isPrerelease) else { return false }
+        return current.meets(minimum)
     }
 
     public static func supportsAccountDiscovery(_ version: String?) -> Bool? {

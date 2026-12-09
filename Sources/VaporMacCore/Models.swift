@@ -1818,6 +1818,10 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
     public let subscriptionRequired: Bool
     public let upgradeUrl: String?
     public let manageUrl: String?
+    /// This vapor.town sign-in has never had a trial, so checkout starts a 30-day free trial (C7).
+    public var trialEligible: Bool = false
+    /// Prices read from Stripe by vapor.town. Empty from older servers: show no amount.
+    public var plans: [CloudPlan] = []
 
     enum CodingKeys: String, CodingKey {
         case email
@@ -1826,6 +1830,8 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
         case subscriptionRequired = "subscription_required"
         case upgradeUrl = "upgrade_url"
         case manageUrl = "manage_url"
+        case trialEligible
+        case plans
     }
 
     public init(
@@ -1853,10 +1859,52 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
             ?? (self.plan != "pro" || !self.active)
         self.upgradeUrl = try container.decodeIfPresent(String.self, forKey: .upgradeUrl)
         self.manageUrl = try container.decodeIfPresent(String.self, forKey: .manageUrl)
+        self.trialEligible = (try? container.decodeIfPresent(Bool.self, forKey: .trialEligible)) ?? false
+        self.plans = (try? container.decodeIfPresent([CloudPlan].self, forKey: .plans)) ?? []
     }
 
     public var isPro: Bool {
         plan == "pro" && active && !subscriptionRequired
+    }
+
+    /// The upgrade button: the trial when one is available, else the monthly price
+    /// vapor.town reports, else no amount. Prices are never written into the app.
+    public var upgradeTitle: String {
+        if trialEligible { return "Start 30-day free trial" }
+        if let price = plans.first(where: { $0.interval == "month" })?.formatted { return "Upgrade (\(price))" }
+        return "Upgrade"
+    }
+}
+
+/// One Vapor Pro price from `GET /api/billing/status` `plans`.
+public struct CloudPlan: Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let interval: String
+    public let amountCents: Int
+    public let currency: String
+
+    public init(id: String, interval: String, amountCents: Int, currency: String) {
+        self.id = id
+        self.interval = interval
+        self.amountCents = amountCents
+        self.currency = currency
+    }
+
+    /// `$10/mo` or `$100/yr`, in the plan's currency.
+    public var formatted: String? {
+        guard amountCents >= 0, currency.count == 3 else { return nil }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.currencyCode = currency.uppercased()
+        formatter.maximumFractionDigits = amountCents % 100 == 0 ? 0 : 2
+        formatter.minimumFractionDigits = formatter.maximumFractionDigits
+        guard let amount = formatter.string(from: NSNumber(value: Double(amountCents) / 100)) else { return nil }
+        switch interval {
+        case "month": return amount + "/mo"
+        case "year": return amount + "/yr"
+        default: return nil
+        }
     }
 }
 

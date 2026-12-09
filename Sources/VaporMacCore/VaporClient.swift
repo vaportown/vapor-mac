@@ -459,6 +459,16 @@ public struct VaporClient: Sendable {
         try await sendDecoded(method: "GET", path: "/v1/health")
     }
 
+    /// `GET /v2/meta` (C6). Nil from a daemon too old to serve it.
+    public func fetchFeatures() async throws -> DaemonFeatures? {
+        do {
+            let features: DaemonFeatures = try await sendDecoded(method: "GET", path: "/v2/meta")
+            return features
+        } catch VaporClientError.httpError(let statusCode, _) where statusCode == 404 || statusCode == 405 {
+            return nil
+        }
+    }
+
     public func fetchHosts() async throws -> [HostSummary] {
         try await sendDecoded(method: "GET", path: "/v1/hosts")
     }

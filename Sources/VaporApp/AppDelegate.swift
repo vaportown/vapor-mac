@@ -83,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var updaterController: SPUStandardUpdaterController?
     /// Holds an update's relaunch while a recording is open.
     private let updateGate = UpdateRecordingGate()
-    private lazy var updaterDelegate = RecordingAwareUpdaterDelegate(gate: updateGate)
+    private var updaterDelegate: UpdaterDelegate?
     private let panelShortcut = PanelShortcutController.shared
     private var escapeKeyMonitor: Any?
     private var clickOutsideMonitor: Any?
@@ -201,10 +201,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if let link = pendingPageLink { pendingPageLink = nil; openPage(link) }
         }
         if NotificationManager.isBundledApp {
+            let delegate = UpdaterDelegate(store: store, gate: updateGate)
+            delegate.onInstall = { [weak self] in
+                NSApplication.shared.activate(ignoringOtherApps: true)
+                self?.updaterController?.checkForUpdates(nil)
+            }
+            updaterDelegate = delegate
             updaterController = SPUStandardUpdaterController(
                 startingUpdater: true,
-                updaterDelegate: updaterDelegate,
-                userDriverDelegate: nil
+                updaterDelegate: delegate,
+                userDriverDelegate: delegate
             )
             NotificationManager.shared.registerDelegateIfBundled()
         }

@@ -1,0 +1,167 @@
+import Foundation
+
+/// `GET /v2/meta` from vapord (contract C6, amended): the feature names the daemon serves and,
+/// from daemons that publish them, its version, protocol range, a staged update waiting for
+/// idle, and its live session count. Other fields of the document are ignored here.
+public struct DaemonFeatures: Codable, Equatable, Sendable {
+    public struct ProtocolRange: Codable, Equatable, Sendable {
+        public let min: Int
+        public let max: Int
+        public init(min: Int, max: Int) { self.min = min; self.max = max }
+    }
+
+    public struct PendingUpdate: Codable, Equatable, Sendable {
+        public let version: String
+        public init(version: String) { self.version = version }
+    }
+
+    /// Absent from daemons that served `/v2/meta` before it carried versions.
+    public let version: String?
+    public let daemonProtocol: ProtocolRange?
+    public let features: [String]
+    public let updatePending: PendingUpdate?
+    public let liveSessions: Int?
+
+    public init(version: String?, daemonProtocol: ProtocolRange? = ProtocolRange(min: 1, max: 1), features: [String],
+                updatePending: PendingUpdate? = nil, liveSessions: Int? = nil) {
+        self.version = version
+        self.daemonProtocol = daemonProtocol
+        self.features = features
+        self.updatePending = updatePending
+        self.liveSessions = liveSessions
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        version = try container.decodeIfPresent(String.self, forKey: .version)
+        daemonProtocol = try container.decodeIfPresent(ProtocolRange.self, forKey: .daemonProtocol)
+        // Each entry is `{ "name": ..., "levels": [...] }`; a bare name is read too.
+        features = try container.decodeIfPresent([FeatureEntry].self, forKey: .features)?.map(\.name) ?? []
+        updatePending = try container.decodeIfPresent(PendingUpdate.self, forKey: .updatePending)
+        liveSessions = try container.decodeIfPresent(Int.self, forKey: .liveSessions)
+    }
+
+    enum CodingKeys: String, CodingKey { case version, daemonProtocol, features, updatePending, liveSessions }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(version, forKey: .version)
+        try container.encodeIfPresent(daemonProtocol, forKey: .daemonProtocol)
+        try container.encode(features.map { FeatureEntry(name: $0) }, forKey: .features)
+        try container.encodeIfPresent(updatePending, forKey: .updatePending)
+        try container.encodeIfPresent(liveSessions, forKey: .liveSessions)
+    }
+
+    /// The daemon publishes its version here, so features it had before the list existed
+    /// are implied.
+    public var describesVersion: Bool { version != nil }
+
+    private struct FeatureEntry: Codable {
+        let name: String
+        init(name: String) { self.name = name }
+        init(from decoder: any Decoder) throws {
+            if let name = try? decoder.singleValueContainer().decode(String.self) {
+                self.name = name
+            } else {
+                struct Object: Decodable { let name: String }
+                self.name = try Object(from: decoder).name
+            }
+        }
+        func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: Key.self)
+            try container.encode(name, forKey: .name)
+        }
+        enum Key: String, CodingKey { case name }
+    }
+}
+
+/// Features the app gates on.
+///
+/// Features a daemon had before it published versions in `/v2/meta` (`legacy`) are present in
+/// every daemon whose meta document carries a version, and are read from `/v1/health` for
+/// older daemons. Features added later are present only when listed.
+public enum DaemonFeature: String, CaseIterable, Sendable {
+    case rename
+    case accountDiscovery = "account-discovery"
+    case pairedFuel = "paired-fuel"
+    case missions
+    case dispatchLimitRecovery = "dispatch-limit-recovery"
+    case busyDispatch = "busy-dispatch"
+
+    public var isLegacy: Bool {
+        switch self {
+        case .rename, .accountDiscovery, .pairedFuel, .missions, .dispatchLimitRecovery, .busyDispatch: true
+        }
+    }
+}
+
+/// What the connected daemon can do, from its `/v2/meta` feature list, or from its
+/// `/v1/health` version when it is too old to publish one.
+///
+/// spec[impl naming.compat.features]
+public struct DaemonCapabilitySet: Equatable, Sendable {
+    /// The daemon protocol versions this app speaks.
+    public static let supportedProtocol = 1...1
+    /// Features added after versioned `/v2/meta` that this app needs. A daemon that lists all of
+    /// them and shares a protocol version needs no update.
+    public static let requiredFeatures: Set<String> = []
+
+    public let healthVersion: String?
+    public let features: DaemonFeatures?
+
+    public init(healthVersion: String?, features: DaemonFeatures?) {
+        self.healthVersion = healthVersion
+        self.features = features
+    }
+
+    public var version: String? { features?.version ?? healthVersion }
+
+    /// The meta document is new enough to decide on its own.
+    private var current: DaemonFeatures? { features?.describesVersion == true ? features : nil }
+
+    public func supports(_ feature: DaemonFeature) -> Bool {
+        if features?.features.contains(feature.rawValue) == true { return true }
+        if current != nil { return feature.isLegacy }
+        let version = healthVersion
+        switch feature {
+        case .rename: return DaemonCapabilities.supportsRename(version: version)
+        case .accountDiscovery: return LocalDaemonDiscovery.supportsAccountDiscovery(version) == true
+        case .pairedFuel: return LocalDaemonDiscovery.legacyMeets(version, (0, 7, 2), stableOnly: true)
+        case .missions: return LocalDaemonDiscovery.legacyMeets(version, (0, 7, 0))
+        case .dispatchLimitRecovery: return LocalDaemonDiscovery.legacyMeets(version, (0, 7, 7))
+        case .busyDispatch: return LocalDaemonDiscovery.legacyMeets(version, (0, 7, 8))
+        }
+    }
+
+    /// A staged release waiting for the daemon's sessions to finish.
+    public var pendingVersion: String? { current?.updatePending?.version }
+
+    /// The daemon is missing something this app uses, and "Update vapord" helps.
+    public var needsUpdate: Bool {
+        guard let features = current else { return LocalDaemonDiscovery.needsAccountDiscoveryUpdate(healthVersion) }
+        if pendingVersion != nil { return false }
+        if let range = features.daemonProtocol, !range.overlaps(Self.supportedProtocol) { return true }
+        return !Self.requiredFeatures.isSubset(of: Set(features.features))
+    }
+
+    /// The line shown above the harness list, if any.
+    public var updateMessage: String? {
+        guard let features = current else { return LocalDaemonDiscovery.updateMessage(for: healthVersion) }
+        if let pending = pendingVersion {
+            let sessions = features.liveSessions ?? 0
+            return sessions > 0
+                ? "vapord \(pending) is installed and restarts when its \(sessions == 1 ? "session finishes" : "\(sessions) sessions finish")."
+                : "vapord \(pending) is installed and restarts shortly."
+        }
+        if needsUpdate {
+            return "Update vapord to use every feature of this app. vapord restarts when its sessions finish."
+        }
+        return nil
+    }
+}
+
+extension DaemonFeatures.ProtocolRange {
+    func overlaps(_ range: ClosedRange<Int>) -> Bool {
+        min <= max && min <= range.upperBound && max >= range.lowerBound
+    }
+}

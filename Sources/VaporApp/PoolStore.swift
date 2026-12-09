@@ -140,7 +140,12 @@ final class PoolStore {
     var localDaemonPath: String?
     var localBrowserPath: String?
     var localClaudeResetPath: String?
-    var daemonVersion: String?
+    var daemonVersion: String? {
+        didSet { if daemonVersion != oldValue { refreshDaemonFeatures() } }
+    }
+    /// The local daemon's `/v2/meta` features, nil for a daemon too old to serve it.
+    var daemonFeatures: DaemonFeatures?
+    private var daemonFeaturesTask: Task<Void, Never>?
     var browserStatus: BrowserStatus = .notInstalled
     var connectedClaudeProfiles: Set<String> {
         guard case .running(_, _, let profiles) = browserStatus else { return [] }
@@ -1604,7 +1609,7 @@ final class PoolStore {
         } catch VaporClientError.httpError(let statusCode, _) where statusCode == 404 || statusCode == 405 {
             // A daemon that can rename answers 404 only for a session it no longer has;
             // an older one has no such route at all.
-            if DaemonCapabilities.supportsRename(version: daemonVersion) {
+            if daemonCapabilities.supports(.rename) {
                 showNotice(VaporNotice(tone: .warning, message: "That session is gone, so it cannot be renamed."))
                 recorder.record(level: .warn, event: "rename_task_gone", detail: "id=\(task.id)")
             } else {
@@ -2102,7 +2107,7 @@ final class PoolStore {
             recorder.record(level: .info, event: "import_local_accounts",
                             detail: "imported=\(response.imported.count) skipped=\(response.skipped.count)",
                             ms: Int(Date().timeIntervalSince(start) * 1000))
-            if LocalDaemonDiscovery.supportsAccountDiscovery(daemonVersion) != true { await syncUsage() }
+            if !daemonCapabilities.supports(.accountDiscovery) { await syncUsage() }
             return response
         } catch {
             guard accountSyncOperation == operation, connectionMode == targetClient.mode else { return nil }
@@ -2140,7 +2145,7 @@ final class PoolStore {
     }
 
     func canQualifyAccount(_ account: AccountRecord) -> Bool {
-        guard LocalDaemonDiscovery.supportsAccountDiscovery(daemonVersion) == true,
+        guard daemonCapabilities.supports(.accountDiscovery),
               canManageLocalAccount(hostId: account.hostId ?? account.pinnedHost), account.provider == .codex,
               account.id.hasPrefix("codex:managed:") else { return false }
         if let reason = AccountAvailability.managedReason(for: account) { return reason == "qualification_expired" }
@@ -2244,14 +2249,41 @@ final class PoolStore {
     var daemonUpdateMessage: String? {
         // Relay health reports the Worker's protocol version. A paired host reports capability errors on its own requests.
         guard !connectionMode.isCloudRelay else { return nil }
-        return LocalDaemonDiscovery.updateMessage(for: daemonVersion)
+        return daemonCapabilities.updateMessage
+    }
+
+    /// What the connected daemon can do: its feature list, or its version when it has none.
+    var daemonCapabilities: DaemonCapabilitySet {
+        DaemonCapabilitySet(healthVersion: daemonVersion, features: connectionMode.isLocalLoopback ? daemonFeatures : nil)
+    }
+
+    /// Reads `/v2/meta` from the local daemon. Also called while an update is pending,
+    /// so the note clears once vapord has restarted into it.
+    func refreshDaemonFeatures() {
+        daemonFeaturesTask?.cancel()
+        guard connectionMode.isLocalLoopback, daemonVersion != nil else {
+            daemonFeatures = nil
+            return
+        }
+        let activeClient = client
+        let version = daemonVersion
+        daemonFeaturesTask = Task { [weak self] in
+            let result: DaemonFeatures??
+            do { result = .some(try await activeClient.fetchFeatures()) } catch { result = .none }
+            guard let self, !Task.isCancelled, self.client.mode == activeClient.mode, self.daemonVersion == version,
+                  // A failed request keeps what was known; a daemon without the route has no list.
+                  let result else { return }
+            self.daemonFeatures = result
+            guard result?.updatePending != nil else { return }
+            try? await Task.sleep(for: .seconds(60))
+            if !Task.isCancelled { self.refreshDaemonFeatures() }
+        }
     }
 
     func installLocalDaemon(updating expectedVersion: String? = nil) {
         guard connectionMode.isLocalLoopback else { return }
         if let expectedVersion {
-            guard daemonVersion == expectedVersion,
-                  LocalDaemonDiscovery.needsAccountDiscoveryUpdate(expectedVersion) else { return }
+            guard daemonVersion == expectedVersion, daemonCapabilities.needsUpdate else { return }
         }
         do {
             try TerminalLauncher.launchScript(
