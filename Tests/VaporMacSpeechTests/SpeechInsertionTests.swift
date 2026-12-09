@@ -103,9 +103,22 @@ final class SpeechInsertionTests: XCTestCase {
 
     // MARK: Text at the join
 
-    func testNoCapitalOrFullStopForcedMidSentence() {
-        let result = insert("Login.", into: "Fix the bug in parser", anchor: SpeechAnchor(selection: caret(15)))
-        XCTAssertEqual(result?.text, "Fix the bug in login parser")
+    func testNoFullStopForcedMidSentenceAndRecognisedCapitalsStay() {
+        let result = insert("Python.", into: "Fix the bug in parser", anchor: SpeechAnchor(selection: caret(15)))
+        XCTAssertEqual(result?.text, "Fix the bug in Python parser", "a name keeps its capital")
+        XCTAssertEqual(SpeechInsertion.join(before: "fix ", transcript: "the parser", after: ""), "the parser",
+                       "no capital is forced mid-sentence")
+    }
+
+    func testAnAbbreviationIsNotASentenceEnd() {
+        XCTAssertEqual(SpeechInsertion.join(before: "tools, e.g. ", transcript: "ripgrep", after: ""), "ripgrep")
+        XCTAssertEqual(SpeechInsertion.join(before: "logs, i.e. ", transcript: "the output", after: ""), "the output")
+        XCTAssertEqual(SpeechInsertion.join(before: "and so on, etc. ", transcript: "then", after: ""), "then")
+        XCTAssertEqual(SpeechInsertion.join(before: "ask J. ", transcript: "smith", after: ""), "smith")
+        XCTAssertEqual(SpeechInsertion.join(before: "in the U.S. ", transcript: "office", after: ""), "office")
+        XCTAssertEqual(SpeechInsertion.join(before: "a ", transcript: "files, etc.", after: " and more"), "files, etc.",
+                       "an abbreviation keeps its full stop before a small letter")
+        XCTAssertEqual(SpeechInsertion.join(before: "Done. ", transcript: "next", after: ""), "Next")
     }
 
     func testCapitalAtASentenceStart() {
@@ -143,7 +156,7 @@ final class SpeechInsertionTests: XCTestCase {
         XCTAssertEqual(SpeechInsertion.join(before: "deploy ", transcript: "到生产", after: ""), "到生产")
         XCTAssertEqual(SpeechInsertion.join(before: "用", transcript: "Swift", after: "写"), "Swift")
         XCTAssertEqual(SpeechInsertion.join(before: "run", transcript: "测试", after: " now"), "测试")
-        XCTAssertEqual(SpeechInsertion.join(before: "Fix", transcript: "Rust code", after: "now"), " rust code ")
+        XCTAssertEqual(SpeechInsertion.join(before: "Fix", transcript: "Rust code", after: "now"), " Rust code ")
     }
 
     func testMergedTranscriptsKeepEveryWord() {

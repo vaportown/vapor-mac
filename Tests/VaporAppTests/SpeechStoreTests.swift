@@ -159,6 +159,50 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(store.speech.phase, .idle)
     }
 
+    func testAGrantAfterTheWindowLostTheKeyboardLeavesAHintUntilTheNextStart() async {
+        authorized = false
+        store.toggleSpeech(from: first)
+        await settle()
+        keys[first] = false
+        store.enforceSpeechOwner()
+        accessRequest?.resume(returning: true)
+        await settle()
+        XCTAssertTrue(captures.isEmpty, "the owner check still refuses")
+        XCTAssertEqual(store.speech.phase, .idle)
+        XCTAssertEqual(store.speechHint, SpeechControlWords.accessGranted)
+        keys[first] = true
+        authorized = true
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertNil(store.speechHint, "the next start clears it")
+    }
+
+    // MARK: VoiceOver hears the start before the input opens
+
+    func testWithVoiceOverTheStartSoundFinishesBeforeTheInputOpens() {
+        var cue: (@MainActor () -> Void)?
+        store.speechServices.isVoiceOverRunning = { true }
+        store.speechServices.playStartCue = { cue = $0 }
+        store.toggleSpeech(from: first)
+        XCTAssertNotNil(cue)
+        XCTAssertTrue(captures.isEmpty, "nothing records while the sound plays")
+        XCTAssertEqual(store.speech.phase, .arming)
+        cue?()
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertEqual(captures.count, 1)
+    }
+
+    func testTheOwnerIsCheckedAgainWhenTheStartSoundEnds() {
+        var cue: (@MainActor () -> Void)?
+        store.speechServices.isVoiceOverRunning = { true }
+        store.speechServices.playStartCue = { cue = $0 }
+        store.toggleSpeech(from: first)
+        keys[first] = false
+        cue?()
+        XCTAssertTrue(captures.isEmpty)
+        XCTAssertEqual(store.speech.phase, .idle)
+    }
+
     // MARK: The menu bar mark follows the input
 
     func testTheMarkStaysUntilTheInputIsReleased() async {
@@ -197,6 +241,35 @@ final class SpeechStoreTests: XCTestCase {
         _ = store.speechEscape()
         await settle()
         XCTAssertEqual(store.speechInsertion?.text, "first part second part")
+    }
+
+    func testWordsAppliedBeforeTheComposerWentAreNotAppendedAgain() async {
+        startListening()
+        capture?.say("only once")
+        _ = store.speechEscape()
+        await settle()
+        guard let request = store.speechInsertion else { return XCTFail("no insertion") }
+        store.speechApplied(request.id)
+        unregister(first)
+        await settle()
+        store.speechInserted(request.id)
+        store.speechInserted(request.id)
+        XCTAssertEqual(store.dispatchPrompt, "", "the composer already put the words in")
+        XCTAssertNil(store.speechInsertion)
+    }
+
+    func testANewTranscriptDoesNotRepeatAppliedWords() async {
+        startListening()
+        capture?.say("first")
+        _ = store.speechEscape()
+        await settle()
+        guard let request = store.speechInsertion else { return XCTFail("no insertion") }
+        store.speechApplied(request.id)
+        store.toggleSpeech(from: first)
+        capture?.say("second")
+        _ = store.speechEscape()
+        await settle()
+        XCTAssertEqual(store.speechInsertion?.text, "second")
     }
 
     func testSendingWhileListeningWithNothingSaidSaysWhy() async {

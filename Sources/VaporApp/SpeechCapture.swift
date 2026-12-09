@@ -1,4 +1,5 @@
 import AVFoundation
+import AppKit
 import Foundation
 import Observation
 import VaporML
@@ -30,13 +31,57 @@ struct SpeechServices {
     var modelAvailable: @MainActor () -> Bool
     var isAuthorized: @MainActor () -> Bool
     var requestAccess: @MainActor () async -> Bool
+    var isVoiceOverRunning: @MainActor () -> Bool = { false }
+    /// Plays the start sound and calls back once it has finished.
+    var playStartCue: @MainActor (@escaping @MainActor () -> Void) -> Void = { $0() }
 
     static let live = SpeechServices(
         makeCapture: { EngineSpeechCapture() },
         modelAvailable: { NativeSpeechBackend.isAvailable() },
         isAuthorized: { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized },
-        requestAccess: { await AVCaptureDevice.requestAccess(for: .audio) }
+        requestAccess: { await AVCaptureDevice.requestAccess(for: .audio) },
+        isVoiceOverRunning: { NSWorkspace.shared.isVoiceOverEnabled },
+        playStartCue: { StartCuePlayer.shared.play(then: $0) }
     )
+}
+
+/// Plays the system's short start sound and reports when it has finished, with a margin for
+/// the output device's tail, so the microphone never records it.
+@MainActor
+final class StartCuePlayer: NSObject, NSSoundDelegate {
+    static let shared = StartCuePlayer()
+    private var sound: NSSound?
+    private var completion: (@MainActor () -> Void)?
+
+    func play(then completion: @escaping @MainActor () -> Void) {
+        finish()
+        guard let sound = NSSound(named: "Tink")?.copy() as? NSSound else {
+            completion()
+            return
+        }
+        self.completion = completion
+        self.sound = sound
+        sound.delegate = self
+        guard sound.play() else {
+            finish()
+            return
+        }
+    }
+
+    nonisolated func sound(_ sound: NSSound, didFinishPlaying flag: Bool) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(150))
+            self.finish()
+        }
+    }
+
+    private func finish() {
+        sound?.delegate = nil
+        sound = nil
+        let done = completion
+        completion = nil
+        done?()
+    }
 }
 
 /// The on-device engine as a `SpeechCapture`.
@@ -92,5 +137,32 @@ final class EngineSpeechCapture: SpeechCapture {
     func finish(keepRecoveryFile: Bool) async -> (text: String, error: String?) {
         let text = await engine.finishRecording(keepRecoveryFile: keepRecoveryFile)
         return (text, engine.lastError)
+    }
+}
+
+/// What the owner check reads from a composer's window. The microphone may open only when
+/// the window is key, ordered in, actually on a screen, and not fully covered.
+struct SpeechOwnerWindow: Equatable {
+    var isKey: Bool
+    var isVisible: Bool
+    var isUnoccluded: Bool
+    var hasScreen: Bool
+
+    var allowsCapture: Bool { isKey && isVisible && isUnoccluded && hasScreen }
+
+    init(isKey: Bool, isVisible: Bool, isUnoccluded: Bool, hasScreen: Bool) {
+        self.isKey = isKey
+        self.isVisible = isVisible
+        self.isUnoccluded = isUnoccluded
+        self.hasScreen = hasScreen
+    }
+
+    init(_ window: NSWindow?) {
+        self.init(
+            isKey: window?.isKeyWindow ?? false,
+            isVisible: window?.isVisible ?? false,
+            isUnoccluded: window?.occlusionState.contains(.visible) ?? false,
+            hasScreen: window?.screen != nil
+        )
     }
 }

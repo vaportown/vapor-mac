@@ -337,6 +337,8 @@ public enum SpeechControlWords {
     public static let microphoneUnavailable = "The microphone could not start."
     public static let microphoneStopped = "The microphone stopped."
     public static let nothingToSend = "Nothing to send: no speech was recognised."
+    /// After a microphone grant whose start could not go ahead.
+    public static let accessGranted = "Microphone access is on. Press ⇧⌘C to dictate."
 
     /// `0:42`, then `1:02:13`.
     public static func clock(_ seconds: TimeInterval) -> String {
@@ -426,5 +428,17 @@ public enum SpeechControlWords {
     private static func sentenceCaseLowered(_ text: String) -> String {
         guard let first = text.first else { return text }
         return first.lowercased() + text.dropFirst()
+    }
+}
+
+/// How a VoiceOver user learns that the microphone opened. A spoken announcement would be
+/// recorded, and macOS gives no signal when one ends, so a short sound plays and finishes
+/// before the input opens.
+public enum SpeechStartCue: Equatable, Sendable {
+    case open
+    case soundThenOpen
+
+    public static func plan(voiceOverRunning: Bool) -> SpeechStartCue {
+        voiceOverRunning ? .soundThenOpen : .open
     }
 }

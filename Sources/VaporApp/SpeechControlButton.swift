@@ -10,6 +10,8 @@ struct SpeechControlButton: View {
     static let diameter: CGFloat = 36
 
     let control: SpeechControl
+    /// A line beside the idle control, such as what to do after granting microphone access.
+    var hint: String? = nil
     /// The newest 50 ms microphone peaks, 0 to 1.
     let levels: [Float]
     let isEnabled: Bool
@@ -51,7 +53,18 @@ struct SpeechControlButton: View {
         case .arming:
             starting(at: now)
         case .idle, .processing, .failed:
-            idle(at: now)
+            HStack(spacing: 8) {
+                if control.phase == .idle, let hint {
+                    Text(hint)
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: 220, alignment: .trailing)
+                        .multilineTextAlignment(.trailing)
+                }
+                idle(at: now)
+            }
         }
     }
 

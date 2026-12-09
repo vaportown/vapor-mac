@@ -367,4 +367,9 @@ final class SpeechControlWordsTests: XCTestCase {
             XCTAssertFalse(line.contains("!"), line)
         }
     }
+
+    func testVoiceOverGetsASoundBeforeTheMicrophoneOpens() {
+        XCTAssertEqual(SpeechStartCue.plan(voiceOverRunning: true), .soundThenOpen)
+        XCTAssertEqual(SpeechStartCue.plan(voiceOverRunning: false), .open)
+    }
 }

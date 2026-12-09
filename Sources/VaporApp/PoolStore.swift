@@ -229,8 +229,16 @@ final class PoolStore {
     @ObservationIgnored private var speechCaptureID: UUID?
     @ObservationIgnored private var speechCaptureTarget: (mode: RelayConnectionMode, host: String?)?
     @ObservationIgnored private var speechHoldPrefix = ""
+    /// Insertions a composer has put in the text and not yet reported, so a removal or a
+    /// new transcript in between never puts the same words in twice.
+    @ObservationIgnored private var appliedSpeechInsertions: Set<UUID> = []
+    /// Shown in the control after a microphone grant whose start was refused because the
+    /// prompt's window had lost the keyboard. Cleared on the next start.
+    private(set) var speechHint: String?
     /// The microphone, model, and permission. Tests replace them.
     @ObservationIgnored var speechServices = SpeechServices.live
+    @ObservationIgnored private var speechCuePlaying = false
+    @ObservationIgnored private var speechCuePlayed = false
 
     private func surfaceVisibilityChanged(opened: Bool) {
         if opened {
@@ -2575,6 +2583,7 @@ final class PoolStore {
         guard speechComposerID == composer else { return }
         closeMicrophone(.ownerGone)
         speechComposerID = nil
+        settleAppliedInsertion()
         if let request = speechInsertion, request.composer == composer { insertWithoutComposer(request) }
     }
 
@@ -2683,10 +2692,26 @@ final class PoolStore {
     }
 
     /// The composer applied the request, or found nothing to insert.
+    /// Idempotent: a second report of the same id does nothing.
     func speechInserted(_ id: UUID) {
+        appliedSpeechInsertions.remove(id)
         guard speechInsertion?.id == id else { return }
         speechInsertion = nil
         afterInsertion()
+    }
+
+    /// The composer put the request's words in the text. Called at once, during the view
+    /// update; `speechInserted` follows.
+    func speechApplied(_ id: UUID) {
+        guard speechInsertion?.id == id else { return }
+        appliedSpeechInsertions.insert(id)
+    }
+
+    /// A pending request that is already in the text counts as inserted.
+    private func settleAppliedInsertion() {
+        if let pending = speechInsertion, appliedSpeechInsertions.contains(pending.id) {
+            speechInserted(pending.id)
+        }
     }
 
     private func updateSpeech(_ event: (inout SpeechControl) -> SpeechEffect) {
@@ -2741,6 +2766,7 @@ final class PoolStore {
             return
         }
         let movesCaret = speech.lastPauseReason != .typing
+        settleAppliedInsertion()
         if let pending = speechInsertion {
             // The last text has not gone in yet: add to it, never replace it.
             speechInsertion = SpeechInsertionRequest(
@@ -2825,6 +2851,11 @@ final class PoolStore {
                 dictationPending = nil
                 if granted {
                     openMicrophone()
+                    // After Allow the system alert usually leaves the panel without the
+                    // keyboard, so the start is refused. Say what to do next.
+                    if speech.phase != .listening, speechCapture == nil, !speechCuePlaying {
+                        speechHint = SpeechControlWords.accessGranted
+                    }
                 } else {
                     startFailed(SpeechControlWords.microphoneOff)
                     showNotice(VaporNotice(tone: .warning, message: SpeechControlWords.microphoneOff,
@@ -2841,9 +2872,24 @@ final class PoolStore {
     /// The only place the audio input opens. It requires the owning composer on screen with
     /// its window key, checked at the moment before the input opens.
     private func openMicrophone() {
-        guard speech.phase == .arming, speechCapture == nil else { return }
+        guard speech.phase == .arming, speechCapture == nil, !speechCuePlaying else { return }
         guard speechOwnerIsKey else {
             updateSpeech { $0.teardown(.ownerGone, awaitingPermission: false, at: Date()) }
+            return
+        }
+        speechHint = nil
+        if SpeechStartCue.plan(voiceOverRunning: speechServices.isVoiceOverRunning()) == .soundThenOpen,
+           !speechCuePlayed {
+            // The sound finishes before the input opens, so it is never recorded. The owner
+            // is checked again when it ends.
+            speechCuePlaying = true
+            speechServices.playStartCue { [weak self] in
+                guard let self else { return }
+                self.speechCuePlaying = false
+                self.speechCuePlayed = true
+                self.openMicrophone()
+                self.speechCuePlayed = false
+            }
             return
         }
         let capture = speechServices.makeCapture()

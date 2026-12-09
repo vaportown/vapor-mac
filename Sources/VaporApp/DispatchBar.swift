@@ -230,6 +230,7 @@ struct DispatchBar: View {
                     // The speech control sits at the row's right end and widens leftward in place.
                     SpeechControlButton(
                         control: store.speech,
+                        hint: store.speechHint,
                         levels: store.dictationLevels,
                         isEnabled: isConnected,
                         onPress: { store.toggleSpeech(from: composerID) },
@@ -336,6 +337,7 @@ struct DispatchBar: View {
             onFocus: { store.speechComposerFocused($0) },
             onFocusLost: { store.enforceSpeechOwner() },
             onInserted: { store.speechInserted($0) },
+            onApplied: { store.speechApplied($0) },
             onRegister: { store.registerSpeechComposer($0, isKeyAndVisible: $1) },
             onUnregister: { store.unregisterSpeechComposer($0, token: $1) }
         )

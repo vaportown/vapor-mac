@@ -306,6 +306,8 @@ struct ComposerSpeech {
     /// The composer's window lost the keyboard or the view left it.
     var onFocusLost: () -> Void = {}
     var onInserted: (UUID) -> Void = { _ in }
+    /// The words are in the text. Called at once; `onInserted` follows.
+    var onApplied: (UUID) -> Void = { _ in }
     /// The composer is on screen. The check says whether its window is key and visible.
     var onRegister: (UUID, @escaping @MainActor () -> Bool) -> UUID? = { _, _ in nil }
     /// The composer left the screen.
@@ -1025,7 +1027,7 @@ final class VaporComposerScrollView: NSScrollView {
 
 // MARK: - SwiftUI Bridge
 
-private struct VaporComposerTextArea: NSViewRepresentable {
+struct VaporComposerTextArea: NSViewRepresentable {
     @Binding var text: String
     var placeholder: String
     var isEnabled: Bool
@@ -1098,8 +1100,7 @@ private struct VaporComposerTextArea: NSViewRepresentable {
 
         coordinator.scrollView = scrollView
         coordinator.speechRegistration = speech.onRegister(coordinator.composerID) { [weak textView] in
-            guard let window = textView?.window else { return false }
-            return window.isKeyWindow && window.isVisible
+            SpeechOwnerWindow(textView?.window).allowsCapture
         }
         coordinator.update(scrollView)
         return scrollView
@@ -1250,8 +1251,9 @@ private struct VaporComposerTextArea: NSViewRepresentable {
             guard let request = parent.speech.insertion, request.composer == composerID else { return }
             guard inserter.apply(request, to: textView, undoManager: composerUndoManager) else { return }
             scrollView?.settleScrollPosition()
-            let inserted = parent.speech.onInserted
             let id = request.id
+            parent.speech.onApplied(id)
+            let inserted = parent.speech.onInserted
             Task { @MainActor in inserted(id) }
         }
 

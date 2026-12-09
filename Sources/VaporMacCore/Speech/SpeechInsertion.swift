@@ -139,18 +139,17 @@ public enum SpeechInsertion {
         let previous = before.unicodeScalars.last
         let next = after.unicodeScalars.first
 
-        let atSentenceStart = startsSentence(before)
-        if atSentenceStart {
+        // A capital is added at a sentence start, never removed: the recogniser's capitals
+        // mark names ("Python") as often as sentence starts.
+        if startsSentence(before) {
             words = capitalizingFirst(words)
-        } else if let previous, !isSpaceless(previous) {
-            words = loweringFirstWord(words)
         }
         // The sentence goes on after the insertion when the next word on the same line
         // starts with a small letter.
         let following = after.unicodeScalars.prefix { $0 == " " || $0 == "\t" || !isSpace($0) }
         if let nextWord = following.first(where: { !isSpace($0) }),
            CharacterSet.lowercaseLetters.contains(nextWord),
-           words.hasSuffix("."), !words.hasSuffix("..")
+           words.hasSuffix("."), !words.hasSuffix(".."), !endsWithAbbreviation(words)
         {
             words.removeLast()
         }
@@ -238,22 +237,28 @@ public enum SpeechInsertion {
         while index >= 0, scalars[index] == " " || scalars[index] == "\t" { index -= 1 }
         guard index >= 0 else { return true }
         if CharacterSet.newlines.contains(scalars[index]) { return true }
-        return ".!?".unicodeScalars.contains(scalars[index])
+        guard ".!?".unicodeScalars.contains(scalars[index]) else { return false }
+        // "e.g.", "etc." and initials end with a full stop but not a sentence.
+        return scalars[index] != "." || !endsWithAbbreviation(String(String.UnicodeScalarView(scalars[...index])))
+    }
+
+    private static let abbreviations: Set<String> = [
+        "e.g.", "i.e.", "etc.", "vs.", "cf.", "approx.", "incl.", "mr.", "mrs.", "ms.", "dr.", "st.", "no.",
+    ]
+
+    /// The text ends with a known abbreviation or with initials such as "J." or "U.S.".
+    static func endsWithAbbreviation(_ text: String) -> Bool {
+        let token = String(text.split(whereSeparator: { $0.isWhitespace }).last ?? "")
+            .trimmingCharacters(in: CharacterSet(charactersIn: "([{\"'“‘"))
+        guard token.hasSuffix(".") else { return false }
+        if abbreviations.contains(token.lowercased()) { return true }
+        // Initials: one letter and a full stop, once or more.
+        let parts = token.dropLast().split(separator: ".", omittingEmptySubsequences: false)
+        return !parts.isEmpty && parts.allSatisfy { $0.count == 1 && $0.first?.isLetter == true }
     }
 
     private static func capitalizingFirst(_ words: String) -> String {
         guard let first = words.first else { return words }
         return first.uppercased() + words.dropFirst()
-    }
-
-    /// Lowers the first word when it is an ordinary capitalised word. "I", acronyms, and
-    /// words with capitals inside ("iPhone", "GitHub") keep their case.
-    private static func loweringFirstWord(_ words: String) -> String {
-        let firstWord = words.prefix { !$0.isWhitespace && !$0.isPunctuation }
-        guard firstWord.count > 1, let head = firstWord.first, head.isUppercase,
-              firstWord.dropFirst().allSatisfy({ !$0.isUppercase }),
-              !firstWord.hasPrefix("I'")
-        else { return words }
-        return head.lowercased() + words.dropFirst()
     }
 }
