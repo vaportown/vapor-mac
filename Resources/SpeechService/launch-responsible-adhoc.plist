@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The speech service's responsible-process launch constraint in an ad hoc build, which has no
+     team: Vapor by its signing identifier alone. -->
+<plist version="1.0">
+<dict>
+  <key>signing-identifier</key>
+  <string>town.vapor.mac</string>
+</dict>
+</plist>

@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 final class SpeechControlTests: XCTestCase {
     private let t0 = Date(timeIntervalSince1970: 1_000_000)

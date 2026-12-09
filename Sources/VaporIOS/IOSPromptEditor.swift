@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import VaporMacCore
 import VaporUI
 
 /// Gives the software keyboard the same draft and dispatch actions as the composer.
@@ -47,7 +48,7 @@ struct IOSPromptEditor: UIViewRepresentable {
                 (UIButton(type: .system), "↑", "Move up one line", #selector(up)),
                 (UIButton(type: .system), "↓", "Move down one line", #selector(down)),
                 (voice, "Voice", "Hold to dictate", #selector(beginVoice)),
-                (dispatch, "⌘↩", "Dispatch session", #selector(send)),
+                (dispatch, VaporShortcut.dispatch.symbols, "Dispatch session", #selector(send)),
             ] {
                 button.setTitle(title, for: .normal)
                 button.accessibilityLabel = label

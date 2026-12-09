@@ -64,7 +64,7 @@ struct MainSidebarView: View {
                     .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .help("Back to sessions (⌘⇧A)")
+                .help(VaporShortcut.showArchived.labelling("Back to sessions"))
                 .accessibilityLabel("Archived, \(archivedCount). Back to sessions")
                 .accessibilityIdentifier("vapor.grid.archive.back")
             } else {
@@ -104,7 +104,7 @@ struct MainSidebarView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
-            .help("New session (⌘N)")
+            .help(VaporShortcut.newSession.labelling("New session"))
             .accessibilityIdentifier("vapor.main.new")
         }
         .padding(.trailing, 10)
@@ -139,7 +139,7 @@ struct MainSidebarView: View {
                 .help("Clear filter (Esc)")
                 .accessibilityLabel("Clear filter")
             } else if !filterFocused {
-                VaporKeycapGroup(tokens: [.command, .text("K")])
+                VaporKeycapGroup(VaporShortcut.filter)
                     .fixedSize()
                     .opacity(0.7)
                     .accessibilityHidden(true)
@@ -254,7 +254,7 @@ struct MainSidebarView: View {
                     }
                 }
                 .buttonStyle(VaporToolButtonStyle())
-                .help("Forum (⌘3)")
+                .help(VaporShortcut.forum.labelling("Forum"))
                 .accessibilityLabel("Forum")
                 .accessibilityIdentifier("vapor.main.forum")
 
@@ -270,7 +270,7 @@ struct MainSidebarView: View {
                 }
                 .buttonStyle(VaporToolButtonStyle())
                 .disabled(store.isOpeningBrowser)
-                .help("Open VaporBrowser (⌘⇧B)")
+                .help(VaporShortcut.browser.labelling("Open VaporBrowser"))
                 .accessibilityLabel("Open VaporBrowser")
                 .accessibilityIdentifier("vapor.main.browser")
 
@@ -285,7 +285,7 @@ struct MainSidebarView: View {
                         .foregroundStyle(model.pane == .settings ? VaporTheme.ink : VaporTheme.inkMuted)
                 }
                 .buttonStyle(VaporToolButtonStyle())
-                .help("Settings (⌘,)")
+                .help(VaporShortcut.settings.labelling("Settings"))
                 .accessibilityLabel("Settings")
                 .accessibilityIdentifier("vapor.main.settings")
             }
@@ -362,14 +362,13 @@ enum SessionActions {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    /// Puts a session's prompt, project and client back in the composer, to send as it is
-    /// or after a change. Nothing is dispatched until the person sends it.
+    /// Puts a session's prompt and client back in the composer, to send as it is or after
+    /// a change. The prompt names the session's project, so it runs in the same place.
+    /// Nothing is dispatched until the person sends it.
     static func dispatchAgain(_ task: TaskRecord, store: PoolStore, model: MainWindowModel) {
-        store.dispatchPrompt = task.prompt
+        let known = store.state.filteredProjects.contains(where: { $0.name == task.project })
+        store.dispatchPrompt = ComposerPrompt.aimed(task.prompt, at: known ? task.project : nil)
         store.composerAttachments = []
-        store.selectedProject = store.state.filteredProjects.contains(where: { $0.name == task.project })
-            ? task.project
-            : nil
         if task.provider == .claude || task.provider == .codex {
             store.selectedProvider = task.provider
         }
@@ -382,7 +381,7 @@ enum SessionActions {
             items.append(VaporMenuItem(
                 id: "open.\(task.id)",
                 title: "Open in Rex",
-                detail: "⇧⌘R",
+                detail: VaporShortcut.openInRex.symbols,
                 glyph: .external,
                 action: { Task { await store.focusTask(task) } }
             ))
@@ -390,7 +389,7 @@ enum SessionActions {
         items.append(VaporMenuItem(
             id: "rename.\(task.id)",
             title: "Rename…",
-            detail: "⌘R",
+            detail: VaporShortcut.rename.symbols,
             glyph: .edit,
             action: { model.beginRename(task, store: store) }
         ))
@@ -415,7 +414,7 @@ enum SessionActions {
         items.append(VaporMenuItem(
             id: "pin.\(task.id)",
             title: pinned ? "Unpin" : "Pin",
-            detail: "⌘P",
+            detail: VaporShortcut.pin.symbols,
             glyph: .pin,
             action: { model.togglePin(task, store: store) }
         ))
@@ -465,7 +464,7 @@ enum SessionActions {
         items.append(VaporMenuItem(
             id: "archive.\(task.id)",
             title: archived ? "Unarchive" : "Archive",
-            detail: archived ? nil : "⌘⌫",
+            detail: archived ? nil : VaporShortcut.archive.symbols,
             glyph: .archive,
             isDividerBefore: TaskRowControl.control(for: task) == nil,
             action: { archived ? model.unarchive(task, store: store) : model.archive(task, store: store) }

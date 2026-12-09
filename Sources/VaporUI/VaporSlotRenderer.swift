@@ -642,6 +642,15 @@ public final class VaporPluginSchemeHandler: NSObject, WKURLSchemeHandler, WKNav
     public func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
                         for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? { nil }
 
+    /// What a page asking for the camera or the microphone gets: always no, without asking the
+    /// person. The app's web views never capture; audio is captured only by the speech service.
+    public static let mediaCaptureDecision: WKPermissionDecision = .deny
+
+    public func webView(_ webView: WKWebView, decideMediaCapturePermissionsFor origin: WKSecurityOrigin,
+                        initiatedBy frame: WKFrameInfo, type: WKMediaCaptureType) async -> WKPermissionDecision {
+        Self.mediaCaptureDecision
+    }
+
     public func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         let request = urlSchemeTask.request
         guard let url = request.url, let rawBody = body,

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.device.audio-input</key><true/>
+    <key>com.apple.security.application-groups</key>
+    <array><string>8AAP53VTW3.com.hraness.models</string></array>
+    <!-- No restricted entitlement yet, so no provisioning profile. The keychain access group
+         that sealed audio needs comes with the real key store, together with the service's
+         App ID and its Developer ID profile. No com.apple.security.cs.* exception, ever:
+         scripts/check-speech-service-bundle.py refuses one here, in the app, and in the bundle. -->
+</dict>
+</plist>

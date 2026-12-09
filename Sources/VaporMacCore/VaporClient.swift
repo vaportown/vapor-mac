@@ -626,6 +626,16 @@ public struct VaporClient: Sendable {
         _ = try await executeRaw(request)
     }
 
+    /// The email of the vapor.town account this device token belongs to, from `GET /api/device/current`.
+    /// `/api/billing/status` does not name the account; this does.
+    public func fetchCurrentDeviceEmail(token: String) async throws -> String? {
+        struct Current: Decodable { struct User: Decodable { let email: String? }; let user: User? }
+        let request = try buildCloudRequest(method: "GET", path: "/api/device/current", bearerToken: token)
+        let current: Current = try await executeDecoded(request)
+        guard let email = current.user?.email, !email.isEmpty else { return nil }
+        return email
+    }
+
     public func fetchBillingStatus(token: String? = nil) async throws -> CloudBillingStatus {
         let request = try buildCloudRequest(
             method: "GET",

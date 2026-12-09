@@ -2,6 +2,21 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.5
+
+- Vapor 0.14.4 was not published: its release build stopped while bundling the speech service. This release carries everything listed under 0.14.4.
+
+## 0.14.4
+
+- Claim Reset in Vapor for Mac and Vapor for iOS tells `vapord` a person asked, so a daemon that redeems at most one automatic claim per limit window redeems yours.
+- The menu bar prompt is one box flush with the top and sides of the panel. Its last row holds the client picker, attach, dictate, and send.
+- The panel's footer says **Open App** and shows the shortcut that opens the panel from any app (`⌘⇧V` unless you recorded another). The status dot and the Settings cog are gone: Settings, updates, and Quit are in the app window (`⌘O`, then `⌘,`).
+- The project picker is gone from Vapor for Mac. Vapor picks the project from the prompt; start a prompt with `@project` to name it. Dispatch Again keeps a session's project by adding it to the prompt.
+- Shortcuts read Command first everywhere, in keycaps, tooltips, and VoiceOver: `⌘⇧C` is Command-Shift-C. Dictation's shortcut moved from under the microphone to its tooltip and the app window's footer.
+- A searchable menu draws every row again after you clear its search. Rows that the cleared search brought back were blank.
+- A session's activity shows when Vapor had Claude Code copy a session that another login started to the harness it switched to.
+- Vapor for Mac carries a speech service, `Contents/XPCServices/VaporSpeech.xpc`, that only the app can start or reach. It is switched off and cannot record yet: dictation works as before.
+
 ## 0.14.3
 
 - A landing with a failed check or a refused merge carries the failed mark, in the menu bar panel and the main window.

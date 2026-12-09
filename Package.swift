@@ -20,8 +20,12 @@ coreDependencies.append("VaporCoreBindings")
 // The known-answer entry of the audio sealer, the only operation that takes a salt, exists
 // in debug builds alone: release builds never define this condition.
 let audioSealTestSalt: [SwiftSetting] = [.define("AUDIO_SEAL_TEST_SALT", .when(configuration: .debug))]
+// Speech lives in its own module so that the speech service's executable links it without the
+// rest of VaporMacCore and the Rust core. Its files stay under Sources/VaporMacCore/Speech, and
+// VaporMacCore re-exports it.
 var targets: [Target] = nativeFrameworks + [
-    .target(name: "VaporMacCore", dependencies: coreDependencies, swiftSettings: audioSealTestSalt),
+    .target(name: "VaporSpeechCore", path: "Sources/VaporMacCore/Speech", swiftSettings: audioSealTestSalt),
+    .target(name: "VaporMacCore", dependencies: coreDependencies + ["VaporSpeechCore"], exclude: ["Speech"]),
     .testTarget(
         name: "VaporMacCoreTests",
         dependencies: ["VaporMacCore"],
@@ -32,12 +36,12 @@ var targets: [Target] = nativeFrameworks + [
     // Pure composer editor tests run in their own CI step, timed against compose_test_ms.
     .testTarget(name: "VaporMacComposeTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")]),
     // Chunked capture's pipeline, recovery, and kill tests, timed in their own CI step.
-    .testTarget(name: "VaporMacCaptureTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")],
+    .testTarget(name: "VaporMacCaptureTests", dependencies: ["VaporSpeechCore"], resources: [.copy("Fixtures")],
                 swiftSettings: audioSealTestSalt),
     // Two hours of stub audio through the capture pipeline, in its own CI job.
-    .testTarget(name: "VaporMacCaptureLongRunTests", dependencies: ["VaporMacCore"]),
+    .testTarget(name: "VaporMacCaptureLongRunTests", dependencies: ["VaporSpeechCore"]),
     // The speech service's rules, wire, and secrets, timed in their own CI step.
-    .testTarget(name: "VaporMacSpeechServiceTests", dependencies: ["VaporMacCore"]),
+    .testTarget(name: "VaporMacSpeechServiceTests", dependencies: ["VaporSpeechCore"]),
 ]
 
 #if os(macOS)
@@ -86,6 +90,15 @@ targets.append(
         resources: [.process("Resources")]
     )
 )
+// The speech service: its XPC adapter (both ends of the connection), and the executable that
+// scripts/bundle-app.sh puts in Contents/XPCServices/VaporSpeech.xpc. The executable holds the
+// process entry (its main calls straight into xpc_main), so the app links no xpc_main caller.
+// The app depends on the executable target only so that building the app builds it: an
+// executable target is built, never linked, by its dependents, and the code scans that build
+// the app's graph then read the service's sources too.
+targets.append(.target(name: "VaporSpeechXPC", dependencies: ["VaporSpeechCore"]))
+targets.append(.executableTarget(name: "VaporSpeech", dependencies: ["VaporSpeechXPC"]))
+products.append(.executable(name: "VaporSpeech", targets: ["VaporSpeech"]))
 targets.append(
     .executableTarget(
         name: "VaporApp",
@@ -93,6 +106,8 @@ targets.append(
             "VaporMacCore",
             "VaporML",
             "VaporUI",
+            "VaporSpeechXPC",
+            "VaporSpeech",
             .product(name: "Sparkle", package: "Sparkle"),
         ],
         exclude: [
@@ -109,7 +124,9 @@ targets.append(
     )
 )
 targets.append(.testTarget(name: "VaporMLTests", dependencies: ["VaporML", "VaporMacCore", "ClefHalfPrecision"]))
-targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML"]))
+// The XPC adapter over an anonymous listener in this process: no launchd, no service launch.
+targets.append(.testTarget(name: "VaporSpeechXPCTests", dependencies: ["VaporSpeechXPC"]))
+targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC"]))
 #endif
 
 // Keep diagnostics strict on shipped Swift sources and their tests. Passing

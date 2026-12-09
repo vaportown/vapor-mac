@@ -17,26 +17,6 @@ public struct ShortcutModifiers: OptionSet, Hashable, Sendable, Codable {
     public static let control = ShortcutModifiers(rawValue: 1 << 12)
 
     public static let all: ShortcutModifiers = [.control, .option, .shift, .command]
-
-    /// The macOS menu order: Control, Option, Shift, Command.
-    public var symbols: String {
-        var text = ""
-        if contains(.control) { text += "⌃" }
-        if contains(.option) { text += "⌥" }
-        if contains(.shift) { text += "⇧" }
-        if contains(.command) { text += "⌘" }
-        return text
-    }
-
-    /// Spelled-out names, for VoiceOver and prose.
-    public var names: [String] {
-        var names: [String] = []
-        if contains(.control) { names.append("Control") }
-        if contains(.option) { names.append("Option") }
-        if contains(.shift) { names.append("Shift") }
-        if contains(.command) { names.append("Command") }
-        return names
-    }
 }
 
 /// One key plus modifiers. Carbon identifies the shortcut by `keyCode` and `modifiers`
@@ -87,18 +67,11 @@ public struct ShortcutBinding: Hashable, Sendable, Codable {
     /// Command-Shift-V.
     public static let `default` = ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: [.command, .shift], key: "V")
 
-    /// `⇧⌘V`, as macOS menus write it.
-    public var displayString: String { modifiers.symbols + key }
+    /// The binding's symbols, Command first. `KeyChord` writes them.
+    public var displayString: String { chord.symbols }
 
-    /// `Shift-Command-V`.
-    public var spokenName: String {
-        (modifiers.names + [ShortcutKeys.spokenName(for: keyCode, label: key)]).joined(separator: "-")
-    }
-
-    /// Modifier symbols and the key as separate keycaps, in display order.
-    public var keycaps: [String] {
-        modifiers.symbols.map(String.init) + [key]
-    }
+    /// The binding's spoken name, Command first.
+    public var spokenName: String { chord.spoken }
 }
 
 /// The stored setting: a binding, or the person turned the shortcut off.

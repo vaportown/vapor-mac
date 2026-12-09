@@ -6,23 +6,24 @@ struct IOSHostsView: View {
     let store: IOSPoolStore
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            IOSSheetHeader(title: "Connected Macs", cancelTitle: "Back", onCancel: { store.selectedTab = .settings }) { EmptyView() }
             VStack(spacing: 0) {
                 if store.state.hosts.isEmpty {
                     VaporSmoothScrollView {
                         VaporStatusCard(
-                            title: "No Macs connected",
-                            message: "On your Mac, run `vapor login`, then `vapor daemon install` and `vapor daemon restart` to connect your workstation.",
+                            title: CompanionStorePolicy.noMacsTitle,
+                            message: CompanionStorePolicy.noMacsMessage,
                             dotColor: VaporTheme.inkSubtle
                         )
-                        .padding(16)
+                        .padding(IOSMetric.gutter)
                     }
                     .refreshable {
                         store.refreshAll()
                     }
                 } else {
                     VaporSmoothScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 0) {
                             ForEach(store.state.hosts) { host in
                                 Button {
                                     store.selectHost(host.hostId)
@@ -31,9 +32,9 @@ struct IOSHostsView: View {
                                     hostRow(host)
                                 }
                                 .buttonStyle(.plain)
-
+                                VaporHairline(subtle: true)
                             }
-                        }.padding(14)
+                        }.padding(IOSMetric.gutter)
                     }
                     .background(VaporTheme.panelBg)
                     .refreshable {
@@ -42,9 +43,8 @@ struct IOSHostsView: View {
                 }
             }
             .background(VaporTheme.panelBg)
-            .navigationTitle("Hosts")
-            .navigationBarTitleDisplayMode(.inline)
         }
+        .background(VaporTheme.panelBg)
     }
 
     private func hostRow(_ host: HostSummary) -> some View {
@@ -64,21 +64,23 @@ struct IOSHostsView: View {
                         .fill(host.online ? VaporTheme.ok : VaporTheme.inkSubtle)
                         .frame(width: 7, height: 7)
                     Text(host.name)
-                        .font(VaporFont.bold(14))
+                        .font(IOSType.headline)
                         .foregroundStyle(VaporTheme.ink)
                 }
 
                 Text("\(host.projectCount) project\(host.projectCount == 1 ? "" : "s") · \(host.activeTasks) active session\(host.activeTasks == 1 ? "" : "s")")
-                    .font(VaporFont.regular(12))
+                    .font(IOSType.meta)
                     .foregroundStyle(VaporTheme.inkMuted)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(host.online ? "Online" : VaporTheme.relativeTime(since: host.lastSeenSecs, nowSecs: store.nowSecs))
-                .font(VaporFont.regular(12))
+                .font(IOSType.meta)
                 .monospacedDigit()
                 .foregroundStyle(host.online ? VaporTheme.ok : VaporTheme.inkMuted)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 10)
+        .frame(minHeight: IOSMetric.touch)
+        .contentShape(Rectangle())
     }
 }

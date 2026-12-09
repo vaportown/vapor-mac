@@ -1,5 +1,5 @@
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The speech service's messages and the ML socket's request head, against fixed fixtures.
 final class SpeechWireTests: XCTestCase {
@@ -9,6 +9,7 @@ final class SpeechWireTests: XCTestCase {
     /// Each request and its exact line.
     static let requestFixtures: [(SpeechAppRequest, String)] = [
         (.hello(version: 1, capability: capability), #"{"kind":"hello","protocol":1,"capability":"\#(capability)"}"#),
+        (.hello(version: 1, capability: nil, build: "42"), #"{"kind":"hello","protocol":1,"build":"42"}"#),
         (.attach(version: 1, session: nil), #"{"kind":"attach","protocol":1}"#),
         (.attach(version: 1, session: session), #"{"kind":"attach","protocol":1,"session":"\#(session)"}"#),
         (.start(request: 7, recording: "rec_01JEXAMPLE", mode: .prompt), #"{"kind":"start","request":7,"recording":"rec_01JEXAMPLE","mode":"prompt"}"#),
@@ -25,6 +26,9 @@ final class SpeechWireTests: XCTestCase {
     /// Each reply and its exact line.
     static let replyFixtures: [(SpeechServiceReply, String)] = [
         (.welcome(version: 1, session: session, recording: nil), #"{"kind":"welcome","protocol":1,"session":"\#(session)","recording":null}"#),
+        (.welcome(version: 1, session: session, recording: nil, build: "1.2.3"),
+         #"{"kind":"welcome","protocol":1,"session":"\#(session)","recording":null,"build":"1.2.3"}"#),
+        (.refused(request: nil, code: .build), #"{"kind":"refused","request":null,"code":"build"}"#),
         (.welcome(version: 1, session: session, recording: paused),
          #"{"kind":"welcome","protocol":1,"session":"\#(session)","recording":{"id":"rec_01JEXAMPLE","mode":"prompt","phase":"paused","reason":"appClosed","speech_ms":42000}}"#),
         (.state(request: 7, recording: listening),
@@ -87,6 +91,9 @@ final class SpeechWireTests: XCTestCase {
             #"{"kind":"start","recording":"rec_01J","mode":"prompt"}"#,
             #"{"kind":"pause","request":1,"reason":"whenever"}"#,
             #"{"kind":"hello","protocol":1}"#,
+            #"{"kind":"hello","protocol":1,"build":""}"#,
+            #"{"kind":"hello","protocol":1,"build":"4 2"}"#,
+            #"{"kind":"hello","protocol":1,"build":"\#(String(repeating: "9", count: 33))"}"#,
             #"{"kind":"attach"}"#,
             #"{"kind":"resume"}"#,
             #"{"kind":"\#(String(repeating: "k", count: 33))"}"#,

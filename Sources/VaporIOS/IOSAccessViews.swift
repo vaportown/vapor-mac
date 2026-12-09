@@ -13,43 +13,22 @@ extension Error {
     }
 }
 
-/// "Subscribe on vapor.town" in the United States storefront only. Opens Safari, never an
-/// in-app browser. The app rechecks the account when it comes back to the foreground.
-struct IOSPurchaseLinkButton: View {
-    let url: URL
-    var compact = false
-
-    var body: some View {
-        Button(CompanionStorePolicy.subscribeTitle) {
-            UIApplication.shared.open(url)
-        }
-        .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: compact))
-        .accessibilityIdentifier("ios.purchaseLink")
-    }
-}
-
-/// Shown when the signed-in account has no Cloud Relay. Every storefront gets the same
-/// neutral words; only the United States storefront adds the link-out.
+/// Shown when the signed-in account has no Cloud Relay. Neutral words only: the companion
+/// names no plan, price, or place to buy (App Review 3.1.1, 3.1.3(f)).
 struct IOSAccessBanner: View {
-    let store: IOSPoolStore
-
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "lock.fill")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(VaporTheme.accent)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            VaporGlyphIcon(glyph: .info, size: 13)
+                .foregroundStyle(VaporTheme.inkMuted)
             Text(CompanionStorePolicy.noAccessMessage)
-                .font(VaporFont.regular(12))
+                .font(IOSType.meta)
                 .foregroundStyle(VaporTheme.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            if let url = store.purchaseLinkURL {
-                IOSPurchaseLinkButton(url: url, compact: true)
-            }
         }
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.accent.opacity(0.12)))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(VaporTheme.accent.opacity(0.32), lineWidth: 0.5))
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous).fill(VaporTheme.fieldBg))
+        .overlay(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous).strokeBorder(VaporTheme.rule, lineWidth: 0.5))
         .accessibilityIdentifier("ios.accessBanner")
     }
 }
@@ -64,16 +43,16 @@ struct IOSUpdateRequiredView: View {
                     .font(.system(size: 40, weight: .semibold))
                     .foregroundStyle(VaporTheme.accent)
                 Text("Update required")
-                    .font(VaporFont.bold(22))
+                    .font(IOSType.title)
                     .foregroundStyle(VaporTheme.ink)
                 Text("This version of Vapor for iOS is too old to connect. Install the latest version from the App Store to continue.")
-                    .font(VaporFont.regular(14))
+                    .font(IOSType.body)
                     .foregroundStyle(VaporTheme.inkMuted)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
                 if let url = CompanionAppStore.updateURL {
                     Button("Open the App Store") { UIApplication.shared.open(url) }
-                        .buttonStyle(VaporActionButtonStyle(variant: .accent))
+                        .buttonStyle(.ios(.primary))
                 }
             }
         }
@@ -82,54 +61,56 @@ struct IOSUpdateRequiredView: View {
 }
 
 /// Delete account: type the account email, then vapor.town deletes the account and this
-/// iPhone returns to sign-in.
+/// iPhone returns to sign-in. It covers the Settings pane while open.
 struct IOSDeleteAccountView: View {
     @Bindable var store: IOSPoolStore
 
     var body: some View {
         let flow = store.accountDeletion
         let deleting = flow.phase == .deleting
-        VStack(alignment: .leading, spacing: 14) {
-            Text("This permanently deletes your vapor.town account and its synced data, ends any subscription on it, and signs out all of your devices. Sessions on your Macs stay on your Macs.")
-                .font(VaporFont.regular(13))
-                .foregroundStyle(VaporTheme.inkMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            Text(flow.accountEmail.map { "Type \($0) to confirm." } ?? "Type the email of your vapor.town account to confirm.")
-                .font(VaporFont.regular(13))
-                .foregroundStyle(VaporTheme.ink)
-            TextField("Email", text: $store.accountDeletion.typedEmail)
-                .textContentType(.emailAddress)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .font(VaporFont.regular(14))
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.fieldBg))
-                .disabled(deleting)
-                .accessibilityIdentifier("ios.deleteAccount.email")
-            if case .failed(let message) = flow.phase {
-                Text(message)
-                    .font(VaporFont.regular(12.5))
-                    .foregroundStyle(VaporTheme.err)
-            }
-            HStack(spacing: 12) {
-                Button(deleting ? "Deleting" : "Delete vapor.town account") {
-                    Task { await store.confirmAccountDeletion() }
-                }
-                .buttonStyle(VaporActionButtonStyle(variant: .destructive))
-                .disabled(!flow.canSubmit)
-                .accessibilityIdentifier("ios.deleteAccount.confirm")
-                Button("Cancel") { store.accountDeletion.cancel() }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary))
-                    .disabled(deleting)
+        VStack(spacing: 0) {
+            IOSSheetHeader(title: "Delete account", cancelTitle: "Cancel",
+                           onCancel: { if !deleting { store.accountDeletion.cancel() } }) {
                 if deleting { ProgressView().tint(VaporTheme.inkMuted) }
             }
-            Spacer()
+            VStack(alignment: .leading, spacing: 14) {
+                Text("This permanently deletes your vapor.town account and its synced data, ends any subscription on it, and signs out all of your devices. Sessions on your Macs stay on your Macs.")
+                    .font(IOSType.body)
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(flow.accountEmail.map { "Type \($0) to confirm." } ?? "Type the email of your vapor.town account to confirm.")
+                    .font(IOSType.body)
+                    .foregroundStyle(VaporTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextField("Email", text: $store.accountDeletion.typedEmail)
+                    .textContentType(.emailAddress)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(IOSType.body)
+                    .foregroundStyle(VaporTheme.ink)
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: IOSMetric.touch)
+                    .background(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous).fill(VaporTheme.fieldBg))
+                    .overlay(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous).strokeBorder(VaporTheme.rule, lineWidth: 0.5))
+                    .disabled(deleting)
+                    .accessibilityIdentifier("ios.deleteAccount.email")
+                if case .failed(let message) = flow.phase {
+                    Text(message)
+                        .font(IOSType.meta)
+                        .foregroundStyle(VaporTheme.err)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Button(deleting ? "Deleting…" : "Delete vapor.town account") {
+                    Task { await store.confirmAccountDeletion() }
+                }
+                .buttonStyle(.ios(.destructive, fill: true))
+                .disabled(!flow.canSubmit)
+                .accessibilityIdentifier("ios.deleteAccount.confirm")
+                Spacer()
+            }
+            .padding(IOSMetric.gutter)
         }
-        .padding(18)
-        .background(VaporTheme.panelBg)
-        .navigationTitle("Delete vapor.town account")
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(deleting)
+        .background(VaporTheme.panelBg.ignoresSafeArea())
     }
 }

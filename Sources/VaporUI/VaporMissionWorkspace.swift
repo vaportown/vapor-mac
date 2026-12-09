@@ -25,6 +25,8 @@ public struct VaporMissionWorkspace: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            // The iPhone draws its own header (back, title, host) above this view.
+            #if !os(iOS)
             HStack {
                 Button("Back to sessions", action: close).buttonStyle(VaporActionButtonStyle(variant: .secondary))
                 Spacer()
@@ -32,6 +34,7 @@ public struct VaporMissionWorkspace: View {
                     Text(hostName).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
                 }
             }
+            #endif
             if !online || hosts.first(where: { $0.hostId == target })?.online == false {
                 Text("Missions are offline. Reconnect to this host to see its ledger and make changes.")
             } else if client.mode.isCloudRelay && target == nil {
@@ -131,7 +134,9 @@ struct MissionPageView: View {
     }
 
     @ViewBuilder private var list: some View {
+        #if !os(iOS)
         Text("Missions").font(VaporFont.bold(22))
+        #endif
         if model.loaded {
             HStack {
                 action("New Mission", primary: true) { model.edit(nil, seed: nil, project: projects.first) }

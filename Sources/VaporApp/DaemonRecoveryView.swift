@@ -7,8 +7,8 @@ import VaporUI
 /// in again or upgrade. Shown in place of the lists on every surface.
 struct DaemonRecoveryView: View {
     @Bindable var store: PoolStore
-    /// Where "Settings" and "Sign In" lead. The panel turns to its settings page; the
-    /// main window shows its own.
+    /// Where "Settings" and "Sign In" lead. The main window shows its own settings; the
+    /// panel has none, so it opens the main window on them.
     var onShowSettings: (() -> Void)? = nil
     @State private var copiedInstall = false
 
@@ -16,7 +16,7 @@ struct DaemonRecoveryView: View {
         if let onShowSettings {
             onShowSettings()
         } else {
-            store.page = .settings
+            store.openMainWindow(pane: .settings)
         }
     }
 

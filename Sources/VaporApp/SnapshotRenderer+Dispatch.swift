@@ -14,7 +14,7 @@ extension SnapshotRenderer {
         let wide = CGSize(width: 1280, height: 800)
         let sessions = gridTasks(count: 6, nowSecs: baseNow)
         func store(slowDaemon: Bool = false, tasks: [TaskRecord]? = nil, _ rows: (inout PendingDispatchLedger) -> Void) -> PoolStore {
-            let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks ?? sessions, selectedProject: "vapor")
+            let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks ?? sessions)
             s.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(baseNow)))
             rows(&s.pendingDispatches)
             if slowDaemon { s.daemonTimeouts = UsageFreshnessFormatter.slowAfterTimeouts }

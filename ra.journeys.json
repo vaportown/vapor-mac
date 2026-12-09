@@ -6,13 +6,13 @@
       "start": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add harness.",
       "steps": [
         {
-          "action": "Open Home with no sessions and a long selected project name.",
-          "expect": "The project pill truncates in the middle, the send button keeps its position, and harnesses appear directly under the composer, one line each with inline 5h and 7d meters. Settings is a cog in the footer; there is no + button in the header.",
+          "action": "Open Home with no sessions.",
+          "expect": "The prompt is one box flush with the top and sides of the panel. Its last row holds the client picker on the left and attach, dictate, the Command-Return keys and send on the right; there is no project picker. Harnesses appear directly under it, one line each with inline 5h and 7d meters. The footer has no Settings cog and there is no + button in the header.",
           "image": "01-home-accounts-first.png"
         },
         {
           "action": "Show two sessions waiting on the person, two running and one ready.",
-          "expect": "Needs you is the first section, amber, with the oldest request on top; each row is two lines and says the kind of request and its text. Working and Ready follow, then Harnesses. The footer holds Open Vapor, the connection dot and the Settings cog.",
+          "expect": "Needs you is the first section, amber, with the oldest request on top; each row is two lines and says the kind of request and its text. Working and Ready follow, then Harnesses. The footer holds Open App, a text button with no icon, and on the right the keys that open the panel from any app, Command-Shift-V unless the person recorded others. It has no status dot and no Settings cog: Settings are in the app window.",
           "image": "17-home-needs-you.png"
         },
         {
@@ -58,32 +58,6 @@
       "sources": [
         "Sources/VaporApp/PoolView.swift",
         "Sources/VaporApp/PoolStore.swift",
-        "Sources/VaporApp/SnapshotRenderer.swift"
-      ]
-    },
-    "project-picker": {
-      "title": "Choose the project a dispatched session runs in",
-      "start": "Same offscreen runner as home-harnesses-and-sessions. The daemon reports repositories and many look-alike git worktrees.",
-      "steps": [
-        {
-          "action": "Open the project picker with nothing typed.",
-          "expect": "The menu opens inside the panel with a search field. Auto is first and says how it chooses. Repositories show their location; projects open in Rex are tagged and listed first; worktrees are folded away unless open, recent or selected, and are marked with a branch icon. No name is clipped at the edge: long names are cut in the middle.",
-          "image": "18-project-picker-open.png"
-        },
-        {
-          "action": "Type part of a repository name.",
-          "expect": "The list narrows to the repository and its worktrees, repository first; each worktree says which repository it belongs to when there is room.",
-          "image": "19-project-picker-search.png"
-        }
-      ],
-      "run": [
-        "bash",
-        "scripts/replay-home.sh"
-      ],
-      "sources": [
-        "Sources/VaporApp/PoolView.swift",
-        "Sources/VaporUI/VaporCustomMenu.swift",
-        "Sources/VaporMacCore/ProjectCatalog.swift",
         "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },
@@ -296,7 +270,7 @@
           "image": "09-cloud-subscription.png"
         },
         {
-          "action": "Expire the sign-in token and return to Settings.",
+          "action": "Expire the sign-in token and open Settings in the app window.",
           "expect": "Sign in is available again.",
           "image": "10-cloud-sign-in-recovery.png"
         },
@@ -350,7 +324,7 @@
         },
         {
           "action": "Open Vapor while the separate vapord daemon is unavailable.",
-          "expect": "Open Vapor and Settings remain enabled in the footer beside the connection status.",
+          "expect": "Open App stays enabled in the footer, the prompt's last row says vapord offline in place of the client picker, and the page offers Start Daemon and Retry.",
           "image": "07-home-offline.png"
         }
       ],
@@ -370,7 +344,7 @@
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions; nothing is ordered on screen and no daemon is contacted. SessionBrowserTests, SessionGridTests and MainWindowKeysTests cover filtering, the grid's order, selection and the keyboard; clicks, typing and the hand-off to Rex need the scenario harness or a live run.",
       "steps": [
         {
-          "action": "Open the main window from the panel's Open Vapor button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.",
+          "action": "Open the main window from the panel's Open App button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.",
           "expect": "Sessions fill the window as a grid of cells: Pinned, then Sessions, then Recent grouped under Today, Yesterday and Earlier. Each cell shows its mark, name, project chip, last report and model; a session waiting on the person has an amber rim and its request as the report. Nothing is selected, so no panel opens. The panel footer that leads here shows Open Vapor beside the browser button.",
           "image": "30-main-needs-you.png"
         },
@@ -381,7 +355,7 @@
         },
         {
           "action": "Select a running session with a long prompt and a name the person chose.",
-          "expect": "The panel header shows the mark, the name with a pencil, the Rex button, the project chip, a menu and a close button. Status, the whole prompt with Copy, and a table of project, folder, client, harness and times follow. The footer lists the keys for this pane, with Shift-Command-R for Rex.",
+          "expect": "The panel header shows the mark, the name with a pencil, the Rex button, the project chip, a menu and a close button. Status, the whole prompt with Copy, and a table of project, folder, client, harness and times follow. The footer lists the keys for this pane, with Command-Shift-R for Rex.",
           "image": "31-main-working-session.png"
         },
         {
@@ -396,7 +370,7 @@
         },
         {
           "action": "Open the menu in the panel header.",
-          "expect": "Open in Rex with Shift-Command-R, Rename, Use Automatic Name (only for a name the person chose), Pin, Copy Prompt, Dispatch Again, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.",
+          "expect": "Open in Rex with Command-Shift-R, Rename, Use Automatic Name (only for a name the person chose), Pin, Copy Prompt, Dispatch Again, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.",
           "image": "40-main-session-menu.png"
         },
         {
@@ -406,7 +380,7 @@
         },
         {
           "action": "Press Command-N.",
-          "expect": "The right side becomes New session: the prompt with project and client pickers, attach and send, and the projects as chips with open Rex sessions first. The session list stays where it was.",
+          "expect": "The right side becomes New session: one prompt box with the client picker, attach, dictate and send, under a line that says Vapor picks the project from the prompt and that @project names it. The footer lists Command-Shift-C for dictation. The session list stays where it was.",
           "image": "33-main-new-session.png"
         },
         {
@@ -522,12 +496,12 @@
         },
         {
           "action": "Click a cell, or move to it with the arrow keys and press Return.",
-          "expect": "The session panel opens on the right with today's detail: status, prompt, and details. Arrow keys open it once the selection rests for 150 ms; Return opens it at once and moves keyboard focus into it, and nothing outside Vapor comes forward. The header has the Rex button with the tooltip Open in Rex (Shift-Command-R), or disabled with Started outside Rex when no Rex pane exists.",
+          "expect": "The session panel opens on the right with today's detail: status, prompt, and details. Arrow keys open it once the selection rests for 150 ms; Return opens it at once and moves keyboard focus into it, and nothing outside Vapor comes forward. The header has the Rex button with the tooltip Open in Rex (Command-Shift-R), or disabled with Started outside Rex when no Rex pane exists.",
           "image": "74-grid-panel.png"
         },
         {
           "action": "Right-click a cell.",
-          "expect": "Rename, Open in Rex with Shift-Command-R, Pin, Archive, Move Earlier, Move Later and Copy Prompt, in a custom menu that fits without scrolling.",
+          "expect": "Rename, Open in Rex with Command-Shift-R, Pin, Archive, Move Earlier, Move Later and Copy Prompt, in a custom menu that fits without scrolling.",
           "image": "75-grid-context-menu.png"
         },
         {
@@ -624,7 +598,7 @@
         },
         {
           "action": "Open the menu bar panel in the same state, with one more prompt sent 14 seconds ago.",
-          "expect": "The three prompts are rows under Working, whose count is 3: the queued prompt and two working sessions. The queued row reads taking longer than usual and counts 14s. The footer says vapord is answering slowly beside an amber dot.",
+          "expect": "The three prompts are rows under Working, whose count is 3: the queued prompt and two working sessions. The queued row reads taking longer than usual and counts 14s. The footer says vapord is answering slowly, in amber, where the panel shortcut usually is.",
           "image": "90-menu-bar-dispatch-no-answer.png"
         },
         {

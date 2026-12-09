@@ -134,9 +134,18 @@ public struct VaporHostFilterBar: View {
         self.onSelect = onSelect
     }
 
+    // iPhone pills meet the 36pt touch row of the iOS design (Sources/VaporIOS/IOSDesign.swift); the Mac keeps its compact row.
+    #if os(iOS)
+    private static let spacing: CGFloat = 8, inset: CGFloat = 16, fontSize: CGFloat = 12.5, pillInset: CGFloat = 12
+    private static let pillHeight: CGFloat = 36, radius: CGFloat = 8
+    #else
+    private static let spacing: CGFloat = 6, inset: CGFloat = 10, fontSize: CGFloat = 11.5, pillInset: CGFloat = 9
+    private static let pillHeight: CGFloat = 0, radius: CGFloat = 7
+    #endif
+
     public var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: Self.spacing) {
                 filterPill(title: "All Macs", online: nil, isSelected: selectedHostId == nil) {
                     onSelect(nil)
                 }
@@ -151,7 +160,7 @@ public struct VaporHostFilterBar: View {
                     }
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, Self.inset)
             .padding(.vertical, 6)
         }
     }
@@ -170,18 +179,19 @@ public struct VaporHostFilterBar: View {
                         .frame(width: 6, height: 6)
                 }
                 Text(title)
-                    .font(isSelected ? VaporFont.bold(11.5) : VaporFont.regular(11.5))
+                    .font(isSelected ? VaporFont.bold(Self.fontSize) : VaporFont.regular(Self.fontSize))
                     .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
+            .padding(.horizontal, Self.pillInset)
+            .padding(.vertical, Self.pillHeight > 0 ? 0 : 5)
+            .frame(minHeight: Self.pillHeight > 0 ? Self.pillHeight : nil)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
                     .fill(isSelected ? VaporTheme.tabActiveBg : VaporTheme.fieldBg)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(isSelected ? VaporTheme.focusRing : VaporTheme.rule, lineWidth: 0.5)
             )
         }
@@ -291,6 +301,11 @@ public struct VaporTaskRowContent: View {
     }
 
     private var rexLocationSubtitle: String {
+        // A session that Rex named only by its opaque ID (`session:<uuid>`) reads better as its project.
+        if task.rexSession.hasPrefix("session:") {
+            let project = task.project.isEmpty ? (task.cwd as NSString).lastPathComponent : task.project
+            if !project.isEmpty { return project }
+        }
         if let window = task.rexWindow, !window.isEmpty {
             return "\(task.rexSession) / \(window)"
         }
@@ -331,6 +346,8 @@ public struct VaporTaskRowContent: View {
     }
 
     private var calloutStatusColor: Color {
+        // A pull request reads the same whatever the session is doing now.
+        if landingText != nil { return VaporTheme.accent }
         switch task.state {
         case .waiting: return VaporTheme.warn
         case .failed: return VaporTheme.err

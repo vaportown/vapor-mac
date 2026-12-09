@@ -42,24 +42,18 @@ final class IOSPoolStore {
     // Auth & Billing
     var cloudToken: String?
     var billing: CloudBillingStatus?
+    /// The signed-in vapor.town account's email, from `/api/device/current`.
+    var accountEmail: String?
     var deviceAuth: DeviceAuthStartResponse?
     var isSigningIn = false
     var accountDeletion = AccountDeletionFlow()
 
-    // App Store storefront and vapor.town update policy
-    var storefrontCountryCode: String?
-    var purchaseLinkEnabled = UserDefaults.standard.object(forKey: IOSPoolStore.purchaseLinkKey) as? Bool ?? true
+    // vapor.town update policy
     var minimumSupportedVersion = UserDefaults.standard.string(forKey: IOSPoolStore.minSupportedKey)
     private var lastPolicyCheck: Date?
     private var signInExpiredWhileDeleting = false
-    static let purchaseLinkKey = "companion.iosPurchaseLinkEnabled"
     static let minSupportedKey = "companion.minSupported"
     static let signInExpiredNotice = AccountDeletionFlow.signInExpiredNotice
-
-    /// The United States link-out, or nil in every other storefront and when vapor.town turns it off.
-    var purchaseLinkURL: URL? {
-        CompanionStorePolicy.purchaseLink(storefrontCountryCode: storefrontCountryCode, remoteEnabled: purchaseLinkEnabled)
-    }
 
     var updateRequired: Bool {
         !isPreview && CompanionUpdatePolicy(minSupported: minimumSupportedVersion).requiresUpdate(current: VaporMacVersion.current)
@@ -147,7 +141,7 @@ final class IOSPoolStore {
         guard !isPreview else { return }
         nowSecs = UInt64(Date().timeIntervalSince1970)
         startTickTimer()
-        Task { [weak self] in await self?.refreshStorePolicy() }
+        Task { [weak self] in await self?.refreshUpdatePolicy() }
         guard isSignedIn else { return }
         if wsLoopTask == nil {
             start()
@@ -313,6 +307,7 @@ final class IOSPoolStore {
         guard !isPreview else {
             cloudToken = nil
             billing = nil
+            accountEmail = nil
             registeredDevice = nil
             state = PoolState()
             errorMessage = notice
@@ -333,6 +328,7 @@ final class IOSPoolStore {
         keychain.delete()
         cloudToken = nil
         billing = nil
+        accountEmail = nil
         registeredDevice = nil
         state = PoolState()
         errorMessage = notice
@@ -344,6 +340,13 @@ final class IOSPoolStore {
         guard let token = cloudToken, !token.isEmpty else {
             billing = nil
             return
+        }
+        if accountEmail == nil {
+            let client = client
+            Task { [weak self] in
+                guard let email = try? await client.fetchCurrentDeviceEmail(token: token) else { return }
+                if self?.cloudToken == token { self?.accountEmail = email }
+            }
         }
         do {
             let status = try await client.fetchBillingStatus(token: token)
@@ -368,7 +371,7 @@ final class IOSPoolStore {
     // MARK: - Account deletion (App Review guideline 5.1.1(v))
 
     func beginAccountDeletion() {
-        accountDeletion.begin(accountEmail: billing?.email)
+        accountDeletion.begin(accountEmail: accountEmail ?? billing?.email)
     }
 
     func confirmAccountDeletion() async {
@@ -415,7 +418,7 @@ final class IOSPoolStore {
         }
     }
 
-    // MARK: - Storefront and update policy
+    // MARK: - Update policy
 
     /// `appstore`, `testflight` (the sandbox receipt environment), or `source` for local builds.
     private nonisolated static func installMethod() async -> String {
@@ -440,25 +443,17 @@ final class IOSPoolStore {
         return try? await client.fetchCompanionUpdatePolicy(version: VaporMacVersion.current, install: installMethod())
     }
 
-    /// Reads the App Store storefront (never the device locale or IP) and, at most every ten
-    /// minutes, the vapor.town update policy, at the same time. A failed check changes nothing.
-    func refreshStorePolicy() async {
+    /// Reads the vapor.town update policy at most every ten minutes. A failed check changes nothing.
+    func refreshUpdatePolicy() async {
         guard !isPreview else { return }
-        let checkPolicy = lastPolicyCheck.map { Date().timeIntervalSince($0) >= 600 } ?? true
-        if checkPolicy { lastPolicyCheck = Date() }
-        async let country = Storefront.current?.countryCode
-        async let fetched = Self.fetchPolicy(checkPolicy ? client : nil)
-        storefrontCountryCode = await country
-        let policy = await fetched
-        guard checkPolicy else { return }
-        guard let policy else {
+        if let lastPolicyCheck, Date().timeIntervalSince(lastPolicyCheck) < 600 { return }
+        lastPolicyCheck = Date()
+        guard let policy = await Self.fetchPolicy(client) else {
             lastPolicyCheck = nil
             recorder.record(level: .warn, event: "ios_update_check_failed")
             return
         }
-        purchaseLinkEnabled = policy.purchaseLinkEnabled
         minimumSupportedVersion = policy.minSupported
-        UserDefaults.standard.set(policy.purchaseLinkEnabled, forKey: Self.purchaseLinkKey)
         UserDefaults.standard.set(policy.minSupported, forKey: Self.minSupportedKey)
     }
 
@@ -473,7 +468,14 @@ final class IOSPoolStore {
                 switch poll.status {
                 case "approved", "complete", "authorized":
                     if let token = poll.accessToken, !token.isEmpty {
-                        try keychain.save(token: token)
+                        // The server hands the token out once: a failed save cannot be retried by polling again.
+                        do { try keychain.save(token: token) } catch {
+                            isSigningIn = false
+                            deviceAuth = nil
+                            errorMessage = "Vapor couldn't save your sign-in to the Keychain. Please sign in again."
+                            recorder.record(level: .error, event: "ios_auth_keychain_failed", detail: error.localizedDescription)
+                            return
+                        }
                         cloudToken = token
                         isSigningIn = false
                         deviceAuth = nil

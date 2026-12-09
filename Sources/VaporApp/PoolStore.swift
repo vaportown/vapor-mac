@@ -9,7 +9,6 @@ import VaporML
 enum PopoverPage: Equatable {
     case pool
     case addAccount
-    case settings
 }
 
 enum VaporNoticeTone: String, Equatable {
@@ -107,7 +106,6 @@ final class PoolStore {
     /// A system file chooser is open: the panel must stay up while the person uses it.
     var attachmentChooser: NSOpenPanel?
     var isChoosingFiles: Bool { attachmentChooser != nil }
-    var selectedProject: String?
     var selectedProvider: ProviderKind = .claude
     var shouldFocusPrompt = false
     var isInlineAddExpanded = false
@@ -229,6 +227,15 @@ final class PoolStore {
     /// True while the control listens or the audio input is held. The menu bar mark follows it.
     private(set) var isMicrophoneOpen = false
     @ObservationIgnored var onMicrophoneOpenChange: ((Bool) -> Void)?
+    /// Whether dictation holds an update's relaunch changed (see `dictationHoldsRelaunch`).
+    @ObservationIgnored var onDictationHoldChange: ((Bool) -> Void)?
+    @ObservationIgnored private var reportedDictationHold = false
+    /// Sends asked for by speech that have not finished yet.
+    @ObservationIgnored private var speechSendsInFlight = 0
+    /// Where the draft is kept across an update's relaunch; nil keeps nothing.
+    @ObservationIgnored private let relaunchDraftURL: URL?
+    /// This build (`CFBundleVersion`): a kept draft comes back only from another.
+    @ObservationIgnored private let appBuild: String
     /// The composer that holds the recording's anchor.
     @ObservationIgnored private(set) var speechComposerID: UUID?
     /// Composers on screen, each with a check that its window is the key window.
@@ -248,6 +255,9 @@ final class PoolStore {
     private(set) var speechHint: String?
     /// The microphone, model, and permission. Tests replace them.
     @ObservationIgnored var speechServices = SpeechServices.live
+    /// The connection to the speech service. While the switch is off (every shipped build) it
+    /// connects to nothing and push-to-talk captures in the app, as before.
+    @ObservationIgnored lazy var speechServiceLink = SpeechServiceLink.live()
     /// The start sound that is playing; its finish, or the fallback, opens the input once.
     @ObservationIgnored private var speechCue: UUID?
     /// A start waiting for its key window to come on screen.
@@ -384,7 +394,9 @@ final class PoolStore {
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
          localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil,
-         pendingDispatchesURL: URL? = nil, notificationDefaults: UserDefaults = .standard,
+         pendingDispatchesURL: URL? = nil, relaunchDraftURL: URL? = nil,
+         appBuild: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
+         launchedAt: Date = Date(), notificationDefaults: UserDefaults = .standard,
          rexPresenter: RexPresenter = .live) {
         let env = environment ?? ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
@@ -427,6 +439,8 @@ final class PoolStore {
         self.marks = SessionMarksStore(url: marksURL, recorder: self.recorder)
         // Like the marks, only the app as a person runs it is given a file for its unsettled prompts.
         self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder)
+        self.relaunchDraftURL = relaunchDraftURL
+        self.appBuild = appBuild
 
         if let envStatePath = env["VAPOR_MAC_STATE_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !envStatePath.isEmpty {
@@ -500,6 +514,34 @@ final class PoolStore {
             keptDispatches = dispatchFile.restored
             pendingDispatches = ledger
             recorder.record(level: .info, event: "dispatch_rows_restored", detail: "rows=\(ledger.pending.count)")
+        }
+        if let relaunchDraftURL {
+            switch RelaunchDraft.take(from: relaunchDraftURL, build: appBuild, now: launchedAt) {
+            case .missing: break
+            case .restored(let draft, let buildChanged):
+                dispatchPrompt = draft
+                recorder.record(level: .info, event: "relaunch_draft_restored",
+                                detail: "chars=\(draft.count) build_changed=\(buildChanged)")
+            case .refused: recorder.record(level: .warn, event: "relaunch_draft_refused", detail: "removed")
+            case .discarded: recorder.record(level: .info, event: "relaunch_draft_discarded", detail: "removed")
+            }
+        }
+    }
+
+    /// Keeps the draft, with any dictated words the composer has not taken yet, for the
+    /// relaunch an update is about to make. The unsettled prompts are already on disk;
+    /// this waits for their last write too.
+    func keepDraftForRelaunch(now: Date = Date()) {
+        var draft = dispatchPrompt
+        if let pending = speechInsertion, !appliedSpeechInsertions.contains(pending.id) {
+            draft = SpeechInsertion.appended(pending.text, to: draft)
+        }
+        dispatchFile.flush()
+        guard let relaunchDraftURL else { return }
+        do {
+            try RelaunchDraft.save(draft, build: appBuild, now: now, to: relaunchDraftURL)
+        } catch {
+            recorder.record(level: .error, event: "relaunch_draft_write_failed", detail: error.localizedDescription)
         }
     }
 
@@ -1245,7 +1287,8 @@ final class PoolStore {
             prompt: prompt,
             composerText: dispatchPrompt,
             attachments: composerAttachments,
-            project: selectedProject,
+            // The daemon picks the project: from an @name at the start, or the prompt's words.
+            project: nil,
             provider: selectedProvider,
             hostId: state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil),
             connection: connectionMode.connectionKey,
@@ -2850,7 +2893,7 @@ final class PoolStore {
 
     private var speechOwnerIsKey: Bool { speechOwnerWindow?.allowsCapture ?? false }
 
-    /// The control, Shift-Command-C, or the Dictate menu item in `composer`.
+    /// The control, Command-Shift-C, or the Dictate menu item in `composer`.
     /// spec[impl settings.local-models.dictation-kept]
     func toggleSpeech(from composer: UUID? = nil) {
         guard isConnected || speech.isRecordingOpen else { return }
@@ -2934,6 +2977,7 @@ final class PoolStore {
         guard speechInsertion?.id == id else { return }
         speechInsertion = nil
         afterInsertion()
+        reportDictationHold()
     }
 
     /// The composer put the request's words in the text. Called at once, during the view
@@ -2974,6 +3018,26 @@ final class PoolStore {
             )
         }
         run(effect)
+        // Only after the effect: a relaunch let go here finds the words in the draft.
+        reportDictationHold()
+    }
+
+    /// Dictation holds an update's relaunch while a relaunch would cost words: starting,
+    /// listening, or turning the last words into text; words the composer has not taken yet;
+    /// and a send the words asked for, until it is made. A paused dictation does not: its
+    /// words are in the draft, which is kept across the relaunch.
+    var dictationHoldsRelaunch: Bool {
+        switch speech.phase {
+        case .arming, .listening, .processing: return true
+        case .idle, .paused, .failed: return speechInsertion != nil || speechSendsInFlight > 0
+        }
+    }
+
+    private func reportDictationHold() {
+        let holds = dictationHoldsRelaunch
+        guard holds != reportedDictationHold else { return }
+        reportedDictationHold = holds
+        onDictationHoldChange?(holds)
     }
 
     /// The mark shows while the control listens or the audio input is held, whichever is longer.
@@ -3030,6 +3094,7 @@ final class PoolStore {
         dispatchPrompt = SpeechInsertion.appended(request.text, to: dispatchPrompt)
         if speechInsertion?.id == request.id { speechInsertion = nil }
         afterInsertion()
+        reportDictationHold()
     }
 
     /// After a pause's text is in: send if asked, or resume in the composer a press came from.
@@ -3037,7 +3102,12 @@ final class PoolStore {
         if speech.sendsAfterInsert {
             speech.sendHandled()
             if DispatchBar.canDispatch(self) {
-                Task { await dispatchTask() }
+                speechSendsInFlight += 1
+                Task {
+                    await dispatchTask()
+                    speechSendsInFlight -= 1
+                    reportDictationHold()
+                }
             } else if !ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) {
                 showNotice(VaporNotice(tone: .info, message: SpeechControlWords.nothingToSend))
             }
@@ -3059,6 +3129,8 @@ final class PoolStore {
 
     /// Checks the model and the permission, then opens the microphone.
     private func startSpeech() {
+        // The speech service path, only with the switch on; a no-op in every shipped build.
+        speechServiceLink.connect()
         guard !installingSpeech, speechCapture == nil else {
             startFailed(SpeechControlWords.microphoneUnavailable)
             return

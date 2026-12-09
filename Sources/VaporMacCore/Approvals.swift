@@ -226,6 +226,7 @@ public struct SessionActivityEntry: Equatable, Hashable, Sendable, Identifiable 
     public enum Kind: Equatable, Hashable, Sendable {
         case approval(ApprovalRecord)
         case switched(HandoffReceipt)
+        case copied(NativeSessionCopy)
     }
 
     public let kind: Kind
@@ -234,6 +235,7 @@ public struct SessionActivityEntry: Equatable, Hashable, Sendable, Identifiable 
         switch kind {
         case .approval(let record): return "approval:\(record.approvalId)"
         case .switched(let receipt): return "switch:\(receipt.sessionId):\(receipt.swapEpoch)"
+        case .copied(let copy): return "copy:\(copy.sessionId):\(copy.accountId):\(copy.fromId):\(copy.copiedAtSecs)"
         }
     }
 
@@ -242,6 +244,7 @@ public struct SessionActivityEntry: Equatable, Hashable, Sendable, Identifiable 
         switch kind {
         case .approval(let record): return record.decidedAtSecs ?? record.requestedAtSecs
         case .switched(let receipt): return receipt.committedAtSecs
+        case .copied(let copy): return copy.copiedAtSecs
         }
     }
 
@@ -251,11 +254,14 @@ public struct SessionActivityEntry: Equatable, Hashable, Sendable, Identifiable 
         case .approval(let record): return record.state == .approved || record.state == .reviewing
         // A committed handoff is the rotation Vapor runs at a usage limit.
         case .switched: return true
+        // Vapor answered the client's question to make the copy.
+        case .copied: return true
         }
     }
 }
 
-/// The approvals and switches each wrapper session has seen since the app connected.
+/// The approvals, switches, and native session copies each wrapper session has seen since
+/// the app connected.
 ///
 /// Bounded: each session keeps its newest `perSessionLimit` rows, and the whole log at most
 /// `sessionLimit` sessions, so a long-lived app holds a fixed amount.
@@ -265,6 +271,7 @@ public struct SessionActivityLog: Equatable, Sendable {
 
     public private(set) var approvals: [SessionKey: [String: ApprovalRecord]] = [:]
     public private(set) var switches: [SessionKey: [HandoffReceipt]] = [:]
+    public private(set) var copies: [SessionKey: [NativeSessionCopy]] = [:]
     /// Last time each session changed, used to drop the oldest session past the limit.
     private var touchedAt: [SessionKey: UInt64] = [:]
 
@@ -303,11 +310,29 @@ public struct SessionActivityLog: Equatable, Sendable {
         touch(key, at: receipt.committedAtSecs)
     }
 
+    public mutating func apply(_ copy: NativeSessionCopy, hostId: String?) {
+        let key = SessionKey(hostId: hostId, sessionId: copy.sessionId)
+        var rows = copies[key] ?? []
+        // A later report of the same copy replaces the row, which keeps its identity.
+        let id = SessionActivityEntry(kind: .copied(copy)).id
+        if let at = rows.firstIndex(where: { SessionActivityEntry(kind: .copied($0)).id == id }) {
+            rows[at] = copy
+        } else {
+            rows.append(copy)
+        }
+        if rows.count > Self.perSessionLimit {
+            rows.sort { $0.copiedAtSecs < $1.copiedAtSecs }
+            rows.removeFirst(rows.count - Self.perSessionLimit)
+        }
+        copies[key] = rows
+        touch(key, at: copy.copiedAtSecs)
+    }
+
     /// The keys a session's rows may sit under. A local daemon sends events with no host
     /// but stamps its host id on the session records it lists, and a session listed with no
     /// host matches any host: the same leniency `PoolReducer` gives task ids.
     func keys(sessionId: String, hostId: String?) -> [SessionKey] {
-        let all = Set(approvals.keys).union(switches.keys)
+        let all = Set(approvals.keys).union(switches.keys).union(copies.keys)
         return all.filter { key in
             key.sessionId == sessionId && (key.hostId == nil || hostId == nil || key.hostId == hostId)
         }.sorted { ($0.hostId ?? "") < ($1.hostId ?? "") }
@@ -319,6 +344,7 @@ public struct SessionActivityLog: Equatable, Sendable {
         for key in keys(sessionId: key.sessionId, hostId: key.hostId) {
             rows += (approvals[key]?.values).map { $0.map { SessionActivityEntry(kind: .approval($0)) } } ?? []
             rows += (switches[key] ?? []).map { SessionActivityEntry(kind: .switched($0)) }
+            rows += (copies[key] ?? []).map { SessionActivityEntry(kind: .copied($0)) }
         }
         return rows.sorted { lhs, rhs in
             lhs.atSecs != rhs.atSecs ? lhs.atSecs > rhs.atSecs : lhs.id > rhs.id
@@ -360,6 +386,7 @@ public struct SessionActivityLog: Equatable, Sendable {
         touchedAt[oldest] = nil
         approvals[oldest] = nil
         switches[oldest] = nil
+        copies[oldest] = nil
     }
 }
 
@@ -415,6 +442,28 @@ public enum ApprovalPresentation {
     public static func switchReason(_ receipt: HandoffReceipt, limit: Int = 160) -> String? {
         let line = oneLine(receipt.reason ?? "", limit: limit)
         return line.isEmpty ? nil : line
+    }
+
+    /// The row title for a native session copy, by what became of it.
+    public static func copyOutcome(_ copy: NativeSessionCopy) -> String {
+        switch copy.outcome {
+        case .continued: return "Vapor copied the session's history"
+        case .removed: return "Vapor removed an unused copy"
+        case .kept: return "Vapor left a copy in place"
+        case .placementKept: return "Vapor left the session's history in place"
+        case .unknown: return "Vapor made a copy"
+        }
+    }
+
+    /// Where the copy went, on one line.
+    public static func copyLine(_ copy: NativeSessionCopy, label: (String) -> String) -> String {
+        switch copy.outcome {
+        case .continued: return "Copied from another login to \(label(copy.accountId)) (\(copy.provider.displayName))"
+        case .removed: return "On \(label(copy.accountId)), which the switch passed over"
+        case .kept: return "On \(label(copy.accountId)), left where it was made; the session does not continue on it"
+        case .placementKept: return "On \(label(copy.accountId)), kept because Vapor could not show it was unused"
+        case .unknown: return "On \(label(copy.accountId)) (\(copy.provider.displayName))"
+        }
     }
 }
 

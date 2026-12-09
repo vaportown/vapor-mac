@@ -1,3 +1,4 @@
 - Vapor for iOS can delete your vapor.town account from Settings after you type its email.
-- Vapor for iOS links to vapor.town to subscribe only in the United States App Store, and shows no prices in any storefront.
+- Vapor for iOS shows no prices or purchase links, and its first screen explains that it needs Vapor set up on your Mac.
+- Vapor for iOS Settings shows your vapor.town account's email.
 - Vapor for iOS returns to sign-in when the device sign-in expires, and asks for an update when vapor.town no longer supports the installed version.

@@ -55,9 +55,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var onboarding: OnboardingWindowController?
     #if DEBUG
     private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested, marksURL: SessionMarksStore.appURL(),
-                                  pendingDispatchesURL: PendingDispatchStore.appURL())
+                                  pendingDispatchesURL: PendingDispatchStore.appURL(),
+                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()))
     #else
-    private let store = PoolStore(marksURL: SessionMarksStore.appURL(), pendingDispatchesURL: PendingDispatchStore.appURL())
+    private let store = PoolStore(marksURL: SessionMarksStore.appURL(), pendingDispatchesURL: PendingDispatchStore.appURL(),
+                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()))
     #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
     private var statusItem: NSStatusItem?
@@ -79,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var dogfoodWindow: NSWindow?
     private var sigusr1Source: DispatchSourceSignal?
     private var updaterController: SPUStandardUpdaterController?
+    /// Holds an update's relaunch while a recording is open.
+    private let updateGate = UpdateRecordingGate()
+    private lazy var updaterDelegate = RecordingAwareUpdaterDelegate(gate: updateGate)
     private let panelShortcut = PanelShortcutController.shared
     private var escapeKeyMonitor: Any?
     private var clickOutsideMonitor: Any?
@@ -198,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if NotificationManager.isBundledApp {
             updaterController = SPUStandardUpdaterController(
                 startingUpdater: true,
-                updaterDelegate: nil,
+                updaterDelegate: updaterDelegate,
                 userDriverDelegate: nil
             )
             NotificationManager.shared.registerDelegateIfBundled()
@@ -281,6 +286,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self else { return }
             self.isMicrophoneOpen = open
             self.updateStatusIcon(for: self.shownBadge ?? self.store.state.statusBadge, force: true)
+        }
+        store.onDictationHoldChange = { [weak self] holds in
+            self?.updateGate.dictationActiveChanged(holds)
+        }
+        updateGate.beforeRelaunch = { [weak self] in self?.store.keepDraftForRelaunch() }
+        updateGate.onHoldChange = { [weak self] held in
+            guard let self else { return }
+            if held {
+                self.store.showNotice(UpdateHoldNotices.held(relaunchNow: { [weak self] in self?.updateGate.relaunchNow() }))
+            } else if UpdateHoldNotices.isUpdateHoldNotice(self.store.notice) {
+                self.store.dismissNotice()
+            }
+        }
+        updateGate.onAskAgain = { [weak self] in
+            guard let self else { return }
+            self.store.showNotice(UpdateHoldNotices.askAgain(
+                relaunchNow: { [weak self] in self?.updateGate.relaunchNow() },
+                keepWaiting: { [weak self] in self?.updateGate.keepWaiting() }))
         }
         store.onOpenMainWindow = { [weak self] pane, taskId in
             self?.showMainWindow(pane: pane, selecting: taskId)
@@ -611,18 +634,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func makeRootView() -> some View {
-        RootPopoverView(
-            store: store,
-            overlayCoordinator: overlayCoordinator,
-            canCheckForUpdates: updaterController != nil,
-            onCheckForUpdates: { [weak self] in
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                self?.updaterController?.checkForUpdates(nil)
-            },
-            onQuit: {
-                NSApplication.shared.terminate(nil)
-            }
-        )
+        RootPopoverView(store: store, overlayCoordinator: overlayCoordinator)
     }
 
     private func installDiagnosticsSignalHandler() {
@@ -929,28 +941,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 }
 
+/// The menu bar panel: Home, or the page that adds a harness. Settings, updates and Quit
+/// are in the main window.
 struct RootPopoverView: View {
     let store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
-    let canCheckForUpdates: Bool
     var addAccountInitialLabel: String = ""
-    let onCheckForUpdates: () -> Void
-    let onQuit: () -> Void
 
     init(
         store: PoolStore,
         overlayCoordinator: VaporOverlayCoordinator = VaporOverlayCoordinator(),
-        canCheckForUpdates: Bool,
-        addAccountInitialLabel: String = "",
-        onCheckForUpdates: @escaping () -> Void,
-        onQuit: @escaping () -> Void
+        addAccountInitialLabel: String = ""
     ) {
         self.store = store
         self.overlayCoordinator = overlayCoordinator
-        self.canCheckForUpdates = canCheckForUpdates
         self.addAccountInitialLabel = addAccountInitialLabel
-        self.onCheckForUpdates = onCheckForUpdates
-        self.onQuit = onQuit
     }
 
     var body: some View {
@@ -963,13 +968,6 @@ struct RootPopoverView: View {
                     PoolView(store: store, overlayCoordinator: overlayCoordinator)
                 case .addAccount:
                     AddAccountView(store: store, initialLabel: addAccountInitialLabel)
-                case .settings:
-                    SettingsView(
-                        store: store,
-                        canCheckForUpdates: canCheckForUpdates,
-                        onCheckForUpdates: onCheckForUpdates,
-                        onQuit: onQuit
-                    )
                 }
             }
             .frame(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight, alignment: .top)

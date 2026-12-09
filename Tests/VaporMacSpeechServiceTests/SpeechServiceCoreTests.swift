@@ -1,5 +1,5 @@
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The service's rules with a stub recorder and a stub clock: the handshake, the requests,
 /// the orphan pause and exit, and reattaching.
@@ -344,8 +344,9 @@ final class SpeechServiceCoreTests: XCTestCase {
 
     /// No sequence of requests from connections without the newest secret changes a recording
     /// or reads its status, live or orphaned: the recorder
-    /// ends each step exactly as a twin service's does, which saw the same clock and no peers
-    /// at all, and those peers get only refusals.
+    /// ends each step exactly as a twin service's does, which saw the same clock, the same
+    /// requests from the app interleaved with the peers', and no peers at all; the app gets the
+    /// same replies from both, and the peers get only refusals.
     func testNoPeerWithoutTheSecretChangesOrReadsARecording() {
         var random = SeededGenerator(state: 2_024)
         var refusedAttaches = 0
@@ -362,6 +363,11 @@ final class SpeechServiceCoreTests: XCTestCase {
         let start = line(.start(request: 1, recording: "rec_01JLIVE", mode: .meeting))
         let appAttach = line(.attach(version: 1, session: old)), twinAttach = line(.attach(version: 1, session: twinSecret))
         let appPause = line(.pause(request: 2, reason: .toggle))
+        // What the app does between the peers' lines.
+        let appActs: [[UInt8]] = [
+            .pause(request: 10, reason: .toggle), .resume(request: 11), .status(request: 12), .finish(request: 13),
+            .start(request: 14, recording: "rec_01JNEXT", mode: .prompt), .pause(request: 15, reason: .typing),
+        ].map(line)
         // A peer's lines; the two with a wrong secret are filled in each run.
         var lines: [[UInt8]] = [
             .attach(version: 1, session: nil), .attach(version: 1, session: old), .attach(version: 1, session: nil),
@@ -402,7 +408,7 @@ final class SpeechServiceCoreTests: XCTestCase {
             lines[6] = line(.hello(version: 1, capability: wrongSecret))
             var peers: [SpeechConnectionId] = []
             for step in 0..<40 {
-                let roll = Int(random.next() % 14)
+                let roll = Int(random.next() % 16)
                 if roll < 3 || peers.isEmpty {
                     let id = SpeechConnectionId(100 + run * 100 + step)
                     if core.connected(id).isEmpty { peers.append(id) }
@@ -411,6 +417,16 @@ final class SpeechServiceCoreTests: XCTestCase {
                 let peer = peers[Int(random.next() % UInt64(peers.count))]
                 var outputs: [SpeechServiceOutput]
                 switch roll {
+                case 14, 15:
+                    // The app acts, on both services, while it is still connected.
+                    guard let app, !orphaned else { continue }
+                    let act = appActs[Int(random.next() % UInt64(appActs.count))]
+                    outputs = core.received(app, line: act)
+                    let twinOutputs = twin.received(app, line: act)
+                    if outputs != twinOutputs {
+                        XCTFail("run \(run) step \(step): the app got \(outputs), its twin \(twinOutputs)")
+                        return
+                    }
                 case 13: outputs = core.disconnected(peer); peers.removeAll { $0 == peer }
                 case 12:
                     clock.advance(Int64(random.next() % 9_000))

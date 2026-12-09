@@ -15,8 +15,7 @@ struct OnboardingSignInView: View {
                 Spacer()
 
                 VStack(spacing: 12) {
-                    Image(systemName: "wind")
-                        .font(.system(size: 44, weight: .semibold))
+                    VaporMark(size: 44)
                         .foregroundStyle(VaporTheme.accent)
                         .frame(width: 80, height: 80)
                         .background(
@@ -32,11 +31,22 @@ struct OnboardingSignInView: View {
                         .font(VaporFont.bold(28))
                         .foregroundStyle(VaporTheme.ink)
 
-                    Text("Monitor your harnesses, dispatch sessions to your Macs, and get instant quota alerts.")
-                        .font(VaporFont.regular(14))
+                    Text("The iPhone companion to Vapor on your Mac. Follow your coding sessions, start new ones on your Mac, and get quota alerts.")
+                        .font(IOSType.body)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
+                }
+
+                if !store.isSigningIn {
+                    // App Review and first-time readers: this app needs Vapor set up on a Mac first.
+                    IOSGroup(title: "Set up on your Mac first") {
+                        setupStep(1, "Install Vapor on your Mac from vapor.town and sign in there.")
+                        IOSRowDivider()
+                        setupStep(2, "Sign in here with the same vapor.town account. Your Mac's sessions appear on this iPhone.")
+                    }
+                    .padding(.horizontal, 24)
+                    .accessibilityIdentifier("ios.onboarding.setup")
                 }
 
                 if store.isSigningIn, let auth = store.deviceAuth {
@@ -65,13 +75,13 @@ struct OnboardingSignInView: View {
                                 Button("Open vapor.town") {
                                     safariURL = CompanionStorePolicy.deviceSignInURL(url)
                                 }
-                                .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                                .buttonStyle(IOSButtonStyle(variant: .primary))
                             }
 
                             Button("Cancel") {
                                 store.cancelSignIn()
                             }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary))
+                            .buttonStyle(IOSButtonStyle(variant: .secondary))
                         }
 
                         ProgressView()
@@ -94,19 +104,14 @@ struct OnboardingSignInView: View {
                             }
                         } label: {
                             HStack(spacing: 8) {
-                                Image(systemName: "arrow.up.right.square")
                                 Text("Sign in with vapor.town")
+                                VaporGlyphIcon(glyph: .external, size: 13)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
                         }
-                        .buttonStyle(VaporActionButtonStyle(variant: .accent))
+                        .buttonStyle(IOSButtonStyle(variant: .primary, fill: true))
                         .disabled(store.isSigningIn)
                         .padding(.horizontal, 24)
-
-                        Text("Connects securely to your Macs running vapord.")
-                            .font(VaporFont.regular(12))
-                            .foregroundStyle(VaporTheme.inkSubtle)
                     }
                 }
 
@@ -120,16 +125,11 @@ struct OnboardingSignInView: View {
 
                 Spacer()
 
-                // No price or purchase wording outside the United States storefront (App Review 3.1.1).
-                VStack(spacing: 10) {
+                VStack(spacing: 6) {
                     Text(CompanionStorePolicy.signInFooter)
-                        .font(VaporFont.regular(12))
+                        .font(IOSType.meta)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)
-
-                    if let url = store.purchaseLinkURL {
-                        IOSPurchaseLinkButton(url: url, compact: true)
-                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
@@ -144,6 +144,11 @@ struct OnboardingSignInView: View {
                     .ignoresSafeArea()
             }
         }
+        // Approval happens in the sheet, but the app learns of it by polling: close the sheet as soon as the
+        // pairing ends, whether it was approved, denied, or expired.
+        .onChange(of: store.isSigningIn) { _, signingIn in
+            if !signingIn { safariURL = nil }
+        }
     }
 }
 
@@ -157,4 +162,22 @@ private struct SafariSheetView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+}
+
+extension OnboardingSignInView {
+    fileprivate func setupStep(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(number)")
+                .font(IOSType.bodyBold)
+                .foregroundStyle(VaporTheme.accent)
+                .frame(width: 16, alignment: .leading)
+            Text(text)
+                .font(IOSType.meta)
+                .foregroundStyle(VaporTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
 }

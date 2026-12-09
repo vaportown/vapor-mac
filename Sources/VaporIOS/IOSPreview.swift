@@ -44,7 +44,7 @@ enum IOSPreview {
         guard let editor = focusedEditor, editor.isFirstResponder,
               let row = editor.inputAccessoryView as? UIStackView, row.window != nil else { return false }
         let tools = row.arrangedSubviews.compactMap { $0 as? UIButton }
-        return tools.compactMap(\.currentTitle) == ["Esc", "↑", "↓", "Voice", "⌘↩"]
+        return tools.compactMap(\.currentTitle) == ["Esc", "↑", "↓", "Voice", VaporShortcut.dispatch.symbols]
             && tools[3].isEnabled && !tools[4].isEnabled
     }
 

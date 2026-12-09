@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The old recovery files move into the recordings layout, on temporary and in-memory
 /// folders only.

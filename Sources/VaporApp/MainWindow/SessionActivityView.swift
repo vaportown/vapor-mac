@@ -3,7 +3,8 @@ import VaporMacCore
 import VaporUI
 
 /// What Vapor did in one session, newest first: the requests it approved or left for the
-/// person, and the moves to another harness. Rows Vapor acted on by itself carry the Vapor
+/// person, the moves to another harness, and the copies of a native session it had the
+/// client make. Rows Vapor acted on by itself carry the Vapor
 /// mark, so a person can see where the session was moved along without them.
 /// spec[impl session.switch.shown]
 struct SessionActivityView: View {
@@ -51,6 +52,7 @@ struct SessionActivityView: View {
         switch entry.kind {
         case .approval(let record): approvalRow(entry, record)
         case .switched(let receipt): switchRow(entry, receipt)
+        case .copied(let copy): copyRow(entry, copy)
         }
     }
 
@@ -169,5 +171,32 @@ struct SessionActivityView: View {
         // Keep the reason line's own identifier instead of letting the row's replace it.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.main.detail.activity.switch.\(receipt.swapEpoch)")
+    }
+
+    private func copyRow(_ entry: SessionActivityEntry, _ copy: NativeSessionCopy) -> some View {
+        let quiet = copy.outcome != .continued
+        return HStack(alignment: .firstTextBaseline, spacing: 7) {
+            leading(entry, tint: quiet ? VaporTheme.inkSubtle : VaporTheme.accent)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(ApprovalPresentation.copyOutcome(copy))
+                        .font(VaporFont.regular(11.5))
+                        .foregroundStyle(quiet ? VaporTheme.inkMuted : VaporTheme.ink)
+                    Text("· \(VaporTheme.relativeTime(since: entry.atSecs, nowSecs: nowSecs))")
+                        .font(VaporFont.regular(10.5))
+                        .monospacedDigit()
+                        .foregroundStyle(VaporTheme.inkSubtle)
+                }
+                Text(ApprovalPresentation.copyLine(copy, label: accountLabel))
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(quiet ? VaporTheme.inkSubtle : VaporTheme.ink.opacity(0.88))
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 7)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("vapor.main.detail.activity.\(entry.id)")
     }
 }

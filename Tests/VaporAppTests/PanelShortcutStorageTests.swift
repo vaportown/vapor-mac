@@ -107,8 +107,8 @@ final class PanelShortcutStorageTests: XCTestCase {
 
     func testKeycapsFollowTheBinding() {
         let binding = ShortcutBinding(keyCode: UInt32(kVK_ANSI_K), modifiers: [.control, .option, .command], key: "K")
-        XCTAssertEqual(ShortcutKeycaps.tokens(for: binding), [.text("⌃"), .text("⌥"), .command, .text("K")])
-        XCTAssertEqual(ShortcutKeycaps.tokens(for: .default), [.shift, .command, .text("V")])
+        XCTAssertEqual(binding.chord.caps, [.command, .control, .option, .key("K")])
+        XCTAssertEqual(ShortcutBinding.default.chord.caps, [.command, .shift, .key("V")])
     }
 
     func testAppKitModifierFlagsConvert() {

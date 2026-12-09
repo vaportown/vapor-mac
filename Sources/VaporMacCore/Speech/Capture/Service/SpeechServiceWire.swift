@@ -2,12 +2,15 @@ import Foundation
 
 // The speech service's control messages: JSON, one object per message, UTF-8, at most
 // `SpeechWire.maxLineBytes` a message. On a byte stream they are newline-delimited
-// (`SpeechLineBuffer`). The transport is not in this code. What lets a connection act is a
-// secret, the capability in the first `hello` and the session secret in every `attach`.
+// (`SpeechLineBuffer`); over XPC each message is a dictionary whose one string, `line`, holds
+// exactly one such line (`VaporSpeechXPC`). What lets a connection act is a secret, the
+// capability in the first `hello` and the session secret in every `attach`, where the service
+// was started with a capability; the XPC service has none (see `SpeechServiceCore`).
 //
 // The app sends, each line with a `kind`:
 //
 //     {"kind":"hello","protocol":1,"capability":"<base64 of 32 bytes>"}   the app that started the service
+//     {"kind":"hello","protocol":1,"build":"42"}                          the app, to its XPC service
 //     {"kind":"attach","protocol":1,"session":"<base64 of 32 bytes>"}     the same app on a new connection
 //     {"kind":"start","request":7,"recording":"rec_…","mode":"prompt"}
 //     {"kind":"pause","request":8,"reason":"toggle"}
@@ -18,11 +21,12 @@ import Foundation
 // The service answers:
 //
 //     {"kind":"welcome","protocol":1,"session":"<base64 of 32 bytes>","recording":{…}|null}
+//     {"kind":"welcome","protocol":1,"session":"…","recording":null,"build":"42"}   from the XPC service
 //     {"kind":"state","request":7|null,"recording":{…}|null}
 //     {"kind":"refused","request":7|null,"code":"busy"}
 //
-// and later, for the recording bar and the terminal (not sent yet): `level` (`peak_milli`,
-// 0 to 1000) and `caption` (`text`). A recording's status is
+// and, for the recording bar and the terminal: `level` (`peak_milli`, 0 to 1000) and `caption`
+// (`text`), which the XPC service paces with `SpeechStreamPacer`; nothing produces them yet. A recording's status is
 // `{"id":"rec_…","mode":"prompt","phase":"paused","reason":"appClosed"|null,"speech_ms":42000}`.
 //
 // The capability and the session secret are never logged: the descriptions and the reflection
@@ -40,12 +44,21 @@ public enum SpeechWire {
     public static let maxLineBytes = 16_384
     /// The largest request number.
     public static let maxRequest = Int(Int32.max)
+    /// The longest build (`CFBundleVersion`) a `hello` or `welcome` carries.
+    public static let maxBuildBytes = 32
+
+    /// Whether `text` is a build as a bundle writes it: 1 to 32 letters, digits, and dots.
+    public static func isBuild(_ text: String) -> Bool {
+        !text.isEmpty && text.utf8.count <= maxBuildBytes
+            && text.utf8.allSatisfy { (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 46 }
+    }
 }
 
 /// What the app asks of the service.
 public enum SpeechAppRequest: Sendable, Equatable {
-    /// The app that started the service, presenting the one-time capability it handed over.
-    case hello(version: Int, capability: String)
+    /// The app that started the service: with the one-time capability it handed over where
+    /// there is one, and the app's own build (`CFBundleVersion`) to its XPC service.
+    case hello(version: Int, capability: String?, build: String? = nil)
     /// The same app on a new connection. `session` is the secret of the newest `welcome`;
     /// without it, or with another, the service refuses with `noSecret`.
     case attach(version: Int, session: String?)
@@ -72,7 +85,8 @@ extension SpeechAppRequest: CustomStringConvertible {
     /// The request with its capability or session secret replaced by a placeholder.
     public var description: String {
         switch self {
-        case .hello(let version, _): return "hello(version: \(version), capability: <redacted>)"
+        case .hello(let version, let capability, let build):
+            return "hello(version: \(version), capability: \(capability == nil ? "none" : "<redacted>"), build: \(build ?? "none"))"
         case .attach(let version, let session): return "attach(version: \(version), session: \(session == nil ? "none" : "<redacted>"))"
         case .start(let request, let recording, let mode): return "start(request: \(request), recording: \(recording), mode: \(mode.rawValue))"
         case .pause(let request, let reason): return "pause(request: \(request), reason: \(reason.rawValue))"
@@ -121,22 +135,26 @@ public enum SpeechRefusal: String, Sendable, Equatable, CaseIterable {
     case failed
     /// Speech capture is switched off in this build.
     case switchedOff
-    /// `attach` did not carry the session secret of the newest `welcome`. Sent alike whether an
-    /// app is attached or not.
+    /// `attach` did not carry the session secret of the newest `welcome`. Sent alike whether the
+    /// app is attached or gone; before the first `hello` the connection is closed without a reply.
     case noSecret
+    /// The app's build is not the service's: the bundle changed under a running app. The app
+    /// ends the session and asks for a relaunch.
+    case build
 }
 
 /// What the service says to the app.
 public enum SpeechServiceReply: Sendable, Equatable {
     /// The app is attached. `session` is a new secret for this attachment, which the same app
-    /// presents in `attach` on any later connection.
-    case welcome(version: Int, session: String, recording: SpeechRecordingStatus?)
+    /// presents in `attach` on any later connection. The XPC service names its own build, which
+    /// the app compares with its own.
+    case welcome(version: Int, session: String, recording: SpeechRecordingStatus?, build: String? = nil)
     /// The open recording, or nil when none is open; `request` names the request it answers.
     case state(request: Int?, recording: SpeechRecordingStatus?)
     case refused(request: Int?, code: SpeechRefusal)
-    /// The newest level, 0 to 1000. For the recording bar; not sent yet.
+    /// The newest level, 0 to 1000. For the recording bar; nothing produces it yet.
     case level(peakMilli: Int)
-    /// The newest words. For the recording bar; not sent yet.
+    /// The newest words. For the recording bar; nothing produces them yet.
     case caption(text: String)
     /// A kind this code does not know: skipped.
     case unknown(kind: String)
@@ -156,7 +174,8 @@ extension SpeechServiceReply: CustomStringConvertible {
     /// The reply with its session secret and caption text replaced by placeholders.
     public var description: String {
         switch self {
-        case .welcome(let version, _, let recording): return "welcome(version: \(version), session: <redacted>, recording: \(recording.map { "\($0)" } ?? "nil"))"
+        case .welcome(let version, _, let recording, let build):
+            return "welcome(version: \(version), session: <redacted>, recording: \(recording.map { "\($0)" } ?? "nil"), build: \(build ?? "none"))"
         case .state(let request, let recording): return "state(request: \(request.map(String.init) ?? "nil"), recording: \(recording.map { "\($0)" } ?? "nil"))"
         case .refused(let request, let code): return "refused(request: \(request.map(String.init) ?? "nil"), code: \(code.rawValue))"
         case .level(let peak): return "level(peakMilli: \(peak))"
@@ -172,8 +191,10 @@ extension SpeechWire {
     public static func encode(_ request: SpeechAppRequest) -> [UInt8] {
         var line = JSONLine()
         switch request {
-        case .hello(let version, let capability):
-            line.string("kind", "hello"); line.int("protocol", version); line.string("capability", capability)
+        case .hello(let version, let capability, let build):
+            line.string("kind", "hello"); line.int("protocol", version)
+            if let capability { line.string("capability", capability) }
+            if let build { line.string("build", build) }
         case .attach(let version, let session):
             line.string("kind", "attach"); line.int("protocol", version)
             if let session { line.string("session", session) }
@@ -196,8 +217,9 @@ extension SpeechWire {
     public static func encode(_ reply: SpeechServiceReply) -> [UInt8] {
         var line = JSONLine()
         switch reply {
-        case .welcome(let version, let session, let recording):
+        case .welcome(let version, let session, let recording, let build):
             line.string("kind", "welcome"); line.int("protocol", version); line.string("session", session); line.status("recording", recording)
+            if let build { line.string("build", build) }
         case .state(let request, let recording):
             line.string("kind", "state"); line.optionalInt("request", request); line.status("recording", recording)
         case .refused(let request, let code):
@@ -219,8 +241,8 @@ extension SpeechWire {
         guard let frame = Frame.decode(line) else { return nil }
         switch frame.kind {
         case "hello":
-            guard let version = frame.version, let capability = frame.capability else { return nil }
-            return .hello(version: version, capability: capability)
+            guard let version = frame.version, frame.capability != nil || frame.build != nil, frame.buildIsValidOrAbsent else { return nil }
+            return .hello(version: version, capability: frame.capability, build: frame.build)
         case "attach":
             guard let version = frame.version else { return nil }
             return .attach(version: version, session: frame.session)
@@ -248,8 +270,10 @@ extension SpeechWire {
         guard let frame = Frame.decode(line) else { return nil }
         switch frame.kind {
         case "welcome":
-            guard let version = frame.version, let session = frame.session, let recording = frame.recordingStatus else { return nil }
-            return .welcome(version: version, session: session, recording: recording.value)
+            guard let version = frame.version, let session = frame.session, let recording = frame.recordingStatus,
+                  frame.buildIsValidOrAbsent
+            else { return nil }
+            return .welcome(version: version, session: session, recording: recording.value, build: frame.build)
         case "state":
             guard frame.requestIsValidOrAbsent, let recording = frame.recordingStatus else { return nil }
             return .state(request: frame.request, recording: recording.value)
@@ -292,6 +316,7 @@ extension SpeechWire {
         var code: String?
         var peak_milli: Int?
         var text: String?
+        var build: String?
 
         enum RecordingValue: Decodable {
             case id(String)
@@ -313,7 +338,7 @@ extension SpeechWire {
         enum CodingKeys: String, CodingKey {
             case kind
             case version = "protocol"
-            case capability, session, request, recording, mode, reason, code, peak_milli, text
+            case capability, session, request, recording, mode, reason, code, peak_milli, text, build
         }
 
         /// As synthesised, except that a `recording` of null is kept apart from no `recording`.
@@ -332,11 +357,13 @@ extension SpeechWire {
             code = try container.decodeIfPresent(String.self, forKey: .code)
             peak_milli = try container.decodeIfPresent(Int.self, forKey: .peak_milli)
             text = try container.decodeIfPresent(String.self, forKey: .text)
+            build = try container.decodeIfPresent(String.self, forKey: .build)
         }
 
         var peakMilli: Int? { peak_milli }
         var validRequest: Int? { request.flatMap { (0...SpeechWire.maxRequest).contains($0) ? $0 : nil } }
         var requestIsValidOrAbsent: Bool { request == nil || validRequest != nil }
+        var buildIsValidOrAbsent: Bool { build.map(SpeechWire.isBuild) ?? true }
         var recordingId: String? { if case .id(let id)? = recording { return id } else { return nil } }
 
         /// Nil when the key is absent or not a valid status; `.init(value: nil)` for null.

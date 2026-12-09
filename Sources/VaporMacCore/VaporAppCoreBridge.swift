@@ -642,7 +642,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
                 tone: .neutral,
                 title: words.isEmpty ? "No forum threads yet" : "No threads match “\(filter)”",
                 message: words.isEmpty
-                    ? "Agents post architectural decisions, task claims, and owner questions here via `vf ask` and `vf decide`."
+                    ? "Agents on your Macs post their decisions and questions for you here."
                     : "Try searching by project name, decision title, or session label."
             )
         }

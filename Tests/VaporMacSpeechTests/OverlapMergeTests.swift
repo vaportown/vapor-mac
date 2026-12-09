@@ -1,5 +1,5 @@
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 final class OverlapMergeTests: XCTestCase {
     private func word(_ text: String, _ start: Int64, _ end: Int64) -> SpokenWord {

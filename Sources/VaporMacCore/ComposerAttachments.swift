@@ -70,6 +70,20 @@ public enum ComposerPrompt {
         return lead + "\n\n" + attachmentsHeading + "\n" + list
     }
 
+    /// `prompt` opening with `@project`, which is how a prompt names the project it runs in.
+    /// A prompt that already opens with a name keeps it, and a name the daemon would not
+    /// read as one (anything but letters, digits, `-`, `_` and `.`) is left out.
+    public static func aimed(_ prompt: String, at project: String?) -> String {
+        let body = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let project, !project.isEmpty, !body.hasPrefix("@"),
+              project.unicodeScalars.allSatisfy({ scalar in
+                  scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || "-_.".unicodeScalars.contains(scalar))
+              }),
+              !project.hasSuffix(".")
+        else { return prompt }
+        return "@\(project) \(body)"
+    }
+
     /// Opening line of a prompt that has attachments and no text.
     public static func attachmentsOnlyLead(count: Int) -> String {
         count == 1 ? "See the attached file." : "See the attached files."

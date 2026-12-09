@@ -1,5 +1,5 @@
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 final class CutRulesTests: XCTestCase {
     private let rules = CutRules.standard

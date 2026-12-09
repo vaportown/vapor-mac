@@ -2,7 +2,7 @@
 import CryptoKit
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The known-answer vectors: the fixture `scripts/speech-seal-vectors.py` computed with
 /// Python's `cryptography` package, pinned by its SHA-256, reproduced byte for byte by the

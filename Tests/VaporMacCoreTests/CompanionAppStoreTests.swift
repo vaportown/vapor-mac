@@ -5,27 +5,13 @@ import FoundationNetworking
 #endif
 
 final class CompanionAppStoreTests: XCTestCase {
-    // MARK: Storefront gating
+    // MARK: Companion copy and update policy
 
-    func testOnlyTheUnitedStatesStorefrontGetsTheLinkOut() {
-        XCTAssertEqual(CompanionStorePolicy.purchaseLink(storefrontCountryCode: "USA", remoteEnabled: true),
-                       URL(string: "https://vapor.town/pricing"))
-        XCTAssertNotNil(CompanionStorePolicy.purchaseLink(storefrontCountryCode: "usa", remoteEnabled: true))
-        for code in ["GBR", "CAN", "DEU", "JPN", "US", "PRI", "", "  "] {
-            XCTAssertNil(CompanionStorePolicy.purchaseLink(storefrontCountryCode: code, remoteEnabled: true), code)
-        }
-        XCTAssertNil(CompanionStorePolicy.purchaseLink(storefrontCountryCode: nil, remoteEnabled: true),
-                     "An unknown storefront shows no link")
-    }
-
-    func testVaporTownCanTurnTheLinkOutOff() {
-        XCTAssertNil(CompanionStorePolicy.purchaseLink(storefrontCountryCode: "USA", remoteEnabled: false))
-        let off = try? JSONDecoder().decode(CompanionUpdatePolicy.self, from: Data(#"{"iosPurchaseLinkEnabled":false}"#.utf8))
-        XCTAssertEqual(off?.purchaseLinkEnabled, false)
-        let absent = try? JSONDecoder().decode(CompanionUpdatePolicy.self, from: Data(#"{"product":"vapor-ios"}"#.utf8))
-        XCTAssertEqual(absent?.purchaseLinkEnabled, true, "A missing key keeps the link on")
-        let malformed = try? JSONDecoder().decode(CompanionUpdatePolicy.self,
-                                                  from: Data(#"{"iosPurchaseLinkEnabled":"no","minSupported":7}"#.utf8))
+    func testUpdatePolicyReadsOnlyMinSupported() {
+        let policy = try? JSONDecoder().decode(CompanionUpdatePolicy.self,
+                                               from: Data(#"{"minSupported":"0.15.0","iosPurchaseLinkEnabled":true}"#.utf8))
+        XCTAssertEqual(policy, CompanionUpdatePolicy(minSupported: "0.15.0"))
+        let malformed = try? JSONDecoder().decode(CompanionUpdatePolicy.self, from: Data(#"{"minSupported":7}"#.utf8))
         XCTAssertEqual(malformed, CompanionUpdatePolicy())
     }
 

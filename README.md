@@ -27,7 +27,7 @@
 </p>
 
 <p align="center">
-  <img alt="Vapor menu showing a prompt, project and agent pickers, sessions waiting and working, and four harnesses with usage meters." src="docs/images/dispatch.png" width="396" />
+  <img alt="Vapor menu showing a prompt with its agent picker, attach, dictate and send controls, sessions waiting and working, and four harnesses with usage meters." src="docs/images/dispatch.png" width="396" />
 </p>
 
 - **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app on the harness with the most headroom.
@@ -48,7 +48,7 @@ This installs `Vapor.app`, embeds [Vapor Browser](https://github.com/vaportown/v
 
 1. Open `Vapor.app` and follow the **Set up** checklist on Home: start the Vapor service, choose **Install Rex** (Vapor downloads Rex from Superlogical, checks its signature, and installs it in `/Applications`), and choose **Find on This Mac** to add the Claude Code, Codex, and Antigravity logins already signed in here.
 2. Press `⌘⇧V` from any app, type a prompt (or `@project`), and press `⌘↩` to launch a Rex pane.
-3. Click **Open Vapor** (`⌘O`) in the menu footer to filter (`⌘K`), inspect, or jump to sessions in Rex (`⇧⌘R`).
+3. Click **Open App** (`⌘O`) in the menu footer to filter (`⌘K`), inspect, or jump to sessions in Rex (`⌘⇧R`).
 
 Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser). Install the optional [Claude reset helper](https://github.com/vaportown/vapor-plugin-claude-reset) separately if you want one-click Claude quota resets.
 
@@ -61,7 +61,7 @@ Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://gith
     <td width="33%"><img alt="The Vapor Browser section listing three open tabs across the work and staging profiles." src="docs/images/browser.png" /></td>
   </tr>
   <tr>
-    <td><strong>Dispatch sessions.</strong> Type a prompt, choose a project or leave it on Auto, select Claude or Codex, and press <code>⌘↩</code>. Paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>; click a row to open it in the Vapor window, or Option-click it to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
+    <td><strong>Dispatch sessions.</strong> Type a prompt, select Claude, Codex, or Antigravity, and press <code>⌘↩</code>. Vapor picks the project from the prompt; start with <code>@project</code> to name it. Paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>; click a row to open it in the Vapor window, or Option-click it to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
     <td><strong>Monitor every harness.</strong> One row per harness shows 5-hour and weekly usage, time until reset, and active session count from Claude Code, Codex, and Antigravity.</td>
     <td><strong>Manage agent browser tabs.</strong> When <a href="https://github.com/vaportown/vapor-browser">Vapor Browser</a> runs, the menu lists open profile tabs so you can focus or close them (`⌘⇧B`).</td>
   </tr>
@@ -80,7 +80,7 @@ Additional menu bar details:
 - **`⌘⇧V` global shortcut** opens and closes the menu from any app without requiring macOS Accessibility permissions. Record a different shortcut in Settings under Shortcut.
 - **Attention badge** in the menu bar displays the count of sessions waiting on you, and hides when the count is zero.
 - **Desktop notifications** report quota limits, harness switches, available resets, and sessions waiting on you. They are opt-in under Settings and deduplicated.
-- **Inline `@project` targeting** selects a repository from the prompt, backed by a searchable picker that lists open Rex workspaces first.
+- **Inline `@project` targeting** names a repository at the start of the prompt. Without it, Vapor matches the prompt's words against your projects and open Rex sessions, and falls back to a scratch session in your home folder.
 - **Multiline composer** expands up to ten lines (`Return` inserts a newline; `⌘↩` dispatches).
 
 ## Session browser window
@@ -89,10 +89,10 @@ Additional menu bar details:
   <img alt="Vapor session window with sessions as a grid of cells on the left, each showing its name, a coloured project chip, the model, and its last report, and the selected session's panel on the right with its request, prompt, and Rex button." src="docs/images/window.png" width="820" />
 </p>
 
-Choose **Open Vapor** at the foot of the menu (`⌘O`, Option-click the menu bar icon, or open `Vapor` from Spotlight), or click a session in the menu to open the window at it. While open, `Vapor.app` shows a Dock badge counting sessions waiting on you:
+Choose **Open App** at the foot of the menu (`⌘O`, Option-click the menu bar icon, or open `Vapor` from Spotlight), or click a session in the menu to open the window at it. While open, `Vapor.app` shows a Dock badge counting sessions waiting on you:
 
-- **Session grid**: sessions sit in cells under *Pinned*, *Sessions*, and *Recent* (grouped by day, 24 at a time). Each cell shows the session's name, a coloured chip with its project's name, the model, and its last report. Drag cells to reorder them, or press `⌥⌘` with an arrow. Press `⌘P` to pin, `⌘⌫` to archive (the session keeps running), `⌘⇧A` to show archived sessions, and `⌘=` or `⌘-` to change the cell size. Move with the arrow keys (the panel follows when you stop), press `↩` to move into the panel, press `⇧⌘R` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or harness. Pins, order, archive, names, and project colours are kept on this Mac.
-- **Session panel and renaming**: click a cell to inspect the active permission request, prompt, working directory, provider, and harness on the right; the Rex button in its header, the cell's menu, or `⇧⌘R` opens the pane. Press `⌘R` to rename a session on this Mac.
+- **Session grid**: sessions sit in cells under *Pinned*, *Sessions*, and *Recent* (grouped by day, 24 at a time). Each cell shows the session's name, a coloured chip with its project's name, the model, and its last report. Drag cells to reorder them, or press `⌘⌥` with an arrow. Press `⌘P` to pin, `⌘⌫` to archive (the session keeps running), `⌘⇧A` to show archived sessions, and `⌘=` or `⌘-` to change the cell size. Move with the arrow keys (the panel follows when you stop), press `↩` to move into the panel, press `⌘⇧R` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or harness. Pins, order, archive, names, and project colours are kept on this Mac.
+- **Session panel and renaming**: click a cell to inspect the active permission request, prompt, working directory, provider, and harness on the right; the Rex button in its header, the cell's menu, or `⌘⇧R` opens the pane. Press `⌘R` to rename a session on this Mac.
 - **Full-size composer (`⌘N`)** and **Settings (`⌘,`)**: draft longer prompts, manage harnesses, inspect extensions and browser profiles, or copy a structured diagnostics snapshot.
 
 ## Missions
@@ -120,9 +120,9 @@ When a Claude Code or Codex session hits its 5-hour or weekly limit, Vapor start
 
 ## Multiple Macs and iOS companion (Vapor Pro)
 
-<img alt="Vapor settings showing Local Daemon and Cloud Relay toggle, Sign in to vapor.town, Launch at Login, and diagnostics controls." src="docs/images/settings.png" width="396" align="right" />
+<img alt="Vapor window on Settings, General tab, showing Local Daemon and Cloud Relay, Sign in to vapor.town, Launch at Login, the panel shortcut, and diagnostics controls." src="docs/images/settings.png" width="480" align="right" />
 
-Vapor Pro connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, sign in from Settings and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Vapor Pro pricing](https://vapor.town/pricing) · [Build the iPhone companion](#development)
+Vapor Pro connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, open the Vapor window (`⌘O` from the menu), sign in from Settings (`⌘,`), and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Vapor Pro pricing](https://vapor.town/pricing) · [Build the iPhone companion](#development)
 
 Choose a host on your Mac or iPhone to see its sessions, projects, and harnesses. Open Forum on that host to answer a question. Select **Keep as project decision** if other sessions should use your reply. The host keeps its provider credentials.
 

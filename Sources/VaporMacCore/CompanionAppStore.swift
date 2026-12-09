@@ -3,20 +3,18 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// What Vapor for iOS may say about buying Vapor Pro. The App Store build sells nothing:
-/// a person signs in with an account that already has Cloud Relay. Only the United States
-/// storefront may link out to vapor.town to subscribe, and vapor.town can turn that link
-/// off with `iosPurchaseLinkEnabled` in the update-check response.
+/// What Vapor for iOS may say about Vapor Pro. The App Store build is a free companion that
+/// sells nothing and links to no purchase page: a person signs in with a vapor.town account
+/// that already has Cloud Relay (App Review 3.1.1 and 3.1.3(f)).
 public enum CompanionStorePolicy {
-    /// StoreKit `Storefront.countryCode` values (ISO 3166-1 alpha-3) that may show the link-out.
-    public static let linkOutStorefronts: Set<String> = ["USA"]
-    /// Where the United States link-out goes. It opens in Safari, never inside the app.
-    public static let subscribeURL = RelayConnectionMode.defaultPricingURL
-    public static let subscribeTitle = "Subscribe on vapor.town"
-    /// Shown in every storefront when the signed-in account has no Cloud Relay.
+    /// Shown when the signed-in account has no Cloud Relay.
     public static let noAccessMessage = "This vapor.town account doesn't include Cloud Relay."
     /// Shown under the sign-in button. It names no plan, price, or place to buy.
-    public static let signInFooter = "Sign in with the vapor.town account you use on your Mac."
+    public static let signInFooter = "Use the vapor.town account you signed in with on your Mac."
+
+    /// The empty state before any Mac is connected: the companion needs Vapor on a Mac.
+    public static let noMacsTitle = "No Macs connected yet"
+    public static let noMacsMessage = "Vapor for iOS shows the sessions on your Macs. Install Vapor on your Mac from vapor.town and sign in there with this same account. Your Mac appears here once it's online."
 
     /// True in the App Store build. Every shared view there shows `noAccessMessage` for a 402,
     /// because the relay's own text names a price.
@@ -33,13 +31,6 @@ public enum CompanionStorePolicy {
         return serverMessage
     }
 
-    /// The link-out to show, or nil. An unknown storefront shows nothing.
-    public static func purchaseLink(storefrontCountryCode: String?, remoteEnabled: Bool) -> URL? {
-        guard remoteEnabled, let code = storefrontCountryCode?.trimmingCharacters(in: .whitespaces).uppercased(),
-              linkOutStorefronts.contains(code) else { return nil }
-        return subscribeURL
-    }
-
     /// The device sign-in page with `client=ios`, so vapor.town leaves pricing off it.
     public static func deviceSignInURL(_ url: URL) -> URL {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
@@ -53,23 +44,17 @@ public enum CompanionStorePolicy {
 /// The fields of `GET /api/update/check?product=vapor-ios` that Vapor for iOS reads.
 public struct CompanionUpdatePolicy: Decodable, Equatable, Sendable {
     public var minSupported: String?
-    public var iosPurchaseLinkEnabled: Bool?
 
-    public init(minSupported: String? = nil, iosPurchaseLinkEnabled: Bool? = nil) {
+    public init(minSupported: String? = nil) {
         self.minSupported = minSupported
-        self.iosPurchaseLinkEnabled = iosPurchaseLinkEnabled
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         minSupported = try? container.decodeIfPresent(String.self, forKey: .minSupported)
-        iosPurchaseLinkEnabled = try? container.decodeIfPresent(Bool.self, forKey: .iosPurchaseLinkEnabled)
     }
 
-    enum CodingKeys: String, CodingKey { case minSupported, iosPurchaseLinkEnabled }
-
-    /// A missing key keeps the link-out on.
-    public var purchaseLinkEnabled: Bool { iosPurchaseLinkEnabled ?? true }
+    enum CodingKeys: String, CodingKey { case minSupported }
 
     public func requiresUpdate(current: String) -> Bool {
         guard let minSupported else { return false }

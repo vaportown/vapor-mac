@@ -28,7 +28,6 @@ enum SnapshotRenderer {
                     nowSecs: baseNow,
                     page: .pool,
                     tasks: [],
-                    selectedProject: "0thernet-oh-pin-20261119",
                     browserTabs: []
                 )
                 return AnyView(makeRoot(store: store))
@@ -38,8 +37,7 @@ enum SnapshotRenderer {
                     nowSecs: baseNow,
                     page: .pool,
                     tasks: sampleActiveTasks(nowSecs: baseNow),
-                    dispatchPrompt: "audit rate-limit backoff in vapord",
-                    selectedProject: nil
+                    dispatchPrompt: "audit rate-limit backoff in vapord"
                 )
                 return AnyView(makeRoot(store: store))
             }),
@@ -50,14 +48,6 @@ enum SnapshotRenderer {
                     tasks: sampleActiveTasks(nowSecs: baseNow)
                 )
                 return AnyView(makeRoot(store: store, addAccountInitialLabel: "work@vapor.town"))
-            }),
-            ("05-settings.png", {
-                let store = makeStore(
-                    nowSecs: baseNow,
-                    page: .settings,
-                    tasks: sampleActiveTasks(nowSecs: baseNow)
-                )
-                return AnyView(makeRoot(store: store, canCheckForUpdates: true))
             }),
             ("06-home-completed-tasks.png", {
                 let tasks = sampleActiveTasks(nowSecs: baseNow).map { task in
@@ -96,23 +86,6 @@ enum SnapshotRenderer {
             ("09-cloud-subscription.png", {
                 let store = makeCloudStore(nowSecs: baseNow)
                 PoolReducer.markSubscriptionRequired(state: &store.state, upgradeURL: nil)
-                return AnyView(makeRoot(store: store))
-            }),
-            ("10-cloud-sign-in-recovery.png", {
-                let store = makeStore(nowSecs: baseNow, page: .settings, tasks: [])
-                store.cloudToken = nil
-                store.errorMessage = "Your sign-in expired. Sign in again to reconnect."
-                precondition(!store.isSignedInToCloud)
-                return AnyView(makeRoot(store: store))
-            }),
-            ("11-cloud-device-approval.png", {
-                let store = makeStore(nowSecs: baseNow, page: .settings, tasks: [])
-                store.cloudToken = nil
-                store.isSigningInToCloud = true
-                store.cloudAuthSession = DeviceAuthStartResponse(
-                    deviceCode: "fixture", userCode: "VAPR-1234", verificationUrl: "https://vapor.town/device",
-                    expiresAtMs: (baseNow + 600) * 1_000, interval: 3
-                )
                 return AnyView(makeRoot(store: store))
             }),
             ("12-browser-existing-tabs.png", {
@@ -178,8 +151,7 @@ enum SnapshotRenderer {
                     nowSecs: baseNow,
                     page: .pool,
                     tasks: tasks,
-                    dispatchPrompt: "Inspect the router\nCheck the recovery path\nSummarize the findings",
-                    selectedProject: "0thernet-oh-pin-20261119"
+                    dispatchPrompt: "Inspect the router\nCheck the recovery path\nSummarize the findings"
                 )
                 precondition(tasks.filter { $0.state == .waiting || $0.state == .failed }.count == 4)
                 precondition(tasks.filter { $0.state == .working || $0.state == .launching }.count == 4)
@@ -190,7 +162,6 @@ enum SnapshotRenderer {
                     nowSecs: baseNow,
                     page: .pool,
                     tasks: [],
-                    selectedProject: nil,
                     browserTabs: []
                 )
                 let coordinator = VaporOverlayCoordinator()
@@ -379,59 +350,16 @@ enum SnapshotRenderer {
                 let store = makeStore(
                     nowSecs: baseNow,
                     page: .pool,
-                    tasks: sampleNeedsYouTasks(nowSecs: baseNow),
-                    selectedProject: "vapor"
+                    tasks: sampleNeedsYouTasks(nowSecs: baseNow)
                 )
                 return AnyView(makeRoot(store: store))
-            }),
-            ("18-project-picker-open.png", {
-                let store = makeStore(
-                    nowSecs: baseNow,
-                    page: .pool,
-                    tasks: sampleNeedsYouTasks(nowSecs: baseNow),
-                    selectedProject: nil
-                )
-                store.state.projects = sampleProjectsWithWorktrees()
-                let coordinator = VaporOverlayCoordinator()
-                coordinator.open(
-                    id: "dispatch.project",
-                    anchorRect: CGRect(x: 12, y: 48, width: 64, height: 22),
-                    minWidth: ProjectPickerMenu.minWidth,
-                    maxWidth: ProjectPickerMenu.maxWidth,
-                    alignment: .leading,
-                    items: ProjectPickerMenu.items(store: store, query: ""),
-                    search: ProjectPickerMenu.search(store: store)
-                )
-                return AnyView(makeRoot(store: store, overlayCoordinator: coordinator))
-            }),
-            ("19-project-picker-search.png", {
-                let store = makeStore(
-                    nowSecs: baseNow,
-                    page: .pool,
-                    tasks: [],
-                    selectedProject: nil
-                )
-                store.state.projects = sampleProjectsWithWorktrees()
-                let coordinator = VaporOverlayCoordinator()
-                coordinator.open(
-                    id: "dispatch.project",
-                    anchorRect: CGRect(x: 12, y: 48, width: 64, height: 22),
-                    minWidth: ProjectPickerMenu.minWidth,
-                    maxWidth: ProjectPickerMenu.maxWidth,
-                    alignment: .leading,
-                    items: ProjectPickerMenu.items(store: store, query: ""),
-                    search: ProjectPickerMenu.search(store: store)
-                )
-                coordinator.query = "mac"
-                return AnyView(makeRoot(store: store, overlayCoordinator: coordinator))
             }),
             ("21-composer-attachments.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
                     page: .pool,
                     tasks: sampleNeedsYouTasks(nowSecs: baseNow),
-                    dispatchPrompt: "Compare the failing screenshot with the design and fix the spacing.\nKeep the change to the header.",
-                    selectedProject: "vapor-mac"
+                    dispatchPrompt: "Compare the failing screenshot with the design and fix the spacing.\nKeep the change to the header."
                 )
                 store.composerAttachments = [
                     ComposerAttachment(kind: .image, path: "/tmp/vapor/Screenshot 2026-01-02 at 10.14.22.png"),
@@ -446,8 +374,7 @@ enum SnapshotRenderer {
                     nowSecs: baseNow,
                     page: .pool,
                     tasks: sampleNeedsYouTasks(nowSecs: baseNow),
-                    dispatchPrompt: Array(repeating: "Keep typing until the prompt has to scroll inside itself.", count: 14).joined(separator: "\n"),
-                    selectedProject: "vapor-mac"
+                    dispatchPrompt: Array(repeating: "Keep typing until the prompt has to scroll inside itself.", count: 14).joined(separator: "\n")
                 )
                 store.composerAttachments = [
                     ComposerAttachment(kind: .image, path: "/tmp/vapor/pasted.png", displayName: "Pasted image"),
@@ -590,7 +517,7 @@ enum SnapshotRenderer {
         let size = MainWindowMetrics.defaultSize
         let store = makeStore(
             nowSecs: baseNow, page: .pool,
-            tasks: mainWindowTasks(nowSecs: baseNow), selectedProject: "vapor"
+            tasks: mainWindowTasks(nowSecs: baseNow)
         )
         let model = MainWindowModel(defaults: nil)
         model.syncSelection(store)
@@ -686,7 +613,7 @@ enum SnapshotRenderer {
     private static func mainWindowSpecs(baseNow: UInt64) -> [WindowSpec] {
         let size = MainWindowMetrics.defaultSize
         func store(_ tasks: [TaskRecord]) -> PoolStore {
-            makeStore(nowSecs: baseNow, page: .pool, tasks: tasks, selectedProject: "vapor")
+            makeStore(nowSecs: baseNow, page: .pool, tasks: tasks)
         }
         return [
             ("30-main-needs-you.png", size, {
@@ -795,6 +722,23 @@ enum SnapshotRenderer {
                     model.showSettings(.general)
                 }
             }),
+            ("10-cloud-sign-in-recovery.png", size, {
+                let s = store([])
+                s.cloudToken = nil
+                s.errorMessage = "Your sign-in expired. Sign in again to reconnect."
+                precondition(!s.isSignedInToCloud)
+                return makeMainWindow(store: s) { model, _ in model.showSettings(.general) }
+            }),
+            ("11-cloud-device-approval.png", size, {
+                let s = store([])
+                s.cloudToken = nil
+                s.isSigningInToCloud = true
+                s.cloudAuthSession = DeviceAuthStartResponse(
+                    deviceCode: "fixture", userCode: "VAPR-1234", verificationUrl: "https://vapor.town/device",
+                    expiresAtMs: (baseNow + 600) * 1_000, interval: 3
+                )
+                return makeMainWindow(store: s) { model, _ in model.showSettings(.general) }
+            }),
             ("38-main-offline.png", size, {
                 let s = store([])
                 s.state.connection = .disconnected
@@ -879,16 +823,12 @@ enum SnapshotRenderer {
     static func makeRoot(
         store: PoolStore,
         overlayCoordinator: VaporOverlayCoordinator = VaporOverlayCoordinator(),
-        canCheckForUpdates: Bool = false,
         addAccountInitialLabel: String = ""
     ) -> some View {
         RootPopoverView(
             store: store,
             overlayCoordinator: overlayCoordinator,
-            canCheckForUpdates: canCheckForUpdates,
-            addAccountInitialLabel: addAccountInitialLabel,
-            onCheckForUpdates: {},
-            onQuit: {}
+            addAccountInitialLabel: addAccountInitialLabel
         )
     }
 
@@ -999,8 +939,7 @@ enum SnapshotRenderer {
             nowSecs: nowSecs,
             page: .pool,
             tasks: sampleNeedsYouTasks(nowSecs: nowSecs),
-            dispatchPrompt: "Match the header to these screenshots.",
-            selectedProject: "vapor-mac"
+            dispatchPrompt: "Match the header to these screenshots."
         )
         store.composerAttachments = (1...count).map {
             ComposerAttachment(kind: .image, path: "/tmp/vapor/pasted-\($0).png", displayName: "Pasted image")
@@ -1013,7 +952,6 @@ enum SnapshotRenderer {
         page: PopoverPage,
         tasks: [TaskRecord],
         dispatchPrompt: String = "",
-        selectedProject: String? = nil,
         browserTabs: [BrowserTab]? = nil,
         mode: RelayConnectionMode? = nil,
         daemonVersion: String = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
@@ -1029,7 +967,6 @@ enum SnapshotRenderer {
         store.nowSecs = nowSecs
         store.page = page
         store.dispatchPrompt = dispatchPrompt
-        store.selectedProject = selectedProject
         store.localDaemonPath = "/usr/local/bin/vapord"
         store.selectedProvider = .claude
         store.daemonVersion = daemonVersion

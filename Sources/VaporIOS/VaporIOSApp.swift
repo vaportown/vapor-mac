@@ -100,8 +100,8 @@ struct VaporIOSApp: App {
                     IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            VaporSurfaceTabBar(selected: selected, sessions: store.state.filteredTasks.filter { $0.state.isActive }.count,
-                               needsYou: store.state.filteredTasks.filter(\.needsYou).count) { tab in
+            IOSTabBar(selected: selected, sessions: store.state.filteredTasks.filter { $0.state.isActive }.count,
+                       needsYou: store.state.filteredTasks.filter(\.needsYou).count) { tab in
                 switch tab {
                 case .sessions: store.selectedTab = .tasks
                 case .pool: store.selectedTab = .pool

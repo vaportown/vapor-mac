@@ -3,7 +3,7 @@ import XCTest
 import VaporMacCore
 @testable import VaporApp
 
-/// Registers Carbon hotkeys on keys nobody presses (Control-Option-Shift-Command with
+/// Registers Carbon hotkeys on keys nobody presses (Command-Control-Option-Shift with
 /// F17 to F19), opens no window, and releases them before returning.
 @MainActor
 final class GlobalHotkeyRebindTests: XCTestCase {
