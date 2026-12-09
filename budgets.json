@@ -6,7 +6,7 @@
       "max": 3500,
       "unit": "ms",
       "goal": 1500,
-      "note": "Warm swift test --skip-build --filter VaporMacCoreTests wall-clock duration on Linux (ratcheted 12000 -> 3500 ms; measured 1.69s)."
+      "note": "Wall-clock run of the built VaporMacCoreTests classes on Linux, with the build, discovery, and test log outside the span; the fastest of up to three runs is judged (ratcheted 12000 -> 3500 ms)."
     },
     "reducer_event_us_p99": {
       "max": 35,
