@@ -338,6 +338,16 @@ final class ApprovalsTests: XCTestCase {
         let older = try JSONDecoder().decode(PoolEvent.self, from: Data(json.replacingOccurrences(of: "\"outcome\": \"continued\"", with: "\"extra\": 1").utf8))
         guard case .nativeSessionCopied(let earlier) = older else { return XCTFail() }
         XCTAssertEqual(earlier.outcome, .continued)
+        XCTAssertEqual(ApprovalPresentation.copyOutcome(later), "Vapor made a copy")
+
+        // A copy whose id the wrapper never found reads without one.
+        let unfound = try JSONDecoder().decode(PoolEvent.self, from: Data(json.replacingOccurrences(of: "\"0f8e6c1a-bbbb-4bbb-8ccc-0123456789ab\"", with: "null").utf8))
+        guard case .nativeSessionCopied(let noId) = unfound else { return XCTFail() }
+        XCTAssertNil(noId.toId)
+
+        // A later report of the same copy replaces its row instead of adding one.
+        _ = PoolReducer.reduce(state: &state, event: unfound, nowSecs: 1_014)
+        XCTAssertEqual(state.activity(for: task()).count, 3)
     }
 
     func testASwitchReasonIsOneLineAndAbsentWhenEmpty() throws {

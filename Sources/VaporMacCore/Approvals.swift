@@ -260,7 +260,8 @@ public struct SessionActivityEntry: Equatable, Hashable, Sendable, Identifiable 
     }
 }
 
-/// The approvals and switches each wrapper session has seen since the app connected.
+/// The approvals, switches, and native session copies each wrapper session has seen since
+/// the app connected.
 ///
 /// Bounded: each session keeps its newest `perSessionLimit` rows, and the whole log at most
 /// `sessionLimit` sessions, so a long-lived app holds a fixed amount.
@@ -312,8 +313,13 @@ public struct SessionActivityLog: Equatable, Sendable {
     public mutating func apply(_ copy: NativeSessionCopy, hostId: String?) {
         let key = SessionKey(hostId: hostId, sessionId: copy.sessionId)
         var rows = copies[key] ?? []
-        guard !rows.contains(copy) else { return }
-        rows.append(copy)
+        // A later report of the same copy replaces the row, which keeps its identity.
+        let id = SessionActivityEntry(kind: .copied(copy)).id
+        if let at = rows.firstIndex(where: { SessionActivityEntry(kind: .copied($0)).id == id }) {
+            rows[at] = copy
+        } else {
+            rows.append(copy)
+        }
         if rows.count > Self.perSessionLimit {
             rows.sort { $0.copiedAtSecs < $1.copiedAtSecs }
             rows.removeFirst(rows.count - Self.perSessionLimit)
@@ -443,7 +449,8 @@ public enum ApprovalPresentation {
         switch copy.outcome {
         case .continued: return "Vapor copied the session's history"
         case .removed: return "Vapor removed an unused copy"
-        case .kept, .unknown: return "Vapor left a copy in place"
+        case .kept: return "Vapor left a copy in place"
+        case .unknown: return "Vapor made a copy"
         }
     }
 
@@ -452,7 +459,8 @@ public enum ApprovalPresentation {
         switch copy.outcome {
         case .continued: return "Copied from another login to \(label(copy.accountId)) (\(copy.provider.displayName))"
         case .removed: return "On \(label(copy.accountId)), which the switch passed over"
-        case .kept, .unknown: return "On \(label(copy.accountId)), which the switch passed over, kept because Vapor could not show it was unused"
+        case .kept: return "On \(label(copy.accountId)), which the switch passed over, kept because Vapor could not show it was unused"
+        case .unknown: return "On \(label(copy.accountId)) (\(copy.provider.displayName))"
         }
     }
 }

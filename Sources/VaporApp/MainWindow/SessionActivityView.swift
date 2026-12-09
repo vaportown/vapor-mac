@@ -3,7 +3,8 @@ import VaporMacCore
 import VaporUI
 
 /// What Vapor did in one session, newest first: the requests it approved or left for the
-/// person, and the moves to another harness. Rows Vapor acted on by itself carry the Vapor
+/// person, the moves to another harness, and the copies of a native session it had the
+/// client make. Rows Vapor acted on by itself carry the Vapor
 /// mark, so a person can see where the session was moved along without them.
 /// spec[impl session.switch.shown]
 struct SessionActivityView: View {
@@ -196,6 +197,6 @@ struct SessionActivityView: View {
         }
         .padding(.vertical, 7)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("vapor.main.detail.activity.copy.\(copy.accountId)")
+        .accessibilityIdentifier("vapor.main.detail.activity.\(entry.id)")
     }
 }
