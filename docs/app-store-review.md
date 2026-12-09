@@ -13,7 +13,7 @@ Vapor for iOS is a free, login-required companion to Vapor for Mac. It sells not
 >
 > Deleting the vapor.town account: open Settings and tap the delete button at the bottom. The person types their email to confirm; the app calls vapor.town, which deletes the vapor.town account and its data, ends any subscription, and signs out every device.
 >
-> Vapor for iOS is a free companion to a paid service people use on their Mac (guideline 3.1.3(f), free stand-alone apps, and 3.1.3(b), multiplatform services). In every storefront it shows no prices, no purchase wording, and no link to buy. An account without Cloud Relay sees only "This vapor.town account doesn't include Cloud Relay."
+> Vapor for iOS is a free companion to a paid service people use on their Mac (guideline 3.1.3(f), free stand-alone apps, and 3.1.3(b), multiplatform services). In every storefront it shows no prices, no purchase wording, and no link to buy. A vapor.town account without Cloud Relay sees only "This vapor.town account doesn't include Cloud Relay."
 
 ## Owner work before the first submission
 

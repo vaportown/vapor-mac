@@ -69,7 +69,7 @@ struct IOSDeleteAccountView: View {
         let flow = store.accountDeletion
         let deleting = flow.phase == .deleting
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "Delete account", cancelTitle: "Cancel",
+            IOSSheetHeader(title: "Delete vapor.town account", cancelTitle: "Cancel",
                            onCancel: { if !deleting { store.accountDeletion.cancel() } }) {
                 if deleting { ProgressView().tint(VaporTheme.inkMuted) }
             }

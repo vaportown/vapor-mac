@@ -14,7 +14,7 @@ public enum CompanionStorePolicy {
 
     /// The empty state before any Mac is connected: the companion needs Vapor on a Mac.
     public static let noMacsTitle = "No Macs connected yet"
-    public static let noMacsMessage = "Vapor for iOS shows the sessions on your Macs. Install Vapor on your Mac from vapor.town and sign in there with this same account. Your Mac appears here once it's online."
+    public static let noMacsMessage = "Vapor for iOS shows the sessions on your Macs. Install Vapor on your Mac from vapor.town and sign in there with this same vapor.town account. Your Mac appears here once it's online."
 
     /// True in the App Store build. Every shared view there shows `noAccessMessage` for a 402,
     /// because the relay's own text names a price.
