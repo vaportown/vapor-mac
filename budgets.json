@@ -15,10 +15,10 @@
       "note": "p99 PoolReducer.reduce() latency across 1,000 mixed snapshot/limitHit/resetEligible events (ratcheted 250 -> 50 -> 35 us; measured 7.29 us)."
     },
     "compose_test_ms": {
-      "max": 30000,
+      "max": 2900,
       "unit": "ms",
       "suite": "VaporMacComposeTests",
-      "note": "Provisional while CI is measured."
+      "note": "Wall-clock run of the built VaporMacComposeTests classes on Linux in their own CI step (scripts/check-suite-budget.py), outside core_test_ms; the fastest of up to three runs is judged. Set to 1.5 times the slowest CI reading: AMD EPYC 7763 1927 and 1877 ms, AMD EPYC 9V45 877 ms."
     },
     "grid_arrange_ms_p99": {
       "max": 3,
