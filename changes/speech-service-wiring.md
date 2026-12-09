@@ -1,2 +1,0 @@
-- An update no longer relaunches Vapor while you are dictating: it waits until your words are in the prompt (and sent, if you asked), says "Vapor will relaunch when dictation finishes", and asks again after 30 minutes. A paused dictation does not hold it, and the prompt you were writing comes back after the relaunch.
-- Plugin views can no longer ask for the microphone or the camera; the request is refused without a prompt.

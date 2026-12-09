@@ -2,6 +2,16 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.6
+
+- Vapor for iOS can delete your vapor.town account from Settings after you type its email.
+- Vapor for iOS shows no prices or purchase links, and its first screen explains that it needs Vapor set up on your Mac.
+- Vapor for iOS Settings shows your vapor.town account's email.
+- Vapor for iOS returns to sign-in when the device sign-in expires, and asks for an update when vapor.town no longer supports the installed version.
+- A session's activity shows when Vapor left the session's history it had placed on a harness, because it could not show the history was unused.
+- An update no longer relaunches Vapor while you are dictating: it waits until your words are in the prompt (and sent, if you asked), says "Vapor will relaunch when dictation finishes", and asks again after 30 minutes. A paused dictation does not hold it, and the prompt you were writing comes back after the relaunch.
+- Plugin views can no longer ask for the microphone or the camera; the request is refused without a prompt.
+
 ## 0.14.5
 
 - Vapor 0.14.4 was not published: its release build stopped while bundling the speech service. This release carries everything listed under 0.14.4.
