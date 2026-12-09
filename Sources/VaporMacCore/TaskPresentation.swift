@@ -239,17 +239,23 @@ public enum TaskPresentation {
     /// Where the session's pull request stands. `nil` for a landing that was given up on or
     /// is in a phase this build does not know, so the row says what the session last did.
     public static func landingText(_ landing: TaskLanding) -> String? {
+        let detail = oneLine(landing.detail)
         switch landing.phase {
-        case .checking, .merging:
+        case .checking:
+            // While it watches, vapord gives a reason only once the checks passed and no
+            // merge follows: watch only, a draft, the hold label, or a merge the forge refused.
+            if !detail.isEmpty { return "Landing #\(landing.pr) · \(detail)" }
             guard landing.checksTotal > 0 else { return "Landing #\(landing.pr)" }
             return "Landing #\(landing.pr) · \(landing.checksPassed)/\(landing.checksTotal) checks"
+        case .merging:
+            return "Landing #\(landing.pr) · merge queued"
         case .failed:
-            let detail = oneLine(landing.detail)
             return "Landing #\(landing.pr) · \(detail.isEmpty ? "a check failed" : detail)"
         case .merged:
-            return "Merged #\(landing.pr)"
+            // The reason here is a check that failed after the merge.
+            return detail.isEmpty ? "Merged #\(landing.pr)" : "Merged #\(landing.pr) · \(detail)"
         case .advisory:
-            return "Merged #\(landing.pr) · checks still running"
+            return "Merged #\(landing.pr) · checks running"
         case .abandoned, .unknown:
             return nil
         }

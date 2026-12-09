@@ -508,6 +508,7 @@ enum SnapshotRenderer {
         #endif
         writtenPaths.append(contentsOf: try renderOnboarding(to: dirURL, baseNow: baseNow))
         writtenPaths.append(contentsOf: try renderMainWindowChrome(to: dirURL, baseNow: baseNow))
+        writtenPaths.append(contentsOf: try renderLanding(to: dirURL, baseNow: baseNow))
         return writtenPaths
     }
 

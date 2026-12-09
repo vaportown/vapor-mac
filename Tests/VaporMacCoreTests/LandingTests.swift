@@ -145,13 +145,20 @@ final class LandingTests: XCTestCase {
             )
         }
         XCTAssertEqual(status("checking"), "Landing #84 · 3/5 checks")
-        XCTAssertEqual(status("merging", passed: 5), "Landing #84 · 5/5 checks")
+        XCTAssertEqual(status("merging", passed: 5), "Landing #84 · merge queued")
+        // Checks that passed with no merge to follow say why, in place of the count.
+        XCTAssertEqual(status("checking", passed: 5, detail: "checks passed"), "Landing #84 · checks passed")
+        XCTAssertEqual(status("checking", passed: 5, detail: "the merge could not be queued"),
+                       "Landing #84 · the merge could not be queued")
+        XCTAssertEqual(status("checking", passed: 5, detail: "draft"), "Landing #84 · draft")
+        XCTAssertEqual(status("merged", detail: "CodeQL failed after the merge"),
+                       "Merged #84 · CodeQL failed after the merge")
         XCTAssertEqual(status("checking", passed: 0, total: 0), "Landing #84")
         XCTAssertEqual(status("failed", detail: "lint failed on 1a2b3c4"), "Landing #84 · lint failed on 1a2b3c4")
         XCTAssertEqual(status("failed", detail: "lint\n  failed"), "Landing #84 · lint failed")
         XCTAssertEqual(status("failed"), "Landing #84 · a check failed")
         XCTAssertEqual(status("merged"), "Merged #84")
-        XCTAssertEqual(status("advisory"), "Merged #84 · checks still running")
+        XCTAssertEqual(status("advisory"), "Merged #84 · checks running")
         // Given up on, or a phase from a newer daemon: the row says what the session last did.
         XCTAssertEqual(status("abandoned"), "Waiting for your next message")
         XCTAssertEqual(status("rebasing"), "Waiting for your next message")
