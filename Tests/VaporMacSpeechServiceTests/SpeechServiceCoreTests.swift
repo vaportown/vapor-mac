@@ -350,6 +350,26 @@ final class SpeechServiceCoreTests: XCTestCase {
         var random = SeededGenerator(state: 2_024)
         var refusedAttaches = 0
         defer { XCTAssertGreaterThan(refusedAttaches, 1_000, "the runs tried many attaches") }
+        // Every run starts from `setUp`, which mints the same capability and the same secrets,
+        // so the lines that carry them are encoded once. The core still reads every line off the
+        // wire, and each run checks that its secrets are the ones these lines were built from.
+        func line(_ request: SpeechAppRequest) -> [UInt8] { Array(SpeechWire.encode(request).dropLast()) }
+        setUp()
+        var firstSecrets = SeededGenerator(state: 12), twinFirstSecrets = SeededGenerator(state: 13)
+        let old = SpeechSessionSecret.mint(using: &firstSecrets).wireText
+        let twinSecret = SpeechSessionSecret.mint(using: &twinFirstSecrets).wireText
+        let hello = line(.hello(version: 1, capability: capability.wireText))
+        let start = line(.start(request: 1, recording: "rec_01JLIVE", mode: .meeting))
+        let appAttach = line(.attach(version: 1, session: old)), twinAttach = line(.attach(version: 1, session: twinSecret))
+        let appPause = line(.pause(request: 2, reason: .toggle))
+        // A peer's lines; the two with a wrong secret are filled in each run.
+        var lines: [[UInt8]] = [
+            .attach(version: 1, session: nil), .attach(version: 1, session: old), .attach(version: 1, session: nil),
+            .attach(version: 1, session: twinSecret), .attach(version: 2, session: nil),
+            .hello(version: 1, capability: capability.wireText), .hello(version: 1, capability: ""),
+            .start(request: 3, recording: "rec_01JOTHER", mode: .prompt), .pause(request: 4, reason: .toggle),
+            .pause(request: 5, reason: .appClosed), .resume(request: 6), .finish(request: 7), .status(request: 8),
+        ].map(line)
         for run in 0..<300 {
             defer { refusedAttaches += core.refusedAttaches }
             setUp()
@@ -362,24 +382,24 @@ final class SpeechServiceCoreTests: XCTestCase {
                 body(core, recorder)
                 body(twin, twinRecorder)
             }
-            var twinIssued: [SpeechSessionSecret] = []
-            attachApp(a)
-            _ = twin.connected(a)
-            if case .send(_, .welcome(_, let session, _))? = twin.received(a, line: Array(SpeechWire.encode(.hello(version: 1, capability: capability.wireText)).dropLast())).first {
-                twinIssued.append(SpeechSessionSecret(wireText: session)!)
-            }
-            both { core, _ in _ = core.received(a, line: Array(SpeechWire.encode(.start(request: 1, recording: "rec_01JLIVE", mode: .meeting)).dropLast())) }
+            guard core.connected(a).isEmpty, twin.connected(a).isEmpty,
+                  core.received(a, line: hello) == [.send(a, .welcome(version: 1, session: old, recording: nil))],
+                  twin.received(a, line: hello) == [.send(a, .welcome(version: 1, session: twinSecret, recording: nil))],
+                  core.phase == .attached
+            else { return XCTFail("run \(run): the app did not attach with the secrets the lines carry") }
+            both { core, _ in _ = core.received(a, line: start) }
             // The app reconnects once with its secret, so an old secret exists to replay.
-            let old = issued.last!.wireText
             _ = core.connected(b)
-            _ = say(b, .attach(version: 1, session: old))
+            _ = core.received(b, line: appAttach)
             _ = twin.connected(b)
-            _ = twin.received(b, line: Array(SpeechWire.encode(.attach(version: 1, session: twinIssued.last!.wireText)).dropLast()))
-            if run % 2 == 1 { both { core, _ in _ = core.received(b, line: Array(SpeechWire.encode(.pause(request: 2, reason: .toggle)).dropLast())) } }
+            _ = twin.received(b, line: twinAttach)
+            if run % 2 == 1 { both { core, _ in _ = core.received(b, line: appPause) } }
             if orphaned { both { core, _ in _ = core.disconnected(b) } }
             let app = core.appConnection
             var wrong = SeededGenerator(state: UInt64(run) + 5_000)
             let wrongSecret = SpeechSessionSecret.mint(using: &wrong).wireText
+            lines[2] = line(.attach(version: 1, session: wrongSecret))
+            lines[6] = line(.hello(version: 1, capability: wrongSecret))
             var peers: [SpeechConnectionId] = []
             for step in 0..<40 {
                 let roll = Int(random.next() % 14)
@@ -389,13 +409,6 @@ final class SpeechServiceCoreTests: XCTestCase {
                     continue
                 }
                 let peer = peers[Int(random.next() % UInt64(peers.count))]
-                let requests: [SpeechAppRequest] = [
-                    .attach(version: 1, session: nil), .attach(version: 1, session: old), .attach(version: 1, session: wrongSecret),
-                    .attach(version: 1, session: twinIssued.last!.wireText), .attach(version: 2, session: nil),
-                    .hello(version: 1, capability: capability.wireText), .hello(version: 1, capability: wrongSecret),
-                    .start(request: 3, recording: "rec_01JOTHER", mode: .prompt), .pause(request: 4, reason: .toggle),
-                    .pause(request: 5, reason: .appClosed), .resume(request: 6), .finish(request: 7), .status(request: 8),
-                ]
                 var outputs: [SpeechServiceOutput]
                 switch roll {
                 case 13: outputs = core.disconnected(peer); peers.removeAll { $0 == peer }
@@ -407,8 +420,8 @@ final class SpeechServiceCoreTests: XCTestCase {
                                    twinOutputs.contains { if case .exit = $0 { return true } else { return false } }, "run \(run) step \(step)")
                 default:
                     // Half the lines are handshakes, the first line a peer must send.
-                    let pick = random.next() % 2 == 0 ? Int(random.next() % 7) : Int(random.next() % UInt64(requests.count))
-                    outputs = say(peer, requests[pick])
+                    let pick = random.next() % 2 == 0 ? Int(random.next() % 7) : Int(random.next() % UInt64(lines.count))
+                    outputs = core.received(peer, line: lines[pick])
                 }
                 for output in outputs {
                     switch output {

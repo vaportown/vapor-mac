@@ -9,13 +9,20 @@ the overhead budget has the same name with `_overhead` before `_ms`. Either may 
 absent from budgets.json. A budget belongs to the run whose SUITE matches its "suite"
 field, which defaults to VaporMacCoreTests.
 
-The target runs three times. Hosted runners stall a process in 100 ms steps, and a
-stall lands in a different test class each run, so the class-sum figure adds up, over
+The target runs three times. On Linux, XCTest waits for each test's async set-up and
+tear-down in 100 ms run-loop slices and can miss the wake-up, so a test can read a 100 ms
+step it did not spend. Such a stall usually lands in a different test class each run, so the class-sum figure adds up, over
 the test classes, each class's fastest time across the three runs: a stall is dropped,
 and a real regression is in every run. The overhead figure is the time outside test classes
 (process start, XCTest set-up, gaps between classes, exit): the smallest, across the
 runs, of a run's wall time minus its own class sum. PERF_METRIC lines are read from the
 first run. A skipped test counts as run, with the time its class reported.
+
+A class-sum budget may set "measure": "test-sum". Its figure is then the sum, over the
+tests, of each test's fastest time across the three runs, read from the per-test lines of
+the XCTest output: a stall counts only if it hits the same test in all three runs. It is
+for suites of many short tests, where a class can carry a stall in every run, and it is
+not comparable with class sums. The overhead figure is the same for both measures.
 
 The build, `swift test`'s package loading, and test discovery are outside every timing.
 Each run writes its log to a file, has 60 s to finish, and its log is printed when it
@@ -41,6 +48,9 @@ CLASS_RESULT = re.compile(
     r"Test Suite '([^']+)' (passed|failed) at [^\n]*\n\s*Executed (\d+) tests?, with "
     r"(?:(\d+) tests? skipped and )?(\d+) failures? \((\d+) unexpected\) in ([0-9.]+) \("
 )
+
+TEST_RESULT = re.compile(r"Test Case '([^'/]+)\.([^'./]+)' (?:passed|failed|skipped) \(([0-9.]+) seconds\)")
+TEST_SUM = "test-sum"
 
 
 def runner_cpu():
@@ -82,6 +92,39 @@ def class_times(log, classes):
         elif name in short:
             times[name] = float(seconds) * 1000
     return times, total
+
+
+def test_times(log, classes):
+    """Each test's ms in one run's log, keyed "Class.test", for the listed classes only."""
+    short = {c.split(".", 1)[1] for c in classes}
+    return {f"{cls}.{name}": float(seconds) * 1000
+            for cls, name, seconds in TEST_RESULT.findall(log) if cls in short}
+
+
+def test_sum(runs, classes):
+    """(sum over tests of each test's fastest ms, {test: [ms per run]}, tests missing from a run)."""
+    per_test, missing = {}, set()
+    logs = [test_times(log, classes) for _, _, log, _ in runs]
+    for times in logs:
+        for name, ms in times.items():
+            per_test.setdefault(name, []).append(ms)
+    for name, values in per_test.items():
+        if len(values) != len(logs):
+            missing.add(name)
+    return round(sum(min(v) for v in per_test.values())), per_test, sorted(missing)
+
+
+def per_test_problems(per_test, missing, listing, suite):
+    """Why a test sum cannot be trusted: listed tests without a time in every run, or times for unlisted tests."""
+    listed = {name.split(".", 1)[1].replace("/", ".") for name in listed_tests(listing, suite)}
+    problems = []
+    absent = sorted((listed - set(per_test)) | (set(missing) & listed))
+    unlisted = sorted(set(per_test) - listed)
+    if absent:
+        problems.append(f"no per-test time in every run for {', '.join(absent)}")
+    if unlisted:
+        problems.append(f"per-test times for tests not in the listing: {', '.join(unlisted)}")
+    return problems
 
 
 def check_run(run, classes, listed_count):
@@ -229,9 +272,19 @@ def main(argv):
         passed = False
     else:
         class_sum, overhead, per_class, per_run = figures(runs, classes)
-        measured = {key: float(class_sum), overhead_key(key): float(overhead)}
+        by_test = mine.get(key, {}).get("measure") == TEST_SUM
+        figure_line = []
+        if by_test:
+            tests_sum, per_test, missing = test_sum(runs, classes)
+            problems = per_test_problems(per_test, missing, listing, suite)
+            figure_line = [f"`{key}` is a test sum (each test's fastest run, summed over tests): {tests_sum} ms. "
+                           "It is not comparable with class-sum figures.", ""]
+        measured = {key: float(tests_sum if by_test else class_sum), overhead_key(key): float(overhead)}
         measured.update(perf_metrics(runs[0][2]))
         rows, failed = budget_rows(budgets, measured, suite)
+        if problems:
+            rows.append("| per-test times | **" + "; ".join(problems) + "** | | | FAIL |")
+            failed = True
         passed = not failed
         lines += [
             "| Run | Wall | Class sum | Overhead |",
@@ -241,6 +294,7 @@ def main(argv):
             f"Class sum (each class's fastest run): {class_sum} ms. Overhead (smallest run): {overhead} ms. "
             f"Skipped tests: {skipped(runs, classes)}, counted as run. PERF_METRIC values are from run 1.",
             "",
+            *figure_line,
             "| Metric | Actual | Max Budget | Burn-Down Goal | Status |",
             "| :--- | ---: | ---: | ---: | :---: |",
             *rows,
