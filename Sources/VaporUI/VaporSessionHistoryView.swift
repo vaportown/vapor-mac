@@ -26,7 +26,7 @@ public struct VaporSessionHistoryView: View {
                 #if os(iOS)
                 let temporary: Bool
                 switch error {
-                case VaporClientError.transportUnavailable: temporary = true
+                case let failure as VaporClientError where failure.isTemporaryTransportFailure: temporary = true
                 case VaporClientError.httpError(let status, _) where status == 503 || status == 504: temporary = true
                 default: temporary = false
                 }

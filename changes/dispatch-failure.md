@@ -1,0 +1,8 @@
+- A prompt that `vapord` took but did not answer in time now reads `No answer yet · the session may still open`. When the session opens, the row turns into it instead of showing beside it.
+- Error text tells a request that timed out apart from a daemon that could not be reached, and names `vapord` on this Mac or vapor.town instead of "the configured host".
+- Click a queued or failed prompt to read all of it: the whole prompt, the whole error, where it was aimed, and Retry, Edit, Dismiss, and Copy error.
+- A queued prompt counts its seconds and says when it is taking longer than usual.
+- Drag the line between the session grid and the panel to resize them. Double-click it to go back to the automatic width.
+- While `vapord` is slow, Vapor asks it for usage less often and says `vapord is answering slowly` in the window footer and the menu bar panel.
+- Error banners say what failed, such as `Couldn't open this session in Rex`.
+- A prompt with no session yet is kept when Vapor quits or updates, and listed again on the next launch.

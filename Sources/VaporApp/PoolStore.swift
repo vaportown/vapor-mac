@@ -74,7 +74,12 @@ final class PoolStore {
         }
     }
     /// Prompts sent but not yet answered, listed as "Queued" the moment they are sent.
-    var pendingDispatches = PendingDispatchLedger()
+    var pendingDispatches = PendingDispatchLedger() {
+        didSet { keepUnsettledDispatches() }
+    }
+    /// Keeps prompts with no session yet across a relaunch.
+    @ObservationIgnored private let dispatchFile: PendingDispatchStore
+    @ObservationIgnored private var keptDispatches: [PendingDispatch] = []
     var page: PopoverPage = .pool
     var workspacePageHandoff: WorkspacePageHandoff?
     var dispatchPrompt = ""
@@ -286,6 +291,11 @@ final class PoolStore {
     var cloudExpiryConfirmDelay: Duration = .seconds(3)
     private var syncUsageTask: Task<Void, Never>?
     private var lastUsageSyncAttemptSecs: UInt64 = 0
+    /// Automatic usage syncs that failed in a row. Each one widens the gap to the next.
+    @ObservationIgnored private var autoSyncFailures = 0
+    /// Daemon requests (dispatch, usage sync) that timed out in a row. Reads can keep
+    /// working meanwhile, so this never marks the connection as down.
+    var daemonTimeouts = 0
     var trailRunways = TrailRunways()
     /// Claude account id to the email its local profile is signed in as.
     var claudeEmails: [String: String] = [:]
@@ -319,7 +329,8 @@ final class PoolStore {
          clearCloudToken: (() -> Void)? = nil, unlinkCloudHost: ((String, DaemonEndpoint) async throws -> Void)? = nil,
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
-         localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil) {
+         localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil,
+         pendingDispatchesURL: URL? = nil) {
         let env = environment ?? ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
         let homeDir = NSHomeDirectory()
@@ -359,6 +370,8 @@ final class PoolStore {
         // The marks file is given by the one caller that runs the real app; every other
         // store (renders, journeys, tests) keeps its marks in memory.
         self.marks = SessionMarksStore(url: marksURL, recorder: self.recorder)
+        // Like the marks, only the real app is given a file for its unsettled prompts.
+        self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder)
 
         if let envStatePath = env["VAPOR_MAC_STATE_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !envStatePath.isEmpty {
@@ -421,6 +434,26 @@ final class PoolStore {
             event: "app_initialized",
             detail: "daemon=\(self.daemonURLString) browser=\(self.browserBaseURL.absoluteString)"
         )
+        if !dispatchFile.restored.isEmpty {
+            var ledger = PendingDispatchLedger()
+            ledger.restore(dispatchFile.restored, interruptedMessage: PendingDispatchFile.interruptedMessage)
+            keptDispatches = ledger.unsettled
+            pendingDispatches = ledger
+            recorder.record(level: .info, event: "dispatch_rows_restored", detail: "rows=\(ledger.pending.count)")
+        }
+    }
+
+    /// Writes the prompts that have no session yet whenever that set changes.
+    private func keepUnsettledDispatches() {
+        let rows = pendingDispatches.unsettled
+        guard rows != keptDispatches else { return }
+        keptDispatches = rows
+        dispatchFile.save(rows)
+    }
+
+    /// Waits for the last write of the unsettled prompts, before the app quits.
+    func flushPendingDispatches() {
+        dispatchFile.flush()
     }
 
     func setPopoverOpen(_ open: Bool) {
@@ -572,6 +605,8 @@ final class PoolStore {
         syncUsageTask?.cancel()
         syncUsageTask = nil
         usageSyncOperation = nil
+        autoSyncFailures = 0
+        daemonTimeouts = 0
         trailRead = nil
         trailRunways = TrailRunways()
         accountInventory = nil
@@ -1136,6 +1171,7 @@ final class PoolStore {
                 pendingDispatches.remove(pending.id)
                 return
             }
+            daemonTimeouts = 0
             var task = resp.task
             if task.hostId == nil { task.hostId = target }
             // Link first, then insert: the session is drawn under the queued row's key from
@@ -1173,11 +1209,36 @@ final class PoolStore {
                 return
             default:
                 message = error.localizedDescription
-                if error is URLError { connectionErrorMessage = message }
+                if Self.isConnectionFailure(error) { connectionErrorMessage = message }
             }
-            pendingDispatches.fail(pending.id, message: message)
-            recorder.record(level: .error, event: "dispatch_task_failed", detail: message,
+            let cause = Self.dispatchFailureCause(error)
+            pendingDispatches.fail(pending.id, message: message, cause: cause)
+            recorder.record(level: .error, event: "dispatch_task_failed", detail: "cause=\(cause.rawValue) \(message)",
                             ms: Int(Date().timeIntervalSince(start) * 1000))
+            if cause == .timedOut { daemonTimeouts += 1 }
+            // The daemon may have taken the prompt after all: look for its session.
+            if cause.mayStillStart { refreshTasksAndProjects() }
+        }
+    }
+
+    /// The request never reached the daemon, so the shown error clears once it connects.
+    private static func isConnectionFailure(_ error: Error) -> Bool {
+        if case VaporClientError.transportUnavailable = error { return true }
+        return error is URLError
+    }
+
+    /// Whether a failed dispatch is a known failure or an unanswered request.
+    static func dispatchFailureCause(_ error: Error) -> PendingDispatch.FailureCause {
+        switch error {
+        case VaporClientError.requestTimedOut: return .timedOut
+        case VaporClientError.transportUnavailable: return .unreachable
+        case let error as URLError:
+            switch error.code {
+            // The request may have been sent before the connection dropped.
+            case .timedOut, .networkConnectionLost: return .timedOut
+            default: return .unreachable
+            }
+        default: return .refused
         }
     }
 
@@ -1193,7 +1254,7 @@ final class PoolStore {
             // Remote Control can bring Rex in front of Vapor's main window.
             NSApp.yieldActivation(to: rexApp)
         }
-        await performBusyAction(eventName: "focus_task") {
+        await performBusyAction(eventName: "focus_task", failure: "Couldn't open this session in Rex") {
             let resp = try await self.client.focusTask(id: task.id, hostId: task.hostId)
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             self.recorder.record(
@@ -1262,7 +1323,7 @@ final class PoolStore {
             // An older daemon has no such route, or its relay does not forward it.
             showNotice(VaporNotice(tone: .warning, message: "Update the Vapor daemon to \(verb) sessions from here."))
         } catch {
-            showNotice(VaporNotice(tone: .warning, message: error.localizedDescription))
+            showNotice(VaporNotice(tone: .warning, message: "Couldn't \(verb) this session: \(error.localizedDescription)"))
             recorder.record(level: .warn, event: "\(event)_failed", detail: error.localizedDescription)
         }
     }
@@ -1299,7 +1360,7 @@ final class PoolStore {
                 recorder.record(level: .warn, event: "rename_task_unsupported", detail: "status=\(statusCode)")
             }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = "Couldn't rename this session: \(error.localizedDescription)"
             recorder.record(level: .error, event: "rename_task_failed", detail: error.localizedDescription)
         }
         return renamed
@@ -1398,8 +1459,11 @@ final class PoolStore {
     func maybeAutoSyncUsage(maxAgeSecs: UInt64 = 45, minAttemptGapSecs: UInt64 = 30) {
         guard case .connected = state.connection, !isSyncingUsage else { return }
         let now = UInt64(Date().timeIntervalSince1970)
+        // Each automatic sync that fails widens the gap, so a daemon that is slow to
+        // answer is not asked again every minute.
+        let gap = max(minAttemptGapSecs, UsageFreshnessFormatter.retryGapSecs(consecutiveFailures: autoSyncFailures))
         if lastUsageSyncAttemptSecs > 0 {
-            if now <= lastUsageSyncAttemptSecs || (now - lastUsageSyncAttemptSecs) < minAttemptGapSecs {
+            if now <= lastUsageSyncAttemptSecs || (now - lastUsageSyncAttemptSecs) < gap {
                 return
             }
         }
@@ -1460,6 +1524,8 @@ final class PoolStore {
         let operation = UUID()
         usageSyncOperation = operation
         isSyncingUsage = true
+        // Asking by hand puts the automatic sync back on its usual schedule.
+        if userInitiated { autoSyncFailures = 0 }
         let startSecs = UInt64(Date().timeIntervalSince1970)
         lastUsageSyncAttemptSecs = startSecs
         let previousLatest = UsageFreshnessFormatter.latestSyncTimestamp(
@@ -1491,6 +1557,8 @@ final class PoolStore {
             }
             let now = UInt64(Date().timeIntervalSince1970)
             nowSecs = now
+            autoSyncFailures = 0
+            daemonTimeouts = 0
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             recorder.record(
                 level: .info,
@@ -1510,11 +1578,14 @@ final class PoolStore {
                 errorMessage = error.localizedDescription
                 return
             }
+            if !userInitiated { autoSyncFailures += 1 }
+            if case VaporClientError.requestTimedOut = error { daemonTimeouts += 1 } else { daemonTimeouts = 0 }
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             recorder.record(
                 level: .warn,
                 event: userInitiated ? "probe_now_failed" : "auto_sync_usage_failed",
-                detail: error.localizedDescription,
+                detail: userInitiated ? error.localizedDescription
+                    : "\(error.localizedDescription) next_in=\(UsageFreshnessFormatter.retryGapSecs(consecutiveFailures: autoSyncFailures))s",
                 ms: elapsedMs
             )
             let currentLatest = UsageFreshnessFormatter.latestSyncTimestamp(
@@ -1526,7 +1597,7 @@ final class PoolStore {
                 showNotice(
                     VaporNotice(
                         tone: .warning,
-                        message: "Usage sync is taking longer than usual — Vapor will update automatically in the background.",
+                        message: "Usage sync is taking longer than usual. Vapor keeps trying in the background.",
                         primaryAction: VaporNoticeAction(label: "Retry") { [weak self] in
                             guard let self, self.connectionMode == targetClient.mode else { return }
                             Task { await self.syncUsage(userInitiated: true, hostId: targetHostId) }
@@ -1705,7 +1776,7 @@ final class PoolStore {
         let start = Date()
         let targetHostId = hostId ?? state.selectedHostId
         let targetClient = client
-        await performBusyAction(eventName: "claim_reset") { [self] in
+        await performBusyAction(eventName: "claim_reset", failure: "Couldn't claim the reset") { [self] in
             var resp = try await targetClient.claimReset(accountId: accountId, hostId: targetHostId)
 
             // Repair only the daemon that owns this captured local target.
@@ -1882,13 +1953,13 @@ final class PoolStore {
     }
 
     func holdAccount(id: String, reason: String? = "Held from Vapor menu bar", hostId: String? = nil) async {
-        await performBusyAction {
+        await performBusyAction(failure: "Couldn't pause routing to this harness") {
             try await self.client.holdAccount(id: id, reason: reason, hostId: hostId ?? self.state.selectedHostId)
         }
     }
 
     func unholdAccount(id: String, hostId: String? = nil) async {
-        await performBusyAction {
+        await performBusyAction(failure: "Couldn't resume routing to this harness") {
             try await self.client.unholdAccount(id: id, hostId: hostId ?? self.state.selectedHostId)
         }
     }
@@ -2303,8 +2374,11 @@ final class PoolStore {
         isBusy = inFlightCount > 0
     }
 
+    /// `failure` names the action in a few words ("Couldn't open this session in Rex"), so
+    /// the banner reads on its own: the transport's message alone does not say what failed.
     private func performBusyAction(
         eventName: String? = nil,
+        failure: String? = nil,
         _ work: @escaping () async throws -> Void
     ) async {
         beginBusy()
@@ -2323,8 +2397,8 @@ final class PoolStore {
                 recorder.record(level: .warn, event: "\(eventName)_unauthorized")
             }
         } catch {
-            errorMessage = error.localizedDescription
-            connectionErrorMessage = error is URLError ? errorMessage : nil
+            errorMessage = failure.map { "\($0): \(error.localizedDescription)" } ?? error.localizedDescription
+            connectionErrorMessage = Self.isConnectionFailure(error) ? errorMessage : nil
             if let eventName {
                 recorder.record(level: .error, event: "\(eventName)_failed", detail: error.localizedDescription)
             }

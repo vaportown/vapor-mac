@@ -143,7 +143,8 @@ struct SessionGridView: View {
         let shown = tasks.filter { !store.pendingDispatches.hides($0) }
         let hidden = total - tasks.count
         VStack(alignment: .leading, spacing: 6) {
-            VaporSectionHeader(header(section.title, count: shown.count + pending.count + hidden),
+            // A prompt that did not start is listed, and is not a session to count.
+            VaporSectionHeader(header(section.title, count: shown.count + pending.filter { !$0.isFailed }.count + hidden),
                                dotColor: section == .pinned ? VaporTheme.inkMuted : nil) {
                 // The archive pages like Recent, so the grid never draws more than a page
                 // of cells it does not need.
@@ -195,6 +196,16 @@ struct SessionGridView: View {
         }
     }
 
+    /// Lines a queued prompt's cell has for its state or its error, under the title.
+    private static func pendingLines(_ density: GridDensity) -> Int {
+        switch density {
+        case .list: return 1
+        case .compact: return 2
+        case .standard: return 4
+        case .large: return 6
+        }
+    }
+
     private func header(_ title: String, count: Int) -> String {
         count > 1 ? "\(title) · \(count)" : title
     }
@@ -222,9 +233,11 @@ struct SessionGridView: View {
             ForEach(items) { item in
                 switch item {
                 case .queued(let pending):
-                    QueuedDispatchRow(pending: pending, store: store, verticalPadding: 8)
+                    QueuedDispatchRow(pending: pending, store: store, verticalPadding: 8,
+                                      metaLines: Self.pendingLines(density), isCell: true,
+                                      isSelected: model.pane == .sessions && model.pendingSelection == pending.id,
+                                      onSelect: { model.selectPending(pending.id, pushCompactDetail: model.compactLayout) })
                         .frame(width: size.width, height: size.height, alignment: .topLeading)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.calloutBg))
                 case .task(let task):
                     SessionCell(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator,
                                 section: section, density: density)

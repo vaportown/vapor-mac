@@ -51,7 +51,7 @@ struct TasksView: View {
         let shown = folds && !showsAllRecent ? Array(items.prefix(TaskPresentation.recentLimit)) : items
 
         VaporSectionHeader(
-            TaskPresentation.header(for: section, count: items.count),
+            TaskPresentation.header(for: section, count: items.count - items.filter(\.isFailedDispatch).count),
             dotColor: section == .needsYou ? VaporTheme.warn : nil
         ) {
             if folds {
@@ -72,7 +72,8 @@ struct TasksView: View {
                 Group {
                     switch item {
                     case .queued(let pending):
-                        QueuedDispatchRow(pending: pending, store: store)
+                        QueuedDispatchRow(pending: pending, store: store,
+                                          onSelect: { store.openMainWindow(selecting: pending.id) })
                     case .task(let task, _):
                         TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
                     }

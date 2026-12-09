@@ -6,11 +6,31 @@ import VaporCoreBindings
 import FoundationNetworking
 #endif
 
+/// Where a daemon request was sent, so a failure can name what did not answer.
+public enum DaemonRoute: Equatable, Hashable, Sendable {
+    /// `vapord` on this Mac.
+    case localDaemon
+    /// A daemon at another address.
+    case remoteDaemon
+    /// A Mac reached through vapor.town.
+    case relay
+}
+
+extension RelayConnectionMode {
+    public var route: DaemonRoute {
+        if isCloudRelay { return .relay }
+        return isLocalLoopback ? .localDaemon : .remoteDaemon
+    }
+}
+
 /// Typed errors returned by `VaporClient` for local `vapord` and `vapor.town` Cloud Relay requests.
 public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
     case invalidURL
     case invalidResponse
-    case transportUnavailable
+    /// No connection was made: nothing reached the daemon.
+    case transportUnavailable(DaemonRoute)
+    /// The request was sent and no answer came back in time. The daemon may still act on it.
+    case requestTimedOut(DaemonRoute)
     case unauthorized
     case subscriptionRequired(upgradeURL: URL?, message: String?)
     case conflict(activeSessions: UInt32)
@@ -20,7 +40,18 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
         switch self {
         case .invalidURL:
             return "Invalid Vapor endpoint URL."
-        case .transportUnavailable: return "The configured host could not be reached."
+        case .transportUnavailable(let route):
+            switch route {
+            case .localDaemon: return "Could not connect to vapord on this Mac. It may not be running."
+            case .remoteDaemon: return "Could not connect to the Vapor daemon at its configured address."
+            case .relay: return "Could not connect to vapor.town."
+            }
+        case .requestTimedOut(let route):
+            switch route {
+            case .localDaemon: return "vapord on this Mac was reached but did not answer in time."
+            case .remoteDaemon: return "The Vapor daemon did not answer in time."
+            case .relay: return "The request through vapor.town timed out before an answer came back."
+            }
         case .invalidResponse:
             return "Invalid response from server."
         case .unauthorized:
@@ -32,6 +63,29 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
         case .httpError(let statusCode, let message):
             return message.isEmpty ? "Server returned HTTP \(statusCode)." : message
         }
+    }
+
+    /// The request never got an answer: the daemon was unreachable or too slow. Trying
+    /// again later can succeed without changing anything.
+    public var isTemporaryTransportFailure: Bool {
+        switch self {
+        case .transportUnavailable, .requestTimedOut: return true
+        default: return false
+        }
+    }
+
+    /// The Rust transport reports every failure to get an answer as `Unavailable` with one
+    /// of three messages. Only this one means the request was sent and went unanswered.
+    static let nativeTimeoutMessage = "HTTP request timed out"
+
+    /// Tells a timeout apart from a connection that was never made.
+    public static func transportFailure(nativeMessage: String, route: DaemonRoute) -> VaporClientError {
+        nativeMessage.contains(nativeTimeoutMessage) ? .requestTimedOut(route) : .transportUnavailable(route)
+    }
+
+    /// A `URLSession` timeout as the same typed error; every other `URLError` is left as it is.
+    public static func transportFailure(_ error: URLError, route: DaemonRoute) -> VaporClientError? {
+        error.code == .timedOut ? .requestTimedOut(route) : nil
     }
 }
 
@@ -706,8 +760,8 @@ public struct VaporClient: Sendable {
                     result = try await surfaceRequestWithOptions(endpoint: mode.surfaceEndpoint(), relay: mode.isCloudRelay,
                         bearer: mode.bearerToken, method: method, path: path, body: body, options: options)
                 }
-            } catch SurfaceError.Unavailable {
-                throw VaporClientError.transportUnavailable
+            } catch SurfaceError.Unavailable(let message) {
+                throw VaporClientError.transportFailure(nativeMessage: message, route: mode.route)
             }
             guard (200..<300).contains(result.status) else {
                 throw Self.classifyHTTPError(statusCode: Int(result.status), data: result.body)
@@ -716,6 +770,14 @@ public struct VaporClient: Sendable {
         }
         #endif
         guard request.url?.scheme != "vapor-unix" else { throw VaporClientError.invalidURL }
+        do {
+            return try await executeWithSession(request, responseLimit: responseLimit)
+        } catch let error as URLError {
+            throw VaporClientError.transportFailure(error, route: mode.route) ?? error
+        }
+    }
+
+    private func executeWithSession(_ request: URLRequest, responseLimit: Int?) async throws -> Data {
         guard let responseLimit else {
             let (data, response) = try await session.data(for: request)
             guard let http = response as? HTTPURLResponse else { throw VaporClientError.invalidResponse }

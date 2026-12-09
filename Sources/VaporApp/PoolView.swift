@@ -106,7 +106,7 @@ struct PoolView: View {
                     Circle()
                         .fill(statusDotColor)
                         .frame(width: 6, height: 6)
-                    if !isConnected {
+                    if !isConnected || store.isDaemonAnsweringSlowly {
                         Text(connectionSubtitle)
                             .font(VaporFont.regular(10.5))
                             .foregroundStyle(VaporTheme.inkMuted)

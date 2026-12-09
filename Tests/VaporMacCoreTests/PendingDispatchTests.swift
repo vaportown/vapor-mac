@@ -15,10 +15,10 @@ final class PendingDispatchTests: XCTestCase {
     }
 
     private func task(_ id: String, prompt: String, createdAt: UInt64 = 1_001, host: String? = nil,
-                      state: TaskState = .launching, origin: TaskOrigin? = nil) -> TaskRecord {
+                      state: TaskState = .launching, origin: TaskOrigin? = nil, headline: String = "") -> TaskRecord {
         TaskRecord(
             id: id, prompt: prompt, title: "", provider: .claude, cwd: "/src/vapor", project: "vapor",
-            rexSession: "vapor", state: state, headline: "", createdAtSecs: createdAt, updatedAtSecs: createdAt,
+            rexSession: "vapor", state: state, headline: headline, createdAtSecs: createdAt, updatedAtSecs: createdAt,
             hostId: host, origin: origin
         )
     }
@@ -176,6 +176,199 @@ final class PendingDispatchTests: XCTestCase {
         let retried = task("t2", prompt: "ship it", createdAt: 1_060)
         replyFirst.reconcile(tasks: [retried, failedTask])
         XCTAssertEqual(replyFirst.rowKey(for: retried), row.id)
+    }
+
+    // MARK: - Unanswered requests
+
+    func testAQueuedRowSaysWhenItIsTakingLong() {
+        let row = queued("slow", at: 1_000)
+        XCTAssertEqual(row.metaLine(nowSecs: 1_009), "vapor · Queued")
+        XCTAssertFalse(row.isSlow(nowSecs: 1_009))
+        XCTAssertEqual(row.metaLine(nowSecs: 1_010), "vapor · Queued · taking longer than usual")
+        XCTAssertTrue(row.isSlow(nowSecs: 1_010))
+        XCTAssertEqual(row.stateLabel, "Queued")
+    }
+
+    func testATimedOutRowSaysTheSessionMayStillOpen() {
+        var ledger = PendingDispatchLedger()
+        let row = queued("slow daemon")
+        ledger.enqueue(row)
+        ledger.fail(row.id, message: "vapord on this Mac was reached but did not answer in time.", cause: .timedOut)
+        let failed = ledger.pending[0]
+        XCTAssertTrue(failed.isFailed)
+        XCTAssertTrue(failed.mayStillStart)
+        XCTAssertFalse(failed.isSlow(nowSecs: 9_999), "only a queued row is slow")
+        XCTAssertEqual(failed.stateLabel, "No answer yet")
+        XCTAssertEqual(failed.metaLine, "vapor · No answer yet · the session may still open")
+        XCTAssertEqual(failed.failureMessage, "vapord on this Mac was reached but did not answer in time.")
+
+        for cause in PendingDispatch.FailureCause.allCases {
+            XCTAssertEqual(cause.mayStillStart, cause == .timedOut || cause == .interrupted, cause.rawValue)
+        }
+    }
+
+    func testALateSessionTurnsTheTimedOutRowIntoItself() {
+        var ledger = PendingDispatchLedger()
+        let row = queued("add a divider", at: 1_000)
+        ledger.enqueue(row)
+        ledger.fail(row.id, message: "no answer", cause: .timedOut)
+        ledger.reconcile(tasks: [])
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), [row.id])
+
+        // The daemon opened the session 90 seconds after the app stopped waiting.
+        let late = task("task-late", prompt: "add a divider", createdAt: 1_150)
+        ledger.reconcile(tasks: [late])
+        XCTAssertTrue(ledger.pending.isEmpty, "one prompt, one row: the session replaces it")
+        XCTAssertEqual(ledger.rowKey(for: late), row.id, "under the same key, so the list changes one row in place")
+        XCTAssertFalse(ledger.hides(late))
+        XCTAssertTrue(ledger.unsettled.isEmpty)
+
+        // The link lasts as long as the session is active, like an answered dispatch.
+        ledger.reconcile(tasks: [task("task-late", prompt: "add a divider", createdAt: 1_150, state: .working)])
+        XCTAssertEqual(ledger.rowKey(for: late), row.id)
+    }
+
+    func testATimeoutAfterTheSessionWasSeenKeepsTheSession() {
+        var ledger = PendingDispatchLedger()
+        let row = queued("ship it", at: 1_000)
+        ledger.enqueue(row)
+        let session = task("t", prompt: "ship it", createdAt: 1_001)
+        ledger.reconcile(tasks: [session])
+
+        // Only the answer was lost: the session is there, so nothing failed.
+        ledger.fail(row.id, message: "no answer", cause: .timedOut)
+        XCTAssertTrue(ledger.pending.isEmpty)
+        XCTAssertEqual(ledger.rowKey(for: session), row.id)
+        XCTAssertFalse(ledger.hides(session))
+        ledger.reconcile(tasks: [session])
+        XCTAssertEqual(ledger.rowKey(for: session), row.id)
+    }
+
+    func testRetryAfterATimeoutNeverAdoptsTheFirstAttemptsSession() {
+        var ledger = PendingDispatchLedger()
+        let row = queued("run the suite", at: 1_000)
+        ledger.enqueue(row)
+        ledger.fail(row.id, message: "no answer", cause: .timedOut)
+
+        // The person retries a minute later, then the first attempt's session shows up.
+        XCTAssertEqual(ledger.requeue(row.id, nowSecs: 1_070)?.phase, .queued)
+        let first = task("t1", prompt: "run the suite", createdAt: 1_002)
+        ledger.reconcile(tasks: [first])
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), [row.id], "the retry is still waiting for its own session")
+        XCTAssertEqual(ledger.rowKey(for: first), first.hostIdentity, "the first attempt's session is its own row")
+
+        let second = task("t2", prompt: "run the suite", createdAt: 1_071)
+        ledger.reconcile(tasks: [second, first])
+        XCTAssertTrue(ledger.visible(selectedHostId: nil).isEmpty)
+        XCTAssertEqual(ledger.rowKey(for: second), row.id)
+        XCTAssertEqual(ledger.rowKey(for: first), first.hostIdentity)
+    }
+
+    func testTwoIdenticalUnansweredPromptsStayTwoRowsUntilEachHasASession() {
+        var ledger = PendingDispatchLedger()
+        let a = queued("run tests", at: 1_000, id: "a")
+        let b = queued("run tests", at: 1_002, id: "b")
+        ledger.enqueue(a)
+        ledger.enqueue(b)
+        ledger.fail("a", message: "no answer", cause: .timedOut)
+        ledger.fail("b", message: "no answer", cause: .timedOut)
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["b", "a"])
+
+        let first = task("t1", prompt: "run tests", createdAt: 1_030)
+        ledger.reconcile(tasks: [first])
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["b"], "one session settles one row, the oldest")
+        XCTAssertEqual(ledger.rowKey(for: first), "a")
+
+        ledger.reconcile(tasks: [first])
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), ["b"], "the same session is never counted twice")
+
+        let second = task("t2", prompt: "run tests", createdAt: 1_040)
+        ledger.reconcile(tasks: [second, first])
+        XCTAssertTrue(ledger.pending.isEmpty)
+        XCTAssertEqual(ledger.rowKey(for: second), "b")
+    }
+
+    func testADaemonFailureSettlesAnUnansweredRowAsAKnownFailure() {
+        var ledger = PendingDispatchLedger()
+        let row = queued("deploy", at: 1_000)
+        ledger.enqueue(row)
+        ledger.fail(row.id, message: "no answer", cause: .timedOut)
+
+        let failedTask = task("t", prompt: "deploy", createdAt: 1_004, state: .failed, headline: "rex refused\nthe pane")
+        ledger.reconcile(tasks: [failedTask])
+        XCTAssertEqual(ledger.pending.count, 1)
+        XCTAssertTrue(ledger.hides(failedTask), "still one row for one prompt")
+        XCTAssertEqual(ledger.pending[0].failureCause, .refused)
+        XCTAssertEqual(ledger.pending[0].failureMessage, "rex refused the pane")
+        XCTAssertEqual(ledger.pending[0].stateLabel, "Couldn't start")
+    }
+
+    func testAnUnansweredRowOnlyAdoptsASessionFromItsOwnWindow() {
+        var ledger = PendingDispatchLedger()
+        let row = queued("same words", at: 1_000, host: "studio")
+        ledger.enqueue(row)
+        ledger.fail(row.id, message: "no answer", cause: .timedOut)
+        let window = PendingDispatchLedger.lateAdoptionWindowSecs
+        ledger.reconcile(tasks: [
+            task("before", prompt: "same words", createdAt: 900, host: "studio"),
+            task("too-late", prompt: "same words", createdAt: 1_001 + window, host: "studio"),
+            task("other-mac", prompt: "same words", createdAt: 1_010, host: "mini"),
+            task("typed", prompt: "same words", createdAt: 1_010, host: "studio", origin: .terminal),
+        ])
+        XCTAssertEqual(ledger.visible(selectedHostId: nil).map(\.id), [row.id])
+        XCTAssertTrue(ledger.aliases.isEmpty)
+
+        ledger.reconcile(tasks: [task("in-time", prompt: "same words", createdAt: 1_000 + window, host: "studio")])
+        XCTAssertTrue(ledger.pending.isEmpty)
+    }
+
+    func testAnUnreachableDaemonLeavesAKnownFailure() {
+        var ledger = PendingDispatchLedger()
+        let row = queued("nothing sent")
+        ledger.enqueue(row)
+        ledger.fail(row.id, message: "Could not connect to vapord on this Mac. It may not be running.", cause: .unreachable)
+        XCTAssertFalse(ledger.pending[0].mayStillStart)
+        XCTAssertEqual(ledger.pending[0].stateLabel, "Couldn't start")
+        ledger.reconcile(tasks: [task("t", prompt: "nothing sent")])
+        XCTAssertEqual(ledger.pending.count, 1, "nothing reached the daemon, so no session is this row's")
+    }
+
+    // MARK: - Rows kept across a relaunch
+
+    func testRestoreBringsQueuedRowsBackAsUnanswered() {
+        var kept = PendingDispatchLedger()
+        let failed = queued("failed before", at: 900, id: "failed")
+        let waiting = queued("was queued", at: 1_000, id: "waiting")
+        kept.enqueue(failed)
+        kept.enqueue(waiting)
+        kept.fail("failed", message: "rex refused")
+        XCTAssertEqual(kept.unsettled.map(\.id), ["waiting", "failed"])
+
+        var ledger = PendingDispatchLedger()
+        ledger.restore(kept.unsettled, interruptedMessage: "Vapor quit first.")
+        XCTAssertEqual(ledger.pending.map(\.id), ["waiting", "failed"], "the order is kept")
+        XCTAssertEqual(ledger.pending[0].phase, .failed("Vapor quit first.", .interrupted))
+        XCTAssertEqual(ledger.pending[0].metaLine, "vapor · Vapor quit before an answer · the session may still open")
+        XCTAssertEqual(ledger.pending[1].phase, .failed("rex refused", .refused))
+
+        // Restoring twice lists nothing twice.
+        ledger.restore(kept.unsettled, interruptedMessage: "Vapor quit first.")
+        XCTAssertEqual(ledger.pending.count, 2)
+
+        // The session the daemon opened while the app was away replaces the restored row.
+        let session = task("t", prompt: "was queued", createdAt: 1_003)
+        ledger.reconcile(tasks: [session])
+        XCTAssertEqual(ledger.pending.map(\.id), ["failed"])
+        XCTAssertEqual(ledger.rowKey(for: session), "waiting")
+    }
+
+    func testARowWithALinkedSessionIsNotKept() {
+        var ledger = PendingDispatchLedger()
+        let row = queued("linked")
+        ledger.enqueue(row)
+        XCTAssertEqual(ledger.unsettled.count, 1)
+        ledger.reconcile(tasks: [task("t", prompt: "linked")])
+        XCTAssertTrue(ledger.unsettled.isEmpty, "its session is listed, so nothing would be lost")
     }
 
     func testVisibleFollowsTheMacPicker() {

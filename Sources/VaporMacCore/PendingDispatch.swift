@@ -5,13 +5,32 @@ import Foundation
 /// row keeps its identity, so the list animates one row changing state instead of one row
 /// leaving and another arriving.
 public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
+    /// Why a prompt has no session, which decides whether one can still appear for it.
+    public enum FailureCause: String, CaseIterable, Equatable, Hashable, Sendable {
+        /// The daemon answered with an error, or the prompt could not be sent as written.
+        case refused
+        /// No connection was made, so nothing reached the daemon.
+        case unreachable
+        /// The request was sent and no answer came back in time.
+        case timedOut
+        /// Vapor quit while the prompt was queued.
+        case interrupted
+
+        /// The daemon may have taken the prompt: its session can appear after the app
+        /// stopped waiting, so the outcome is unknown and not a failure yet.
+        public var mayStillStart: Bool { self == .timedOut || self == .interrupted }
+    }
+
     public enum Phase: Equatable, Hashable, Sendable {
         /// On its way to the daemon, which is opening a pane in Rex.
         case queued
-        /// The daemon refused it or could not be reached. The prompt is kept so it can be
+        /// No session came back, for the given reason. The prompt is kept so it can be
         /// sent again or put back in the composer.
-        case failed(String)
+        case failed(String, FailureCause)
     }
+
+    /// A queued prompt is called slow after this long without an answer.
+    public static let slowAfterSecs: UInt64 = 10
 
     /// Local row identity (`dispatch-<uuid>`), never sent to the daemon.
     public let id: String
@@ -60,8 +79,31 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     }
 
     public var failureMessage: String? {
-        if case .failed(let message) = phase { return message }
+        if case .failed(let message, _) = phase { return message }
         return nil
+    }
+
+    public var failureCause: FailureCause? {
+        if case .failed(_, let cause) = phase { return cause }
+        return nil
+    }
+
+    /// No answer came back, so the daemon may still open this prompt's session. The row
+    /// then turns into that session.
+    public var mayStillStart: Bool { failureCause?.mayStillStart == true }
+
+    /// Queued for longer than a dispatch takes on a responsive daemon.
+    public func isSlow(nowSecs: UInt64) -> Bool {
+        phase == .queued && nowSecs >= sentAtSecs + Self.slowAfterSecs
+    }
+
+    /// The state in a few words, for the panel and for VoiceOver.
+    public var stateLabel: String {
+        switch failureCause {
+        case nil: return "Queued"
+        case .timedOut, .interrupted: return "No answer yet"
+        case .refused, .unreachable: return "Couldn't start"
+        }
     }
 
     /// The row title: the first non-empty line of the prompt, like a session's.
@@ -75,14 +117,23 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     }
 
     /// The muted second line.
-    public var metaLine: String {
+    public var metaLine: String { metaLine(nowSecs: sentAtSecs) }
+
+    /// The second line at `nowSecs`: a prompt queued past `slowAfterSecs` says so, so a
+    /// long wait is never silent.
+    public func metaLine(nowSecs: UInt64) -> String {
         var parts: [String] = []
         if let project = project?.trimmingCharacters(in: .whitespacesAndNewlines), !project.isEmpty {
             parts.append(project)
         }
         switch phase {
-        case .queued: parts.append("Queued")
-        case .failed(let message):
+        case .queued:
+            parts.append(isSlow(nowSecs: nowSecs) ? "Queued · taking longer than usual" : "Queued")
+        case .failed(_, .timedOut):
+            parts.append("No answer yet · the session may still open")
+        case .failed(_, .interrupted):
+            parts.append("Vapor quit before an answer · the session may still open")
+        case .failed(let message, _):
             let line = TaskPresentation.oneLine(message)
             parts.append(line.isEmpty ? "Couldn't start" : "Couldn't start: \(line)")
         }
@@ -101,6 +152,10 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
 /// - `resolve` (the daemon answered) drops the row and always links the answered session.
 /// - `fail` keeps the row with Retry. A failed session the daemon stored for the same
 ///   attempt is hidden: one prompt, one row.
+/// - A row whose request went unanswered (`FailureCause.mayStillStart`) is an unknown
+///   outcome. When its session appears, `reconcile` drops the row and draws the session
+///   under the row's key, exactly as for a queued row, so a late session never shows
+///   beside the row it came from.
 /// - Links are forgotten once their session has left the list or finished, so the ledger
 ///   costs nothing once dispatched sessions are done.
 public struct PendingDispatchLedger: Equatable, Sendable {
@@ -114,6 +169,10 @@ public struct PendingDispatchLedger: Equatable, Sendable {
     /// How far a session's `created_at_secs` may sit before the prompt was sent (clock skew
     /// between this Mac and the daemon's) and still count as its match.
     public static let matchSlackSecs: UInt64 = 5
+
+    /// How long after an unanswered prompt was sent a new session may still be its own.
+    /// A session with the same prompt created later than this is another dispatch.
+    public static let lateAdoptionWindowSecs: UInt64 = 15 * 60
 
     public init() {}
 
@@ -140,14 +199,37 @@ public struct PendingDispatchLedger: Equatable, Sendable {
 
     /// The request for `id` failed. A session the daemon stored for it is hidden behind
     /// the failed row, which offers Retry.
-    public mutating func fail(_ id: String, message: String) {
+    ///
+    /// An unanswered request (`cause.mayStillStart`) whose session is already listed did
+    /// start: only the answer was lost. The row is dropped and the session keeps its key.
+    public mutating func fail(_ id: String, message: String, cause: PendingDispatch.FailureCause = .refused) {
         guard let index = pending.firstIndex(where: { $0.id == id }) else { return }
         if let linked = pending[index].linkedTask {
+            if cause.mayStillStart {
+                pending.remove(at: index)
+                return
+            }
             aliases[linked] = nil
             hiddenTasks.insert(linked)
         }
         pending[index].linkedTask = nil
-        pending[index].phase = .failed(message)
+        pending[index].phase = .failed(message, cause)
+    }
+
+    /// Lists rows kept from an earlier run of the app, oldest last. A row that was queued
+    /// when the app quit never heard back: it returns as unanswered, with `message`, so
+    /// `reconcile` can still turn it into its session.
+    public mutating func restore(_ rows: [PendingDispatch], interruptedMessage message: String) {
+        for var row in rows.reversed() where !pending.contains(where: { $0.id == row.id }) {
+            row.linkedTask = nil
+            if row.phase == .queued { row.phase = .failed(message, .interrupted) }
+            pending.insert(row, at: 0)
+        }
+    }
+
+    /// The rows worth keeping across a relaunch: every prompt with no session yet.
+    public var unsettled: [PendingDispatch] {
+        pending.filter { $0.linkedTask == nil }
     }
 
     /// Puts a failed row back to queued for another attempt sent at `nowSecs`.
@@ -173,10 +255,11 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         hiddenTasks.removeAll()
     }
 
-    /// Links queued rows to sessions now in `tasks`, hides the daemon's failed copy of a
-    /// failed row, and forgets links to sessions that left the list or finished. Rows and
-    /// sessions match at most once each, oldest row to oldest session, so two identical
-    /// prompts stay two rows. Writes only what changes.
+    /// Links queued rows to sessions now in `tasks`, turns an unanswered row into its
+    /// session, hides the daemon's failed copy of a failed row, and forgets links to
+    /// sessions that left the list or finished. Rows and sessions match at most once each,
+    /// oldest row to oldest session, so two identical prompts stay two rows. Writes only
+    /// what changes.
     public mutating func reconcile(tasks: [TaskRecord]) {
         guard !isIdle else { return }
         var byKey: [String: TaskRecord] = [:]
@@ -202,14 +285,23 @@ public struct PendingDispatchLedger: Equatable, Sendable {
             let row = pending[index]
             guard let match = candidates.first(where: { task in
                 !claimed.contains(task.hostIdentity) && Self.matches(row, task)
-                    && (!row.isFailed || task.state == .failed)
+                    && (!row.isFailed || row.mayStillStart || task.state == .failed)
             }) else { continue }
             claimed.insert(match.hostIdentity)
-            if row.isFailed {
-                hiddenTasks.insert(match.hostIdentity)
-            } else {
+            if !row.isFailed {
                 pending[index].linkedTask = match.hostIdentity
                 aliases[match.hostIdentity] = row.id
+            } else if match.state == .failed {
+                hiddenTasks.insert(match.hostIdentity)
+                // The daemon did answer, with a failure: the outcome is known after all.
+                if row.mayStillStart {
+                    let report = TaskPresentation.oneLine(match.headline)
+                    pending[index].phase = .failed(report.isEmpty ? (row.failureMessage ?? "") : report, .refused)
+                }
+            } else {
+                // The session opened after the app stopped waiting: the row becomes it.
+                aliases[match.hostIdentity] = row.id
+                pending.remove(at: index)
             }
         }
     }
@@ -236,6 +328,7 @@ public struct PendingDispatchLedger: Equatable, Sendable {
     static func matches(_ row: PendingDispatch, _ task: TaskRecord) -> Bool {
         guard task.prompt.trimmingCharacters(in: .whitespacesAndNewlines) == row.prompt else { return false }
         guard task.createdAtSecs + matchSlackSecs >= row.sentAtSecs else { return false }
+        if row.mayStillStart, task.createdAtSecs > row.sentAtSecs + lateAdoptionWindowSecs { return false }
         if let host = row.hostId, let taskHost = task.hostId, host != taskHost { return false }
         return true
     }

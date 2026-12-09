@@ -9,18 +9,33 @@ extension PoolStore {
         return false
     }
 
+    /// Connected, but the last requests that ask the daemon to do work went unanswered.
+    /// Reads keep working, so this is a slow daemon and never an offline one.
+    var isDaemonAnsweringSlowly: Bool {
+        isConnected && daemonTimeouts >= UsageFreshnessFormatter.slowAfterTimeouts
+    }
+
+    /// What answers this connection's requests, as interface text names it.
+    var daemonServiceName: String { connectionMode.isCloudRelay ? "Cloud Relay" : "vapord" }
+
+    /// "vapord is answering slowly", while it is.
+    var slowDaemonNote: String? {
+        isDaemonAnsweringSlowly ? "\(daemonServiceName) is answering slowly" : nil
+    }
+
     var statusDotColor: Color {
         switch state.connection {
-        case .connected: return VaporTheme.ok
+        case .connected: return isDaemonAnsweringSlowly ? VaporTheme.warn : VaporTheme.ok
         case .connecting, .reconnecting: return VaporTheme.warn
         case .disconnected: return VaporTheme.err
         }
     }
 
     var connectionSubtitle: String {
-        let service = connectionMode.isCloudRelay ? "Cloud Relay" : "vapord"
+        let service = daemonServiceName
         switch state.connection {
         case .connected:
+            if let slowDaemonNote { return slowDaemonNote }
             let readyCount = state.accounts.filter { $0.readiness.isReady }.count
             if state.accounts.isEmpty {
                 return "\(service) online"
