@@ -138,29 +138,30 @@ final class MarkdownLineStylerTests: XCTestCase {
         XCTAssertEqual(styled.styles.map(\.block), [.fenceOpen, .code, .code, .code])
     }
 
-    /// The styler is linear in the text's length: styling twice the text takes about twice as
-    /// long, where a quadratic scanner takes four times. Each shape is one that makes naive
-    /// Markdown scanners quadratic; the larger is 25,000 characters.
+    /// The styler is linear in the text's length: styling four times the text takes about four
+    /// times as long, where a quadratic scanner takes sixteen. Each shape is one that makes naive
+    /// Markdown scanners quadratic; the larger is 20,000 characters.
     func testNeverThrowsAndStaysLinearOnLargeAndHostileDocuments() {
         let shapes = [
             "Some prose with **strong**, _emphasis_, `code`, and [a link](https://example.com). ",
             "[", "*a ", "`` ` ", "![x](att:a1)", "- item\n  - nested\n", "_*", "[a](", "a\r\n",
         ]
         func time(_ text: String) -> Double {
-            (0..<2).map { _ -> Double in
+            (0..<3).map { _ -> Double in
                 let start = DispatchTime.now().uptimeNanoseconds
                 XCTAssertFalse(MarkdownLineStyler.style(text: text).isEmpty)
                 return Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
             }.min()!
         }
         for shape in shapes {
-            let count = 12_500 / shape.count + 1
+            let count = 5_000 / shape.count + 1
             let small = time(String(repeating: shape, count: count))
-            let large = time(String(repeating: shape, count: count * 2))
-            print("compose: styling \(shape.prefix(8).debugDescription), 12,500 and 25,000 characters: "
+            let large = time(String(repeating: shape, count: count * 4))
+            print("compose: styling \(shape.prefix(8).debugDescription), 5,000 and 20,000 characters: "
                   + String(format: "%.1f and %.1f ms", small, large))
-            // Quadratic growth would be 4 times; 3 leaves room for noise on a few milliseconds.
-            XCTAssertLessThan(large, max(small * 3, 3), "styling \(shape.prefix(12).debugDescription)… grew faster than its length")
+            // Quadratic growth would be 16 times; 8 leaves room for a stalled runner, and below
+            // 25 ms a quadratic scan of 20,000 characters cannot finish.
+            XCTAssertLessThan(large, max(small * 8, 25), "styling \(shape.prefix(12).debugDescription)… grew faster than its length")
         }
     }
 }
