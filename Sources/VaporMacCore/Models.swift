@@ -501,6 +501,9 @@ public struct HandoffReceipt: Codable, Equatable, Hashable, Sendable {
     public let toAccount: String
     public let toProvider: ProviderKind
     public let committedAtSecs: UInt64
+    /// Why the session switched, such as the usage limit the client reported. Older
+    /// daemons omit it.
+    public let reason: String?
 
     enum CodingKeys: String, CodingKey {
         case sessionId = "session_id"
@@ -509,6 +512,7 @@ public struct HandoffReceipt: Codable, Equatable, Hashable, Sendable {
         case toAccount = "to_account"
         case toProvider = "to_provider"
         case committedAtSecs = "committed_at_secs"
+        case reason
     }
 
     public init(
@@ -517,7 +521,8 @@ public struct HandoffReceipt: Codable, Equatable, Hashable, Sendable {
         fromAccount: String,
         toAccount: String,
         toProvider: ProviderKind,
-        committedAtSecs: UInt64
+        committedAtSecs: UInt64,
+        reason: String? = nil
     ) {
         self.sessionId = sessionId
         self.swapEpoch = swapEpoch
@@ -525,6 +530,7 @@ public struct HandoffReceipt: Codable, Equatable, Hashable, Sendable {
         self.toAccount = toAccount
         self.toProvider = toProvider
         self.committedAtSecs = committedAtSecs
+        self.reason = reason
     }
 }
 

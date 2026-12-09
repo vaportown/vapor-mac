@@ -268,6 +268,50 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertEqual(due.first?.body, "Waiting 10 minutes. Approve to run: npm run seo:indexnow\nIt posts to a third-party service.")
     }
 
+    // spec[verify session.switch.shown]
+    func testASwitchKeepsItsReasonAndCarriesTheVaporMark() throws {
+        var state = connected()
+        _ = PoolReducer.reduce(state: &state, event: .handoffCommitted(HandoffReceipt(
+            sessionId: "wrap-1", swapEpoch: 1, fromAccount: "agy-work", toAccount: "claude-1",
+            toProvider: .claude, committedAtSecs: 1_010, reason: "5h rate limit reached"
+        )), nowSecs: 1_010)
+        _ = PoolReducer.reduce(state: &state, event: .approvalUpdated(record(state: .approved, requestedAt: 1_000, decidedAt: 1_002)), nowSecs: 1_002)
+
+        let rows = state.activity(for: task())
+        XCTAssertEqual(rows.map(\.id), ["switch:wrap-1:1", "approval:wrap-1/1"])
+        XCTAssertEqual(rows.map(\.byVapor), [true, true])
+        guard case .switched(let receipt) = rows[0].kind else { return XCTFail() }
+        XCTAssertEqual(ApprovalPresentation.switchReason(receipt), "5h rate limit reached")
+        XCTAssertEqual(
+            ApprovalPresentation.switchLine(receipt, label: { $0 }),
+            "Moved from agy-work to claude-1 (Claude)"
+        )
+    }
+
+    func testASwitchReasonIsOneLineAndAbsentWhenEmpty() throws {
+        func receipt(_ reason: String?) -> HandoffReceipt {
+            HandoffReceipt(
+                sessionId: "wrap-1", swapEpoch: 1, fromAccount: "a", toAccount: "b",
+                toProvider: .codex, committedAtSecs: 1_000, reason: reason
+            )
+        }
+        XCTAssertNil(ApprovalPresentation.switchReason(receipt(nil)))
+        XCTAssertNil(ApprovalPresentation.switchReason(receipt("")))
+        XCTAssertNil(ApprovalPresentation.switchReason(receipt("  \n \n")))
+        XCTAssertEqual(
+            ApprovalPresentation.switchReason(receipt("Weekly limit reached\n  resets in 2d ")),
+            "Weekly limit reached resets in 2d"
+        )
+        let long = ApprovalPresentation.switchReason(receipt(String(repeating: "x", count: 400)), limit: 40)
+        XCTAssertEqual(long?.count, 40)
+        XCTAssertEqual(long?.hasSuffix("…"), true)
+
+        // An older daemon's receipt has no reason, and the app writes none back.
+        let encoded = try JSONEncoder().encode(receipt(nil))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        XCTAssertNil(object["reason"])
+    }
+
     // MARK: - Review regressions
 
     /// Regression: a local daemon sends events with no host but stamps its host id on the
