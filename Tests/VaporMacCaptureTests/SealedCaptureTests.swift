@@ -1,7 +1,7 @@
 #if canImport(CryptoKit)
 import CryptoKit
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// A clock that moves only when a test moves it.
 final class StepClock: CaptureMonotonicClock {

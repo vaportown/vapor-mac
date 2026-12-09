@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The capability and the session secret: minting, their wire form, wiping, and printing.
 final class SpeechServiceCapabilityTests: XCTestCase {

@@ -1,0 +1,1 @@
+- Vapor for Mac carries a speech service, `Contents/XPCServices/VaporSpeech.xpc`, that only the app can start or reach. It is switched off and cannot record yet: dictation works as before.

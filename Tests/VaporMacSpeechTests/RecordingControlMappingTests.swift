@@ -1,5 +1,5 @@
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The one mapping from a recording to the composer's control, over every recording state
 /// reachable in a few events and every transition between them.

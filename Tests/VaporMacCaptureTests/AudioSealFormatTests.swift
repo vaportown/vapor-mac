@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The sealed format's layout, bounds, and reading rule, and manifest format 2: pure, with no
 /// key, so they run on Linux too.

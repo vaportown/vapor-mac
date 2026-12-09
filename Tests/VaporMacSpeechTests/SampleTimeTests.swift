@@ -1,5 +1,5 @@
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 final class SampleTimeTests: XCTestCase {
     private let clock = SampleClock.capture
