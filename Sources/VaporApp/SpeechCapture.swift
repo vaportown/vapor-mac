@@ -157,6 +157,7 @@ struct SpeechOwnerWindow: Equatable {
         self.hasScreen = hasScreen
     }
 
+    @MainActor
     init(_ window: NSWindow?) {
         self.init(
             isKey: window?.isKeyWindow ?? false,
