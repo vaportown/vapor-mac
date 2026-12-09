@@ -33,6 +33,7 @@ final class ClaimResetRequestTests: XCTestCase {
         XCTAssertEqual(query(pinned), ["host_id": "host-a"])
     }
 
+    #if os(macOS) || os(iOS)
     func testTheClaimCallSendsTheBuiltRequest() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ClaimResetRecorder.self]
@@ -45,8 +46,10 @@ final class ClaimResetRequestTests: XCTestCase {
         XCTAssertEqual(response.reason, "an earned reset was redeemed for this limit window already")
         XCTAssertEqual(ClaimResetRecorder.store.urls().map { $0.query }, ["by=person", nil])
     }
+    #endif
 }
 
+#if os(macOS) || os(iOS)
 private final class ClaimResetRecorder: URLProtocol, @unchecked Sendable {
     final class Store: @unchecked Sendable {
         private let lock = NSLock()
@@ -70,3 +73,4 @@ private final class ClaimResetRecorder: URLProtocol, @unchecked Sendable {
     }
     override func stopLoading() {}
 }
+#endif

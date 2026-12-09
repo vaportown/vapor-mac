@@ -307,6 +307,16 @@ public struct VaporClient: Sendable {
         hostId.map { [URLQueryItem(name: "host_id", value: $0)] } ?? []
     }
 
+    /// `POST /v1/accounts/{id}/claim-reset`. A person's request carries `by=person` and names
+    /// no session; an unattended one carries neither, so the daemon redeems at most one earned
+    /// reset per limit window for it. Daemons that predate the mark ignore the query.
+    public func buildClaimResetRequest(accountId: String, hostId: String? = nil,
+                                       requester: ClaimResetRequester) throws -> URLRequest {
+        let path = "/v1/accounts/\(Self.encodePathSegment(accountId))/claim-reset"
+        let mark = requester == .person ? [URLQueryItem(name: "by", value: "person")] : []
+        return try buildRequest(method: "POST", path: path, queryItems: hostQuery(hostId) + mark)
+    }
+
     // MARK: - Pure Request Builders for ML, Forum, Blobs & D1/R2 Sync (Linux + macOS + iOS)
 
     public func buildMLTranscribeRequest(_ payload: MLTranscribeRequest) throws -> URLRequest {
@@ -559,16 +569,6 @@ public struct VaporClient: Sendable {
                            requester: ClaimResetRequester) async throws -> ClaimResetResponse {
         let request = try buildClaimResetRequest(accountId: accountId, hostId: hostId, requester: requester)
         return try JSONDecoder().decode(ClaimResetResponse.self, from: await executeRaw(request))
-    }
-
-    /// `POST /v1/accounts/{id}/claim-reset`. A person's request carries `by=person` and names
-    /// no session; an unattended one carries neither, so the daemon redeems at most one earned
-    /// reset per limit window for it. Daemons that predate the mark ignore the query.
-    public func buildClaimResetRequest(accountId: String, hostId: String? = nil,
-                                       requester: ClaimResetRequester) throws -> URLRequest {
-        let path = "/v1/accounts/\(Self.encodePathSegment(accountId))/claim-reset"
-        let mark = requester == .person ? [URLQueryItem(name: "by", value: "person")] : []
-        return try buildRequest(method: "POST", path: path, queryItems: hostQuery(hostId) + mark)
     }
 
     public func importLocalAccounts() async throws -> ImportAccountsResponse {
