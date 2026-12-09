@@ -369,15 +369,19 @@ public struct VaporTaskRowContent: View {
 public struct VaporUpgradeBanner: View {
     public let message: String
     public let upgradeURL: URL
+    /// From `CloudBillingStatus.upgradeTitle`: the trial, the price vapor.town reports, or neither.
+    public let actionTitle: String
     public var onUpgrade: (() -> Void)?
 
     public init(
-        message: String = "Vapor Pro ($10/mo) unlocks Cloud Relay & iOS push alerts.",
+        message: String = "Vapor Pro unlocks Cloud Relay & iOS push alerts.",
         upgradeURL: URL = RelayConnectionMode.defaultPricingURL,
+        actionTitle: String = "Upgrade",
         onUpgrade: (() -> Void)? = nil
     ) {
         self.message = message
         self.upgradeURL = upgradeURL
+        self.actionTitle = actionTitle
         self.onUpgrade = onUpgrade
     }
 
@@ -394,10 +398,10 @@ public struct VaporUpgradeBanner: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if let onUpgrade {
-                Button("Upgrade ($10/mo)", action: onUpgrade)
+                Button(actionTitle, action: onUpgrade)
                     .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
             } else {
-                Link("Upgrade ($10/mo)", destination: upgradeURL)
+                Link(actionTitle, destination: upgradeURL)
                     .font(VaporFont.bold(11.5))
                     .foregroundStyle(VaporTheme.ink)
                     .padding(.horizontal, 10)

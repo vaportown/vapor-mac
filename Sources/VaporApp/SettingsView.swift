@@ -321,7 +321,7 @@ struct SettingsView: View {
                         if store.cloudBilling?.isPro != true {
                             let upgradeURL = store.cloudBilling?.upgradeUrl.flatMap(URL.init(string:))
                                 ?? RelayConnectionMode.defaultPricingURL
-                            Button("Upgrade ($10/mo)") {
+                            Button(store.cloudBilling?.upgradeTitle ?? "Upgrade") {
                                 NSWorkspace.shared.open(upgradeURL)
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
@@ -435,3 +435,4 @@ struct SettingsView: View {
         notificationDelivery = await NotificationManager.shared.delivery()
     }
 }
+

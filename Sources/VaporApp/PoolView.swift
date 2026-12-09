@@ -7,7 +7,6 @@ struct PoolView: View {
     @Bindable var store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
     @State private var homeScrollController = VaporScrollController()
-
     var body: some View {
         VStack(spacing: 0) {
             DispatchBar(store: store, overlayCoordinator: overlayCoordinator)
@@ -25,7 +24,8 @@ struct PoolView: View {
 
             if store.state.subscriptionRequired {
                 VaporUpgradeBanner(
-                    upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
+                    upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL,
+                    actionTitle: store.cloudBilling?.upgradeTitle ?? "Upgrade"
                 ) {
                     let url = store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
                     NSWorkspace.shared.open(url)

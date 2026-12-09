@@ -105,22 +105,6 @@ final class UpdateRecordingGate {
     }
 }
 
-/// The updater's delegate: it only asks the gate.
-@MainActor
-final class RecordingAwareUpdaterDelegate: NSObject, SPUUpdaterDelegate {
-    let gate: UpdateRecordingGate
-
-    init(gate: UpdateRecordingGate) {
-        self.gate = gate
-    }
-
-    nonisolated func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
-                             untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
-        nonisolated(unsafe) let relaunch = installHandler
-        return MainActor.assumeIsolated { gate.shouldPostpone(relaunch: relaunch) }
-    }
-}
-
 /// What the panel says while an update's relaunch waits for dictation.
 @MainActor
 enum UpdateHoldNotices {

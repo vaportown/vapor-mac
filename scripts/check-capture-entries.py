@@ -133,7 +133,9 @@ FAMILIES = {
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
-         "Sources/VaporIOS/IOSPoolStore.swift"},
+         "Sources/VaporIOS/IOSPoolStore.swift",
+         # The opt-in beta update channel.
+         "Sources/VaporApp/UpdaterDelegate.swift"},
     ),
     # The `vapor:` URL handler: it opens a workspace page and nothing else.
     "URL handler": (
@@ -333,6 +335,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporUI/LocalModelSettings.swift": {"internalFlag"},
     # The cached vapor.town update policy: minSupported.
     "Sources/VaporIOS/IOSPoolStore.swift": {"IOSPoolStore.minSupportedKey", "Self.minSupportedKey"},
+    "Sources/VaporApp/UpdaterDelegate.swift": {"Self.betaChannelKey"},
 }
 
 # Every environment name the readers above name.
