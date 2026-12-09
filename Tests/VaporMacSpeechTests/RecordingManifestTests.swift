@@ -549,7 +549,11 @@ final class RecordingManifestTests: XCTestCase {
     // MARK: Scale
 
     /// Replay grows linearly with the number of pieces: four times the pieces must take under
-    /// eight times as long, where a quadratic replay would take sixteen.
+    /// eight times as long, where a quadratic replay would take sixteen. Each size is the
+    /// fastest of three runs, taken in turn (small, large, ...) so a busy stretch of the runner
+    /// slows both. A loaded runner can still stall one run, so an attempt over the limit is
+    /// measured again, up to four attempts, and the test fails only when every attempt is over
+    /// it: a stall lands in a different run each time, a quadratic replay is over every time.
     func testReplayGrowsLinearly() {
         func manifest(pieces: Int) -> [UInt8] {
             var entries: [ManifestEntry] = [.begin(header)]
@@ -561,18 +565,27 @@ final class RecordingManifestTests: XCTestCase {
             return entries.enumerated().flatMap { ManifestLine.encode($0.element, sequence: $0.offset, identity: identity) }
         }
         func seconds(_ file: [UInt8]) -> Double {
-            (0..<3).map { _ in
-                let start = DispatchTime.now().uptimeNanoseconds
-                let damage = replay(file).damage
-                let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
-                XCTAssertEqual(damage, [])
-                return elapsed
-            }.min()!
+            let start = DispatchTime.now().uptimeNanoseconds
+            let damage = replay(file).damage
+            let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+            XCTAssertEqual(damage, [])
+            return elapsed
         }
         let smallFile = manifest(pieces: 300), largeFile = manifest(pieces: 1_200)
         _ = seconds(smallFile)  // warm up
-        let small = seconds(smallFile), large = seconds(largeFile)
-        XCTAssertLessThan(large, small * 8, "300 pieces \(small) s, 1,200 pieces \(large) s")
+        var readings: [(small: Double, large: Double)] = []
+        for _ in 0..<4 {
+            var small = Double.infinity, large = Double.infinity
+            for _ in 0..<3 {
+                small = min(small, seconds(smallFile))
+                large = min(large, seconds(largeFile))
+            }
+            readings.append((small, large))
+            if large < small * 8 { break }
+        }
+        let shown = readings.map { String(format: "300 pieces %.4f s, 1,200 pieces %.4f s (%.1f times)", $0.small, $0.large, $0.large / $0.small) }
+        XCTAssertTrue(readings.contains { $0.large < $0.small * 8 },
+                      "replay grew faster than the pieces on every attempt: " + shown.joined(separator: "; "))
     }
 
     /// A few manifests replayed from the first byte at every offset, with no shortcut, in
