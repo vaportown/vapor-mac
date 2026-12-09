@@ -854,9 +854,7 @@
         "scripts/replay-home.sh"
       ],
       "sources": [
-        "Sources/VaporMacCore/TaskPresentation.swift",
         "Sources/VaporMacCore/Models.swift",
-        "Sources/VaporApp/TasksView.swift",
         "Sources/VaporApp/MainWindow/SessionGridView.swift",
         "Sources/VaporApp/SnapshotRenderer+Landing.swift",
         "Tests/VaporMacCoreTests/LandingTests.swift"
