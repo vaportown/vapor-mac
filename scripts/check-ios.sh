@@ -49,5 +49,14 @@ assert any('vapor' in item['CFBundleURLSchemes'] for item in info['CFBundleURLTy
 assert '$(' not in info['CFBundleVersion']
 expected = 'development' if sys.argv[2] == 'Debug' else 'production'
 assert info['VaporAPNSEnvironment'] == expected
+# App Store readiness: export compliance answer and the privacy manifest ship in the bundle.
+assert info['ITSAppUsesNonExemptEncryption'] is False
+import os
+with open(os.path.join(os.path.dirname(sys.argv[1]), 'PrivacyInfo.xcprivacy'), 'rb') as f:
+    privacy = plistlib.load(f)
+assert privacy['NSPrivacyTracking'] is False and privacy['NSPrivacyTrackingDomains'] == []
+assert {t['NSPrivacyAccessedAPIType'] for t in privacy['NSPrivacyAccessedAPITypes']} >= {
+    'NSPrivacyAccessedAPICategoryUserDefaults', 'NSPrivacyAccessedAPICategoryFileTimestamp'}
+assert not any(t['NSPrivacyCollectedDataTypeTracking'] for t in privacy['NSPrivacyCollectedDataTypes'])
 print(f"iOS {sys.argv[2]} build, bundled Metal and APNs configuration verified at {sys.argv[1]}.")
 PY

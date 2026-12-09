@@ -109,7 +109,8 @@ FAMILIES = {
         {DELEGATE, "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
-         "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift"},
+         "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
+         "Sources/VaporIOS/IOSPoolStore.swift"},
     ),
     # The `vapor:` URL handler: it opens a workspace page and nothing else.
     "URL handler": (
@@ -150,6 +151,9 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/PoolStore.swift": {"PoolStore.setupHiddenKey", "Self.cloudRelayURLKey", "Self.daemonURLKey", "Self.setupHiddenKey",
                                          "Self.useCloudRelayKey", "discoveryDefaultsKey"},
     "Sources/VaporUI/LocalModelSettings.swift": {"internalFlag"},
+    # The cached vapor.town update policy: the United States link-out switch and minSupported.
+    "Sources/VaporIOS/IOSPoolStore.swift": {"IOSPoolStore.minSupportedKey", "IOSPoolStore.purchaseLinkKey",
+                                            "Self.minSupportedKey", "Self.purchaseLinkKey"},
 }
 
 # Every environment name the readers above name.
@@ -172,8 +176,8 @@ MAC_PLIST_KEYS = {
 PHONE_PLIST_KEYS = {
     "BGTaskSchedulerPermittedIdentifiers", "CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIdentifier",
     "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleTypeRole",
-    "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "NSMicrophoneUsageDescription",
-    "UIAppFonts", "UIBackgroundModes", "UILaunchScreen", "UISupportedInterfaceOrientations~ipad", "VaporAPNSEnvironment",
+    "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption",
+    "NSMicrophoneUsageDescription", "UIAppFonts", "UIBackgroundModes", "UILaunchScreen", "UISupportedInterfaceOrientations~ipad", "VaporAPNSEnvironment",
 }
 URL_SCHEMES = {"vapor"}
 

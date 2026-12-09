@@ -8,14 +8,10 @@ struct IOSSettingsView: View {
     let onRequestPushRegister: () -> Void
     @State private var copiedDiagnostics = false
 
-    private var manageURL: URL {
-        if let raw = store.billing?.manageUrl, let url = URL(string: raw) {
-            return url
-        }
-        if let raw = store.billing?.upgradeUrl, let url = URL(string: raw) {
-            return url
-        }
-        return RelayConnectionMode.defaultPricingURL
+    /// Account management on vapor.town, offered only where the purchase link-out is allowed.
+    private var manageURL: URL? {
+        guard store.purchaseLinkURL != nil else { return nil }
+        return store.billing?.manageUrl.flatMap(URL.init(string:))
     }
 
     var body: some View {
@@ -59,9 +55,20 @@ struct IOSSettingsView: View {
                             )
                         }
 
-                        Link("Manage on vapor.town", destination: manageURL)
-                            .font(VaporFont.bold(13))
-                            .foregroundStyle(VaporTheme.accent)
+                        if store.billing?.isPro == true {
+                            if let manageURL {
+                                Button("Manage on vapor.town") { UIApplication.shared.open(manageURL) }
+                                    .font(VaporFont.bold(13))
+                                    .foregroundStyle(VaporTheme.accent)
+                            }
+                        } else if store.billing != nil {
+                            Text(CompanionStorePolicy.noAccessMessage)
+                                .font(VaporFont.regular(12.5))
+                                .foregroundStyle(VaporTheme.inkMuted)
+                            if let url = store.purchaseLinkURL {
+                                IOSPurchaseLinkButton(url: url, compact: true)
+                            }
+                        }
                     }
 
                     VaporFormGroup("APNs Push Notifications") {
@@ -140,12 +147,23 @@ struct IOSSettingsView: View {
                             store.signOut()
                         }
                         .font(VaporFont.bold(13))
+                        Button("Delete account", role: .destructive) {
+                            store.beginAccountDeletion()
+                        }
+                        .font(VaporFont.bold(13))
+                        .accessibilityIdentifier("ios.settings.deleteAccount")
                     }
                 }.padding(14)
             }
             .background(VaporTheme.panelBg)
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(isPresented: Binding(
+                get: { store.accountDeletion.phase != .idle },
+                set: { if !$0 { store.accountDeletion.cancel() } }
+            )) {
+                IOSDeleteAccountView(store: store)
+            }
         }
     }
 }

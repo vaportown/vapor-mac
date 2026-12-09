@@ -15,9 +15,7 @@ struct IOSPoolView: View {
                     }
                 }
                 if store.state.subscriptionRequired {
-                    VaporUpgradeBanner(
-                        upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
-                    )
+                    IOSAccessBanner(store: store)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                 }

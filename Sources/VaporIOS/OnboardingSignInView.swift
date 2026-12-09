@@ -63,7 +63,7 @@ struct OnboardingSignInView: View {
                         HStack(spacing: 12) {
                             if let url = auth.preferredVerificationURL {
                                 Button("Open vapor.town") {
-                                    safariURL = url
+                                    safariURL = CompanionStorePolicy.deviceSignInURL(url)
                                 }
                                 .buttonStyle(VaporActionButtonStyle(variant: .inverted))
                             }
@@ -120,16 +120,16 @@ struct OnboardingSignInView: View {
 
                 Spacer()
 
-                // Clear Vapor Pro companion prompt (links to vapor.town/pricing, no IAP violation)
-                VStack(spacing: 6) {
-                    Text("Cloud Relay & APNs push alerts require Vapor Pro ($10/mo).")
+                // No price or purchase wording outside the United States storefront (App Review 3.1.1).
+                VStack(spacing: 10) {
+                    Text(CompanionStorePolicy.signInFooter)
                         .font(VaporFont.regular(12))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)
 
-                    Link("Learn more at vapor.town/pricing", destination: RelayConnectionMode.defaultPricingURL)
-                        .font(VaporFont.bold(12))
-                        .foregroundStyle(VaporTheme.accent)
+                    if let url = store.purchaseLinkURL {
+                        IOSPurchaseLinkButton(url: url, compact: true)
+                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)

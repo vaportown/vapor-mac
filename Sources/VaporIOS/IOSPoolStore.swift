@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import StoreKit
 import UIKit
 import VaporMacCore
 
@@ -43,6 +44,25 @@ final class IOSPoolStore {
     var billing: CloudBillingStatus?
     var deviceAuth: DeviceAuthStartResponse?
     var isSigningIn = false
+    var accountDeletion = AccountDeletionFlow()
+
+    // App Store storefront and vapor.town update policy
+    var storefrontCountryCode: String?
+    var purchaseLinkEnabled = UserDefaults.standard.object(forKey: IOSPoolStore.purchaseLinkKey) as? Bool ?? true
+    var minimumSupportedVersion = UserDefaults.standard.string(forKey: IOSPoolStore.minSupportedKey)
+    private var lastPolicyCheck: Date?
+    static let purchaseLinkKey = "companion.iosPurchaseLinkEnabled"
+    static let minSupportedKey = "companion.minSupported"
+    static let signInExpiredNotice = "Your sign-in expired. Sign in again to reconnect."
+
+    /// The United States link-out, or nil in every other storefront and when vapor.town turns it off.
+    var purchaseLinkURL: URL? {
+        CompanionStorePolicy.purchaseLink(storefrontCountryCode: storefrontCountryCode, remoteEnabled: purchaseLinkEnabled)
+    }
+
+    var updateRequired: Bool {
+        !isPreview && CompanionUpdatePolicy(minSupported: minimumSupportedVersion).requiresUpdate(current: VaporMacVersion.current)
+    }
 
     // Push Registration
     var apnsTokenHex: String?
@@ -126,6 +146,7 @@ final class IOSPoolStore {
         guard !isPreview else { return }
         nowSecs = UInt64(Date().timeIntervalSince1970)
         startTickTimer()
+        Task { [weak self] in await self?.refreshStorePolicy() }
         guard isSignedIn else { return }
         if wsLoopTask == nil {
             start()
@@ -174,12 +195,12 @@ final class IOSPoolStore {
         guard !isPreview, isSignedIn, let source = notification.object as? PairedOfflineWorkspace,
               let current = try? PairedOfflineWorkspace.open(for: client.mode), source === current else { return }
         if notification.userInfo?["accessInvalidated"] as? Bool == true {
-            endPairing(revokeRemote: false)
+            handleSignInExpired()
             return
         }
         guard let status = notification.userInfo?["status"] as? Int else { return }
         switch status {
-        case 401, 403: endPairing(revokeRemote: false)
+        case 401, 403: handleSignInExpired()
         case 402: handleActionError(VaporClient.classifyHTTPError(statusCode: status, data: Data()))
         default: break
         }
@@ -231,13 +252,13 @@ final class IOSPoolStore {
                     generation: generation
                 )
             }
-            return startResp.preferredVerificationURL
+            return startResp.preferredVerificationURL.map(CompanionStorePolicy.deviceSignInURL)
         } catch {
             guard authGeneration == generation, !Task.isCancelled else { return nil }
             isSigningIn = false
             deviceAuth = nil
-            errorMessage = error.localizedDescription
-            recorder.record(level: .error, event: "ios_auth_start_failed", detail: error.localizedDescription)
+            errorMessage = error.companionDescription
+            recorder.record(level: .error, event: "ios_auth_start_failed", detail: error.companionDescription)
             return nil
         }
     }
@@ -271,7 +292,13 @@ final class IOSPoolStore {
 
     func signOut() { endPairing(revokeRemote: true) }
 
-    private func endPairing(revokeRemote: Bool) {
+    /// A revoked or expired device token (401, including `DEVICE_TOKEN_EXPIRED`): forget it
+    /// and return to sign-in so the person pairs this iPhone again.
+    private func handleSignInExpired() {
+        endPairing(revokeRemote: false, notice: Self.signInExpiredNotice)
+    }
+
+    private func endPairing(revokeRemote: Bool, notice: String? = nil) {
         suspendReplica()
         clearConfirmedViews()
         inspectedTaskIdentity = nil
@@ -281,7 +308,7 @@ final class IOSPoolStore {
             billing = nil
             registeredDevice = nil
             state = PoolState()
-            errorMessage = nil
+            errorMessage = notice
             return
         }
         cancelSignIn()
@@ -301,7 +328,7 @@ final class IOSPoolStore {
         billing = nil
         registeredDevice = nil
         state = PoolState()
-        errorMessage = nil
+        errorMessage = notice
         recorder.record(level: .info, event: "ios_signed_out")
     }
 
@@ -325,9 +352,67 @@ final class IOSPoolStore {
                 startReplica()
             }
         } catch VaporClientError.unauthorized {
-            if cloudToken == token { endPairing(revokeRemote: false) }
+            if cloudToken == token { handleSignInExpired() }
         } catch {
-            recorder.record(level: .warn, event: "ios_billing_failed", detail: error.localizedDescription)
+            recorder.record(level: .warn, event: "ios_billing_failed", detail: error.companionDescription)
+        }
+    }
+
+    // MARK: - Account deletion (App Review guideline 5.1.1(v))
+
+    func beginAccountDeletion() {
+        accountDeletion.begin(accountEmail: billing?.email)
+    }
+
+    func confirmAccountDeletion() async {
+        guard !isPreview, let token = cloudToken, !token.isEmpty, let confirm = accountDeletion.submit() else { return }
+        let target = client
+        do {
+            try await target.deleteCloudAccount(confirmEmail: confirm, token: token)
+            accountDeletion.finish(error: nil)
+        } catch {
+            accountDeletion.finish(error: error)
+        }
+        guard cloudToken == token else { return }
+        switch accountDeletion.phase {
+        case .deleted:
+            recorder.record(level: .info, event: "ios_account_deleted")
+            accountDeletion = AccountDeletionFlow()
+            endPairing(revokeRemote: false, notice: "Your Vapor account was deleted.")
+        case .signedOut:
+            accountDeletion = AccountDeletionFlow()
+            handleSignInExpired()
+        default:
+            recorder.record(level: .warn, event: "ios_account_delete_failed")
+        }
+    }
+
+    // MARK: - Storefront and update policy
+
+    private static var installMethod: String {
+        #if DEBUG
+        "source"
+        #else
+        "appstore"
+        #endif
+    }
+
+    /// Reads the App Store storefront (never the device locale or IP) and, at most every ten
+    /// minutes, the vapor.town update policy. A failed check changes nothing.
+    func refreshStorePolicy() async {
+        guard !isPreview else { return }
+        storefrontCountryCode = await Storefront.current?.countryCode
+        if let lastPolicyCheck, Date().timeIntervalSince(lastPolicyCheck) < 600 { return }
+        lastPolicyCheck = Date()
+        do {
+            let policy = try await client.fetchCompanionUpdatePolicy(version: VaporMacVersion.current, install: Self.installMethod)
+            purchaseLinkEnabled = policy.purchaseLinkEnabled
+            minimumSupportedVersion = policy.minSupported
+            UserDefaults.standard.set(policy.purchaseLinkEnabled, forKey: Self.purchaseLinkKey)
+            UserDefaults.standard.set(policy.minSupported, forKey: Self.minSupportedKey)
+        } catch {
+            lastPolicyCheck = nil
+            recorder.record(level: .warn, event: "ios_update_check_failed")
         }
     }
 
@@ -370,10 +455,10 @@ final class IOSPoolStore {
                    statusCode == 404 || statusCode == 410 {
                     isSigningIn = false
                     deviceAuth = nil
-                    errorMessage = error.localizedDescription
+                    errorMessage = error.companionDescription
                     return
                 }
-                recorder.record(level: .warn, event: "ios_auth_poll_error", detail: error.localizedDescription)
+                recorder.record(level: .warn, event: "ios_auth_poll_error", detail: error.companionDescription)
             }
         }
         if !Task.isCancelled, authGeneration == generation {
@@ -435,9 +520,11 @@ final class IOSPoolStore {
             registeredDevice = device
             pushError = nil
             recorder.record(level: .info, event: "apns_token_registered", detail: device.id)
+        } catch VaporClientError.unauthorized {
+            if cloudToken == token { handleSignInExpired() }
         } catch {
-            pushError = error.localizedDescription
-            recorder.record(level: .warn, event: "apns_register_failed", detail: error.localizedDescription)
+            pushError = error.companionDescription
+            recorder.record(level: .warn, event: "apns_register_failed", detail: error.companionDescription)
         }
     }
 
@@ -456,7 +543,7 @@ final class IOSPoolStore {
                         await self.receive(frame)
                     } catch {
                         guard !Task.isCancelled else { return }
-                        self?.recorder.record(level: .warn, event: "surface_frame_error", detail: error.localizedDescription)
+                        self?.recorder.record(level: .warn, event: "surface_frame_error", detail: error.companionDescription)
                     }
                 }
                 guard let self, self.activeConnection === connection else { return }
@@ -465,7 +552,7 @@ final class IOSPoolStore {
                 PoolReducer.markDisconnected(state: &self.state)
             }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = error.companionDescription
             PoolReducer.markDisconnected(state: &state)
         }
     }
@@ -669,15 +756,16 @@ final class IOSPoolStore {
     }
 
     private func handleActionError(_ error: Error) {
-        if case VaporClientError.subscriptionRequired(let upgradeURL, let message) = error {
+        // The relay's 402 text can name a price, so the App Store build shows its own words.
+        if case VaporClientError.subscriptionRequired(let upgradeURL, _) = error {
             suspendReplica()
             clearConfirmedViews()
             PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
-            errorMessage = message ?? error.localizedDescription
+            errorMessage = CompanionStorePolicy.noAccessMessage
         } else if case VaporClientError.unauthorized = error {
-            endPairing(revokeRemote: false)
+            handleSignInExpired()
         } else {
-            errorMessage = error.localizedDescription
+            errorMessage = error.companionDescription
             connectionErrorMessage = error is URLError ? errorMessage : nil
         }
     }

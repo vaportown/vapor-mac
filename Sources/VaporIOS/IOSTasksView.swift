@@ -51,7 +51,7 @@ struct IOSTasksView: View {
                             } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
                                 // The host skipped this request for a later one. The session still opens here.
                             } catch {
-                                store.errorMessage = error.localizedDescription
+                                store.errorMessage = error.companionDescription
                                 return
                             }
                             store.inspectedTaskIdentity = task.hostIdentity
@@ -100,9 +100,7 @@ struct IOSTasksView: View {
                         .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                 }
                 if store.state.subscriptionRequired {
-                    VaporUpgradeBanner(
-                        upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
-                    )
+                    IOSAccessBanner(store: store)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                 }
@@ -473,7 +471,7 @@ private struct IOSNewTaskSheet: View {
             try await ModelArtifactStore.shared.installDictationModel()
             modelAvailable = true
             speechStatus = "Dictation is ready."
-        } catch { speechStatus = error.localizedDescription }
+        } catch { speechStatus = error.companionDescription }
     }
 
     private var canDispatch: Bool {
@@ -523,7 +521,7 @@ private struct IOSNewTaskSheet: View {
                 if !committed.isEmpty { prompt = prefix.isEmpty ? committed : prefix + " " + committed }
             }
             do { try dictation.startMicrophoneCapture() }
-            catch { speechHold = nil; speechStatus = error.localizedDescription }
+            catch { speechHold = nil; speechStatus = error.companionDescription }
         }
     }
 
