@@ -2,12 +2,12 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
-/// The speech control at the right end of the prompt's control row: a large muted
-/// microphone with its shortcut beneath it. While listening or paused it widens leftward in
-/// place: listening shows the level and elapsed time around a pause control, and paused
-/// shows Resume, the largest control in the row, then the elapsed time and Done.
+/// The speech control in the prompt's control row: a muted microphone the size of the
+/// controls beside it, with its shortcut in its tooltip. While listening or paused it widens
+/// leftward in place: listening shows the level and elapsed time around a pause control, and
+/// paused shows Resume, then the elapsed time and Done.
 struct SpeechControlButton: View {
-    static let diameter: CGFloat = 36
+    static let diameter: CGFloat = DispatchBar.controlHeight
 
     let control: SpeechControl
     /// A line beside the idle control, such as what to do after granting microphone access.
@@ -22,24 +22,17 @@ struct SpeechControlButton: View {
     @State private var isHovered = false
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 4) {
-            Group {
-                if control.phase == .listening {
-                    // Only a listening clock advances, so only it redraws each second.
-                    TimelineView(.periodic(from: .now, by: 1)) { context in
-                        bar(at: context.date)
-                    }
-                } else {
-                    bar(at: Date())
+        Group {
+            if control.phase == .listening {
+                // Only a listening clock advances, so only it redraws each second.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    bar(at: context.date)
                 }
+            } else {
+                bar(at: Date())
             }
-            .frame(height: Self.diameter)
-            Text(SpeechControlWords.shortcutSymbols)
-                .font(VaporFont.regular(10))
-                .foregroundStyle(VaporTheme.inkSubtle)
-                .frame(height: 14)
-                .accessibilityHidden(true)
         }
+        .frame(minHeight: Self.diameter)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: control.phase)
     }
 
@@ -56,11 +49,11 @@ struct SpeechControlButton: View {
             HStack(spacing: 8) {
                 if control.phase == .idle, let hint {
                     Text(hint)
-                        .font(VaporFont.regular(12))
+                        .font(VaporFont.regular(11))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: 220, alignment: .trailing)
+                        .frame(maxWidth: 190, alignment: .trailing)
                         .multilineTextAlignment(.trailing)
                 }
                 idle(at: now)
@@ -70,13 +63,15 @@ struct SpeechControlButton: View {
 
     private func idle(at now: Date) -> some View {
         Button(action: onPress) {
-            VaporGlyphIcon(glyph: control.phase == .failed ? .warning : .mic, size: 17)
+            VaporGlyphIcon(glyph: control.phase == .failed ? .warning : .mic, size: 14)
                 .foregroundStyle(glyphColor)
                 .frame(width: Self.diameter, height: Self.diameter)
-                .background(Circle().fill(VaporTheme.fieldBg))
-                .overlay(Circle().strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5))
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isHovered && isEnabled ? VaporTheme.rowHover : Color.clear)
+                )
                 .opacity(control.phase == .processing ? 0.6 : 1)
-                .contentShape(Circle())
+                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || control.phase == .processing)
@@ -89,7 +84,7 @@ struct SpeechControlButton: View {
         Button(action: onPress) {
             HStack(spacing: 8) {
                 Text(SpeechControlWords.clock(control.elapsed(at: now)))
-                    .font(VaporFont.regular(12))
+                    .font(VaporFont.regular(11.5))
                     .monospacedDigit()
                     .foregroundStyle(VaporTheme.ink)
                 ZStack {
@@ -98,20 +93,20 @@ struct SpeechControlButton: View {
                         .trim(from: 0, to: CGFloat(min(1, max(0.04, level))))
                         .stroke(VaporTheme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    VaporGlyphIcon(glyph: .pause, size: 14)
+                    VaporGlyphIcon(glyph: .pause, size: 11)
                         .foregroundStyle(VaporTheme.ink)
                 }
-                .frame(width: 28, height: 28)
+                .frame(width: Self.diameter - 6, height: Self.diameter - 6)
             }
-            .padding(.leading, 12)
-            .padding(.trailing, 4)
+            .padding(.leading, 10)
+            .padding(.trailing, 3)
             .frame(height: Self.diameter)
-            .background(Capsule().fill(VaporTheme.fieldBg))
+            .background(Capsule().fill(VaporTheme.panelBg))
             .overlay(Capsule().strokeBorder(VaporTheme.accent.opacity(0.5), lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help("Pause (⇧⌘C or Escape)")
+        .help("Pause (\(VaporShortcut.dictate.symbols) or Escape)")
         .modifier(SpeechAccessibility(control: control, now: now))
     }
 
@@ -120,19 +115,19 @@ struct SpeechControlButton: View {
     private func starting(at now: Date) -> some View {
         Button(action: onPress) {
             HStack(spacing: 6) {
-                VaporGlyphIcon(glyph: .mic, size: 15)
+                VaporGlyphIcon(glyph: .mic, size: 13)
                 Text(SpeechControlWords.starting)
-                    .font(VaporFont.regular(12))
+                    .font(VaporFont.regular(11.5))
             }
             .foregroundStyle(VaporTheme.inkMuted)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 10)
             .frame(height: Self.diameter)
-            .background(Capsule().fill(VaporTheme.fieldBg))
+            .background(Capsule().fill(VaporTheme.panelBg))
             .overlay(Capsule().strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help("Cancel (⇧⌘C)")
+        .help(VaporShortcut.dictate.labelling("Cancel"))
         .modifier(SpeechAccessibility(control: control, now: now))
     }
 
@@ -140,22 +135,22 @@ struct SpeechControlButton: View {
         HStack(spacing: 6) {
             Button(action: onPress) {
                 HStack(spacing: 6) {
-                    VaporGlyphIcon(glyph: .mic, size: 15)
+                    VaporGlyphIcon(glyph: .mic, size: 13)
                     Text("Resume")
-                        .font(VaporFont.bold(12.5))
+                        .font(VaporFont.bold(11.5))
                 }
                 .foregroundStyle(VaporTheme.panelBg)
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 11)
                 .frame(height: Self.diameter)
                 .background(Capsule().fill(VaporTheme.accent))
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .disabled(!isEnabled)
-            .help("Resume (⇧⌘C)")
+            .help(VaporShortcut.dictate.labelling("Resume"))
             .modifier(SpeechAccessibility(control: control, now: now))
             Text(SpeechControlWords.clock(control.elapsed(at: now)))
-                .font(VaporFont.regular(12))
+                .font(VaporFont.regular(11.5))
                 .monospacedDigit()
                 .foregroundStyle(VaporTheme.inkMuted)
                 .accessibilityHidden(true)

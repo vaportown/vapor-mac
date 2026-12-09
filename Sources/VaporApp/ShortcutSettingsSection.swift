@@ -153,7 +153,7 @@ struct ShortcutSettingsSection: View {
                     )
                     .accessibilityLabel("Recording shortcut")
             } else if let binding = state.shownBinding {
-                VaporKeycapGroup(tokens: ShortcutKeycaps.tokens(for: binding))
+                VaporKeycapGroup(binding.chord)
                     .fixedSize()
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(binding.spokenName)
@@ -315,18 +315,8 @@ private struct HostWindowReader: NSViewRepresentable {
     }
 }
 
-/// Keycap tokens and AppKit modifier conversion for a shortcut binding.
+/// AppKit modifier conversion for a shortcut binding.
 enum ShortcutKeycaps {
-    static func tokens(for binding: ShortcutBinding) -> [VaporKeyToken] {
-        var tokens: [VaporKeyToken] = []
-        if binding.modifiers.contains(.control) { tokens.append(.text("⌃")) }
-        if binding.modifiers.contains(.option) { tokens.append(.text("⌥")) }
-        if binding.modifiers.contains(.shift) { tokens.append(.shift) }
-        if binding.modifiers.contains(.command) { tokens.append(.command) }
-        tokens.append(.text(binding.key))
-        return tokens
-    }
-
     static func modifiers(from flags: NSEvent.ModifierFlags) -> ShortcutModifiers {
         var modifiers: ShortcutModifiers = []
         if flags.contains(.command) { modifiers.insert(.command) }

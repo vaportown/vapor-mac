@@ -116,6 +116,8 @@ python3 scripts/test-cut-release.py
 python3 scripts/test-stage-browser-release.py
 python3 scripts/test-check-budgets.py
 python3 scripts/check-capture-entries.py
+python3 scripts/check-shortcut-notation.py
+python3 scripts/test-check-shortcut-notation.py
 python3 scripts/test-check-capture-entries.py
 python3 scripts/test-verify-provisioning.py
 python3 scripts/verify-provisioning.py repo

@@ -32,7 +32,7 @@ final class ComposerKeysTests: XCTestCase {
 
     func testOtherChordsAreNotTheToggle() {
         XCTAssertNil(intent("c", shift: false), "Command-C copies")
-        XCTAssertNil(intent("c", option: true), "Option-Shift-Command-C is left for meetings")
+        XCTAssertNil(intent("c", option: true), "Command-Option-Shift-C is left for meetings")
         XCTAssertNil(intent("c", control: true))
         XCTAssertNil(intent("v", keyCode: 0x09))
         XCTAssertNil(intent("C", command: false))
@@ -42,10 +42,13 @@ final class ComposerKeysTests: XCTestCase {
     func testTheToggleCollidesWithNoOtherShortcut() {
         let toggle = ComposerKeys.speechToggle
         XCTAssertEqual(toggle.id, "speech.toggle")
-        XCTAssertEqual(toggle.symbols, SpeechControlWords.shortcutSymbols)
-        XCTAssertEqual(toggle.spoken, SpeechControlWords.shortcutSpoken)
+        // The label is made from the keys the composer listens for, so the two cannot differ.
+        XCTAssertEqual(toggle.chord, VaporShortcut.dictate)
+        XCTAssertEqual(toggle.chord.symbols, "⌘⇧C")
+        XCTAssertEqual(SpeechControlWords.shortcutSpoken, "Command-Shift-C")
+        XCTAssertTrue(SpeechControlWords.idleTooltip.hasPrefix("Dictate (⌘⇧C)."))
 
-        // The panel's default global shortcut is Shift-Command-V.
+        // The panel's default global shortcut is Command-Shift-V.
         let binding = ShortcutBinding(keyCode: UInt32(toggle.keyCode), modifiers: [.command, .shift], key: "C")
         XCTAssertFalse(binding.sameKeys(as: .default))
 
@@ -62,7 +65,7 @@ final class ComposerKeysTests: XCTestCase {
             XCTAssertFalse(warning.lowercased().split(separator: " ").contains(Substring(word)), warning)
         }
 
-        // The main window's key map gives Shift-Command-C no meaning in any pane or focus.
+        // The main window's key map gives Command-Shift-C no meaning in any pane or focus.
         let panes: [MainWindowKeys.Pane] = [.sessions, .newSession, .pool, .forum, .settings]
         for pane in panes {
             for typing in [false, true] {

@@ -41,7 +41,6 @@ final class ComposerAttachmentRowTests: XCTestCase {
             }),
             placeholder: "",
             isEnabled: true,
-            canSubmit: true,
             focusRequest: 0,
             onFocusChange: { _ in },
             onSubmit: {},

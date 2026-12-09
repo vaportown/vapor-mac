@@ -428,37 +428,36 @@ struct MainWindowView: View {
 
     // MARK: - Keys
 
-    private typealias Hint = (tokens: [VaporKeyToken], label: String)
+    private typealias Hint = (keys: [KeyChord], label: String)
 
-    /// The composer shows its own ⌘↩.
+    /// The composer shows its own send shortcut.
     private var hints: [Hint] {
+        let close: Hint = ([VaporShortcut.escape], "Close")
+        let back: Hint = ([VaporShortcut.escape], "Back to sessions")
+        let newSession: Hint = ([VaporShortcut.newSession], "New session")
         switch model.pane {
         case .sessions:
             if model.panelPending(store) != nil {
-                return [([.text("esc")], "Close"), ([.command, .text("N")], "New session")]
+                return [close, newSession]
             }
             if showsComposerInSessions {
-                return [([.command, .text(",")], "Settings")]
+                return [([VaporShortcut.dictate], "Dictate"), ([VaporShortcut.settings], "Settings")]
             }
             guard store.isConnected, model.panelTask(store) != nil else {
-                return [([.command, .text("N")], "New session"), ([.command, .text("K")], "Filter")]
+                return [newSession, ([VaporShortcut.filter], "Filter")]
             }
             return [
-                ([.shift, .command, .text("R")], "Open in Rex"),
-                ([.text("←"), .text("→")], "Browse"),
-                ([.command, .text("R")], "Rename"),
-                ([.command, .text("P")], "Pin"),
-                ([.text("esc")], "Close"),
-                ([.command, .text("N")], "New session"),
+                ([VaporShortcut.openInRex], "Open in Rex"),
+                ([VaporShortcut.previous, VaporShortcut.next], "Browse"),
+                ([VaporShortcut.rename], "Rename"),
+                ([VaporShortcut.pin], "Pin"),
+                close,
+                newSession,
             ]
         case .newSession:
-            return [([.text("esc")], "Back to sessions")]
-        case .pool:
-            return [([.text("esc")], "Back to sessions"), ([.command, .text("N")], "New session")]
-        case .forum:
-            return [([.text("esc")], "Back to sessions"), ([.command, .text("N")], "New session")]
-        case .settings:
-            return [([.text("esc")], "Back to sessions"), ([.command, .text("N")], "New session")]
+            return [([VaporShortcut.dictate], "Dictate"), back]
+        case .pool, .forum, .settings:
+            return [back, newSession]
         }
     }
 
@@ -470,7 +469,7 @@ struct MainWindowView: View {
                 ForEach((1...all.count).reversed(), id: \.self) { count in
                     HStack(spacing: 14) {
                         ForEach(Array(all.prefix(count).enumerated()), id: \.offset) { _, item in
-                            hint(item.tokens, item.label)
+                            VaporShortcutHint(keys: item.keys, label: item.label)
                         }
                     }
                 }
@@ -481,18 +480,6 @@ struct MainWindowView: View {
             .background(VaporTheme.footerBg)
         }
         .accessibilityHidden(true)
-    }
-
-    private func hint(_ tokens: [VaporKeyToken], _ label: String) -> some View {
-        HStack(spacing: 5) {
-            VaporKeycapGroup(tokens: tokens)
-                .fixedSize()
-            Text(label)
-                .font(VaporFont.regular(10.5))
-                .foregroundStyle(VaporTheme.inkSubtle)
-                .lineLimit(1)
-                .fixedSize()
-        }
     }
 }
 
@@ -559,8 +546,7 @@ private struct MainNoticeBar: View {
     }
 }
 
-/// Where a session starts in the main window: the prompt with its pickers, and the
-/// projects to aim it at.
+/// Where a session starts in the main window: the prompt with its controls.
 struct NewSessionView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
@@ -574,7 +560,7 @@ struct NewSessionView: View {
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                 }
 
-                Text("Say what you want done. Vapor picks a harness with room, opens a pane in Rex and starts the agent there.")
+                Text("Say what you want done. Vapor picks a harness with room and a project from what the prompt says, opens a pane in Rex and starts the agent there. Start with @project to name the project yourself.")
                     .font(VaporFont.regular(12))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .lineSpacing(3)
@@ -585,13 +571,8 @@ struct NewSessionView: View {
                     store: store,
                     overlayCoordinator: overlayCoordinator,
                     placeholder: "What should the agent do?",
-                    showsRule: false
+                    style: .field
                 )
-
-                if !projects.isEmpty {
-                    projectChips
-                        .padding(.horizontal, VaporTheme.horizontalMargin)
-                }
             }
             .padding(.horizontal, MainWindowMetrics.detailPadding - VaporTheme.horizontalMargin)
             .padding(.top, 18)
@@ -632,67 +613,6 @@ struct NewSessionView: View {
         .padding(.vertical, 11)
         .background(shape.fill(VaporTheme.fieldBg))
         .overlay(shape.strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5))
-    }
-
-    private var projects: [ProjectInfo] {
-        let all = store.state.filteredProjects
-        let active = all.filter(\.activeRexSession)
-        let rest = all.filter { !$0.activeRexSession }
-        return Array((active + rest).prefix(12))
-    }
-
-    private var projectChips: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("PROJECT")
-                .font(VaporFont.regular(10))
-                .tracking(0.8)
-                .foregroundStyle(VaporTheme.inkSubtle)
-
-            MainFlowLayout(spacing: 6, lineSpacing: 6) {
-                chip(title: "Auto", isActive: false, isSelected: store.selectedProject == nil) {
-                    store.selectedProject = nil
-                }
-                .help("Chosen from an @name in the prompt, or from what the prompt is about")
-                ForEach(projects) { project in
-                    chip(
-                        title: project.name,
-                        isActive: project.activeRexSession,
-                        isSelected: store.selectedProject == project.name
-                    ) {
-                        store.selectedProject = project.name
-                    }
-                    .help(project.path)
-                }
-            }
-        }
-        .accessibilityIdentifier("vapor.main.new.projects")
-    }
-
-    private func chip(title: String, isActive: Bool, isSelected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if isActive {
-                    Circle().fill(VaporTheme.ok).frame(width: 5, height: 5)
-                }
-                Text(title)
-                    .font(VaporFont.regular(11.5))
-                    .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 9)
-            .frame(height: 24)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isSelected ? VaporTheme.tabActiveBg : VaporTheme.fieldBg)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(isSelected ? VaporTheme.focusRing : VaporTheme.ruleSubtle, lineWidth: isSelected ? 1 : 0.5)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
