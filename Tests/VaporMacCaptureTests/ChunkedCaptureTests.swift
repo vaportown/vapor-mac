@@ -75,12 +75,14 @@ final class ChunkedCaptureTests: XCTestCase {
         XCTAssertEqual(rig.source.starts, 2)
     }
 
-    /// Sleep, a call, another app taking the microphone, and a disconnected microphone each
-    /// pause with their reason and never resume by themselves; an input change keeps
-    /// listening and records a marker.
+    /// Sleep, a call, another app taking the microphone, a disconnected microphone, and a
+    /// device change each pause with their own reason and never resume by themselves; an
+    /// input change keeps listening and records a marker. Audio delivered after the event and
+    /// before the microphone closed is a gap, never part of the piece before it.
     func testInterruptionsPauseWithTheirReasonAndNeverResume() throws {
         let cases: [(CaptureSystemEvent, RecordingPauseReason)] = [(.willSleep, .sleep), (.call, .call), (.microphoneTaken, .microphoneTaken),
-                                                                    (.microphoneDisconnected, .microphoneDisconnected)]
+                                                                    (.microphoneDisconnected, .microphoneDisconnected),
+                                                                    (.deviceChanged, .deviceChanged)]
         for (event, reason) in cases {
             let files = MemoryFileSystem()
             let rig = CaptureRig(files: files)
@@ -91,7 +93,7 @@ final class ChunkedCaptureTests: XCTestCase {
             XCTAssertEqual(rig.capture.status.phase, .listening, "an input change keeps listening")
             rig.source.emit(TestAudio.loud(1_000))
             rig.events.send(event)
-            rig.source.emit(TestAudio.loud(500))  // heard before the microphone closed
+            rig.source.emit(TestAudio.loud(500))  // heard after the event, before the microphone closed
             rig.capture.pump()
             XCTAssertEqual(rig.capture.status.phase, .paused, "\(event)")
             XCTAssertEqual(rig.capture.status.pauseReason, reason)
@@ -102,7 +104,10 @@ final class ChunkedCaptureTests: XCTestCase {
             XCTAssertEqual(rig.capture.status.phase, .paused, "nothing resumes by itself")
             let state = try FolderReading(files, id: id).state
             XCTAssertEqual(state.recording.routeChanges, 1)
-            XCTAssertEqual(state.recording.speechSamples, 48_000 + 1_500, "every sample delivered before the stop is kept")
+            XCTAssertEqual(state.recording.speechSamples, 48_000 + 1_000, "every sample delivered before the event is kept")
+            XCTAssertEqual(state.recording.droppedSamples, 500, "what came after it is a recorded gap")
+            XCTAssertEqual(state.orderedPieces.last?.range.to, 49_000)
+            XCTAssertEqual(state.endSample, 49_500)
         }
     }
 
@@ -153,15 +158,155 @@ final class ChunkedCaptureTests: XCTestCase {
         XCTAssertEqual(files.heldLocks, 0)
     }
 
-    /// A writer more than 6 s behind: the newest audio is dropped and the recording pauses
-    /// with a reason, rather than going on with a hole.
-    func testFallingBehindPausesWithAReason() throws {
-        let rig = CaptureRig(files: MemoryFileSystem())
+    /// A writer more than 6 s behind: the audio that does not fit is dropped, the piece ends
+    /// where the loss began, a gap line records the lost samples, the status says so, and
+    /// listening goes on in a new piece that starts after them.
+    func testFallingBehindEndsThePieceAndRecordsAGap() throws {
+        let files = MemoryFileSystem()
+        let rig = CaptureRig(files: files)
         try rig.capture.start(id: id)
+        rig.feed(TestAudio.loud(TestAudio.seconds(2)))
         for _ in 0..<100 { rig.source.emit(TestAudio.loud(1024)) }  // 6.4 s with no drain
         rig.capture.pump()
-        XCTAssertEqual(rig.capture.status.phase, .paused)
-        XCTAssertEqual(rig.capture.status.pauseReason, .captureLost)
+        XCTAssertEqual(rig.capture.status.phase, .listening)
+        let dropped = Int64(100 * 1024 - 93 * 1024)
+        XCTAssertEqual(rig.capture.status.droppedSamples, dropped)
+        XCTAssertEqual(rig.capture.status.gaps, 1)
+        rig.feed(TestAudio.loud(TestAudio.seconds(3)))
+        rig.capture.finish()
+        let state = try FolderReading(files, id: id).state
+        let before = Int64(32_000 + 93 * 1024)
+        XCTAssertEqual(state.orderedPieces.map(\.range), [SampleRange(0, before), SampleRange(before + dropped, before + dropped + 48_000)])
+        XCTAssertEqual(state.recording.speechSamples + state.recording.droppedSamples, state.endSample, "positions keep matching time")
+    }
+
+    /// The queue never joins the two sides of a gap: 100 queued, 30 dropped, 25 taken, then
+    /// 20 offered while still behind are dropped into the same gap.
+    func testTheQueueKeepsAGapWhole() {
+        let queue = CapturePendingQueue(capacity: 100)
+        var buffer = [Float](repeating: 0, count: 25)
+        func offer(_ n: Int) { [Float](repeating: 0.1, count: n).withUnsafeBufferPointer { _ = queue.offer($0) } }
+        func take() -> CapturePendingQueue.Item { buffer.withUnsafeMutableBufferPointer { queue.take(into: $0) } }
+        offer(100)
+        offer(30)
+        XCTAssertEqual(take(), .samples(25))
+        offer(20)
+        XCTAssertEqual(take(), .samples(25))
+        XCTAssertEqual(take(), .samples(25))
+        XCTAssertEqual(take(), .samples(25))
+        XCTAssertEqual(take(), .gap(50))
+        XCTAssertEqual(take(), .empty)
+        offer(10)
+        XCTAssertEqual(take(), .samples(10), "after the gap is taken, audio is queued again")
+        XCTAssertEqual(queue.highWater, 100)
+    }
+
+    /// Control events are never dropped and never wait behind audio: under a storm of input
+    /// changes and a full queue, the first pausing event is still there, shown at once, and
+    /// the queue's memory is what it was.
+    func testControlEventsAreNeverDroppedAndTheQueueIsBounded() {
+        let queue = CapturePendingQueue(capacity: 1_000)
+        let bytes = queue.bytes
+        var buffer = [Float](repeating: 0, count: 4_096)
+        for round in 0..<10_000 {
+            queue.offer(.inputChanged)
+            [Float](repeating: 0.1, count: 997).withUnsafeBufferPointer { _ = queue.offer($0) }
+            if round == 5_000 { queue.offer(.willSleep) }
+            queue.offer(.call)
+        }
+        XCTAssertEqual(queue.bytes, bytes)
+        XCTAssertEqual(queue.pauseRequested, .call, "the first pausing event wins")
+        var items: [CapturePendingQueue.Item] = []
+        while true {
+            let item = buffer.withUnsafeMutableBufferPointer { queue.take(into: $0) }
+            if item == .empty { break }
+            items.append(item)
+        }
+        XCTAssertEqual(items.filter { if case .pause = $0 { return true } else { return false } }, [.pause(.call)])
+        XCTAssertEqual(items.filter { $0 == .inputChanged }.count, 1, "input changes merge into one mark")
+        XCTAssertLessThanOrEqual(queue.highWater, queue.capacity)
+    }
+
+    /// A sleep the owner pumps only after wake: the piece ends where the sleep was announced,
+    /// and the audio queued after it is a gap, not part of the piece.
+    func testALateHandledSleepEndsThePieceWhereItWasAnnounced() throws {
+        let files = MemoryFileSystem()
+        let rig = CaptureRig(files: files)
+        try rig.capture.start(id: id)
+        rig.feed(TestAudio.loud(TestAudio.seconds(3)))
+        rig.source.emit(TestAudio.loud(4_000))
+        rig.events.send(.willSleep)
+        for _ in 0..<20 { rig.source.emit(TestAudio.loud(1024)) }  // after wake, before the pump
+        rig.capture.pump()
+        let state = try FolderReading(files, id: id).state
+        XCTAssertEqual(state.recording.pauseReason, .sleep)
+        XCTAssertEqual(state.orderedPieces.last?.range.to, 52_000)
+        XCTAssertEqual(state.recording.droppedSamples, 20 * 1024)
+        XCTAssertEqual(state.pauses, [52_000 + 20 * 1024])
+    }
+
+    /// Dropping a listening capture, or calling `shutdown`, closes the microphone, removes the
+    /// observer, releases the idle-sleep assertion and the folder's lock, and keeps the audio
+    /// in a paused recording.
+    func testDroppingACaptureLetsEverythingGo() throws {
+        for explicit in [false, true] {
+            let files = MemoryFileSystem()
+            let source = StubSource(), power = StubPower(), events = StubEvents()
+            var capture: ChunkedCapture? = ChunkedCapture(switch: CaptureRig.on, files: files, source: source, clock: StubClock(),
+                                                          disk: StubDisk(), power: power, events: events,
+                                                          settings: CaptureSettings(device: CaptureRig.device))
+            try capture?.start(id: id)
+            source.emit(TestAudio.loud(TestAudio.seconds(2)))
+            capture?.pump()
+            XCTAssertTrue(power.held && source.isRunning && events.observing)
+            if explicit { capture?.shutdown() }
+            capture = nil
+            XCTAssertFalse(source.isRunning, "explicit \(explicit)")
+            XCTAssertFalse(events.observing)
+            XCTAssertFalse(power.held)
+            XCTAssertEqual(power.doubleCalls, 0)
+            XCTAssertEqual(files.heldLocks, 0)
+            let state = try FolderReading(files, id: id).state
+            XCTAssertEqual(state.recording.phase, .paused)
+            XCTAssertEqual(state.recording.pauseReason, .appClosed)
+            XCTAssertEqual(state.recording.speechSamples, 32_000)
+        }
+    }
+
+    /// Discard writes its line (asking first past 30 s) and lets the folder go; the audio
+    /// stays on disk until the trash rule removes it.
+    func testDiscardWritesItsLineAndKeepsTheBytes() throws {
+        let files = MemoryFileSystem()
+        let rig = CaptureRig(files: files)
+        try rig.capture.start(id: id)
+        rig.feed(TestAudio.loud(TestAudio.seconds(31)))
+        XCTAssertThrowsError(try rig.capture.discard(confirmed: true)) { XCTAssertEqual($0 as? CaptureError, .notPaused(.listening)) }
+        rig.capture.pause(.toggle)
+        XCTAssertThrowsError(try rig.capture.discard(confirmed: false)) {
+            XCTAssertEqual($0 as? CaptureError, .refused(.event(.needsConfirmation)))
+        }
+        try rig.capture.discard(confirmed: true)
+        XCTAssertEqual(files.heldLocks, 0)
+        let reading = try FolderReading(files, id: id)
+        XCTAssertEqual(reading.state.recording.phase, .discarded)
+        XCTAssertEqual(reading.chunkSamples.values.reduce(0, +), Int64(TestAudio.seconds(31)), "the bytes stay")
+    }
+
+    /// The two Mac sources as one: observed in order, stopped in reverse, and either one's
+    /// pausing event pauses.
+    func testCombinedEventsReachTheCapture() throws {
+        let first = StubEvents(), second = StubEvents()
+        let rig = CaptureRig(files: MemoryFileSystem())
+        let capture = ChunkedCapture(switch: CaptureRig.on, files: rig.files, source: rig.source, clock: rig.clock, disk: rig.disk,
+                                     power: rig.power, events: CombinedSystemEvents([first, second]),
+                                     settings: CaptureSettings(device: CaptureRig.device))
+        try capture.start(id: id)
+        XCTAssertTrue(first.observing && second.observing)
+        second.send(.willSleep)
+        first.send(.deviceChanged)
+        capture.pump()
+        XCTAssertEqual(capture.status.pauseReason, .sleep)
+        XCTAssertFalse(first.observing || second.observing)
     }
 
     /// A recording that is not new is never started over: its folder is there.

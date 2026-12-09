@@ -2,7 +2,8 @@
 // with its data size unknown (-1), which the format allows for a final data chunk, so a file
 // cut short by a crash is still read up to its last whole sample, and a closed file needs no
 // second write. 16-bit PCM is half the size of the Float32 recovery file it replaces: 115 MB
-// an hour at 16 kHz.
+// an hour at 16 kHz. The samples are plain PCM at rest until audio is sealed; see
+// `ChunkedCaptureSwitch`.
 
 public enum CAFAudio {
     /// 'caff' header, 'desc' chunk, 'data' chunk header, and its edit count.
@@ -140,6 +141,17 @@ public enum RecordingFolder {
     static func chunksOnDisk(_ id: String, files: CaptureFileSystem) throws -> Set<Int> {
         guard let audio = audioPath(id), files.isDirectory(audio) else { return [] }
         return Set(try files.list(audio).compactMap(chunkIndex))
+    }
+
+    /// The chunks that hold at least one whole sample, with their samples and rate. An
+    /// empty or header-only file is no piece and is left out (and left on disk).
+    static func chunksWithAudio(_ id: String, files: CaptureFileSystem) throws -> [Int: (samples: Int64, rate: Int64?)] {
+        var out: [Int: (samples: Int64, rate: Int64?)] = [:]
+        for index in try chunksOnDisk(id, files: files) {
+            let chunk = try samples(inChunk: index, of: id, files: files)
+            if chunk.samples > 0 { out[index] = chunk }
+        }
+        return out
     }
 
     /// The whole samples in chunk `index`, read from its header and size; 0 for a file too

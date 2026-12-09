@@ -1,9 +1,11 @@
 // The Mac's side of chunked capture: the microphone, system sleep, and the idle-sleep
 // assertion, behind the protocols the pipeline in VaporMacCore takes.
 //
-// Nothing constructs these today. Chunked capture is off (see `ChunkedCaptureSwitch`), and
-// the microphone source refuses to start unless it was given a switch that is on. No test
-// constructs or starts them: tests use stub sources.
+// Nothing constructs these today. Chunked capture is off (see `ChunkedCaptureSwitch`): the
+// sleep events and the power assertion cannot be made without a switch that is on, and the
+// microphone source refuses to start without one. No test constructs or starts them: tests
+// use stub sources. A capture observes both event sources through `CombinedSystemEvents`,
+// microphone first, then sleep.
 #if os(macOS)
 import AppKit
 import AVFoundation
@@ -13,9 +15,9 @@ import VaporMacCore
 
 /// The default input device through `AVAudioEngine`, converted to mono Float32 at `rate`.
 ///
-/// A configuration change that leaves the engine running is reported as `inputChanged`; one
-/// that stops it is reported as `microphoneDisconnected`, which pauses the recording until
-/// the owner resumes it on whatever input is there then.
+/// A configuration change is reported as `deviceChanged`: the engine stops itself on any
+/// device change, an output one included, so the recording pauses with "audio device
+/// changed" until the person resumes it on whatever input is there then.
 public final class MicrophoneCaptureSource: CaptureAudioSource, CaptureSystemEvents, @unchecked Sendable {
     public let rate: Int64
     private let captureSwitch: ChunkedCaptureSwitch
@@ -54,9 +56,8 @@ public final class MicrophoneCaptureSource: CaptureAudioSource, CaptureSystemEve
             throw error
         }
         let observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine,
-                                                              queue: nil) { [weak self] note in
-            let running = (note.object as? AVAudioEngine)?.isRunning == true
-            self?.send(running ? .inputChanged : .microphoneDisconnected)
+                                                              queue: nil) { [weak self] _ in
+            self?.send(.deviceChanged)
         }
         state.withLockUnchecked {
             $0.engine = engine
@@ -115,7 +116,10 @@ public final class MicrophoneCaptureSource: CaptureAudioSource, CaptureSystemEve
 public final class WorkspaceSleepEvents: CaptureSystemEvents, @unchecked Sendable {
     private let observer = OSAllocatedUnfairLock<NSObjectProtocol?>(uncheckedState: nil)
 
-    public init() {}
+    /// Nil when the switch is off.
+    public init?(_ captureSwitch: ChunkedCaptureSwitch) {
+        guard captureSwitch.isOn else { return nil }
+    }
 
     public func observe(_ handler: @escaping @Sendable (CaptureSystemEvent) -> Void) {
         stopObserving()
@@ -138,7 +142,10 @@ public final class WorkspaceSleepEvents: CaptureSystemEvents, @unchecked Sendabl
 public final class IdleSleepAssertion: CapturePowerAssertion, @unchecked Sendable {
     private let activity = OSAllocatedUnfairLock<NSObjectProtocol?>(uncheckedState: nil)
 
-    public init() {}
+    /// Nil when the switch is off: nothing in a shipped build can keep the Mac awake through it.
+    public init?(_ captureSwitch: ChunkedCaptureSwitch) {
+        guard captureSwitch.isOn else { return nil }
+    }
 
     public func hold(reason: String) {
         activity.withLockUnchecked { current in

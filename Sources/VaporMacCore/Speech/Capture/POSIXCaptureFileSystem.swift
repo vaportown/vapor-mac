@@ -14,9 +14,10 @@ public final class POSIXCaptureFileSystem: CaptureFileSystem {
     private var locks: [Int: Int32] = [:]
     private var nextId = 0
 
-    /// `root` must be an absolute path; its parent must exist.
-    public init?(root: String) {
-        guard root.hasPrefix("/"), !root.split(separator: "/").contains(where: { $0 == ".." }) else { return nil }
+    /// `root` must be an absolute path; its parent must exist. Nil when the switch is off:
+    /// nothing in a shipped build can make, rename, or remove files through this.
+    public init?(_ captureSwitch: ChunkedCaptureSwitch, root: String) {
+        guard captureSwitch.isOn, root.hasPrefix("/"), !root.split(separator: "/").contains(where: { $0 == ".." }) else { return nil }
         self.root = root.count > 1 && root.hasSuffix("/") ? String(root.dropLast()) : root
     }
 
@@ -174,6 +175,33 @@ public final class POSIXCaptureFileSystem: CaptureFileSystem {
         return CaptureLock(id: nextId)
     }
 
+    public func isLocked(_ path: CapturePath) throws -> Bool {
+        let descriptor = systemOpen(full(path), O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0)
+        guard descriptor >= 0 else {
+            if errno == ENOENT { return false }
+            throw failure(path)
+        }
+        defer { _ = systemClose(descriptor) }
+        if flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+            let code = errno
+            if code == EWOULDBLOCK { return true }
+            throw CaptureFileError.io(path.description, code)
+        }
+        _ = flock(descriptor, LOCK_UN)
+        return false
+    }
+
+    public func modifiedMs(_ path: CapturePath) throws -> Int64 {
+        var info = stat()
+        guard lstat(full(path), &info) == 0 else { throw failure(path) }
+        #if canImport(Darwin)
+        let time = info.st_mtimespec
+        #else
+        let time = info.st_mtim
+        #endif
+        return Int64(time.tv_sec) * 1000 + Int64(time.tv_nsec) / 1_000_000
+    }
+
     public func unlock(_ lock: CaptureLock) {
         if let descriptor = locks.removeValue(forKey: lock.id) {
             _ = flock(descriptor, LOCK_UN)
@@ -189,7 +217,10 @@ public final class POSIXCaptureFileSystem: CaptureFileSystem {
 
     public func rename(_ from: CapturePath, to: CapturePath) throws {
         guard !isDirectory(to), (try? size(to)) == nil else { throw CaptureFileError.exists(to.description) }
-        guard systemRename(full(from), full(to)) == 0 else { throw failure(from) }
+        guard systemRename(full(from), full(to)) == 0 else {
+            if errno == EEXIST { throw CaptureFileError.exists(to.description) }
+            throw failure(from)
+        }
     }
 
     public func remove(_ path: CapturePath) throws {
@@ -225,7 +256,8 @@ private func systemWrite(_ descriptor: Int32, _ buffer: UnsafeRawPointer, _ coun
 
 private func systemRename(_ from: String, _ to: String) -> Int32 {
     #if canImport(Darwin)
-    return Darwin.rename(from, to)
+    // Never replaces a destination made between the check and the rename.
+    return renamex_np(from, to, UInt32(RENAME_EXCL))
     #else
     return Glibc.rename(from, to)
     #endif
@@ -241,7 +273,7 @@ public final class VolumeDiskSpace: CaptureDiskSpace {
 
     public func availableBytes() throws -> Int64 {
         var info = statvfs()
-        guard statvfs(path, &info) == 0 else { throw CaptureFileError.io(path, errno) }
+        guard statvfs(path, &info) == 0 else { throw CaptureFileError.io("free space", errno) }
         let (bytes, overflow) = Int64(info.f_bavail).multipliedReportingOverflow(by: Int64(info.f_frsize))
         return overflow ? .max : bytes
     }

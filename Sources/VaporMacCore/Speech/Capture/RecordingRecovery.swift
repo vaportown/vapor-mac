@@ -1,11 +1,12 @@
 // Finding recordings left open by a process that is gone, and the crash path for one.
 //
-// The scan only reads: it takes each folder's lock only to learn whether an owner holds
-// it, and lets go at once. It never deletes and never resumes; each recording it finds is
-// reported for an offer to the person. Recovery is offered only for a recording this device
-// captured: one copied from another Mac (Migration Assistant, a restored backup) is
-// reported as such, with Discard only, and so is one whose first line is damaged, since
-// then the device is unknown.
+// The scan only reads, and creates nothing: it asks whether an owner holds each folder's
+// lock without making the lock file. It never deletes and never resumes; each recording it
+// finds is reported for an offer to the person, and a folder it cannot read is reported as
+// such without stopping the scan. Recovery is offered only for a recording this device
+// captured: one copied from another Mac (Migration Assistant, a restored backup) is reported
+// as such, with Discard only, and so is one whose first line is damaged, since then the
+// device is unknown.
 
 /// A recording the scan found, and what may be offered for it.
 public struct RecoveryOffer: Sendable, Equatable {
@@ -21,16 +22,19 @@ public struct RecoveryOffer: Sendable, Equatable {
         /// The folder holds another recording's manifest: it was renamed or moved. Shown,
         /// never written to.
         case movedFolder(otherId: String)
+        /// The folder could not be read (no manifest, a lock or chunk that cannot be opened).
+        /// Shown, never written to.
+        case unreadable(CaptureFileError)
     }
 
     public var id: String
     public var offer: Offer
     /// The phase its manifest gives; listening, paused, or processing means its owner went
-    /// away without saying so.
-    public var phase: RecordingPhase
+    /// away without saying so. Nil when the folder could not be read.
+    public var phase: RecordingPhase?
     /// Samples in closed pieces.
     public var closedSamples: Int64
-    /// Samples in the open chunk file, which no line names yet.
+    /// Samples in chunk files that hold audio and that no line names yet.
     public var openSamples: Int64
     public var rate: Int64?
     public var damage: [ManifestDamage]
@@ -38,51 +42,68 @@ public struct RecoveryOffer: Sendable, Equatable {
 
 public enum RecordingRecovery {
     /// The recordings in the folder whose owner is gone and that are not finished, sorted
-    /// by id. Reads only.
+    /// by id, and every folder that could not be read. Reads only, and creates nothing.
     public static func scan(_ captureSwitch: ChunkedCaptureSwitch, files: CaptureFileSystem, device: String) throws -> [RecoveryOffer] {
         guard captureSwitch.isOn else { throw CaptureError.switchedOff }
         guard files.isDirectory(.root) else { return [] }
         var offers: [RecoveryOffer] = []
         for id in try files.list(.root).sorted() where RecordingFolder.isRecordingId(id) {
-            guard let folder = RecordingFolder.folder(id), files.isDirectory(folder), let manifest = RecordingFolder.manifestPath(id),
-                  let lockPath = RecordingFolder.lockPath(id)
-            else { continue }
-            // An owner that holds the lock is alive.
-            guard let lock = try files.lock(lockPath) else { continue }
-            files.unlock(lock)
-            guard let bytes = try? files.readAll(manifest) else { continue }
-            let replay = ManifestReplay.replay(bytes, identity: ManifestIdentity(id))
-            let phase = replay.state.recording.phase
-            let offer: RecoveryOffer.Offer
-            if let other = replay.otherRecording {
-                offer = .movedFolder(otherId: other)
-            } else if replay.newerFormat {
-                offer = .madeByNewerVapor
-            } else if let header = replay.state.header {
-                offer = header.device == device ? .recover : .fromAnotherDevice
-            } else {
-                offer = .deviceUnknown
+            guard let folder = RecordingFolder.folder(id), files.isDirectory(folder) else { continue }
+            do {
+                if let offer = try offer(id: id, files: files, device: device) { offers.append(offer) }
+            } catch {
+                let reason: CaptureFileError
+                switch error {
+                case let error as CaptureFileError: reason = error
+                case CaptureError.file(let error): reason = error
+                default: reason = .io(id, 0)
+                }
+                offers.append(RecoveryOffer(id: id, offer: .unreadable(reason), phase: nil, closedSamples: 0, openSamples: 0, rate: nil,
+                                            damage: []))
             }
-            if case .recover = offer, phase.isFinal { continue }
-            if case .fromAnotherDevice = offer, phase.isFinal { continue }
-            let open = try openPiece(id: id, replay: replay, files: files)
-            offers.append(RecoveryOffer(id: id, offer: offer, phase: phase, closedSamples: replay.state.recording.speechSamples,
-                                        openSamples: open?.samples ?? 0, rate: replay.state.rate ?? open?.rate, damage: replay.damage))
         }
         return offers
     }
 
+    private static func offer(id: String, files: CaptureFileSystem, device: String) throws -> RecoveryOffer? {
+        guard let manifest = RecordingFolder.manifestPath(id), let lockPath = RecordingFolder.lockPath(id) else { return nil }
+        // An owner that holds the lock is alive.
+        if try files.isLocked(lockPath) { return nil }
+        let replay = ManifestReplay.replay(try files.readAll(manifest), identity: ManifestIdentity(id))
+        let phase = replay.state.recording.phase
+        let offer: RecoveryOffer.Offer
+        if let other = replay.otherRecording {
+            offer = .movedFolder(otherId: other)
+        } else if replay.newerFormat {
+            offer = .madeByNewerVapor
+        } else if let header = replay.state.header {
+            offer = header.device == device ? .recover : .fromAnotherDevice
+        } else {
+            offer = .deviceUnknown
+        }
+        if case .recover = offer, phase.isFinal { return nil }
+        if case .fromAnotherDevice = offer, phase.isFinal { return nil }
+        let open = try unnamedAudio(id: id, replay: replay, files: files)
+        return RecoveryOffer(id: id, offer: offer, phase: phase, closedSamples: replay.state.recording.speechSamples,
+                             openSamples: open.samples, rate: replay.state.rate ?? open.rate, damage: replay.damage)
+    }
+
     /// The crash path for a recording this device captured, whose owner is gone: the torn
-    /// tail of its manifest is cut, the open chunk's audio gets its piece line, and the
-    /// recording becomes interrupted. Nothing is deleted. Returns the manifest's state.
+    /// tail of its manifest is cut, every chunk file that holds audio above the named ones
+    /// gets its piece line (an empty file is no piece), and the recording becomes
+    /// interrupted. Nothing is deleted. Returns the manifest's state.
     @discardableResult
     public static func markInterrupted(_ captureSwitch: ChunkedCaptureSwitch, id: String, files: CaptureFileSystem, device: String,
                                        clock: CaptureClock) throws -> ManifestState {
-        try withRecording(captureSwitch, id: id, files: files, device: device) { replay, lines in
+        try withRecording(captureSwitch, id: id, files: files, device: device) { _, lines in
             let phase = lines.writer.state.recording.phase
-            if let open = try openPiece(id: id, replay: replay, files: files), open.samples > 0, let rate = open.rate,
-               case .success(let prepared) = lines.writer.closeOpenPiece(flushedSamples: open.samples, rate: rate, startedAtMs: clock.nowMs(),
-                                                                         piecesOnDisk: try RecordingFolder.chunksOnDisk(id, files: files)) {
+            let withAudio = try RecordingFolder.chunksWithAudio(id, files: files)
+            for _ in 0..<withAudio.count {
+                guard let index = lines.writer.openPieceIndex(filesWithAudio: withAudio.keys), let chunk = withAudio[index],
+                      let rate = chunk.rate,
+                      case .success(let prepared) = lines.writer.closeOpenPiece(flushedSamples: chunk.samples, rate: rate,
+                                                                                startedAtMs: clock.nowMs(), filesWithAudio: withAudio.keys)
+                else { break }
                 try lines.append(prepared)
             }
             if [.listening, .paused, .processing, .recovering].contains(phase) {
@@ -103,13 +124,24 @@ public enum RecordingRecovery {
         }
     }
 
-    /// The open chunk's whole samples and rate: the file at the next index, which no line
-    /// names. Nil when there is none.
-    static func openPiece(id: String, replay: ManifestReplay.Result, files: CaptureFileSystem) throws -> (samples: Int64, rate: Int64?)? {
-        guard let writer = ManifestWriter(continuing: replay, piecesOnDisk: try RecordingFolder.chunksOnDisk(id, files: files)),
-              try RecordingFolder.chunksOnDisk(id, files: files).contains(writer.openPieceIndex)
-        else { return nil }
-        return try RecordingFolder.samples(inChunk: writer.openPieceIndex, of: id, files: files)
+    /// The person chose Discard for a paused or interrupted recording of this device: the
+    /// manifest's `discard` line. The chunk files stay; removing the bytes belongs with the
+    /// trash rule, which must come before the switch is turned on.
+    @discardableResult
+    public static func discard(_ captureSwitch: ChunkedCaptureSwitch, id: String, confirmed: Bool, files: CaptureFileSystem, device: String,
+                               clock: CaptureClock) throws -> ManifestState {
+        try withRecording(captureSwitch, id: id, files: files, device: device) { _, lines in
+            try lines.append(.event(.discard(confirmed: confirmed), atMs: clock.nowMs()))
+        }
+    }
+
+    /// The samples in chunk files holding audio that no line names, and their rate.
+    static func unnamedAudio(id: String, replay: ManifestReplay.Result, files: CaptureFileSystem) throws -> (samples: Int64, rate: Int64?) {
+        let withAudio = try RecordingFolder.chunksWithAudio(id, files: files)
+        let named = ManifestWriter(continuing: replay, piecesOnDisk: withAudio.keys)?.highestNamedIndex
+            ?? replay.pieceIndicesSeen.max() ?? -1
+        let unnamed = withAudio.filter { $0.key > named }
+        return (unnamed.values.reduce(0) { $0 + $1.samples }, unnamed.sorted { $0.key < $1.key }.first?.value.rate)
     }
 
     /// Holds the recording's lock, replays and cuts the torn tail, and runs `body` with the

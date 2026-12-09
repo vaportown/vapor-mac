@@ -83,6 +83,11 @@ public protocol CaptureFileSystem: AnyObject {
     /// Takes the lock file at `path` (made 0600 if missing), or nil when another owner holds it.
     func lock(_ path: CapturePath) throws -> CaptureLock?
     func unlock(_ lock: CaptureLock)
+    /// Whether another owner holds the lock file at `path`, without making it: false when
+    /// the file is not there. For the scan, which creates nothing.
+    func isLocked(_ path: CapturePath) throws -> Bool
+    /// When a file last changed, in milliseconds since 1970, by the file system's clock.
+    func modifiedMs(_ path: CapturePath) throws -> Int64
     /// The permission bits of a file or folder.
     func permissions(_ path: CapturePath) throws -> Int
     /// Moves a file or folder within the root. Fails if `to` is taken.
@@ -130,6 +135,9 @@ public enum CaptureSystemEvent: Sendable, Equatable {
     case microphoneTaken
     /// The microphone was disconnected and no other input took over.
     case microphoneDisconnected
+    /// The audio devices changed and the input stopped (on the Mac, the audio engine stops
+    /// itself on any device change, even an output one).
+    case deviceChanged
     /// The input moved to another microphone and capture continues on it.
     case inputChanged
 
@@ -140,6 +148,7 @@ public enum CaptureSystemEvent: Sendable, Equatable {
         case .call: return .call
         case .microphoneTaken: return .microphoneTaken
         case .microphoneDisconnected: return .microphoneDisconnected
+        case .deviceChanged: return .deviceChanged
         case .inputChanged: return nil
         }
     }
@@ -149,6 +158,27 @@ public enum CaptureSystemEvent: Sendable, Equatable {
 public protocol CaptureSystemEvents: AnyObject {
     func observe(_ handler: @escaping @Sendable (CaptureSystemEvent) -> Void)
     func stopObserving()
+}
+
+/// Several sources of system events as one, for a capture that takes one: on the Mac, the
+/// microphone's device changes and the workspace's sleep. Each source is observed in the
+/// order given and stopped in the reverse order. Events reach the handler as each source
+/// sends them; between sources, the capture's pending queue orders them by arrival, and the
+/// first one that pauses wins, whichever source sent it.
+public final class CombinedSystemEvents: CaptureSystemEvents {
+    private let sources: [CaptureSystemEvents]
+
+    public init(_ sources: [CaptureSystemEvents]) {
+        self.sources = sources
+    }
+
+    public func observe(_ handler: @escaping @Sendable (CaptureSystemEvent) -> Void) {
+        for source in sources { source.observe(handler) }
+    }
+
+    public func stopObserving() {
+        for source in sources.reversed() { source.stopObserving() }
+    }
 }
 
 /// Mono Float32 audio in -1...1 at `rate` samples a second.

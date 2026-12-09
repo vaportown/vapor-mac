@@ -12,7 +12,16 @@
 //
 // The pipeline is single-threaded: the owner calls `pump` on one queue at least every
 // 250 ms (and when `onPending` fires), and every other call on the same queue. The audio
-// source and the system's notifications only fill the pending queue, from any thread.
+// source and the system's notifications only fill the pending queue, from any thread. The
+// owner pumps at once when `onPending` fires for the Mac's sleep, so the pause is written
+// before the Mac sleeps; a pause handled late still ends the piece at the moment it was
+// asked for, and the audio after it is recorded as a gap.
+//
+// Audio lost while listening (the writer more than 6 s behind) is never joined across: the
+// piece ends where the loss began, a `gap` line records how many samples were lost, and the
+// next piece starts after them, so sample positions keep matching time.
+//
+// Chunks are plain PCM at rest until audio is sealed; see `ChunkedCaptureSwitch`.
 
 /// Why chunked capture refused or stopped.
 public enum CaptureError: Error, Sendable, Equatable {
@@ -88,6 +97,9 @@ public struct CaptureStatus: Sendable, Equatable {
     public var failure: CaptureError?
     /// The idle-sleep assertion is held.
     public var holdsPowerAssertion: Bool
+    /// Gaps recorded while listening, and the samples of time they lost.
+    public var gaps: Int
+    public var droppedSamples: Int64
 }
 
 public final class ChunkedCapture {
@@ -157,7 +169,7 @@ public final class ChunkedCapture {
 
     /// The bytes of the buffers this capture holds, for the memory checks: fixed once started.
     public var bufferBytes: Int {
-        queue.capacity * MemoryLayout<Float>.stride + drain.capacity * MemoryLayout<Float>.stride
+        queue.bytes + drain.capacity * MemoryLayout<Float>.stride
             + held.capacity * MemoryLayout<Int16>.stride + silences.capacity * MemoryLayout<SampleRange>.stride
     }
 
@@ -166,11 +178,20 @@ public final class ChunkedCapture {
         return CaptureStatus(phase: state?.recording.phase, pauseReason: state?.recording.pauseReason,
                              closedSamples: state?.recording.speechSamples ?? 0, openSamples: chunk == nil ? 0 : written - (state?.endSample ?? 0),
                              piecesClosed: state?.pieces.count ?? 0, diskWarning: diskWarning, failure: failure,
-                             holdsPowerAssertion: holdsPower)
+                             holdsPowerAssertion: holdsPower, gaps: state?.recording.gaps ?? 0,
+                             droppedSamples: state?.recording.droppedSamples ?? 0)
     }
 
     /// The manifest's state, as written.
     public var manifest: ManifestState? { writer?.state }
+
+    /// The most samples that ever waited in the pending queue, and its bound.
+    var pendingHighWater: Int { queue.highWater }
+    var pendingCapacity: Int { queue.capacity }
+
+    deinit {
+        shutdown()
+    }
 
     // MARK: Starting
 
@@ -278,11 +299,44 @@ public final class ChunkedCapture {
         closeAll()
     }
 
-    /// Drains the pending queue: writes audio, cuts pieces, and acts on system events.
+    /// Discards a paused recording this capture holds: the manifest's `discard` line, then
+    /// the folder is let go. `confirmed` is the person's answer for a recording past
+    /// `RecordingState.discardConfirmSamples`. The chunk files stay: removing the bytes
+    /// belongs with the trash rule, which must come before the switch is turned on.
+    public func discard(confirmed: Bool) throws {
+        guard captureSwitch.isOn else { throw CaptureError.switchedOff }
+        guard let writer, writer.state.recording.phase == .paused else { throw CaptureError.notPaused(self.writer?.state.recording.phase) }
+        do {
+            try append(.event(.discard(confirmed: confirmed), atMs: clock.nowMs()))
+        } catch CaptureError.refused(.event(.needsConfirmation)) {
+            throw CaptureError.refused(.event(.needsConfirmation))
+        } catch {
+            let reason = Self.captureError(error)
+            fail(reason)
+            throw reason
+        }
+        closeAll()
+    }
+
+    /// Lets everything go: a listening recording pauses with `appClosed`, keeping every
+    /// sample delivered, then the microphone, the observers, the idle-sleep assertion, the
+    /// files, and the folder's lock are released. Dropping the capture does the same.
+    public func shutdown() {
+        // A pause, or the failure a refused pause becomes, stops the source and observers.
+        if listening { pause(.appClosed) }
+        closeAll()
+    }
+
+    /// Drains the pending queue: writes audio, cuts pieces, and acts on system events. A
+    /// pause asked for by the system is acted on before any more audio is taken.
     public func pump() {
         guard listening else { return }
         run {
             while listening {
+                if let event = queue.pauseRequested, let reason = event.pauseReason {
+                    try pauseListening(reason)
+                    return
+                }
                 let item = drain.withUnsafeMutableBufferPointer { queue.take(into: $0) }
                 switch item {
                 case .samples(let count):
@@ -291,20 +345,27 @@ public final class ChunkedCapture {
                         pendingPause = nil
                         try pauseListening(reason)
                     }
-                case .event(let event):
-                    if let reason = event.pauseReason {
-                        try pauseListening(reason)
-                    } else if event == .inputChanged {
-                        try append(.event(.routeChanged, atMs: clock.nowMs()))
-                    }
-                case .overrun:
-                    try pauseListening(.captureLost)
+                case .gap(let dropped):
+                    try recordGap(dropped)
+                case .inputChanged:
+                    try append(.event(.routeChanged, atMs: clock.nowMs()))
+                case .pause(let event):
+                    try pauseListening(event.pauseReason ?? .captureLost)
                 case .empty:
                     try writeHeld(upTo: heard - holdback)
                     return
                 }
             }
         }
+    }
+
+    /// Audio was lost here: the piece ends at what was heard, the gap's line follows, and the
+    /// next piece starts after the lost samples.
+    private func recordGap(_ dropped: Int64) throws {
+        guard dropped > 0 else { return }
+        try closeAtStop()
+        try append(.event(.gap(droppedSamples: dropped), atMs: clock.nowMs()))
+        if let writer { resetPiece(at: writer.state.endSample) }
     }
 
     // MARK: Listening
@@ -344,17 +405,26 @@ public final class ChunkedCapture {
         source.stop()
         events.stopObserving()
         queue.close()
-        // Every sample delivered before the microphone closed is kept; events after the pause
-        // have nothing left to pause.
+        // Every sample delivered before the pause was asked for is kept, and every gap before
+        // it recorded; what was heard after it is recorded as a gap, never joined to the piece.
+        var after: Int64 = 0
         drained: while true {
             switch drain.withUnsafeMutableBufferPointer({ queue.take(into: $0) }) {
             case .samples(let count): try ingest(count)
-            case .event, .overrun: continue
+            case .gap(let dropped): try recordGap(dropped)
+            case .inputChanged: try append(.event(.routeChanged, atMs: clock.nowMs()))
+            case .pause:
+                after = queue.discardAll()
+                break drained
             case .empty: break drained
             }
         }
         pendingPause = nil
         try closeAtStop()
+        if after > 0 {
+            try append(.event(.gap(droppedSamples: after), atMs: clock.nowMs()))
+            if let writer { resetPiece(at: writer.state.endSample) }
+        }
     }
 
     private func setPower(_ on: Bool) {
@@ -581,17 +651,18 @@ public final class ChunkedCapture {
             writer = again
             manifestFile = try files.openForAppending(manifestPath)
             guard again.state.recording.phase == .listening else { return }
-            // The open chunk's audio on disk, unless its line made it into the file.
+            // The open piece's audio on disk, unless its line made it into the file: the lowest
+            // file holding audio above every named index. An empty file is no piece.
+            if let chunk { try? files.sync(chunk) }
+            let withAudio = try RecordingFolder.chunksWithAudio(id, files: files)
             var flushed: Int64 = 0
-            if let chunk, let index = chunkIndex, index == again.openPieceIndex {
-                try? files.sync(chunk)
-                let onDisk = (try? RecordingFolder.samples(inChunk: index, of: id, files: files).samples) ?? (synced - again.state.endSample)
-                flushed = min(max(0, onDisk), ManifestFormat.maxPieceSamples(rate: rate))
+            if let index = again.openPieceIndex(filesWithAudio: withAudio.keys), let samples = withAudio[index]?.samples {
+                flushed = min(samples, ManifestFormat.maxPieceSamples(rate: rate))
             }
             try append(.event(.captureFailed(flushedSamples: flushed), atMs: clock.nowMs()))
             guard flushed > 0, let current = writer, let manifestFile else { return }
             if case .success(let prepared) = current.closeOpenPiece(flushedSamples: flushed, rate: rate, startedAtMs: pieceStartedAtMs,
-                                                                     piecesOnDisk: try RecordingFolder.chunksOnDisk(id, files: files)) {
+                                                                     filesWithAudio: withAudio.keys) {
                 try files.write(manifestFile, prepared.bytes)
                 try files.sync(manifestFile)
                 var next = current

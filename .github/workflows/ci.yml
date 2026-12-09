@@ -55,6 +55,14 @@ jobs:
       - name: Run two hours of capture & enforce speech_long_run_ms
         run: bash scripts/check-budgets.sh VaporMacCaptureLongRunTests speech_long_run_ms
 
+      # The capture stopped and failed at every file operation, and the migration stopped at
+      # every one: the exhaustive forms of the sampled per-pull-request tests.
+      - name: Stop capture and migration at every file operation
+        timeout-minutes: 6
+        env:
+          VAPOR_CAPTURE_EXHAUSTIVE: "1"
+        run: swift test --skip-build --filter VaporMacCaptureTests.CaptureExhaustiveTests
+
   detect-mac-changes:
     name: Detect macOS surface changes
     runs-on: ubuntu-latest

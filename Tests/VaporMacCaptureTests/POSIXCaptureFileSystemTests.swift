@@ -16,7 +16,7 @@ final class POSIXCaptureFileSystemTests: XCTestCase {
     }
 
     private func fileSystem() -> POSIXCaptureFileSystem {
-        POSIXCaptureFileSystem(root: base.appendingPathComponent("recordings").path)!
+        POSIXCaptureFileSystem(CaptureRig.on, root: base.appendingPathComponent("recordings").path)!
     }
 
     private func mode(_ url: URL) throws -> Int {
@@ -90,14 +90,15 @@ final class POSIXCaptureFileSystemTests: XCTestCase {
     func testRecoveryOnDisk() throws {
         let id = "rec_01JTORN"
         do {
-            let writing = fileSystem()
+            let writing = DyingFileSystem(fileSystem())
             let rig = CaptureRig(files: writing)
             try rig.capture.start(id: id)
             rig.feed(TestAudio.loud(TestAudio.seconds(33)))
-            // A line half written, then the process dies: its descriptors, and so its lock,
-            // go with it when this scope ends.
+            // A line half written, then the process dies: nothing more reaches the disk, and
+            // its descriptors, and so its lock, go with it when this scope ends.
             let manifest = try writing.openForAppending(RecordingFolder.manifestPath(id)!)
             try writing.write(manifest, Array(#"{"s":9,"t":"ev"#.utf8))
+            writing.dead = true
         }
         let files = fileSystem()
         let offers = try RecordingRecovery.scan(CaptureRig.on, files: files, device: CaptureRig.device)
@@ -113,8 +114,73 @@ final class POSIXCaptureFileSystemTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(reading.state.recording.speechSamples, Int64(TestAudio.seconds(33)) - 16_000, "at most a second lost")
     }
 
+    /// The scan creates nothing: a folder with no lock file is read without one being made.
+    /// A folder it cannot read (a lock file that is a link, a missing manifest) is reported
+    /// and the scan goes on to the next.
+    func testTheScanCreatesNothingAndReportsABadFolder() throws {
+        let files = fileSystem()
+        for id in ["rec_01JA", "rec_01JB", "rec_01JC"] {
+            let rig = CaptureRig(files: files)
+            try rig.capture.start(id: id)
+            rig.feed(TestAudio.loud(TestAudio.seconds(1)))
+            rig.capture.shutdown()
+        }
+        let root = base.appendingPathComponent("recordings")
+        try FileManager.default.removeItem(at: root.appendingPathComponent("rec_01JA/owner.lock"))
+        try FileManager.default.removeItem(at: root.appendingPathComponent("rec_01JB/owner.lock"))
+        try FileManager.default.createSymbolicLink(atPath: root.appendingPathComponent("rec_01JB/owner.lock").path,
+                                                   withDestinationPath: base.appendingPathComponent("elsewhere").path)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("rec_01JD"), withIntermediateDirectories: false)
+        let offers = try RecordingRecovery.scan(CaptureRig.on, files: files, device: CaptureRig.device)
+        XCTAssertEqual(offers.map(\.id), ["rec_01JA", "rec_01JB", "rec_01JC", "rec_01JD"])
+        XCTAssertEqual(offers[0].offer, .recover)
+        if case .unreadable = offers[1].offer {} else { XCTFail("\(offers[1].offer)") }
+        XCTAssertEqual(offers[2].offer, .recover)
+        XCTAssertEqual(offers[3].offer, .unreadable(.missing("rec_01JD/manifest.jsonl")))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("rec_01JA/owner.lock").path), "no lock file made")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: base.appendingPathComponent("elsewhere").path), "the link was not followed")
+    }
+
+    /// Nothing can be made without a switch that is on.
+    func testTheFileSystemNeedsTheSwitch() {
+        XCTAssertNil(POSIXCaptureFileSystem(.off, root: base.path))
+    }
+
     func testFreeSpaceIsRead() throws {
         XCTAssertGreaterThan(try VolumeDiskSpace(path: base.path).availableBytes(), 0)
         XCTAssertThrowsError(try VolumeDiskSpace(path: base.appendingPathComponent("missing").path).availableBytes())
     }
+}
+
+/// A file system whose process has died: once `dead`, every write, force, and change fails,
+/// while descriptors and locks are still let go, as the kernel does for a dead process.
+private final class DyingFileSystem: CaptureFileSystem {
+    let base: CaptureFileSystem
+    var dead = false
+
+    init(_ base: CaptureFileSystem) { self.base = base }
+
+    private func alive(_ path: String = "") throws {
+        if dead { throw CaptureFileError.io(path, 5) }
+    }
+
+    func makeDirectory(_ path: CapturePath) throws { try alive(); try base.makeDirectory(path) }
+    func create(_ path: CapturePath) throws -> CaptureFile { try alive(); return try base.create(path) }
+    func openForAppending(_ path: CapturePath) throws -> CaptureFile { try alive(); return try base.openForAppending(path) }
+    func write(_ file: CaptureFile, _ bytes: UnsafeRawBufferPointer) throws { try alive(); try base.write(file, bytes) }
+    func sync(_ file: CaptureFile) throws { try alive(); try base.sync(file) }
+    func close(_ file: CaptureFile) { base.close(file) }
+    func syncDirectory(_ path: CapturePath) throws { try alive(); try base.syncDirectory(path) }
+    func read(_ path: CapturePath, at offset: Int64, count: Int) throws -> [UInt8] { try base.read(path, at: offset, count: count) }
+    func size(_ path: CapturePath) throws -> Int64 { try base.size(path) }
+    func list(_ path: CapturePath) throws -> [String] { try base.list(path) }
+    func isDirectory(_ path: CapturePath) -> Bool { base.isDirectory(path) }
+    func truncate(_ path: CapturePath, to length: Int64) throws { try alive(); try base.truncate(path, to: length) }
+    func lock(_ path: CapturePath) throws -> CaptureLock? { try alive(); return try base.lock(path) }
+    func unlock(_ lock: CaptureLock) { base.unlock(lock) }
+    func isLocked(_ path: CapturePath) throws -> Bool { try base.isLocked(path) }
+    func modifiedMs(_ path: CapturePath) throws -> Int64 { try base.modifiedMs(path) }
+    func permissions(_ path: CapturePath) throws -> Int { try base.permissions(path) }
+    func rename(_ from: CapturePath, to: CapturePath) throws { try alive(); try base.rename(from, to: to) }
+    func remove(_ path: CapturePath) throws { try alive(); try base.remove(path) }
 }

@@ -59,7 +59,7 @@ struct ManifestSimulation {
 
     /// The open piece's audio that reached the disk, through `closeOpenPiece`.
     mutating func closeOpenPiece(flushed: Int64, file: StaticString = #filePath, line: UInt = #line) {
-        switch writer.closeOpenPiece(flushedSamples: flushed, rate: rate, startedAtMs: wallMs, piecesOnDisk: [writer.openPieceIndex]) {
+        switch writer.closeOpenPiece(flushedSamples: flushed, rate: rate, startedAtMs: wallMs, filesWithAudio: [writer.highestNamedIndex + 1]) {
         case .success(let prepared):
             XCTAssertTrue(writer.commit(prepared), file: file, line: line)
             lines.append(prepared.bytes)
@@ -318,7 +318,7 @@ final class RecordingManifestTests: XCTestCase {
         var writer = ManifestWriter(continuing: result)!
         file += write([.event(.recover(sameDevice: true), atMs: t0), .event(.recovered, atMs: t0)], with: &writer)
         XCTAssertEqual(writer.append(.event(.resume, atMs: t0)).failure, .rate)
-        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 10, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0]).failure, .pieceNotListening,
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 10, rate: 16_000, startedAtMs: t0, filesWithAudio: [0]).failure, .pieceNotListening,
                        "recovered and paused: the open piece's line belonged before owner gone")
         file += write([.event(.discard(confirmed: false), atMs: t0)], with: &writer)
         XCTAssertEqual(replay(file).state.recording.phase, .discarded)
@@ -415,7 +415,7 @@ final class RecordingManifestTests: XCTestCase {
         var full = ManifestWriter(continuing: result, piecesOnDisk: [ManifestFormat.maxIndex])!
         XCTAssertNil(full.nextPieceIndex)
         XCTAssertEqual(full.append(piece(3, 0, 10)).failure, .pieceIndex)
-        XCTAssertEqual(full.closeOpenPiece(flushedSamples: 10, rate: 16_000, startedAtMs: t0, piecesOnDisk: [ManifestFormat.maxIndex]).failure,
+        XCTAssertEqual(full.closeOpenPiece(flushedSamples: 10, rate: 16_000, startedAtMs: t0, filesWithAudio: [ManifestFormat.maxIndex + 1]).failure,
                        .pieceIndex)
     }
 
@@ -426,15 +426,15 @@ final class RecordingManifestTests: XCTestCase {
     func testAudioFlushedBeforeACaptureFailureGetsItsPiece() throws {
         var writer = ManifestWriter(identity: identity)
         var file = write([exampleEntries[0], exampleEntries[1], .event(.captureFailed(flushedSamples: 160_000), atMs: t0)], with: &writer)
-        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 160_001, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0, 1]).failure,
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 160_001, rate: 16_000, startedAtMs: t0, filesWithAudio: [0, 1]).failure,
                        .pieceNotListening, "more than was flushed")
-        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 160_000, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0]).failure,
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 160_000, rate: 16_000, startedAtMs: t0, filesWithAudio: [0]).failure,
                        .pieceIndex, "the open piece's file is not on disk")
-        let open = try writer.closeOpenPiece(flushedSamples: 160_000, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0, 1]).get()
+        let open = try writer.closeOpenPiece(flushedSamples: 160_000, rate: 16_000, startedAtMs: t0, filesWithAudio: [0, 1]).get()
         XCTAssertTrue(writer.commit(open))
         file += open.bytes
-        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 1, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0, 1, 2]).failure,
-                       .pieceIndex, "only one such piece")
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 1, rate: 16_000, startedAtMs: t0, filesWithAudio: [0, 1, 2]).failure,
+                       .pieceNotListening, "only one piece after a failure")
         file += write([.event(.recover(sameDevice: true), atMs: t0), .event(.recovered, atMs: t0)], with: &writer)
         let result = replay(file)
         XCTAssertEqual(result.damage, [])
@@ -449,7 +449,7 @@ final class RecordingManifestTests: XCTestCase {
     func testAFailureBeforeTheFirstCutKeepsTheFlushedAudio() throws {
         var writer = ManifestWriter(identity: identity)
         var file = write([exampleEntries[0], .event(.captureFailed(flushedSamples: 8_000), atMs: t0)], with: &writer)
-        let open = try writer.closeOpenPiece(flushedSamples: 8_000, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0]).get()
+        let open = try writer.closeOpenPiece(flushedSamples: 8_000, rate: 16_000, startedAtMs: t0, filesWithAudio: [0]).get()
         writer.commit(open)
         file += open.bytes
         let state = replay(file).state
@@ -466,9 +466,9 @@ final class RecordingManifestTests: XCTestCase {
         // The app is gone; a later launch replays and continues.
         writer = ManifestWriter(continuing: replay(file), piecesOnDisk: [0, 1])!
         XCTAssertEqual(writer.nextPieceIndex, 2, "past the open piece's file c1")
-        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 52_000, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0]).failure, .pieceIndex,
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 52_000, rate: 16_000, startedAtMs: t0, filesWithAudio: [0]).failure, .pieceIndex,
                        "piece 0 is named by a line, and piece 1's file is not there")
-        let open = try writer.closeOpenPiece(flushedSamples: 52_000, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0, 1]).get()
+        let open = try writer.closeOpenPiece(flushedSamples: 52_000, rate: 16_000, startedAtMs: t0, filesWithAudio: [0, 1]).get()
         writer.commit(open)
         XCTAssertEqual(writer.nextPieceIndex, 2)
         file += open.bytes + write([.event(.ownerGone, atMs: t0)], with: &writer)
@@ -480,7 +480,7 @@ final class RecordingManifestTests: XCTestCase {
         // Written the other way round, the open piece is refused: the order is the rule.
         let late = ManifestWriter(continuing: replay(bytes(Array(exampleLines.prefix(2))) +
                                                      ManifestLine.encode(.event(.ownerGone, atMs: t0), sequence: 2, identity: identity)))!
-        XCTAssertEqual(late.closeOpenPiece(flushedSamples: 52_000, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0, 1]).failure, .pieceNotListening)
+        XCTAssertEqual(late.closeOpenPiece(flushedSamples: 52_000, rate: 16_000, startedAtMs: t0, filesWithAudio: [0, 1]).failure, .pieceNotListening)
     }
 
     // MARK: The third review's lows
@@ -514,7 +514,7 @@ final class RecordingManifestTests: XCTestCase {
         var writer = ManifestWriter(continuing: result, piecesOnDisk: [0])!
         XCTAssertEqual(writer.nextSequence, 1, "the damaged line keeps its number")
         XCTAssertEqual(writer.prepare(.begin(header)).failure, .begin, "no second first line")
-        let open = try writer.closeOpenPiece(flushedSamples: 52_000, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0]).get()
+        let open = try writer.closeOpenPiece(flushedSamples: 52_000, rate: 16_000, startedAtMs: t0, filesWithAudio: [0]).get()
         XCTAssertTrue(writer.commit(open))
         file += open.bytes + write([.event(.ownerGone, atMs: t0)], with: &writer)
         let after = replay(file)
@@ -523,7 +523,7 @@ final class RecordingManifestTests: XCTestCase {
         XCTAssertEqual(after.state.recording.phase, .interrupted)
         // A verified piece at 16 kHz: the open piece at 48 kHz is refused.
         let known = ManifestWriter(continuing: replay(bytes(Array(exampleLines.prefix(2)))), piecesOnDisk: [0, 1])!
-        XCTAssertEqual(known.closeOpenPiece(flushedSamples: 10, rate: 48_000, startedAtMs: t0, piecesOnDisk: [0, 1]).failure, .rate)
+        XCTAssertEqual(known.closeOpenPiece(flushedSamples: 10, rate: 48_000, startedAtMs: t0, filesWithAudio: [0, 1]).failure, .rate)
     }
 
     /// A line prepared by another writer, for another recording or before a re-replay of
@@ -559,37 +559,72 @@ final class RecordingManifestTests: XCTestCase {
         let forged = ManifestLine.encode(.event(.captureFailed(flushedSamples: 1_440_000), atMs: t0), sequence: 1, identity: identity)
         XCTAssertEqual(replay(file + forged).damage, [.refused(line: 1, sequence: 1, .pieceLength)])
         file += write([.event(.captureFailed(flushedSamples: 240_000), atMs: t0)], with: &writer)
-        let open = try writer.closeOpenPiece(flushedSamples: 240_000, rate: 8_000, startedAtMs: t0, piecesOnDisk: [0]).get()
+        let open = try writer.closeOpenPiece(flushedSamples: 240_000, rate: 8_000, startedAtMs: t0, filesWithAudio: [0]).get()
         XCTAssertTrue(writer.commit(open))
         file += open.bytes
         XCTAssertEqual(replay(file).damage, [])
         XCTAssertEqual(replay(file).state.recording.speechSamples, 240_000)
     }
 
-    /// Only the file at the next index gets the open piece's line, only when it exists, and
-    /// only once until the recording listens again.
-    func testOnlyTheNextFileGetsTheOpenPieceLine() throws {
+    /// The open piece is the lowest file holding audio above every named index; an empty
+    /// file (the capture code leaves it out) is no piece and hides nothing. Each such file
+    /// gets one line, in order, and no index is ever reused.
+    func testEveryLaterFileWithAudioGetsItsLine() throws {
         let begin = bytes([exampleLines[0]])
         var writer = ManifestWriter(continuing: replay(begin), piecesOnDisk: [0, 1, 4])!
-        XCTAssertEqual(writer.openPieceIndex, 0)
+        XCTAssertEqual(writer.openPieceIndex(filesWithAudio: [1, 4]), 1, "file 0 is empty")
         XCTAssertEqual(writer.nextPieceIndex, 5)
-        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 10, rate: 16_000, startedAtMs: t0, piecesOnDisk: [1, 4]).failure, .pieceIndex,
-                       "no file at the next index")
-        let open = try writer.closeOpenPiece(flushedSamples: 10, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0, 1, 4]).get()
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 10, rate: 16_000, startedAtMs: t0, filesWithAudio: []).failure, .pieceIndex,
+                       "no file holds audio")
+        let open = try writer.closeOpenPiece(flushedSamples: 10, rate: 16_000, startedAtMs: t0, filesWithAudio: [1, 4]).get()
         XCTAssertTrue(writer.commit(open))
-        XCTAssertEqual(writer.state.pieces[0]?.range, SampleRange(0, 10))
-        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 10, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0, 1, 4]).failure, .pieceIndex,
-                       "never a second open piece while listening")
-        XCTAssertEqual(writer.nextPieceIndex, 5, "files 1 and 4 are never reused")
-        // A pause and a resume open a new piece; after a capture failure it may get its line.
+        XCTAssertEqual(writer.state.pieces[1]?.range, SampleRange(0, 10))
+        XCTAssertEqual(writer.openPieceIndex(filesWithAudio: [1, 4]), 4)
+        XCTAssertTrue(writer.commit(try writer.closeOpenPiece(flushedSamples: 20, rate: 16_000, startedAtMs: t0, filesWithAudio: [1, 4]).get()))
+        XCTAssertEqual(writer.state.pieces[4]?.range, SampleRange(10, 30))
+        XCTAssertNil(writer.openPieceIndex(filesWithAudio: [1, 4]), "both are named")
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 10, rate: 16_000, startedAtMs: t0, filesWithAudio: [1, 4]).failure, .pieceIndex,
+                       "never a second line for a file")
+        XCTAssertNil(writer.openPieceIndex(filesWithAudio: [0]), "a file below a named index is never the open piece")
+        XCTAssertEqual(writer.nextPieceIndex, 5, "no index is reused")
+        // After a capture failure, one piece of at most the flushed audio.
         var fresh = ManifestWriter(identity: identity)
         _ = write([exampleEntries[0], .event(.captureFailed(flushedSamples: 100), atMs: t0)], with: &fresh)
-        XCTAssertTrue(fresh.commit(try fresh.closeOpenPiece(flushedSamples: 100, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0]).get()))
+        XCTAssertTrue(fresh.commit(try fresh.closeOpenPiece(flushedSamples: 100, rate: 16_000, startedAtMs: t0, filesWithAudio: [0]).get()))
+        XCTAssertEqual(fresh.closeOpenPiece(flushedSamples: 50, rate: 16_000, startedAtMs: t0, filesWithAudio: [0, 1]).failure,
+                       .pieceNotListening)
         _ = write([.event(.recover(sameDevice: true), atMs: t0), .event(.recovered, atMs: t0), .event(.resume, atMs: t0),
                    .event(.captureFailed(flushedSamples: 50), atMs: t0)], with: &fresh)
-        XCTAssertEqual(fresh.openPieceIndex, 1)
-        XCTAssertTrue(fresh.commit(try fresh.closeOpenPiece(flushedSamples: 50, rate: 16_000, startedAtMs: t0, piecesOnDisk: [0, 1]).get()))
+        XCTAssertEqual(fresh.openPieceIndex(filesWithAudio: [0, 1]), 1)
+        XCTAssertTrue(fresh.commit(try fresh.closeOpenPiece(flushedSamples: 50, rate: 16_000, startedAtMs: t0, filesWithAudio: [0, 1]).get()))
         XCTAssertEqual(fresh.state.recording.speechSamples, 150)
+    }
+
+    /// A gap line: written only while listening, it moves the next piece's start by the
+    /// samples lost, counts them, and reads back as itself; one that would pass the position
+    /// bound is refused, and replay refuses a forged one.
+    func testAGapMovesTheNextPieceAndIsCounted() throws {
+        var writer = ManifestWriter(identity: identity)
+        var file = write([exampleEntries[0], exampleEntries[1], .event(.gap(droppedSamples: 7_168), atMs: t0)], with: &writer)
+        XCTAssertEqual(writer.state.endSample, 480_000 + 7_168)
+        XCTAssertEqual(writer.append(.piece(index: 1, range: SampleRange(480_000, 490_000), kind: .stop, rate: 16_000, startedAtMs: t0)).failure,
+                       .pieceRange, "the samples lost are no piece's")
+        file += write([.piece(index: 1, range: SampleRange(487_168, 497_168), kind: .stop, rate: 16_000, startedAtMs: t0),
+                       .event(.pause(.toggle), atMs: t0)], with: &writer)
+        XCTAssertEqual(writer.append(.event(.gap(droppedSamples: 10), atMs: t0)).failure, .event(.notInPhase(.paused)))
+        XCTAssertEqual(writer.append(.event(.gap(droppedSamples: 0), atMs: t0)).failure, .format)
+        let result = replay(file)
+        XCTAssertEqual(result.damage, [])
+        XCTAssertEqual(result.state, writer.state)
+        XCTAssertEqual(result.state.recording.droppedSamples, 7_168)
+        XCTAssertEqual(result.state.recording.gaps, 1)
+        XCTAssertEqual(result.state.recording.speechSamples + 7_168, result.state.endSample)
+        var near = ManifestWriter(identity: identity)
+        _ = write([exampleEntries[0]], with: &near)
+        XCTAssertEqual(near.append(.event(.gap(droppedSamples: ManifestFormat.maxPosition), atMs: t0)).failure, nil)
+        XCTAssertEqual(near.append(.event(.gap(droppedSamples: 1), atMs: t0)).failure, .pieceRange)
+        let forged = ManifestLine.encode(.event(.gap(droppedSamples: 5), atMs: t0), sequence: 5, identity: identity)
+        XCTAssertEqual(replay(file + forged).damage, [.refused(line: 5, sequence: 5, .event(.notInPhase(.paused)))])
     }
 
     // MARK: Writer against reader
@@ -628,7 +663,7 @@ final class RecordingManifestTests: XCTestCase {
                     entry = .event(rng.pick(events), atMs: number(&rng))
                 case 5:
                     switch writer.closeOpenPiece(flushedSamples: number(&rng), rate: rng.pick([16_000, 48_000, 11_025, 0, .max] as [Int64]),
-                                                 startedAtMs: number(&rng), piecesOnDisk: [writer.openPieceIndex]) {
+                                                 startedAtMs: number(&rng), filesWithAudio: [writer.highestNamedIndex + 1]) {
                     case .success(let prepared):
                         XCTAssertTrue(writer.commit(prepared))
                         file += prepared.bytes

@@ -14,6 +14,7 @@ final class MemoryFileSystem: CaptureFileSystem {
         var durable: [UInt8] = []
         var mode: Int
         var nameDurable: Bool
+        var modifiedMs: Int64 = 0
     }
 
     enum Failure {
@@ -37,6 +38,8 @@ final class MemoryFileSystem: CaptureFileSystem {
     var beforeOperation: ((Int) -> Void)?
     /// Every path a call named.
     private(set) var touched: Set<CapturePath> = []
+    /// The file system's clock, for modification times.
+    var nowMs: Int64 = 0
 
     private func step(_ path: CapturePath) throws {
         touched.insert(path)
@@ -65,7 +68,7 @@ final class MemoryFileSystem: CaptureFileSystem {
         try step(path)
         guard nodes[path] == nil else { throw CaptureFileError.exists(path.description) }
         guard parentExists(path) else { throw CaptureFileError.missing(path.description) }
-        nodes[path] = Node(isDirectory: false, mode: 0o600, nameDurable: false)
+        nodes[path] = Node(isDirectory: false, mode: 0o600, nameDurable: false, modifiedMs: nowMs)
         return handle(path)
     }
 
@@ -85,6 +88,7 @@ final class MemoryFileSystem: CaptureFileSystem {
         guard let path = handles[file.id] else { throw CaptureFileError.io("closed", 9) }
         try step(path)
         nodes[path]?.data.append(contentsOf: bytes)
+        nodes[path]?.modifiedMs = nowMs
     }
 
     func sync(_ file: CaptureFile) throws {
@@ -155,6 +159,26 @@ final class MemoryFileSystem: CaptureFileSystem {
 
     var heldLocks: Int { lockHolders.count }
 
+    func isLocked(_ path: CapturePath) throws -> Bool {
+        try step(path)
+        return lockHolders[path] != nil
+    }
+
+    func modifiedMs(_ path: CapturePath) throws -> Int64 {
+        try step(path)
+        guard let node = nodes[path] else { throw CaptureFileError.missing(path.description) }
+        return node.modifiedMs
+    }
+
+    /// Appends to a file as another program would, outside the counted operations.
+    func grow(_ path: CapturePath, by bytes: [UInt8]) {
+        guard var node = nodes[path] else { return }
+        node.data.append(contentsOf: bytes)
+        node.durable = node.data
+        node.modifiedMs = nowMs
+        nodes[path] = node
+    }
+
     func permissions(_ path: CapturePath) throws -> Int {
         guard let node = nodes[path] else { throw CaptureFileError.missing(path.description) }
         return node.mode
@@ -196,6 +220,19 @@ final class MemoryFileSystem: CaptureFileSystem {
                 kept.data = Array(node.data.prefix(node.durable.count + rng.int(0...max(0, node.data.count - node.durable.count))))
             }
             kept.durable = kept.data
+            image.nodes[path] = kept
+        }
+        return image
+    }
+
+    /// Only what was forced to disk: a power loss with nothing more kept.
+    func durableImage() -> MemoryFileSystem {
+        let image = MemoryFileSystem()
+        let order = nodes.keys.sorted { ($0.components.count, $0.description) < ($1.components.count, $1.description) }
+        for path in order where path != .root {
+            guard let node = nodes[path], node.nameDurable, image.nodes[path.parent] != nil else { continue }
+            var kept = node
+            kept.data = node.durable
             image.nodes[path] = kept
         }
         return image
@@ -300,7 +337,7 @@ struct CaptureRig {
     let events = StubEvents()
     let capture: ChunkedCapture
     static let device = "dev_test"
-    static let on = ChunkedCaptureSwitch(isOn: true)
+    static let on = ChunkedCaptureSwitch.onForTesting
 
     init(files: CaptureFileSystem, switch captureSwitch: ChunkedCaptureSwitch = CaptureRig.on, rate: Int64 = 16_000) {
         self.files = files

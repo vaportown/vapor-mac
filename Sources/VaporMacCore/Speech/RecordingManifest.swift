@@ -7,7 +7,9 @@
 //
 //     {"s":<sequence>,"t":"<kind>",<fields in a fixed order>,"c":"<crc32>"}\n
 //
-// The first line (`"s":0`) is `begin` and carries the format version as `"v":1`. The
+// The first line (`"s":0`) is `begin` and carries the format version as `"v":1`. A `gap`
+// event says audio was lost while listening; the piece after it starts that many samples
+// after the piece before, so sample positions keep matching time. The
 // sequence number counts lines from 0 with no gaps. The checksum is CRC-32 (the IEEE
 // polynomial of zip and PNG), in lower-case hex, of the recording's id and a newline
 // followed by the line's bytes before `,"c":"`. The id comes from the recording's folder,
@@ -107,6 +109,9 @@ public enum ManifestEvent: Sendable, Equatable {
     case recover(sameDevice: Bool)
     case recovered
     case captureFailed(flushedSamples: Int64)
+    /// Audio lost while listening: `droppedSamples` of time between the piece before and the
+    /// piece after, which starts that many samples later.
+    case gap(droppedSamples: Int64)
 
     public var recordingEvent: RecordingEvent {
         switch self {
@@ -120,6 +125,7 @@ public enum ManifestEvent: Sendable, Equatable {
         case .recover(let same): return .recover(sameDevice: same)
         case .recovered: return .recovered
         case .captureFailed(let flushed): return .captureFailed(flushedSamples: flushed)
+        case .gap(let dropped): return .gap(droppedSamples: dropped)
         }
     }
 }
@@ -365,6 +371,8 @@ public struct ManifestState: Sendable, Equatable {
             if case .captureFailed(let flushed) = event, let rate, flushed > ManifestFormat.maxPieceSamples(rate: rate) {
                 return (.pieceLength, nil)
             }
+            // A gap moves the next piece's start; the position stays within the format's bound.
+            if case .gap(let dropped) = event, dropped > ManifestFormat.maxPosition - endSample { return (.pieceRange, nil) }
             var recording = recording
             if let rejection = recording.apply(event.recordingEvent) { return (.event(rejection), nil) }
             return (nil, nil)
@@ -419,6 +427,8 @@ public struct ManifestState: Sendable, Equatable {
                 if from == .listening { pause(at: atMs) }
             case .resume:
                 resumeTimesMs.append(atMs)
+            case .gap(let dropped):
+                endSample += dropped
             default:
                 break
             }
@@ -460,8 +470,10 @@ public struct ManifestState: Sendable, Equatable {
 /// The capture code supplies the open piece's rate (it is in the audio file's header), so
 /// the piece gets its line even when the begin line is lost and no piece line verified; a
 /// rate that disagrees with a verified line is refused. It passes the indices of the audio
-/// files in the folder, and only the file at the next index, if it exists, gets a line:
-/// once, until the recording listens again.
+/// files in the folder that hold at least one sample. An empty file (a power loss in a
+/// piece's first second, or a full disk while its header was written) is no piece: it gets
+/// no line and hides nothing. Each file above every named index gets one line, lowest first,
+/// so audio in a later file is never left without one.
 public struct ManifestWriter: Sendable, Equatable {
     /// A line ready to append: its bytes, and the writer it leaves once committed.
     public struct Prepared: Sendable, Equatable {
@@ -471,15 +483,12 @@ public struct ManifestWriter: Sendable, Equatable {
         fileprivate let base: Int
         fileprivate let entry: ManifestEntry
         fileprivate let nextPieceIndex: Int??
-        fileprivate let closesOpenPiece: Bool
     }
 
     public let identity: ManifestIdentity
     /// Tells this writer apart from one made by another replay of the same file, so a line
     /// prepared before a failed write and a new replay is never committed after it.
     private let generation: UInt64
-    /// The open piece's line was written; no other until the recording listens again.
-    private var openPieceClosed = false
     public private(set) var state: ManifestState
     public private(set) var nextSequence: Int
     /// Piece indices any line names, damaged lines included.
@@ -547,7 +556,7 @@ public struct ManifestWriter: Sendable, Equatable {
         }
         if let refusal = state.refusal(appending: entry, checkingBounds: false) { return .failure(refusal) }
         return .success(Prepared(bytes: bytes, identity: identity, writer: generation, base: nextSequence, entry: entry,
-                                 nextPieceIndex: next, closesOpenPiece: openPiece))
+                                 nextPieceIndex: next))
     }
 
     /// The index after `index`, or nil past the cap.
@@ -565,8 +574,6 @@ public struct ManifestWriter: Sendable, Equatable {
         nextSequence += 1
         if let next = prepared.nextPieceIndex { nextPieceIndex = next }
         if case .piece(let index, _, _, _, _) = prepared.entry { indicesInLines.insert(index) }
-        if prepared.closesOpenPiece { openPieceClosed = true }
-        if case .event(.resume, _) = prepared.entry { openPieceClosed = false }
         return true
     }
 
@@ -581,20 +588,26 @@ public struct ManifestWriter: Sendable, Equatable {
         }
     }
 
-    /// The index the open piece's audio file has: one past every index a line names.
-    public var openPieceIndex: Int {
-        max(indicesInLines.max() ?? -1, state.nextPieceIndex - 1) + 1
+    /// The highest index any line names, damaged lines included; -1 when none does.
+    public var highestNamedIndex: Int {
+        max(indicesInLines.max() ?? -1, state.nextPieceIndex - 1)
+    }
+
+    /// The open piece: the lowest of `filesWithAudio` (the indices of the audio files that
+    /// hold at least one sample) above every index a line names. Nil when there is none.
+    public func openPieceIndex(filesWithAudio: some Sequence<Int>) -> Int? {
+        let named = highestNamedIndex
+        return filesWithAudio.filter { $0 > named && $0 <= ManifestFormat.maxIndex }.min()
     }
 
     /// The line for the open piece's audio that reached the disk: `flushedSamples` from the
     /// end of the last piece, at `rate` (the audio file's), as a `stop` piece. The open
-    /// piece is the file at `openPieceIndex`; `piecesOnDisk` are the indices of the audio
-    /// files in the folder, and without that file there is no line. Refused a second time
-    /// until the recording listens again, and refused when `rate` is not the recording's.
+    /// piece is `openPieceIndex(filesWithAudio:)`; without such a file there is no line.
+    /// Once it has its line it is named, and the next file holding audio, if any, is the
+    /// open piece. Refused when `rate` is not the recording's.
     public func closeOpenPiece(flushedSamples: Int64, rate: Int64, startedAtMs: Int64,
-                               piecesOnDisk: some Sequence<Int>) -> Result<Prepared, ManifestRefusal> {
-        let index = openPieceIndex
-        guard !openPieceClosed, index <= ManifestFormat.maxIndex, piecesOnDisk.contains(index) else { return .failure(.pieceIndex) }
+                               filesWithAudio: some Sequence<Int>) -> Result<Prepared, ManifestRefusal> {
+        guard let index = openPieceIndex(filesWithAudio: filesWithAudio) else { return .failure(.pieceIndex) }
         if let known = state.rate, known != rate { return .failure(.rate) }
         let (end, overflow) = state.endSample.addingReportingOverflow(flushedSamples)
         guard flushedSamples > 0, !overflow else { return .failure(.pieceLength) }
@@ -811,6 +824,7 @@ public enum ManifestLine {
             case .discard(let confirmed): number("confirmed", confirmed ? 1 : 0)
             case .recover(let same): number("same_device", same ? 1 : 0)
             case .captureFailed(let flushed): number("flushed", flushed)
+            case .gap(let dropped): number("dropped", dropped)
             case .resume, .routeChanged, .finish, .ownerGone, .recovered: break
             }
             number("at", at)
@@ -968,6 +982,7 @@ public enum ManifestLine {
         case .recover: return "recover"
         case .recovered: return "recovered"
         case .captureFailed: return "capture_failed"
+        case .gap: return "gap"
         }
     }
 
@@ -997,6 +1012,9 @@ public enum ManifestLine {
         case "capture_failed":
             guard c.key("flushed"), let flushed = c.bounded(0...ManifestFormat.maxFlushedSamples) else { return nil }
             return .captureFailed(flushedSamples: flushed)
+        case "gap":
+            guard c.key("dropped"), let dropped = c.bounded(1...ManifestFormat.maxPosition) else { return nil }
+            return .gap(droppedSamples: dropped)
         case "resume": return .resume
         case "route_changed": return .routeChanged
         case "finish": return .finish
