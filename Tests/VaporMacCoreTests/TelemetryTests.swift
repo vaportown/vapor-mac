@@ -40,14 +40,15 @@ final class TelemetryTests: XCTestCase {
 
     private func makeClient(store: MemoryConsentStore = MemoryConsentStore(), transport: RecordingTransport = RecordingTransport(),
                             environment: TelemetryEnvironment? = nil, version: String = "0.14.3",
-                            defaults: String? = nil) -> (TelemetryClient, MemoryConsentStore, RecordingTransport) {
+                            defaults: String? = nil, batchSize: Int = 100) -> (TelemetryClient, MemoryConsentStore, RecordingTransport) {
         let suite = defaults ?? "telemetry-tests-\(UUID().uuidString)"
         let common = TelemetryCommon(app: .vaporMac, appVersion: version, build: "46", channel: .stable, os: "macos",
                                      osVersion: "27.2", arch: "aarch64", installMethod: .dmg)
         let fixed = now
         let client = TelemetryClient(common: common, consentStore: store, defaultsSuite: suite,
                                      environment: environment ?? official, transport: transport, spoolURL: nil,
-                                     updateMethod: .sparkle, flushDelay: .seconds(3600), now: { fixed }, log: { _ in })
+                                     updateMethod: .sparkle, flushDelay: .seconds(3600), batchSize: batchSize,
+                                     now: { fixed }, log: { _ in })
         return (client, store, transport)
     }
 
@@ -137,15 +138,15 @@ final class TelemetryTests: XCTestCase {
         XCTAssertTrue(printed.lines.contains { $0.contains("\"feature_used\"") })
     }
 
-    func testNothingIsRequestedBeforeTheNoticeNotEvenConfig() async throws {
+    func testNothingIsRequestedBeforeTheNoticeNotEvenConfig() async {
         let (client, _, transport) = makeClient()
         await client.start()
         await client.flush()
-        try await Task.sleep(for: .milliseconds(50))
+        await client.awaitConfigRequest()
         XCTAssertEqual(transport.configFetchCount, 0)
         XCTAssertEqual(transport.sendCount, 0)
         await client.noticeShown()
-        try await Task.sleep(for: .milliseconds(50))
+        await client.awaitConfigRequest()
         XCTAssertEqual(transport.configFetchCount, 1)
     }
 
@@ -163,11 +164,11 @@ final class TelemetryTests: XCTestCase {
 
     func testTurningOffBetweenBatchesDropsTheRest() async {
         // No start(): its immediate flush would send while events are still being recorded.
-        let (client, store, transport) = makeClient()
+        let (client, store, transport) = makeClient(batchSize: 4)
         await client.setEnabled(true)
-        for _ in 0..<150 { await client.record(.featureUsed(.dispatch)) }
+        for _ in 0..<9 { await client.record(.featureUsed(.dispatch)) }
         let spooled = await client.spooled.count
-        XCTAssertGreaterThan(spooled, 100)
+        XCTAssertGreaterThan(spooled, 4)
         let time = now
         transport.onSend = { _ = try? store.update { current in
             guard case .loaded(var record) = current else { return nil }

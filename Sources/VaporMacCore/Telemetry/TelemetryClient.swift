@@ -87,6 +87,8 @@ public actor TelemetryClient {
     private let now: @Sendable () -> Date
     private let log: @Sendable (String) -> Void
     private let flushDelay: Duration
+    /// Events per request; 100 in the app, smaller in tests.
+    private let batchSize: Int
 
     private var consent: TelemetryConsent?
     private var local: TelemetryLocalState
@@ -97,7 +99,7 @@ public actor TelemetryClient {
     /// `defaultsSuite` names the defaults domain for this app's bookkeeping; nil is the app's own.
     public init(common: TelemetryCommon, consentStore: any TelemetryConsentStore, defaultsSuite: String? = nil,
                 environment: TelemetryEnvironment, transport: any TelemetryTransport, spoolURL: URL?,
-                updateMethod: TelemetryInstallMethod, flushDelay: Duration = .seconds(10),
+                updateMethod: TelemetryInstallMethod, flushDelay: Duration = .seconds(10), batchSize: Int = 100,
                 now: @escaping @Sendable () -> Date = { Date() },
                 log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) {
         self.common = common
@@ -110,6 +112,7 @@ public actor TelemetryClient {
         self.spoolURL = spoolURL
         self.updateMethod = updateMethod
         self.flushDelay = flushDelay
+        self.batchSize = max(1, batchSize)
         self.now = now
         self.log = log
         self.local = defaults.data(forKey: stateKey).flatMap { try? JSONDecoder().decode(TelemetryLocalState.self, from: $0) }
@@ -313,7 +316,7 @@ public actor TelemetryClient {
 
     // MARK: - Sending
 
-    /// Sends what is spooled now, in batches of up to 100.
+    /// Sends what is spooled now, in batches of up to `batchSize` (100).
     public func flush() async {
         flushTask = nil
         // One send at a time, so a scheduled flush and an explicit one never send a batch twice.
@@ -341,7 +344,7 @@ public actor TelemetryClient {
         while !spool.isEmpty {
             // The CLI or the settings switch may have turned sending off during the last batch.
             guard !droppedBecauseBlocked() else { return }
-            let batch = Array(spool.prefix(100))
+            let batch = Array(spool.prefix(batchSize))
             guard let body = try? TelemetryEnvelope.batchBody(batch), body.count <= 256 * 1024 else {
                 spool.removeFirst(batch.count)
                 continue
@@ -400,6 +403,11 @@ public actor TelemetryClient {
         local.remote = config
         local.remoteFetchedAt = now().timeIntervalSince1970
         saveLocal()
+    }
+
+    /// For tests: waits for a `/t/config` request in progress, if any.
+    func awaitConfigRequest() async {
+        if let task = configTask { await task.value }
     }
 
     /// For tests: the remote switch as if `/t/config` had answered.
