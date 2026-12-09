@@ -136,7 +136,7 @@ public struct VaporHostFilterBar: View {
 
     public var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
                 filterPill(title: "All Macs", online: nil, isSelected: selectedHostId == nil) {
                     onSelect(nil)
                 }
@@ -151,7 +151,7 @@ public struct VaporHostFilterBar: View {
                     }
                 }
             }
-            .padding(.horizontal, 10)
+            .padding(.horizontal, 16)
             .padding(.vertical, 6)
         }
     }
@@ -170,18 +170,18 @@ public struct VaporHostFilterBar: View {
                         .frame(width: 6, height: 6)
                 }
                 Text(title)
-                    .font(isSelected ? VaporFont.bold(11.5) : VaporFont.regular(11.5))
+                    .font(isSelected ? VaporFont.bold(12.5) : VaporFont.regular(12.5))
                     .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 9)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 12)
+            .frame(minHeight: 36)
             .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(isSelected ? VaporTheme.tabActiveBg : VaporTheme.fieldBg)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(isSelected ? VaporTheme.focusRing : VaporTheme.rule, lineWidth: 0.5)
             )
         }

@@ -15,8 +15,7 @@ struct OnboardingSignInView: View {
                 Spacer()
 
                 VStack(spacing: 12) {
-                    Image(systemName: "wind")
-                        .font(.system(size: 44, weight: .semibold))
+                    VaporMark(size: 44)
                         .foregroundStyle(VaporTheme.accent)
                         .frame(width: 80, height: 80)
                         .background(
@@ -65,13 +64,13 @@ struct OnboardingSignInView: View {
                                 Button("Open vapor.town") {
                                     safariURL = url
                                 }
-                                .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                                .buttonStyle(IOSButtonStyle(variant: .primary))
                             }
 
                             Button("Cancel") {
                                 store.cancelSignIn()
                             }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary))
+                            .buttonStyle(IOSButtonStyle(variant: .secondary))
                         }
 
                         ProgressView()
@@ -94,13 +93,12 @@ struct OnboardingSignInView: View {
                             }
                         } label: {
                             HStack(spacing: 8) {
-                                Image(systemName: "arrow.up.right.square")
                                 Text("Sign in with vapor.town")
+                                VaporGlyphIcon(glyph: .external, size: 13)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
                         }
-                        .buttonStyle(VaporActionButtonStyle(variant: .accent))
+                        .buttonStyle(IOSButtonStyle(variant: .primary, fill: true))
                         .disabled(store.isSigningIn)
                         .padding(.horizontal, 24)
 
@@ -123,13 +121,14 @@ struct OnboardingSignInView: View {
                 // Clear Vapor Pro companion prompt (links to vapor.town/pricing, no IAP violation)
                 VStack(spacing: 6) {
                     Text("Cloud Relay & APNs push alerts require Vapor Pro ($10/mo).")
-                        .font(VaporFont.regular(12))
+                        .font(IOSType.meta)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)
 
                     Link("Learn more at vapor.town/pricing", destination: RelayConnectionMode.defaultPricingURL)
-                        .font(VaporFont.bold(12))
+                        .font(IOSType.meta)
                         .foregroundStyle(VaporTheme.accent)
+                        .frame(minHeight: IOSMetric.touch)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)

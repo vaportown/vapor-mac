@@ -19,12 +19,12 @@ struct IOSSettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            IOSHeader("Settings")
             VaporSmoothScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    VaporFormGroup {
-                        Button("Connected Macs") { store.selectedTab = .hosts }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                VStack(alignment: .leading, spacing: 16) {
+                    IOSGroup {
+                        IOSActionRow(title: "Connected Macs", chevron: true) { store.selectedTab = .hosts }
                     }
                     VaporFormGroup {
                         SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
@@ -36,116 +36,73 @@ struct IOSSettingsView: View {
                                            hostName: nil, enabled: store.isSignedIn && !store.isPreview, onDevice: true)
                             .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
                     }
-                    VaporFormGroup("Vapor Account") {
-                        HStack {
-                            Text("Email")
-                                .font(VaporFont.regular(13))
-                                .foregroundStyle(VaporTheme.inkMuted)
-                            Spacer()
-                            Text(store.billing?.email ?? "Signed in")
-                                .font(VaporFont.regular(13))
-                                .foregroundStyle(VaporTheme.ink)
+                    IOSGroup(title: "Vapor account") {
+                        IOSValueRow(label: "Email", value: store.billing?.email ?? "Signed in")
+                        IOSRowDivider()
+                        let isPro = store.billing?.isPro == true
+                        IOSValueRow(label: "Plan",
+                                    value: isPro ? "Vapor Pro" : (store.billing?.plan.capitalized ?? "Free"),
+                                    tint: isPro ? VaporTheme.ok : VaporTheme.warn)
+                        IOSRowDivider()
+                        Link(destination: manageURL) {
+                            HStack {
+                                Text("Manage on vapor.town").font(IOSType.bodyBold).foregroundStyle(VaporTheme.accent)
+                                Spacer()
+                                VaporGlyphIcon(glyph: .external, size: 12).foregroundStyle(VaporTheme.inkSubtle)
+                            }
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: IOSMetric.touch)
+                            .contentShape(Rectangle())
                         }
-
-                        HStack {
-                            Text("Plan")
-                                .font(VaporFont.regular(13))
-                                .foregroundStyle(VaporTheme.inkMuted)
-                            Spacer()
-                            let isPro = store.billing?.isPro == true
-                            VaporMonoChip(
-                                text: isPro ? "Vapor Pro" : (store.billing?.plan.capitalized ?? "Free"),
-                                tint: isPro ? VaporTheme.ok : VaporTheme.warn
-                            )
-                        }
-
-                        Link("Manage on vapor.town", destination: manageURL)
-                            .font(VaporFont.bold(13))
-                            .foregroundStyle(VaporTheme.accent)
                     }
 
-                    VaporFormGroup("APNs Push Notifications") {
-                        HStack {
-                            Text("Status")
-                                .font(VaporFont.regular(13))
-                                .foregroundStyle(VaporTheme.inkMuted)
-                            Spacer()
-                            if let device = store.registeredDevice {
-                                Text("Registered (\(device.environment))")
-                                    .font(VaporFont.regular(12.5))
-                                    .foregroundStyle(VaporTheme.ok)
-                            } else if store.apnsTokenHex != nil {
-                                Text("Token Ready")
-                                    .font(VaporFont.regular(12.5))
-                                    .foregroundStyle(VaporTheme.warn)
-                            } else {
-                                Text("Not Registered")
-                                    .font(VaporFont.regular(12.5))
-                                    .foregroundStyle(VaporTheme.inkMuted)
-                            }
+                    IOSGroup(title: "Push notifications") {
+                        if let device = store.registeredDevice {
+                            IOSValueRow(label: "Status", value: "Registered (\(device.environment))", tint: VaporTheme.ok)
+                        } else if store.apnsTokenHex != nil {
+                            IOSValueRow(label: "Status", value: "Token ready", tint: VaporTheme.warn)
+                        } else {
+                            IOSValueRow(label: "Status", value: "Not registered", tint: VaporTheme.inkMuted)
                         }
-
                         if let tail = store.registeredDevice?.tokenTail ?? store.apnsTokenHex.map({ String($0.suffix(8)) }) {
-                            HStack {
-                                Text("Device Token")
-                                    .font(VaporFont.regular(13))
-                                    .foregroundStyle(VaporTheme.inkMuted)
-                                Spacer()
-                                Text("…\(tail)")
-                                    .font(VaporFont.regular(12.5))
-                                    .monospacedDigit()
-                                    .foregroundStyle(VaporTheme.ink)
-                            }
+                            IOSRowDivider()
+                            IOSValueRow(label: "Device token", value: "…\(tail)")
                         }
-
                         if let pushError = store.pushError {
+                            IOSRowDivider()
                             Text(pushError)
-                                .font(VaporFont.regular(12))
+                                .font(IOSType.meta)
                                 .foregroundStyle(VaporTheme.err)
+                                .padding(14)
                         }
-
-                        Button("Re-register Push") {
+                        IOSRowDivider()
+                        IOSActionRow(title: "Re-register push") {
                             onRequestPushRegister()
                             Task { await store.registerPushTokenIfReady() }
                         }
-                        .font(VaporFont.bold(13))
-                        .foregroundStyle(VaporTheme.ink)
                     }
 
-                    VaporFormGroup("Diagnostics") {
-                        Button(copiedDiagnostics ? "Copied Diagnostics JSON" : "Copy Diagnostics") {
+                    IOSGroup(title: "Diagnostics") {
+                        IOSActionRow(title: copiedDiagnostics ? "Copied diagnostics JSON" : "Copy diagnostics") {
                             UIPasteboard.general.string = store.diagnosticsJSON()
                             copiedDiagnostics = true
                         }
-                        .font(VaporFont.regular(13))
-                        .foregroundStyle(VaporTheme.ink)
-
-                        HStack {
-                            Text("Version")
-                                .font(VaporFont.regular(13))
-                                .foregroundStyle(VaporTheme.inkMuted)
-                            Spacer()
-                            Text("v\(VaporMacVersion.current) (\(VaporMacVersion.buildNumber))")
-                                .font(VaporFont.regular(12.5))
-                                .foregroundStyle(VaporTheme.inkMuted)
-                        }
-
+                        IOSRowDivider()
+                        IOSValueRow(label: "Version", value: "v\(VaporMacVersion.current) (\(VaporMacVersion.buildNumber))",
+                                    tint: VaporTheme.inkMuted)
                         if LocalModelSettings.showsInternalList() {
-                            LocalModelSettings()
+                            IOSRowDivider()
+                            LocalModelSettings().padding(14)
                         }
                     }
 
-                    VaporFormGroup {
-                        Button("Sign Out", role: .destructive) {
-                            store.signOut()
-                        }
-                        .font(VaporFont.bold(13))
-                    }
-                }.padding(14)
+                    Button("Sign out") { store.signOut() }
+                        .buttonStyle(.ios(.destructive, fill: true))
+                }
+                .padding(IOSMetric.gutter)
             }
             .background(VaporTheme.panelBg)
-            .navigationTitle("Settings")
-            .navigationBarTitleDisplayMode(.inline)
         }
+        .background(VaporTheme.panelBg)
     }
 }
