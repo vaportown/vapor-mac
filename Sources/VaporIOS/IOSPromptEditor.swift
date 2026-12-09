@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import VaporMacCore
 import VaporUI
 
 /// Gives the software keyboard the same draft and dispatch actions as the composer.
