@@ -32,6 +32,36 @@
       "suite": "VaporMacSpeechTests",
       "note": "Time the VaporMacSpeechTests runs spend outside test classes: the smallest, across the three runs, of a run's wall time minus its own class sum. It read 19 to 22 ms on AMD EPYC 7763, AMD EPYC 9V74, and Intel Xeon Platinum 8573C; the limit matches core_test_overhead_ms."
     },
+    "speech_capture_test_ms": {
+      "max": 20000,
+      "unit": "ms",
+      "ratchet": false,
+      "suite": "VaporMacCaptureTests",
+      "note": "PROVISIONAL until CI readings."
+    },
+    "speech_capture_test_overhead_ms": {
+      "max": 250,
+      "unit": "ms",
+      "goal": 100,
+      "ratchet": false,
+      "suite": "VaporMacCaptureTests",
+      "note": "PROVISIONAL until CI readings."
+    },
+    "speech_long_run_ms": {
+      "max": 50000,
+      "unit": "ms",
+      "ratchet": false,
+      "suite": "VaporMacCaptureLongRunTests",
+      "note": "PROVISIONAL until CI readings."
+    },
+    "speech_long_run_overhead_ms": {
+      "max": 250,
+      "unit": "ms",
+      "goal": 100,
+      "ratchet": false,
+      "suite": "VaporMacCaptureLongRunTests",
+      "note": "PROVISIONAL until CI readings."
+    },
     "reducer_event_us_p99": {
       "max": 35,
       "unit": "us",
