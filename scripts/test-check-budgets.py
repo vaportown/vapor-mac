@@ -2,6 +2,7 @@
 """The core_test_ms decision: time again only when over, judge the fastest, fail on any test failure."""
 import importlib.util
 import json
+import re
 from pathlib import Path
 import unittest
 
@@ -93,6 +94,30 @@ class CoreTestDecisionTests(unittest.TestCase):
             ["VaporMacCoreTests.AccountOnboardingTests", "VaporMacCoreTests.WireContractTests"],
         )
 
+
+    def test_each_linux_test_target_is_timed_alone(self):
+        manifest = (ROOT / "Package@swift-6.0.swift").read_text(encoding="utf-8")
+        targets = re.findall(r'\.testTarget\(name: "([A-Za-z0-9_]+)"', manifest)
+        self.assertIn("VaporMacCoreTests", targets)
+        self.assertIn("VaporMacSpeechTests", targets)
+        listing = "".join(f"{t}.SomeTests/testA\n{t}.OtherTests/testB\n" for t in targets)
+        for target in targets:
+            self.assertEqual(
+                check_budgets.suite_classes(listing, target),
+                [f"{target}.OtherTests", f"{target}.SomeTests"],
+            )
+
+    def test_a_budget_belongs_to_the_run_its_suite_names(self):
+        budgets = {"budgets": {
+            "core_test_ms": {"max": 1500, "unit": "ms", "goal": 800},
+            "reducer_event_us_p99": {"max": 35, "unit": "us", "goal": 20},
+            "speech_test_ms": {"max": 500, "unit": "ms", "goal": 300, "suite": "VaporMacSpeechTests"},
+        }}
+        self.assertEqual(list(check_budgets.suite_budgets(budgets)), ["core_test_ms", "reducer_event_us_p99"])
+        self.assertEqual(list(check_budgets.suite_budgets(budgets, "VaporMacSpeechTests")), ["speech_test_ms"])
+        rows, failed = check_budgets.budget_rows(budgets, {"speech_test_ms": 200.0}, "VaporMacSpeechTests")
+        self.assertFalse(failed)
+        self.assertEqual(len(rows), 1)
 
 if __name__ == "__main__":
     unittest.main()
