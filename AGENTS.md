@@ -60,9 +60,9 @@ The security build uses the standard Intel Mac runner and cross-compiles both pr
 
 `Required` is the one check `main` requires. It passes when the Linux tests pass and the Mac and iOS jobs pass or have nothing to build. Queue squash auto-merge when you open a pull request.
 
-`core_test_ms` times only the run of the built `VaporMacCoreTests` classes against a 1,500 ms limit, with the build, package loading, test discovery, and the test log outside the span. A run over the limit is timed again, up to three runs, and the fastest run is judged; a test failure in any run fails the check.
+`scripts/check-budgets.sh` runs the built `VaporMacCoreTests` classes three times, outside the build, package loading, and test discovery, and judges `core_test_ms` on the sum of each class's fastest time across the runs and `core_test_wall_ms` (1,500 ms) on the fastest whole run. A test failure, a run over 60 s, or a test count that differs from the listing fails the check in any run.
 
-- **`VaporMacCore`** (`Sources/VaporMacCore/`) is UI-free and Linux-compatible. On Apple platforms the Rust SDK owns live connections, shared projections and the durable paired replica. All wire models, reducers, formatters, discovery helpers, and `FlightRecorder` live here and are tested on Linux CI (`swift test --filter VaporMacCoreTests`) alongside `budgets.json` latency and duration gates.
+- **`VaporMacCore`** (`Sources/VaporMacCore/`) is UI-free and Linux-compatible. On Apple platforms the Rust SDK owns live connections, shared projections and the durable paired replica. All wire models, reducers, formatters, discovery helpers, and `FlightRecorder` live here and are tested on Linux CI through `scripts/check-budgets.sh` alongside `budgets.json` latency and duration gates.
 - **`VaporUI`** (`Sources/VaporUI/`) holds shared SwiftUI tokens and components across macOS and iOS.
 - **`VaporApp`** (`Sources/VaporApp/`) is the macOS 14+ SwiftUI + AppKit menu bar and main-window shell (`#if os(macOS)`). Verify macOS builds with:
   ```bash

@@ -218,11 +218,17 @@ final class AccountOnboardingTests: XCTestCase {
 
 /// Runs `process` and returns its exit status as soon as it exits. Foundation's
 /// `waitUntilExit()` polls a run loop in 50 ms steps on Linux, so each wait cost up to 50 ms
-/// more than the script took; the termination handler fires on exit.
-private func runToExit(_ process: Process) throws -> Int32 {
+/// more than the script took; the termination handler fires on exit. A script that has not
+/// exited after 10 s is terminated and fails the test.
+private func runToExit(_ process: Process, file: StaticString = #filePath, line: UInt = #line) throws -> Int32 {
     let exited = DispatchSemaphore(value: 0)
     process.terminationHandler = { _ in exited.signal() }
     try process.run()
-    exited.wait()
+    if exited.wait(timeout: .now() + 10) == .timedOut {
+        process.terminate()
+        XCTFail("The script did not exit within 10 s.", file: file, line: line)
+        _ = exited.wait(timeout: .now() + 5)
+        return -1
+    }
     return process.terminationStatus
 }
