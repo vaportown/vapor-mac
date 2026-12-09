@@ -9,10 +9,10 @@ final class LegacyDictationMigrationTests: XCTestCase {
 
     /// A Float32 CAF as the old engine's `AVAudioFile` writes it: desc, a free chunk, and
     /// data whose size the crash left unknown (-1) or stale (0).
-    private func legacyFile(samples: [Float], dataSize: Int64 = -1) -> [UInt8] {
+    private func legacyFile(samples: [Float], dataSize: Int64 = -1, rate: Double = 16_000) -> [UInt8] {
         func big<T: FixedWidthInteger>(_ v: T) -> [UInt8] { withUnsafeBytes(of: v.bigEndian) { Array($0) } }
         var out = Array("caff".utf8) + [0, 1, 0, 0]
-        out += Array("desc".utf8) + big(UInt64(32)) + big(Double(16_000).bitPattern) + Array("lpcm".utf8)
+        out += Array("desc".utf8) + big(UInt64(32)) + big(rate.bitPattern) + Array("lpcm".utf8)
         out += big(UInt32(1 | 2)) + big(UInt32(4)) + big(UInt32(1)) + big(UInt32(1)) + big(UInt32(32))
         out += Array("free".utf8) + big(UInt64(16)) + [UInt8](repeating: 0, count: 16)
         out += Array("data".utf8) + big(UInt64(bitPattern: dataSize)) + [0, 0, 0, 0]
@@ -30,7 +30,7 @@ final class LegacyDictationMigrationTests: XCTestCase {
 
     func testAnOldFileBecomesAnInterruptedRecordingAndIsRemovedOnlyAfter() throws {
         let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
-        let samples = (0..<(16_000 * 70 + 123)).map { Float(($0 % 200) - 100) / 100 }
+        let samples: [Float] = (0..<(16_000 * 70 + 123)).map { (index: Int) -> Float in Float(index % 200 - 100) / 100 }
         try put(legacyFile(samples: samples), named: oldName, in: legacy)
         try put([1, 2, 3], named: "dictation-not-a-uuid.caf", in: legacy)
         try put([1, 2, 3], named: "segments-ABC", in: legacy)
@@ -70,8 +70,9 @@ final class LegacyDictationMigrationTests: XCTestCase {
     /// Stopped at any file operation and run again: the recording is made once, complete,
     /// and the old file is gone only once its copy is complete.
     func testAMigrationStoppedAnywhereFinishesOnTheNextRun() throws {
-        let samples = (0..<(16_000 * 35)).map { Float($0 % 7) / 10 }
-        let bytes = legacyFile(samples: samples)
+        // 8 kHz keeps the copy small: a forced 30 s piece and a stop piece all the same.
+        let samples: [Float] = (0..<(8_000 * 35)).map { (index: Int) -> Float in Float(index % 7) / 10 }
+        let bytes = legacyFile(samples: samples, rate: 8_000)
         let id = try XCTUnwrap(LegacyDictationMigration.recordingId(forLegacyName: oldName))
         var total = 0
         do {
