@@ -3,13 +3,13 @@ import XCTest
 
 /// Builds a plausible manifest through `ManifestWriter`, the way the capture code writes one:
 /// pieces cut by the rules at a random rate, pauses that close the open piece first,
-/// encoding and parts behind capture, capture failures, refused gestures, and recovery.
+/// encoding and parts behind capture, capture failures with their flushed audio, the crash
+/// path's open piece before `owner_gone`, refused gestures, and recovery.
 struct ManifestSimulation {
-    var writer = ManifestWriter()
+    var writer: ManifestWriter
     var lines: [[UInt8]] = []
     var entries: [ManifestEntry] = []
     var wallMs: Int64
-    var sample: Int64 = 0
     let rate: Int64
 
     var state: ManifestState { writer.state }
@@ -19,8 +19,14 @@ struct ManifestSimulation {
         wallMs = rng.int64(1_700_000_000_000...1_900_000_000_000)
         rate = rng.chance(0.6) ? 16_000 : rng.pick(Array(ManifestFormat.rates).sorted())
         let mode: RecordingMode = rng.chance(0.5) ? .prompt : .meeting
-        add(.begin(ManifestHeader(id: "rec_01J\(rng.int(100...999))", mode: mode, device: "dev_\(rng.int(1...9))",
-                                  engine: "parakeet@95eaa59", rate: rate, startedAtMs: wallMs)))
+        let id = "rec_01J\(rng.int(100...999))"
+        writer = ManifestWriter(identity: ManifestIdentity(id))
+        add(.begin(ManifestHeader(id: id, mode: mode, device: "dev_\(rng.int(1...9))", engine: "parakeet@95eaa59", rate: rate,
+                                  startedAtMs: wallMs)))
+    }
+
+    func replay(_ bytes: [UInt8]) -> ManifestReplay.Result {
+        ManifestReplay.replay(bytes, identity: writer.identity)
     }
 
     /// Appends an entry the writer must accept.
@@ -46,9 +52,21 @@ struct ManifestSimulation {
     mutating func closePiece(_ rng: inout SeededGenerator, kind: CutKind) {
         let maximum = 30 * rate
         let length = kind == .forced ? maximum : rng.int64((kind == .silence ? 20 * rate : 1)...maximum)
-        add(.piece(index: writer.nextPieceIndex, range: SampleRange(sample, sample + length), kind: kind, startedAtMs: wallMs))
-        sample += length
+        let start = state.endSample
+        add(.piece(index: writer.nextPieceIndex!, range: SampleRange(start, start + length), kind: kind, rate: rate, startedAtMs: wallMs))
         wallMs += length * 1000 / rate
+    }
+
+    /// The open piece's audio that reached the disk, through `closeOpenPiece`.
+    mutating func closeOpenPiece(flushed: Int64, file: StaticString = #filePath, line: UInt = #line) {
+        switch writer.closeOpenPiece(flushedSamples: flushed, startedAtMs: wallMs) {
+        case .success(let prepared):
+            XCTAssertTrue(writer.commit(prepared), file: file, line: line)
+            lines.append(prepared.bytes)
+            entries.append(ManifestLine.decode(prepared.bytes.dropLast(), identity: writer.identity)!.entry)
+        case .failure(let refusal):
+            XCTFail("open piece refused: \(refusal)", file: file, line: line)
+        }
     }
 
     /// Encodes the oldest piece not yet encoded, and closes and ingests parts as they fill.
@@ -84,8 +102,14 @@ struct ManifestSimulation {
                 case 8:
                     sim.closePiece(&rng, kind: .stop)
                     sim.event(.finish)
-                case 9: sim.event(.captureFailed(flushedSamples: rng.chance(0.5) ? 0 : rng.int64(1...(sim.rate * 29))))
-                default: sim.event(.ownerGone)
+                case 9:
+                    let flushed = rng.chance(0.5) ? 0 : rng.int64(1...(sim.rate * 29))
+                    sim.event(.captureFailed(flushedSamples: flushed))
+                    if flushed > 0, rng.chance(0.7) { sim.closeOpenPiece(flushed: rng.int64(1...flushed)) }
+                default:
+                    // The crash path: the open piece's line, then owner gone.
+                    if rng.chance(0.5) { sim.closeOpenPiece(flushed: rng.int64(1...(sim.rate * 29))) }
+                    sim.event(.ownerGone)
                 }
             case .paused:
                 sim.wallMs += rng.int64(0...3_600_000)  // a pause takes wall time and no samples
@@ -113,32 +137,38 @@ struct ManifestSimulation {
 
 final class RecordingManifestTests: XCTestCase {
     private let t0: Int64 = 1_796_763_851_000  // 2026-12-08T21:04:11Z
+    private let identity = ManifestIdentity("rec_01JEXAMPLE")
 
     /// A meeting: 30 s forced, a pause for a call, a part, 20.15 s cut in a pause, then the
-    /// app went away. Each checksum here was computed by zlib's CRC-32, not by this code.
+    /// app went away. Each checksum here was computed by zlib's CRC-32 over the recording's
+    /// id, a newline, and the line's bytes, not by this code.
     private let exampleLines = [
-        #"{"s":0,"t":"begin","v":1,"id":"rec_01JEXAMPLE","mode":"meeting","device":"dev_a","engine":"parakeet@95eaa59","rate":16000,"at":1796763851000,"c":"9b862762"}"#,
-        #"{"s":1,"t":"piece","n":0,"from":0,"to":480000,"cut":"forced","at":1796763851000,"c":"41a61575"}"#,
-        #"{"s":2,"t":"piece","n":1,"from":480000,"to":560000,"cut":"stop","at":1796763881000,"c":"8fe7a9c7"}"#,
-        #"{"s":3,"t":"event","e":"pause","reason":"call","at":1796763886000,"c":"73a6be0a"}"#,
-        #"{"s":4,"t":"encoded","n":0,"c":"adb75776"}"#,
-        #"{"s":5,"t":"encoded","n":1,"c":"456ae47e"}"#,
-        #"{"s":6,"t":"part","n":0,"first":0,"last":1,"c":"a4a7f42a"}"#,
-        #"{"s":7,"t":"event","e":"resume","at":1796764186000,"c":"bea02411"}"#,
-        #"{"s":8,"t":"piece","n":2,"from":560000,"to":882400,"cut":"silence","at":1796764186000,"c":"01ed952b"}"#,
-        #"{"s":9,"t":"ingested","n":0,"file":"blk_7f3a","c":"bcd572fe"}"#,
-        #"{"s":10,"t":"event","e":"owner_gone","at":1796764300000,"c":"6efbe343"}"#,
+        #"{"s":0,"t":"begin","v":1,"id":"rec_01JEXAMPLE","mode":"meeting","device":"dev_a","engine":"parakeet@95eaa59","rate":16000,"at":1796763851000,"c":"16fd5e0f"}"#,
+        #"{"s":1,"t":"piece","n":0,"from":0,"to":480000,"cut":"forced","rate":16000,"at":1796763851000,"c":"3f7b9164"}"#,
+        #"{"s":2,"t":"piece","n":1,"from":480000,"to":560000,"cut":"stop","rate":16000,"at":1796763881000,"c":"eaf634a8"}"#,
+        #"{"s":3,"t":"event","e":"pause","reason":"call","at":1796763886000,"c":"6cdab1e5"}"#,
+        #"{"s":4,"t":"encoded","n":0,"c":"7b397586"}"#,
+        #"{"s":5,"t":"encoded","n":1,"c":"93e4c68e"}"#,
+        #"{"s":6,"t":"part","n":0,"first":0,"last":1,"c":"46925211"}"#,
+        #"{"s":7,"t":"event","e":"resume","at":1796764186000,"c":"44df8fcf"}"#,
+        #"{"s":8,"t":"piece","n":2,"from":560000,"to":882400,"cut":"silence","rate":16000,"at":1796764186000,"c":"8840e060"}"#,
+        #"{"s":9,"t":"ingested","n":0,"file":"blk_7f3a","c":"3a05a721"}"#,
+        #"{"s":10,"t":"event","e":"owner_gone","at":1796764300000,"c":"73aa9a25"}"#,
     ]
+
+    private var header: ManifestHeader {
+        ManifestHeader(id: "rec_01JEXAMPLE", mode: .meeting, device: "dev_a", engine: "parakeet@95eaa59", rate: 16_000, startedAtMs: t0)
+    }
 
     private var exampleEntries: [ManifestEntry] {
         [
-            .begin(ManifestHeader(id: "rec_01JEXAMPLE", mode: .meeting, device: "dev_a", engine: "parakeet@95eaa59", rate: 16_000, startedAtMs: t0)),
-            .piece(index: 0, range: SampleRange(0, 480_000), kind: .forced, startedAtMs: t0),
-            .piece(index: 1, range: SampleRange(480_000, 560_000), kind: .stop, startedAtMs: t0 + 30_000),
+            .begin(header),
+            .piece(index: 0, range: SampleRange(0, 480_000), kind: .forced, rate: 16_000, startedAtMs: t0),
+            .piece(index: 1, range: SampleRange(480_000, 560_000), kind: .stop, rate: 16_000, startedAtMs: t0 + 30_000),
             .event(.pause(.call), atMs: t0 + 35_000),
             .encoded(index: 0), .encoded(index: 1), .part(index: 0, pieces: 0...1),
             .event(.resume, atMs: t0 + 335_000),
-            .piece(index: 2, range: SampleRange(560_000, 882_400), kind: .silence, startedAtMs: t0 + 335_000),
+            .piece(index: 2, range: SampleRange(560_000, 882_400), kind: .silence, rate: 16_000, startedAtMs: t0 + 335_000),
             .ingested(index: 0, file: "blk_7f3a"),
             .event(.ownerGone, atMs: t0 + 449_000),
         ]
@@ -148,20 +178,36 @@ final class RecordingManifestTests: XCTestCase {
         Array(lines.map { $0 + ending }.joined().utf8)
     }
 
+    private func replay(_ bytes: [UInt8]) -> ManifestReplay.Result {
+        ManifestReplay.replay(bytes, identity: identity)
+    }
+
+    private func piece(_ index: Int, _ from: Int64, _ to: Int64, _ kind: CutKind = .stop) -> ManifestEntry {
+        .piece(index: index, range: SampleRange(from, to), kind: kind, rate: 16_000, startedAtMs: t0)
+    }
+
+    /// Appends `entries` through `writer`, failing on any refusal; returns the bytes.
+    private func write(_ entries: [ManifestEntry], with writer: inout ManifestWriter, file: StaticString = #filePath,
+                       line: UInt = #line) -> [UInt8] {
+        var out: [UInt8] = []
+        for entry in entries {
+            switch writer.append(entry) {
+            case .success(let bytes): out += bytes
+            case .failure(let refusal): XCTFail("refused \(entry): \(refusal)", file: file, line: line)
+            }
+        }
+        return out
+    }
+
     // MARK: Worked example
 
     func testTheWriterWritesTheWorkedExampleByteForByte() {
-        var writer = ManifestWriter()
-        var out: [String] = []
-        for entry in exampleEntries {
-            guard case .success(let line) = writer.append(entry) else { return XCTFail("refused \(entry)") }
-            out.append(String(decoding: line, as: UTF8.self))
-        }
-        XCTAssertEqual(out, exampleLines.map { $0 + "\n" })
+        var writer = ManifestWriter(identity: identity)
+        XCTAssertEqual(String(decoding: write(exampleEntries, with: &writer), as: UTF8.self), exampleLines.map { $0 + "\n" }.joined())
     }
 
     func testReplaysTheWorkedExample() {
-        let result = ManifestReplay.replay(bytes(exampleLines))
+        let result = replay(bytes(exampleLines))
         XCTAssertEqual(result.damage, [])
         XCTAssertEqual(result.tornTailBytes, 0)
         XCTAssertTrue(result.writable)
@@ -181,26 +227,17 @@ final class RecordingManifestTests: XCTestCase {
 
     // MARK: Damage, by hand
 
-    /// The reviewer's case: two launch scans each wrote `owner_gone` before the person
-    /// answered; the second is refused, and recovery and the resumed piece are still read.
+    /// Two launch scans each wrote `owner_gone` before the person answered; the second is
+    /// refused, and recovery and the resumed piece are still read.
     func testARefusedLineInTheMiddleKeepsEverythingAfterIt() {
-        var writer = ManifestWriter()
-        var lines: [[UInt8]] = []
-        func add(_ entry: ManifestEntry) {
-            guard case .success(let line) = writer.append(entry) else { return XCTFail("refused \(entry)") }
-            lines.append(line)
-        }
-        add(exampleEntries[0])
-        add(exampleEntries[1])
-        add(.event(.ownerGone, atMs: t0 + 40_000))
+        var writer = ManifestWriter(identity: identity)
+        var file = write([exampleEntries[0], exampleEntries[1], .event(.ownerGone, atMs: t0 + 40_000)], with: &writer)
         // A second scan's line, written without the writer's check.
-        lines.append(ManifestLine.encode(.event(.ownerGone, atMs: t0 + 50_000), sequence: writer.nextSequence))
-        writer = ManifestWriter(continuing: ManifestReplay.replay(lines.flatMap { $0 }))!
-        add(.event(.recover(sameDevice: true), atMs: t0 + 60_000))
-        add(.event(.recovered, atMs: t0 + 61_000))
-        add(.event(.resume, atMs: t0 + 62_000))
-        add(.piece(index: 1, range: SampleRange(480_000, 500_000), kind: .stop, startedAtMs: t0 + 62_000))
-        let result = ManifestReplay.replay(lines.flatMap { $0 })
+        file += ManifestLine.encode(.event(.ownerGone, atMs: t0 + 50_000), sequence: writer.nextSequence, identity: identity)
+        writer = ManifestWriter(continuing: replay(file))!
+        file += write([.event(.recover(sameDevice: true), atMs: t0 + 60_000), .event(.recovered, atMs: t0 + 61_000),
+                       .event(.resume, atMs: t0 + 62_000), piece(1, 480_000, 500_000)], with: &writer)
+        let result = replay(file)
         XCTAssertEqual(result.damage, [.refused(line: 3, sequence: 3, .event(.notInPhase(.interrupted)))])
         XCTAssertEqual(result.state.recording.phase, .listening)
         XCTAssertEqual(result.state.pieces.count, 2)
@@ -208,11 +245,11 @@ final class RecordingManifestTests: XCTestCase {
     }
 
     func testAByteOrderMarkOrCarriageReturnsCostNoPiece() {
-        let plain = ManifestReplay.replay(bytes(exampleLines))
-        let bom = ManifestReplay.replay([0xEF, 0xBB, 0xBF] + bytes(exampleLines))
+        let plain = replay(bytes(exampleLines))
+        let bom = replay([0xEF, 0xBB, 0xBF] + bytes(exampleLines))
         XCTAssertEqual(bom.state, plain.state)
         XCTAssertEqual(bom.damage, [.strayBytes(line: 0)])
-        let crlf = ManifestReplay.replay(bytes(exampleLines, ending: "\r\n"))
+        let crlf = replay(bytes(exampleLines, ending: "\r\n"))
         XCTAssertEqual(crlf.state, plain.state)
         XCTAssertEqual(crlf.damage, exampleLines.indices.map { .strayBytes(line: $0) })
         XCTAssertEqual(crlf.tornTailBytes, 0)
@@ -222,7 +259,7 @@ final class RecordingManifestTests: XCTestCase {
         var lines = Array(exampleLines.prefix(3)).map { Array($0.utf8) + [0x0A] }
         lines[0] = reline(#"{"s":0,"t":"begin","v":2,"id":"rec_01JEXAMPLE","mode":"meeting","colour":"red"#)
         lines.append(reline(#"{"s":3,"t":"marker","label":"chapter 2"#))
-        let result = ManifestReplay.replay(lines.flatMap { $0 })
+        let result = replay(lines.flatMap { $0 })
         XCTAssertTrue(result.newerFormat)
         XCTAssertFalse(result.writable)
         XCTAssertNil(ManifestWriter(continuing: result))
@@ -230,18 +267,76 @@ final class RecordingManifestTests: XCTestCase {
         XCTAssertEqual(result.damage, [], "a newer line is not damage")
     }
 
+    /// Only the first line says the format: a newer begin appended later is refused and
+    /// freezes nothing before it.
+    func testALaterNewerBeginDoesNotFreezeTheFile() {
+        let file = bytes(exampleLines) + reline(#"{"s":11,"t":"begin","v":2,"id":"rec_01JEXAMPLE""#)
+        let result = replay(file)
+        XCTAssertFalse(result.newerFormat)
+        XCTAssertTrue(result.writable)
+        XCTAssertEqual(result.damage, [.refused(line: 11, sequence: 11, .begin)])
+        XCTAssertEqual(result.state, replay(bytes(exampleLines)).state)
+    }
+
+    /// A line copied from another recording's manifest does not verify here, even with a
+    /// correct sequence number, because each checksum covers the recording's id.
+    func testALineFromAnotherRecordingDoesNotVerify() {
+        let other = ManifestIdentity("rec_01JOTHER")
+        let copied = ManifestLine.encode(piece(3, 882_400, 900_000), sequence: 11, identity: other)
+        let result = replay(bytes(exampleLines) + copied)
+        XCTAssertEqual(result.damage, [.unreadable(line: 11)])
+        XCTAssertNil(result.state.pieces[3])
+        XCTAssertEqual(result.pieceIndicesSeen, [0, 1, 2, 3], "its index is still never reused")
+    }
+
+    /// One flipped bit in the begin line: the recording can still be recovered and
+    /// discarded, and, since piece lines carry the rate, resumed with new pieces.
+    func testADamagedFirstLineCanStillBeContinued() {
+        var file = bytes(exampleLines)
+        file[40] ^= 0x04
+        let result = replay(file)
+        XCTAssertEqual(result.damage, [.unreadable(line: 0), .missing(sequences: 0...0)])
+        XCTAssertNil(result.state.header)
+        XCTAssertEqual(result.state.rate, 16_000, "from the first verified piece line")
+        XCTAssertEqual(result.state.recording.phase, .interrupted)
+        var writer = ManifestWriter(continuing: result, piecesOnDisk: [0, 1, 2])!
+        file += write([.event(.recover(sameDevice: true), atMs: t0), .event(.recovered, atMs: t0), .event(.resume, atMs: t0),
+                       piece(3, 882_400, 900_000)], with: &writer)
+        let after = replay(file)
+        XCTAssertEqual(after.damage, result.damage, "the damage is reported as before, and nothing new")
+        XCTAssertEqual(after.state.pieces.count, 4)
+        XCTAssertEqual(after.state.recording.phase, .listening)
+    }
+
+    /// With the begin line lost and no piece line to give the rate, the lines that end the
+    /// recording are still written; listening again is not.
+    func testADamagedFirstLineWithoutPiecesCanStillEnd() {
+        var file = bytes([exampleLines[0]]) + ManifestLine.encode(.event(.ownerGone, atMs: t0), sequence: 1, identity: identity)
+        file[40] ^= 0x04
+        let result = replay(file)
+        XCTAssertNil(result.state.rate)
+        var writer = ManifestWriter(continuing: result)!
+        file += write([.event(.recover(sameDevice: true), atMs: t0), .event(.recovered, atMs: t0)], with: &writer)
+        XCTAssertEqual(writer.append(.event(.resume, atMs: t0)).failure, .rate)
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 10, startedAtMs: t0).failure, .rate)
+        file += write([.event(.discard(confirmed: false), atMs: t0)], with: &writer)
+        XCTAssertEqual(replay(file).state.recording.phase, .discarded)
+    }
+
     func testHostileValuesAreRefusedWithoutTrapping() {
         let begin = Array(exampleLines[0].utf8) + [0x0A]
         for body in [
-            #"{"s":1,"t":"piece","n":0,"from":0,"to":9300000000000000,"cut":"forced","at":0"#,
-            #"{"s":1,"t":"piece","n":0,"from":0,"to":480001,"cut":"forced","at":0"#,
-            #"{"s":1,"t":"piece","n":0,"from":0,"to":1,"cut":"silence","at":0"#,
-            #"{"s":1,"t":"piece","n":99999999999,"from":0,"to":1,"cut":"stop","at":0"#,
-            #"{"s":1,"t":"piece","n":0,"from":0,"to":1,"cut":"stop","at":9223372036854775807"#,
+            #"{"s":1,"t":"piece","n":0,"from":0,"to":9300000000000000,"cut":"forced","rate":16000,"at":0"#,
+            #"{"s":1,"t":"piece","n":0,"from":0,"to":480001,"cut":"forced","rate":16000,"at":0"#,
+            #"{"s":1,"t":"piece","n":0,"from":0,"to":1,"cut":"silence","rate":16000,"at":0"#,
+            #"{"s":1,"t":"piece","n":0,"from":0,"to":1,"cut":"stop","rate":9223372036854775807,"at":0"#,
+            #"{"s":1,"t":"piece","n":0,"from":0,"to":1,"cut":"stop","rate":48000,"at":0"#,
+            #"{"s":1,"t":"piece","n":99999999999,"from":0,"to":1,"cut":"stop","rate":16000,"at":0"#,
+            #"{"s":1,"t":"piece","n":0,"from":0,"to":1,"cut":"stop","rate":16000,"at":9223372036854775807"#,
             #"{"s":99999999999999,"t":"encoded","n":0"#,
             #"{"s":1,"t":"event","e":"processed","failed":"speakers,nap","at":0"#,
         ] {
-            let result = ManifestReplay.replay(begin + reline(body))
+            let result = replay(begin + reline(body))
             XCTAssertTrue(result.state.pieces.isEmpty, body)
             XCTAssertFalse(result.damage.isEmpty, body)
             _ = result.state.timeline.elapsedMs
@@ -249,48 +344,259 @@ final class RecordingManifestTests: XCTestCase {
         for header in [
             #"{"s":0,"t":"begin","v":1,"id":"rec_01JEXAMPLE","mode":"meeting","device":"dev_a","engine":"x","rate":9223372036854775807,"at":0"#,
             #"{"s":0,"t":"begin","v":1,"id":"","mode":"meeting","device":"dev_a","engine":"x","rate":16000,"at":0"#,
-            #"{"s":0,"t":"begin","v":1,"id":"rec_01J","mode":"meeting","device":"","engine":"x","rate":16000,"at":0"#,
+            #"{"s":0,"t":"begin","v":1,"id":"rec_01JEXAMPLE","mode":"meeting","device":"","engine":"x","rate":16000,"at":0"#,
         ] {
-            XCTAssertNil(ManifestReplay.replay(reline(header)).state.header, header)
+            XCTAssertNil(replay(reline(header)).state.header, header)
         }
         // A line past the cap with no newline is a torn tail and is never held as a line.
         let long = [UInt8](repeating: 0x41, count: 100_000)
-        XCTAssertEqual(ManifestReplay.replay(begin + long).tornTailBytes, long.count)
-        XCTAssertEqual(ManifestReplay.replay(begin + long + [0x0A]).damage, [.unreadable(line: 1)])
+        XCTAssertEqual(replay(begin + long).tornTailBytes, long.count)
+        XCTAssertEqual(replay(begin + long + [0x0A]).damage, [.unreadable(line: 1)])
         XCTAssertEqual(SampleClock(rate: 48_000).milliseconds(.max), 192_153_584_101_141_162)
         XCTAssertEqual(SampleClock(rate: 1).milliseconds(.max), .max, "saturates rather than traps")
+        XCTAssertEqual(ManifestFormat.maxPieceSamples(rate: .max), .max)
     }
 
     func testTheWriterRefusesWhatReplayWouldRefuse() {
-        var writer = ManifestWriter()
-        XCTAssertEqual(writer.append(.encoded(index: 0)).failure, .begin)
+        var writer = ManifestWriter(identity: identity)
+        XCTAssertEqual(writer.append(.encoded(index: 0)).failure, .begin, "a new manifest starts with its begin line")
+        var other = header
+        other.id = "rec_01JOTHER"
+        XCTAssertEqual(writer.append(.begin(other)).failure, .begin, "a begin for another recording")
+        var hostile = header
+        hostile.rate = .max
+        XCTAssertEqual(writer.append(.begin(hostile)).failure, .format, "the reader would refuse this rate")
         _ = writer.append(exampleEntries[0])
-        XCTAssertEqual(writer.append(.piece(index: 1, range: SampleRange(0, 10), kind: .stop, startedAtMs: 0)).failure, .pieceIndex)
-        XCTAssertEqual(writer.append(.piece(index: 0, range: SampleRange(5, 10), kind: .stop, startedAtMs: 0)).failure, .pieceRange)
-        XCTAssertEqual(writer.append(.piece(index: 0, range: SampleRange(0, 10), kind: .forced, startedAtMs: 0)).failure, .pieceLength)
+        XCTAssertEqual(writer.append(piece(1, 0, 10)).failure, .pieceIndex)
+        XCTAssertEqual(writer.append(piece(0, 5, 10)).failure, .pieceRange)
+        XCTAssertEqual(writer.append(piece(0, 0, 10, .forced)).failure, .pieceLength)
+        XCTAssertEqual(writer.append(.piece(index: 0, range: SampleRange(0, 10), kind: .stop, rate: 48_000, startedAtMs: 0)).failure, .rate)
         XCTAssertEqual(writer.append(.event(.resume, atMs: 0)).failure, .event(.notInPhase(.listening)))
+        XCTAssertEqual(writer.append(.event(.resume, atMs: 1 << 60)).failure, .format)
+        XCTAssertEqual(writer.append(.ingested(index: 0, file: "")).failure, .format)
+        XCTAssertEqual(writer.append(.event(.captureFailed(flushedSamples: 1 << 40), atMs: 0)).failure, .format)
         XCTAssertEqual(writer.append(.part(index: 0, pieces: 0...0)).failure, .part)
         XCTAssertEqual(writer.nextSequence, 1, "nothing refused was counted")
         _ = writer.append(.event(.pause(.toggle), atMs: 0))
-        XCTAssertEqual(writer.append(.piece(index: 0, range: SampleRange(0, 10), kind: .stop, startedAtMs: 0)).failure, .pieceNotListening)
+        XCTAssertEqual(writer.append(piece(0, 0, 10)).failure, .pieceNotListening)
+    }
+
+    /// The writer moves only when the caller says the bytes are in the file.
+    func testTheWriterAdvancesOnlyOnCommit() throws {
+        var writer = ManifestWriter(identity: identity)
+        let first = try writer.prepare(exampleEntries[0]).get()
+        let again = try writer.prepare(exampleEntries[0]).get()
+        XCTAssertEqual(writer.nextSequence, 0, "preparing writes nothing")
+        XCTAssertTrue(writer.commit(first))
+        XCTAssertFalse(writer.commit(again), "a line prepared before the last commit is stale")
+        XCTAssertEqual(writer.nextSequence, 1)
+        XCTAssertEqual(first.bytes, Array((exampleLines[0] + "\n").utf8))
     }
 
     func testTheNextPieceIndexNeverReusesOne() {
         XCTAssertEqual(ManifestRecovery.nextPieceIndex(seenInLines: [], onDisk: []), 0)
         XCTAssertEqual(ManifestRecovery.nextPieceIndex(seenInLines: [0, 1, 5], onDisk: [2]), 6)
         XCTAssertEqual(ManifestRecovery.nextPieceIndex(seenInLines: [0], onDisk: [0, 1, 2, 7]), 8)
+        XCTAssertNil(ManifestRecovery.nextPieceIndex(seenInLines: [ManifestFormat.maxIndex], onDisk: []), "at the cap: no index, never a used one")
         // A damaged piece line still names its index.
         var damaged = Array(exampleLines[2].utf8)
         damaged[damaged.count - 4] ^= 0x01
-        let result = ManifestReplay.replay(Array(exampleLines[0].utf8) + [0x0A] + damaged + [0x0A])
+        let result = replay(Array(exampleLines[0].utf8) + [0x0A] + damaged + [0x0A])
         XCTAssertEqual(result.damage, [.unreadable(line: 1)])
         XCTAssertEqual(result.pieceIndicesSeen, [1])
         // A writer that continues it skips both the damaged line's index and the files.
         var writer = ManifestWriter(continuing: result, piecesOnDisk: [0, 1, 2])!
         XCTAssertEqual(writer.nextPieceIndex, 3)
-        XCTAssertEqual(writer.append(.piece(index: 0, range: SampleRange(0, 10), kind: .stop, startedAtMs: 0)).failure, .pieceIndex)
-        XCTAssertNotNil(try? writer.append(.piece(index: 3, range: SampleRange(0, 10), kind: .stop, startedAtMs: 0)).get())
+        XCTAssertEqual(writer.append(piece(0, 0, 10)).failure, .pieceIndex)
+        XCTAssertNotNil(try? writer.append(piece(3, 0, 10)).get())
         XCTAssertEqual(writer.nextPieceIndex, 4)
+        // At the cap, nothing more is written as a piece.
+        var full = ManifestWriter(continuing: result, piecesOnDisk: [ManifestFormat.maxIndex])!
+        XCTAssertNil(full.nextPieceIndex)
+        XCTAssertEqual(full.append(piece(3, 0, 10)).failure, .pieceIndex)
+        XCTAssertEqual(full.closeOpenPiece(flushedSamples: 10, startedAtMs: t0).failure, .pieceIndex)
+    }
+
+    // MARK: Flushed audio
+
+    /// A capture failure with audio flushed: the open piece's line follows the failure, its
+    /// samples count, its index is used, and the pause moves to its end.
+    func testAudioFlushedBeforeACaptureFailureGetsItsPiece() throws {
+        var writer = ManifestWriter(identity: identity)
+        var file = write([exampleEntries[0], exampleEntries[1], .event(.captureFailed(flushedSamples: 160_000), atMs: t0)], with: &writer)
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 160_001, startedAtMs: t0).failure, .pieceNotListening, "more than was flushed")
+        let open = try writer.closeOpenPiece(flushedSamples: 160_000, startedAtMs: t0).get()
+        XCTAssertTrue(writer.commit(open))
+        file += open.bytes
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 1, startedAtMs: t0).failure, .pieceNotListening, "only one such piece")
+        file += write([.event(.recover(sameDevice: true), atMs: t0), .event(.recovered, atMs: t0)], with: &writer)
+        let result = replay(file)
+        XCTAssertEqual(result.damage, [])
+        XCTAssertEqual(result.state, writer.state)
+        XCTAssertEqual(result.state.pieces[1]?.range, SampleRange(480_000, 640_000))
+        XCTAssertEqual(result.state.recording.speechSamples, 640_000)
+        XCTAssertEqual(result.state.pauses, [640_000], "the pause falls after the flushed audio")
+        XCTAssertEqual(result.state.recording.phase, .paused)
+    }
+
+    /// Before the first cut: the flushed audio is the whole recording, and it is kept.
+    func testAFailureBeforeTheFirstCutKeepsTheFlushedAudio() throws {
+        var writer = ManifestWriter(identity: identity)
+        var file = write([exampleEntries[0], .event(.captureFailed(flushedSamples: 8_000), atMs: t0)], with: &writer)
+        let open = try writer.closeOpenPiece(flushedSamples: 8_000, startedAtMs: t0).get()
+        writer.commit(open)
+        file += open.bytes
+        let state = replay(file).state
+        XCTAssertEqual(state.recording.phase, .interrupted)
+        XCTAssertEqual(state.recording.speechSamples, 8_000)
+        XCTAssertEqual(state.nextPieceIndex, 1)
+    }
+
+    /// The crash path: the launch scan writes the open piece's line while the recording is
+    /// still listening, then `owner_gone`.
+    func testTheCrashPathWritesTheOpenPieceBeforeOwnerGone() throws {
+        var writer = ManifestWriter(identity: identity)
+        var file = write([exampleEntries[0], exampleEntries[1]], with: &writer)
+        // The app is gone; a later launch replays and continues.
+        writer = ManifestWriter(continuing: replay(file), piecesOnDisk: [0, 1])!
+        XCTAssertEqual(writer.nextPieceIndex, 2, "past the open piece's file c1")
+        XCTAssertEqual(writer.closeOpenPiece(flushedSamples: 52_000, index: 0, startedAtMs: t0).failure, .pieceIndex, "named by a line")
+        let open = try writer.closeOpenPiece(flushedSamples: 52_000, index: 1, startedAtMs: t0).get()
+        writer.commit(open)
+        XCTAssertEqual(writer.nextPieceIndex, 2)
+        file += open.bytes + write([.event(.ownerGone, atMs: t0)], with: &writer)
+        let result = replay(file)
+        XCTAssertEqual(result.damage, [])
+        XCTAssertEqual(result.state.pieces[1]?.range, SampleRange(480_000, 532_000))
+        XCTAssertEqual(result.state.pauses, [532_000])
+        XCTAssertEqual(result.state.recording.phase, .interrupted)
+        // Written the other way round, the open piece is refused: the order is the rule.
+        let late = ManifestWriter(continuing: replay(bytes(Array(exampleLines.prefix(2))) +
+                                                     ManifestLine.encode(.event(.ownerGone, atMs: t0), sequence: 2, identity: identity)))!
+        XCTAssertEqual(late.closeOpenPiece(flushedSamples: 52_000, index: 1, startedAtMs: t0).failure, .pieceNotListening)
+    }
+
+    // MARK: Writer against reader
+
+    /// Any sequence of appends, hostile values included: each append is refused, or
+    /// everything written replays with no damage, to the writer's own state, and each line
+    /// reads back and re-serialises to the same bytes. Nothing traps.
+    func testTheWriterNeverWritesALineTheReaderRefuses() {
+        property("manifest-writer-hostile") { rng in
+            let identity = ManifestIdentity("rec_01J\(rng.int(100...999))")
+            var writer = ManifestWriter(identity: identity)
+            var file: [UInt8] = []
+            var lines: [[UInt8]] = []
+            let numbers: [Int64] = [0, 1, -1, 7, 160_000, 480_000, 1 << 40, (1 << 40) + 1, 1 << 53, (1 << 53) + 1, .max, .min]
+            func number(_ rng: inout SeededGenerator) -> Int64 { rng.chance(0.5) ? rng.pick(numbers) : rng.int64(0...1_000_000) }
+            func text(_ rng: inout SeededGenerator) -> String {
+                rng.pick(["", "a", "rec_", "rec_a-b", "rec_01JX", identity.id, String(repeating: "x", count: 129), "q\"\\\n\u{0}é", "file_1"])
+            }
+            for _ in 0..<rng.int(1...40) {
+                let entry: ManifestEntry
+                switch rng.int(0...9) {
+                case 0:
+                    entry = .begin(ManifestHeader(version: rng.chance(0.8) ? 1 : number(&rng), id: rng.chance(0.7) ? identity.id : text(&rng),
+                                                  mode: .prompt, device: text(&rng), engine: text(&rng),
+                                                  rate: rng.pick([16_000, 48_000, 11_025, 96_000, 0, .max, -1]), startedAtMs: number(&rng)))
+                case 1, 2, 3:
+                    let from = rng.chance(0.7) ? writer.state.endSample : number(&rng)
+                    let to = from &+ (rng.chance(0.5) ? rng.int64(1...480_000) : number(&rng))
+                    let rate = rng.pick([16_000, 48_000, 11_025, 0, .max] as [Int64])
+                    entry = .piece(index: writer.nextPieceIndex ?? 0, range: SampleRange(min(from, to), max(from, to)),
+                                   kind: rng.pick([.stop, .forced, .silence]), rate: rate, startedAtMs: number(&rng))
+                case 4:
+                    let events: [ManifestEvent] = [.pause(.toggle), .resume, .finish, .ownerGone, .recover(sameDevice: true), .recovered,
+                                                   .discard(confirmed: true), .processed(failedSteps: [.fix]),
+                                                   .captureFailed(flushedSamples: number(&rng)), .routeChanged]
+                    entry = .event(rng.pick(events), atMs: number(&rng))
+                case 5:
+                    switch writer.closeOpenPiece(flushedSamples: number(&rng), startedAtMs: number(&rng)) {
+                    case .success(let prepared):
+                        XCTAssertTrue(writer.commit(prepared))
+                        file += prepared.bytes
+                        lines.append(prepared.bytes)
+                    case .failure:
+                        break
+                    }
+                    continue
+                case 6:
+                    entry = .encoded(index: Int(truncatingIfNeeded: number(&rng) % 2_000_000))
+                case 7:
+                    let first = Int(truncatingIfNeeded: abs(number(&rng) % 2_000_000))
+                    entry = .part(index: Int(truncatingIfNeeded: number(&rng) % 2_000_000), pieces: first...(first + rng.int(0...12)))
+                case 8:
+                    entry = .ingested(index: rng.int(0...3), file: text(&rng))
+                default:
+                    entry = .encoded(index: writer.state.orderedPieces.first { !$0.encoded }?.index ?? 0)
+                }
+                if case .success(let bytes) = writer.append(entry) {
+                    file += bytes
+                    lines.append(bytes)
+                }
+            }
+            let result = ManifestReplay.replay(file, identity: identity)
+            XCTAssertEqual(result.damage, [])
+            XCTAssertEqual(result.state, writer.state)
+            for (sequence, line) in lines.enumerated() {
+                guard let decoded = ManifestLine.decode(line.dropLast(), identity: identity) else { return XCTFail("unreadable line") }
+                XCTAssertEqual(decoded.sequence, sequence)
+                XCTAssertEqual(ManifestLine.encode(decoded.entry, sequence: sequence, identity: identity), line)
+            }
+        }
+    }
+
+    // MARK: Scale
+
+    /// Replay grows linearly with the number of pieces: four times the pieces must take under
+    /// eight times as long, where a quadratic replay would take sixteen.
+    func testReplayGrowsLinearly() {
+        func manifest(pieces: Int) -> [UInt8] {
+            var entries: [ManifestEntry] = [.begin(header)]
+            for index in 0..<pieces {
+                let from = Int64(index) * 480_000
+                entries += [piece(index, from, from + 480_000, .forced), .encoded(index: index)]
+                if index % 10 == 9 { entries.append(.part(index: index / 10, pieces: (index - 9)...index)) }
+            }
+            return entries.enumerated().flatMap { ManifestLine.encode($0.element, sequence: $0.offset, identity: identity) }
+        }
+        func seconds(_ file: [UInt8]) -> Double {
+            (0..<3).map { _ in
+                let start = DispatchTime.now().uptimeNanoseconds
+                let damage = replay(file).damage
+                let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+                XCTAssertEqual(damage, [])
+                return elapsed
+            }.min()!
+        }
+        let smallFile = manifest(pieces: 300), largeFile = manifest(pieces: 1_200)
+        _ = seconds(smallFile)  // warm up
+        let small = seconds(smallFile), large = seconds(largeFile)
+        XCTAssertLessThan(large, small * 8, "300 pieces \(small) s, 1,200 pieces \(large) s")
+    }
+
+    /// A few manifests replayed from the first byte at every offset, with no shortcut, in
+    /// case splitting ever gains state across lines.
+    func testFullReplayAtEveryOffsetOfAFewManifests() {
+        property("manifest-every-offset-full", cases: 3) { rng in
+            let sim = ManifestSimulation.random(&rng, steps: 3...5)
+            let bytes = sim.bytes
+            var ends = [0]
+            for line in sim.lines { ends.append(ends.last! + line.count) }
+            var states = [ManifestState()]
+            var running = ManifestWriter(identity: sim.writer.identity)
+            for entry in sim.entries {
+                _ = running.append(entry)
+                states.append(running.state)
+            }
+            var whole = 0
+            for offset in 0...bytes.count {
+                while whole + 1 < ends.count, ends[whole + 1] <= offset { whole += 1 }
+                let result = sim.replay(Array(bytes[..<offset]))
+                XCTAssertEqual(result.state, states[whole])
+                XCTAssertEqual(result.damage, [])
+            }
+        }
     }
 
     // MARK: Properties
@@ -306,7 +612,7 @@ final class RecordingManifestTests: XCTestCase {
             let sim = ManifestSimulation.random(&rng, steps: 4...14)
             let bytes = sim.bytes
             var states = [ManifestState()]
-            var running = ManifestWriter()
+            var running = ManifestWriter(identity: sim.writer.identity)
             for entry in sim.entries {
                 _ = running.append(entry)
                 states.append(running.state)
@@ -316,13 +622,14 @@ final class RecordingManifestTests: XCTestCase {
             let (allLines, finalTorn) = ManifestReplay.split(bytes[...])
             XCTAssertEqual(allLines.count, sim.lines.count)
             XCTAssertEqual(finalTorn, 0)
-            let verified = allLines.map { ManifestReplay.verify(bytes[$0.range]) }
+            let verified = allLines.map { ManifestReplay.verify(bytes[$0.range], identity: sim.writer.identity) }
             for index in 0...sim.lines.count {
                 let start = starts[index]
                 let (lines, torn) = ManifestReplay.split(bytes[..<start])
                 XCTAssertEqual(lines, Array(allLines.prefix(index)))
                 XCTAssertEqual(torn, 0)
-                let result = ManifestReplay.assemble(lines: lines, verified: Array(verified.prefix(index)), bytes: bytes[..<start], tornTailBytes: 0)
+                let result = ManifestReplay.assemble(lines: lines, verified: Array(verified.prefix(index)), bytes: bytes[..<start], tornTailBytes: 0,
+                                                       identity: sim.writer.identity)
                 XCTAssertEqual(result.state, states[index], "line \(index)")
                 XCTAssertEqual(result.damage, [])
                 guard index < sim.lines.count else { break }
@@ -332,7 +639,7 @@ final class RecordingManifestTests: XCTestCase {
                     XCTAssertEqual(tail, offset - start)
                 }
                 let offset = rng.int(start...(starts[index + 1] - 1))
-                let replayed = ManifestReplay.replay(Array(bytes[..<offset]))
+                let replayed = sim.replay(Array(bytes[..<offset]))
                 XCTAssertEqual(replayed.state, states[index])
                 XCTAssertEqual(replayed.damage, [])
                 XCTAssertEqual(replayed.tornTailBytes, offset - start)
@@ -347,7 +654,7 @@ final class RecordingManifestTests: XCTestCase {
     func testDamageIsReportedAndNeverCostsAnIntactPiece() {
         property("manifest-damage") { rng in
             let sim = ManifestSimulation.random(&rng, steps: 4...20)
-            let clean = ManifestReplay.replay(sim.bytes)
+            let clean = sim.replay(sim.bytes)
             XCTAssertEqual(clean.damage, [])
             XCTAssertEqual(clean.state, sim.state)
             var lines = sim.lines
@@ -364,7 +671,7 @@ final class RecordingManifestTests: XCTestCase {
                     if at >= start - 1 && at < start + line.count { intact.remove(index) }
                     start += line.count
                 }
-                check(ManifestReplay.replay(bytes), clean: clean, sim: sim, intact: intact, lastLineMayBeTorn: true)
+                check(sim.replay(bytes), clean: clean, sim: sim, intact: intact, lastLineMayBeTorn: true)
                 return
             case 1:
                 let copy = rng.int(0...(lines.count - 1))
@@ -379,13 +686,13 @@ final class RecordingManifestTests: XCTestCase {
                 intact = Set(sim.lines.indices).subtracting([gone])
                 if gone == sim.lines.count - 1 {
                     // Indistinguishable from a crash before the last line was written.
-                    let result = ManifestReplay.replay(lines.flatMap { $0 })
+                    let result = sim.replay(lines.flatMap { $0 })
                     XCTAssertEqual(result.damage, [])
-                    XCTAssertEqual(result.state, ManifestReplay.replay(Array(sim.lines.dropLast()).flatMap { $0 }).state)
+                    XCTAssertEqual(result.state, sim.replay(Array(sim.lines.dropLast()).flatMap { $0 }).state)
                     return
                 }
             }
-            let result = ManifestReplay.replay(lines.flatMap { $0 })
+            let result = sim.replay(lines.flatMap { $0 })
             XCTAssertFalse(result.damage.isEmpty, "kind \(kind) was not reported")
             if kind != 3 { XCTAssertEqual(result.state, clean.state, "a duplicate or a swap changes nothing") }
             check(result, clean: clean, sim: sim, intact: intact, lastLineMayBeTorn: false)
@@ -396,13 +703,13 @@ final class RecordingManifestTests: XCTestCase {
                        lastLineMayBeTorn: Bool, file: StaticString = #filePath, line: UInt = #line) {
         if result.damage.isEmpty {
             if result.tornTailBytes > 0, lastLineMayBeTorn {
-                XCTAssertEqual(result.state, ManifestReplay.replay(Array(sim.lines.dropLast()).flatMap { $0 }).state, file: file, line: line)
+                XCTAssertEqual(result.state, sim.replay(Array(sim.lines.dropLast()).flatMap { $0 }).state, file: file, line: line)
             } else {
                 XCTAssertEqual(result.state, clean.state, "a different state with no damage reported", file: file, line: line)
             }
         }
         for (index, entry) in sim.entries.enumerated() where intact.contains(index) {
-            guard case .piece(let n, let range, _, _) = entry else { continue }
+            guard case .piece(let n, let range, _, _, _) = entry else { continue }
             if index == sim.lines.count - 1, result.tornTailBytes > 0 { continue }
             XCTAssertEqual(result.state.pieces[n]?.range, range, "lost piece \(n) whose line is intact", file: file, line: line)
         }
@@ -421,7 +728,7 @@ final class RecordingManifestTests: XCTestCase {
                 func n() -> Int64 { next.next()! }
                 let body: String
                 switch rng.int(0...4) {
-                case 0: body = #"{"s":\#(sequence),"t":"piece","n":\#(n()),"from":\#(n()),"to":\#(n()),"cut":"\#(rng.pick(["stop", "forced", "silence"]))","at":\#(n())"#
+                case 0: body = #"{"s":\#(sequence),"t":"piece","n":\#(n()),"from":\#(n()),"to":\#(n()),"cut":"\#(rng.pick(["stop", "forced", "silence"]))","rate":\#(rng.pick([16_000, 48_000, 0, 11_025])),"at":\#(n())"#
                 case 1: body = #"{"s":\#(n()),"t":"encoded","n":\#(n())"#
                 case 2: body = #"{"s":\#(sequence),"t":"part","n":\#(n()),"first":\#(n()),"last":\#(n())"#
                 case 3: body = #"{"s":\#(sequence),"t":"event","e":"capture_failed","flushed":\#(n()),"at":\#(n())"#
@@ -429,7 +736,7 @@ final class RecordingManifestTests: XCTestCase {
                 }
                 lines.append(reline(body))
             }
-            let state = ManifestReplay.replay(lines.flatMap { $0 }).state
+            let state = replay(lines.flatMap { $0 }).state
             let timeline = state.timeline
             _ = (timeline.elapsedMs, state.endSample, state.openGroup, state.nextPieceIndex)
             XCTAssertLessThanOrEqual(state.endSample, ManifestFormat.maxPosition)
@@ -443,17 +750,18 @@ final class RecordingManifestTests: XCTestCase {
             for (sequence, (entry, line)) in zip(sim.entries, sim.lines).enumerated() {
                 XCTAssertEqual(line.last, 0x0A)
                 XCTAssertFalse(line.dropLast().contains(0x0A))
-                let decoded = ManifestLine.decode(line.dropLast())
+                let decoded = ManifestLine.decode(line.dropLast(), identity: sim.writer.identity)
                 XCTAssertEqual(decoded?.sequence, sequence)
                 XCTAssertEqual(decoded?.entry, entry)
             }
         }
     }
 
-    /// A body (without its checksum) as a whole line with a valid checksum.
+    /// A body (without its checksum) as a whole line with a valid checksum for this recording.
     private func reline(_ body: String) -> [UInt8] {
         let bytes = Array(body.utf8)
-        return bytes + Array(",\"c\":\"\(CRC32.hex(CRC32.checksum(bytes[...])))\"}\n".utf8)
+        let checksum = CRC32.finish(CRC32.update(identity.seed, bytes[...]))
+        return bytes + Array(",\"c\":\"\(CRC32.hex(checksum))\"}\n".utf8)
     }
 }
 

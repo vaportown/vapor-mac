@@ -3,20 +3,23 @@
 // After a forced cut the next segment starts 2 s before the cut, so the window
 // `[window.startMs, window.endMs)` was heard by both. The algorithm:
 //
-// 1. Words of the left segment whose midpoint is before the window, and words of the right
-//    segment whose midpoint is at or after its end, are kept as they are.
-// 2. The words in the window from each side are aligned by the longest common subsequence
-//    of their spellings (lower case, letters and digits), where two words may pair only if
+// 1. The left segment's words before its first word whose midpoint is in the window, and the
+//    right segment's words from its first word whose midpoint is at or after the window's
+//    end, are kept exactly as they are, in their own order, whatever their times say.
+// 2. The words between, from each side, are aligned by the longest common subsequence of
+//    their spellings (lower case, letters and digits), where two words may pair only if
 //    their midpoints are within `tolerance` (200 ms) of each other.
 // 3. If at least half of the shorter side pairs, the alignment is confident: each pair is
 //    one word, taken from the side that holds it farther from that segment's edge, and every
 //    unpaired word of either side is kept.
 // 4. Otherwise every word in the window from both sides is kept.
 //
-// Either way the result is ordered by word time (midpoint), stable on ties, left side before
-// right: the merge never reorders what was said. No word of either side is dropped except
-// as the twin of a word that is kept; a duplicated phrase can be read past or fixed, a
-// dropped one cannot be recovered.
+// The window's words from the two sides are then merged like one step of a merge sort: by
+// midpoint, ties to the left, each side's words staying in that side's own order. So the
+// merge never reorders what one side heard, and when each side is in time order, and heard
+// only its own audio (the left nothing after the window, the right nothing before it), so
+// is the result. No word of either side is dropped except as the twin of a word that is kept; a
+// duplicated phrase can be read past or fixed, a dropped one cannot be recovered.
 
 /// A recognised word with its times in speech milliseconds from the recording's start.
 public struct SpokenWord: Sendable, Equatable, Hashable {
@@ -57,33 +60,37 @@ public enum OverlapMerge {
         public var paired: Int
     }
 
-    /// Merges `left` and `right`, which both heard `window`. The result is in time order
-    /// whatever order the inputs are in.
+    /// Merges `left` and `right`, which both heard `window`.
     public static func merge(_ left: [SpokenWord], _ right: [SpokenWord], window: (startMs: Int64, endMs: Int64)) -> Result {
-        let keptLeft = left.filter { $0.midMs < window.startMs }
-        let a = left.filter { $0.midMs >= window.startMs }
-        let b = right.filter { $0.midMs < window.endMs }
-        let keptRight = right.filter { $0.midMs >= window.endMs }
+        let leftSplit = left.firstIndex { $0.midMs >= window.startMs } ?? left.endIndex
+        let rightSplit = right.firstIndex { $0.midMs >= window.endMs } ?? right.endIndex
+        let a = Array(left[leftSplit...]), b = Array(right[..<rightSplit])
         let pairs = align(a, b)
         let shorter = min(a.count, b.count)
         let confident = shorter == 0 || pairs.count * 2 >= shorter
-        var middle: [SpokenWord] = []
+        var dropLeft = Set<Int>(), dropRight = Set<Int>()
         if confident {
-            let pairedLeft = Set(pairs.map(\.0)), pairedRight = Set(pairs.map(\.1))
             for (pi, pj) in pairs {
                 let fromLeftEdge = window.endMs - a[pi].midMs
                 let fromRightEdge = b[pj].midMs - window.startMs
-                middle.append(fromLeftEdge >= fromRightEdge ? a[pi] : b[pj])
+                if fromLeftEdge >= fromRightEdge { dropRight.insert(pj) } else { dropLeft.insert(pi) }
             }
-            middle += a.indices.filter { !pairedLeft.contains($0) }.map { a[$0] }
-            middle += b.indices.filter { !pairedRight.contains($0) }.map { b[$0] }
-        } else {
-            middle = a + b
         }
-        // Stable by time; ties keep the order above, which puts the left side first.
-        let words = (keptLeft + middle + keptRight).enumerated()
-            .sorted { ($0.element.midMs, $0.offset) < ($1.element.midMs, $1.offset) }
-            .map(\.element)
+        let sideA = a.indices.filter { !dropLeft.contains($0) }.map { a[$0] }
+        let sideB = b.indices.filter { !dropRight.contains($0) }.map { b[$0] }
+        var middle: [SpokenWord] = []
+        middle.reserveCapacity(sideA.count + sideB.count)
+        var i = 0, j = 0
+        while i < sideA.count || j < sideB.count {
+            if j == sideB.count || (i < sideA.count && sideA[i].midMs <= sideB[j].midMs) {
+                middle.append(sideA[i])
+                i += 1
+            } else {
+                middle.append(sideB[j])
+                j += 1
+            }
+        }
+        let words = Array(left[..<leftSplit]) + middle + Array(right[rightSplit...])
         return Result(words: words, confident: confident, paired: confident ? pairs.count : 0)
     }
 

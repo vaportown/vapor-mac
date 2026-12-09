@@ -99,7 +99,8 @@ final class SampleTimeTests: XCTestCase {
 
     private func shiftWall(_ entry: ManifestEntry, by shift: Int64) -> ManifestEntry {
         switch entry {
-        case .piece(let index, let range, let kind, let at): return .piece(index: index, range: range, kind: kind, startedAtMs: at + shift)
+        case .piece(let index, let range, let kind, let rate, let at):
+            return .piece(index: index, range: range, kind: kind, rate: rate, startedAtMs: at + shift)
         case .event(let event, let at): return .event(event, atMs: at + shift)
         default: return entry
         }

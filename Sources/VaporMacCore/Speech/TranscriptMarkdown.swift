@@ -67,10 +67,13 @@ public enum TranscriptMarkdown {
     /// Whether `name` may be shown for a speaker. A name the generated labels could take
     /// ("Speaker 3") is refused, so two speakers never share a label; the speaker keeps its
     /// generated one.
+    /// Characters that show nothing (zero-width spaces and joiners, and other default-ignorable
+    /// code points) are ignored in that comparison, so "Speaker\u{200B} 2" is refused too.
     public static func acceptsName(_ name: String) -> Bool {
         let cleaned = clean(name)
-        guard !cleaned.isEmpty else { return false }
-        let parts = cleaned.lowercased().split(separator: " ")
+        let visible = String(String.UnicodeScalarView(cleaned.unicodeScalars.filter { !$0.properties.isDefaultIgnorableCodePoint }))
+        guard !visible.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        let parts = visible.lowercased().split(separator: " ")
         return !(parts.count == 2 && parts[0] == "speaker" && parts[1].allSatisfy(\.isNumber))
     }
 
@@ -159,9 +162,26 @@ public enum TranscriptMarkdown {
         return lines.joined(separator: "\n") + "\n" + (body.isEmpty ? "" : "\n" + body)
     }
 
-    /// What the composer inserts: the body without front matter.
-    public static func renderInsertion(_ document: TranscriptDocument) -> String {
+    /// The Markdown body of `transcript.md`, without front matter.
+    public static func renderMarkdownBody(_ document: TranscriptDocument) -> String {
         renderBody(layout(document))
+    }
+
+    /// What the composer inserts: the same turns and words as plain text, not escaped at
+    /// all, since the composer is not a Markdown renderer and a person reads it as written.
+    /// A speaker line is `Name · 0:31`. The words are the spoken text with only control and
+    /// bidirectional formatting characters removed and runs of white space made one space.
+    public static func renderInsertion(_ document: TranscriptDocument) -> String {
+        var blocks: [String] = []
+        for turn in layout(document).turns {
+            if let speaker = turn.speaker, let first = turn.paragraphs.first {
+                blocks.append("\(speaker) · \(clock(seconds: turn.atSeconds))\n\(first)")
+                blocks.append(contentsOf: turn.paragraphs.dropFirst())
+            } else {
+                blocks.append(contentsOf: turn.paragraphs)
+            }
+        }
+        return blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n"
     }
 
     static func renderBody(_ layout: Layout) -> String {
@@ -169,9 +189,9 @@ public enum TranscriptMarkdown {
         for turn in layout.turns {
             var block: [String] = []
             if let speaker = turn.speaker {
-                block.append("**\(escape(speaker, atLineStart: false))** · \(clock(seconds: turn.atSeconds))")
+                block.append("**\(escapeName(speaker))** · \(clock(seconds: turn.atSeconds))")
             }
-            let paragraphs = turn.paragraphs.map { escape($0, atLineStart: true) }
+            let paragraphs = turn.paragraphs.map(escape)
             if turn.speaker != nil, let first = paragraphs.first {
                 blocks.append((block + [first]).joined(separator: "\n"))
                 blocks.append(contentsOf: paragraphs.dropFirst())
@@ -232,14 +252,16 @@ public enum TranscriptMarkdown {
         return "\(pad(year, 4))-\(pad(month, 2))-\(pad(day, 2))T\(pad(secondOfDay / 3600, 2)):\(pad(secondOfDay % 3600 / 60, 2)):\(pad(secondOfDay % 60, 2))Z"
     }
 
-    /// Text as one line: control characters, C1 controls, and bidirectional overrides and
-    /// isolates removed, runs of white space made one space.
+    /// Text as one line: control characters, C1 controls, bidirectional marks, overrides, and
+    /// isolates, and noncharacters (U+FFFE, U+FFFF, and the like) removed, runs of white
+    /// space made one space.
     static func clean(_ text: String) -> String {
         let kept = text.unicodeScalars.filter { scalar in
             switch scalar.value {
             case 0x09, 0x0A, 0x0D: return true  // white space, collapsed below
             case 0x00..<0x20, 0x7F...0x9F, 0x061C, 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: return false
-            default: return true
+            case 0xFDD0...0xFDEF: return false  // noncharacters, which YAML does not allow
+            default: return scalar.value & 0xFFFE != 0xFFFE
             }
         }
         return String(String.UnicodeScalarView(kept)).split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
@@ -251,7 +273,8 @@ public enum TranscriptMarkdown {
     /// A front matter value, valid YAML in a block mapping or a flow sequence: plain when it
     /// is letters, digits, spaces, and `_ . ' -`, starts with a letter, does not end in a
     /// space or `.`, and is not a YAML keyword; otherwise double-quoted with `\\`, `\"`, and
-    /// `\uXXXX` escapes. A plain value can therefore never be a number, date, or boolean.
+    /// `\uXXXX` or `\UXXXXXXXX` escapes (also for characters that show nothing, so a reader
+    /// sees them). A plain value can therefore never be a number, date, or boolean.
     static func yaml(_ value: String) -> String {
         let scalars = value.unicodeScalars
         let plain = scalars.first.map { $0.properties.isAlphabetic } == true
@@ -264,9 +287,10 @@ public enum TranscriptMarkdown {
             case "\"": out += "\\\""
             case "\\": out += "\\\\"
             default:
-                if scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value) {
+                if scalar.value < 0x20 || (0x7F...0x9F).contains(scalar.value) || scalar.properties.isDefaultIgnorableCodePoint {
                     let hex = String(scalar.value, radix: 16)
-                    out += "\\u" + String(repeating: "0", count: 4 - hex.count) + hex
+                    let width = scalar.value > 0xFFFF ? 8 : 4
+                    out += (width == 8 ? "\\U" : "\\u") + String(repeating: "0", count: width - hex.count) + hex
                 } else {
                     out.unicodeScalars.append(scalar)
                 }
@@ -275,46 +299,124 @@ public enum TranscriptMarkdown {
         return out + "\""
     }
 
-    /// Characters escaped wherever they are: emphasis, code, links and images, reference
-    /// definitions and footnotes, HTML and comments, entities, strikethrough, tables, and
-    /// e-mail autolinks.
-    static let escapedEverywhere: Set<Character> = ["\\", "*", "_", "`", "[", "]", "<", ">", "!", "&", "~", "|", "@"]
-    /// Characters escaped at the start of a paragraph: headings, quotes, lists, rules, and
-    /// setext underlines.
-    static let escapedAtStart: Set<Character> = ["#", "-", "+", "="]
+    /// Characters a renderer could read as structure inside a speaker's name. A name is
+    /// short, so each of them is escaped wherever it is.
+    static let escapedInNames: Set<Character> = ["\\", "*", "_", "`", "[", "]", "<", ">", "!", "&", "~", "|", "@", "$", "%", "=", "#", ":"]
 
-    /// The escaping rule for spoken text, so a word can never become structure: a backslash
-    /// goes before every character of `escapedEverywhere`; before a character of
-    /// `escapedAtStart` at the start of a paragraph; before the `.` or `)` that follows a run
-    /// of digits at the start of a paragraph (an ordered list); before the `:` of `://` and
-    /// the `.` of a leading `www.` (web autolinks). CommonMark lets any ASCII punctuation be
-    /// escaped this way, so the text shows unchanged and nothing else in it has meaning.
-    static func escape(_ text: String, atLineStart: Bool) -> String {
+    /// A name inside `**…**` on a speaker line: every character of `escapedInNames`
+    /// escaped.
+    static func escapeName(_ name: String) -> String {
         var out = ""
+        for character in name {
+            if escapedInNames.contains(character) { out.append("\\") }
+            out.append(character)
+        }
+        return out
+    }
+
+    /// The escaping rule for a paragraph of spoken text in `transcript.md`. A backslash goes
+    /// only where a construct could start, so most text is stored as said:
+    ///
+    /// - before `\` when ASCII punctuation follows it or it ends the text;
+    /// - at the start of the paragraph, before `#`, `-`, `+`, `=`, `>`, `*`, `|`, or `:`
+    ///   (headings, lists, rules, quotes, tables), and before the `.` or `)` after leading
+    ///   digits (an ordered list);
+    /// - before every `*`, `` ` ``, `~`, or `$` when the paragraph has two or more of it,
+    ///   and before every `_` that is not between two letters or digits when it has two or
+    ///   more such (emphasis, code and fences, strikethrough, math: one alone cannot pair);
+    /// - before every `[` and `]` when the paragraph has both (links, images, footnotes,
+    ///   reference definitions, wiki links);
+    /// - before `<` followed by an ASCII letter, `/`, `!`, or `?` (HTML, comments, autolinks);
+    /// - before `&` that begins an entity or a numeric character reference;
+    /// - before `@` between an e-mail address's characters, the `:` of `://`, and the `.`
+    ///   of `www.` at a word's start (autolinks);
+    /// - before a `%` or `=` next to another of itself (`%%` comments, `==` highlights).
+    ///
+    /// So `R&D`, `5 > 3`, `Q&A`, a single `*`, and `!` stay as written. CommonMark lets any
+    /// ASCII punctuation be escaped this way, so the escaped text shows unchanged.
+    static func escape(_ text: String) -> String {
         let characters = Array(text)
+        let count = characters.count
+        func isWordCharacter(_ index: Int) -> Bool {
+            index >= 0 && index < count && (characters[index].isLetter || characters[index].isNumber)
+        }
+        func isFreeUnderscore(_ index: Int) -> Bool {
+            characters[index] == "_" && !(isWordCharacter(index - 1) && isWordCharacter(index + 1))
+        }
+        var tally: [Character: Int] = [:]
+        for (index, character) in characters.enumerated() where "*`~$[]".contains(character) || isFreeUnderscore(index) {
+            tally[character, default: 0] += 1
+        }
+        let brackets = (tally["["] ?? 0) > 0 && (tally["]"] ?? 0) > 0
+        let leadingDigits = characters.prefix { $0.isASCII && $0.isNumber }.count
+        var out = ""
         for (index, character) in characters.enumerated() {
-            var escapes = escapedEverywhere.contains(character)
-            if atLineStart, index == 0, escapedAtStart.contains(character) { escapes = true }
-            if atLineStart, index > 0, ".)".contains(character), characters[..<index].allSatisfy(\.isNumber) { escapes = true }
-            if character == ":", characters[(index + 1)...].starts(with: ["/", "/"]) { escapes = true }
-            if character == ".", index >= 3, characters[(index - 3)..<index].map({ $0.lowercased() }).joined() == "www",
-               index == 3 || !(characters[index - 4].isLetter || characters[index - 4].isNumber) {
-                escapes = true
+            let next: Character? = index + 1 < count ? characters[index + 1] : nil
+            var escapes = false
+            switch character {
+            case "\\":
+                escapes = next.map { $0.isASCII && $0.isMarkdownPunctuation } ?? true
+            case "*", "`", "~", "$":
+                escapes = (tally[character] ?? 0) >= 2
+            case "_":
+                escapes = isFreeUnderscore(index) && (tally["_"] ?? 0) >= 2
+            case "[", "]":
+                escapes = brackets
+            case "<":
+                escapes = next.map { ($0.isASCII && $0.isLetter) || "/!?".contains($0) } ?? false
+            case "&":
+                escapes = startsReference(characters[(index + 1)...])
+            case "@":
+                escapes = index > 0 && (isWordCharacter(index - 1) || ".+-_".contains(characters[index - 1])) && isWordCharacter(index + 1)
+            case ":":
+                escapes = characters[(index + 1)...].starts(with: ["/", "/"])
+            case ".":
+                escapes = index >= 3 && characters[(index - 3)..<index].map { $0.lowercased() }.joined() == "www"
+                    && (index == 3 || !isWordCharacter(index - 4))
+            case "%", "=":
+                escapes = next == character || (index > 0 && characters[index - 1] == character)
+            default:
+                break
             }
+            if index == 0, "#-+=>*|:".contains(character) { escapes = true }
+            if index == leadingDigits, index > 0, ".)".contains(character) { escapes = true }
             if escapes { out.append("\\") }
             out.append(character)
         }
         return out
     }
 
+    /// Whether `rest` (what follows an `&`) makes it an entity or character reference.
+    private static func startsReference(_ rest: ArraySlice<Character>) -> Bool {
+        guard let semicolon = rest.prefix(33).firstIndex(of: ";"), semicolon > rest.startIndex else { return false }
+        let name = rest[rest.startIndex..<semicolon]
+        if name.first == "#" {
+            let digits = name.dropFirst()
+            if let first = digits.first, first == "x" || first == "X" {
+                return (1...6).contains(digits.count - 1) && digits.dropFirst().allSatisfy { $0.isHexDigit }
+            }
+            return (1...7).contains(digits.count) && digits.allSatisfy { $0.isASCII && $0.isNumber }
+        }
+        return name.first.map { $0.isASCII && $0.isLetter } == true && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
+    /// Removes the backslashes `escape` and `escapeName` add: one before any ASCII
+    /// punctuation. A backslash before anything else is text.
     static func unescape(_ text: String) -> String {
         var out = ""
-        var escaped = false
+        var pending = false
         for character in text {
-            if !escaped, character == "\\" { escaped = true; continue }
-            escaped = false
-            out.append(character)
+            if pending {
+                pending = false
+                if !(character.isASCII && character.isMarkdownPunctuation) { out.append("\\") }
+                out.append(character)
+            } else if character == "\\" {
+                pending = true
+            } else {
+                out.append(character)
+            }
         }
+        if pending { out.append("\\") }
         return out
     }
 
@@ -325,5 +427,12 @@ public enum TranscriptMarkdown {
         guard (2...3).contains(time.count) else { return nil }
         let seconds = time.reduce(0) { $0 * 60 + $1 }
         return (unescape(name), seconds)
+    }
+}
+
+extension Character {
+    /// CommonMark's ASCII punctuation: the characters a backslash can escape.
+    var isMarkdownPunctuation: Bool {
+        isASCII && "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~".contains(self)
     }
 }

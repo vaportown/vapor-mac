@@ -24,6 +24,8 @@ public enum RecordingControlMapping {
         case .listening:
             return .listening
         case .paused:
+            // Starting the engine again for a resume shows as starting, not as paused.
+            if engine.arming { return .arming }
             return engine.recognising ? .processing : .paused
         case .processing, .recovering:
             return .processing

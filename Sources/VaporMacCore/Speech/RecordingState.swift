@@ -125,7 +125,11 @@ public struct RecordingState: Sendable, Equatable {
     public private(set) var interruptedFrom: RecordingPhase?
 
     /// Samples a second, for the discard threshold.
-    public let rate: Int64
+    public private(set) var rate: Int64
+    /// Audio flushed to disk before a capture failure that no piece line holds yet. One
+    /// piece of at most this many samples may close while the recording is interrupted,
+    /// recovering, or paused, and then this is zero.
+    public private(set) var flushedUnrecorded: Int64 = 0
 
     /// A recording starts when its microphone opens.
     public init(rate: Int64 = 16_000) {
@@ -137,6 +141,11 @@ public struct RecordingState: Sendable, Equatable {
     public var discardConfirmSamples: Int64 {
         let (samples, overflow) = Self.discardConfirmSeconds.multipliedReportingOverflow(by: rate)
         return overflow ? .max : samples
+    }
+
+    /// Sets the rate once a manifest has said it.
+    mutating func setRate(_ rate: Int64) {
+        self.rate = max(1, rate)
     }
 
     /// Adds a closed piece's samples whatever the phase. Replay uses it to keep a piece whose
@@ -155,6 +164,11 @@ public struct RecordingState: Sendable, Equatable {
         case (.listening, .pieceClosed(let samples)):
             guard samples > 0 else { return .notInPhase(phase) }
             absorb(samples: samples)
+        case (.interrupted, .pieceClosed(let samples)), (.recovering, .pieceClosed(let samples)), (.paused, .pieceClosed(let samples)):
+            // The audio flushed before a capture failure gets its piece after the failure.
+            guard samples > 0, samples <= flushedUnrecorded else { return .notInPhase(phase) }
+            absorb(samples: samples)
+            flushedUnrecorded = 0
         case (.listening, .pause(let reason)):
             guard reason != .recovered else { return .notInPhase(phase) }
             phase = .paused
@@ -162,6 +176,7 @@ public struct RecordingState: Sendable, Equatable {
         case (.listening, .routeChanged):
             routeChanges += 1
         case (.listening, .captureFailed(let flushed)):
+            flushedUnrecorded = max(0, flushed)
             if flushed > 0 {
                 // Audio of the open piece is on disk but in no piece line: recovery lists it.
                 interruptedFrom = .listening
@@ -176,6 +191,7 @@ public struct RecordingState: Sendable, Equatable {
         case (.paused, .resume):
             phase = .listening
             pauseReason = nil
+            flushedUnrecorded = 0
         case (.listening, .finish), (.paused, .finish):
             phase = .processing
         case (.processing, .processed(let steps)):

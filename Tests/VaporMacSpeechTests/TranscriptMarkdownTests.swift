@@ -78,7 +78,7 @@ final class TranscriptMarkdownTests: XCTestCase {
         let document = TranscriptDocument(
             recordingId: "rec_1", mode: .prompt, startedAtMs: 0, speechMs: 10_000,
             words: words("Ship it", at: 0, speaker: "s1") + words("Not yet", at: 2_000, speaker: "s2") + words("why", at: 4_000))
-        XCTAssertEqual(TranscriptMarkdown.renderInsertion(document), """
+        XCTAssertEqual(TranscriptMarkdown.renderMarkdownBody(document), """
         **Speaker 1** · 0:00
         Ship it
 
@@ -86,6 +86,14 @@ final class TranscriptMarkdownTests: XCTestCase {
         Not yet why
 
         """, "a word with no speaker takes the speaker before it")
+        XCTAssertEqual(TranscriptMarkdown.renderInsertion(document), """
+        Speaker 1 · 0:00
+        Ship it
+
+        Speaker 2 · 0:02
+        Not yet why
+
+        """, "the composer gets the same turns as plain text")
     }
 
     func testEscapesWhatWouldChangeTheStructure() {
@@ -96,9 +104,25 @@ final class TranscriptMarkdownTests: XCTestCase {
         let rendered = TranscriptMarkdown.render(document)
         XCTAssertTrue(rendered.contains(#"speakers: ["Ana, the *lead*", "Bob: \"B\""]"#), rendered)
         XCTAssertTrue(rendered.contains("**Ana, the \\*lead\\*** · 0:00\n\\# not \\*a\\* heading\n"), rendered)
-        XCTAssertTrue(rendered.contains("\\*\\*Bob\\*\\* · 0:31 1. - back\\\\slash"), rendered)
-        XCTAssertEqual(TranscriptMarkdown.parseBody(TranscriptMarkdown.renderInsertion(document), hasSpeakers: true),
+        // A backslash before a letter is text and stays single.
+        XCTAssertTrue(rendered.contains("\\*\\*Bob\\*\\* · 0:31 1. - back\\slash"), rendered)
+        XCTAssertEqual(TranscriptMarkdown.parseBody(TranscriptMarkdown.renderMarkdownBody(document), hasSpeakers: true),
                        TranscriptMarkdown.layout(document).turns)
+    }
+
+    /// Text that cannot start a construct is stored as said, and the composer gets the words
+    /// with no escaping at all.
+    func testTextThatCannotBeStructureStaysAsWritten() {
+        let said = "Great! R&D met at 5 > 3 and 2 < 4, email bob at example dot invalid, C++ and Q&A, 50% done, a_b_c, one * two, [aside, ~approx"
+        let document = TranscriptDocument(recordingId: "rec_1", mode: .prompt, startedAtMs: 0, speechMs: 1_000,
+                                          words: [SpokenWord(said, startMs: 0, endMs: 100)])
+        XCTAssertEqual(TranscriptMarkdown.renderMarkdownBody(document), said + "\n")
+        XCTAssertEqual(TranscriptMarkdown.renderInsertion(document), said + "\n")
+        let pairs = TranscriptDocument(recordingId: "rec_1", mode: .prompt, startedAtMs: 0, speechMs: 1_000,
+                                       words: [SpokenWord("see [this](link) and *that* at bob@example.invalid or https://x.example &amp; $x$ %%", startMs: 0, endMs: 100)])
+        XCTAssertEqual(TranscriptMarkdown.renderMarkdownBody(pairs),
+                       #"see \[this\](link) and \*that\* at bob\@example.invalid or https\://x.example \&amp; \$x\$ \%\%"# + "\n")
+        XCTAssertEqual(TranscriptMarkdown.renderInsertion(pairs), pairs.words[0].text + "\n")
     }
 
     /// Names YAML would misread, as a person can check by eye.
@@ -107,7 +131,7 @@ final class TranscriptMarkdownTests: XCTestCase {
             recordingId: "rec_1", mode: .meeting, startedAtMs: 0, speechMs: 3_000,
             words: words("hi", at: 0, speaker: "a", language: "no") + words("hey", at: 500, speaker: "b", language: "en")
                 + words("yo", at: 1_000, speaker: "c", language: "en") + words("ok", at: 1_500, speaker: "d", language: "en"),
-            speakerNames: ["a": "No", "b": "Bob, Jr.", "c": "Ana: \"the\" lead\nnext", "d": "Dr. Ñ"],
+            speakerNames: ["a": "No", "b": "Bob, Jr.", "c": "Ana: \"the\" lead\nnext", "d": "Dr.\u{FFFE} Ñ\u{FFFF}"],
             title: "Plan: [v2] #1")
         let front = TranscriptMarkdown.render(document).components(separatedBy: "\n---\n")[0]
         XCTAssertEqual(front, #"""
@@ -130,6 +154,9 @@ final class TranscriptMarkdownTests: XCTestCase {
     /// a label; the speaker keeps its generated one.
     func testANameLikeAGeneratedLabelIsRefused() {
         XCTAssertFalse(TranscriptMarkdown.acceptsName("Speaker 2"))
+        XCTAssertFalse(TranscriptMarkdown.acceptsName("Speaker\u{200B} 2"), "a zero-width space shows nothing")
+        XCTAssertFalse(TranscriptMarkdown.acceptsName("Speaker 2\u{200B}"))
+        XCTAssertFalse(TranscriptMarkdown.acceptsName("\u{FEFF}Speaker 2\u{2060}"))
         XCTAssertFalse(TranscriptMarkdown.acceptsName(" speaker  12 "))
         XCTAssertFalse(TranscriptMarkdown.acceptsName("\u{202E}"))
         XCTAssertTrue(TranscriptMarkdown.acceptsName("Speaker Two"))
@@ -167,8 +194,12 @@ final class TranscriptMarkdownTests: XCTestCase {
             let document = TranscriptDocument(recordingId: "rec_1", mode: .meeting, startedAtMs: 0, speechMs: 1_000,
                                               words: [SpokenWord(text, startMs: 0, endMs: 100, speaker: "s")],
                                               speakerNames: ["s": text])
-            let body = TranscriptMarkdown.renderInsertion(document)
+            let body = TranscriptMarkdown.renderMarkdownBody(document)
             XCTAssertNil(MarkdownInertness.problem(in: body), "\(text.debugDescription) rendered as \(body.debugDescription)")
+            let cleaned = TranscriptMarkdown.clean(text)
+            if !cleaned.isEmpty {
+                XCTAssertEqual(TranscriptMarkdown.renderInsertion(document), "\(cleaned) · 0:00\n\(cleaned)\n", "the composer gets the text as said")
+            }
             XCTAssertEqual(TranscriptMarkdown.parseBody(body, hasSpeakers: true), TranscriptMarkdown.layout(document).turns, text.debugDescription)
             XCTAssertFalse(body.unicodeScalars.contains { $0.value == 0 || $0.value == 0x202E })
         }
@@ -205,7 +236,8 @@ final class TranscriptMarkdownTests: XCTestCase {
         var names: [String: String] = [:]
         for key in speakers where rng.chance(0.5) {
             names[key] = rng.pick(["Ana", "Me", "Bob, Jr.", "*Z*", "x: y", "Dr. Ñ", "", " pad ", "No", "yes", "null", "Speaker 3", "a\nb",
-                                   "\"q\"", "[x]", "- a", "#1", "1:02", "it's", "\u{202E}r", "a\\b", "{x}", "&a", "Ana."])
+                                   "\"q\"", "[x]", "- a", "#1", "1:02", "it's", "\u{202E}r", "a\\b", "{x}", "&a", "Ana.", "Zo\u{200B}e", "x\u{FFFE}",
+                                   "Speaker\u{200B} 4", "\u{E0001}tag"])
         }
         return TranscriptDocument(recordingId: "rec_\(rng.int(0...9999))", mode: rng.chance(0.5) ? .prompt : .meeting,
                                   startedAtMs: rng.int64(0...4_000_000_000_000), speechMs: at, words: words, pausesMs: pauses,
@@ -219,7 +251,7 @@ final class TranscriptMarkdownTests: XCTestCase {
         property("markdown-round-trip") { rng in
             let document = randomDocument(&rng)
             let layout = TranscriptMarkdown.layout(document)
-            let body = TranscriptMarkdown.renderInsertion(document)
+            let body = TranscriptMarkdown.renderMarkdownBody(document)
             let hasSpeakers = layout.turns.contains { $0.speaker != nil }
             XCTAssertEqual(TranscriptMarkdown.parseBody(body, hasSpeakers: hasSpeakers), layout.turns, body)
             // Every word is in the text, in order, without its control characters.
@@ -227,6 +259,16 @@ final class TranscriptMarkdownTests: XCTestCase {
             let expected = document.words.map { TranscriptMarkdown.clean($0.text) }.filter { !$0.isEmpty }.joined(separator: " ")
             XCTAssertEqual(joined, expected)
             XCTAssertNil(MarkdownInertness.problem(in: body), body)
+            // The composer's text is the same turns with the paragraphs as said, unescaped.
+            var blocks: [String] = []
+            for turn in layout.turns {
+                var paragraphs = turn.paragraphs
+                if let speaker = turn.speaker, !paragraphs.isEmpty {
+                    paragraphs[0] = "\(speaker) · \(TranscriptMarkdown.clock(seconds: turn.atSeconds))\n" + paragraphs[0]
+                }
+                blocks += paragraphs
+            }
+            XCTAssertEqual(TranscriptMarkdown.renderInsertion(document), blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n")
         }
     }
 
@@ -337,10 +379,11 @@ enum StrictFrontMatter {
                     switch e {
                     case "\"": out.append("\"")
                     case "\\": out.append("\\")
-                    case "u":
-                        let hex = rest.prefix(4)
-                        guard hex.count == 4, let value = UInt32(hex, radix: 16), let s = Unicode.Scalar(value) else { throw Refused(line: line, why: "\\u") }
-                        rest.removeFirst(4)
+                    case "u", "U":
+                        let width = e == "u" ? 4 : 8
+                        let hex = rest.prefix(width)
+                        guard hex.count == width, let value = UInt32(hex, radix: 16), let s = Unicode.Scalar(value) else { throw Refused(line: line, why: "\\u") }
+                        rest.removeFirst(width)
                         out.unicodeScalars.append(s)
                     default: throw Refused(line: line, why: "escape \(e)")
                     }
@@ -370,39 +413,58 @@ enum StrictFrontMatter {
 }
 
 /// An independent check that a rendered body has no Markdown meaning besides its paragraphs
-/// and its `**Name** · 0:31` speaker lines: every character that could start structure is
-/// escaped, wherever the rule says it must be.
+/// and its `**Name** · 0:31` speaker lines: no construct can start in it, by the rules of
+/// CommonMark, GitHub, and Obsidian, though characters that start nothing may stay bare.
 enum MarkdownInertness {
+    nonisolated(unsafe) private static let reference = try! Regex(#"^&(#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{0,31});"#)
+
+    /// The line's characters, each with whether a backslash escapes it.
+    private static func read(_ text: Substring) -> [(character: Character, escaped: Bool)] {
+        var out: [(Character, Bool)] = []
+        var pending = false
+        for c in text {
+            if pending {
+                pending = false
+                if c.isASCII, c.isPunctuation || c.isSymbol { out.append((c, true)); continue }
+                out.append(("\\", false))
+            }
+            if c == "\\" { pending = true } else { out.append((c, false)) }
+        }
+        if pending { out.append(("\\", false)) }
+        return out
+    }
+
     static func problem(in body: String) -> String? {
         for line in body.components(separatedBy: "\n") where !line.isEmpty {
-            var text = Substring(line)
+            if line.unicodeScalars.contains(where: { $0.value < 0x20 || (0x202A...0x202E).contains($0.value) || (0x2066...0x2069).contains($0.value) }) {
+                return "control in \(line)"
+            }
             if line.hasPrefix("**"), let close = line.range(of: "** · ", options: .backwards),
                line[close.upperBound...].allSatisfy({ $0.isNumber || $0 == ":" }) {
-                text = line[line.index(line.startIndex, offsetBy: 2)..<close.lowerBound]
-            } else if let first = line.first {
-                if "#-+=".contains(first) { return "line starts with \(first)" }
-                if first == " " || first == "\t" { return "indented" }
-                let digits = line.prefix { $0.isASCII && $0.isNumber }
-                if !digits.isEmpty, let next = line.dropFirst(digits.count).first, ".)".contains(next) { return "ordered list" }
-            }
-            var previous: [Character] = []
-            var escaped = false
-            for c in text {
-                if escaped {
-                    escaped = false
-                    previous.append("\u{0}")  // an escaped character starts nothing
-                    continue
+                let name = read(line[line.index(line.startIndex, offsetBy: 2)..<close.lowerBound])
+                if let bare = name.first(where: { !$0.escaped && "\\*_`[]<>!&~|@$%=#:".contains($0.character) }) {
+                    return "bare \(bare.character) in the name of \(line)"
                 }
-                if c == "\\" { escaped = true; continue }
-                if "*_`[]<>!&~|@".contains(c) { return "bare \(c) in \(line)" }
-                if c == "/", previous.suffix(2) == [":", "/"] { return "bare :// in \(line)" }
-                if c == ".", previous.suffix(3).map({ $0.lowercased() }).joined() == "www" { return "bare www. in \(line)" }
-                if c.unicodeScalars.contains(where: { $0.value < 0x20 || (0x202A...0x202E).contains($0.value) || (0x2066...0x2069).contains($0.value) }) {
-                    return "control in \(line)"
-                }
-                previous.append(c)
+                continue
             }
-            if escaped { return "trailing backslash in \(line)" }
+            let text = read(Substring(line))
+            let bare = text.map { $0.escaped ? Character("\u{0}") : $0.character }
+            func word(_ i: Int) -> Bool { i >= 0 && i < bare.count && (bare[i].isLetter || bare[i].isNumber) }
+            if let first = bare.first, "#-+=>*|:".contains(first) { return "line starts with \(first)" }
+            let digits = bare.prefix { $0.isASCII && $0.isNumber }.count
+            if digits > 0, digits < bare.count, ".)".contains(bare[digits]) { return "ordered list" }
+            for delimiter in "*`~$" where bare.filter({ $0 == delimiter }).count >= 2 { return "two bare \(delimiter)" }
+            if bare.indices.filter({ bare[$0] == "_" && !(word($0 - 1) && word($0 + 1)) }).count >= 2 { return "two bare _" }
+            if bare.contains("["), bare.contains("]") { return "bare brackets" }
+            for (i, c) in bare.enumerated() {
+                let next: Character? = i + 1 < bare.count ? bare[i + 1] : nil
+                if c == "<", let next, (next.isASCII && next.isLetter) || "/!?".contains(next) { return "HTML or autolink" }
+                if c == "&", String(bare[i...]).prefixMatch(of: reference) != nil { return "entity" }
+                if c == "@", i > 0, word(i - 1) || ".+-_".contains(bare[i - 1]), word(i + 1) { return "e-mail" }
+                if c == ":", next == "/", i + 2 < bare.count, bare[i + 2] == "/" { return "://" }
+                if c == ".", i >= 3, String(bare[(i - 3)..<i]).lowercased() == "www", i == 3 || !word(i - 4) { return "www." }
+                if (c == "%" || c == "="), next == c { return "\(c)\(c)" }
+            }
         }
         return nil
     }

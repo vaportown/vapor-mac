@@ -16,7 +16,11 @@ public struct SampleRange: Sendable, Equatable, Hashable {
         self.to = to
     }
 
-    public var length: SampleCount { to - from }
+    /// The samples in the range, saturating for a range no recording could have.
+    public var length: SampleCount {
+        let (length, overflow) = to.subtractingReportingOverflow(from)
+        return overflow ? .max : length
+    }
 
     public func contains(_ sample: SampleCount) -> Bool { sample >= from && sample < to }
 }

@@ -51,10 +51,13 @@ final class RecordingControlMappingTests: XCTestCase {
                 // microphone that is closed, or a closed one that is live.
                 XCTAssertEqual(control == .listening, state.phase == .listening, "\(state.phase) shows \(control)")
                 XCTAssertEqual(control == .failed, state.phase == .failed)
-                XCTAssertNotEqual(control, .arming, "a recording that exists is past arming")
+                // Arming shows only for a paused recording whose engine starts again for a resume.
+                if control == .arming { XCTAssertTrue(state.phase == .paused && engine.arming) }
                 if state.phase.isFinal || state.phase == .interrupted { XCTAssertTrue(control == .idle || control == .failed) }
                 if state.phase == .processing || state.phase == .recovering { XCTAssertEqual(control, .processing) }
-                if state.phase == .paused { XCTAssertEqual(control, engine.recognising ? .processing : .paused) }
+                if state.phase == .paused {
+                    XCTAssertEqual(control, engine.arming ? .arming : engine.recognising ? .processing : .paused)
+                }
             }
             XCTAssertEqual(RecordingControlMapping.elapsedSeconds(state), state.speechSamples / state.rate)
         }

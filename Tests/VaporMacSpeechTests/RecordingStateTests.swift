@@ -85,6 +85,24 @@ final class RecordingStateTests: XCTestCase {
         XCTAssertEqual(state.pauseReason, .recovered)
     }
 
+    /// The audio flushed before a capture failure may close as one piece afterwards, while
+    /// interrupted, recovering, or paused, up to what was flushed.
+    func testFlushedAudioClosesOnePieceAfterAFailure() {
+        var state = recording([.pieceClosed(samples: second), .captureFailed(flushedSamples: 3 * second)])
+        XCTAssertEqual(state.flushedUnrecorded, 3 * second)
+        XCTAssertEqual(state.apply(.pieceClosed(samples: 3 * second + 1)), .notInPhase(.interrupted))
+        XCTAssertNil(state.apply(.recover(sameDevice: true)))
+        XCTAssertNil(state.apply(.pieceClosed(samples: 3 * second)), "while recovering")
+        XCTAssertEqual(state.speechSamples, 4 * second)
+        XCTAssertEqual(state.apply(.pieceClosed(samples: 1)), .notInPhase(.recovering), "only one")
+        var paused = recording([.captureFailed(flushedSamples: second)])
+        XCTAssertNil(paused.apply(.recover(sameDevice: true)))
+        XCTAssertNil(paused.apply(.recovered))
+        XCTAssertNil(paused.apply(.pieceClosed(samples: second)), "while paused after recovery")
+        var plain = recording([.pause(.toggle)])
+        XCTAssertEqual(plain.apply(.pieceClosed(samples: 1)), .notInPhase(.paused), "no failure, no piece while paused")
+    }
+
     /// A crash while processing recovers to processing: a sent prompt is never resumed.
     func testACrashWhileProcessingRecoversToProcessing() {
         var state = recording([.pieceClosed(samples: 10 * second), .finish, .ownerGone])
@@ -165,7 +183,8 @@ final class RecordingStateTests: XCTestCase {
                 }
                 if state.speechSamples != before.speechSamples {
                     guard case .pieceClosed(let samples) = event else { return XCTFail("speech time moved on \(event)") }
-                    XCTAssertEqual(before.phase, .listening)
+                    // Outside listening, only audio flushed before a capture failure.
+                    if before.phase != .listening { XCTAssertLessThanOrEqual(samples, before.flushedUnrecorded) }
                     XCTAssertEqual(state.speechSamples, before.speechSamples + samples)
                 }
                 XCTAssertGreaterThanOrEqual(state.speechSamples, before.speechSamples)
