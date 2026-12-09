@@ -1,3 +1,0 @@
-- A landing with a failed check or a refused merge carries the failed mark, in the menu bar panel and the main window.
-- In the menu bar panel, the project and model give way before a landing's status is cut.
-- A landing that `vapor land --no-merge` only watches reads Watching in place of Landing.

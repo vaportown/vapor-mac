@@ -1,1 +1,0 @@
-- A session whose pull request is landing says when its merge is queued, when its checks passed with no merge to follow, why a merge could not be queued, and which check failed after the merge.

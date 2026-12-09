@@ -1,4 +1,0 @@
-- Open in Rex brings Rex forward once the session is on screen there, so Rex arrives on the session you clicked and stays put when the session has closed.
-- Clicking a second session while the first is slow to open ends on the second. The first click's late answer changes nothing.
-- With Remote Control off in Rex, a session is opened by name only when one session has that name. Two sessions named after the same project are told apart by id.
-- Open in Rex gives up after 15 seconds with the reason, where it used to wait up to a minute.
