@@ -123,7 +123,7 @@ final class MainWindowKeysTests: XCTestCase {
     func testPinArchiveViewRexAndDensityKeys() {
         XCTAssertEqual(intent("p", command: true, context: list), .togglePin)
         XCTAssertNil(intent("p", command: true, context: filtering))
-        XCTAssertEqual(intent("R", command: true, shift: true, context: list), .openSelected, "Rex is Shift-Command-R")
+        XCTAssertEqual(intent("R", command: true, shift: true, context: list), .openSelected, "Rex is Command-Shift-R")
         XCTAssertNil(intent("=", command: true, context: filtering), "cell size keys wait while typing")
         XCTAssertNil(intent("-", command: true, context: renaming))
         XCTAssertNil(intent("R", command: true, shift: true, context: Keys.Context(pane: .sessions, hasSelection: false)))

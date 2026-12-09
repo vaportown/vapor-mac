@@ -3,23 +3,35 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
-/// The prompt, the project and client pickers, attach and send: where a new session starts.
-/// Shared by the menu bar panel and the main window, over the one draft in the store.
+/// Where a new session starts: one box that holds the prompt and, under it, the client
+/// picker, attach, dictate and send. Shared by the menu bar panel and the main window, over
+/// the one draft in the store. The session's project is never picked here: the daemon
+/// chooses it from an `@name` at the start of the prompt, or from the prompt's words.
 struct DispatchBar: View {
+    /// How the box sits in its surroundings.
+    enum Style {
+        /// Edge to edge at the top of the menu bar panel, with a rule under it.
+        case flush
+        /// A rounded field on a page of the main window, inset by the page's margin.
+        case field
+    }
+
     static let providers: [ProviderKind] = [.claude, .codex, .antigravity]
+    /// The height of every control in the row under the prompt.
+    static let controlHeight: CGFloat = 26
+
     @Bindable var store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
     var placeholder: String = "Dispatch a session..."
-    /// The rule under the bar that separates it from a list below.
-    var showsRule = true
+    var style: Style = .flush
     @State private var isPromptFocused = false
     /// This bar's composer, so the speech control acts on the prompt beside it.
     @State private var composerID = UUID()
 
     var body: some View {
-        topCommandArea
-            // A short panel shrinks the list below, never this. Squeezed, the field's border
-            // closes in on its text and the attachments draw over the pickers.
+        surface
+            // A short panel shrinks the list below, never this. Squeezed, the attachments
+            // draw over the controls.
             .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -32,224 +44,193 @@ struct DispatchBar: View {
     private var isConnected: Bool { store.isConnected }
     private var connectionSubtitle: String { store.connectionSubtitle }
 
-    // MARK: - Top Command / Dispatch Area (Strict 14pt Horizontal Symmetry)
+    // MARK: - The box
 
-    private var topCommandArea: some View {
-        let projectActive = store.state.filteredProjects.first(where: { $0.name == store.selectedProject })?.activeRexSession ?? false
-        let providerColor = VaporTheme.providerColor(store.selectedProvider)
+    @ViewBuilder
+    private var surface: some View {
+        let box = VStack(alignment: .leading, spacing: 8) {
+            promptRow
+            controlRow
+        }
+        .padding(.horizontal, VaporTheme.horizontalMargin)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        // The whole box is the prompt: a click on its margin or its mark puts the cursor
+        // in the text.
+        .contentShape(Rectangle())
+        .onTapGesture {
+            store.promptFocusRequest &+= 1
+        }
 
-        return VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                // Compact recessed `#1c1c1c` dispatch input (`32pt`-min, `6.5pt` radius)
-                HStack(alignment: .top, spacing: 7) {
-                    VaporGlyphIcon(glyph: .chevronRight, size: 12)
-                        .foregroundStyle(isPromptFocused || canDispatch ? VaporTheme.accent : VaporTheme.inkSubtle)
-                        .padding(.top, 2)
-
-                    // Grows with its text, takes ⌘V of files, images and long text, and
-                    // accepts drops; Return makes a new line and ⌘↩ dispatches.
-                    VaporComposer(
-                        text: $store.dispatchPrompt,
-                        attachments: composerAttachments,
-                        placeholder: placeholder,
-                        isEnabled: isConnected,
-                        canSubmit: canDispatch,
-                        focusRequest: store.promptFocusRequest,
-                        onFocusChange: { isPromptFocused = $0 },
-                        onSubmit: { submitDispatch() },
-                        onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
-                        speech: composerSpeech
-                    )
-                }
-                .padding(.horizontal, 9)
-                .padding(.vertical, 7)
-                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
-                // The whole box is the prompt: a click on its margin or its mark puts the
-                // cursor in the text.
-                .contentShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
-                .onTapGesture {
-                    store.promptFocusRequest &+= 1
-                }
-                .background(
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        .fill(VaporTheme.fieldBg)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6.5, style: .continuous)
-                        .strokeBorder(
-                            isPromptFocused ? VaporTheme.focusRing : VaporTheme.ruleSubtle,
-                            lineWidth: isPromptFocused ? 1 : 0.5
-                        )
-                )
-
-                // Compact `24pt` control row underneath — project pill capped at 140pt so right icons never shift
-                HStack(spacing: 5) {
-                    if isConnected {
-                        CappedWidthLayout(maxWidth: 150) {
-                            VaporMenuTrigger(
-                                id: "dispatch.project",
-                                coordinator: overlayCoordinator,
-                                minWidth: ProjectPickerMenu.minWidth,
-                                maxWidth: ProjectPickerMenu.maxWidth,
-                                alignment: .leading,
-                                accessibilityId: "vapor.dispatch.project",
-                                search: ProjectPickerMenu.search(store: store),
-                                items: { ProjectPickerMenu.items(store: store, query: "") }
-                            ) { isOpen, isHovered in
-                                HStack(spacing: 5) {
-                                    Circle()
-                                        .fill(store.selectedProject == nil ? VaporTheme.inkSubtle : (projectActive ? VaporTheme.ok : VaporTheme.inkMuted))
-                                        .frame(width: 5.5, height: 5.5)
-                                    Text(store.selectedProject ?? "Auto")
-                                        .font(VaporFont.regular(11.5))
-                                        .foregroundStyle(isOpen || isHovered ? VaporTheme.ink : VaporTheme.ink.opacity(0.88))
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    VaporGlyphIcon(glyph: .chevronDown, size: 12)
-                                        .foregroundStyle(isOpen ? VaporTheme.ink : VaporTheme.inkMuted)
-                                }
-                                .padding(.horizontal, 8.5)
-                                .padding(.vertical, 4.5)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(isOpen ? VaporTheme.tabActiveBg : (isHovered ? VaporTheme.rowHover : VaporTheme.fieldBg))
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .strokeBorder(
-                                            isOpen ? VaporTheme.focusRing : (isHovered ? VaporTheme.rule : VaporTheme.ruleSubtle),
-                                            lineWidth: 0.5
-                                        )
-                                )
-                                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                                .help(
-                                    store.selectedProject.map { "Project: \($0)" }
-                                        ?? "Project: Auto — chosen from an @name in the prompt, or from what the prompt is about"
-                                )
-                            }
-                        }
-
-                        VaporMenuTrigger(
-                            id: "dispatch.provider",
-                            coordinator: overlayCoordinator,
-                            minWidth: 140,
-                            maxWidth: 184,
-                            alignment: .leading,
-                            accessibilityId: "vapor.dispatch.provider",
-                            items: {
-                                Self.providers.map { provider in
-                                    VaporMenuItem(
-                                        id: "provider.\(provider.rawValue)",
-                                        title: provider.displayName,
-                                        providerIcon: provider,
-                                        isSelected: store.selectedProvider == provider,
-                                        accessibilityId: "vapor.dispatch.provider.\(provider.rawValue)",
-                                        action: { store.selectedProvider = provider }
-                                    )
-                                }
-                            }
-                        ) { isOpen, isHovered in
-                            HStack(spacing: 5.5) {
-                                VaporProviderIcon(
-                                    provider: store.selectedProvider,
-                                    size: 12,
-                                    tint: providerColor
-                                )
-                                Text(store.selectedProvider.displayName)
-                                    .font(VaporFont.regular(11.5))
-                                    .foregroundStyle(isOpen || isHovered ? VaporTheme.ink : VaporTheme.ink.opacity(0.88))
-                                    .lineLimit(1)
-                                VaporGlyphIcon(glyph: .chevronDown, size: 12)
-                                    .foregroundStyle(isOpen ? VaporTheme.ink : VaporTheme.inkMuted)
-                            }
-                            .padding(.horizontal, 8.5)
-                            .padding(.vertical, 4.5)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(isOpen ? VaporTheme.tabActiveBg : (isHovered ? VaporTheme.rowHover : VaporTheme.fieldBg))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .strokeBorder(
-                                        isOpen ? VaporTheme.focusRing : (isHovered ? VaporTheme.rule : VaporTheme.ruleSubtle),
-                                        lineWidth: 0.5
-                                    )
-                            )
-                            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        }
-                        .fixedSize()
-                        .layoutPriority(1)
-                    } else {
-                        Text(connectionSubtitle)
-                            .font(VaporFont.regular(11.5))
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-
-                    Spacer(minLength: 4)
-
-                    HStack(spacing: 2) {
-                        Button {
-                            chooseAttachments()
-                        } label: {
-                            VaporGlyphIcon(glyph: .paperclip, size: 14)
-                        }
-                        .buttonStyle(VaporToolButtonStyle())
-                        .disabled(!isConnected || !attachmentsReachTheAgent || store.isChoosingFiles)
-                        .help(
-                            attachmentsReachTheAgent
-                                ? "Attach files or images (or paste, or drop them on the prompt)"
-                                : Self.remoteAttachmentNotice
-                        )
-                        .accessibilityLabel("Attach files")
-                        .accessibilityIdentifier("vapor.dispatch.attach")
-
-                        Button {
-                            submitDispatch()
-                        } label: {
-                            VaporGlyphIcon(glyph: .send, size: 14)
-                                .foregroundStyle(canDispatch ? VaporTheme.panelBg : VaporTheme.inkSubtle)
-                                .frame(width: 24, height: 24)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                        .fill(canDispatch ? VaporTheme.ink : VaporTheme.fieldBg)
-                                )
-                                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!canDispatch)
-                        .help("Dispatch (⌘↩)")
-                        .accessibilityLabel("Dispatch")
-                        .accessibilityIdentifier("vapor.dispatch.send")
-                        .padding(.leading, 4)
-                    }
-                    .fixedSize()
-                    .layoutPriority(1)
-
-                    // The speech control sits at the row's right end and widens leftward in place.
-                    SpeechControlButton(
-                        control: store.speech,
-                        hint: store.speechHint,
-                        levels: store.dictationLevels,
-                        isEnabled: isConnected,
-                        onPress: { store.toggleSpeech(from: composerID) },
-                        onFinish: { store.finishSpeech() }
-                    )
-                    .fixedSize()
-                    .layoutPriority(2)
-                    .padding(.leading, 6)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .padding(.horizontal, VaporTheme.horizontalMargin)
-            .padding(.top, 10)
-            .padding(.bottom, 8)
-
-            if showsRule {
+        switch style {
+        case .flush:
+            VStack(spacing: 0) {
+                box.background(VaporTheme.fieldBg)
                 VaporHairline()
             }
+        case .field:
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            box
+                .background(shape.fill(VaporTheme.fieldBg))
+                .overlay(
+                    shape.strokeBorder(
+                        isPromptFocused ? VaporTheme.focusRing : VaporTheme.ruleSubtle,
+                        lineWidth: isPromptFocused ? 1 : 0.5
+                    )
+                )
+                .padding(.horizontal, VaporTheme.horizontalMargin)
         }
+    }
+
+    private var promptRow: some View {
+        HStack(alignment: .top, spacing: 7) {
+            VaporGlyphIcon(glyph: .chevronRight, size: 12)
+                .foregroundStyle(isPromptFocused || canDispatch ? VaporTheme.accent : VaporTheme.inkSubtle)
+                .padding(.top, 2)
+
+            // Grows with its text, takes pasted files, images and long text, and accepts
+            // drops. Return makes a new line; the send shortcut dispatches.
+            VaporComposer(
+                text: $store.dispatchPrompt,
+                attachments: composerAttachments,
+                placeholder: placeholder,
+                isEnabled: isConnected,
+                focusRequest: store.promptFocusRequest,
+                onFocusChange: { isPromptFocused = $0 },
+                onSubmit: { submitDispatch() },
+                onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
+                speech: composerSpeech
+            )
+        }
+        .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
+    }
+
+    private var controlRow: some View {
+        HStack(spacing: 4) {
+            if isConnected {
+                providerPicker
+            } else {
+                Text(connectionSubtitle)
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+
+            Spacer(minLength: 4)
+
+            Button {
+                chooseAttachments()
+            } label: {
+                VaporGlyphIcon(glyph: .paperclip, size: 14)
+            }
+            .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
+            .disabled(!isConnected || !attachmentsReachTheAgent || store.isChoosingFiles)
+            .help(
+                attachmentsReachTheAgent
+                    ? "Attach files or images (or paste, or drop them on the prompt)"
+                    : Self.remoteAttachmentNotice
+            )
+            .accessibilityLabel("Attach files")
+            .accessibilityIdentifier("vapor.dispatch.attach")
+
+            // Widens leftward in place while listening or paused.
+            SpeechControlButton(
+                control: store.speech,
+                hint: store.speechHint,
+                levels: store.dictationLevels,
+                isEnabled: isConnected,
+                onPress: { store.toggleSpeech(from: composerID) },
+                onFinish: { store.finishSpeech() }
+            )
+            .fixedSize()
+            .layoutPriority(2)
+
+            if isConnected {
+                VaporKeycapGroup(VaporShortcut.dispatch)
+                    .fixedSize()
+                    .opacity(canDispatch ? 1 : 0.45)
+                    .padding(.leading, 6)
+                    .accessibilityHidden(true)
+            }
+
+            Button {
+                submitDispatch()
+            } label: {
+                VaporGlyphIcon(glyph: .send, size: 14)
+                    .foregroundStyle(canDispatch ? VaporTheme.panelBg : VaporTheme.inkSubtle)
+                    .frame(width: Self.controlHeight, height: Self.controlHeight)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(canDispatch ? VaporTheme.ink : VaporTheme.rowHover)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .disabled(!canDispatch)
+            .help(VaporShortcut.dispatch.labelling("Dispatch"))
+            .accessibilityLabel("Dispatch")
+            .accessibilityHint("Dispatch with \(VaporShortcut.dispatch.spoken)")
+            .accessibilityIdentifier("vapor.dispatch.send")
+            .padding(.leading, 2)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var providerPicker: some View {
+        let providerColor = VaporTheme.providerColor(store.selectedProvider)
+        return VaporMenuTrigger(
+            id: "dispatch.provider",
+            coordinator: overlayCoordinator,
+            minWidth: 140,
+            maxWidth: 184,
+            alignment: .leading,
+            accessibilityId: "vapor.dispatch.provider",
+            items: {
+                Self.providers.map { provider in
+                    VaporMenuItem(
+                        id: "provider.\(provider.rawValue)",
+                        title: provider.displayName,
+                        providerIcon: provider,
+                        isSelected: store.selectedProvider == provider,
+                        accessibilityId: "vapor.dispatch.provider.\(provider.rawValue)",
+                        action: { store.selectedProvider = provider }
+                    )
+                }
+            }
+        ) { isOpen, isHovered in
+            HStack(spacing: 5.5) {
+                VaporProviderIcon(
+                    provider: store.selectedProvider,
+                    size: 12,
+                    tint: providerColor
+                )
+                Text(store.selectedProvider.displayName)
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(isOpen || isHovered ? VaporTheme.ink : VaporTheme.ink.opacity(0.88))
+                    .lineLimit(1)
+                VaporGlyphIcon(glyph: .chevronDown, size: 12)
+                    .foregroundStyle(isOpen ? VaporTheme.ink : VaporTheme.inkMuted)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: Self.controlHeight)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isOpen ? VaporTheme.tabActiveBg : (isHovered ? VaporTheme.rowHover : Color.clear))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(
+                        isOpen ? VaporTheme.focusRing : (isHovered ? VaporTheme.rule : VaporTheme.ruleSubtle),
+                        lineWidth: 0.5
+                    )
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .help("The client that runs the session")
+        }
+        .fixedSize()
+        .layoutPriority(1)
     }
 
     private var canDispatch: Bool {

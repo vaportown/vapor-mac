@@ -62,7 +62,7 @@ struct MainSettingsView: View {
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                     .disabled(store.isOpeningBrowser)
-                    VaporKeycapGroup(tokens: [.command, .shift, .text("B")])
+                    VaporKeycapGroup(VaporShortcut.browser)
                         .fixedSize()
                 }
                 .padding(.horizontal, VaporTheme.horizontalMargin)
@@ -88,8 +88,7 @@ struct MainSettingsView: View {
                 store: store,
                 canCheckForUpdates: canCheckForUpdates,
                 onCheckForUpdates: onCheckForUpdates,
-                onQuit: onQuit,
-                embedded: true
+                onQuit: onQuit
             )
             .frame(maxWidth: Self.columnWidth, alignment: .leading)
             .padding(.horizontal, columnInset - 2)

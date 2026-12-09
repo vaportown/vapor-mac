@@ -156,7 +156,10 @@ private final class VaporHostingScrollView<Content: View>: NSScrollView {
 
     func update(rootView: Content, scrollToTopTrigger: Int, environment: EnvironmentValues) {
         hostingController.rootView = VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment)
-        syncDocumentFrame()
+        // Measured in the layout pass, as on iOS, and never here: this runs inside the
+        // outer SwiftUI update, and a document measured from inside it did not present
+        // the rows that update added (a search cleared left them blank).
+        needsLayout = true
 
         if scrollToTopTrigger != lastScrollResetToken {
             lastScrollResetToken = scrollToTopTrigger

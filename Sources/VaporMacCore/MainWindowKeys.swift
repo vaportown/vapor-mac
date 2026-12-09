@@ -55,7 +55,7 @@ public enum MainWindowKeys {
         case moveSelectionAcross(Int)
         /// Command-Option with an arrow moves the selected cell.
         case moveCell(Direction)
-        /// Shift-Command-R opens the selected session in Rex.
+        /// Command-Shift-R opens the selected session in Rex.
         case openSelected
         /// Return opens the selected session's panel at once and moves focus into it.
         case focusPanel

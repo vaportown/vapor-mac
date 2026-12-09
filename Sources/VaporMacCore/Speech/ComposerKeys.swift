@@ -13,10 +13,6 @@ public enum ComposerKeys {
         public var shift: Bool
         public var option: Bool
         public var control: Bool
-        /// As on a menu item: "⇧⌘C".
-        public var symbols: String
-        /// For VoiceOver and prose: "Command-Shift-C".
-        public var spoken: String
     }
 
     public enum Intent: Sendable, Equatable {
@@ -24,11 +20,10 @@ public enum ComposerKeys {
         case speechToggle
     }
 
-    /// Shift-Command-C toggles dictation while a composer has focus.
+    /// Command-Shift-C toggles dictation while a composer has focus.
     public static let speechToggle = Binding(
         id: "speech.toggle", keyCode: 0x08, key: "c",
-        command: true, shift: true, option: false, control: false,
-        symbols: "⇧⌘C", spoken: "Command-Shift-C"
+        command: true, shift: true, option: false, control: false
     )
 
     public static let all: [Binding] = [speechToggle]

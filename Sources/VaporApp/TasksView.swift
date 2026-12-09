@@ -235,7 +235,7 @@ private struct TaskRowView: View {
                     VaporMenuItem(
                         id: "focus.\(task.id)",
                         title: "Open in Rex",
-                        detail: "⌥-click",
+                        detail: VaporShortcut.optionClick,
                         glyph: .external,
                         action: { Task { await store.focusTask(task) } }
                     )

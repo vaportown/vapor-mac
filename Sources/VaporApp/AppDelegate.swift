@@ -611,18 +611,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func makeRootView() -> some View {
-        RootPopoverView(
-            store: store,
-            overlayCoordinator: overlayCoordinator,
-            canCheckForUpdates: updaterController != nil,
-            onCheckForUpdates: { [weak self] in
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                self?.updaterController?.checkForUpdates(nil)
-            },
-            onQuit: {
-                NSApplication.shared.terminate(nil)
-            }
-        )
+        RootPopoverView(store: store, overlayCoordinator: overlayCoordinator)
     }
 
     private func installDiagnosticsSignalHandler() {
@@ -929,28 +918,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 }
 
+/// The menu bar panel: Home, or the page that adds a harness. Settings, updates and Quit
+/// are in the main window.
 struct RootPopoverView: View {
     let store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
-    let canCheckForUpdates: Bool
     var addAccountInitialLabel: String = ""
-    let onCheckForUpdates: () -> Void
-    let onQuit: () -> Void
 
     init(
         store: PoolStore,
         overlayCoordinator: VaporOverlayCoordinator = VaporOverlayCoordinator(),
-        canCheckForUpdates: Bool,
-        addAccountInitialLabel: String = "",
-        onCheckForUpdates: @escaping () -> Void,
-        onQuit: @escaping () -> Void
+        addAccountInitialLabel: String = ""
     ) {
         self.store = store
         self.overlayCoordinator = overlayCoordinator
-        self.canCheckForUpdates = canCheckForUpdates
         self.addAccountInitialLabel = addAccountInitialLabel
-        self.onCheckForUpdates = onCheckForUpdates
-        self.onQuit = onQuit
     }
 
     var body: some View {
@@ -963,13 +945,6 @@ struct RootPopoverView: View {
                     PoolView(store: store, overlayCoordinator: overlayCoordinator)
                 case .addAccount:
                     AddAccountView(store: store, initialLabel: addAccountInitialLabel)
-                case .settings:
-                    SettingsView(
-                        store: store,
-                        canCheckForUpdates: canCheckForUpdates,
-                        onCheckForUpdates: onCheckForUpdates,
-                        onQuit: onQuit
-                    )
                 }
             }
             .frame(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight, alignment: .top)

@@ -9,7 +9,6 @@ import VaporML
 enum PopoverPage: Equatable {
     case pool
     case addAccount
-    case settings
 }
 
 enum VaporNoticeTone: String, Equatable {
@@ -107,7 +106,6 @@ final class PoolStore {
     /// A system file chooser is open: the panel must stay up while the person uses it.
     var attachmentChooser: NSOpenPanel?
     var isChoosingFiles: Bool { attachmentChooser != nil }
-    var selectedProject: String?
     var selectedProvider: ProviderKind = .claude
     var shouldFocusPrompt = false
     var isInlineAddExpanded = false
@@ -1245,7 +1243,8 @@ final class PoolStore {
             prompt: prompt,
             composerText: dispatchPrompt,
             attachments: composerAttachments,
-            project: selectedProject,
+            // The daemon picks the project: from an @name at the start, or the prompt's words.
+            project: nil,
             provider: selectedProvider,
             hostId: state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil),
             connection: connectionMode.connectionKey,
@@ -2850,7 +2849,7 @@ final class PoolStore {
 
     private var speechOwnerIsKey: Bool { speechOwnerWindow?.allowsCapture ?? false }
 
-    /// The control, Shift-Command-C, or the Dictate menu item in `composer`.
+    /// The control, Command-Shift-C, or the Dictate menu item in `composer`.
     /// spec[impl settings.local-models.dictation-kept]
     func toggleSpeech(from composer: UUID? = nil) {
         guard isConnected || speech.isRecordingOpen else { return }

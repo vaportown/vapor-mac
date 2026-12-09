@@ -13,16 +13,16 @@ final class PanelShortcutTests: XCTestCase {
         let binding = ShortcutBinding.default
         XCTAssertEqual(binding.keyCode, 9)
         XCTAssertEqual(binding.modifiers, [.command, .shift])
-        XCTAssertEqual(binding.displayString, "⇧⌘V")
-        XCTAssertEqual(binding.spokenName, "Shift-Command-V")
+        XCTAssertEqual(binding.displayString, "⌘⇧V")
+        XCTAssertEqual(binding.spokenName, "Command-Shift-V")
         XCTAssertEqual(PanelShortcutSetting.default, .binding(binding))
     }
 
-    func testModifiersReadInMacOSMenuOrder() {
+    func testModifiersReadCommandFirst() {
         let binding = ShortcutBinding(keyCode: 0x0B, modifiers: [.command, .shift, .option, .control], key: "B")
-        XCTAssertEqual(binding.displayString, "⌃⌥⇧⌘B")
-        XCTAssertEqual(binding.keycaps, ["⌃", "⌥", "⇧", "⌘", "B"])
-        XCTAssertEqual(binding.spokenName, "Control-Option-Shift-Command-B")
+        XCTAssertEqual(binding.displayString, "⌘⌃⌥⇧B")
+        XCTAssertEqual(binding.chord.caps, [.command, .control, .option, .shift, .key("B")])
+        XCTAssertEqual(binding.spokenName, "Command-Control-Option-Shift-B")
     }
 
     func testModifierMasksAreCarbons() {
@@ -49,7 +49,7 @@ final class PanelShortcutTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         XCTAssertEqual(json["keyCode"] as? Int, 0x28)
         XCTAssertEqual(json["modifiers"] as? Int, 0x0900)
-        XCTAssertEqual(json["display"] as? String, "⌥⌘K")
+        XCTAssertEqual(json["display"] as? String, "⌘⌥K")
     }
 
     func testOffIsStoredExplicitly() {
@@ -69,13 +69,13 @@ final class PanelShortcutTests: XCTestCase {
 
     func testTheDisplayStringIsRebuiltRatherThanTrusted() {
         let data = Data(#"{"keyCode":40,"modifiers":2304,"key":"K","display":"stale"}"#.utf8)
-        XCTAssertEqual(PanelShortcutSetting.decode(data)?.binding?.displayString, "⌥⌘K")
+        XCTAssertEqual(PanelShortcutSetting.decode(data)?.binding?.displayString, "⌘⌥K")
     }
 
     func testAStoredLabelIsNotTrusted() {
         // A label that disagrees with the key code, or one far too long, is ignored.
         let wrong = Data(#"{"keyCode":9,"modifiers":768,"key":"Q"}"#.utf8)
-        XCTAssertEqual(PanelShortcutSetting.decode(wrong)?.binding?.displayString, "⇧⌘V")
+        XCTAssertEqual(PanelShortcutSetting.decode(wrong)?.binding?.displayString, "⌘⇧V")
         let long = Data(("{\"keyCode\":9,\"modifiers\":768,\"key\":\"" + String(repeating: "W", count: 500) + "\"}").utf8)
         XCTAssertEqual(PanelShortcutSetting.decode(long)?.binding?.key, "V")
     }
@@ -235,9 +235,9 @@ final class PanelShortcutTests: XCTestCase {
         let failure = try? XCTUnwrap(state.failure)
         XCTAssertEqual(failure?.attempted, optionCommandK)
         XCTAssertEqual(failure?.kept, .default)
-        XCTAssertTrue(failure?.message.contains("⌥⌘K") == true)
-        XCTAssertTrue(failure?.message.contains("⇧⌘V") == true)
-        XCTAssertTrue(state.toolTip(base: "Vapor").contains("⇧⌘V"))
+        XCTAssertTrue(failure?.message.contains("⌘⌥K") == true)
+        XCTAssertTrue(failure?.message.contains("⌘⇧V") == true)
+        XCTAssertTrue(state.toolTip(base: "Vapor").contains("⌘⇧V"))
     }
 
     func testARefusedShortcutAtLaunchIsReportedWithNothingKept() {
@@ -250,7 +250,7 @@ final class PanelShortcutTests: XCTestCase {
         XCTAssertEqual(state.failure?.reason, .inUse)
         XCTAssertNil(state.failure?.kept)
         XCTAssertEqual(state.shownBinding, .default, "Settings names the shortcut that failed")
-        XCTAssertTrue(state.toolTip(base: "Vapor").contains("couldn't register ⇧⌘V"))
+        XCTAssertTrue(state.toolTip(base: "Vapor").contains("couldn't register ⌘⇧V"))
     }
 
     func testAWorkingShortcutClearsAnEarlierFailure() {
