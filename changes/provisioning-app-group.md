@@ -1,0 +1,1 @@
+- Time-sensitive notifications rest on a fully validated app: the signing profile now lists Vapor's app group.
