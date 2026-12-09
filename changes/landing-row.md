@@ -1,1 +1,0 @@
-- A session whose pull request vapord is landing stays under Working and shows the checks that have passed, such as `Landing #84 · 3/5 checks`, then `Merged #84` once it merges.
