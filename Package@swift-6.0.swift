@@ -9,14 +9,15 @@ let package = Package(
     name: "VaporMac",
     products: [.library(name: "VaporMacCore", targets: ["VaporMacCore"])],
     targets: [
-        .target(name: "VaporMacCore", swiftSettings: audioSealTestSalt),
+        .target(name: "VaporSpeechCore", path: "Sources/VaporMacCore/Speech", swiftSettings: audioSealTestSalt),
+        .target(name: "VaporMacCore", dependencies: ["VaporSpeechCore"], exclude: ["Speech"]),
         .testTarget(name: "VaporMacCoreTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "VaporMacSpeechTests", dependencies: ["VaporMacCore"]),
         .testTarget(name: "VaporMacComposeTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "VaporMacCaptureTests", dependencies: ["VaporMacCore"], resources: [.copy("Fixtures")],
+        .testTarget(name: "VaporMacCaptureTests", dependencies: ["VaporSpeechCore"], resources: [.copy("Fixtures")],
                     swiftSettings: audioSealTestSalt),
-        .testTarget(name: "VaporMacCaptureLongRunTests", dependencies: ["VaporMacCore"]),
-        .testTarget(name: "VaporMacSpeechServiceTests", dependencies: ["VaporMacCore"]),
+        .testTarget(name: "VaporMacCaptureLongRunTests", dependencies: ["VaporSpeechCore"]),
+        .testTarget(name: "VaporMacSpeechServiceTests", dependencies: ["VaporSpeechCore"]),
     ],
     swiftLanguageModes: [.v6]
 )

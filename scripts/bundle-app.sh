@@ -13,6 +13,7 @@ Options:
   --version <semver>             CFBundleShortVersionString (default: read from Models.swift)
   --build-number <number>        CFBundleVersion (default: read from Models.swift)
   --binary <path>                Pre-built Vapor executable path (default: swift build -c release)
+  --speech-service <path>        Pre-built VaporSpeech executable path (default: beside --binary, or built)
   --browser-app <app-path>       Optional stable VaporBrowser.app >= 0.3.3 to bundle in Contents/Helpers/
   --preserve-browser-signature   Preserve an independently admitted Browser's signed bytes
   --claude-reset-app <app-path>  Optional VaporClaudeReset.app to bundle in Contents/Helpers/
@@ -30,6 +31,7 @@ OUT_PATH="$ROOT_DIR/dist/Vapor.app"
 VERSION=""
 BUILD_NUMBER=""
 BINARY_PATH=""
+SPEECH_SERVICE_PATH=""
 BROWSER_APP="${VAPOR_BROWSER_APP:-}"
 BROWSER_APP_EXPLICIT=0
 CLAUDE_RESET_APP="${VAPOR_CLAUDE_RESET_APP:-}"
@@ -52,6 +54,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --binary)
       BINARY_PATH="$2"
+      shift 2
+      ;;
+    --speech-service)
+      SPEECH_SERVICE_PATH="$2"
       shift 2
       ;;
     --browser-app)
@@ -138,12 +144,20 @@ if [[ -z "$BINARY_PATH" ]]; then
   echo "Building Vapor (release)..."
   source "$ROOT_DIR/scripts/apple-toolchain.sh"
   vapor_swift_build --package-path "$ROOT_DIR" -c release --product Vapor
+  vapor_swift_build --package-path "$ROOT_DIR" -c release --product VaporSpeech
   BIN_DIR="$(vapor_swift_build --package-path "$ROOT_DIR" -c release --show-bin-path)"
   BINARY_PATH="$BIN_DIR/Vapor"
+fi
+if [[ -z "$SPEECH_SERVICE_PATH" ]]; then
+  SPEECH_SERVICE_PATH="$(dirname "$BINARY_PATH")/VaporSpeech"
 fi
 
 if [[ ! -x "$BINARY_PATH" ]]; then
   echo "error: Vapor binary not found or not executable at $BINARY_PATH" >&2
+  exit 1
+fi
+if [[ ! -x "$SPEECH_SERVICE_PATH" ]]; then
+  echo "error: VaporSpeech binary not found or not executable at $SPEECH_SERVICE_PATH" >&2
   exit 1
 fi
 
@@ -284,6 +298,9 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
+# The speech service, Contents/XPCServices/VaporSpeech.xpc. It captures nothing in this build.
+bash "$ROOT_DIR/scripts/bundle-speech-service.sh" assemble "$OUT_PATH" "$SPEECH_SERVICE_PATH"
+
 # SwiftPM command-line products lack an app bundle's Copy Swift Libraries phase.
 # Use the selected Xcode runtime, so older supported Macs can load the app with
 # no developer tools installed.
@@ -388,6 +405,7 @@ sign_sparkle_framework "$SPARKLE_FW"
 for runtime in "$OUT_PATH/Contents/Frameworks"/libswift*.dylib; do
   [[ ! -f "$runtime" ]] || sign_item "$runtime"
 done
+bash "$ROOT_DIR/scripts/bundle-speech-service.sh" sign "$OUT_PATH"
 sign_item "$EXEC_BIN"
 if [[ -n "${APPLE_DEVELOPER_ID:-}" ]]; then
   # The profile grants the restricted entitlements (time-sensitive notifications) to this
@@ -401,6 +419,7 @@ fi
 echo "Verifying code signature..."
 codesign --verify --deep --strict --verbose=2 "$OUT_PATH"
 python3 "$ROOT_DIR/scripts/verify-app-linkage.py" "$OUT_PATH"
+python3 "$ROOT_DIR/scripts/check-speech-service-bundle.py" bundle "$OUT_PATH"
 if [[ "$PRESERVE_BROWSER_SIGNATURE" -eq 1 ]]; then
   python3 "$ROOT_DIR/scripts/verify-embedded-browser.py" "$BROWSER_APP" "$OUT_PATH/Contents/Helpers/VaporBrowser.app"
 fi

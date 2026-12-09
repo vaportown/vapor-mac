@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// An in-memory file system that models what survives a crash: a file's bytes are durable
 /// once synced, and a new name once its folder is synced. It can fail at the n-th

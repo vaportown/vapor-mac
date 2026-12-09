@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 #if canImport(Darwin)
 import Darwin
 #endif

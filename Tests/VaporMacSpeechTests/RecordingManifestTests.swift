@@ -1,5 +1,5 @@
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// Builds a plausible manifest through `ManifestWriter`, the way the capture code writes one:
 /// pieces cut by the rules at a random rate, pauses that close the open piece first,

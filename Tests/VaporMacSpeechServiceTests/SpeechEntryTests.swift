@@ -1,11 +1,12 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The ways to start a recording, listed, and each refused unless it comes from the app the
 /// person is using. The scans are tripwires for review, not proofs. The service's own entries
-/// are run here against its rules (`SpeechServiceCore`); the transport that will carry them is
-/// not in this code. The rest of the repository is read by `scripts/check-capture-entries.py`
+/// are run here against its rules (`SpeechServiceCore`); the XPC transport that carries them
+/// is tested in VaporSpeechXPCTests on macOS, and the built service by
+/// `scripts/check-speech-service-bundle.py`. The rest of the repository is read by `scripts/check-capture-entries.py`
 /// (every source language, vendored code included, and the Info.plist keys) and the built
 /// app's imports by its `--binary` mode in CI; `Self.entries` names, for each way in, what
 /// stops it and which check holds it.
@@ -103,6 +104,11 @@ final class SpeechEntryTests: XCTestCase {
         ("A signed copy of the app, or a relaunched app, while a recording is live or orphaned",
          "no capability and no session secret: `noSecret`, nothing read or changed, the app undisturbed", .runHere),
         ("A replayed `hello`", "the capability is consumed by the first", .runHere),
+        ("The XPC speech service (`Contents/XPCServices/VaporSpeech.xpc`)",
+         "only this app instance can look it up; launch constraints admit launchd as its parent and Vapor as its responsible process;"
+            + " both ends check the other's code signature; `attach` is always refused; it cannot record in this build",
+         .family("XPC connections")),
+        ("The speech service's Info.plist entries", "pinned keys: no URL or document types", .pinned("speech service Info.plist keys")),
         ("An audio capture API in any source language or vendored code", "pinned to today's files, each started by the person", .family("audio capture")),
         ("A new caller of the app's capture wrappers or permission prompts", "pinned callers", .family("capture wrappers")),
         ("A web page asking for the microphone in a web view", "pinned web view files; their pages are not read", .family("web views")),
@@ -136,7 +142,7 @@ final class SpeechEntryTests: XCTestCase {
         }
         let listed = Set(Self.entries.compactMap { if case .family(let name) = $0.check { return name } else { return nil } })
         XCTAssertEqual(listed, families)
-        XCTAssertEqual(families.count, 10)
+        XCTAssertEqual(families.count, 11)
         for case .pinned(let label) in Self.entries.map(\.check) {
             XCTAssertTrue(script.contains("\(label)\""), label)
         }

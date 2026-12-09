@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 final class SpeechInsertionTests: XCTestCase {
     private func caret(_ location: Int) -> SpeechTextRange {

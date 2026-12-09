@@ -1,6 +1,6 @@
 import Foundation
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The file system on disk, always under a new temporary folder that the test removes.
 final class POSIXCaptureFileSystemTests: XCTestCase {

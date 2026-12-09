@@ -136,7 +136,7 @@ class CaptureEntryTests(unittest.TestCase):
     def test_every_mach_o_file_in_the_bundle_is_read(self):
         sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
         self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n"
-                                                                     "_OBJC_CLASS_$_AVCaptureDevice\n", sparkle: "_objc_msgSend\n"}), [])
+                                                                     "_OBJC_CLASS_$_AVCaptureDevice\n", sparkle: "_objc_msgSend\n_dlsym\n_NSClassFromString\n"}), [])
         self.assertIn(f"capture symbols in {sparkle}: _AudioQueueNewInput is not listed",
                       entries.scan_symbols({entries.MAIN_EXECUTABLE: "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n"
                                                                      "_OBJC_CLASS_$_AVCaptureDevice\n", sparkle: "_AudioQueueNewInput\n"}))
@@ -149,6 +149,52 @@ class CaptureEntryTests(unittest.TestCase):
             (root / "Contents/Info.plist").write_bytes(b"<plist/>")
             (root / "Contents/MacOS/link").symlink_to(root / entries.MAIN_EXECUTABLE)
             self.assertEqual(sorted(entries.mach_o_files(root)), ["Contents/Helpers/Tool.app/Contents/MacOS/Tool", entries.MAIN_EXECUTABLE])
+
+    def test_run_time_lookups_count_outside_the_main_executable(self):
+        main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
+        sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
+        browser = "Contents/Helpers/VaporBrowser.app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
+        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main + "_dlsym\n_NSClassFromString\n",
+                                               sparkle: "_dlsym\n_NSClassFromString\n", browser: "_dlsym\n"}), [])
+        for path, planted in [(entries.SPEECH_EXECUTABLE, "_dlsym"), (entries.SPEECH_EXECUTABLE, "_objc_getClass"),
+                              (browser, "_NSClassFromString"), ("Contents/Frameworks/libswift_Planted.dylib", "_objc_lookUpClass"),
+                              (entries.SPEECH_EXECUTABLE, "_OBJC_CLASS_$_NSSpeechRecognizer"),
+                              (entries.SPEECH_EXECUTABLE, "_OBJC_CLASS_$_SHManagedSession"),
+                              (entries.SPEECH_EXECUTABLE, "_OBJC_CLASS_$_AVAudioEngine")]:
+            with self.subTest(planted):
+                self.assertIn(f"capture symbols in {path}: {planted} is not listed",
+                              entries.scan_symbols({entries.MAIN_EXECUTABLE: main, path: planted + "\n"}))
+
+    # Other recognizers, defaults reads, escaped flags, and the speech service.
+
+    def test_other_recognizers_are_caught(self):
+        for text in ["let r = NSSpeechRecognizer()\n", "import ShazamKit\n", "let s = SHManagedSession()\n"]:
+            with self.subTest(text):
+                self.assertIn("audio capture: Sources/VaporApp/Planted.swift is not listed", problems_with("Sources/VaporApp/Planted.swift", text))
+
+    def test_more_ways_to_read_a_defaults_key_are_caught(self):
+        for text, key in [('\nlet planted = UserDefaults.standard.value(forKeyPath: "vapor.recordNow")\n', '"vapor.recordNow"'),
+                          ('\nlet planted = UserDefaults.standard.dictionaryWithValues(forKeys: ["recordNow"])\n', '["recordNow"]'),
+                          ('\nlet planted = CFPreferencesCopyAppValue("recordNow" as CFString, kCFPreferencesCurrentApplication)\n', '"recordNow"')]:
+            with self.subTest(text):
+                self.assertIn(f"defaults keys: Sources/VaporApp/PoolStore.swift: {key} is not listed",
+                              problems_with("Sources/VaporApp/PoolStore.swift", text))
+
+    def test_an_escaped_flag_in_a_file_that_reads_the_arguments_is_caught(self):
+        for text in ['\nlet planted = CommandLine.arguments.contains("--rec\\u{6F}rd")\n',
+                     '\nlet planted = CommandLine.arguments.contains("\\("--rec")ord")\n']:
+            with self.subTest(text):
+                self.assertIn(f"launch flags: {entries.DELEGATE} escapes a character of a string literal", problems_with(entries.DELEGATE, text))
+
+    def test_the_speech_service_is_pinned(self):
+        self.assertIn("XPC connections: Sources/VaporApp/Planted.swift is not listed",
+                      problems_with("Sources/VaporApp/Planted.swift", "let c = xpc_connection_create(nil, nil)\n"))
+        self.assertIn("XPC connections: Sources/VaporApp/Planted.swift is not listed",
+                      problems_with("Sources/VaporApp/Planted.swift", "let c = NSXPCConnection(serviceName: \"x\")\n"))
+        self.assertIn("launch arguments: Sources/VaporSpeechXPC/SpeechServiceProcess.swift is not listed",
+                      problems_with(entries.SPEECH_PROCESS, "\nlet planted = CommandLine.arguments\n"))
+        self.assertIn("environment: Sources/VaporSpeechXPC/SpeechServiceProcess.swift is not listed",
+                      problems_with(entries.SPEECH_PROCESS, '\nlet planted = ProcessInfo.processInfo.environment["X"]\n'))
 
     def test_capture_symbols_are_read_from_nm(self):
         listing = "_OBJC_CLASS_$_AVAudioEngine\n_OBJC_CLASS_$_NSView\n_AudioQueueNewInput\n_objc_msgSend\n"

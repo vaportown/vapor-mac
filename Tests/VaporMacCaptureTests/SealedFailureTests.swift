@@ -1,7 +1,7 @@
 #if canImport(CryptoKit)
 import CryptoKit
 import XCTest
-@testable import VaporMacCore
+@testable import VaporSpeechCore
 
 /// The live failure path's edges: a failed chunk whose next chunk is not yet durable, the
 /// capture-failure path after a failed force, the forcing rule through a backlog, bounded

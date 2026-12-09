@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The speech service's Info.plist, Contents/XPCServices/VaporSpeech.xpc/Contents/Info.plist.
+     scripts/bundle-app.sh fills in the app's versions, minimum system, and microphone usage
+     string, and scripts/check-speech-service-bundle.py checks the result. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>Vapor</string>
+  <key>CFBundleExecutable</key>
+  <string>VaporSpeech</string>
+  <key>CFBundleIdentifier</key>
+  <string>town.vapor.mac.speech</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>VaporSpeech</string>
+  <key>CFBundlePackageType</key>
+  <string>XPC!</string>
+  <key>CFBundleShortVersionString</key>
+  <string>0</string>
+  <key>CFBundleVersion</key>
+  <string>0</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>0</string>
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Set from the app's Info.plist.</string>
+  <key>XPCService</key>
+  <dict>
+    <key>ServiceType</key>
+    <string>Application</string>
+    <key>JoinExistingSession</key>
+    <true/>
+  </dict>
+</dict>
+</plist>
