@@ -94,6 +94,65 @@ class RecordedReadingsTests(unittest.TestCase):
         self.assertEqual(class_sum, clean)
 
 
+def per_test_log(times_ms):
+    """An XCTest log with a line per test ("Class.test": ms) and each class's total."""
+    lines, classes = ["Test Suite 'Selected tests' started at 2026-12-09 00:00:00.000"], {}
+    for name, ms in times_ms.items():
+        lines.append(f"Test Case '{name}' started at 2026-12-09 00:00:00.000")
+        lines.append(f"Test Case '{name}' passed ({ms / 1000:.3f} seconds)")
+        cls = name.split(".")[0]
+        classes[cls] = classes.get(cls, 0) + ms
+    for cls, ms in classes.items():
+        lines += [f"Test Suite '{cls}' passed at 2026-12-09 00:00:00.000",
+                  f"\t Executed 1 test, with 0 failures (0 unexpected) in {ms / 1000:.3f} ({ms / 1000:.3f}) seconds"]
+    return "\n".join(lines) + "\n"
+
+
+class TestSumTests(unittest.TestCase):
+    """The "test-sum" measure: each test's fastest time across the runs, summed over tests."""
+
+    classes = ["VaporMacSpeechServiceTests.CoreTests", "VaporMacSpeechServiceTests.WireTests"]
+    clean = {"CoreTests.testA": 1.0, "CoreTests.testB": 2.0, "CoreTests.testProperty": 70.0, "WireTests.testC": 5.0}
+
+    def runs(self, *stalls):
+        """One run per entry; each entry names the tests that gain a 100 ms stall in that run."""
+        out = []
+        for hit in stalls:
+            times = {name: ms + (100 if name in hit else 0) for name, ms in self.clean.items()}
+            out.append((True, sum(times.values()) + 20, per_test_log(times), False))
+        return out
+
+    def test_a_test_stalled_in_two_of_three_runs_counts_at_its_fastest(self):
+        # testA stalls in runs 1 and 3 and testB in run 2: every CoreTests run carries a stall.
+        runs = self.runs({"CoreTests.testA"}, {"CoreTests.testB"}, {"CoreTests.testA"})
+        class_sum, _, _, _ = check_budgets.figures(runs, self.classes)
+        tests_sum, per_test, missing = check_budgets.test_sum(runs, self.classes)
+        self.assertEqual(class_sum, 178)
+        self.assertEqual(tests_sum, 78)
+        self.assertEqual(per_test["CoreTests.testA"], [101.0, 1.0, 101.0])
+        self.assertEqual(missing, [])
+
+    def test_a_test_slow_in_every_run_counts(self):
+        every = {"CoreTests.testProperty"}
+        tests_sum, _, _ = check_budgets.test_sum(self.runs(every, every, every), self.classes)
+        self.assertEqual(tests_sum, 178)
+
+    def test_a_test_missing_from_a_run_is_reported(self):
+        runs = self.runs(set(), set(), set())
+        runs[1] = (True, 100.0, runs[1][2].replace("'CoreTests.testB' passed", "'CoreTests.testB' hung"), False)
+        _, _, missing = check_budgets.test_sum(runs, self.classes)
+        self.assertEqual(missing, ["CoreTests.testB"])
+
+    def test_tests_of_other_classes_are_not_counted(self):
+        tests_sum, per_test, _ = check_budgets.test_sum(self.runs(set(), set(), set()), self.classes[:1])
+        self.assertEqual((tests_sum, sorted(per_test)), (73, ["CoreTests.testA", "CoreTests.testB", "CoreTests.testProperty"]))
+
+    def test_only_the_speech_service_budget_is_a_test_sum(self):
+        by_test = sorted(k for k, v in BUDGETS["budgets"].items() if v.get("measure") == check_budgets.TEST_SUM)
+        self.assertEqual(by_test, ["speech_service_test_ms"])
+        self.assertNotIn("measure", BUDGETS["budgets"]["speech_service_test_overhead_ms"])
+
+
 class RunChecksTests(unittest.TestCase):
     times = {"ATests": 10.0, "BTests": 20.0}
 
@@ -181,6 +240,21 @@ printf "PERF_METRIC reducer_event_us_p99=3.0\\nPERF_METRIC grid_arrange_ms_p99=0
 """
 
 
+# Two tests; a counter file makes testD stall by 100 ms in runs 1 and 2 and testE in run 3,
+# so the class carries a stall in every run.
+STALLING_BINARY = """#!/bin/sh
+if [ "$1" = --list-tests ]; then
+  printf 'VaporMacSpeechServiceTests.DTests/testD\\nVaporMacSpeechServiceTests.DTests/testE\\n'
+  exit 0
+fi
+n=$(cat COUNTER 2>/dev/null || echo 0); n=$((n + 1)); echo $n > COUNTER
+d=0.010; e=0.010; [ $n -le 2 ] && d=0.110; [ $n -eq 3 ] && e=0.110; t=0.120
+printf "Test Case 'DTests.testD' passed ($d seconds)\\nTest Case 'DTests.testE' passed ($e seconds)\\n"
+printf "Test Suite 'DTests' passed at x\\n\\t Executed 2 tests, with 0 failures (0 unexpected) in $t ($t) seconds\\n"
+printf "Test Suite 'Selected tests' passed at x\\n\\t Executed 2 tests, with 0 failures (0 unexpected) in $t ($t) seconds\\n"
+"""
+
+
 class MainTests(unittest.TestCase):
     def main(self, *args, executed=2):
         with tempfile.TemporaryDirectory() as tmp:
@@ -202,6 +276,29 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("Class sum (each class's fastest run): 30 ms", out)
         self.assertEqual(out.count("::group::VaporMacCoreTests run"), 3)
+
+    def test_a_test_sum_budget_reads_each_tests_fastest_run(self):
+        budgets = {"budgets": {"speech_service_test_ms": {"max": 30, "unit": "ms", "suite": "VaporMacSpeechServiceTests",
+                                                          "measure": "test-sum"}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "budgets.json"
+            path.write_text(json.dumps(budgets), encoding="utf-8")
+            binary = Path(tmp) / "VaporMacPackageTests.xctest"
+            binary.write_text(STALLING_BINARY.replace("COUNTER", str(Path(tmp) / "count")))
+            binary.chmod(binary.stat().st_mode | stat.S_IXUSR)
+            out = io.StringIO()
+            env = os.environ.pop("GITHUB_STEP_SUMMARY", None)
+            try:
+                with contextlib.redirect_stdout(out):
+                    code = check_budgets.main(["check-budgets.py", str(path), str(binary),
+                                               "VaporMacSpeechServiceTests", "speech_service_test_ms"])
+            finally:
+                if env is not None:
+                    os.environ["GITHUB_STEP_SUMMARY"] = env
+        self.assertEqual(code, 0, out.getvalue())
+        self.assertIn("`speech_service_test_ms` is a test sum (each test's fastest run, summed over tests): 20 ms", out.getvalue())
+        self.assertIn("| `speech_service_test_ms` | **20 ms** |", out.getvalue())
+        self.assertIn("Class sum (each class's fastest run): 120 ms", out.getvalue())
 
     def test_a_run_of_fewer_tests_than_listed_fails(self):
         code, out = self.main(executed=1)

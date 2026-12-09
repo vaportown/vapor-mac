@@ -17,6 +17,12 @@ and a real regression is in every run. The overhead figure is the time outside t
 runs, of a run's wall time minus its own class sum. PERF_METRIC lines are read from the
 first run. A skipped test counts as run, with the time its class reported.
 
+A class-sum budget may set "measure": "test-sum". Its figure is then the sum, over the
+tests, of each test's fastest time across the three runs, read from the per-test lines of
+the XCTest output: a stall counts only if it hits the same test in all three runs. It is
+for suites of many short tests, where a class can carry a stall in every run, and it is
+not comparable with class sums. The overhead figure is the same for both measures.
+
 The build, `swift test`'s package loading, and test discovery are outside every timing.
 Each run writes its log to a file, has 60 s to finish, and its log is printed when it
 ends. A run fails the check if it fails a test, times out, or runs a different number
@@ -41,6 +47,9 @@ CLASS_RESULT = re.compile(
     r"Test Suite '([^']+)' (passed|failed) at [^\n]*\n\s*Executed (\d+) tests?, with "
     r"(?:(\d+) tests? skipped and )?(\d+) failures? \((\d+) unexpected\) in ([0-9.]+) \("
 )
+
+TEST_RESULT = re.compile(r"Test Case '([^'/]+)\.([^'./]+)' (?:passed|failed|skipped) \(([0-9.]+) seconds\)")
+TEST_SUM = "test-sum"
 
 
 def runner_cpu():
@@ -82,6 +91,26 @@ def class_times(log, classes):
         elif name in short:
             times[name] = float(seconds) * 1000
     return times, total
+
+
+def test_times(log, classes):
+    """Each test's ms in one run's log, keyed "Class.test", for the listed classes only."""
+    short = {c.split(".", 1)[1] for c in classes}
+    return {f"{cls}.{name}": float(seconds) * 1000
+            for cls, name, seconds in TEST_RESULT.findall(log) if cls in short}
+
+
+def test_sum(runs, classes):
+    """(sum over tests of each test's fastest ms, {test: [ms per run]}, tests missing from a run)."""
+    per_test, missing = {}, set()
+    logs = [test_times(log, classes) for _, _, log, _ in runs]
+    for times in logs:
+        for name, ms in times.items():
+            per_test.setdefault(name, []).append(ms)
+    for name, values in per_test.items():
+        if len(values) != len(logs):
+            missing.add(name)
+    return round(sum(min(v) for v in per_test.values())), per_test, sorted(missing)
 
 
 def check_run(run, classes, listed_count):
@@ -229,9 +258,21 @@ def main(argv):
         passed = False
     else:
         class_sum, overhead, per_class, per_run = figures(runs, classes)
-        measured = {key: float(class_sum), overhead_key(key): float(overhead)}
+        by_test = mine.get(key, {}).get("measure") == TEST_SUM
+        figure_line = []
+        if by_test:
+            tests_sum, per_test, missing = test_sum(runs, classes)
+            if len(per_test) != listed_count or missing:
+                problems = [f"per-test times for {len(per_test)} tests ({len(missing)} not in every run), "
+                            f"but the listing has {listed_count}"]
+            figure_line = [f"`{key}` is a test sum (each test's fastest run, summed over tests): {tests_sum} ms. "
+                           "It is not comparable with class-sum figures.", ""]
+        measured = {key: float(tests_sum if by_test else class_sum), overhead_key(key): float(overhead)}
         measured.update(perf_metrics(runs[0][2]))
         rows, failed = budget_rows(budgets, measured, suite)
+        if problems:
+            rows.append("| per-test times | **" + "; ".join(problems) + "** | | | FAIL |")
+            failed = True
         passed = not failed
         lines += [
             "| Run | Wall | Class sum | Overhead |",
@@ -241,6 +282,7 @@ def main(argv):
             f"Class sum (each class's fastest run): {class_sum} ms. Overhead (smallest run): {overhead} ms. "
             f"Skipped tests: {skipped(runs, classes)}, counted as run. PERF_METRIC values are from run 1.",
             "",
+            *figure_line,
             "| Metric | Actual | Max Budget | Burn-Down Goal | Status |",
             "| :--- | ---: | ---: | ---: | :---: |",
             *rows,
