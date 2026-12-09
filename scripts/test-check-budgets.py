@@ -217,7 +217,7 @@ class MainTests(unittest.TestCase):
 
     def test_the_speech_budgets_are_judged_only_by_the_speech_run(self):
         speech = check_budgets.suite_budgets(BUDGETS, "VaporMacSpeechTests")
-        self.assertEqual(sorted(speech), ["speech_test_ms", "speech_test_wall_ms"])
+        self.assertEqual(sorted(speech), ["speech_test_ms", "speech_test_overhead_ms"])
         self.assertFalse(set(speech) & set(check_budgets.suite_budgets(BUDGETS)))
 
     def test_a_hung_run_is_killed_and_reported_as_a_timeout(self):

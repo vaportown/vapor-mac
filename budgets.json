@@ -24,10 +24,10 @@
       "suite": "VaporMacSpeechTests",
       "note": "Placeholder until CI readings."
     },
-    "speech_test_wall_ms": {
-      "max": 6000,
+    "speech_test_overhead_ms": {
+      "max": 1000,
       "unit": "ms",
-      "goal": 2000,
+      "goal": 300,
       "ratchet": false,
       "suite": "VaporMacSpeechTests",
       "note": "Placeholder until CI readings."
