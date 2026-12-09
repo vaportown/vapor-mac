@@ -54,7 +54,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         BGTaskSchedulerPermittedIdentifiers: ["town.vapor.ios.dictation.*"]
         UIBackgroundModes: [processing]
-        NSMicrophoneUsageDescription: Dictate a prompt using on-device speech recognition.
+        NSMicrophoneUsageDescription: "Vapor turns your speech into text on this device. Audio is not sent to any speech service."
         UIAppFonts:
           - Fonts/OpenMonoNerd-Regular.ttf
           - Fonts/OpenMonoNerd-Bold.ttf
@@ -64,8 +64,8 @@ targets:
         PRODUCT_NAME: Vapor
         DEVELOPMENT_TEAM: 8AAP53VTW3
         SWIFT_VERSION: "6.0"
-        MARKETING_VERSION: "0.14.0"
-        CURRENT_PROJECT_VERSION: "43"
+        MARKETING_VERSION: "0.14.1"
+        CURRENT_PROJECT_VERSION: "44"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         TARGETED_DEVICE_FAMILY: "1,2"

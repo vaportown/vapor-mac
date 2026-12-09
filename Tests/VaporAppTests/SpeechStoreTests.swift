@@ -1,0 +1,435 @@
+import AppKit
+import XCTest
+import VaporMacCore
+@testable import VaporApp
+
+/// The store's speech routes with a fake audio input: the input opens only for a key owner,
+/// every teardown route releases it, and no route loses words. CI only.
+@MainActor
+final class SpeechStoreTests: XCTestCase {
+    private var store: PoolStore!
+    private var captures: [FakeSpeechCapture] = []
+    private var authorized = true
+    private var accessRequest: CheckedContinuation<Bool, Never>?
+    private var keys: [UUID: Bool] = [:]
+    /// False while the window is ordered in but not yet reported on screen.
+    private var onScreen: [UUID: Bool] = [:]
+    private var tokens: [UUID: UUID] = [:]
+    private let first = UUID()
+    private let second = UUID()
+
+    override func setUp() async throws {
+        let marks = FileManager.default.temporaryDirectory
+            .appendingPathComponent("speech-store-\(UUID().uuidString).json")
+        store = PoolStore(environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_MAC_LOG_PATH": "/dev/null"],
+                          allowConnections: false, marksURL: marks)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.speechServices = SpeechServices(
+            makeCapture: { [unowned self] in
+                let capture = FakeSpeechCapture()
+                self.captures.append(capture)
+                return capture
+            },
+            modelAvailable: { true },
+            isAuthorized: { [unowned self] in self.authorized },
+            requestAccess: { [unowned self] in
+                await withCheckedContinuation { self.accessRequest = $0 }
+            }
+        )
+        register(first)
+    }
+
+    private func register(_ composer: UUID, key: Bool = true) {
+        keys[composer] = key
+        tokens[composer] = store.registerSpeechComposer(composer) { [unowned self] in
+            let key = self.keys[composer] ?? false
+            return SpeechOwnerWindow(isKey: key, isVisible: key, isUnoccluded: self.onScreen[composer] ?? true, hasScreen: true)
+        }
+    }
+
+    private func unregister(_ composer: UUID) {
+        if let token = tokens[composer] { store.unregisterSpeechComposer(composer, token: token) }
+    }
+
+    private var capture: FakeSpeechCapture? { captures.last }
+
+    private func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+    }
+
+    private func startListening(in composer: UUID? = nil) {
+        store.toggleSpeech(from: composer ?? first)
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertTrue(capture?.isCapturing == true)
+    }
+
+    // MARK: B1: the owner goes away while listening
+
+    func testRemovingTheOwnerWhileListeningReleasesTheMicrophone() async {
+        startListening()
+        capture?.say("keep these words")
+        unregister(first)
+        XCTAssertFalse(capture?.isCapturing ?? true, "the input is released before the view goes")
+        await settle()
+        XCTAssertFalse(store.isMicrophoneOpen)
+        XCTAssertEqual(store.dispatchPrompt, "keep these words", "with no composer, the words go at the end of the draft")
+    }
+
+    func testTheOwnersWindowLosingTheKeyboardPausesListening() async {
+        startListening()
+        keys[first] = false
+        store.enforceSpeechOwner()
+        XCTAssertFalse(capture?.isCapturing ?? true)
+        await settle()
+        XCTAssertEqual(store.speech.phase, .paused)
+        XCTAssertFalse(store.isMicrophoneOpen)
+    }
+
+    func testAnotherVaporWindowTakingTheKeyboardPausesListening() async {
+        startListening()
+        register(second, key: true)
+        keys[first] = false
+        store.enforceSpeechOwner()
+        await settle()
+        XCTAssertEqual(store.speech.phase, .paused, "a recording continues only while its own window is key")
+    }
+
+    func testTheAppHidingPausesListening() async {
+        startListening()
+        store.closeMicrophone(.focusLost)
+        XCTAssertFalse(capture?.isCapturing ?? true)
+        await settle()
+        XCTAssertFalse(store.isMicrophoneOpen)
+    }
+
+    func testThePanelClosingPausesListening() async {
+        startListening()
+        // Ordering the panel out takes its key status; closePanel then re-checks the owner.
+        keys[first] = false
+        store.enforceSpeechOwner()
+        await settle()
+        XCTAssertFalse(store.isMicrophoneOpen)
+    }
+
+    func testAKeyOwnerKeepsListening() {
+        startListening()
+        store.enforceSpeechOwner()
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertTrue(capture?.isCapturing == true)
+    }
+
+    // MARK: B2: arming and the permission alert
+
+    func testRemovingTheOwnerDuringThePermissionAlertNeverOpensTheMicrophone() async {
+        authorized = false
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(store.speech.phase, .arming)
+        await settle()
+        unregister(first)
+        XCTAssertEqual(store.speech.phase, .idle)
+        accessRequest?.resume(returning: true)
+        await settle()
+        XCTAssertTrue(captures.isEmpty, "the grant opens nothing once the start is cancelled")
+        XCTAssertFalse(store.isMicrophoneOpen)
+    }
+
+    func testAGrantWhileTheWindowIsNotKeyNeverOpensTheMicrophone() async {
+        authorized = false
+        store.toggleSpeech(from: first)
+        await settle()
+        // The alert takes the keyboard: arming waits.
+        keys[first] = false
+        store.enforceSpeechOwner()
+        XCTAssertEqual(store.speech.phase, .arming)
+        accessRequest?.resume(returning: true)
+        await settle()
+        XCTAssertTrue(captures.isEmpty, "the owner is checked again just before the input opens")
+        XCTAssertEqual(store.speech.phase, .idle)
+    }
+
+    func testAGrantWithTheOwnerKeyOpensTheMicrophone() async {
+        authorized = false
+        store.toggleSpeech(from: first)
+        await settle()
+        accessRequest?.resume(returning: true)
+        await settle()
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertTrue(store.isMicrophoneOpen)
+    }
+
+    func testAStartWithNoKeyOwnerNeverOpensTheMicrophone() {
+        keys[first] = false
+        store.toggleSpeech(from: first)
+        XCTAssertTrue(captures.isEmpty)
+        XCTAssertEqual(store.speech.phase, .idle)
+    }
+
+    func testAGrantAfterTheWindowLostTheKeyboardLeavesAHintUntilTheNextStart() async {
+        authorized = false
+        store.toggleSpeech(from: first)
+        await settle()
+        keys[first] = false
+        store.enforceSpeechOwner()
+        accessRequest?.resume(returning: true)
+        await settle()
+        XCTAssertTrue(captures.isEmpty, "the owner check still refuses")
+        XCTAssertEqual(store.speech.phase, .idle)
+        XCTAssertEqual(store.speechHint, SpeechControlWords.accessGranted)
+        keys[first] = true
+        authorized = true
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertNil(store.speechHint, "the next start clears it")
+    }
+
+    // MARK: VoiceOver hears the start before the input opens
+
+    func testWithVoiceOverTheStartSoundFinishesBeforeTheInputOpens() {
+        var cue: (@MainActor () -> Void)?
+        store.speechServices.isVoiceOverRunning = { true }
+        store.speechServices.playStartCue = { cue = $0 }
+        store.toggleSpeech(from: first)
+        XCTAssertNotNil(cue)
+        XCTAssertTrue(captures.isEmpty, "nothing records while the sound plays")
+        XCTAssertEqual(store.speech.phase, .arming)
+        cue?()
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertEqual(captures.count, 1)
+    }
+
+    func testTheOwnerIsCheckedAgainWhenTheStartSoundEnds() {
+        var cue: (@MainActor () -> Void)?
+        store.speechServices.isVoiceOverRunning = { true }
+        store.speechServices.playStartCue = { cue = $0 }
+        store.toggleSpeech(from: first)
+        keys[first] = false
+        cue?()
+        XCTAssertTrue(captures.isEmpty)
+        XCTAssertEqual(store.speech.phase, .idle)
+    }
+
+    func testAStartSoundWhoseFinishNeverArrivesOpensAfterTheFallbackOnce() async throws {
+        var cue: (@MainActor () -> Void)?
+        store.speechServices.isVoiceOverRunning = { true }
+        store.speechServices.startCueFallback = .milliseconds(50)
+        store.speechServices.playStartCue = { cue = $0 }
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(store.speech.phase, .arming)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(store.speech.phase, .listening, "the start does not hang in Starting")
+        XCTAssertEqual(captures.count, 1)
+        cue?()
+        XCTAssertEqual(captures.count, 1, "a late finish does nothing")
+    }
+
+    // MARK: A window just ordered in
+
+    func testAWindowThatComesOnScreenShortlyAfterTheShortcutOpens() async throws {
+        onScreen[first] = false
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(store.speech.phase, .arming, "stays in Starting while it re-checks")
+        XCTAssertTrue(captures.isEmpty, "never opens without the full check")
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(captures.isEmpty)
+        onScreen[first] = true
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertEqual(captures.count, 1)
+    }
+
+    func testAWindowThatNeverComesOnScreenReturnsToIdleWithAReason() async throws {
+        onScreen[first] = false
+        store.toggleSpeech(from: first)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(captures.isEmpty)
+        XCTAssertEqual(store.speech.phase, .idle)
+        XCTAssertEqual(store.speechHint, SpeechControlWords.windowNotShown)
+    }
+
+    func testEscapeCancelsAStartWaitingForTheWindow() async throws {
+        onScreen[first] = false
+        store.toggleSpeech(from: first)
+        XCTAssertTrue(store.speechEscape())
+        onScreen[first] = true
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(captures.isEmpty)
+        XCTAssertEqual(store.speech.phase, .idle)
+    }
+
+    func testKeyLossCancelsAStartWaitingForTheWindow() async throws {
+        onScreen[first] = false
+        store.toggleSpeech(from: first)
+        keys[first] = false
+        store.enforceSpeechOwner()
+        onScreen[first] = true
+        keys[first] = true
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(captures.isEmpty)
+        XCTAssertEqual(store.speech.phase, .idle)
+    }
+
+    // MARK: The menu bar mark follows the input
+
+    func testTheMarkStaysUntilTheInputIsReleased() async {
+        var marks: [Bool] = []
+        store.onMicrophoneOpenChange = { marks.append($0) }
+        startListening()
+        capture?.holdsInputAfterFinish = true
+        XCTAssertTrue(store.speechEscape())
+        XCTAssertEqual(store.speech.phase, .processing)
+        XCTAssertTrue(store.isMicrophoneOpen, "the control paused, but the input is still held")
+        capture?.releaseInput()
+        await settle()
+        XCTAssertFalse(store.isMicrophoneOpen)
+        XCTAssertEqual(marks, [true, false])
+    }
+
+    func testALostInputFailsTheControlAndTurnsTheMarkOff() async {
+        startListening()
+        capture?.loseInput()
+        await settle()
+        XCTAssertEqual(store.speech.phase, .failed)
+        XCTAssertEqual(store.speech.failure, SpeechControlWords.microphoneStopped)
+        XCTAssertFalse(store.isMicrophoneOpen)
+    }
+
+    // MARK: Never lose words
+
+    func testAPendingInsertionIsMergedNotReplaced() async {
+        startListening()
+        capture?.say("first part")
+        _ = store.speechEscape()
+        await settle()
+        XCTAssertEqual(store.speechInsertion?.text, "first part")
+        store.toggleSpeech(from: first)
+        capture?.say("second part")
+        _ = store.speechEscape()
+        await settle()
+        XCTAssertEqual(store.speechInsertion?.text, "first part second part")
+    }
+
+    func testWordsAppliedBeforeTheComposerWentAreNotAppendedAgain() async {
+        startListening()
+        capture?.say("only once")
+        _ = store.speechEscape()
+        await settle()
+        guard let request = store.speechInsertion else { return XCTFail("no insertion") }
+        store.speechApplied(request.id)
+        unregister(first)
+        await settle()
+        store.speechInserted(request.id)
+        store.speechInserted(request.id)
+        XCTAssertEqual(store.dispatchPrompt, "", "the composer already put the words in")
+        XCTAssertNil(store.speechInsertion)
+    }
+
+    func testANewTranscriptDoesNotRepeatAppliedWords() async {
+        startListening()
+        capture?.say("first")
+        _ = store.speechEscape()
+        await settle()
+        guard let request = store.speechInsertion else { return XCTFail("no insertion") }
+        store.speechApplied(request.id)
+        store.toggleSpeech(from: first)
+        capture?.say("second")
+        _ = store.speechEscape()
+        await settle()
+        XCTAssertEqual(store.speechInsertion?.text, "second")
+    }
+
+    func testSendingWhileListeningWithNothingSaidSaysWhy() async {
+        startListening()
+        store.sendPrompt()
+        await settle()
+        XCTAssertEqual(store.notice?.message, SpeechControlWords.nothingToSend)
+        XCTAssertEqual(store.speech.phase, .idle)
+    }
+
+    func testAHostChangeKeepsTheTextAndTheRecording() async {
+        startListening()
+        capture?.say("still here")
+        store.state.selectedHostId = "another-host"
+        _ = store.speechEscape()
+        await settle()
+        XCTAssertEqual(capture?.keptRecoveryFile, true)
+        XCTAssertEqual(store.speechInsertion?.text, "still here")
+    }
+
+    func testResumingInAnotherComposerPausesInsertsThenStartsThere() async {
+        register(second)
+        startListening()
+        capture?.say("for the first")
+        store.toggleSpeech(from: second)
+        await settle()
+        let request = store.speechInsertion
+        XCTAssertEqual(request?.composer, first, "the words go where they were spoken")
+        if let request { store.speechInserted(request.id) }
+        await settle()
+        XCTAssertEqual(store.speechComposerID, second)
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertEqual(captures.count, 2)
+    }
+
+    func testHoldToTalkInsertsWordsLive() async {
+        store.dispatchPrompt = "Draft"
+        store.speechHoldBegan(from: first)
+        XCTAssertEqual(store.speech.phase, .listening)
+        capture?.say("spoken live")
+        XCTAssertEqual(store.dispatchPrompt, "Draft spoken live", "hold puts words in as they come")
+        store.speechHoldEnded(send: false)
+        await settle()
+        XCTAssertEqual(store.dispatchPrompt, "Draft spoken live")
+        XCTAssertEqual(store.speech.phase, .idle)
+    }
+}
+
+@MainActor
+final class FakeSpeechCapture: SpeechCapture {
+    private(set) var isCapturing = false
+    var levels: [Float] = []
+    var onTranscript: ((String, String) -> Void)?
+    var onCaptureLost: (() -> Void)?
+    var onCapturingChange: (() -> Void)?
+    var holdsInputAfterFinish = false
+    private(set) var keptRecoveryFile: Bool?
+    private var committed = ""
+    private var release: CheckedContinuation<Void, Never>?
+
+    func start() throws {
+        isCapturing = true
+        committed = ""
+    }
+
+    func stop() {
+        // A real device can hold the input a moment longer; the mark waits for it.
+        guard !holdsInputAfterFinish, isCapturing else { return }
+        isCapturing = false
+        onCapturingChange?()
+    }
+
+    func say(_ words: String) {
+        committed = SpeechInsertion.merged(committed, words)
+        onTranscript?(committed, "")
+    }
+
+    func loseInput() {
+        onCaptureLost?()
+    }
+
+    func releaseInput() {
+        isCapturing = false
+        onCapturingChange?()
+        release?.resume()
+        release = nil
+    }
+
+    func finish(keepRecoveryFile: Bool) async -> (text: String, error: String?) {
+        keptRecoveryFile = keepRecoveryFile
+        if holdsInputAfterFinish, isCapturing {
+            await withCheckedContinuation { release = $0 }
+        }
+        let text = committed
+        committed = ""
+        return (text, nil)
+    }
+}

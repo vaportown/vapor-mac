@@ -29,6 +29,10 @@ jobs:
       - name: Test VaporMacCore (warnings-as-errors) & enforce budgets
         run: bash scripts/check-budgets.sh
 
+      # Built by the step above; kept out of the timed core_test_ms run.
+      - name: Test the speech control, insertion, and keys
+        run: swift test --skip-build --filter VaporMacSpeechTests
+
   detect-mac-changes:
     name: Detect macOS surface changes
     runs-on: ubuntu-latest
@@ -93,6 +97,9 @@ jobs:
 
       - name: Build Vapor (warnings-as-errors) and run native tests
         run: bash scripts/check-apple.sh
+
+      - name: Check that the launch gate fails when macOS kills an app at exec
+        run: python3 scripts/test-verify-provisioning.py
 
       - name: Assemble and verify the app from the CI-built products
         env:

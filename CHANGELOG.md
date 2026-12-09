@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.1
+
+- A session whose pull request vapord is landing stays under Working and shows the checks that have passed, such as `Landing #84 · 3/5 checks`, then `Merged #84` once it merges.
+- When Vapor moves a session to another harness, the session's Vapor activity shows why under the switch, such as "5h rate limit reached".
+
 ## 0.14.0
 
 - The Vapor window shows sessions as a grid of cells under Pinned, Sessions, and Recent (grouped by day, 24 at a time). Each cell shows the session's name, a coloured chip with its project's name, the model, and its last report.

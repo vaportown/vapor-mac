@@ -269,7 +269,7 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <key>NSAppleEventsUsageDescription</key>
   <string>Show the session you open in Rex.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Dictate a prompt using on-device speech recognition.</string>
+  <string>Vapor turns your speech into text on this device. Audio is not sent to any speech service.</string>
   <key>LSUIElement</key>
   <true/>
   <key>NSHighResolutionCapable</key>
@@ -390,6 +390,9 @@ for runtime in "$OUT_PATH/Contents/Frameworks"/libswift*.dylib; do
 done
 sign_item "$EXEC_BIN"
 if [[ -n "${APPLE_DEVELOPER_ID:-}" ]]; then
+  # The profile grants the restricted entitlements (time-sensitive notifications) to this
+  # Developer ID certificate. It is sealed into the signature, so it goes in before the outer sign.
+  cp "$ROOT_DIR/Resources/Vapor.provisionprofile" "$OUT_PATH/Contents/embedded.provisionprofile"
   sign_item "$OUT_PATH" --entitlements "$ROOT_DIR/Resources/Vapor.entitlements"
 else
   sign_item "$OUT_PATH"
@@ -400,6 +403,13 @@ codesign --verify --deep --strict --verbose=2 "$OUT_PATH"
 python3 "$ROOT_DIR/scripts/verify-app-linkage.py" "$OUT_PATH"
 if [[ "$PRESERVE_BROWSER_SIGNATURE" -eq 1 ]]; then
   python3 "$ROOT_DIR/scripts/verify-embedded-browser.py" "$BROWSER_APP" "$OUT_PATH/Contents/Helpers/VaporBrowser.app"
+fi
+# macOS kills an app at exec when its profile does not grant a restricted entitlement for its
+# certificate. Check the profile, then exec the signed binary, before anything is published.
+if [[ -n "${APPLE_DEVELOPER_ID:-}" ]]; then
+  python3 "$ROOT_DIR/scripts/verify-provisioning.py" app "$OUT_PATH"
+else
+  python3 "$ROOT_DIR/scripts/verify-provisioning.py" unsigned "$OUT_PATH"
 fi
 # Both bundle paths are on the destination volume. An interrupted replacement
 # leaves either the previous complete app or the validated candidate installed.
