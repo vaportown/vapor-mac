@@ -274,6 +274,8 @@ public struct ReservedShortcut: Hashable, Sendable {
     public enum Owner: Hashable, Sendable {
         case macOS
         case apps
+        /// Vapor's own key inside its composer.
+        case vapor
     }
 
     public var keyCode: UInt32
@@ -288,6 +290,8 @@ public struct ReservedShortcut: Hashable, Sendable {
             return "macOS uses \(binding.displayString) for \(purpose). Use it for Vapor anyway?"
         case .apps:
             return "Most apps use \(binding.displayString) for \(purpose), and Vapor would take it from all of them. Use it for Vapor anyway?"
+        case .vapor:
+            return "Vapor uses \(binding.displayString) for \(purpose). As the panel shortcut it would open the panel instead, in every app. Use it anyway?"
         }
     }
 
@@ -334,6 +338,8 @@ public struct ReservedShortcut: Hashable, Sendable {
         entry(0x03, [.command], .apps, "Find"),
         entry(0x11, [.command], .apps, "New Tab"),
         entry(0x2B, [.command], .apps, "Settings"),
+        // The composer's dictation key. Vapor never registers it as a global shortcut.
+        entry(0x08, [.command, .shift], .vapor, "dictation in the prompt"),
     ]
 }
 

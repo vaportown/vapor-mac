@@ -352,6 +352,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         if textView?.hasMarkedText() == true {
             return event
         }
+        // Escape pauses listening first. It never discards a recording.
+        if event.keyCode == MainWindowKeys.escapeKey, store.speechEscape() {
+            return nil
+        }
         // The Mission workspace owns its menus and text editing while it covers Sessions.
         if model.showsMissions { return event }
         if model.showsSessionHistory {
@@ -515,6 +519,10 @@ enum MainMenuBuilder {
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(.separator())
+        // Enabled only while a prompt has the keyboard: the composer answers this action.
+        let dictate = edit.addItem(withTitle: "Dictate", action: #selector(VaporComposerTextView.toggleSpeech(_:)), keyEquivalent: "c")
+        dictate.keyEquivalentModifierMask = [.command, .shift]
         add(edit, titled: "Edit", to: main)
 
         let view = NSMenu(title: "View")

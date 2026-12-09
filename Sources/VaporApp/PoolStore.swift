@@ -31,6 +31,15 @@ struct VaporNoticeAction: Identifiable {
     }
 }
 
+/// Spoken text for the composer that holds the recording's anchor.
+struct SpeechInsertionRequest: Equatable {
+    let id = UUID()
+    let composer: UUID?
+    let text: String
+    /// False after a pause by typing: the caret stays where the keystroke put it.
+    let movesCaret: Bool
+}
+
 struct VaporNotice {
     let tone: VaporNoticeTone
     let message: String
@@ -193,12 +202,19 @@ final class PoolStore {
     var forumFilter = ""
     private var dictationPending: UUID?
     private var installingSpeech = false
-    var isDictating = false
+    /// The speech control's state, shared by every composer over the one draft.
+    private(set) var speech = SpeechControl()
+    /// Spoken text waiting for the composer that started the recording to insert it.
+    private(set) var speechInsertion: SpeechInsertionRequest?
+    /// The newest words while listening, shown as a caption under the prompt.
     var dictationPreviewText = ""
     var dictationLevels: [Float] { dictationEngineInstance?.waveformLevels ?? [] }
+    /// The menu bar mark follows this.
+    @ObservationIgnored var onMicrophoneOpenChange: ((Bool) -> Void)?
+    /// The composer that holds the recording's anchor: the last one with the keyboard.
+    @ObservationIgnored private(set) var speechComposerID: UUID?
     @ObservationIgnored private var dictationHoldID: UUID?
     @ObservationIgnored private var dictationTarget: (mode: RelayConnectionMode, host: String?)?
-    @ObservationIgnored private var dictationPrefixBeforeHold = ""
     @ObservationIgnored private var dictationEngineInstance: RealtimeDictationEngine?
 
     private func surfaceVisibilityChanged(opened: Bool) {
@@ -2521,19 +2537,177 @@ final class PoolStore {
         }
     }
 
-    func beginHoldToSpeak() {
-        guard dictationPending == nil, dictationHoldID == nil, !isDictating, !installingSpeech, isConnected else { return }
+    // MARK: Speech control
+
+    /// A composer took the keyboard: a recording started from the button goes there.
+    func speechComposerFocused(_ composer: UUID) {
+        guard !speech.isRecordingOpen else { return }
+        speechComposerID = composer
+    }
+
+    /// The composer that held the recording left the screen.
+    func speechComposerGone(_ composer: UUID) {
+        guard speechComposerID == composer else { return }
+        speechComposerID = nil
+        if let request = speechInsertion, request.composer == composer { insertWithoutComposer(request) }
+    }
+
+    /// The control or Shift-Command-C. spec[impl settings.local-models.dictation-kept]
+    func toggleSpeech(from composer: UUID? = nil) {
+        guard isConnected || speech.isRecordingOpen else { return }
+        if let composer, !speech.isRecordingOpen { speechComposerID = composer }
+        updateSpeech { $0.press(at: Date()) }
+    }
+
+    func speechHoldBegan(from composer: UUID? = nil) {
+        guard isConnected || speech.isRecordingOpen else { return }
+        if let composer, !speech.isRecordingOpen { speechComposerID = composer }
+        updateSpeech { $0.holdBegan() }
+    }
+
+    func speechHoldEnded(send: Bool) {
+        updateSpeech { $0.holdEnded(send: send, at: Date()) }
+    }
+
+    /// Escape: true when it paused listening.
+    func speechEscape() -> Bool {
+        var consumed = false
+        updateSpeech { control in
+            let result = control.escape(at: Date())
+            consumed = result.consumed
+            return result.effect
+        }
+        return consumed
+    }
+
+    func speechTyped() {
+        updateSpeech { $0.typed(at: Date()) }
+    }
+
+    func speechFocusLost() {
+        updateSpeech { $0.focusLost(at: Date()) }
+    }
+
+    /// Command-Return or the send button. Returns true when the prompt may be sent now;
+    /// while listening it is sent once the spoken text is in.
+    func speechSend() -> Bool {
+        guard speech.isRecordingOpen else { return true }
+        var sendsNow = true
+        updateSpeech { control in
+            let result = control.send(at: Date())
+            sendsNow = result.sendsNow
+            return result.effect
+        }
+        return sendsNow
+    }
+
+    func finishSpeech() {
+        updateSpeech { $0.finish(at: Date()) }
+    }
+
+    func dismissSpeechFailure() {
+        updateSpeech { control in
+            control.dismiss()
+            return .none
+        }
+    }
+
+    /// The composer applied the request, or found nothing to insert.
+    func speechInserted(_ id: UUID) {
+        guard speechInsertion?.id == id else { return }
+        speechInsertion = nil
+        sendIfRequested()
+    }
+
+    private func updateSpeech(_ event: (inout SpeechControl) -> SpeechEffect) {
+        let before = speech
+        var after = speech
+        let effect = event(&after)
+        speech = after
+        speechChanged(from: before)
+        run(effect)
+    }
+
+    private func speechChanged(from before: SpeechControl) {
+        if before.isMicrophoneOpen != speech.isMicrophoneOpen {
+            onMicrophoneOpenChange?(speech.isMicrophoneOpen)
+        }
+        if let announcement = SpeechControlWords.announcement(from: before, to: speech) {
+            let element: Any
+            if let window = NSApp.keyWindow { element = window } else { element = NSApp as Any }
+            NSAccessibility.post(
+                element: element,
+                notification: .announcementRequested,
+                userInfo: [
+                    .announcement: announcement,
+                    .priority: NSAccessibilityPriorityLevel.high.rawValue,
+                ]
+            )
+        }
+    }
+
+    private func run(_ effect: SpeechEffect) {
+        switch effect {
+        case .none:
+            break
+        case .startEngine:
+            startSpeechEngine()
+        case .cancelStart:
+            dictationPending = nil
+        case .stopEngine:
+            stopSpeechEngine()
+        case .insert(let text):
+            let request = SpeechInsertionRequest(
+                composer: speechComposerID,
+                text: text,
+                movesCaret: speech.lastPauseReason != .typing
+            )
+            if request.composer == nil {
+                insertWithoutComposer(request)
+            } else {
+                speechInsertion = request
+            }
+        }
+    }
+
+    /// No composer holds the anchor: the text goes at the end, as before.
+    private func insertWithoutComposer(_ request: SpeechInsertionRequest) {
+        dispatchPrompt = SpeechInsertion.appended(request.text, to: dispatchPrompt)
+        if speechInsertion?.id == request.id { speechInsertion = nil }
+        sendIfRequested()
+    }
+
+    private func sendIfRequested() {
+        guard speech.sendsAfterInsert else { return }
+        speech.sendHandled()
+        if DispatchBar.canDispatch(self) { Task { await dispatchTask() } }
+    }
+
+    private func startFailed(_ reason: String) {
+        updateSpeech { control in
+            control.startFailed(reason)
+            return .none
+        }
+    }
+
+    private func startSpeechEngine() {
+        guard dictationHoldID == nil, !installingSpeech else {
+            startFailed(SpeechControlWords.microphoneUnavailable)
+            return
+        }
         guard NativeSpeechBackend.isAvailable() else {
-            showNotice(VaporNotice(tone: .info, message: "Local dictation needs the Parakeet speech model (632 MB).",
-                primaryAction: VaporNoticeAction(label: "Download model") { [weak self] in
+            startFailed(SpeechControlWords.downloadNotice)
+            if speech.phase == .failed { dismissSpeechFailure() }
+            showNotice(VaporNotice(tone: .info, message: SpeechControlWords.downloadNotice,
+                primaryAction: VaporNoticeAction(label: SpeechControlWords.downloadAction) { [weak self] in
                     guard let self, !self.installingSpeech else { return }
                     self.installingSpeech = true
-                    self.showNotice(VaporNotice(tone: .info, message: "Downloading the speech model…"))
+                    self.showNotice(VaporNotice(tone: .info, message: SpeechControlWords.downloading))
                     Task {
                         defer { self.installingSpeech = false }
                         do {
                             try await ModelArtifactStore.shared.installDictationModel()
-                            self.showNotice(VaporNotice(tone: .success, message: "Dictation is ready."))
+                            self.showNotice(VaporNotice(tone: .success, message: SpeechControlWords.ready))
                         } catch { self.showNotice(VaporNotice(tone: .warning, message: error.localizedDescription)) }
                     }
                 }))
@@ -2545,11 +2719,21 @@ final class PoolStore {
             dictationPending = request
             Task {
                 let granted = await AVCaptureDevice.requestAccess(for: .audio)
-                guard dictationPending == request else { return }
+                guard dictationPending == request, speech.phase == .arming else { return }
                 dictationPending = nil
-                guard target == (connectionMode, state.selectedHostId) else { return }
-                if granted { beginHoldToSpeak() }
-                else { showNotice(VaporNotice(tone: .warning, message: "Allow microphone access to dictate a prompt.")) }
+                guard target == (connectionMode, state.selectedHostId) else {
+                    startFailed(SpeechControlWords.microphoneUnavailable)
+                    return
+                }
+                if granted {
+                    startSpeechEngine()
+                } else {
+                    startFailed(SpeechControlWords.microphoneOff)
+                    showNotice(VaporNotice(tone: .warning, message: SpeechControlWords.microphoneOff,
+                        primaryAction: VaporNoticeAction(label: "Open Settings") {
+                            NSWorkspace.shared.open(PermissionKind.microphone.settingsURL)
+                        }))
+                }
             }
             return
         }
@@ -2558,50 +2742,48 @@ final class PoolStore {
         let hold = UUID()
         dictationHoldID = hold
         dictationTarget = (connectionMode, state.selectedHostId)
-        dictationPrefixBeforeHold = dispatchPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         dictationPreviewText = ""
         engine.onTranscriptUpdate = { [weak self] committed, preview in
-            guard let self, self.dictationHoldID == hold, self.dictationTarget?.mode == self.connectionMode,
-                  self.dictationTarget?.host == self.state.selectedHostId else { return }
-            let prefix = self.dictationPrefixBeforeHold
-            if !committed.isEmpty {
-                self.dispatchPrompt = prefix.isEmpty ? committed : "\(prefix) \(committed)"
-            }
-            self.dictationPreviewText = preview
+            guard let self, self.dictationHoldID == hold else { return }
+            // The caption shows the words; they go into the text at the pause.
+            self.dictationPreviewText = [committed, preview].filter { !$0.isEmpty }.joined(separator: " ")
         }
         do {
             try engine.startMicrophoneCapture()
-            isDictating = true
+            updateSpeech { control in
+                control.started(at: Date())
+                return .none
+            }
             recorder.record(level: .info, event: "dictation_started")
         } catch {
             dictationHoldID = nil
             dictationTarget = nil
-            isDictating = false
             dictationPreviewText = ""
-            showNotice(VaporNotice(tone: .warning, message: "Microphone unavailable for hold-to-speak."))
+            startFailed(SpeechControlWords.microphoneUnavailable)
+            showNotice(VaporNotice(tone: .warning, message: SpeechControlWords.microphoneUnavailable))
         }
     }
 
-    func endHoldToSpeak(submit: Bool = false) async {
+    private func stopSpeechEngine() {
         dictationPending = nil
-        guard isDictating, let hold = dictationHoldID, let target = dictationTarget,
-              let engine = dictationEngineInstance else { return }
-        let prefix = dictationPrefixBeforeHold
-        isDictating = false
-        let committed = await engine.finishRecording()
-        guard dictationHoldID == hold else { return }
-        dictationHoldID = nil
-        dictationTarget = nil
-        dictationPreviewText = ""
-        guard target.mode == connectionMode, target.host == state.selectedHostId else { return }
-        if !committed.isEmpty {
-            dispatchPrompt = prefix.isEmpty ? committed : "\(prefix) \(committed)"
+        guard let hold = dictationHoldID, let target = dictationTarget, let engine = dictationEngineInstance else {
+            updateSpeech { $0.transcribed("", error: nil) }
+            return
         }
-        if let error = engine.lastError {
-            showNotice(VaporNotice(tone: .warning, message: "Dictation failed. " + error))
+        Task {
+            let committed = await engine.finishRecording()
+            guard dictationHoldID == hold else { return }
+            dictationHoldID = nil
+            dictationTarget = nil
+            dictationPreviewText = ""
+            let sameTarget = target.mode == connectionMode && target.host == state.selectedHostId
+            let error = engine.lastError
+            if let error {
+                showNotice(VaporNotice(tone: .warning, message: "Dictation failed. " + error))
+            }
+            recorder.record(level: .info, event: "dictation_finished", detail: "chars=\(committed.count)")
+            updateSpeech { $0.transcribed(sameTarget ? committed : "", error: error) }
         }
-        recorder.record(level: .info, event: "dictation_finished", detail: "chars=\(committed.count)")
-        if submit, !committed.isEmpty, engine.lastError == nil, DispatchBar.canDispatch(self) { await dispatchTask() }
     }
 }
 

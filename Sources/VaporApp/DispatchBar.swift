@@ -56,15 +56,7 @@ struct DispatchBar: View {
                         onFocusChange: { isPromptFocused = $0 },
                         onSubmit: { submitDispatch() },
                         onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
-                        dictationPreview: store.dictationPreviewText,
-                        waveform: store.dictationLevels,
-                        isDictating: store.isDictating,
-                        onDictationHoldChange: { event in
-                            switch event {
-                            case .began: store.beginHoldToSpeak()
-                            case .ended(let submit): Task { await store.endHoldToSpeak(submit: submit) }
-                            }
-                        }
+                        speech: composerSpeech
                     )
                 }
                 .padding(.horizontal, 9)
@@ -197,22 +189,6 @@ struct DispatchBar: View {
 
                     HStack(spacing: 2) {
                         Button {
-                            if store.isDictating {
-                                Task { await store.endHoldToSpeak() }
-                            } else {
-                                store.beginHoldToSpeak()
-                            }
-                        } label: {
-                            VaporGlyphIcon(glyph: .mic, size: 13.5)
-                                .foregroundStyle(store.isDictating ? VaporTheme.accent : VaporTheme.inkMuted)
-                        }
-                        .buttonStyle(VaporToolButtonStyle())
-                        .disabled(!isConnected)
-                        .help("Hold Right ⌥ or click to dictate with Parakeet ANE")
-                        .accessibilityLabel(store.isDictating ? "Stop dictation" : "Dictate prompt")
-                        .accessibilityIdentifier("vapor.dispatch.dictate")
-
-                        Button {
                             chooseAttachments()
                         } label: {
                             VaporGlyphIcon(glyph: .paperclip, size: 14)
@@ -248,9 +224,20 @@ struct DispatchBar: View {
                     }
                     .fixedSize()
                     .layoutPriority(1)
+
+                    // The speech control sits at the row's right end and widens leftward in place.
+                    SpeechControlButton(
+                        control: store.speech,
+                        levels: store.dictationLevels,
+                        isEnabled: isConnected,
+                        onPress: { store.toggleSpeech() },
+                        onFinish: { store.finishSpeech() }
+                    )
+                    .fixedSize()
+                    .layoutPriority(2)
+                    .padding(.leading, 6)
                 }
                 .frame(maxWidth: .infinity)
-                .frame(height: 28)
             }
             .padding(.horizontal, VaporTheme.horizontalMargin)
             .padding(.top, 10)
@@ -327,9 +314,28 @@ struct DispatchBar: View {
         }
     }
 
+    /// Command-Return or the send button. While listening, the spoken text goes in first.
     private func submitDispatch() {
-        guard canDispatch else { return }
+        guard store.speechSend(), canDispatch else { return }
         Task { await store.dispatchTask() }
+    }
+
+    private var composerSpeech: ComposerSpeech {
+        ComposerSpeech(
+            control: store.speech,
+            insertion: store.speechInsertion,
+            ownerID: store.speechComposerID,
+            caption: store.dictationPreviewText,
+            levels: store.dictationLevels,
+            onToggle: { store.toggleSpeech(from: $0) },
+            onHoldBegan: { store.speechHoldBegan(from: $0) },
+            onHoldEnded: { store.speechHoldEnded(send: $0) },
+            onTyped: { store.speechTyped() },
+            onFocus: { store.speechComposerFocused($0) },
+            onFocusLost: { store.speechFocusLost() },
+            onInserted: { store.speechInserted($0) },
+            onGone: { store.speechComposerGone($0) }
+        )
     }
 }
 

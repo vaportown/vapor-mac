@@ -33,12 +33,42 @@ enum StatusItemBadge {
 
     /// Title for the status item button: a small gap, then the badge centred on the icon.
     static func title(count: Int) -> NSAttributedString {
-        let attachment = NSTextAttachment()
-        let badge = image(count: count)
-        attachment.image = badge
-        attachment.bounds = NSRect(x: 0, y: -3.5, width: badge.size.width, height: badge.size.height)
+        title(count: count, recording: false)
+    }
+
+    /// The recording mark, then the count badge when sessions wait on the person.
+    static func title(count: Int?, recording: Bool) -> NSAttributedString {
         let title = NSMutableAttributedString(string: "\u{2009}")
-        title.append(NSAttributedString(attachment: attachment))
+        if recording {
+            let mark = NSTextAttachment()
+            let dot = recordingMark()
+            mark.image = dot
+            mark.bounds = NSRect(x: 0, y: -0.5, width: dot.size.width, height: dot.size.height)
+            title.append(NSAttributedString(attachment: mark))
+            if count != nil { title.append(NSAttributedString(string: "\u{2009}")) }
+        }
+        if let count {
+            let attachment = NSTextAttachment()
+            let badge = image(count: count)
+            attachment.image = badge
+            attachment.bounds = NSRect(x: 0, y: -3.5, width: badge.size.width, height: badge.size.height)
+            title.append(NSAttributedString(attachment: attachment))
+        }
         return title
+    }
+
+    static let recordingFill = NSColor.systemRed
+
+    /// A red dot while the microphone is open. Not a template, so it keeps its colour.
+    static func recordingMark() -> NSImage {
+        let size = NSSize(width: 8, height: 8)
+        let image = NSImage(size: size, flipped: false) { rect in
+            recordingFill.setFill()
+            NSBezierPath(ovalIn: rect).fill()
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = "Recording"
+        return image
     }
 }
