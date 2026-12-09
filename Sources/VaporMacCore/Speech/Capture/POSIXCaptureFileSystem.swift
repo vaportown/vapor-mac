@@ -75,6 +75,13 @@ public final class POSIXCaptureFileSystem: CaptureFileSystem {
         return CaptureFile(id: register(descriptor))
     }
 
+    public func openForForcing(_ path: CapturePath) throws -> CaptureFile {
+        // A full sync works on a read-only descriptor; nothing can be written through it.
+        let descriptor = systemOpen(full(path), O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0)
+        guard descriptor >= 0 else { throw failure(path) }
+        return CaptureFile(id: register(descriptor))
+    }
+
     public func write(_ file: CaptureFile, _ bytes: UnsafeRawBufferPointer) throws {
         let descriptor = try descriptor(file)
         var offset = 0

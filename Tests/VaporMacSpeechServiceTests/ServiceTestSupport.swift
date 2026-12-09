@@ -162,7 +162,7 @@ final class CaptureRig {
         files = try XCTUnwrap(POSIXCaptureFileSystem(.onForTesting, root: root))
         let (files, source, power) = (files, source, power)
         recorder = CaptureRecorder { mode in
-            ChunkedCapture(switch: .onForTesting, files: files, source: source, clock: clock, disk: PlentyOfDisk(), power: power,
+            ChunkedCapture(switch: .onForTesting, atRest: .plainForTesting, files: files, source: source, clock: clock, disk: PlentyOfDisk(), power: power,
                            events: QuietEvents(), settings: CaptureSettings(device: "test-device", mode: mode))
         }
     }
