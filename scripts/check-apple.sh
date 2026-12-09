@@ -11,10 +11,10 @@ products="$(vapor_development_products -c "$configuration")"
 test -s "$products/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
 if [[ -n "${2:-}" ]]; then
   suite="${2%%.*}"
-  case "$suite" in VaporAppTests|VaporMLTests|VaporMacCoreTests|VaporMacSpeechTests|VaporMacComposeTests) ;; *) echo "Unknown test bundle." >&2; exit 2 ;; esac
+  case "$suite" in VaporAppTests|VaporMLTests|VaporMacCoreTests|VaporMacSpeechTests|VaporMacComposeTests|VaporMacCaptureTests) ;; *) echo "Unknown test bundle." >&2; exit 2 ;; esac
   xcrun xctest -XCTest "$2" "$products/$suite.xctest"
 else
-  for suite in VaporMacCoreTests VaporMacSpeechTests VaporMacComposeTests VaporMLTests VaporAppTests; do
+  for suite in VaporMacCoreTests VaporMacSpeechTests VaporMacComposeTests VaporMacCaptureTests VaporMLTests VaporAppTests; do
     xcrun xctest "$products/$suite.xctest"
   done
 fi

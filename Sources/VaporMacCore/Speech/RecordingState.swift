@@ -46,6 +46,9 @@ public enum RecordingPauseReason: String, Sendable, Equatable, CaseIterable {
     case microphoneTaken
     case sleep
     case microphoneDisconnected
+    /// The audio devices changed (a microphone or headphones plugged in or out): the input
+    /// stopped, and the person resumes on whatever input is there then.
+    case deviceChanged
     case diskLow
     case appClosed
     case captureLost
@@ -56,7 +59,7 @@ public enum RecordingPauseReason: String, Sendable, Equatable, CaseIterable {
     public var isInterruption: Bool {
         switch self {
         case .toggle, .typing, .escape, .holdRelease, .send, .focusLost, .recovered: return false
-        case .call, .microphoneTaken, .sleep, .microphoneDisconnected, .diskLow, .appClosed, .captureLost: return true
+        case .call, .microphoneTaken, .sleep, .microphoneDisconnected, .deviceChanged, .diskLow, .appClosed, .captureLost: return true
         }
     }
 }
@@ -71,6 +74,9 @@ public enum RecordingEvent: Sendable, Equatable {
     case resume
     /// The input moved to another microphone while listening; listening continues.
     case routeChanged
+    /// Audio was lost while listening (the writer fell behind, or audio arrived after a
+    /// pause was asked for): this many samples of time are in no piece. Listening continues.
+    case gap(droppedSamples: Int64)
     /// Done, or Send: the microphone closes for good.
     case finish
     /// Recognition, speakers, and fixes finished; `failedSteps` lists any step that failed.
@@ -119,6 +125,10 @@ public struct RecordingState: Sendable, Equatable {
     public private(set) var pauseReason: RecordingPauseReason?
     /// Microphone changes recorded while listening.
     public private(set) var routeChanges = 0
+    /// Samples of time lost in gaps while listening.
+    public private(set) var droppedSamples: Int64 = 0
+    /// Gaps recorded while listening.
+    public private(set) var gaps = 0
     /// Steps of processing that failed; the recording is still done.
     public private(set) var failedSteps: [ProcessingStep] = []
     /// The phase the recording was in when its owner went away.
@@ -175,6 +185,11 @@ public struct RecordingState: Sendable, Equatable {
             pauseReason = reason
         case (.listening, .routeChanged):
             routeChanges += 1
+        case (.listening, .gap(let dropped)):
+            guard dropped > 0 else { return .notInPhase(phase) }
+            let (sum, overflow) = droppedSamples.addingReportingOverflow(dropped)
+            droppedSamples = overflow ? .max : sum
+            gaps += 1
         case (.listening, .captureFailed(let flushed)):
             flushedUnrecorded = max(0, flushed)
             if flushed > 0 {

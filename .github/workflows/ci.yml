@@ -37,6 +37,32 @@ jobs:
       - name: Test the composer's editor core & enforce its budget
         run: bash scripts/check-budgets.sh VaporMacComposeTests compose_test_ms
 
+      # Chunked capture's pipeline, kill, and recovery tests, outside core_test_ms.
+      - name: Test chunked capture & enforce speech_capture_test_ms
+        run: bash scripts/check-budgets.sh VaporMacCaptureTests speech_capture_test_ms
+
+  capture-long-run:
+    name: Capture long run (Linux)
+    runs-on: ubuntu-latest
+    container: swift:6.0-jammy
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      # Two hours of stub audio at 50 times real time or faster, with flat memory.
+      - name: Run two hours of capture & enforce speech_long_run_ms
+        run: bash scripts/check-budgets.sh VaporMacCaptureLongRunTests speech_long_run_ms
+
+      # The capture stopped and failed at every file operation, and the migration stopped at
+      # every one: the exhaustive forms of the sampled per-pull-request tests.
+      - name: Stop capture and migration at every file operation
+        timeout-minutes: 4
+        env:
+          VAPOR_CAPTURE_EXHAUSTIVE: "1"
+        run: swift test --skip-build --filter VaporMacCaptureTests.CaptureExhaustiveTests
+
   detect-mac-changes:
     name: Detect macOS surface changes
     runs-on: ubuntu-latest
@@ -184,21 +210,22 @@ jobs:
   required:
     name: Required
     if: always()
-    needs: [core-linux, detect-mac-changes, macos-compile, ios-compile]
+    needs: [core-linux, capture-long-run, detect-mac-changes, macos-compile, ios-compile]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Check every build result
         env:
           CORE: ${{ needs.core-linux.result }}
+          LONG: ${{ needs.capture-long-run.result }}
           DETECT: ${{ needs.detect-mac-changes.result }}
           RUN_MAC: ${{ needs.detect-mac-changes.outputs.run_mac }}
           MAC: ${{ needs.macos-compile.result }}
           IOS: ${{ needs.ios-compile.result }}
         run: |
           set -euo pipefail
-          echo "core=$CORE detect=$DETECT run_mac=$RUN_MAC mac=$MAC ios=$IOS"
-          [[ "$CORE" == success && "$DETECT" == success ]]
+          echo "core=$CORE long=$LONG detect=$DETECT run_mac=$RUN_MAC mac=$MAC ios=$IOS"
+          [[ "$CORE" == success && "$LONG" == success && "$DETECT" == success ]]
           if [[ "$RUN_MAC" == false ]]; then
             [[ "$MAC" == skipped && "$IOS" == skipped ]]
           else

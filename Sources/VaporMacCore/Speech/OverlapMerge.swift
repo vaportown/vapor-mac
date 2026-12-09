@@ -4,11 +4,17 @@
 // `[window.startMs, window.endMs)` was heard by both. The algorithm:
 //
 // 1. The left segment's words before its first word whose midpoint is in the window, and the
-//    right segment's words from its first word whose midpoint is at or after the window's
-//    end, are kept exactly as they are, in their own order, whatever their times say.
+//    right segment's words from its second word on, starting at the first whose midpoint is
+//    at or after the window's end, are kept exactly as they are, in their own order, whatever
+//    their times say. The right segment's first word always joins the window's words: its
+//    audio starts in the window.
 // 2. The words between, from each side, are aligned by the longest common subsequence of
 //    their spellings (lower case, letters and digits), where two words may pair only if
-//    their midpoints are within `tolerance` (200 ms) of each other.
+//    their midpoints are within `tolerance` (200 ms) of each other. One exception: when the
+//    right segment's first word is timed past the window and after the word that follows
+//    it, its time is the recogniser's mistake, so it pairs by spelling alone, and the left
+//    side's copy of that pair is the one kept. A first word timed past the window but in
+//    order is taken at its time: it may be a word the left side never heard.
 // 3. If at least half of the shorter side pairs, the alignment is confident: each pair is
 //    one word, taken from the side that holds it farther from that segment's edge, and every
 //    unpaired word of either side is kept.
@@ -63,14 +69,19 @@ public enum OverlapMerge {
     /// Merges `left` and `right`, which both heard `window`.
     public static func merge(_ left: [SpokenWord], _ right: [SpokenWord], window: (startMs: Int64, endMs: Int64)) -> Result {
         let leftSplit = left.firstIndex { $0.midMs >= window.startMs } ?? left.endIndex
-        let rightSplit = right.firstIndex { $0.midMs >= window.endMs } ?? right.endIndex
+        let rightSplit = right.indices.dropFirst().first { right[$0].midMs >= window.endMs } ?? right.endIndex
         let a = Array(left[leftSplit...]), b = Array(right[..<rightSplit])
-        let pairs = align(a, b)
+        let lateFirst = right.count >= 2 && right[0].midMs >= window.endMs && right[0].midMs > right[1].midMs
+        let pairs = align(a, b, lateFirst: lateFirst)
         let shorter = min(a.count, b.count)
         let confident = shorter == 0 || pairs.count * 2 >= shorter
         var dropLeft = Set<Int>(), dropRight = Set<Int>()
         if confident {
             for (pi, pj) in pairs {
+                if lateFirst, pj == 0 {
+                    dropRight.insert(pj)
+                    continue
+                }
                 let fromLeftEdge = window.endMs - a[pi].midMs
                 let fromRightEdge = b[pj].midMs - window.startMs
                 if fromLeftEdge >= fromRightEdge { dropRight.insert(pj) } else { dropLeft.insert(pi) }
@@ -106,11 +117,12 @@ public enum OverlapMerge {
     }
 
     /// Index pairs of the longest common subsequence of `a` and `b` under the pairing rule.
-    static func align(_ a: [SpokenWord], _ b: [SpokenWord]) -> [(Int, Int)] {
+    /// With `lateFirst`, `b`'s first word pairs by spelling alone.
+    static func align(_ a: [SpokenWord], _ b: [SpokenWord], lateFirst: Bool = false) -> [(Int, Int)] {
         guard !a.isEmpty, !b.isEmpty else { return [] }
         let ka = a.map(\.matchKey), kb = b.map(\.matchKey)
         func pairs(_ i: Int, _ j: Int) -> Bool {
-            ka[i] == kb[j] && abs(a[i].midMs - b[j].midMs) <= tolerance
+            ka[i] == kb[j] && ((lateFirst && j == 0) || abs(a[i].midMs - b[j].midMs) <= tolerance)
         }
         let width = b.count + 1
         var table = [Int](repeating: 0, count: (a.count + 1) * width)
