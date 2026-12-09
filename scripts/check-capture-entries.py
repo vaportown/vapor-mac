@@ -12,8 +12,9 @@ Comments are not removed, so a comment cannot hide a pinned word.
 Run with --binary PATH (the built app bundle, or one file), it lists the audio capture symbols
 that every Mach-O file under PATH imports (`nm -u`) and compares them, file by file, with the
 pinned lists, which do not depend on how the source spells them. In every file but the app's
-main executable, the run-time lookups (`dlsym`, `NSClassFromString`, `objc_getClass`,
-`objc_lookUpClass`) count as capture symbols too, since a bundled helper could reach a capture
+main executable, the run-time lookups (`dlopen`, `dlsym`, `NSClassFromString`,
+`NSSelectorFromString`, `NSProtocolFromString`, `objc_getClass`, `objc_getRequiredClass`,
+`objc_getMetaClass`, `objc_lookUpClass`) count as capture symbols too, since a bundled helper could reach a capture
 class through them without importing it. The speech service's executable,
 Contents/XPCServices/VaporSpeech.xpc, imports none of them: it cannot record in this build.
 
@@ -222,7 +223,8 @@ CAPTURE_SYMBOL = re.compile(
     r"|SCStream|SCShareableContent|SCContentFilter|SFSpeech|CFBundleGetFunctionPointer|CFBundleGetDataPointer"
     r"|NSSpeechRecognizer|SHManagedSession")
 # Run-time lookups, which count as capture symbols in every file but the main executable.
-RUNTIME_LOOKUP = re.compile(r"^_(?:dlsym|NSClassFromString|objc_getClass|objc_lookUpClass)$")
+RUNTIME_LOOKUP = re.compile(r"^_(?:dlsym|dlopen|NSClassFromString|NSSelectorFromString|NSProtocolFromString|objc_getClass"
+                            r"|objc_getRequiredClass|objc_getMetaClass|objc_lookUpClass)$")
 MAIN_EXECUTABLE = "Contents/MacOS/Vapor"
 SPEECH_EXECUTABLE = "Contents/XPCServices/VaporSpeech.xpc/Contents/MacOS/VaporSpeech"
 SYMBOL_LABEL = "capture symbols"

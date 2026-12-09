@@ -11,15 +11,19 @@ What it checks:
   Info.plist keys of Resources/SpeechService/Info.plist and nothing else: bundle id
   town.vapor.mac.speech, package type XPC!, ServiceType Application, JoinExistingSession, and
   the app's versions, minimum system, and microphone usage string.
-- Its executable hands the process to xpc_main, links only system libraries, keeps no build
-  path, and imports no audio capture symbol and no run-time lookup.
+- Its executable hands the process to xpc_main, keeps no build path, links exactly the libraries
+  of LIBRARIES (no audio, speech, or screen capture framework: the capture set is added by a
+  reviewed change when the service records), imports no audio capture symbol and no run-time
+  lookup, and names no selector that loads a bundle or looks a class up in one.
 - It is signed with the hardened runtime, exactly the entitlements of
   Resources/SpeechService/VaporSpeech.entitlements, and two launch constraints: its parent is
   launchd (is-init-proc), and its responsible process is Vapor (team and signing identifier in
   a Developer ID build; the signing identifier alone ad hoc, which has no team).
 - No com.apple.security.cs.* entitlement, in the committed files or in any signed Mach-O file of
   the bundle.
-- A Developer ID signed bundle holds none of the debug builds' requirement strings.
+- The service is signed the way the app is: both ad hoc, or both Developer ID by the team. A
+  Developer ID signed bundle holds none of the debug builds' requirement strings, and holds the
+  release ones: the service requires the app's, the app requires the service's.
 
 What it cannot check without Apple's systems or a run: that the kernel refuses a direct launch
 (scripts/speech-service-real-mac-checks.sh does, on a signed build), notarization, and the
@@ -44,6 +48,19 @@ EXCEPTION = "com.apple.security.cs."
 # The keys the template sets, and the ones bundle-app.sh copies from the app's Info.plist.
 COPIED = ("CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion", "NSMicrophoneUsageDescription")
 SERVICE_ENTITLEMENTS = {"com.apple.security.device.audio-input", "com.apple.security.application-groups"}
+# The libraries the service links today, exactly: libSystem, libobjc, Foundation and CryptoKit,
+# and the Swift runtime. A build may link fewer (CoreFoundation is a release-only link).
+LIBRARIES = {
+    "/usr/lib/libSystem.B.dylib", "/usr/lib/libobjc.A.dylib",
+    "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
+    "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
+    "/System/Library/Frameworks/CryptoKit.framework/Versions/A/CryptoKit",
+} | {f"/usr/lib/swift/libswift{name}.dylib" for name in ("Core", "CoreFoundation", "Darwin", "Dispatch", "IOKit", "ObjectiveC", "XPC", "os")}
+# Selectors that load a bundle's code or look a class up in one: with `NSBundle`, which the
+# service imports for its own Info.plist, they would reach a capture framework by path.
+BUNDLE_LOADING = {"load", "loadAndReturnError:", "preflightAndReturnError:", "classNamed:", "principalClass", "bundleWithPath:",
+                  "bundleWithURL:", "bundleWithIdentifier:", "initWithPath:", "initWithURL:", "allBundles", "allFrameworks"}
+REQUIREMENTS = ROOT / "Sources/VaporSpeechXPC/SpeechServiceRequirement.swift"
 MACH_O_MAGIC = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"}
 
 
@@ -196,12 +213,35 @@ def signing_mode(facts):
     return None
 
 
-def check_bundle(app, root=ROOT, display=None, entitlements_of=None, nm=None, otool=None):
+def release_requirements(source=REQUIREMENTS):
+    """The Developer ID requirement strings, as the Swift source spells them: (app's, service's)."""
+    text = pathlib.Path(source).read_text(encoding="utf-8")
+    found = {}
+    for name in ("appDeveloperID", "serviceDeveloperID"):
+        match = re.search(r"static let " + name + r' = "((?:[^"\\]|\\.)*)"', text)
+        if not match:
+            raise ValueError(f"{name} is not a plain string literal in {source}")
+        found[name] = match.group(1).replace('\\"', '"').encode()
+    return found["appDeveloperID"], found["serviceDeveloperID"]
+
+
+def selectors(text):
+    """The selector names in `otool -v -s __TEXT __objc_methname` output."""
+    out = set()
+    for line in text.splitlines():
+        fields = line.split(None, 1)
+        if len(fields) == 2 and re.fullmatch(r"[0-9a-fA-F]{8,16}", fields[0]):
+            out.add(fields[1].strip())
+    return out
+
+
+def check_bundle(app, root=ROOT, display=None, entitlements_of=None, nm=None, otool=None, methnames=None):
     """Problems with a built app. The callables stand in for codesign, nm, and otool in tests."""
     display = display or codesign_display
     entitlements_of = entitlements_of or signed_entitlements
     nm = nm or (lambda path: run(["nm", "-u", "-j", "-arch", "all", str(path)]).stdout)
     otool = otool or (lambda path: run(["otool", "-l", str(path)]).stdout)
+    methnames = methnames or (lambda path: run(["otool", "-v", "-s", "__TEXT", "__objc_methname", str(path)]).stdout)
     app = pathlib.Path(app)
     service = app / SERVICE_PATH
     problems = []
@@ -232,14 +272,20 @@ def check_bundle(app, root=ROOT, display=None, entitlements_of=None, nm=None, ot
     for kind, value in load_commands(otool(executable)):
         if kind == "LC_RPATH" and (".build/" in value or ".xctoolchain/" in value):
             problems.append(f"the service's executable keeps the build path {value}")
-        if kind != "LC_RPATH" and not value.startswith(("/usr/lib/", "/System/Library/")):
-            problems.append(f"the service's executable links {value}, which is not a system library")
+        if kind != "LC_RPATH" and value not in LIBRARIES:
+            problems.append(f"the service's executable links {value}, which is not one of its libraries")
+    loading = selectors(methnames(executable)) & BUNDLE_LOADING
+    if loading:
+        problems.append(f"the service's executable names selectors that load bundles or look classes up: {sorted(loading)}")
 
     # The signature.
     facts = parse_display(display(service))
     mode = signing_mode(facts)
     if mode is None:
         problems.append(f"the service is neither ad hoc nor Developer ID signed by {TEAM}")
+    app_mode = signing_mode(parse_display(display(app)))
+    if app_mode != mode:
+        problems.append(f"the service is signed {mode or 'otherwise'} in an app signed {app_mode or 'otherwise'}")
     if facts["identifier"] != SERVICE_ID:
         problems.append(f"the service is signed as {facts['identifier']!r}, expected {SERVICE_ID!r}")
     if not facts["runtime"]:
@@ -255,11 +301,18 @@ def check_bundle(app, root=ROOT, display=None, entitlements_of=None, nm=None, ot
     if facts["constraints"] != expected_constraints:
         problems.append(f"the service's launch constraints are {facts['constraints']!r}, expected {expected_constraints!r}")
 
-    # Every signed Mach-O file: no exception entitlement. A Developer ID build: no debug requirement.
-    for name, path in mach_o_files(app).items():
+    # Every signed Mach-O file: no exception entitlement. A Developer ID build: no debug
+    # requirement anywhere, and the release requirement each end checks the other with.
+    files = mach_o_files(app)
+    for name, path in files.items():
         problems += exceptions(entitlements_of(path), name)
-        if mode == "developer-id" and DEBUG_MARKER in path.read_bytes():
+        if "developer-id" in (mode, app_mode) and DEBUG_MARKER in path.read_bytes():
             problems.append(f"{name} holds a debug build's requirement in a Developer ID build")
+    if "developer-id" in (mode, app_mode):
+        app_requirement, service_requirement = release_requirements(root / "Sources/VaporSpeechXPC/SpeechServiceRequirement.swift")
+        for name, requirement, what in [(EXECUTABLE, app_requirement, "the app's"), ("Contents/MacOS/Vapor", service_requirement, "the service's")]:
+            if name not in files or requirement not in files[name].read_bytes():
+                problems.append(f"{name} lacks {what} release requirement in a Developer ID build")
     problems += exceptions(entitlements_of(app), "Vapor.app")
     return problems
 

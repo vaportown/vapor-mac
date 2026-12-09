@@ -16,6 +16,14 @@
 #   3. Run directly from a shell, the service is killed by the kernel for its launch
 #      constraints: exit by SIGKILL, with a "launch constraint" line in the log.
 #   4. Copied out of the app and run directly, the same.
+#   5. Copied into another app's Contents/XPCServices and reached by that app (a small host
+#      compiled here, signed ad hoc as town.example.speech-host, with no window): launchd is
+#      the service's parent there, so only the responsible-process constraint can refuse it.
+#      The host must get no reply, and the log must name the launch constraint.
+#
+# By hand, after the app connects to the service: from a shell in Vapor's terminal, a child of
+# Vapor, call xpc_connection_create("town.vapor.mac.speech") (the host from step 5 does) and
+# note whether the lookup is inherited; if it is, the code requirement is what refuses it.
 #
 # What it cannot check yet: that Vapor reaches the service and the service refuses another
 # process (the app does not connect to it yet), recording, and the app group's container
@@ -76,6 +84,58 @@ COPY="$(mktemp -d "${TMPDIR:-/tmp}/vapor-speech-copy.XXXXXX")"
 trap 'rm -rf "$COPY"' EXIT
 cp -R "$SERVICE" "$COPY/"
 direct_run "copied out and run directly" "$COPY/VaporSpeech.xpc/Contents/MacOS/VaporSpeech"
+
+# 5. Another app's copy, reached through launchd.
+HOST="$COPY/SpeechHost.app"
+mkdir -p "$HOST/Contents/MacOS" "$HOST/Contents/XPCServices"
+cp -R "$SERVICE" "$HOST/Contents/XPCServices/"
+cat > "$HOST/Contents/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>town.example.speech-host</string>
+  <key>CFBundleExecutable</key><string>SpeechHost</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>LSBackgroundOnly</key><true/>
+</dict></plist>
+PLIST
+cat > "$COPY/host.c" <<'C'
+#include <stdio.h>
+#include <xpc/xpc.h>
+int main(void) {
+    xpc_connection_t connection = xpc_connection_create("town.vapor.mac.speech", NULL);
+    xpc_connection_set_event_handler(connection, ^(xpc_object_t event) { (void)event; });
+    xpc_connection_activate(connection);
+    xpc_object_t message = xpc_dictionary_create(NULL, NULL, 0);
+    xpc_dictionary_set_string(message, "line", "{\"kind\":\"hello\",\"protocol\":1,\"build\":\"0\"}");
+    xpc_object_t reply = xpc_connection_send_message_with_reply_sync(connection, message);
+    if (xpc_get_type(reply) == XPC_TYPE_ERROR) {
+        printf("%s\n", xpc_dictionary_get_string(reply, XPC_ERROR_KEY_DESCRIPTION));
+        return 3;
+    }
+    printf("reply\n");
+    return 0;
+}
+C
+xcrun clang -fblocks -o "$HOST/Contents/MacOS/SpeechHost" "$COPY/host.c"
+codesign --force --sign - --identifier town.example.speech-host "$HOST"
+since="$(date '+%Y-%m-%d %H:%M:%S')"
+set +e
+host_output="$("$HOST/Contents/MacOS/SpeechHost" 2>&1)"
+host_status=$?
+set -e
+if [[ "$host_status" -eq 3 ]]; then
+  pass "another app's copy: no reply ($host_output)"
+else
+  fail "another app's copy: exit status $host_status ($host_output), expected no reply"
+fi
+sleep 2
+if log show --style compact --start "$since" --predicate 'sender == "AppleMobileFileIntegrity" OR process == "kernel" OR process == "launchd"' 2>/dev/null \
+    | grep -i 'launch constraint' | grep -qi 'VaporSpeech\|town.vapor.mac.speech'; then
+  pass "another app's copy: the log names the service's launch constraint"
+else
+  fail "another app's copy: no launch constraint line for the service in the log (it may need admin rights to read)"
+fi
 
 if [[ "$failures" -eq 0 ]]; then
   echo "speech service real-Mac checks: all passed"

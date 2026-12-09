@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import Security
 import XPC
 @testable import VaporSpeechCore
 @testable import VaporSpeechXPC
@@ -95,8 +96,23 @@ final class SpeechXPCServiceTests: XCTestCase {
 
     // MARK: The requirement
 
+    /// Both release requirements, and the debug ones, compile with the system's requirement
+    /// language, offline: so a peer refused below failed the requirement, not its parsing. That a
+    /// real Developer ID signature satisfies them needs a signed build (the real-Mac script).
+    func testTheRequirementsCompile() {
+        for text in [SpeechServiceRequirement.appDeveloperID, SpeechServiceRequirement.serviceDeveloperID,
+                     SpeechServiceRequirement.app, SpeechServiceRequirement.service] {
+            var requirement: SecRequirement?
+            XCTAssertEqual(SecRequirementCreateWithString(text as CFString, [], &requirement), errSecSuccess, text)
+            XCTAssertNotNil(requirement)
+        }
+        var invalid: SecRequirement?
+        XCTAssertNotEqual(SecRequirementCreateWithString("this is not a requirement" as CFString, [], &invalid), errSecSuccess)
+    }
+
     func testAPeerThatFailsTheRequirementIsRefused() {
-        // The release requirement names Vapor's Developer ID, which this test process lacks.
+        // The release requirement names Vapor's Developer ID, which this test process lacks. It
+        // compiles (testTheRequirementsCompile), so the refusal is the system's check of the peer.
         let rig = ServiceRig(requirement: SpeechServiceRequirement.appDeveloperID)
         let peer = rig.peer()
         peer.send(.hello(version: 1, capability: nil, build: "7"))

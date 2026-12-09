@@ -196,6 +196,31 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertIn("environment: Sources/VaporSpeechXPC/SpeechServiceProcess.swift is not listed",
                       problems_with(entries.SPEECH_PROCESS, '\nlet planted = ProcessInfo.processInfo.environment["X"]\n'))
 
+    def test_the_new_run_time_lookups_are_caught(self):
+        main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
+        for planted in ["_dlopen", "_NSSelectorFromString", "_NSProtocolFromString", "_objc_getRequiredClass", "_objc_getMetaClass"]:
+            with self.subTest(planted):
+                self.assertIn(f"capture symbols in {entries.SPEECH_EXECUTABLE}: {planted} is not listed",
+                              entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: planted + "\n"}))
+
+    def test_a_bundle_listing_without_the_main_executable_fails(self):
+        sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
+        found = entries.scan_symbols({sparkle: "_dlsym\n_NSClassFromString\n"})
+        self.assertIn(f"capture symbols in {entries.MAIN_EXECUTABLE}: _OBJC_CLASS_$_AVAudioEngine is listed but no longer found", found)
+
+    def test_url_types_in_the_service_info_plist_are_caught(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            for name in ["scripts/bundle-app.sh", "ios/Info.plist", entries.SERVICE_PLIST]:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes((ROOT / name).read_bytes())
+            self.assertEqual(entries.scan_plists(root), [])
+            service = entries.plistlib.loads((root / entries.SERVICE_PLIST).read_bytes())
+            service["CFBundleURLTypes"] = [{"CFBundleURLSchemes": ["vapor-speech"]}]
+            (root / entries.SERVICE_PLIST).write_bytes(entries.plistlib.dumps(service))
+            found = entries.scan_plists(root)
+            self.assertIn("speech service Info.plist keys: CFBundleURLTypes is not listed", found)
+
     def test_capture_symbols_are_read_from_nm(self):
         listing = "_OBJC_CLASS_$_AVAudioEngine\n_OBJC_CLASS_$_NSView\n_AudioQueueNewInput\n_objc_msgSend\n"
         self.assertEqual(entries.capture_symbols(listing), {"_OBJC_CLASS_$_AVAudioEngine", "_AudioQueueNewInput"})

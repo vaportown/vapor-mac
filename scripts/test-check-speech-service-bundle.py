@@ -54,6 +54,15 @@ DEVELOPER_ID = (HEAD.replace("(adhoc,runtime)", "(runtime)").replace("Signature=
                 .replace("TeamIdentifier=not set", "Authority=Developer ID Application: Example (8AAP53VTW3)\n"
                          "Authority=Developer ID Certification Authority\nAuthority=Apple Root CA\nTeamIdentifier=8AAP53VTW3")
                 + PARENT + TEAM_RESPONSIBLE)
+# `otool -v -s __TEXT __objc_methname` of today's release service, trimmed.
+METHNAMES = """VaporSpeech:
+Contents of (__TEXT,__objc_methname) section
+000000010009c5b6  class
+000000010009c8f2  mainBundle
+000000010009c9f9  path
+000000010009ca27  performSelector:
+000000010009cb44  respondsToSelector:
+"""
 NM = "_xpc_main\n_xpc_connection_set_peer_code_signing_requirement\n_objc_msgSend\n"
 OTOOL = """Load command 12
           cmd LC_LOAD_DYLIB
@@ -61,6 +70,9 @@ OTOOL = """Load command 12
 Load command 13
           cmd LC_LOAD_DYLIB
          name /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (offset 24)
+Load command 14
+          cmd LC_LOAD_DYLIB
+         name /usr/lib/swift/libswiftXPC.dylib (offset 24)
 """
 
 
@@ -83,16 +95,25 @@ class Bundle:
         self.info = info
         self.write_info()
         self.display = ADHOC
+        self.app_display = None  # the service's, unless a test signs the app otherwise
+        self.methnames = METHNAMES
         self.entitlements = {str(service): check.load(ROOT / "Resources/SpeechService/VaporSpeech.entitlements")}
         self.nm, self.otool = NM, OTOOL
+
+    def sign_developer_id(self):
+        """Developer ID: both displays, and each executable holding the requirement it checks."""
+        self.display = DEVELOPER_ID
+        app_requirement, service_requirement = check.release_requirements()
+        (self.app / check.EXECUTABLE).write_bytes(b"\xcf\xfa\xed\xfe" + bytes(28) + app_requirement)
+        (self.app / "Contents/MacOS/Vapor").write_bytes(b"\xcf\xfa\xed\xfe" + bytes(28) + service_requirement)
 
     def write_info(self):
         (self.app / check.SERVICE_PATH / "Contents/Info.plist").write_bytes(plistlib.dumps(self.info))
 
     def problems(self):
-        return check.check_bundle(self.app, display=lambda _: self.display,
+        return check.check_bundle(self.app, display=lambda path: self.app_display if path == self.app and self.app_display else self.display,
                                   entitlements_of=lambda path: self.entitlements.get(str(path), {}),
-                                  nm=lambda _: self.nm, otool=lambda _: self.otool)
+                                  nm=lambda _: self.nm, otool=lambda _: self.otool, methnames=lambda _: self.methnames)
 
 
 class SpeechServiceBundleTests(unittest.TestCase):
@@ -116,7 +137,7 @@ class SpeechServiceBundleTests(unittest.TestCase):
 
     def test_an_ad_hoc_and_a_developer_id_bundle_pass(self):
         self.assertEqual(self.bundle.problems(), [])
-        self.bundle.display = DEVELOPER_ID
+        self.bundle.sign_developer_id()
         self.assertEqual(self.bundle.problems(), [])
 
     def test_a_missing_or_wrong_constraint_fails(self):
@@ -157,11 +178,40 @@ class SpeechServiceBundleTests(unittest.TestCase):
         self.assertTrue(any("signed entitlements" in problem for problem in self.bundle.problems()))
 
     def test_a_debug_requirement_in_a_developer_id_build_fails(self):
-        self.bundle.display = DEVELOPER_ID
-        (self.bundle.app / check.EXECUTABLE).write_bytes(b"\xcf\xfa\xed\xfe" + bytes(28) + b'identifier "x" ' + check.DEBUG_MARKER)
+        self.bundle.sign_developer_id()
+        executable = self.bundle.app / check.EXECUTABLE
+        executable.write_bytes(executable.read_bytes() + b' identifier "x" ' + check.DEBUG_MARKER)
         self.assertEqual(self.bundle.problems(), [f"{check.EXECUTABLE} holds a debug build's requirement in a Developer ID build"])
         self.bundle.display = ADHOC
         self.assertEqual(self.bundle.problems(), [])
+
+    def test_a_developer_id_build_needs_the_release_requirements(self):
+        app_requirement, service_requirement = check.release_requirements()
+        for name, kept in [(check.EXECUTABLE, service_requirement), ("Contents/MacOS/Vapor", app_requirement)]:
+            with self.subTest(name):
+                self.bundle.sign_developer_id()
+                # The other end's string alone, or an identifier-only requirement without the marker.
+                (self.bundle.app / name).write_bytes(b"\xcf\xfa\xed\xfe" + bytes(28) + kept + b' identifier "town.vapor.mac"')
+                what = "the app's" if name == check.EXECUTABLE else "the service's"
+                self.assertEqual(self.bundle.problems(), [f"{name} lacks {what} release requirement in a Developer ID build"])
+
+    def test_the_service_is_signed_the_way_the_app_is(self):
+        self.bundle.sign_developer_id()
+        self.bundle.display = ADHOC
+        self.bundle.app_display = DEVELOPER_ID
+        self.assertIn("the service is signed adhoc in an app signed developer-id", self.bundle.problems())
+        self.bundle.display = DEVELOPER_ID
+        self.bundle.app_display = ADHOC
+        self.assertIn("the service is signed developer-id in an app signed adhoc", self.bundle.problems())
+        self.bundle.app_display = ADHOC.replace("Signature=adhoc\n", "").replace("(adhoc,runtime)", "(runtime)")
+        self.assertIn("the service is signed developer-id in an app signed otherwise", self.bundle.problems())
+
+    def test_a_developer_id_team_without_a_developer_id_authority_fails(self):
+        self.bundle.sign_developer_id()
+        self.bundle.display = DEVELOPER_ID.replace("Authority=Developer ID Application: Example (8AAP53VTW3)",
+                                                   "Authority=Apple Development: Example (8AAP53VTW3)")
+        self.bundle.app_display = DEVELOPER_ID
+        self.assertIn("the service is neither ad hoc nor Developer ID signed by 8AAP53VTW3", self.bundle.problems())
 
     def test_the_executable_is_checked(self):
         for nm, otool, problem in [
@@ -171,12 +221,35 @@ class SpeechServiceBundleTests(unittest.TestCase):
              "the service's executable imports capture symbols or run-time lookups: ['_OBJC_CLASS_$_AVAudioEngine']"),
             (NM, OTOOL + "Load command 14\n          cmd LC_RPATH\n         path /work/.build/out/Products/Release (offset 12)\n",
              "the service's executable keeps the build path /work/.build/out/Products/Release"),
-            (NM, OTOOL + "Load command 14\n          cmd LC_LOAD_DYLIB\n         name @rpath/libAppCore.dylib (offset 24)\n",
-             "the service's executable links @rpath/libAppCore.dylib, which is not a system library"),
+            (NM, OTOOL + "Load command 15\n          cmd LC_LOAD_DYLIB\n         name @rpath/libAppCore.dylib (offset 24)\n",
+             "the service's executable links @rpath/libAppCore.dylib, which is not one of its libraries"),
+            *[(NM, OTOOL + f"Load command 15\n          cmd LC_LOAD_DYLIB\n         name {framework} (offset 24)\n",
+               f"the service's executable links {framework}, which is not one of its libraries")
+              for framework in ["/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio",
+                                "/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox",
+                                "/System/Library/Frameworks/Speech.framework/Versions/A/Speech",
+                                "/System/Library/Frameworks/ScreenCaptureKit.framework/Versions/A/ScreenCaptureKit",
+                                "/usr/lib/swift/libswiftAVFoundation.dylib"]],
+            *[(NM + planted + "\n", OTOOL, f"the service's executable imports capture symbols or run-time lookups: ['{planted}']")
+              for planted in ["_dlopen", "_NSSelectorFromString", "_NSProtocolFromString", "_objc_getRequiredClass", "_objc_getMetaClass"]],
         ]:
             with self.subTest(problem):
                 self.bundle.nm, self.bundle.otool = nm, otool
                 self.assertEqual(self.bundle.problems(), [problem])
+
+    def test_bundle_loading_selectors_fail(self):
+        for selector in ["load", "loadAndReturnError:", "classNamed:", "principalClass", "bundleWithPath:", "initWithURL:"]:
+            with self.subTest(selector):
+                self.bundle.methnames = METHNAMES + f"000000010009cc18  {selector}\n"
+                self.assertEqual(self.bundle.problems(),
+                                 [f"the service's executable names selectors that load bundles or look classes up: ['{selector}']"])
+
+    def test_the_release_requirements_are_read_from_the_source(self):
+        app_requirement, service_requirement = check.release_requirements()
+        self.assertTrue(app_requirement.startswith(b'anchor apple generic and identifier "town.vapor.mac" and '))
+        self.assertTrue(service_requirement.startswith(b'anchor apple generic and identifier "town.vapor.mac.speech" and '))
+        self.assertIn(b'certificate leaf[subject.OU] = "8AAP53VTW3"', app_requirement)
+        self.assertIn(b'certificate leaf[subject.OU] = "8AAP53VTW3"', service_requirement)
 
     def test_the_layout_and_info_plist_are_checked(self):
         other = self.bundle.app / "Contents/XPCServices/Other.xpc"
@@ -224,6 +297,17 @@ class SpeechServiceBundleTests(unittest.TestCase):
             edit("SpeechService/launch-responsible.plist", lambda value: value.update({"team-identifier": check.TEAM}))
             edit("SpeechService/Info.plist", lambda value: value["XPCService"].update({"JoinExistingSession": False}))
             self.assertEqual(len(check.check_repo(root)), 1)
+            edit("SpeechService/Info.plist", lambda value: value["XPCService"].update({"JoinExistingSession": True}))
+            edit("SpeechService/Info.plist", lambda value: value.update({"CFBundleURLTypes": [{"CFBundleURLSchemes": ["vapor-speech"]}]}))
+            self.assertEqual(check.check_repo(root), ["Info.plist names URL or document types"])
+            edit("SpeechService/Info.plist", lambda value: value.pop("CFBundleURLTypes"))
+            edit("SpeechService/Info.plist", lambda value: value.update({"CFBundleDocumentTypes": []}))
+            self.assertEqual(check.check_repo(root), ["Info.plist names URL or document types"])
+            edit("SpeechService/Info.plist", lambda value: value.pop("CFBundleDocumentTypes"))
+            # A non-exception entitlement the service does not need.
+            edit("SpeechService/VaporSpeech.entitlements", lambda value: value.update({"com.apple.security.network.client": True}))
+            self.assertEqual(len(check.check_repo(root)), 1)
+            self.assertIn("com.apple.security.network.client", check.check_repo(root)[0])
 
 
 if __name__ == "__main__":
