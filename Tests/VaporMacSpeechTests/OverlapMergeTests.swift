@@ -83,6 +83,67 @@ final class OverlapMergeTests: XCTestCase {
         XCTAssertEqual(texts(result.words), ["a", "b", "c", "d"])
     }
 
+    /// The right segment's first word timed late, past the window and after the word that
+    /// follows it: the window comes out once, not twice.
+    func testALateFirstWordOnTheRightDoesNotRepeatTheWindow() {
+        let left = [word("a", 27_000, 27_300), word("b", 28_400, 28_700), word("c", 29_200, 29_500)]
+        let right = [word("b", 30_400, 30_700), word("c", 29_210, 29_490), word("d", 30_800, 31_100)]
+        XCTAssertEqual(texts(OverlapMerge.merge(left, right, window: (28_000, 30_000)).words), ["a", "b", "c", "d"])
+        // The right's first word alone in the window, timed after the word that follows it.
+        let alone = [word("x", 31_400, 31_700), word("d", 31_000, 31_300)]
+        let leftX = [word("a", 27_000, 27_300), word("x", 29_000, 29_300)]
+        XCTAssertEqual(texts(OverlapMerge.merge(leftX, alone, window: (28_000, 30_000)).words), ["a", "x", "d"])
+        // Timed past the window but in order, it may be a word the left never heard: kept.
+        let inOrder = [word("x", 30_500, 30_800), word("d", 31_000, 31_300)]
+        XCTAssertEqual(texts(OverlapMerge.merge(leftX, inOrder, window: (28_000, 30_000)).words), ["a", "x", "x", "d"])
+        // The left's copy is kept, at its own time.
+        XCTAssertEqual(OverlapMerge.merge(leftX, alone, window: (28_000, 30_000)).words[1], leftX[1])
+    }
+
+    /// Both sides heard the same words, a little off in time, and the right's first word is
+    /// timed late by any amount past the window and the word after it: no word comes out
+    /// more often than the larger of its counts in the two sides inside the window, and the
+    /// speech comes back word for word.
+    func testALateFirstWordNeverRepeatsAWord() {
+        property("merge-late-first-word") { rng in
+            let cut = rng.int64(22_000...30_000)
+            let window = (startMs: cut - 2_000, endMs: cut)
+            var truth: [SpokenWord] = []
+            var at = rng.int64(0...300)
+            while at < 40_000 {
+                let length = rng.int64(120...300)
+                truth.append(word(rng.pick(["the", "a", "so", "ship", "it"]), at, at + length))
+                at += length + rng.int64(200...600)
+            }
+            let inWindow = { (w: SpokenWord) in w.midMs >= window.startMs && w.midMs < window.endMs }
+            // Each side's copy is off by up to 50 ms, never across a window edge.
+            func heard(_ w: SpokenWord, _ rng: inout SeededGenerator) -> SpokenWord {
+                var w = w
+                let jitter = rng.int64(-50...50)
+                let moved = w.midMs + jitter
+                guard (moved >= window.startMs) == (w.midMs >= window.startMs), (moved >= window.endMs) == (w.midMs >= window.endMs)
+                else { return w }
+                w.startMs += jitter
+                w.endMs += jitter
+                return w
+            }
+            let left = truth.filter { $0.midMs < window.endMs }.map { heard($0, &rng) }
+            var right = truth.filter { $0.midMs >= window.startMs }.map { heard($0, &rng) }
+            guard right.count >= 2 else { return }
+            let late = max(window.endMs, right[1].endMs + 1) + rng.int64(0...3_000) - right[0].startMs
+            right[0].startMs += max(0, late)
+            right[0].endMs += max(0, late)
+            let result = OverlapMerge.merge(left, right, window: window)
+            func counts(_ words: [SpokenWord]) -> [String: Int] { Dictionary(grouping: words, by: \.text).mapValues(\.count) }
+            let outside = counts(truth.filter { !inWindow($0) }), insideLeft = counts(left.filter(inWindow))
+            let insideRight = counts(truth.filter(inWindow))
+            for (text, count) in counts(result.words) {
+                XCTAssertLessThanOrEqual(count, (outside[text] ?? 0) + max(insideLeft[text] ?? 0, insideRight[text] ?? 0), text)
+            }
+            XCTAssertEqual(texts(result.words), texts(truth), "the speech, word for word")
+        }
+    }
+
     func testSameSpellingFarApartIsNotAPair() {
         let left = [word("okay", 28_100, 28_300)]
         let right = [word("okay", 29_500, 29_800)]
@@ -196,7 +257,11 @@ final class OverlapMergeTests: XCTestCase {
         XCTAssertEqual(Set(result.words).count, result.words.count, "a word used twice", file: file, line: line)
         let index = timesByKey(result.words)
         for w in left + right {
-            XCTAssertTrue(keeps(w, in: index), "lost \(w.text) at \(w.startMs)", file: file, line: line)
+            // The right's first word, timed past the window and after the next word, pairs by
+            // spelling alone.
+            let lateFirst = w == right.first && right.count >= 2 && w.midMs >= window.endMs && w.midMs > right[1].midMs
+                && index[w.matchKey] != nil
+            XCTAssertTrue(lateFirst || keeps(w, in: index), "lost \(w.text) at \(w.startMs)", file: file, line: line)
         }
         return result
     }

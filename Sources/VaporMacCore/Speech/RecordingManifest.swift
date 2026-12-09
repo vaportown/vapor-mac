@@ -151,7 +151,8 @@ public enum ManifestRefusal: Error, Sendable, Equatable {
     case pieceIndex
     /// A piece that overlaps another, or (when writing) does not start at the end.
     case pieceRange
-    /// A piece longer than the maximum, or whose kind does not match its length.
+    /// A piece longer than the maximum, or whose kind does not match its length, or a
+    /// `capture_failed` line that says more was flushed than one piece at the recording's rate.
     case pieceLength
     /// A piece closed while the recording was not listening, beyond the audio flushed
     /// before a capture failure.
@@ -189,6 +190,10 @@ public enum ManifestDamage: Sendable, Equatable {
     case missing(sequences: ClosedRange<Int>)
     /// The line verified, but the recording's rules refused it.
     case refused(line: Int, sequence: Int, ManifestRefusal)
+    /// No line verifies, and the first line is the begin line of recording `id`: the folder
+    /// was renamed or moved. Reported once, in place of a damage entry for every line, and
+    /// the file is not written to.
+    case otherRecording(id: String)
     /// The line was kept, but it does not follow from the lines before it.
     case inconsistent(line: Int, sequence: Int, ManifestRefusal)
 }
@@ -356,6 +361,10 @@ public struct ManifestState: Sendable, Equatable {
             if recording.apply(.pieceClosed(samples: length)) != nil { return (nil, .pieceNotListening) }
             return (nil, range.from == endSample ? nil : .pieceRange)
         case .event(let event, _):
+            // The open piece holds at most one longest piece at the recording's own rate.
+            if case .captureFailed(let flushed) = event, let rate, flushed > ManifestFormat.maxPieceSamples(rate: rate) {
+                return (.pieceLength, nil)
+            }
             var recording = recording
             if let rejection = recording.apply(event.recordingEvent) { return (.event(rejection), nil) }
             return (nil, nil)
@@ -447,16 +456,30 @@ public struct ManifestState: Sendable, Equatable {
 /// before it may be written the same way after the `capture_failed` line, up to the
 /// `flushed` count that line gives, while the recording is interrupted, recovering, or
 /// paused. Either way the samples count as speech and the file's index is used, not skipped.
+///
+/// The capture code supplies the open piece's rate (it is in the audio file's header), so
+/// the piece gets its line even when the begin line is lost and no piece line verified; a
+/// rate that disagrees with a verified line is refused. It passes the indices of the audio
+/// files in the folder, and only the file at the next index, if it exists, gets a line:
+/// once, until the recording listens again.
 public struct ManifestWriter: Sendable, Equatable {
     /// A line ready to append: its bytes, and the writer it leaves once committed.
     public struct Prepared: Sendable, Equatable {
         public let bytes: [UInt8]
+        fileprivate let identity: ManifestIdentity
+        fileprivate let writer: UInt64
         fileprivate let base: Int
         fileprivate let entry: ManifestEntry
         fileprivate let nextPieceIndex: Int??
+        fileprivate let closesOpenPiece: Bool
     }
 
     public let identity: ManifestIdentity
+    /// Tells this writer apart from one made by another replay of the same file, so a line
+    /// prepared before a failed write and a new replay is never committed after it.
+    private let generation: UInt64
+    /// The open piece's line was written; no other until the recording listens again.
+    private var openPieceClosed = false
     public private(set) var state: ManifestState
     public private(set) var nextSequence: Int
     /// Piece indices any line names, damaged lines included.
@@ -468,6 +491,7 @@ public struct ManifestWriter: Sendable, Equatable {
     /// A writer for a new manifest in the folder of recording `identity`.
     public init(identity: ManifestIdentity) {
         self.identity = identity
+        generation = UInt64.random(in: 0 ... .max)
         state = ManifestState()
         nextSequence = 0
         nextPieceIndex = 0
@@ -481,9 +505,12 @@ public struct ManifestWriter: Sendable, Equatable {
     /// recover, discard, finish); once a verified piece line has given the rate, it can
     /// write everything else too. The capture code first cuts the file's torn tail,
     /// `result.tornTailBytes`, and nothing else.
+    /// A file whose lines all belong to another recording (`result.otherRecording`) is not
+    /// continued either.
     public init?(continuing result: ManifestReplay.Result, piecesOnDisk: some Sequence<Int> = [Int]()) {
         guard result.writable else { return nil }
         identity = result.identity
+        generation = UInt64.random(in: 0 ... .max)
         state = result.state
         nextSequence = result.nextSequence
         nextPieceIndex = ManifestRecovery.nextPieceIndex(seenInLines: result.pieceIndicesSeen, onDisk: piecesOnDisk)
@@ -502,12 +529,12 @@ public struct ManifestWriter: Sendable, Equatable {
             guard header.id == identity.id, nextSequence == 0 else { return .failure(.begin) }
         case .piece(let index, _, _, _, _):
             guard nextSequence > 0 else { return .failure(.begin) }
-            if openPiece, !indicesInLines.contains(index), index >= state.nextPieceIndex, index < (nextPieceIndex ?? .max) {
-                // The open piece's own audio file, on disk but named by no line.
-                next = .none
+            if openPiece {
+                // The open piece's own audio file, which `closeOpenPiece` checked is on disk.
+                next = .some(Self.after(max(index, (nextPieceIndex ?? .max) - 1)))
             } else {
                 guard let expected = nextPieceIndex, index == expected else { return .failure(.pieceIndex) }
-                next = .some(index + 1 > ManifestFormat.maxIndex ? nil : index + 1)
+                next = .some(Self.after(index))
             }
         default:
             guard nextSequence > 0 else { return .failure(.begin) }
@@ -519,18 +546,27 @@ public struct ManifestWriter: Sendable, Equatable {
             return .failure(.format)
         }
         if let refusal = state.refusal(appending: entry, checkingBounds: false) { return .failure(refusal) }
-        return .success(Prepared(bytes: bytes, base: nextSequence, entry: entry, nextPieceIndex: next))
+        return .success(Prepared(bytes: bytes, identity: identity, writer: generation, base: nextSequence, entry: entry,
+                                 nextPieceIndex: next, closesOpenPiece: openPiece))
     }
 
-    /// Records that `prepared`'s bytes are in the file. Refused when it was prepared from
-    /// another state of this writer.
+    /// The index after `index`, or nil past the cap.
+    private static func after(_ index: Int) -> Int? {
+        index >= ManifestFormat.maxIndex ? nil : index + 1
+    }
+
+    /// Records that `prepared`'s bytes are in the file. Refused when it was prepared by
+    /// another writer (another recording, or another replay of this file) or from another
+    /// state of this one.
     @discardableResult
     public mutating func commit(_ prepared: Prepared) -> Bool {
-        guard prepared.base == nextSequence else { return false }
+        guard prepared.identity == identity, prepared.writer == generation, prepared.base == nextSequence else { return false }
         state.apply(prepared.entry)
         nextSequence += 1
         if let next = prepared.nextPieceIndex { nextPieceIndex = next }
         if case .piece(let index, _, _, _, _) = prepared.entry { indicesInLines.insert(index) }
+        if prepared.closesOpenPiece { openPieceClosed = true }
+        if case .event(.resume, _) = prepared.entry { openPieceClosed = false }
         return true
     }
 
@@ -545,13 +581,21 @@ public struct ManifestWriter: Sendable, Equatable {
         }
     }
 
+    /// The index the open piece's audio file has: one past every index a line names.
+    public var openPieceIndex: Int {
+        max(indicesInLines.max() ?? -1, state.nextPieceIndex - 1) + 1
+    }
+
     /// The line for the open piece's audio that reached the disk: `flushedSamples` from the
-    /// end of the last piece, as a `stop` piece. `index` is the open piece's audio file's;
-    /// left out, it is the next index, as for a piece opened by this writer. A file found on
-    /// disk after a crash keeps its own index, which no line names.
-    public func closeOpenPiece(flushedSamples: Int64, index: Int? = nil, startedAtMs: Int64) -> Result<Prepared, ManifestRefusal> {
-        guard let index = index ?? nextPieceIndex else { return .failure(.pieceIndex) }
-        guard let rate = state.rate else { return .failure(.rate) }
+    /// end of the last piece, at `rate` (the audio file's), as a `stop` piece. The open
+    /// piece is the file at `openPieceIndex`; `piecesOnDisk` are the indices of the audio
+    /// files in the folder, and without that file there is no line. Refused a second time
+    /// until the recording listens again, and refused when `rate` is not the recording's.
+    public func closeOpenPiece(flushedSamples: Int64, rate: Int64, startedAtMs: Int64,
+                               piecesOnDisk: some Sequence<Int>) -> Result<Prepared, ManifestRefusal> {
+        let index = openPieceIndex
+        guard !openPieceClosed, index <= ManifestFormat.maxIndex, piecesOnDisk.contains(index) else { return .failure(.pieceIndex) }
+        if let known = state.rate, known != rate { return .failure(.rate) }
         let (end, overflow) = state.endSample.addingReportingOverflow(flushedSamples)
         guard flushedSamples > 0, !overflow else { return .failure(.pieceLength) }
         return prepare(.piece(index: index, range: SampleRange(state.endSample, end), kind: .stop, rate: rate, startedAtMs: startedAtMs),
@@ -587,9 +631,12 @@ public enum ManifestReplay {
         public var nextSequence: Int
         /// Piece indices named by any line, including lines that did not verify.
         public var pieceIndicesSeen: Set<Int>
+        /// The recording whose manifest this is, when no line verifies for this folder's and
+        /// the first line is another recording's begin: the folder was renamed or moved.
+        public var otherRecording: String?
 
         /// Whether a writer may continue this file.
-        public var writable: Bool { !newerFormat }
+        public var writable: Bool { !newerFormat && otherRecording == nil }
     }
 
     /// A line's place in the file.
@@ -700,8 +747,16 @@ public enum ManifestReplay {
                 damage.append(.inconsistent(line: item.line.number, sequence: item.sequence, inconsistency))
             }
         }
+        // Nothing verifies, and the first line is another recording's begin: one fact.
+        if accepted.isEmpty, newerKinds.isEmpty, let first = lines.first, let other = ManifestLine.otherRecording(bytes[first.range], identity: identity) {
+            return Result(identity: identity, state: state, damage: [.otherRecording(id: other)], tornTailBytes: tornTailBytes,
+                          newerFormat: false, nextSequence: 0, pieceIndicesSeen: seen, otherRecording: other)
+        }
+        // With no line verified, each damaged line still took a sequence number: the next line
+        // follows them, and no new first line goes into a file that has one.
+        let next = accepted.isEmpty ? lines.count : expected
         return Result(identity: identity, state: state, damage: damage, tornTailBytes: tornTailBytes, newerFormat: newer,
-                      nextSequence: expected, pieceIndicesSeen: seen)
+                      nextSequence: next, pieceIndicesSeen: seen)
     }
 }
 
@@ -858,6 +913,18 @@ public enum ManifestLine {
             return .newerKind
         }
         return c.atEnd ? .entry(sequence: Int(sequence), entry) : damaged
+    }
+
+    /// The id of the recording whose begin line `line` is, when that is not `identity`'s: the
+    /// line verifies with the id it names.
+    static func otherRecording(_ line: ArraySlice<UInt8>, identity: ManifestIdentity) -> String? {
+        guard line.count <= ManifestFormat.maxLineBytes else { return nil }
+        var c = Cursor(bytes: line)
+        guard c.literal("{\"s\":0,\"t\":\"begin\""), c.key("v"), c.number() != nil, c.key("id"), let id = c.string(),
+              validId(id), id != identity.id
+        else { return nil }
+        if case .entry(0, .begin) = verify(line, identity: ManifestIdentity(id)) { return id }
+        return nil
     }
 
     /// `rec_` and 1 to 40 letters or digits.
