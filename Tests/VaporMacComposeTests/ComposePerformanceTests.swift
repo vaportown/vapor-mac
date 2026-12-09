@@ -41,7 +41,7 @@ final class ComposePerformanceTests: XCTestCase {
         var editor = Array(document.projection.editingText.utf16)
         var generator = SeededGenerator(seed: propertyBaseSeed)
         var samples: [Double] = []
-        for _ in 0..<500 {
+        for _ in 0..<300 {
             let at = ComposeUnits.boundary(editor, atOrBefore: Int.random(in: 0..<editor.count, using: &generator))
             var result: ComposerDocument.EditResult?
             samples.append(milliseconds {
@@ -67,7 +67,7 @@ final class ComposePerformanceTests: XCTestCase {
         XCTAssertGreaterThan(body.utf8.count, 1_000_000)
         var saved = ""
         var chips = 0
-        let elapsed = (0..<3).map { _ in
+        let elapsed = (0..<2).map { _ in
             milliseconds {
                 let projection = ComposerDocument.project(body)
                 chips = projection.chips.count

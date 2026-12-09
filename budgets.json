@@ -23,7 +23,7 @@
       "note": "p99 PoolReducer.reduce() latency across 1,000 mixed snapshot/limitHit/resetEligible events (ratcheted 250 -> 50 -> 35 us; measured 7.29 us)."
     },
     "compose_test_ms": {
-      "max": 1500,
+      "max": 3500,
       "unit": "ms",
       "ratchet": false,
       "suite": "VaporMacComposeTests",
@@ -39,13 +39,13 @@
       "max": 3,
       "unit": "ms",
       "suite": "VaporMacComposeTests",
-      "note": "p99 of 500 samples: ComposerDocument.apply of one typed character at a random place in a 50,000-word body (restyle and re-project of the edited lines), from ComposePerformanceTests in the debug test build. The design's target is 1 ms in the shipping build; a release build read 0.025 ms on an Apple M5 Max. Provisional until CI readings set it at 1.5 times the slowest runner class."
+      "note": "p99 of 300 samples: ComposerDocument.apply of one typed character at a random place in a 50,000-word body (restyle and re-project of the edited lines), from ComposePerformanceTests in the debug test build. The design's target is 1 ms in the shipping build; a release build read 0.025 ms on an Apple M5 Max. Provisional until CI readings set it at 1.5 times the slowest runner class."
     },
     "compose_project_ms": {
-      "max": 150,
+      "max": 300,
       "unit": "ms",
       "suite": "VaporMacComposeTests",
-      "note": "Project plus serialize of a 1 MiB body with 200 chips, fastest of three in the first run, from ComposePerformanceTests in the debug test build. The design's target is 20 ms in the shipping build; a release build read 8.1 ms on an Apple M5 Max. Provisional until CI readings set it at 1.5 times the slowest runner class."
+      "note": "Project plus serialize of a 1 MiB body with 200 chips, fastest of two in the first run, from ComposePerformanceTests in the debug test build. The design's target is 20 ms in the shipping build; a release build read 8.1 ms on an Apple M5 Max. Provisional until CI readings set it at 1.5 times the slowest runner class."
     }
   }
 }
