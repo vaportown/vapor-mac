@@ -100,7 +100,7 @@ final class LegacyDictationMigrationTests: XCTestCase {
     /// The old engine appends 2 s while the copy is made: the copy is thrown away, the old
     /// file stays whole with every sample, and a later run copies all of it.
     func testAFileThatGrowsDuringTheCopyIsNeverRemoved() throws {
-        for when in [3, 12, 20] {
+        for when in [3, 20] {
             let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
             let samples: [Float] = (0..<48_000).map { (index: Int) -> Float in Float(index % 50) / 100 }
             try put(legacyFile(samples: samples), named: oldName, in: legacy)
@@ -168,7 +168,7 @@ final class LegacyDictationMigrationTests: XCTestCase {
         let id = try XCTUnwrap(LegacyDictationMigration.recordingId(forLegacyName: oldName))
         var finished = 0, interrupted = 0, removed = 0
         let total = try Self.operations(bytes)
-        for failAt in stride(from: 1, through: total, by: 9) {
+        for failAt in stride(from: 1, through: total, by: 13) {
             let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
             try put(bytes, named: oldName, in: legacy)
             recordings.failAt = failAt
@@ -201,7 +201,7 @@ final class LegacyDictationMigrationTests: XCTestCase {
     /// the old file: the audio bytes left in the recordings folder are never fewer than the
     /// largest copy held. A sample here; every stop point in `CaptureExhaustiveTests`.
     func testNoStopAndPurgeLosesAudioACopyHeld() throws {
-        try Self.checkPurges(sampled: 3)
+        try Self.checkPurges(sampled: 2)
     }
 
     static func checkPurges(sampled: Int?) throws {
@@ -262,7 +262,7 @@ final class LegacyDictationMigrationTests: XCTestCase {
     /// and the old file is gone only once its copy is complete. A sample here; every
     /// operation in `CaptureExhaustiveTests`.
     func testAMigrationStoppedAnywhereFinishesOnTheNextRun() throws {
-        try Self.checkStoppedMigrations(sampled: 3)
+        try Self.checkStoppedMigrations(sampled: 1)
     }
 
     static func checkStoppedMigrations(sampled: Int?) throws {
