@@ -12,6 +12,8 @@ final class SpeechStoreTests: XCTestCase {
     private var authorized = true
     private var accessRequest: CheckedContinuation<Bool, Never>?
     private var keys: [UUID: Bool] = [:]
+    /// False while the window is ordered in but not yet reported on screen.
+    private var onScreen: [UUID: Bool] = [:]
     private var tokens: [UUID: UUID] = [:]
     private let first = UUID()
     private let second = UUID()
@@ -39,7 +41,10 @@ final class SpeechStoreTests: XCTestCase {
 
     private func register(_ composer: UUID, key: Bool = true) {
         keys[composer] = key
-        tokens[composer] = store.registerSpeechComposer(composer) { [unowned self] in self.keys[composer] ?? false }
+        tokens[composer] = store.registerSpeechComposer(composer) { [unowned self] in
+            let key = self.keys[composer] ?? false
+            return SpeechOwnerWindow(isKey: key, isVisible: key, isUnoccluded: self.onScreen[composer] ?? true, hasScreen: true)
+        }
     }
 
     private func unregister(_ composer: UUID) {
@@ -199,6 +204,66 @@ final class SpeechStoreTests: XCTestCase {
         store.toggleSpeech(from: first)
         keys[first] = false
         cue?()
+        XCTAssertTrue(captures.isEmpty)
+        XCTAssertEqual(store.speech.phase, .idle)
+    }
+
+    func testAStartSoundWhoseFinishNeverArrivesOpensAfterTheFallbackOnce() async throws {
+        var cue: (@MainActor () -> Void)?
+        store.speechServices.isVoiceOverRunning = { true }
+        store.speechServices.startCueFallback = .milliseconds(50)
+        store.speechServices.playStartCue = { cue = $0 }
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(store.speech.phase, .arming)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(store.speech.phase, .listening, "the start does not hang in Starting")
+        XCTAssertEqual(captures.count, 1)
+        cue?()
+        XCTAssertEqual(captures.count, 1, "a late finish does nothing")
+    }
+
+    // MARK: A window just ordered in
+
+    func testAWindowThatComesOnScreenShortlyAfterTheShortcutOpens() async throws {
+        onScreen[first] = false
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(store.speech.phase, .arming, "stays in Starting while it re-checks")
+        XCTAssertTrue(captures.isEmpty, "never opens without the full check")
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertTrue(captures.isEmpty)
+        onScreen[first] = true
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(store.speech.phase, .listening)
+        XCTAssertEqual(captures.count, 1)
+    }
+
+    func testAWindowThatNeverComesOnScreenReturnsToIdleWithAReason() async throws {
+        onScreen[first] = false
+        store.toggleSpeech(from: first)
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertTrue(captures.isEmpty)
+        XCTAssertEqual(store.speech.phase, .idle)
+        XCTAssertEqual(store.speechHint, SpeechControlWords.windowNotShown)
+    }
+
+    func testEscapeCancelsAStartWaitingForTheWindow() async throws {
+        onScreen[first] = false
+        store.toggleSpeech(from: first)
+        XCTAssertTrue(store.speechEscape())
+        onScreen[first] = true
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(captures.isEmpty)
+        XCTAssertEqual(store.speech.phase, .idle)
+    }
+
+    func testKeyLossCancelsAStartWaitingForTheWindow() async throws {
+        onScreen[first] = false
+        store.toggleSpeech(from: first)
+        keys[first] = false
+        store.enforceSpeechOwner()
+        onScreen[first] = true
+        keys[first] = true
+        try await Task.sleep(for: .milliseconds(150))
         XCTAssertTrue(captures.isEmpty)
         XCTAssertEqual(store.speech.phase, .idle)
     }

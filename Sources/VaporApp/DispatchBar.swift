@@ -338,7 +338,7 @@ struct DispatchBar: View {
             onFocusLost: { store.enforceSpeechOwner() },
             onInserted: { store.speechInserted($0) },
             onApplied: { store.speechApplied($0) },
-            onRegister: { store.registerSpeechComposer($0, isKeyAndVisible: $1) },
+            onRegister: { store.registerSpeechComposer($0, window: $1) },
             onUnregister: { store.unregisterSpeechComposer($0, token: $1) }
         )
     }

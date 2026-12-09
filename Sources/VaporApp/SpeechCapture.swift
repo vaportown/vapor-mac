@@ -34,6 +34,11 @@ struct SpeechServices {
     var isVoiceOverRunning: @MainActor () -> Bool = { false }
     /// Plays the start sound and calls back once it has finished.
     var playStartCue: @MainActor (@escaping @MainActor () -> Void) -> Void = { $0() }
+    /// The start sound counts as finished after this if its callback never arrives.
+    var startCueFallback: Duration = .seconds(2)
+    /// How often, and for how long, a start re-checks a window that is not yet on screen.
+    var ownerRecheckInterval: Duration = .milliseconds(30)
+    var ownerRecheckLimit: Duration = .milliseconds(300)
 
     static let live = SpeechServices(
         makeCapture: { EngineSpeechCapture() },

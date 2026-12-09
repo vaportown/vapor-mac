@@ -5,5 +5,6 @@
 - In the app, the microphone opens only for a prompt whose window is key and on screen, and listening pauses when that window loses the keyboard, closes, or Vapor hides. The terminal's dictation and the handling of sleep are unchanged in this release.
 - After you allow microphone access, if the prompt had lost the keyboard to the system alert, the control says "Microphone access is on. Press ⇧⌘C to dictate."
 - With VoiceOver running, a short sound plays before the microphone opens.
+- Escape or typing while the control reads "Starting…" cancels the start. If the window is not yet on screen when you press `⇧⌘C`, Vapor checks again briefly, then starts or says why it did not.
 - The menu bar icon carries a red mark while the microphone is open.
 - Dictation text names no speech model, and the microphone permission prompt reads "Vapor turns your speech into text on this device. Audio is not sent to any speech service."

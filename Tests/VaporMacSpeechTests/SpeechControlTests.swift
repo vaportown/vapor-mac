@@ -280,6 +280,18 @@ final class SpeechControlTests: XCTestCase {
         failing.startFailed("x"); seen.insert(failing.phase)
         XCTAssertEqual(seen, Set(SpeechPhase.allCases))
     }
+
+    func testEscapeOrTypingBeforeTheMicrophoneOpensCancelsTheStart() {
+        var control = SpeechControl()
+        _ = control.press(at: at(0))
+        let escape = control.escape(at: at(0))
+        XCTAssertTrue(escape.consumed)
+        XCTAssertEqual(escape.effect, .cancelStart)
+        XCTAssertEqual(control.phase, .idle)
+        _ = control.press(at: at(1))
+        XCTAssertEqual(control.typed(at: at(1)), .cancelStart)
+        XCTAssertEqual(control.phase, .idle)
+    }
 }
 
 final class SpeechControlWordsTests: XCTestCase {

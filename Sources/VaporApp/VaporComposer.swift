@@ -308,8 +308,8 @@ struct ComposerSpeech {
     var onInserted: (UUID) -> Void = { _ in }
     /// The words are in the text. Called at once; `onInserted` follows.
     var onApplied: (UUID) -> Void = { _ in }
-    /// The composer is on screen. The check says whether its window is key and visible.
-    var onRegister: (UUID, @escaping @MainActor () -> Bool) -> UUID? = { _, _ in nil }
+    /// The composer is on screen. The closure reads its window for the owner check.
+    var onRegister: (UUID, @escaping @MainActor () -> SpeechOwnerWindow) -> UUID? = { _, _ in nil }
     /// The composer left the screen.
     var onUnregister: (UUID, UUID) -> Void = { _, _ in }
 }
@@ -1100,7 +1100,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
 
         coordinator.scrollView = scrollView
         coordinator.speechRegistration = speech.onRegister(coordinator.composerID) { [weak textView] in
-            SpeechOwnerWindow(textView?.window).allowsCapture
+            SpeechOwnerWindow(textView?.window)
         }
         coordinator.update(scrollView)
         return scrollView

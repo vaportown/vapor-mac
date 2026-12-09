@@ -34,7 +34,7 @@ struct VaporNoticeAction: Identifiable {
 /// A composer on screen, as the speech control sees it.
 struct SpeechComposerPresence {
     let token: UUID
-    let isKeyAndVisible: @MainActor () -> Bool
+    let window: @MainActor () -> SpeechOwnerWindow
 }
 
 /// Spoken text for the composer that holds the recording's anchor.
@@ -237,7 +237,10 @@ final class PoolStore {
     private(set) var speechHint: String?
     /// The microphone, model, and permission. Tests replace them.
     @ObservationIgnored var speechServices = SpeechServices.live
-    @ObservationIgnored private var speechCuePlaying = false
+    /// The start sound that is playing; its finish, or the fallback, opens the input once.
+    @ObservationIgnored private var speechCue: UUID?
+    /// A start waiting for its key window to come on screen.
+    @ObservationIgnored private var speechOwnerWait: UUID?
     @ObservationIgnored private var speechCuePlayed = false
 
     private func surfaceVisibilityChanged(opened: Bool) {
@@ -2570,9 +2573,9 @@ final class PoolStore {
     // the panel closing, and the app hiding or leaving the front.
 
     /// A composer appeared. Returns a token for `unregisterSpeechComposer`.
-    func registerSpeechComposer(_ composer: UUID, isKeyAndVisible: @escaping @MainActor () -> Bool) -> UUID {
+    func registerSpeechComposer(_ composer: UUID, window: @escaping @MainActor () -> SpeechOwnerWindow) -> UUID {
         let token = UUID()
-        speechComposers[composer] = SpeechComposerPresence(token: token, isKeyAndVisible: isKeyAndVisible)
+        speechComposers[composer] = SpeechComposerPresence(token: token, window: window)
         return token
     }
 
@@ -2605,14 +2608,23 @@ final class PoolStore {
     /// Called whenever a window loses the keyboard, the panel closes, or the app hides or
     /// leaves the front. A recording never continues while its composer's window is not key.
     func enforceSpeechOwner() {
-        guard speech.phase == .listening || speech.phase == .arming else { return }
-        if !speechOwnerIsKey { closeMicrophone(.focusLost) }
+        switch speech.phase {
+        case .listening:
+            if !speechOwnerIsKey { closeMicrophone(.focusLost) }
+        case .arming:
+            // Before the input opens, only key loss cancels; the open checks everything.
+            if !(speechOwnerWindow.map { $0.isKey && $0.isVisible } ?? false) { closeMicrophone(.focusLost) }
+        case .idle, .paused, .processing, .failed:
+            break
+        }
     }
 
-    private var speechOwnerIsKey: Bool {
-        guard let owner = speechComposerID, let presence = speechComposers[owner] else { return false }
-        return presence.isKeyAndVisible()
+    private var speechOwnerWindow: SpeechOwnerWindow? {
+        guard let owner = speechComposerID, let presence = speechComposers[owner] else { return nil }
+        return presence.window()
     }
+
+    private var speechOwnerIsKey: Bool { speechOwnerWindow?.allowsCapture ?? false }
 
     /// The control, Shift-Command-C, or the Dictate menu item in `composer`.
     /// spec[impl settings.local-models.dictation-kept]
@@ -2719,6 +2731,11 @@ final class PoolStore {
         var after = speech
         let effect = event(&after)
         speech = after
+        if speech.phase != .arming {
+            // A start that ended leaves no sound or wait behind to open the input later.
+            speechCue = nil
+            speechOwnerWait = nil
+        }
         refreshMicrophoneMark()
         if let announcement = SpeechControlWords.announcement(from: before, to: speech) {
             let element: Any
@@ -2853,7 +2870,7 @@ final class PoolStore {
                     openMicrophone()
                     // After Allow the system alert usually leaves the panel without the
                     // keyboard, so the start is refused. Say what to do next.
-                    if speech.phase != .listening, speechCapture == nil, !speechCuePlaying {
+                    if speech.phase != .listening, speechCapture == nil, speechCue == nil, speechOwnerWait == nil {
                         speechHint = SpeechControlWords.accessGranted
                     }
                 } else {
@@ -2869,27 +2886,71 @@ final class PoolStore {
         openMicrophone()
     }
 
+    /// Plays the start sound, then opens the input once: on the sound's finish, or after
+    /// the fallback if that never arrives. The owner is checked again either way.
+    private func playStartCueThenOpen() {
+        let cue = UUID()
+        speechCue = cue
+        let finished: @MainActor () -> Void = { [weak self] in
+            guard let self, self.speechCue == cue else { return }
+            self.speechCue = nil
+            self.speechCuePlayed = true
+            self.openMicrophone()
+            self.speechCuePlayed = false
+        }
+        let fallback = speechServices.startCueFallback
+        Task { @MainActor in
+            try? await Task.sleep(for: fallback)
+            finished()
+        }
+        speechServices.playStartCue(finished)
+    }
+
+    /// The owner's window is key and ordered in but not yet reported on screen. Re-check
+    /// for a short while, then open with the full check passing or give up with a reason.
+    private func waitForOwnerOnScreen() {
+        let wait = UUID()
+        speechOwnerWait = wait
+        let interval = speechServices.ownerRecheckInterval
+        let deadline = ContinuousClock.now + speechServices.ownerRecheckLimit
+        Task { @MainActor [weak self] in
+            while true {
+                try? await Task.sleep(for: interval)
+                guard let self, self.speechOwnerWait == wait, self.speech.phase == .arming else { return }
+                let window = self.speechOwnerWindow
+                if window?.allowsCapture == true {
+                    self.speechOwnerWait = nil
+                    self.openMicrophone()
+                    return
+                }
+                let keyAndVisible = window.map { $0.isKey && $0.isVisible } ?? false
+                if !keyAndVisible || ContinuousClock.now >= deadline {
+                    self.speechOwnerWait = nil
+                    self.updateSpeech { $0.teardown(.ownerGone, awaitingPermission: false, at: Date()) }
+                    if keyAndVisible { self.speechHint = SpeechControlWords.windowNotShown }
+                    return
+                }
+            }
+        }
+    }
+
     /// The only place the audio input opens. It requires the owning composer on screen with
     /// its window key, checked at the moment before the input opens.
     private func openMicrophone() {
-        guard speech.phase == .arming, speechCapture == nil, !speechCuePlaying else { return }
-        guard speechOwnerIsKey else {
-            updateSpeech { $0.teardown(.ownerGone, awaitingPermission: false, at: Date()) }
+        guard speech.phase == .arming, speechCapture == nil, speechCue == nil, speechOwnerWait == nil else { return }
+        guard let window = speechOwnerWindow, window.allowsCapture else {
+            if let window = speechOwnerWindow, window.isKey, window.isVisible {
+                // Just ordered in: occlusion and screen catch up a moment later.
+                waitForOwnerOnScreen()
+            } else {
+                updateSpeech { $0.teardown(.ownerGone, awaitingPermission: false, at: Date()) }
+            }
             return
         }
         speechHint = nil
         if SpeechStartCue.plan(voiceOverRunning: speechServices.isVoiceOverRunning()) == .soundThenOpen,
            !speechCuePlayed {
-            // The sound finishes before the input opens, so it is never recorded. The owner
-            // is checked again when it ends.
-            speechCuePlaying = true
-            speechServices.playStartCue { [weak self] in
-                guard let self else { return }
-                self.speechCuePlaying = false
-                self.speechCuePlayed = true
-                self.openMicrophone()
-                self.speechCuePlayed = false
-            }
+            playStartCueThenOpen()
             return
         }
         let capture = speechServices.makeCapture()

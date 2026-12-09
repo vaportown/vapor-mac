@@ -169,12 +169,16 @@ public struct SpeechControl: Sendable, Equatable {
 
     /// Escape. Returns true when it paused listening; otherwise Escape does what it did before.
     public mutating func escape(at now: Date) -> (consumed: Bool, effect: SpeechEffect) {
+        // Escape before the microphone opens cancels the start.
+        if phase == .arming { return (true, cancelArming()) }
         guard phase == .listening else { return (false, .none) }
         return (true, pause(.escape, at: now))
     }
 
     /// A key that changes the text while the composer has focus.
     public mutating func typed(at now: Date) -> SpeechEffect {
+        // Typing before the microphone opens cancels the start.
+        if phase == .arming { return cancelArming() }
         guard phase == .listening else { return .none }
         return pause(.typing, at: now)
     }
@@ -339,6 +343,8 @@ public enum SpeechControlWords {
     public static let nothingToSend = "Nothing to send: no speech was recognised."
     /// After a microphone grant whose start could not go ahead.
     public static let accessGranted = "Microphone access is on. Press ⇧⌘C to dictate."
+    /// The window never came on screen in time for the microphone to open.
+    public static let windowNotShown = "Dictation did not start: the window was not on screen. Press ⇧⌘C to try again."
 
     /// `0:42`, then `1:02:13`.
     public static func clock(_ seconds: TimeInterval) -> String {
