@@ -543,8 +543,11 @@ public struct NativeSessionCopy: Codable, Equatable, Hashable, Sendable {
         case continued
         /// The switch passed over the harness and Vapor removed the copy it had made.
         case removed
-        /// The switch passed over the harness and the copy stays there.
+        /// The copy stays where it was made, and the session does not continue on it.
         case kept
+        /// The session Vapor placed on a harness for a launch to resume stays there:
+        /// Vapor could not show it was unchanged and still copied elsewhere.
+        case placementKept
         case unknown(String)
     }
 
@@ -591,6 +594,7 @@ extension NativeSessionCopy.Outcome: Codable {
         case .continued: return "continued"
         case .removed: return "removed"
         case .kept: return "kept"
+        case .placementKept: return "placement_kept"
         case .unknown(let value): return value
         }
     }
@@ -600,6 +604,7 @@ extension NativeSessionCopy.Outcome: Codable {
         case "continued": self = .continued
         case "removed": self = .removed
         case "kept": self = .kept
+        case "placement_kept": self = .placementKept
         case let other: self = .unknown(other)
         }
     }
