@@ -106,7 +106,7 @@ struct PoolView: View {
                     Circle()
                         .fill(statusDotColor)
                         .frame(width: 6, height: 6)
-                    if !isConnected {
+                    if !isConnected || store.isDaemonAnsweringSlowly {
                         Text(connectionSubtitle)
                             .font(VaporFont.regular(10.5))
                             .foregroundStyle(VaporTheme.inkMuted)
@@ -169,7 +169,7 @@ struct PoolView: View {
                     sections: [.needsYou, .working, .ready]
                 )
 
-                if groups.activeCount > 0 || !store.pendingDispatches.visible(selectedHostId: store.state.selectedHostId).isEmpty {
+                if groups.activeCount > 0 || !store.visiblePendingDispatches.isEmpty {
                     VaporHairline()
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                         .padding(.top, 8)

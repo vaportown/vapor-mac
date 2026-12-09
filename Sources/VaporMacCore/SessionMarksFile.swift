@@ -35,15 +35,17 @@ public enum SessionMarksFile {
     /// - A run with its own `VAPOR_MAC_STATE_PATH` and no marks path (a diagnostics run)
     ///   keeps its marks in memory, so the person's file is neither read nor written.
     /// - Only a plain run of the app uses `defaultURL`.
+    ///
+    /// `pathVariable` names the variable for another file kept under the same rules.
     public static func location(arguments: [String], environment: [String: String], isTesting: Bool,
-                                defaultURL: () -> URL) -> URL? {
+                                pathVariable: String = "VAPOR_MAC_MARKS_PATH", defaultURL: () -> URL) -> URL? {
         let value = { (name: String) -> String? in
             environment[name].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
         }
         if isTesting || arguments.contains(where: renderArguments.contains) || value("VAPOR_MAC_MENU_BAR_JOURNEY") != nil {
             return nil
         }
-        if let path = value("VAPOR_MAC_MARKS_PATH") { return URL(fileURLWithPath: path) }
+        if let path = value(pathVariable) { return URL(fileURLWithPath: path) }
         if value("VAPOR_MAC_STATE_PATH") != nil { return nil }
         return defaultURL()
     }
@@ -92,12 +94,16 @@ public enum SessionMarksFile {
     /// renames it over the old one, so a reader sees the old marks or the new and never a
     /// file readable by others.
     public static func save(_ marks: SessionMarks, to url: URL, fileManager: FileManager = .default) throws {
+        try writePrivately(encode(marks), to: url, fileManager: fileManager)
+    }
+
+    /// The atomic, private write behind `save`, for the other files kept beside the marks.
+    public static func writePrivately(_ data: Data, to url: URL, fileManager: FileManager = .default) throws {
         let directory = url.deletingLastPathComponent()
         if !fileManager.fileExists(atPath: directory.path) {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true,
                                             attributes: [.posixPermissions: 0o700])
         }
-        let data = try encode(marks)
         let temporary = directory.appendingPathComponent(".\(url.lastPathComponent).\(UUID().uuidString)")
         let fd = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o600)
         guard fd >= 0 else { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: temporary.path]) }

@@ -50,28 +50,73 @@ final class CloudExpiryTests: XCTestCase {
         CloudExpiryProtocol.fixture.reset([401, 401])
         var unlinks = 0
         var cleared = 0
-        let (store, session) = makeStore(unlink: { unlinks += 1 }, clear: { cleared += 1 })
+        // A copy of a file with rows that could not be read may hold the relay's prompts.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vapor-expiry-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent(PendingDispatchFile.fileName)
+        let aside = PendingDispatchFile.asideURL(for: file)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("a prompt sent through the relay".utf8).write(to: aside)
+        let (store, session) = makeStore(unlink: { unlinks += 1 }, clear: { cleared += 1 }, file: file)
         defer { session.invalidateAndCancel() }
+        store.pendingDispatches = unanswered(relay: store.connectionMode.connectionKey)
         await store.refreshCloudBilling()
         let deadline = Date().addingTimeInterval(2)
         while store.cloudToken != nil, Date() < deadline {
             try await Task.sleep(for: .milliseconds(5))
         }
         XCTAssertNil(store.cloudToken)
+        XCTAssertEqual(store.pendingDispatches.pending.map(\.id), ["dispatch-local"],
+                       "the relay's prompts go with the sign-in; one sent to a local daemon stays")
+        store.flushPendingDispatches()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: aside.path), "and so does the copy set aside")
         XCTAssertEqual(cleared, 1)
         XCTAssertEqual(unlinks, 0, "Expiry must not unlink or restart the local daemon and its sessions.")
         XCTAssertEqual(store.notice?.tone, .error)
     }
 
     @MainActor
-    private func makeStore(unlink: @escaping () -> Void, clear: @escaping () -> Void = {}) -> (PoolStore, URLSession) {
+    func testAnUnauthorizedFrameKeepsQueuedPromptsWhileTheSignInIsChecked() async throws {
+        CloudExpiryProtocol.fixture.reset([200])
+        let (store, session) = makeStore(unlink: {})
+        defer { session.invalidateAndCancel() }
+        store.pendingDispatches = unanswered(relay: store.connectionMode.connectionKey)
+        XCTAssertTrue(store.connectionMode.connectionKey.hasPrefix(RelayConnectionMode.relayKeyPrefix))
+
+        let frame = try JSONDecoder().decode(SurfaceFrame.self, from: Data(
+            #"{"kind":"http","sequence":1,"status":401,"resource":"tasks","body":{"error":"unauthorized"}}"#.utf8))
+        store.receive(frame)
+        XCTAssertEqual(store.pendingDispatches.pending.map(\.id), ["dispatch-local", "dispatch-relay"],
+                       "a 401 can be a passing error: nothing is erased before the sign-in is confirmed expired")
+        XCTAssertEqual(store.visiblePendingDispatches.map(\.id), ["dispatch-relay"])
+
+        try await waitForRequests(1)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(store.cloudToken, "fixture-token")
+        XCTAssertEqual(store.pendingDispatches.pending.count, 2)
+    }
+
+    /// One unanswered prompt sent through the relay and one sent to a local daemon.
+    private func unanswered(relay: String) -> PendingDispatchLedger {
+        var ledger = PendingDispatchLedger()
+        for (id, connection) in [("dispatch-relay", relay), ("dispatch-local", "local:http://127.0.0.1:7845")] {
+            ledger.enqueue(PendingDispatch(id: id, prompt: "prompt \(id)", composerText: "prompt \(id)", project: nil,
+                                           provider: .claude, hostId: nil, connection: connection, createdAtSecs: 1_765_000_000))
+            ledger.fail(id, message: "no answer", cause: .timedOut)
+        }
+        return ledger
+    }
+
+    @MainActor
+    private func makeStore(unlink: @escaping () -> Void, clear: @escaping () -> Void = {}, file: URL? = nil) -> (PoolStore, URLSession) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [CloudExpiryProtocol.self]
         let session = URLSession(configuration: configuration)
         let mode = RelayConnectionMode.cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture-token")
         let store = PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845",
             "VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false, storeCloudToken: { _ in },
-            clearCloudToken: clear, unlinkCloudHost: { _, _ in unlink() }, connectionModeOverride: mode)
+            clearCloudToken: clear, unlinkCloudHost: { _, _ in unlink() }, connectionModeOverride: mode,
+            pendingDispatchesURL: file)
         store.cloudToken = "fixture-token"
         store.useCloudRelay = true
         store.cloudExpiryConfirmDelay = .milliseconds(10)

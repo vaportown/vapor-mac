@@ -64,6 +64,9 @@ struct MainWindowView: View {
         .onChange(of: model.filter) { _, _ in
             model.syncSelection(store)
         }
+        .onChange(of: store.pendingDispatches.pending.map(\.id)) { _, _ in
+            model.syncSelection(store)
+        }
         .onChange(of: store.lastDispatchedTaskId) { _, id in
             guard let id, model.pane == .newSession else { return }
             model.filter = ""
@@ -79,26 +82,38 @@ struct MainWindowView: View {
     /// The right side shows a session, another pane, the composer when there are no
     /// sessions, or recovery while offline. With none of those the grid fills the window.
     private var showsPanel: Bool {
-        model.pane != .sessions || model.panelSelection != nil || !store.isConnected || store.state.filteredTasks.isEmpty
+        model.pane != .sessions || model.panelSelection != nil || model.panelPending(store) != nil
+            || !store.isConnected || store.state.filteredTasks.isEmpty
     }
 
     /// A session opens beside the grid in equal halves; other panes keep the grid to the
-    /// width of one column of cells.
+    /// width of one column of cells. A width the person dragged the divider to replaces
+    /// both, fitted to the window so neither side drops below its minimum.
     private func gridWidth(_ width: CGFloat) -> CGFloat {
-        guard model.pane == .sessions, model.panelSelection != nil else { return MainWindowMetrics.sidebarWidth }
-        return max(MainWindowMetrics.sidebarWidth, (width / 2).rounded(.down))
+        let opensSession = model.pane == .sessions && (model.panelSelection != nil || model.panelPending(store) != nil)
+        let automatic = opensSession ? (width / 2).rounded(.down) : MainWindowMetrics.sidebarWidth
+        return CGFloat(PaneSplit.gridWidth(chosen: model.chosenGridWidth, automatic: Double(automatic), window: Double(width),
+                                           minimumGrid: Double(MainWindowMetrics.sidebarWidth)))
     }
 
     private func regularLayout(width: CGFloat) -> some View {
         let panel = showsPanel
+        let grid = gridWidth(width)
         return HStack(spacing: 0) {
             MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator)
-                .frame(width: panel ? gridWidth(width) : width)
+                .frame(width: panel ? grid : width)
 
             if panel {
-                Rectangle()
-                    .fill(VaporTheme.rule)
-                    .frame(width: 0.5)
+                PaneDivider(width: grid, isChosen: model.chosenGridWidth != nil, topInset: model.titlebarHeight,
+                            onChange: { dragged in
+                                model.chosenGridWidth = dragged.map {
+                                    PaneSplit.gridWidth(chosen: Double($0), automatic: Double($0), window: Double(width),
+                                                        minimumGrid: Double(MainWindowMetrics.sidebarWidth))
+                                }
+                            },
+                            onCommit: { model.keepGridWidth() })
+                // Above the panel: the handle lies over the panel's leading edge and takes the drag.
+                .zIndex(1)
 
                 VStack(spacing: 0) {
                     detailStrip
@@ -154,6 +169,7 @@ struct MainWindowView: View {
 
             if (model.pane == .sessions && model.compactShowsDetail) || model.pane == .newSession {
                 Button {
+                    model.closePending()
                     model.compactShowsDetail = false
                     model.pane = .sessions
                 } label: {
@@ -180,7 +196,13 @@ struct MainWindowView: View {
 
             switch model.pane {
             case .sessions:
-                if store.isConnected, model.compactShowsDetail, let task = model.selectedTask(store) {
+                if model.compactShowsDetail, let pending = model.panelPending(store) {
+                    Text(pending.title)
+                        .font(VaporFont.regular(12.5))
+                        .foregroundStyle(VaporTheme.ink)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                } else if store.isConnected, model.compactShowsDetail, let task = model.selectedTask(store) {
                     Text(store.marks.title(for: task))
                         .font(VaporFont.regular(12.5))
                         .foregroundStyle(VaporTheme.ink)
@@ -258,6 +280,7 @@ struct MainWindowView: View {
                                   questions: store.forumSnapshot.unansweredOwnerQuestions.count) { tab in
             switch tab {
             case .sessions:
+                model.closePending()
                 model.compactShowsDetail = false
                 model.selection = nil
                 model.pane = .sessions
@@ -278,7 +301,9 @@ struct MainWindowView: View {
         HStack(spacing: 8) {
             switch model.pane {
             case .sessions:
-                if store.isConnected, let task = model.panelTask(store) {
+                if let pending = model.panelPending(store) {
+                    PendingDispatchHeaderView(pending: pending, store: store, model: model)
+                } else if store.isConnected, let task = model.panelTask(store) {
                     SessionHeaderView(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator)
                 } else {
                     stripTitle(showsComposerInSessions ? "New session" : "Sessions")
@@ -370,7 +395,9 @@ struct MainWindowView: View {
                 offline
             }
         case .sessions:
-            if !store.isConnected {
+            if let pending = model.panelPending(store) {
+                PendingDispatchDetailView(pending: pending, store: store, model: model)
+            } else if !store.isConnected {
                 offline
             } else if let task = model.panelTask(store) {
                 SessionDetailView(task: task, store: store, model: model)
@@ -407,6 +434,9 @@ struct MainWindowView: View {
     private var hints: [Hint] {
         switch model.pane {
         case .sessions:
+            if model.panelPending(store) != nil {
+                return [([.text("esc")], "Close"), ([.command, .text("N")], "New session")]
+            }
             if showsComposerInSessions {
                 return [([.command, .text(",")], "Settings")]
             }
