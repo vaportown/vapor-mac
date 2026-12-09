@@ -52,7 +52,7 @@ class CaptureKillChecks: XCTestCase {
     @discardableResult
     func checkRecovery(_ files: MemoryFileSystem, point: Int, again: Bool = true, file: StaticString = #filePath,
                        line: UInt = #line) throws -> Int {
-        let at = "operation \(point)"
+        let at = "\(context)operation \(point)"
         let before = try FolderReading(files, id: id)
         let offers = try RecordingRecovery.scan(CaptureRig.on, files: files, device: CaptureRig.device)
         guard let header = before.state.header else {
@@ -132,15 +132,21 @@ class CaptureKillChecks: XCTestCase {
         return empty
     }
 
-    func checkEveryCrash(secondStopEvery: Int) throws {
+    /// Prefixed to every failure message: the seed of a sampled run.
+    var context = ""
+
+    /// Crashes at `points` (every operation when nil), each recovered twice.
+    func checkEveryCrash(points wanted: Set<Int>?) throws {
         let files = MemoryFileSystem()
-        var points = 0, empty = 0
+        var points = 0, checked = 0, empty = 0
         files.beforeOperation = { [unowned files] point in
             points += 1
+            guard wanted?.contains(point) ?? true else { return }
+            checked += 1
             do {
-                empty += try self.checkRecovery(self.image(files, at: point), point: point, again: point % secondStopEvery == 0)
+                empty += try self.checkRecovery(self.image(files, at: point), point: point)
             } catch {
-                XCTFail("operation \(point): \(error)")
+                XCTFail("\(self.context)operation \(point): \(error)")
             }
         }
         session(rig(files))
@@ -148,8 +154,11 @@ class CaptureKillChecks: XCTestCase {
         empty += try checkRecovery(image(files, at: files.operations + 1), point: files.operations + 1)
         XCTAssertGreaterThan(points, 200)
         XCTAssertEqual(points, files.operations)
-        XCTAssertGreaterThan(empty, 0, "chunk files with no audio were met and counted")
-        print("capture kill test: \(points) crash points, \(empty) chunk files without audio")
+        if wanted == nil {
+            XCTAssertEqual(checked, points)
+            XCTAssertGreaterThan(empty, 0, "chunk files with no audio were met and counted")
+        }
+        print("capture kill test: \(context)\(checked) of \(points) crash points, \(empty) chunk files without audio")
     }
 
     func image(_ files: MemoryFileSystem, at point: Int) -> MemoryFileSystem {
@@ -208,12 +217,19 @@ class CaptureKillChecks: XCTestCase {
 }
 
 final class CaptureKillTests: CaptureKillChecks {
-    /// A crash at every file operation of the session, the disk keeping a random part of
-    /// what was not yet forced to it, and after the last one; each recovered and recorded on.
-    /// One point in five is then stopped again inside the next piece and recovered again;
-    /// `CaptureExhaustiveTests` does that at every point.
-    func testACrashAtEveryOperationLosesNothingForcedToDisk() throws {
-        try checkEveryCrash(secondStopEvery: 5)
+    /// A crash at 64 of the session's file operations, picked by a seed (printed with any
+    /// failure; set `VAPOR_CAPTURE_SEED` to replay it), the disk keeping a random part of what
+    /// was not yet forced to it, and after the last one; each recovered, recorded on, stopped
+    /// again inside the next piece, and recovered again. `CaptureExhaustiveTests` does this at
+    /// every operation.
+    func testACrashAtSampledOperationsLosesNothingForcedToDisk() throws {
+        let given = ProcessInfo.processInfo.environment["VAPOR_CAPTURE_SEED"].flatMap { UInt64($0) }
+        let seed = given ?? UInt64.random(in: 1...UInt64(UInt32.max))
+        var rng = SeededGenerator(seed: seed)
+        let total = cleanOperations
+        let points = Set((0..<64).map { _ in rng.int(1...total) })
+        context = "seed \(seed), "
+        try checkEveryCrash(points: points)
     }
 
     func testARealCrashLeavesTheFolderAsItWasBeforeTheOperation() throws {
@@ -308,8 +324,8 @@ final class CaptureExhaustiveTests: CaptureKillChecks {
                           "set VAPOR_CAPTURE_EXHAUSTIVE=1 to run (the long-run job does)")
     }
 
-    func testACrashAtEveryOperationRecoveredTwice() throws {
-        try checkEveryCrash(secondStopEvery: 1)
+    func testACrashAtEveryOperationLosesNothingForcedToDisk() throws {
+        try checkEveryCrash(points: nil)
     }
 
     func testARealCrashAtEveryOperation() throws {
@@ -322,5 +338,9 @@ final class CaptureExhaustiveTests: CaptureKillChecks {
 
     func testTheMigrationStoppedAtEveryOperation() throws {
         try LegacyDictationMigrationTests.checkStoppedMigrations(sampled: nil)
+    }
+
+    func testNoStopAndPurgeLosesAudioACopyHeldAtEveryOperation() throws {
+        try LegacyDictationMigrationTests.checkPurges(sampled: nil)
     }
 }

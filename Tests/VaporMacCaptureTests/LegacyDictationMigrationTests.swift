@@ -122,39 +122,140 @@ final class LegacyDictationMigrationTests: XCTestCase {
         }
     }
 
-    /// A staging copy left by a run that stopped, whose old file the system then purged: a
-    /// complete copy is moved into place and offered; an incomplete one is removed.
-    func testALeftoverStagingCopyIsFinishedOrRemoved() throws {
+    /// The reviewer's case: a run stops with a part copy of about 640 KB in staging, and the
+    /// system purges the caches folder. The part copy is now the only audio left: it is kept,
+    /// moved into place, every chunk holding audio named, and offered as interrupted.
+    func testAPartCopyWhoseOldFileWasPurgedIsKeptAsInterrupted() throws {
+        let samples: [Float] = (0..<(16_000 * 20)).map { (index: Int) -> Float in Float(index % 300 - 150) / 200 }
+        let bytes = legacyFile(samples: samples)
+        let id = try XCTUnwrap(LegacyDictationMigration.recordingId(forLegacyName: oldName))
+        let staging = try XCTUnwrap(LegacyDictationMigration.stagings(id).first)
+        // The power goes at the first operation after the chunk's bytes were forced, before
+        // its line: what the disk holds then.
+        let chunk = try XCTUnwrap(staging.appending(RecordingFolder.audio)?.appending(RecordingFolder.chunkName(0)))
+        let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
+        try put(bytes, named: oldName, in: legacy)
+        var found: MemoryFileSystem?
+        recordings.beforeOperation = { [unowned recordings] _ in
+            if found == nil, recordings.nodes[chunk]?.durable.count == CAFAudio.headerBytes + 640_000 { found = recordings.durableImage() }
+        }
+        _ = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: legacy, recordings: recordings, device: "dev", clock: StubClock())
+        let after = try XCTUnwrap(found, "a stop with the whole chunk forced and its line not yet")
+        XCTAssertTrue(after.isDirectory(staging))
+        XCTAssertEqual(try LegacyDictationMigration.audioBytes(staging, files: after), 640_000)
+        let purged = MemoryFileSystem()
+        let outcome = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: purged, recordings: after, device: "dev", clock: StubClock())
+        XCTAssertEqual(outcome.interruptedFromStaging, [id])
+        XCTAssertEqual(outcome.removedStaging, [])
+        XCTAssertEqual(try after.list(.root), [id], "the copy is in place, no staging left")
+        XCTAssertEqual(try LegacyDictationMigration.audioBytes(RecordingFolder.folder(id)!, files: after), 640_000, "every byte kept")
+        let reading = try FolderReading(after, id: id)
+        XCTAssertEqual(reading.replay.damage, [])
+        XCTAssertEqual(reading.state.recording.phase, .interrupted)
+        XCTAssertEqual(reading.state.pieces[0]?.range.length, 320_000, "the chunk is named")
+        let offers = try RecordingRecovery.scan(CaptureRig.on, files: after, device: "dev")
+        XCTAssertEqual(offers.map(\.id), [id])
+        XCTAssertEqual(offers.first?.offer, .recover)
+        XCTAssertEqual(offers.first?.closedSamples, 320_000)
+    }
+
+    /// A staging copy left by a run that stopped, whose old file the system then purged, at
+    /// every few operations: a complete copy is finished, a part copy is kept as interrupted,
+    /// and only a copy with no audio is removed.
+    func testALeftoverStagingCopyIsFinishedOrKept() throws {
         let samples: [Float] = (0..<(8_000 * 35)).map { (index: Int) -> Float in Float(index % 7) / 10 }
         let bytes = legacyFile(samples: samples, rate: 8_000)
         let id = try XCTUnwrap(LegacyDictationMigration.recordingId(forLegacyName: oldName))
-        var finished = 0, removed = 0
-        let total: Int = try {
-            let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
-            try put(bytes, named: oldName, in: legacy)
-            _ = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: legacy, recordings: recordings, device: "dev", clock: StubClock())
-            return recordings.operations
-        }()
-        for failAt in stride(from: 1, through: total, by: 7) {
+        var finished = 0, interrupted = 0, removed = 0
+        let total = try Self.operations(bytes)
+        for failAt in stride(from: 1, through: total, by: 9) {
             let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
             try put(bytes, named: oldName, in: legacy)
             recordings.failAt = failAt
             recordings.failure = .crash
             _ = try? LegacyDictationMigration.migrate(CaptureRig.on, legacy: legacy, recordings: recordings, device: "dev", clock: StubClock())
             let after = recordings.durableImage()
-            let purged = MemoryFileSystem()  // the caches folder, emptied by the system
-            let outcome = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: purged, recordings: after, device: "dev", clock: StubClock())
-            XCTAssertFalse(try after.list(.root).contains { $0.hasPrefix(".migrating-") }, "failAt \(failAt): no staging folder stays")
+            let held = try Self.largestCopy(after)
+            let outcome = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: MemoryFileSystem(), recordings: after, device: "dev",
+                                                              clock: StubClock())
+            XCTAssertGreaterThanOrEqual(try Self.reachableAudio(after), held, "failAt \(failAt)")
+            XCTAssertEqual(outcome.keptStaging, [], "failAt \(failAt)")
             finished += outcome.finishedFromStaging.count
+            interrupted += outcome.interruptedFromStaging.count
             removed += outcome.removedStaging.count
             if after.isDirectory(RecordingFolder.folder(id)!) {
                 let reading = try FolderReading(after, id: id)
                 XCTAssertEqual(reading.replay.damage, [], "failAt \(failAt)")
-                XCTAssertEqual(reading.state.recording.speechSamples, Int64(samples.count), "failAt \(failAt)")
+                XCTAssertEqual(reading.state.recording.phase, .interrupted, "failAt \(failAt)")
+                XCTAssertEqual(reading.state.recording.speechSamples, reading.chunkSamples.values.reduce(0, +), "failAt \(failAt): all named")
+            } else {
+                XCTAssertEqual(held, 0, "failAt \(failAt): nothing is removed that held audio")
             }
         }
         XCTAssertGreaterThan(finished, 0)
+        XCTAssertGreaterThan(interrupted, 0)
         XCTAssertGreaterThan(removed, 0)
+    }
+
+    /// After any stop, and any second stop of a run that had its old file, and then a purge of
+    /// the old file: the audio bytes left in the recordings folder are never fewer than the
+    /// largest copy held. A sample here; every stop point in `CaptureExhaustiveTests`.
+    func testNoStopAndPurgeLosesAudioACopyHeld() throws {
+        try Self.checkPurges(sampled: 3)
+    }
+
+    static func checkPurges(sampled: Int?) throws {
+        let samples: [Float] = (0..<(8_000 * 65)).map { (index: Int) -> Float in Float(index % 11) / 20 }
+        let bytes = legacyFile(samples: samples, rate: 8_000)
+        let total = try operations(bytes)
+        var points = Array(1...total)
+        if let sampled {
+            var rng = SeededGenerator(seed: 0xB0B)
+            points = Array(Set((0..<sampled).map { _ in rng.int(1...total) })).sorted()
+        }
+        for failAt in points {
+            var rng = SeededGenerator(seed: UInt64(failAt) &* 0x51ED)
+            let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
+            try put(bytes, named: oldName, in: legacy)
+            recordings.failAt = failAt
+            recordings.failure = .crash
+            _ = try? LegacyDictationMigration.migrate(CaptureRig.on, legacy: legacy, recordings: recordings, device: "dev", clock: StubClock())
+            var image = recordings.crashImage(&rng)
+            var held = try largestCopy(image)
+            if !(try legacy.list(.root)).isEmpty {
+                // A second run with the old file there, stopped too.
+                image.failAt = rng.int(1...total)
+                image.failure = .crash
+                _ = try? LegacyDictationMigration.migrate(CaptureRig.on, legacy: legacy, recordings: image, device: "dev", clock: StubClock())
+                image = image.crashImage(&rng)
+                held = max(held, try largestCopy(image))
+            }
+            _ = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: MemoryFileSystem(), recordings: image, device: "dev", clock: StubClock())
+            XCTAssertGreaterThanOrEqual(try reachableAudio(image), held, "failAt \(failAt)")
+            for name in try image.list(.root) {
+                XCTAssertFalse(LegacyDictationMigration.stagingPrefixes.contains { name.hasPrefix($0) }, "failAt \(failAt): \(name) stays")
+            }
+        }
+    }
+
+    /// The file operations of one whole migration of `bytes`.
+    static func operations(_ bytes: [UInt8]) throws -> Int {
+        let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
+        try put(bytes, named: oldName, in: legacy)
+        _ = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: legacy, recordings: recordings, device: "dev", clock: StubClock())
+        return recordings.operations
+    }
+
+    /// The audio bytes of the largest copy, staging or in place, in `files`.
+    static func largestCopy(_ files: MemoryFileSystem) throws -> Int64 {
+        guard files.isDirectory(.root) else { return 0 }
+        return try files.list(.root).compactMap { CapturePath.root.appending($0) }.map { try LegacyDictationMigration.audioBytes($0, files: files) }.max() ?? 0
+    }
+
+    /// The audio bytes in every folder of `files`.
+    static func reachableAudio(_ files: MemoryFileSystem) throws -> Int64 {
+        guard files.isDirectory(.root) else { return 0 }
+        return try files.list(.root).compactMap { CapturePath.root.appending($0) }.map { try LegacyDictationMigration.audioBytes($0, files: files) }.reduce(0, +)
     }
 
     /// Stopped at any file operation and run again: the recording is made once, complete,

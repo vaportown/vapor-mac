@@ -10,8 +10,15 @@
 // sample) and its samples' checksum is compared with a fresh read of the old file. The old
 // file's size and time are read again; if anything changed, the staging copy is removed and
 // the old file stays. Only then is the copy renamed into place (never over a folder that is
-// there) and the old file removed. A staging folder left by a run that stopped is finished on
-// the next run when it is a complete copy, and removed when it is not.
+// there) and the old file removed.
+//
+// A staging copy can become the only audio left: the system may purge the caches folder after
+// a run stopped mid-copy. So a staging copy that holds audio is never deleted unless a copy
+// holding at least as much stays. A new copy goes into a second staging folder when one is
+// there, and replaces only the smaller of two. When the old file is gone, the staging copy
+// holding the most audio is moved into place: finished if it is complete, otherwise closed as
+// an interrupted recording (each chunk holding audio named) and offered with the others.
+// Only a staging copy with no audio, or a smaller copy of the same file, is removed.
 //
 // Both folders are given. Nothing calls this from a launch path yet: moving a person's real
 // files waits for the slice that can offer them back.
@@ -45,11 +52,22 @@ public enum LegacyDictationMigration {
         /// Recording ids whose complete staging copy, left by a run that stopped after its old
         /// file went, was moved into place.
         public var finishedFromStaging: [String] = []
-        /// Recording ids whose incomplete staging copy was removed.
+        /// Recording ids whose part copy, the only audio left once its old file went, was moved
+        /// into place and closed as an interrupted recording.
+        public var interruptedFromStaging: [String] = []
+        /// Recording ids with a staging copy that could not be closed; it stays on disk.
+        public var keptStaging: [String] = []
+        /// Recording ids whose staging copy held no audio, or less than a copy that stays, and
+        /// was removed.
         public var removedStaging: [String] = []
     }
 
-    static let stagingPrefix = ".migrating-"
+    static let stagingPrefixes = [".migrating-", ".remigrating-"]
+
+    /// The two staging folders an id can have.
+    static func stagings(_ id: String) -> [CapturePath] {
+        stagingPrefixes.compactMap { CapturePath.root.appending($0 + id) }
+    }
 
     /// The recording id an old file becomes: the same id every time, so a migration cut short
     /// by a crash continues instead of making a second copy.
@@ -86,7 +104,7 @@ public enum LegacyDictationMigration {
                 }
             }
         }
-        try settleStaging(legacyIds: legacyIds(legacy), recordings: recordings, outcome: &outcome)
+        try settleStaging(captureSwitch, legacyIds: legacyIds(legacy), recordings: recordings, device: device, clock: clock, outcome: &outcome)
         return outcome
     }
 
@@ -104,7 +122,8 @@ public enum LegacyDictationMigration {
               ManifestFormat.rates.contains(info.rate), (info.isFloat && info.bitsPerChannel == 32) || (!info.isFloat && info.bitsPerChannel == 16)
         else { return .notAudio }
         guard info.frames > 0 else { return .noAudio }
-        guard let final = RecordingFolder.folder(id), let staging = CapturePath.root.appending(stagingPrefix + id) else { return .notAudio }
+        guard let final = RecordingFolder.folder(id) else { return .notAudio }
+        let stagings = Self.stagings(id)
         func unchanged() throws -> Bool {
             try legacy.size(source) == before.size && legacy.modifiedMs(source) == before.modified
         }
@@ -114,7 +133,16 @@ public enum LegacyDictationMigration {
                   try copyChecksum(final, id: id, files: recordings) == sourceChecksum(source, info: info, legacy: legacy)
             else { return .idTaken }
         } else {
-            try removeStaging(staging, files: recordings)
+            // A free staging folder, or the one of two holding less audio: a copy left by an
+            // earlier run stays until this one is in place.
+            let staging: CapturePath
+            if let free = stagings.first(where: { !recordings.isDirectory($0) }) {
+                staging = free
+            } else {
+                let sized = try stagings.map { ($0, try audioBytes($0, files: recordings)) }
+                staging = sized.min { $0.1 < $1.1 }!.0
+                try removeStaging(staging, files: recordings)
+            }
             try copy(source, info: info, id: id, into: staging, legacy: legacy, recordings: recordings, device: device, clock: clock)
             guard try copyIsComplete(staging, id: id, frames: info.frames, files: recordings) else {
                 try removeStaging(staging, files: recordings)
@@ -128,6 +156,8 @@ public enum LegacyDictationMigration {
             }
             try recordings.rename(staging, to: final)
             try recordings.syncDirectory(.root)
+            // The complete copy is in place: any other copy holds less.
+            for other in stagings where other != staging { try removeStaging(other, files: recordings) }
         }
         guard try unchanged() else { return .changedWhileCopying }
         try legacy.remove(source)
@@ -135,23 +165,63 @@ public enum LegacyDictationMigration {
         return nil
     }
 
-    /// Staging folders whose old file is gone: a complete copy is moved into place (its old
-    /// file was purged after the copy was made), any other is removed.
-    private static func settleStaging(legacyIds: Set<String>, recordings: CaptureFileSystem, outcome: inout Outcome) throws {
+    /// Staging folders whose old file is gone. The copy holding the most audio is moved into
+    /// place (unless a recording is there) and finished, or closed as interrupted; a staging
+    /// folder is removed only when it holds no audio or a copy holding at least as much stays.
+    private static func settleStaging(_ captureSwitch: ChunkedCaptureSwitch, legacyIds: Set<String>, recordings: CaptureFileSystem, device: String, clock: CaptureClock,
+                                      outcome: inout Outcome) throws {
         guard recordings.isDirectory(.root) else { return }
-        for name in try recordings.list(.root).sorted() where name.hasPrefix(stagingPrefix) {
-            let id = String(name.dropFirst(stagingPrefix.count))
-            guard let staging = CapturePath.root.appending(name), recordings.isDirectory(staging), !legacyIds.contains(id) else { continue }
-            if let final = RecordingFolder.folder(id), !recordings.isDirectory(final),
-               (try? copyIsComplete(staging, id: id, frames: nil, files: recordings)) == true {
-                try recordings.rename(staging, to: final)
-                try recordings.syncDirectory(.root)
-                outcome.finishedFromStaging.append(id)
-            } else {
-                try removeStaging(staging, files: recordings)
-                outcome.removedStaging.append(id)
-            }
+        var ids: [String] = []
+        for name in try recordings.list(.root).sorted() {
+            guard let prefix = stagingPrefixes.first(where: { name.hasPrefix($0) }) else { continue }
+            let id = String(name.dropFirst(prefix.count))
+            if !legacyIds.contains(id), !ids.contains(id) { ids.append(id) }
         }
+        for id in ids {
+            guard let final = RecordingFolder.folder(id) else { continue }
+            var copies = try stagings(id).filter { recordings.isDirectory($0) }.map { ($0, try audioBytes($0, files: recordings)) }
+            copies.sort { $0.1 > $1.1 }
+            var movedIn = false
+            if !recordings.isDirectory(final), let best = copies.first, best.1 > 0 {
+                try recordings.rename(best.0, to: final)
+                try recordings.syncDirectory(.root)
+                copies.removeFirst()
+                movedIn = true
+            }
+            let inPlace = recordings.isDirectory(final) ? try audioBytes(final, files: recordings) : 0
+            var removed = false, kept = false
+            for (staging, bytes) in copies {
+                if bytes == 0 || bytes <= inPlace {
+                    try removeStaging(staging, files: recordings)
+                    removed = true
+                } else {
+                    kept = true
+                }
+            }
+            if recordings.isDirectory(final) {
+                if (try? copyIsComplete(final, id: id, frames: nil, files: recordings)) == true {
+                    if movedIn { outcome.finishedFromStaging.append(id) }
+                } else if (try? RecordingRecovery.markInterrupted(captureSwitch, id: id, files: recordings, device: device,
+                                                                     clock: clock))?.recording.phase == .interrupted {
+                    outcome.interruptedFromStaging.append(id)
+                } else {
+                    kept = true
+                }
+            }
+            if kept { outcome.keptStaging.append(id) }
+            if removed { outcome.removedStaging.append(id) }
+        }
+    }
+
+    /// The bytes of audio in a copy's chunk files, past their headers.
+    static func audioBytes(_ folder: CapturePath, files: CaptureFileSystem) throws -> Int64 {
+        guard let audio = folder.appending(RecordingFolder.audio), files.isDirectory(audio) else { return 0 }
+        var total: Int64 = 0
+        for name in try files.list(audio) {
+            guard let path = audio.appending(name) else { continue }
+            total += max(0, try files.size(path) - Int64(CAFAudio.headerBytes))
+        }
+        return total
     }
 
     /// Writes the copy into `folder`: chunks of 30 s, each forced before its line, then
@@ -164,6 +234,8 @@ public enum LegacyDictationMigration {
         try recordings.syncDirectory(.root)
         try recordings.makeDirectory(audio)
         let lines = ManifestLines(writer: ManifestWriter(identity: ManifestIdentity(id)), file: try recordings.create(manifestPath), files: recordings)
+        // The audio folder's and the manifest's names reach the disk before any audio does.
+        try recordings.syncDirectory(folder)
         defer { recordings.close(lines.file) }
         let now = clock.nowMs()
         try lines.append(.begin(ManifestHeader(id: id, mode: .prompt, device: device, engine: "legacy-dictation", rate: info.rate, startedAtMs: now)))
@@ -174,6 +246,8 @@ public enum LegacyDictationMigration {
             guard let index = lines.writer.nextPieceIndex, let path = audio.appending(RecordingFolder.chunkName(index)) else { return }
             let chunk = try recordings.create(path)
             defer { recordings.close(chunk) }
+            // Each chunk's name is forced with its bytes, so a part copy keeps its audio.
+            try recordings.syncDirectory(audio)
             try recordings.write(chunk, CAFAudio.header(rate: info.rate))
             try forEachBlock(of: source, info: info, from: done, count: length, legacy: legacy) { try recordings.write(chunk, $0) }
             try recordings.sync(chunk)
