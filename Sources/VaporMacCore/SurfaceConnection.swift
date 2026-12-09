@@ -66,6 +66,8 @@ public struct SurfaceFrame: Decodable, Sendable {
 public struct SurfaceUpdate: Sendable {
     public var intents: [NotificationIntent] = []
     public var confirmedTasks = false
+    /// A whole session list was applied, not one session's change.
+    public var loadedSessionList = false
     public var confirmedCatalog = false
     public var daemonVersion: String?
     public var accessError: VaporClientError?
@@ -156,6 +158,7 @@ public struct SurfaceFeed: Sendable {
                 if taskEvents.replay(after: frame.startedSequence, onto: &merged) {
                     state.tasks = merged.tasks
                     update.confirmedTasks = true
+                    update.loadedSessionList = true
                     if dropOpenApprovalsOnTasks {
                         dropOpenApprovalsOnTasks = false
                         state.dropOpenApprovals()

@@ -87,6 +87,13 @@ final class SessionBrowserTests: XCTestCase {
         XCTAssertEqual(SessionBrowser.move(selection: "a", by: -1, in: ordered), "a")
         XCTAssertEqual(SessionBrowser.move(selection: "gone", by: 1, in: ordered), "a")
         XCTAssertNil(SessionBrowser.move(selection: "a", by: 1, in: []))
+
+        // The same walk over row keys, for a grid that also draws prompts with no session.
+        let keys = ["dispatch-1", "a", "b"]
+        XCTAssertEqual(SessionBrowser.move(selection: nil, by: 1, among: keys), "dispatch-1")
+        XCTAssertEqual(SessionBrowser.move(selection: "dispatch-1", by: 2, among: keys), "b")
+        XCTAssertEqual(SessionBrowser.move(selection: "b", by: -5, among: keys), "dispatch-1")
+        XCTAssertNil(SessionBrowser.move(selection: "a", by: 1, among: []))
     }
 
     func testASelectedSessionStaysSelectedWhenItChangesSection() {

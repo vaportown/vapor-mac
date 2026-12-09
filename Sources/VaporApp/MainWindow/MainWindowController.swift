@@ -80,7 +80,11 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         let window = self.window ?? makeWindow()
         self.window = window
 
-        if let taskId {
+        if let taskId, store.visiblePendingDispatches.contains(where: { $0.id == taskId }) {
+            // A queued or failed prompt from the menu bar list opens on its own panel.
+            model.filter = ""
+            model.selectPending(taskId, pushCompactDetail: true)
+        } else if let taskId {
             model.filter = ""
             model.select(taskId, store: store, reveal: true, pushCompactDetail: true)
             if store.pendingRename == taskId, let task = model.selectedTask(store) {

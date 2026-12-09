@@ -453,6 +453,19 @@ public enum SessionGrid {
         archived ? Array(layout.archived.prefix(recentShown)) : layout.pinned + layout.sessions + Array(layout.recent.prefix(recentShown))
     }
 
+    /// The same order by row key, as the grid draws it: queued and failed prompts
+    /// (`pending`, row ids) lead the Sessions section, and a session drawn as its failed
+    /// prompt (`hidden`, `hostIdentity`) has no cell of its own. Arrow keys walk this, so
+    /// a move lands on the cell the eye expects.
+    public static func walkOrder(_ layout: SessionGridLayout, archived: Bool, recentShown: Int,
+                                 pending: [String], hidden: Set<String>) -> [String] {
+        func cells(_ tasks: [TaskRecord]) -> [String] {
+            tasks.map(\.hostIdentity).filter { !hidden.contains($0) }
+        }
+        if archived { return cells(Array(layout.archived.prefix(recentShown))) }
+        return cells(layout.pinned) + pending + cells(layout.sessions) + cells(Array(layout.recent.prefix(recentShown)))
+    }
+
     /// The keys to write so that `subject` sits at `index` of `order` (the section's
     /// cells in drawn order, the moved one included or arriving from another section).
     /// Only the moved cell gets a new key, except that cells never moved before receive
