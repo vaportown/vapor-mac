@@ -460,8 +460,8 @@ public enum ApprovalPresentation {
         switch copy.outcome {
         case .continued: return "Copied from another login to \(label(copy.accountId)) (\(copy.provider.displayName))"
         case .removed: return "On \(label(copy.accountId)), which the switch passed over"
-        case .kept: return "On \(label(copy.accountId)), which the switch passed over, kept because Vapor could not show it was unused"
-        case .placementKept: return "On \(label(copy.accountId)), which the switch passed over, kept because it changed after Vapor put it there"
+        case .kept: return "On \(label(copy.accountId)), left where it was made; the session does not continue on it"
+        case .placementKept: return "On \(label(copy.accountId)), kept because Vapor could not show it was unused"
         case .unknown: return "On \(label(copy.accountId)) (\(copy.provider.displayName))"
         }
     }

@@ -543,10 +543,10 @@ public struct NativeSessionCopy: Codable, Equatable, Hashable, Sendable {
         case continued
         /// The switch passed over the harness and Vapor removed the copy it had made.
         case removed
-        /// The switch passed over the harness and the copy stays there.
+        /// The copy stays where it was made, and the session does not continue on it.
         case kept
-        /// The switch passed over the harness, and the session Vapor placed there for it
-        /// to resume stays, because something changed it.
+        /// The session Vapor placed on a harness for a launch to resume stays there:
+        /// Vapor could not show it was unchanged and still copied elsewhere.
         case placementKept
         case unknown(String)
     }
