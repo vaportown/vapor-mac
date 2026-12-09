@@ -4,9 +4,8 @@
 Usage: check-budgets.py BUDGETS_JSON TEST_BINARY
 
 TEST_BINARY is the built Linux XCTest executable. `core_test_ms` times only the test
-run: the build, test discovery, and printing the test log happen outside the timed span.
-The test log goes to a file while it runs, so a slow reader of the job log cannot block
-the tests on a full pipe.
+run: the build, `swift test`'s package loading, test discovery, and printing the test
+log happen outside the timed span. The test log goes to a file and is printed afterwards.
 
 Hosted runners differ in speed, so a run over the limit is timed again, up to three
 runs, and the fastest one is judged. A test failure in any run fails the check.
