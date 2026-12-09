@@ -123,10 +123,9 @@ private struct TaskRowView: View {
         )
         // With more than one Mac in view, the line opens with the Mac the session runs on.
         let hostName = showHostBadge ? store.state.hostName(for: task.hostId) : nil
-        let meta = [hostName, TaskPresentation.metaLine(task: task, modelLabel: model.shortLabel)]
-            .compactMap { $0 }
-            .filter { !$0.isEmpty }
-            .joined(separator: " · ")
+        let segments = metaSegments(hostName: hostName, modelLabel: model.shortLabel)
+        let meta = segments.line
+        let reportsLanding = TaskPresentation.landingStatus(task) != nil
         let since = (task.needsYou ? task.attention?.sinceSecs : nil) ?? task.updatedAtSecs
 
         ZStack(alignment: .trailing) {
@@ -159,14 +158,18 @@ private struct TaskRowView: View {
                                 tint: VaporTheme.providerColor(task.provider)
                             )
                             VaporSessionSlot(.sessionRowMeta, task: task) {
-                                Text(meta)
-                                    .font(VaporFont.regular(10.5))
-                                    .foregroundStyle(
-                                        mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted
-                                    )
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
-                                    .contentTransition(.opacity)
+                                if reportsLanding {
+                                    LandingMetaLine(segments: segments, isStuck: mark == .failed)
+                                } else {
+                                    Text(meta)
+                                        .font(VaporFont.regular(10.5))
+                                        .foregroundStyle(
+                                            mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted
+                                        )
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                        .contentTransition(.opacity)
+                                }
                             }
                         }
                     }
@@ -277,6 +280,15 @@ private struct TaskRowView: View {
         }
     }
 
+    private func metaSegments(hostName: String?, modelLabel: String?) -> TaskPresentation.MetaSegments {
+        var segments = TaskPresentation.metaSegments(task: task, modelLabel: modelLabel)
+        segments.place = [hostName, segments.place]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
+        return segments
+    }
+
     @ViewBuilder
     private var rowBackground: some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -334,5 +346,32 @@ private struct TaskRowView: View {
         case .failed: "Failed"
         }
         return "\(store.marks.title(for: task)), \(state), \(meta). Opens in Vapor"
+    }
+}
+
+/// The second line of a row whose pull request is landing. The landing is what the row is
+/// for, so it keeps its width: the place gives way first, then the model, then the landing.
+private struct LandingMetaLine: View {
+    let segments: TaskPresentation.MetaSegments
+    let isStuck: Bool
+
+    var body: some View {
+        let leads = segments.leads
+        ViewThatFits(in: .horizontal) {
+            ForEach(leads, id: \.self) { lead in
+                line(lead).fixedSize()
+            }
+            // Nothing shorter is left to give, so the landing itself ends in an ellipsis.
+            line(leads.last ?? "")
+        }
+    }
+
+    private func line(_ lead: String) -> some View {
+        (Text(lead).foregroundColor(VaporTheme.inkMuted)
+            + Text(segments.status).foregroundColor(isStuck ? VaporTheme.err : VaporTheme.inkMuted))
+            .font(VaporFont.regular(10.5))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .contentTransition(.opacity)
     }
 }
