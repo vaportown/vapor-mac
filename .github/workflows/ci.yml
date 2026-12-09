@@ -29,9 +29,9 @@ jobs:
       - name: Test VaporMacCore (warnings-as-errors) & enforce budgets
         run: bash scripts/check-budgets.sh
 
-      # Built by the step above; kept out of the timed core_test_ms run.
-      - name: Test the speech control, insertion, and keys
-        run: swift test --skip-build --filter VaporMacSpeechTests
+      # Built by the step above; timed on its own, outside the core_test_ms run.
+      - name: Test the speech logic & enforce speech_test_ms
+        run: bash scripts/check-budgets.sh VaporMacSpeechTests speech_test_ms
 
       # Timed against compose_test_ms and the composer's PERF_METRIC budgets, outside core_test_ms.
       - name: Test the composer's editor core & enforce its budget
