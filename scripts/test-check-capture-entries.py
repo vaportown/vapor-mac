@@ -186,14 +186,48 @@ class CaptureEntryTests(unittest.TestCase):
             with self.subTest(text):
                 self.assertIn(f"launch flags: {entries.DELEGATE} escapes a character of a string literal", problems_with(entries.DELEGATE, text))
 
+    def test_raw_escapes_and_interpolated_flags_are_caught(self):
+        for text in ['\nlet planted = CommandLine.arguments.contains(#"--rec\\#u{6F}rd"#)\n',
+                     '\nlet planted = CommandLine.arguments.contains(#"--rec\\#(tail)"#)\n',
+                     '\nlet planted = CommandLine.arguments.contains("\\(prefix)ord")\n',
+                     '\nlet planted = CommandLine.arguments.contains("--rec\\(tail)")\n']:
+            with self.subTest(text):
+                self.assertIn(f"launch flags: {entries.DELEGATE} escapes a character of a string literal", problems_with(entries.DELEGATE, text))
+        # An ordinary interpolation is not a flag.
+        self.assertEqual(problems_with(entries.DELEGATE, '\nlet planted = "\\(count), recording"\n'), [])
+
+    def test_whole_domain_and_other_preferences_reads_are_caught(self):
+        for text, key in [('\nlet planted = CFPreferencesGetAppBooleanValue("recordNow" as CFString, app, nil)\n', '"recordNow"'),
+                          ('\nlet planted = CFPreferencesGetAppIntegerValue("recordNow" as CFString, app, nil)\n', '"recordNow"'),
+                          ('\nlet planted = CFPreferencesCopyValue(key, app, user, host)\n', "key"),
+                          ('\nlet planted = CFPreferencesCopyMultiple(nil, app, user, host)\n', "nil"),
+                          ('\nlet planted = UserDefaults.standard.persistentDomain(forName: "town.vapor.mac")\n', "persistentDomain"),
+                          ('\nlet planted = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)\n', "volatileDomain")]:
+            with self.subTest(text):
+                self.assertIn(f"defaults keys: Sources/VaporApp/PoolStore.swift: {key} is not listed",
+                              problems_with("Sources/VaporApp/PoolStore.swift", text))
+
+    def test_a_web_view_must_deny_media_capture(self):
+        renderer = "Sources/VaporUI/VaporSlotRenderer.swift"
+        text = SOURCES[renderer].decode()
+        for old, new in [("public static let mediaCaptureDecision: WKPermissionDecision = .deny",
+                          "public static let mediaCaptureDecision: WKPermissionDecision = .grant"),
+                         ("decideMediaCapturePermissionsFor origin", "decideOtherPermissionsFor origin"),
+                         ("webView.uiDelegate = handler", "_ = handler")]:
+            with self.subTest(old):
+                self.assertIn(old, text)
+                files = dict(SOURCES)
+                files[renderer] = text.replace(old, new).encode()
+                self.assertIn(f"web views: {renderer} makes a web view without denying media capture", entries.scan_sources(files))
+
     def test_the_speech_service_is_pinned(self):
         self.assertIn("XPC connections: Sources/VaporApp/Planted.swift is not listed",
                       problems_with("Sources/VaporApp/Planted.swift", "let c = xpc_connection_create(nil, nil)\n"))
         self.assertIn("XPC connections: Sources/VaporApp/Planted.swift is not listed",
                       problems_with("Sources/VaporApp/Planted.swift", "let c = NSXPCConnection(serviceName: \"x\")\n"))
-        self.assertIn("launch arguments: Sources/VaporSpeechXPC/SpeechServiceProcess.swift is not listed",
+        self.assertIn("launch arguments: Sources/VaporSpeech/SpeechServiceProcess.swift is not listed",
                       problems_with(entries.SPEECH_PROCESS, "\nlet planted = CommandLine.arguments\n"))
-        self.assertIn("environment: Sources/VaporSpeechXPC/SpeechServiceProcess.swift is not listed",
+        self.assertIn("environment: Sources/VaporSpeech/SpeechServiceProcess.swift is not listed",
                       problems_with(entries.SPEECH_PROCESS, '\nlet planted = ProcessInfo.processInfo.environment["X"]\n'))
 
     def test_the_new_run_time_lookups_are_caught(self):

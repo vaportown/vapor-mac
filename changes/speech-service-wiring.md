@@ -1,0 +1,2 @@
+- Updates wait until a dictation is finished before Vapor relaunches to install them.
+- Plugin views can no longer ask for the microphone or the camera; the request is refused without a prompt.

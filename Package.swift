@@ -91,8 +91,11 @@ targets.append(
     )
 )
 // The speech service: its XPC adapter (both ends of the connection), and the executable that
-// scripts/bundle-app.sh puts in Contents/XPCServices/VaporSpeech.xpc. The executable's only
-// source is C, whose main calls straight into xpc_main.
+// scripts/bundle-app.sh puts in Contents/XPCServices/VaporSpeech.xpc. The executable holds the
+// process entry (its main calls straight into xpc_main), so the app links no xpc_main caller.
+// The app depends on the executable target only so that building the app builds it: an
+// executable target is built, never linked, by its dependents, and the code scans that build
+// the app's graph then read the service's sources too.
 targets.append(.target(name: "VaporSpeechXPC", dependencies: ["VaporSpeechCore"]))
 targets.append(.executableTarget(name: "VaporSpeech", dependencies: ["VaporSpeechXPC"]))
 products.append(.executable(name: "VaporSpeech", targets: ["VaporSpeech"]))
@@ -104,6 +107,7 @@ targets.append(
             "VaporML",
             "VaporUI",
             "VaporSpeechXPC",
+            "VaporSpeech",
             .product(name: "Sparkle", package: "Sparkle"),
         ],
         exclude: [
@@ -122,7 +126,7 @@ targets.append(
 targets.append(.testTarget(name: "VaporMLTests", dependencies: ["VaporML", "VaporMacCore", "ClefHalfPrecision"]))
 // The XPC adapter over an anonymous listener in this process: no launchd, no service launch.
 targets.append(.testTarget(name: "VaporSpeechXPCTests", dependencies: ["VaporSpeechXPC"]))
-targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML"]))
+targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC"]))
 #endif
 
 // Keep diagnostics strict on shipped Swift sources and their tests. Passing

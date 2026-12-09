@@ -317,6 +317,31 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(marks, [true, false])
     }
 
+    /// In every shipped build push-to-talk captures in the app, as before the speech service:
+    /// a start uses the store's own capture and makes no connection to the service.
+    func testPushToTalkStaysInTheAppWithTheShippedSwitch() {
+        var connections = 0
+        store.speechServiceLink = SpeechServiceLink(switch: .off, build: "1") { _, _ in
+            connections += 1
+            fatalError("no connection is made with the switch off")
+        }
+        startListening()
+        XCTAssertEqual(captures.count, 1, "the in-app capture runs")
+        XCTAssertEqual(connections, 0)
+        XCTAssertEqual(store.speechServiceLink.status, .idle)
+    }
+
+    /// Updates wait while a recording is open; the store says when one opens and closes.
+    func testTheStoreReportsARecordingOpeningAndClosing() async {
+        var opens: [Bool] = []
+        store.onRecordingOpenChange = { opens.append($0) }
+        startListening()
+        XCTAssertEqual(opens, [true])
+        capture?.loseInput()
+        await settle()
+        XCTAssertEqual(opens, [true, false])
+    }
+
     func testALostInputFailsTheControlAndTurnsTheMarkOff() async {
         startListening()
         capture?.loseInput()

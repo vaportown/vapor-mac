@@ -229,6 +229,9 @@ final class PoolStore {
     /// True while the control listens or the audio input is held. The menu bar mark follows it.
     private(set) var isMicrophoneOpen = false
     @ObservationIgnored var onMicrophoneOpenChange: ((Bool) -> Void)?
+    /// A recording opened or closed (listening, paused, or processing counts as open). Updates
+    /// wait for it to close.
+    @ObservationIgnored var onRecordingOpenChange: ((Bool) -> Void)?
     /// The composer that holds the recording's anchor.
     @ObservationIgnored private(set) var speechComposerID: UUID?
     /// Composers on screen, each with a check that its window is the key window.
@@ -248,6 +251,9 @@ final class PoolStore {
     private(set) var speechHint: String?
     /// The microphone, model, and permission. Tests replace them.
     @ObservationIgnored var speechServices = SpeechServices.live
+    /// The connection to the speech service. While the switch is off (every shipped build) it
+    /// connects to nothing and push-to-talk captures in the app, as before.
+    @ObservationIgnored lazy var speechServiceLink = SpeechServiceLink.live()
     /// The start sound that is playing; its finish, or the fallback, opens the input once.
     @ObservationIgnored private var speechCue: UUID?
     /// A start waiting for its key window to come on screen.
@@ -2961,6 +2967,7 @@ final class PoolStore {
             speechOwnerWait = nil
         }
         refreshMicrophoneMark()
+        if before.isRecordingOpen != speech.isRecordingOpen { onRecordingOpenChange?(speech.isRecordingOpen) }
         if let announcement = SpeechControlWords.announcement(from: before, to: speech) {
             let element: Any
             if let window = NSApp.keyWindow { element = window } else { element = NSApp as Any }
@@ -3059,6 +3066,8 @@ final class PoolStore {
 
     /// Checks the model and the permission, then opens the microphone.
     private func startSpeech() {
+        // The speech service path, only with the switch on; a no-op in every shipped build.
+        speechServiceLink.connect()
         guard !installingSpeech, speechCapture == nil else {
             startFailed(SpeechControlWords.microphoneUnavailable)
             return

@@ -79,6 +79,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var dogfoodWindow: NSWindow?
     private var sigusr1Source: DispatchSourceSignal?
     private var updaterController: SPUStandardUpdaterController?
+    /// Holds an update's relaunch while a recording is open.
+    private let updateGate = UpdateRecordingGate()
+    private lazy var updaterDelegate = RecordingAwareUpdaterDelegate(gate: updateGate)
     private let panelShortcut = PanelShortcutController.shared
     private var escapeKeyMonitor: Any?
     private var clickOutsideMonitor: Any?
@@ -198,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         if NotificationManager.isBundledApp {
             updaterController = SPUStandardUpdaterController(
                 startingUpdater: true,
-                updaterDelegate: nil,
+                updaterDelegate: updaterDelegate,
                 userDriverDelegate: nil
             )
             NotificationManager.shared.registerDelegateIfBundled()
@@ -281,6 +284,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             guard let self else { return }
             self.isMicrophoneOpen = open
             self.updateStatusIcon(for: self.shownBadge ?? self.store.state.statusBadge, force: true)
+        }
+        store.onRecordingOpenChange = { [weak self] open in
+            self?.updateGate.recordingOpenChanged(open)
         }
         store.onOpenMainWindow = { [weak self] pane, taskId in
             self?.showMainWindow(pane: pane, selecting: taskId)

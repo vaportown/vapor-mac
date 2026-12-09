@@ -49,9 +49,11 @@ MARKS = "Sources/VaporApp/MainWindow/SessionMarksStore.swift"
 DISPATCH = "Sources/VaporApp/PendingDispatchStore.swift"
 SPEECH_SERVICE = "Sources/VaporSpeechXPC/SpeechXPCService.swift"
 SPEECH_CLIENT = "Sources/VaporSpeechXPC/SpeechXPCClient.swift"
-SPEECH_PROCESS = "Sources/VaporSpeechXPC/SpeechServiceProcess.swift"
+SPEECH_PROCESS = "Sources/VaporSpeech/SpeechServiceProcess.swift"
 SPEECH_REQUIREMENT = "Sources/VaporSpeechXPC/SpeechServiceRequirement.swift"
-SPEECH_MAIN = "Sources/VaporSpeech/main.c"
+SPEECH_MAIN = "Sources/VaporSpeech/main.swift"
+# The app's route to the speech service, which connects only while the switch is on.
+SPEECH_LINK = "Sources/VaporApp/SpeechServiceLink.swift"
 SERVICE_PLIST = "Resources/SpeechService/Info.plist"
 
 # Each family: the words (matched at a word start) and the files that may hold any of them.
@@ -91,7 +93,7 @@ FAMILIES = {
          "SpeechServices", "SpeechCapture", "PermissionCenter"],
         {"Sources/VaporApp/AppDelegate.swift", "Sources/VaporApp/OnboardingWindow.swift", PERMISSIONS, "Sources/VaporApp/PoolStore.swift",
          "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/SnapshotRenderer.swift", SPEECH_CAPTURE,
-         "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, CHUNKED_MAC, APPLE_SPEECH, TERMINAL},
+         "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, CHUNKED_MAC, APPLE_SPEECH, TERMINAL, SPEECH_LINK},
     ),
     # Web views, whose pages could ask for the microphone through WebKit. Today: the plugin
     # slot renderer and the model it reads.
@@ -155,14 +157,27 @@ LAUNCH_FLAGS = {"--launch-check", "--dictate-prompt", "--render-marketing", "--r
 JOINED_LITERAL = re.compile(rb'"(?:[^"\\\n]|\\.)*"\s*\+|\+\s*"(?:[^"\\\n]|\\.)*"')
 # Nor may it spell a character of a literal as a Unicode escape, or start a literal with an
 # interpolated literal, so a flag cannot be hidden from LAUNCH_FLAGS that way.
-ESCAPED_LITERAL = re.compile(rb'\\u\{|"\\\(\s*"')
+ESCAPED_LITERAL = re.compile(
+    rb'\\#*u\{'                          # a Unicode escape, raw (`\#u{6F}`) or not
+    rb'|"\\#*\(\s*"'                    # a literal starting with an interpolated literal
+    rb'|\\#+\('                          # any raw-string interpolation
+    rb'|"\\\([^)\n]*\)[A-Za-z0-9-]'     # a literal starting with an interpolation joined to letters
+    rb'|"-[A-Za-z0-9-]*\\\(')             # a flag-like literal continued by an interpolation
 
+# A web view made in Swift, and what its file must hold: a UI delegate set, and media capture
+# answered with a decision pinned to `.deny` (`requestMediaCapturePermissionFor` in WebKit).
+WEB_VIEW_MADE = re.compile(rb'WKWebView\s*\(')
+WEB_VIEW_DENIES = [re.compile(rb'\.uiDelegate\s*='), re.compile(rb'func webView\([^)]*decideMediaCapturePermissionsFor'),
+                   re.compile(rb'mediaCaptureDecision\s*:\s*WKPermissionDecision\s*=\s*\.deny\b')]
 # The keys each defaults reader reads: the expression after every `forKey:`, `forKeyPath:`, or
-# `forKeys:` (or in `AppStorage(` or `CFPreferencesCopyAppValue(`), and
-# `dictionaryRepresentation`, which reads them all. A `-key value` launch argument sets any key
+# `forKeys:` (or in `AppStorage(` or the first argument of a `CFPreferences` read), and
+# `dictionaryRepresentation`, `persistentDomain`, and `volatileDomain`, which read whole
+# domains. A `-key value` launch argument sets any key
 # for one run, so a new key read is a new way in.
-DEFAULTS_KEY = re.compile(rb'(?:forKey(?:Path)?\s*:|forKeys\s*:|AppStorage\(|CFPreferencesCopyAppValue\s*\()\s*'
-                          rb'("[^"\n]*"|\[[^\]\n]*\]|[A-Za-z_][A-Za-z0-9_.]*)|(dictionaryRepresentation)')
+DEFAULTS_KEY = re.compile(rb'(?:forKey(?:Path)?\s*:|forKeys\s*:|AppStorage\(|CFPreferences(?:CopyAppValue|GetAppBooleanValue'
+                          rb'|GetAppIntegerValue|CopyValue|CopyMultiple|CopyKeyList)\s*\()\s*'
+                          rb'("[^"\n]*"|\[[^\]\n]*\]|[A-Za-z_][A-Za-z0-9_.]*)'
+                          rb'|(dictionaryRepresentation|persistentDomain|volatileDomain)')
 DEFAULTS_KEYS = {
     "Sources/VaporApp/AppDelegate.swift": {"OnboardingPolicy.completedKey", "dictionaryRepresentation"},
     "Sources/VaporApp/MainWindow/MainWindowModel.swift": {"Self.densityKey", "Self.gridWidthKey"},
@@ -228,7 +243,12 @@ RUNTIME_LOOKUP = re.compile(r"^_(?:dlsym|dlopen|NSClassFromString|NSSelectorFrom
 MAIN_EXECUTABLE = "Contents/MacOS/Vapor"
 SPEECH_EXECUTABLE = "Contents/XPCServices/VaporSpeech.xpc/Contents/MacOS/VaporSpeech"
 SYMBOL_LABEL = "capture symbols"
+# The two executables' lists are both pinned, so neither grows unnoticed. Until chunked capture
+# is switched on, push-to-talk captures in the app (the main executable's list), and the speech
+# service imports none. The change that switches capture on moves the capture symbols to the
+# service and empties the main executable's list.
 CAPTURE_SYMBOLS = {
+    SPEECH_EXECUTABLE: set(),
     MAIN_EXECUTABLE: {
         "_AVAudioEngineConfigurationChangeNotification",
         "_OBJC_CLASS_$_AVAudioEngine",
@@ -321,6 +341,10 @@ def scan_sources(files):
             problems.append(f"launch flags: {path} joins a string literal with +")
         if ESCAPED_LITERAL.search(files[path]):
             problems.append(f"launch flags: {path} escapes a character of a string literal")
+    # Every file that makes a web view denies its pages media capture.
+    for path in sorted(files):
+        if WEB_VIEW_MADE.search(files[path]) and not all(rule.search(files[path]) for rule in WEB_VIEW_DENIES):
+            problems.append(f"web views: {path} makes a web view without denying media capture")
     # The keys each defaults reader reads.
     keys = {f"{path}: {key}" for path, fact in known.items() if "defaults" in fact[0]
             for key in (a.decode() or b.decode() for a, b in DEFAULTS_KEY.findall(files[path]))}
