@@ -217,7 +217,7 @@ struct IOSForumPage: View {
         } catch {
             guard current(target) else { return }
             if store.handleReadAccessError(error) { clear() }
-            failure = error.localizedDescription
+            failure = error.companionDescription
         }
     }
 
@@ -240,7 +240,7 @@ struct IOSForumPage: View {
             }
             return current(target)
         } catch {
-            if current(target) { failure = error.localizedDescription }
+            if current(target) { failure = error.companionDescription }
             return false
         }
     }
@@ -259,6 +259,6 @@ struct IOSForumPage: View {
             bodyText = ""
             failure = nil
             await readReplica(target)
-        } catch { if current(target) { failure = error.localizedDescription } }
+        } catch { if current(target) { failure = error.companionDescription } }
     }
 }

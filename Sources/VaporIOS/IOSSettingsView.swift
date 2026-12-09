@@ -8,16 +8,6 @@ struct IOSSettingsView: View {
     let onRequestPushRegister: () -> Void
     @State private var copiedDiagnostics = false
 
-    private var manageURL: URL {
-        if let raw = store.billing?.manageUrl, let url = URL(string: raw) {
-            return url
-        }
-        if let raw = store.billing?.upgradeUrl, let url = URL(string: raw) {
-            return url
-        }
-        return RelayConnectionMode.defaultPricingURL
-    }
-
     var body: some View {
         VStack(spacing: 0) {
             IOSHeader("Settings")
@@ -27,22 +17,18 @@ struct IOSSettingsView: View {
                         IOSActionRow(title: "Connected Macs", chevron: true) { store.selectedTab = .hosts }
                     }
                     IOSGroup(title: "vapor.town account") {
-                        IOSValueRow(label: "Email", value: store.billing?.email ?? "Signed in")
+                        IOSValueRow(label: "Email", value: store.accountEmail ?? store.billing?.email ?? "Signed in")
                         IOSRowDivider()
                         let isPro = store.billing?.isPro == true
                         IOSValueRow(label: "Plan",
                                     value: isPro ? "Vapor Pro" : (store.billing?.plan.capitalized ?? "Free"),
                                     tint: isPro ? VaporTheme.ok : VaporTheme.warn)
-                        IOSRowDivider()
-                        Link(destination: manageURL) {
-                            HStack {
-                                Text("Manage on vapor.town").font(IOSType.bodyBold).foregroundStyle(VaporTheme.accent)
-                                Spacer()
-                                VaporGlyphIcon(glyph: .external, size: 12).foregroundStyle(VaporTheme.inkSubtle)
-                            }
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: IOSMetric.touch)
-                            .contentShape(Rectangle())
+                        if store.billing != nil, !isPro {
+                            IOSRowDivider()
+                            Text(CompanionStorePolicy.noAccessMessage)
+                                .font(IOSType.meta)
+                                .foregroundStyle(VaporTheme.inkMuted)
+                                .padding(14)
                         }
                     }
 
@@ -98,11 +84,21 @@ struct IOSSettingsView: View {
 
                     Button("Sign out") { store.signOut() }
                         .buttonStyle(.ios(.destructive, fill: true))
+
+                    Button("Delete vapor.town account") { store.beginAccountDeletion() }
+                        .buttonStyle(.ios(.destructive))
+                        .accessibilityIdentifier("ios.settings.deleteAccount")
                 }
                 .padding(IOSMetric.gutter)
             }
             .background(VaporTheme.panelBg)
         }
         .background(VaporTheme.panelBg)
+        .overlay {
+            // Deleting the account takes over the pane, like Connected Macs; Cancel returns here.
+            if store.accountDeletion.phase != .idle {
+                IOSDeleteAccountView(store: store)
+            }
+        }
     }
 }

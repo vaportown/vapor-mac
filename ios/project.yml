@@ -16,6 +16,8 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: ../Sources/VaporIOS
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ../Resources/Builtins/VaporSwift-NOTICES.txt
         buildPhase: resources
       - path: ../Resources/Builtins/VaporAppCore-NOTICES.txt
@@ -46,6 +48,8 @@ targets:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes: [vapor]
         VaporAPNSEnvironment: $(APNS_ENVIRONMENT)
+        # Only standard TLS (URLSession and rustls) and CryptoKit for data on the device.
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations~ipad:

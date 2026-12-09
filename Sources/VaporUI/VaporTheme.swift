@@ -620,21 +620,41 @@ public struct VaporActionButtonStyle: ButtonStyle {
         @State private var isHovered = false
         @Environment(\.isEnabled) private var isEnabled
 
+        // The iPhone uses the iOS design system's sizes (Sources/VaporIOS/IOSDesign.swift): 14pt bold
+        // labels, 44pt (36pt compact) touch targets and an 8pt radius. The Mac keeps its dense sizes.
+        #if os(iOS)
+        private static let font = VaporFont.bold(14)
+        private static let compactFont = VaporFont.bold(13)
+        private static let radius: CGFloat = 8
+        private static let inset: CGFloat = 14
+        private static let compactInset: CGFloat = 12
+        private static let minHeight: CGFloat = 44
+        private static let compactMinHeight: CGFloat = 36
+        private static let verticalInset: CGFloat = 0
+        private static let compactVerticalInset: CGFloat = 0
+        #else
+        private static let font = VaporFont.regular(11.5)
+        private static let compactFont = VaporFont.regular(11)
+        private static let radius: CGFloat = 5.5
+        private static let inset: CGFloat = 10
+        private static let compactInset: CGFloat = 8
+        private static let minHeight: CGFloat = 0
+        private static let compactMinHeight: CGFloat = 0
+        private static let verticalInset: CGFloat = 5.5
+        private static let compactVerticalInset: CGFloat = 3.5
+        #endif
+
         var body: some View {
+            let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
             configuration.label
-                .font(VaporFont.regular(compact ? 11 : 11.5))
+                .font(compact ? Self.compactFont : Self.font)
                 .foregroundStyle(foregroundColor)
-                .padding(.horizontal, compact ? 8 : 10)
-                .padding(.vertical, compact ? 3.5 : 5.5)
-                .background(
-                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                        .fill(backgroundColor)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5.5, style: .continuous)
-                        .strokeBorder(borderColor, lineWidth: 0.75)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+                .padding(.horizontal, compact ? Self.compactInset : Self.inset)
+                .padding(.vertical, compact ? Self.compactVerticalInset : Self.verticalInset)
+                .frame(minHeight: compact ? Self.compactMinHeight : Self.minHeight)
+                .background(shape.fill(backgroundColor))
+                .overlay(shape.strokeBorder(borderColor, lineWidth: 0.75))
+                .contentShape(shape)
                 .opacity(isEnabled ? 1.0 : 0.45)
                 .onHover { hovering in
                     isHovered = hovering

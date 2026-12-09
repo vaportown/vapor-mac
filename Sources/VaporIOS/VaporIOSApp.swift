@@ -31,7 +31,9 @@ struct VaporIOSApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if !store.isSignedIn {
+                if store.updateRequired {
+                    IOSUpdateRequiredView()
+                } else if !store.isSignedIn {
                     OnboardingSignInView(store: store)
                 } else {
                     mainTabView

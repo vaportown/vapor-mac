@@ -31,11 +31,22 @@ struct OnboardingSignInView: View {
                         .font(VaporFont.bold(28))
                         .foregroundStyle(VaporTheme.ink)
 
-                    Text("Monitor your harnesses, dispatch sessions to your Macs, and get instant quota alerts.")
-                        .font(VaporFont.regular(14))
+                    Text("The iPhone companion to Vapor on your Mac. Follow your coding sessions, start new ones on your Mac, and get quota alerts.")
+                        .font(IOSType.body)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
+                }
+
+                if !store.isSigningIn {
+                    // App Review and first-time readers: this app needs Vapor set up on a Mac first.
+                    IOSGroup(title: "Set up on your Mac first") {
+                        setupStep(1, "Install Vapor on your Mac from vapor.town and sign in there.")
+                        IOSRowDivider()
+                        setupStep(2, "Sign in here with the same vapor.town account. Your Mac's sessions appear on this iPhone.")
+                    }
+                    .padding(.horizontal, 24)
+                    .accessibilityIdentifier("ios.onboarding.setup")
                 }
 
                 if store.isSigningIn, let auth = store.deviceAuth {
@@ -62,7 +73,7 @@ struct OnboardingSignInView: View {
                         HStack(spacing: 12) {
                             if let url = auth.preferredVerificationURL {
                                 Button("Open vapor.town") {
-                                    safariURL = url
+                                    safariURL = CompanionStorePolicy.deviceSignInURL(url)
                                 }
                                 .buttonStyle(IOSButtonStyle(variant: .primary))
                             }
@@ -101,10 +112,6 @@ struct OnboardingSignInView: View {
                         .buttonStyle(IOSButtonStyle(variant: .primary, fill: true))
                         .disabled(store.isSigningIn)
                         .padding(.horizontal, 24)
-
-                        Text("Connects securely to your Macs running vapord.")
-                            .font(VaporFont.regular(12))
-                            .foregroundStyle(VaporTheme.inkSubtle)
                     }
                 }
 
@@ -118,17 +125,11 @@ struct OnboardingSignInView: View {
 
                 Spacer()
 
-                // Clear Vapor Pro companion prompt (links to vapor.town/pricing, no IAP violation)
                 VStack(spacing: 6) {
-                    Text("Cloud Relay & APNs push alerts require Vapor Pro ($10/mo).")
+                    Text(CompanionStorePolicy.signInFooter)
                         .font(IOSType.meta)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)
-
-                    Link("Learn more at vapor.town/pricing", destination: RelayConnectionMode.defaultPricingURL)
-                        .font(IOSType.meta)
-                        .foregroundStyle(VaporTheme.accent)
-                        .frame(minHeight: IOSMetric.touch)
                 }
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
@@ -161,4 +162,22 @@ private struct SafariSheetView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
+}
+
+extension OnboardingSignInView {
+    fileprivate func setupStep(_ number: Int, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text("\(number)")
+                .font(IOSType.bodyBold)
+                .foregroundStyle(VaporTheme.accent)
+                .frame(width: 16, alignment: .leading)
+            Text(text)
+                .font(IOSType.meta)
+                .foregroundStyle(VaporTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+    }
 }

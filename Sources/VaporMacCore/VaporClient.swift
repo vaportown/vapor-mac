@@ -78,7 +78,7 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
         case .unauthorized:
             return "Sign-in expired. Please sign in to vapor.town again."
         case .subscriptionRequired(_, let message):
-            return message ?? "Vapor Pro ($10/mo) is required for Cloud Relay access."
+            return CompanionStorePolicy.subscriptionRequiredDescription(serverMessage: message)
         case .conflict(let activeSessions):
             return "This harness has \(activeSessions) active session\(activeSessions == 1 ? "" : "s")."
         case .httpError(let statusCode, let message):
@@ -624,6 +624,16 @@ public struct VaporClient: Sendable {
     public func revokeCurrentDevice(token: String) async throws {
         let request = try buildCloudRequest(method: "DELETE", path: "/api/device/current", bearerToken: token)
         _ = try await executeRaw(request)
+    }
+
+    /// The email of the vapor.town account this device token belongs to, from `GET /api/device/current`.
+    /// `/api/billing/status` does not name the account; this does.
+    public func fetchCurrentDeviceEmail(token: String) async throws -> String? {
+        struct Current: Decodable { struct User: Decodable { let email: String? }; let user: User? }
+        let request = try buildCloudRequest(method: "GET", path: "/api/device/current", bearerToken: token)
+        let current: Current = try await executeDecoded(request)
+        guard let email = current.user?.email, !email.isEmpty else { return nil }
+        return email
     }
 
     public func fetchBillingStatus(token: String? = nil) async throws -> CloudBillingStatus {

@@ -132,7 +132,8 @@ FAMILIES = {
         {DELEGATE, "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
-         "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift"},
+         "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
+         "Sources/VaporIOS/IOSPoolStore.swift"},
     ),
     # The `vapor:` URL handler: it opens a workspace page and nothing else.
     "URL handler": (
@@ -330,6 +331,8 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/PoolStore.swift": {"PoolStore.setupHiddenKey", "Self.cloudRelayURLKey", "Self.daemonURLKey", "Self.setupHiddenKey",
                                          "Self.useCloudRelayKey", "discoveryDefaultsKey"},
     "Sources/VaporUI/LocalModelSettings.swift": {"internalFlag"},
+    # The cached vapor.town update policy: minSupported.
+    "Sources/VaporIOS/IOSPoolStore.swift": {"IOSPoolStore.minSupportedKey", "Self.minSupportedKey"},
 }
 
 # Every environment name the readers above name.

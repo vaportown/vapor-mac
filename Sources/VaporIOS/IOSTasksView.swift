@@ -61,7 +61,7 @@ struct IOSTasksView: View {
                             } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
                                 // The host skipped this request for a later one. The session still opens here.
                             } catch {
-                                store.errorMessage = error.localizedDescription
+                                store.errorMessage = error.companionDescription
                                 return
                             }
                             store.inspectedTaskIdentity = task.hostIdentity
@@ -120,9 +120,7 @@ struct IOSTasksView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if store.state.subscriptionRequired {
-                    VaporUpgradeBanner(
-                        upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
-                    )
+                    IOSAccessBanner()
                     .padding(.horizontal, IOSMetric.gutter)
                     .padding(.vertical, 8)
                 }
@@ -270,15 +268,24 @@ struct IOSTasksView: View {
     private var emptyState: some View {
         VaporSmoothScrollView {
             VStack(spacing: 16) {
-                VaporStatusCard(
-                    title: "No active sessions",
-                    message: "Dispatch a prompt to any online Mac running vapord and Rex.",
-                    dotColor: VaporTheme.inkSubtle
-                ) {
-                    Button("New session") {
-                        showNewTaskSheet = true
+                if store.state.hosts.isEmpty {
+                    VaporStatusCard(
+                        title: CompanionStorePolicy.noMacsTitle,
+                        message: CompanionStorePolicy.noMacsMessage,
+                        dotColor: VaporTheme.inkSubtle
+                    )
+                    .accessibilityIdentifier("ios.sessions.noMacs")
+                } else {
+                    VaporStatusCard(
+                        title: "No active sessions",
+                        message: "Start a session on any of your Macs that are online.",
+                        dotColor: VaporTheme.inkSubtle
+                    ) {
+                        Button("New session") {
+                            showNewTaskSheet = true
+                        }
+                        .buttonStyle(.ios(.primary))
                     }
-                    .buttonStyle(.ios(.primary))
                 }
             }
             .padding(IOSMetric.gutter)
@@ -473,7 +480,7 @@ private struct IOSNewTaskSheet: View {
             try await ModelArtifactStore.shared.installDictationModel()
             modelAvailable = true
             speechStatus = "Dictation is ready."
-        } catch { speechStatus = error.localizedDescription }
+        } catch { speechStatus = error.companionDescription }
     }
 
     private var canDispatch: Bool {
@@ -523,7 +530,7 @@ private struct IOSNewTaskSheet: View {
                 if !committed.isEmpty { prompt = prefix.isEmpty ? committed : prefix + " " + committed }
             }
             do { try dictation.startMicrophoneCapture() }
-            catch { speechHold = nil; speechStatus = error.localizedDescription }
+            catch { speechHold = nil; speechStatus = error.companionDescription }
         }
     }
 

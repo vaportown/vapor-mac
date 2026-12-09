@@ -346,6 +346,8 @@ public struct VaporTaskRowContent: View {
     }
 
     private var calloutStatusColor: Color {
+        // A pull request reads the same whatever the session is doing now.
+        if landingText != nil { return VaporTheme.accent }
         switch task.state {
         case .waiting: return VaporTheme.warn
         case .failed: return VaporTheme.err
@@ -362,6 +364,8 @@ public struct VaporTaskRowContent: View {
 
 // MARK: - Shared Pro Upgrade Banner & Empty / Offline Cards
 
+#if os(macOS)
+// Names a price and links to purchase, so the App Store build never compiles it.
 public struct VaporUpgradeBanner: View {
     public let message: String
     public let upgradeURL: URL
@@ -415,6 +419,7 @@ public struct VaporUpgradeBanner: View {
         )
     }
 }
+#endif
 
 public struct VaporStatusCard<Actions: View>: View {
     public let title: String

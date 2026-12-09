@@ -12,8 +12,8 @@ struct IOSHostsView: View {
                 if store.state.hosts.isEmpty {
                     VaporSmoothScrollView {
                         VaporStatusCard(
-                            title: "No Macs connected",
-                            message: "On your Mac, run `vapor login`, then `vapor daemon install` and `vapor daemon restart` to connect your workstation.",
+                            title: CompanionStorePolicy.noMacsTitle,
+                            message: CompanionStorePolicy.noMacsMessage,
                             dotColor: VaporTheme.inkSubtle
                         )
                         .padding(IOSMetric.gutter)
