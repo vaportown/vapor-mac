@@ -17,12 +17,12 @@
       "note": "Time the VaporMacCoreTests runs spend outside test classes (process start, XCTest set-up, gaps between classes, exit): the smallest, across the three runs, of a run's wall time minus its own class sum. Wall minus the Selected tests duration read 22 to 75 ms across CPUs, and the class sum catches regressions inside classes. PERF_METRIC budgets are read from the first run's log."
     },
     "speech_test_ms": {
-      "max": 2450,
+      "max": 4200,
       "unit": "ms",
       "goal": 1500,
       "ratchet": false,
       "suite": "VaporMacSpeechTests",
-      "note": "Sum over the VaporMacSpeechTests classes of each class's fastest time across three runs of the built test binary on Linux, timed in its own step after core_test_ms. Set to about 1.3 times the slowest reading, rounded up to the next 50, by CPU: AMD EPYC 7763 1,866 ms; AMD EPYC 9V74 1,361, 1,363, 1,365 ms. The every-offset manifest replay and the merge properties are most of it."
+      "note": "Sum over the VaporMacSpeechTests classes of each class's fastest time across three runs of the built test binary on Linux, timed in its own step after core_test_ms. Set to about 1.3 times the slowest reading, rounded up to the next 50, by CPU: AMD EPYC 7763 3,212 ms; Intel Xeon Platinum 8573C 2,782 ms; AMD EPYC 9V74 2,362 ms. It rose from 1,866 ms on AMD EPYC 7763 when the writer began reading each line back and the replay growth check and a full every-offset replay were added; the every-offset replay, the growth check, and the damage properties are most of it."
     },
     "speech_test_overhead_ms": {
       "max": 250,
@@ -30,7 +30,7 @@
       "goal": 100,
       "ratchet": false,
       "suite": "VaporMacSpeechTests",
-      "note": "Time the VaporMacSpeechTests runs spend outside test classes: the smallest, across the three runs, of a run's wall time minus its own class sum. It read 19 and 20 ms on AMD EPYC 9V74 and 7763; the limit matches core_test_overhead_ms."
+      "note": "Time the VaporMacSpeechTests runs spend outside test classes: the smallest, across the three runs, of a run's wall time minus its own class sum. It read 19 to 22 ms on AMD EPYC 7763, AMD EPYC 9V74, and Intel Xeon Platinum 8573C; the limit matches core_test_overhead_ms."
     },
     "reducer_event_us_p99": {
       "max": 35,
