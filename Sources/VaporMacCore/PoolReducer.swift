@@ -243,6 +243,7 @@ public struct NotificationPolicy: Equatable, Sendable {
              .taskUpdated,
              .taskRemoved,
              .approvalUpdated,
+             .nativeSessionCopied,
              .unknown:
             return nil
         }
@@ -624,6 +625,10 @@ public enum PoolReducer {
 
         case .approvalUpdated(let record):
             state.activity.apply(record, hostId: hostId)
+            return []
+
+        case .nativeSessionCopied(let copy):
+            state.activity.apply(copy, hostId: hostId)
             return []
 
         case .taskUpdated(var task):

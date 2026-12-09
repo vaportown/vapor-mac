@@ -1,0 +1,1 @@
+- A session's activity lists the copies Vapor had Claude Code make when a switch moved a session that another login started: the copy the session continues on, and the copies on harnesses the switch passed over, with whether Vapor removed them.
