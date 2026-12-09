@@ -534,6 +534,16 @@ public struct HandoffReceipt: Codable, Equatable, Hashable, Sendable {
     }
 }
 
+/// Who asks for an earned reset claim. The daemon treats a claim as unattended unless it is
+/// marked as a person's, and refuses an unattended one when a reset was already redeemed for
+/// the account's current limit window.
+public enum ClaimResetRequester: Sendable, Equatable {
+    /// A person pressed Claim Reset (or its Retry).
+    case person
+    /// Nobody asked: an automatic caller.
+    case unattended
+}
+
 /// Response returned by `POST /v1/accounts/{id}/claim-reset`.
 public struct ClaimResetResponse: Codable, Equatable, Hashable, Sendable {
     public let accountId: String

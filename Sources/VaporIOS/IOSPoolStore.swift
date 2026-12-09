@@ -601,7 +601,7 @@ final class IOSPoolStore {
         beginBusy()
         defer { endBusy() }
         do {
-            let resp = try await client.claimReset(accountId: accountId, hostId: hostId ?? state.selectedHostId)
+            let resp = try await client.claimReset(accountId: accountId, hostId: hostId ?? state.selectedHostId, requester: .person)
             refreshAll()
             if !["restored", "submitted"].contains(resp.status),
                let raw = resp.claimUrl,

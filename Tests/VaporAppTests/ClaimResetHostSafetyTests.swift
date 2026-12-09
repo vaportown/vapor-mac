@@ -87,7 +87,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         let requests = ClaimResetProtocol.fixture.recordedRequests()
         XCTAssertEqual(requests.count, 2)
         XCTAssertTrue(requests.allSatisfy {
-            URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "host_id", value: "original-host")]
+            URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "host_id", value: "original-host"), URLQueryItem(name: "by", value: "person")]
         })
     }
 
@@ -128,7 +128,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         let requests = ClaimResetProtocol.fixture.recordedRequests()
         XCTAssertEqual(requests.count, 1)
         XCTAssertEqual(URLComponents(url: requests[0].url!, resolvingAgainstBaseURL: false)?.queryItems,
-                       [URLQueryItem(name: "host_id", value: "remote-host")])
+                       [URLQueryItem(name: "host_id", value: "remote-host"), URLQueryItem(name: "by", value: "person")])
     }
 
     @MainActor
@@ -146,7 +146,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         let requests = ClaimResetProtocol.fixture.recordedRequests()
         XCTAssertEqual(requests.count, 2)
         XCTAssertTrue(requests.allSatisfy {
-            URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "host_id", value: "local-host")]
+            URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "host_id", value: "local-host"), URLQueryItem(name: "by", value: "person")]
         })
         XCTAssertNil(store.errorMessage)
     }
