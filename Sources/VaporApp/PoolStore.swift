@@ -62,7 +62,6 @@ final class PoolStore {
         let signIn: (String) -> Void
     }
     private static let daemonURLKey = "vapor.daemonURL"
-    private static let notificationsKey = "vapor.notificationsEnabled"
     private static let useCloudRelayKey = "vapor.useCloudRelay"
     private static let cloudRelayURLKey = "vapor.cloudRelayURL"
     #if DEBUG
@@ -277,11 +276,13 @@ final class PoolStore {
         }
     }
 
+    /// Needs-you notifications: on unless the person turned them off in Settings.
     var notificationsEnabled: Bool {
         didSet {
-            UserDefaults.standard.set(notificationsEnabled, forKey: Self.notificationsKey)
+            NotificationPreference.save(notificationsEnabled, to: notificationDefaults)
         }
     }
+    private let notificationDefaults: UserDefaults
 
     let recorder: FlightRecorder
     let browserBaseURL: URL
@@ -379,7 +380,7 @@ final class PoolStore {
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
          localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil,
-         pendingDispatchesURL: URL? = nil) {
+         pendingDispatchesURL: URL? = nil, notificationDefaults: UserDefaults = .standard) {
         let env = environment ?? ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
         let homeDir = NSHomeDirectory()
@@ -429,7 +430,8 @@ final class PoolStore {
             self.stateFileURL = FlightRecorder.defaultStateFileURL(homeDirectory: homeDir)
         }
 
-        self.notificationsEnabled = defaults.bool(forKey: Self.notificationsKey)
+        self.notificationDefaults = notificationDefaults
+        self.notificationsEnabled = NotificationPreference.load(from: notificationDefaults)
         let config = URLSessionConfiguration.default
         config.waitsForConnectivity = false
         config.timeoutIntervalForRequest = 15
