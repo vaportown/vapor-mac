@@ -41,6 +41,10 @@ jobs:
       - name: Test chunked capture & enforce speech_capture_test_ms
         run: bash scripts/check-budgets.sh VaporMacCaptureTests speech_capture_test_ms
 
+      # The speech service's rules, wire, and secrets, outside core_test_ms.
+      - name: Test the speech service & enforce speech_service_test_ms
+        run: bash scripts/check-budgets.sh VaporMacSpeechServiceTests speech_service_test_ms
+
   capture-long-run:
     name: Capture long run (Linux)
     runs-on: ubuntu-latest
@@ -139,6 +143,9 @@ jobs:
           source scripts/apple-toolchain.sh
           products="$(vapor_swift_build -c debug --show-bin-path)"
           bash scripts/release-bundle-app.sh --binary "$products/Vapor" --out "$RUNNER_TEMP/packaging/Vapor.app"
+
+      - name: Check the audio capture symbols the app's Mach-O files import
+        run: python3 scripts/check-capture-entries.py --binary "$RUNNER_TEMP/packaging/Vapor.app"
 
       - name: Render synthetic Home, Cloud, and Browser visual checkpoints
         env:
