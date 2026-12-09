@@ -8,29 +8,30 @@ import Glibc
 import Security
 #endif
 
-// Who may speak on the speech socket: only the app, proven by its code signature. Each
-// connection's peer is checked before anything is read from it or sent to it. On the Mac the
-// check takes the peer's audit token from the socket (`LOCAL_PEERTOKEN`), which names the
-// exact process even if its process id is reused, asks the system for that process's code,
-// and checks it against the app's designated requirement (team and bundle id). Any error on
-// the way refuses: a token that cannot be read, code the system cannot find, a requirement
-// that does not compile, or a signature that does not satisfy it. Then, from the running
-// code's signing information, the peer must run with the hardened runtime, must not be under
-// a debugger, must hold none of the entitlements that let other code into it, and must be a
-// build no older than the service's own. Any of these unreadable refuses too. Where there is
-// no such check (Linux), every peer is refused.
+// A second barrier on the speech socket: a check of the code at the other end of each
+// connection, before anything is read from it or sent to it. On the Mac the check reads the
+// peer's audit token from the socket (`LOCAL_PEERTOKEN`), asks the system for that process's
+// code, and checks it against the app's designated requirement (team and bundle id). Then,
+// from the running code's signing information, the peer must run with the hardened runtime,
+// must not be under a debugger, and must hold none of the entitlements that let other code
+// into it. Any error or unreadable field refuses. Where there is no such check (Linux), every
+// peer is refused.
 //
-// This proves which program is at the other end. It does not prove which entry of that
-// program: every entry of the same signed binary passes, `--dictate-prompt` started from a
-// terminal and the marketing and snapshot renders included. What keeps those from the
-// recording is the protocol: only the capability's `hello` makes a first app, only an
-// orphaned recording takes an `attach` without the attached app's session secret, and those
-// entries hold neither. It does not prove that the person, rather than a program driving the
+// What it does not prove: the token names a process associated with the socket when the
+// check reads it, which is not necessarily the process that opened the connection or the one
+// that sends its lines. It proves a binary, not an entry of it either: every entry of the
+// same signed binary passes, `--dictate-prompt` started from a terminal and the renders
+// included. So no rule rests on it alone: a connection acts only with a secret, the one-time
+// capability in the first `hello` and the session secret in every `attach`
+// (`SpeechServiceCore`). It does not prove that the person, rather than a program driving the
 // app's interface, asked for what the app sends.
 //
+// It has no minimum build: the build number comes from the bundle's Info.plist, read apart
+// from the check of the running code, so it could describe other code than the code checked.
+//
 // The app checks the service the same way before it sends `hello`
-// (`SpeechServicePeerCheck`): the peer must be the child it started, and must satisfy the
-// same requirement.
+// (`SpeechServicePeerCheck`): from one audit token, the process id must be the child it
+// started, which the app has not reaped, and the code must satisfy the same requirement.
 
 /// Whether a peer is the app.
 public enum PeerVerdict: Sendable, Equatable {
@@ -61,8 +62,6 @@ public enum PeerRefusal: Sendable, Equatable {
     case debugged
     /// The peer holds an entitlement that lets other code into it.
     case openEntitlement(String)
-    /// The peer is an older build than the service.
-    case buildTooOld
     /// The service's peer is not the child the app started.
     case notTheChild
     /// The service held its most connections, so the peer was closed before any check.
@@ -77,14 +76,11 @@ public struct PeerSigningFacts: Sendable, Equatable {
     public var flags: UInt32?
     /// The entitlements whose value is true; empty when the code has none.
     public var entitlements: Set<String>?
-    /// `CFBundleVersion` from the signed Info.plist.
-    public var build: String?
 
-    public init(status: UInt32?, flags: UInt32?, entitlements: Set<String>?, build: String?) {
+    public init(status: UInt32?, flags: UInt32?, entitlements: Set<String>?) {
         self.status = status
         self.flags = flags
         self.entitlements = entitlements
-        self.build = build
     }
 }
 
@@ -98,52 +94,39 @@ public struct PeerSigningPolicy: Sendable, Equatable {
     public static let openEntitlements = ["com.apple.security.get-task-allow", "com.apple.security.cs.disable-library-validation",
                                           "com.apple.security.cs.allow-dyld-environment-variables"]
 
-    /// The oldest build accepted: the service's own, dot-separated numbers.
-    public let minimumBuild: [Int]
-
-    /// Nil unless `minimumBuild` is dot-separated numbers.
-    public init?(minimumBuild: String) {
-        guard let parts = Self.build(minimumBuild) else { return nil }
-        self.minimumBuild = parts
-    }
+    public init() {}
 
     /// Nil when the facts meet every rule.
     public func refusal(_ facts: PeerSigningFacts) -> PeerRefusal? {
-        guard let status = facts.status, let flags = facts.flags, let entitlements = facts.entitlements, let text = facts.build
-        else { return .signingUnreadable(0) }
+        guard let status = facts.status, let flags = facts.flags, let entitlements = facts.entitlements else { return .signingUnreadable(0) }
         guard flags & Self.flagRuntime != 0 else { return .noHardenedRuntime }
         guard status & Self.statusValid != 0, status & Self.statusDebugged == 0 else { return .debugged }
         if let open = Self.openEntitlements.first(where: entitlements.contains) { return .openEntitlement(open) }
-        guard let build = Self.build(text) else { return .signingUnreadable(0) }
-        guard !Self.isOlder(build, than: minimumBuild) else { return .buildTooOld }
         return nil
-    }
-
-    /// Dot-separated decimal numbers, as numbers; nil for anything else.
-    static func build(_ text: String) -> [Int]? {
-        let parts = text.split(separator: ".", omittingEmptySubsequences: false)
-        guard (1...4).contains(parts.count) else { return nil }
-        var out: [Int] = []
-        for part in parts {
-            guard (1...9).contains(part.utf8.count), part.utf8.allSatisfy({ (48...57).contains($0) }), let value = Int(part) else { return nil }
-            out.append(value)
-        }
-        return out
-    }
-
-    static func isOlder(_ build: [Int], than minimum: [Int]) -> Bool {
-        for index in 0..<max(build.count, minimum.count) {
-            let left = index < build.count ? build[index] : 0
-            let right = index < minimum.count ? minimum[index] : 0
-            if left != right { return left < right }
-        }
-        return false
     }
 }
 
 /// Checks the process at the other end of a connected socket.
 public protocol SpeechPeerVerifier: AnyObject {
     func verify(descriptor: Int32) -> PeerVerdict
+}
+
+/// A peer's audit token, read once, and the process id taken from it.
+public struct SpeechPeerToken: Sendable, Equatable {
+    public let processId: pid_t
+    let bytes: [UInt8]
+
+    init(processId: pid_t, bytes: [UInt8]) {
+        self.processId = processId
+        self.bytes = bytes
+    }
+}
+
+/// A check that can judge a token already read, so that one token gives both the process id
+/// and the code.
+public protocol SpeechPeerTokenVerifier: SpeechPeerVerifier {
+    func token(_ descriptor: Int32) -> SpeechPeerToken?
+    func verify(token: SpeechPeerToken) -> PeerVerdict
 }
 
 /// The app's designated requirement: Developer ID code of the app's bundle id, signed by its
@@ -172,9 +155,11 @@ public struct AppCodeRequirement: Sendable, Equatable {
 }
 
 /// Refuses every peer.
-public final class RefuseEveryPeer: SpeechPeerVerifier {
+public final class RefuseEveryPeer: SpeechPeerTokenVerifier {
     public init() {}
     public func verify(descriptor: Int32) -> PeerVerdict { .refused(.unsupported) }
+    public func token(_ descriptor: Int32) -> SpeechPeerToken? { nil }
+    public func verify(token: SpeechPeerToken) -> PeerVerdict { .refused(.unsupported) }
 }
 
 public enum SpeechPeerVerifiers {
@@ -186,59 +171,33 @@ public enum SpeechPeerVerifiers {
         return RefuseEveryPeer()
         #endif
     }
-
-    /// The process id at the other end of a connected local socket, as the kernel recorded it
-    /// at connect; nil when it cannot be read.
-    public static func peerProcessId(_ descriptor: Int32) -> pid_t? {
-        #if canImport(Darwin)
-        var pid: pid_t = 0
-        var length = socklen_t(MemoryLayout<pid_t>.size)
-        guard getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERPID, &pid, &length) == 0, length == socklen_t(MemoryLayout<pid_t>.size), pid > 0
-        else { return nil }
-        return pid
-        #else
-        // `struct ucred` is pid, uid, gid; it is declared only for GNU sources, so its layout
-        // is spelled here.
-        var credentials: (pid: Int32, uid: UInt32, gid: UInt32) = (0, 0, 0)
-        var length = socklen_t(MemoryLayout<(Int32, UInt32, UInt32)>.size)
-        guard getsockopt(descriptor, SOL_SOCKET, SO_PEERCRED, &credentials, &length) == 0,
-              length == socklen_t(MemoryLayout<(Int32, UInt32, UInt32)>.size), credentials.pid > 0
-        else { return nil }
-        return credentials.pid
-        #endif
-    }
 }
 
-/// The app's check of the service before it sends `hello`: the socket's peer must be the
-/// child the app started, and must pass `verifier` (the same requirement and rules the
-/// service applies to the app). A same-user process can hold the lock or put its own socket
-/// at the path; this keeps the app from telling it the capability or believing its state.
+/// The app's check of the service before it sends `hello`. From one audit token of the
+/// socket's peer, the process id must be `child`, the service the app started, and the code
+/// must pass `verifier` (the same requirement and rules the service applies to the app). The
+/// app does not reap the child before this check is done, so its process id names no other
+/// process. A same-user process can hold the lock or put its own socket at the path; this
+/// keeps the app from telling it the capability or believing its state.
 public struct SpeechServicePeerCheck {
     let child: pid_t
-    let verifier: SpeechPeerVerifier
-    let processId: (Int32) -> pid_t?
+    let verifier: SpeechPeerTokenVerifier
 
-    public init(child: pid_t, verifier: SpeechPeerVerifier) {
-        self.init(child: child, verifier: verifier, processId: SpeechPeerVerifiers.peerProcessId)
-    }
-
-    /// Any process id reader, for tests.
-    init(child: pid_t, verifier: SpeechPeerVerifier, processId: @escaping (Int32) -> pid_t?) {
+    public init(child: pid_t, verifier: SpeechPeerTokenVerifier) {
         self.child = child
         self.verifier = verifier
-        self.processId = processId
     }
 
     public func verify(descriptor: Int32) -> PeerVerdict {
-        guard let pid = processId(descriptor) else { return .refused(.noCredentials(errno)) }
-        guard pid == child else { return .refused(.notTheChild) }
-        return verifier.verify(descriptor: descriptor)
+        guard let token = verifier.token(descriptor) else { return .refused(.noCredentials(errno)) }
+        guard token.processId == child else { return .refused(.notTheChild) }
+        return verifier.verify(token: token)
     }
 }
 
 #if os(macOS)
 /// The Mac's check: the peer's audit token against a code requirement.
-public final class CodeSignaturePeerVerifier: SpeechPeerVerifier {
+public final class CodeSignaturePeerVerifier: SpeechPeerTokenVerifier {
     let requirementText: String
     let policy: PeerSigningPolicy
 
@@ -257,7 +216,24 @@ public final class CodeSignaturePeerVerifier: SpeechPeerVerifier {
         var gid: gid_t = 0
         guard getpeereid(descriptor, &uid, &gid) == 0 else { return .refused(.noCredentials(errno)) }
         guard uid == geteuid() else { return .refused(.otherUser) }
-        guard let token = Self.auditToken(descriptor) else { return .refused(.noCredentials(errno)) }
+        guard let token = token(descriptor) else { return .refused(.noCredentials(errno)) }
+        return verify(token: token)
+    }
+
+    public func token(_ descriptor: Int32) -> SpeechPeerToken? {
+        var token = audit_token_t()
+        var length = socklen_t(MemoryLayout<audit_token_t>.size)
+        let status = withUnsafeMutablePointer(to: &token) { getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERTOKEN, $0, &length) }
+        guard status == 0, length == socklen_t(MemoryLayout<audit_token_t>.size) else { return nil }
+        return SpeechPeerToken(processId: audit_token_to_pid(token), bytes: withUnsafeBytes(of: &token) { Array($0) })
+    }
+
+    public func verify(token peer: SpeechPeerToken) -> PeerVerdict {
+        guard peer.bytes.count == MemoryLayout<audit_token_t>.size else { return .refused(.noCredentials(0)) }
+        var audit = audit_token_t()
+        withUnsafeMutableBytes(of: &audit) { $0.copyBytes(from: peer.bytes) }
+        guard audit_token_to_euid(audit) == geteuid() else { return .refused(.otherUser) }
+        let token = Data(peer.bytes)
         var requirement: SecRequirement?
         let compiled = SecRequirementCreateWithString(requirementText as CFString, SecCSFlags(), &requirement)
         guard compiled == errSecSuccess, let requirement else { return .refused(.requirementInvalid(compiled)) }
@@ -267,17 +243,17 @@ public final class CodeSignaturePeerVerifier: SpeechPeerVerifier {
         guard found == errSecSuccess, let code else { return .refused(.noCode(found)) }
         let checked = SecCodeCheckValidity(code, SecCSFlags(), requirement)
         guard checked == errSecSuccess else { return .refused(.notTheApp(checked)) }
-        var facts = PeerSigningFacts(status: nil, flags: nil, entitlements: nil, build: nil)
+        var facts = PeerSigningFacts(status: nil, flags: nil, entitlements: nil)
         let read = Self.signingFacts(code, into: &facts)
         guard read == errSecSuccess else { return .refused(.signingUnreadable(read)) }
         if let refusal = policy.refusal(facts) { return .refused(refusal) }
         return .app
     }
 
-    /// The running code's status, flags, true entitlements, and build.
+    /// The running code's status, flags, and true entitlements.
     static func signingFacts(_ code: SecCode, into facts: inout PeerSigningFacts) -> OSStatus {
         var information: CFDictionary?
-        let flags = SecCSFlags(rawValue: kSecCSDynamicInformation | kSecCSSigningInformation | kSecCSRequirementInformation)
+        let flags = SecCSFlags(rawValue: kSecCSDynamicInformation | kSecCSSigningInformation)
         let status = SecCodeCopySigningInformation(unsafeBitCast(code, to: SecStaticCode.self), flags, &information)
         guard status == errSecSuccess, let info = information as? [String: Any] else { return status == errSecSuccess ? errSecParam : status }
         facts.status = (info[kSecCodeInfoStatus as String] as? NSNumber)?.uint32Value
@@ -287,17 +263,7 @@ public final class CodeSignaturePeerVerifier: SpeechPeerVerifier {
         } else {
             facts.entitlements = []
         }
-        facts.build = (info[kSecCodeInfoPList as String] as? [String: Any])?["CFBundleVersion"] as? String
         return errSecSuccess
-    }
-
-    /// The peer's audit token, as the bytes the system takes.
-    static func auditToken(_ descriptor: Int32) -> Data? {
-        var token = audit_token_t()
-        var length = socklen_t(MemoryLayout<audit_token_t>.size)
-        let status = withUnsafeMutablePointer(to: &token) { getsockopt(descriptor, SOL_LOCAL, LOCAL_PEERTOKEN, $0, &length) }
-        guard status == 0, length == socklen_t(MemoryLayout<audit_token_t>.size) else { return nil }
-        return withUnsafeBytes(of: &token) { Data($0) }
     }
 
     /// This process's own designated requirement, for tests that need a peer that passes.

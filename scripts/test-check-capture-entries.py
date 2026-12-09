@@ -4,6 +4,7 @@
 import importlib.util
 import pathlib
 import sys
+import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -48,6 +49,37 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertIn("audio capture: Sources/VaporApp/Planted.swift is not listed", found)
         self.assertIn("launch flags: --record-now is not listed", found)
 
+    # The second review's plants.
+
+    def test_a_new_caller_of_a_capture_wrapper_is_caught(self):
+        for word in ["TerminalDictation.run()", "EngineSpeechCapture(services: services)", "RealtimeDictationEngine()", "MicrophoneCaptureSource()"]:
+            with self.subTest(word):
+                self.assertIn("capture wrappers: Sources/VaporApp/Planted.swift is not listed",
+                              problems_with("Sources/VaporApp/Planted.swift", f"func go() {{ _ = {word} }}\n"))
+
+    def test_more_run_time_lookups_are_caught(self):
+        for text in ['let c = Bundle.main.classNamed("Recorder")\n', 'let p = Bundle.main.principalClass\n',
+                     'let f = CFBundleGetFunctionPointerForName(bundle, "Start" as CFString)\n', 'let c: AnyClass = objc_getRequiredClass("R")\n']:
+            with self.subTest(text):
+                self.assertIn("names built at run time: Sources/VaporApp/Planted.swift is not listed", problems_with("Sources/VaporApp/Planted.swift", text))
+
+    def test_a_new_defaults_key_in_a_pinned_reader_is_caught(self):
+        found = problems_with("Sources/VaporApp/PoolStore.swift", '\nlet planted = UserDefaults.standard.bool(forKey: "vapor.recordNow")\n')
+        self.assertEqual(found, ['defaults keys: Sources/VaporApp/PoolStore.swift: "vapor.recordNow" is not listed'])
+        found = problems_with("Sources/VaporApp/PoolStore.swift", "\nlet planted = UserDefaults.standard.bool(forKey: Self.recordNowKey)\n")
+        self.assertEqual(found, ["defaults keys: Sources/VaporApp/PoolStore.swift: Self.recordNowKey is not listed"])
+
+    def test_a_flag_built_from_pieces_in_the_delegate_is_caught(self):
+        found = problems_with(entries.DELEGATE, '\nlet planted = CommandLine.arguments.contains("--record" + "-now")\n')
+        self.assertIn(f"launch flags: {entries.DELEGATE} joins a string literal with +", found)
+        found = problems_with(entries.DELEGATE, '\nlet planted = CommandLine.arguments.contains("-recordNow")\n')
+        self.assertEqual(found, ["launch flags: -recordNow is not listed"])
+
+    def test_a_new_web_view_is_caught(self):
+        for text in ["let view = WKWebView(frame: .zero)\n", 'let js = "navigator.mediaDevices.getUserMedia({audio: true})"\n']:
+            with self.subTest(text):
+                self.assertIn("web views: Sources/VaporUI/Planted.swift is not listed", problems_with("Sources/VaporUI/Planted.swift", text))
+
     # Other ways in.
 
     def test_a_new_flag_in_the_delegate_is_caught(self):
@@ -91,12 +123,32 @@ class CaptureEntryTests(unittest.TestCase):
         listing = ("_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVAudioEngine\n"
                    "_OBJC_CLASS_$_AVCaptureDevice\n_OBJC_CLASS_$_NSView\n_objc_msgSend\n")
         self.assertEqual(entries.scan_symbols(listing), [])
+        main = f"capture symbols in {entries.MAIN_EXECUTABLE}"
         for planted in ["_AudioQueueNewInputWithDispatchQueue", "_OBJC_CLASS_$_AVAudioSinkNode", "_OBJC_CLASS_$_AVCaptureSession",
-                        "_AudioHardwareCreateProcessTap", "_OBJC_CLASS_$_SCStream", "_OBJC_CLASS_$_SFSpeechAudioBufferRecognitionRequest"]:
+                        "_AudioHardwareCreateProcessTap", "_OBJC_CLASS_$_SCStream", "_OBJC_CLASS_$_SFSpeechAudioBufferRecognitionRequest",
+                        "_AudioComponentInstantiate", "_NewAUGraph", "_CFBundleGetFunctionPointerForName", "_MTAudioProcessingTapCreate",
+                        "_CMIOObjectGetPropertyData", "_AudioUnitSetProperty"]:
             with self.subTest(planted):
-                self.assertIn(f"capture symbols: {planted} is not listed", entries.scan_symbols(listing + planted + "\n"))
-        self.assertIn("capture symbols: _OBJC_CLASS_$_AVCaptureDevice is listed but no longer found",
+                self.assertIn(f"{main}: {planted} is not listed", entries.scan_symbols(listing + planted + "\n"))
+        self.assertIn(f"{main}: _OBJC_CLASS_$_AVCaptureDevice is listed but no longer found",
                       entries.scan_symbols(listing.replace("_OBJC_CLASS_$_AVCaptureDevice\n", "")))
+
+    def test_every_mach_o_file_in_the_bundle_is_read(self):
+        sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
+        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n"
+                                                                     "_OBJC_CLASS_$_AVCaptureDevice\n", sparkle: "_objc_msgSend\n"}), [])
+        self.assertIn(f"capture symbols in {sparkle}: _AudioQueueNewInput is not listed",
+                      entries.scan_symbols({entries.MAIN_EXECUTABLE: "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n"
+                                                                     "_OBJC_CLASS_$_AVCaptureDevice\n", sparkle: "_AudioQueueNewInput\n"}))
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder) / "Vapor.app"
+            (root / "Contents/MacOS").mkdir(parents=True)
+            (root / "Contents/Helpers/Tool.app/Contents/MacOS").mkdir(parents=True)
+            (root / entries.MAIN_EXECUTABLE).write_bytes(b"\xcf\xfa\xed\xfe" + bytes(28))
+            (root / "Contents/Helpers/Tool.app/Contents/MacOS/Tool").write_bytes(b"\xca\xfe\xba\xbe" + bytes(28))
+            (root / "Contents/Info.plist").write_bytes(b"<plist/>")
+            (root / "Contents/MacOS/link").symlink_to(root / entries.MAIN_EXECUTABLE)
+            self.assertEqual(sorted(entries.mach_o_files(root)), ["Contents/Helpers/Tool.app/Contents/MacOS/Tool", entries.MAIN_EXECUTABLE])
 
     def test_capture_symbols_are_read_from_nm(self):
         listing = "_OBJC_CLASS_$_AVAudioEngine\n_OBJC_CLASS_$_NSView\n_AudioQueueNewInput\n_objc_msgSend\n"

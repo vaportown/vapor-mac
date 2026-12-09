@@ -1,15 +1,15 @@
 import Foundation
 
 // The speech service's control socket, `speech.sock`: newline-delimited JSON, one object per
-// line, UTF-8, at most `SpeechWire.maxLineBytes` a line. Only the app speaks on it: the
-// service checks each peer's code signature before it reads a byte (see `SpeechPeerCheck`),
-// and closes a connection that fails with nothing sent.
+// line, UTF-8, at most `SpeechWire.maxLineBytes` a line. The service checks each peer's code
+// signature before it reads a byte (see `SpeechPeerCheck`) and closes a connection that fails
+// with nothing sent. That check is a second barrier: what lets a connection act is a secret,
+// the capability in the first `hello` and the session secret in every `attach`.
 //
 // The app sends, each line with a `kind`:
 //
 //     {"kind":"hello","protocol":1,"capability":"<base64 of 32 bytes>"}   the app that started the service
-//     {"kind":"attach","protocol":1}                                      an app that returns to an orphaned recording
-//     {"kind":"attach","protocol":1,"session":"<base64 of 32 bytes>"}     the attached app reconnecting
+//     {"kind":"attach","protocol":1,"session":"<base64 of 32 bytes>"}     the same app on a new connection
 //     {"kind":"start","request":7,"recording":"rec_…","mode":"prompt"}
 //     {"kind":"pause","request":8,"reason":"toggle"}
 //     {"kind":"resume","request":9}
@@ -26,8 +26,8 @@ import Foundation
 // 0 to 1000) and `caption` (`text`). A recording's status is
 // `{"id":"rec_…","mode":"prompt","phase":"paused","reason":"appClosed"|null,"speech_ms":42000}`.
 //
-// The capability and the session secret are never logged: the descriptions of the types that
-// carry them print a placeholder.
+// The capability and the session secret are never logged: the descriptions and the reflection
+// (`dump`, `Mirror`) of the types that carry them print a placeholder.
 //
 // Lines are written with their keys in the order above. A reader takes keys in any order,
 // skips keys it does not know, and skips a line whose `kind` it does not know, so a later
@@ -47,8 +47,8 @@ public enum SpeechWire {
 public enum SpeechAppRequest: Sendable, Equatable {
     /// The app that started the service, presenting the one-time capability it handed over.
     case hello(version: Int, capability: String)
-    /// An app that comes back to a running service. `session` is the secret of the newest
-    /// `welcome`: needed only to take over from an app that is still attached.
+    /// The same app on a new connection. `session` is the secret of the newest `welcome`;
+    /// without it, or with another, the service refuses with `noSecret`.
     case attach(version: Int, session: String?)
     case start(request: Int, recording: String, mode: RecordingMode)
     /// Only the person's own pause reasons are accepted from the app.
@@ -122,14 +122,15 @@ public enum SpeechRefusal: String, Sendable, Equatable, CaseIterable {
     case failed
     /// Speech capture is switched off in this build.
     case switchedOff
-    /// Another app is attached, and `attach` did not carry its session secret.
-    case appAttached
+    /// `attach` did not carry the session secret of the newest `welcome`. Sent alike whether an
+    /// app is attached or not.
+    case noSecret
 }
 
 /// What the service says to the app.
 public enum SpeechServiceReply: Sendable, Equatable {
     /// The app is attached. `session` is a new secret for this attachment, which the same app
-    /// presents in `attach` to take over its own connection.
+    /// presents in `attach` on any later connection.
     case welcome(version: Int, session: String, recording: SpeechRecordingStatus?)
     /// The open recording, or nil when none is open; `request` names the request it answers.
     case state(request: Int?, recording: SpeechRecordingStatus?)
@@ -140,6 +141,16 @@ public enum SpeechServiceReply: Sendable, Equatable {
     case caption(text: String)
     /// A kind this code does not know: skipped.
     case unknown(kind: String)
+}
+
+extension SpeechAppRequest: CustomReflectable {
+    /// No children: `dump` and `Mirror` show the redacted description only.
+    public var customMirror: Mirror { Mirror(self, children: [Mirror.Child]()) }
+}
+
+extension SpeechServiceReply: CustomReflectable {
+    /// No children: `dump` and `Mirror` show the redacted description only.
+    public var customMirror: Mirror { Mirror(self, children: [Mirror.Child]()) }
 }
 
 extension SpeechServiceReply: CustomStringConvertible {
@@ -441,19 +452,34 @@ public struct SpeechLineBuffer: Sendable {
         var lines: [[UInt8]] = []
         for byte in bytes {
             if byte == UInt8(ascii: "\n") {
+                // The line takes the bytes; nothing of it stays behind in this buffer.
                 lines.append(pending)
-                pending.removeAll(keepingCapacity: true)
+                pending = []
             } else {
                 pending.append(byte)
                 if pending.count >= SpeechWire.maxLineBytes {
                     overflowed = true
-                    pending = []
+                    wipe()
                     return lines
                 }
             }
         }
         return lines
     }
+
+    /// Zeroes and drops a partial line.
+    public mutating func wipe() {
+        zeroBytes(&pending)
+        pending = []
+    }
+}
+
+/// Zeroes `bytes` in place and empties it; for buffers that held a secret.
+func zeroBytes(_ bytes: inout [UInt8]) {
+    bytes.withUnsafeMutableBufferPointer { buffer in
+        for index in buffer.indices { buffer[index] = 0 }
+    }
+    bytes.removeAll()
 }
 
 // MARK: - ml.sock

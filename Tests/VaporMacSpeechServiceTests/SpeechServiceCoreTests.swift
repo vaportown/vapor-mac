@@ -219,35 +219,76 @@ final class SpeechServiceCoreTests: XCTestCase {
         XCTAssertEqual(recorder.calls, ["shutdown"])
     }
 
-    /// An app that restarts within 10 s finds its recording still listening.
-    func testAnAppBackWithinTenSecondsKeepsListening() {
+    /// The same app instance, back on a new connection within 10 s with its secret, finds its
+    /// recording still listening.
+    func testTheSameAppBackWithinTenSecondsWithItsSecretKeepsListening() {
         attachApp(a)
         _ = say(a, .start(request: 1, recording: "rec_01JTEST", mode: .prompt))
+        let secret = issued.last!.wireText
         _ = core.disconnected(a)
         clock.advance(9_000)
         XCTAssertEqual(core.tick(), [])
         _ = core.connected(b, verdict: .app)
-        XCTAssertEqual(say(b, .attach(version: 1, session: nil)), [.send(b, welcome(recorder.status))])
+        XCTAssertEqual(say(b, .attach(version: 1, session: secret)), [.send(b, welcome(recorder.status))])
         XCTAssertEqual(recorder.status?.phase, .listening)
         clock.advance(120_000)
         XCTAssertEqual(core.tick(), [])
         XCTAssertEqual(core.phase, .attached)
     }
 
-    /// An app that comes back later finds the recording paused, and it stays paused.
-    func testAReturningAppReattachesToAPausedRecording() {
+    /// Back later with its secret, the app finds the recording paused, and it stays paused.
+    func testTheSameAppBackLaterWithItsSecretFindsItPaused() {
         attachApp(a)
         _ = say(a, .start(request: 1, recording: "rec_01JTEST", mode: .meeting))
+        let secret = issued.last!.wireText
         _ = core.disconnected(a)
         clock.advance(30_000)
         _ = core.tick()
         _ = core.connected(b, verdict: .app)
         let paused = SpeechRecordingStatus(id: "rec_01JTEST", mode: .meeting, phase: .paused, reason: .appClosed, speechMs: 0)
-        XCTAssertEqual(say(b, .attach(version: 1, session: nil)), [.send(b, welcome(paused))])
+        XCTAssertEqual(say(b, .attach(version: 1, session: secret)), [.send(b, welcome(paused))])
         XCTAssertEqual(core.tick(), [])
         XCTAssertEqual(recorder.calls, ["start", "pause:appClosed"], "nothing resumes by itself")
         XCTAssertEqual(say(b, .resume(request: 2)).count, 1)
         XCTAssertEqual(recorder.status?.phase, .listening)
+    }
+
+    /// An orphaned recording gives a peer that passes the check but lacks the secret (a
+    /// relaunched app included, which holds none) nothing: no status, no finish, no new
+    /// recording. The recording is paused at 10 s and the service exits on time.
+    func testAPeerWithoutTheSecretGetsNothingFromAnOrphanedRecording() {
+        attachApp(a)
+        _ = say(a, .start(request: 1, recording: "rec_01JTEST", mode: .meeting))
+        let secret = issued.last!.wireText
+        _ = core.disconnected(a)
+        var other = SeededGenerator(state: 98)
+        let wrong = SpeechSessionSecret.mint(using: &other).wireText
+        for paused in [false, true] {
+            if paused {
+                clock.advance(SpeechServiceCore.orphanPauseMs)
+                XCTAssertEqual(core.tick(), [])
+            }
+            let callsBefore = recorder.calls, statusBefore = recorder.status
+            for (offset, session) in [nil, wrong, capability.wireText, String(secret.dropLast(2)) + "A=", "not base64"].enumerated() {
+                let id = SpeechConnectionId(30 + offset + (paused ? 10 : 0))
+                XCTAssertEqual(core.connected(id, verdict: .app), [])
+                XCTAssertEqual(say(id, .attach(version: 1, session: session)), [.send(id, .refused(request: nil, code: .noSecret)), .close(id)])
+                for request in [SpeechAppRequest.status(request: 2), .finish(request: 3), .start(request: 4, recording: "rec_01JNEW", mode: .prompt)] {
+                    XCTAssertEqual(say(id, request), [], "\(request)")
+                }
+            }
+            for request in [SpeechAppRequest.status(request: 2), .finish(request: 3), .start(request: 4, recording: "rec_01JNEW", mode: .prompt), .resume(request: 5)] {
+                let id = SpeechConnectionId(60 + (paused ? 1 : 0))
+                _ = core.connected(id, verdict: .app)
+                XCTAssertEqual(say(id, request), [.close(id)], "a request before any secret")
+            }
+            XCTAssertEqual(recorder.calls, callsBefore)
+            XCTAssertEqual(recorder.status, statusBefore)
+            XCTAssertEqual(core.phase, .orphaned(paused: paused))
+        }
+        XCTAssertEqual(recorder.status?.reason, .appClosed)
+        clock.advance(SpeechServiceCore.orphanExitMs)
+        XCTAssertEqual(core.tick(), [.exit(.orphaned)])
     }
 
     /// A returning app must still pass the check; a refused one leaves the orphan timer going.
@@ -291,12 +332,12 @@ final class SpeechServiceCoreTests: XCTestCase {
         XCTAssertNotEqual(issued.last!.wireText, first)
         XCTAssertEqual(say(a, .status(request: 1)), [], "the old connection is gone")
         _ = core.connected(c, verdict: .app)
-        XCTAssertEqual(say(c, .attach(version: 1, session: first)), [.send(c, .refused(request: nil, code: .appAttached)), .close(c)])
+        XCTAssertEqual(say(c, .attach(version: 1, session: first)), [.send(c, .refused(request: nil, code: .noSecret)), .close(c)])
         XCTAssertEqual(core.appConnection, b)
     }
 
     /// A second peer that passes the check (a second signed copy of the app) without the
-    /// secret is refused with `appAttached`, and the attached app is not disturbed.
+    /// secret is refused with `noSecret`, and the attached app is not disturbed.
     func testASecondSignedCopyWithoutTheSecretIsRefused() {
         attachApp(a)
         _ = say(a, .start(request: 1, recording: "rec_01JTEST", mode: .prompt))
@@ -304,7 +345,7 @@ final class SpeechServiceCoreTests: XCTestCase {
         for (offset, session) in [nil, SpeechSessionSecret.mint(using: &other).wireText, capability.wireText, "not base64"].enumerated() {
             let id = SpeechConnectionId(20 + offset)
             _ = core.connected(id, verdict: .app)
-            XCTAssertEqual(say(id, .attach(version: 1, session: session)), [.send(id, .refused(request: nil, code: .appAttached)), .close(id)])
+            XCTAssertEqual(say(id, .attach(version: 1, session: session)), [.send(id, .refused(request: nil, code: .noSecret)), .close(id)])
             XCTAssertEqual(say(id, .pause(request: 2, reason: .toggle)), [])
         }
         XCTAssertEqual(core.refusedAttaches, 4)
@@ -313,23 +354,42 @@ final class SpeechServiceCoreTests: XCTestCase {
         XCTAssertEqual(say(a, .status(request: 3)), [.send(a, .state(request: 3, recording: recorder.status))])
     }
 
-    /// No sequence of requests from peers that pass the check but lack the attached app's
-    /// secret changes a live recording, keeps a connection, or gets anything but a refusal.
-    func testNoPeerWithoutTheSecretChangesALiveRecording() {
+    /// No sequence of requests from peers without the newest secret, whether they pass the
+    /// check or not, changes a recording or reads its status, live or orphaned: the recorder
+    /// ends each step exactly as a twin service's does, which saw the same clock and no peers
+    /// at all, and those peers get only refusals.
+    func testNoPeerWithoutTheSecretChangesOrReadsARecording() {
         var random = SeededGenerator(state: 2_024)
         var refusedAttaches = 0
-        defer { XCTAssertGreaterThan(refusedAttaches, 1_000, "the runs tried many takeovers") }
+        defer { XCTAssertGreaterThan(refusedAttaches, 1_000, "the runs tried many attaches") }
         for run in 0..<300 {
             defer { refusedAttaches += core.refusedAttaches }
             setUp()
+            let orphaned = run % 3 == 2
+            // The twin: the same start, the same app history, the same clock, and no peers.
+            let twinRecorder = StubRecorder()
+            var twinSecrets = SeededGenerator(state: 13)
+            let twin = SpeechServiceCore(capability: capability, recorder: twinRecorder, clock: clock) { SpeechSessionSecret.mint(using: &twinSecrets) }
+            func both(_ body: (SpeechServiceCore, StubRecorder) -> Void) {
+                body(core, recorder)
+                body(twin, twinRecorder)
+            }
+            var twinIssued: [SpeechSessionSecret] = []
             attachApp(a)
-            _ = say(a, .start(request: 1, recording: "rec_01JLIVE", mode: .meeting))
+            _ = twin.connected(a, verdict: .app)
+            if case .send(_, .welcome(_, let session, _))? = twin.received(a, line: Array(SpeechWire.encode(.hello(version: 1, capability: capability.wireText)).dropLast())).first {
+                twinIssued.append(SpeechSessionSecret(wireText: session)!)
+            }
+            both { core, _ in _ = core.received(a, line: Array(SpeechWire.encode(.start(request: 1, recording: "rec_01JLIVE", mode: .meeting)).dropLast())) }
             // The app reconnects once with its secret, so an old secret exists to replay.
             let old = issued.last!.wireText
             _ = core.connected(b, verdict: .app)
             _ = say(b, .attach(version: 1, session: old))
-            if run % 2 == 1 { _ = say(b, .pause(request: 2, reason: .toggle)) }
-            let baseline = (recorder.calls, recorder.status, core.appConnection)
+            _ = twin.connected(b, verdict: .app)
+            _ = twin.received(b, line: Array(SpeechWire.encode(.attach(version: 1, session: twinIssued.last!.wireText)).dropLast()))
+            if run % 2 == 1 { both { core, _ in _ = core.received(b, line: Array(SpeechWire.encode(.pause(request: 2, reason: .toggle)).dropLast())) } }
+            if orphaned { both { core, _ in _ = core.disconnected(b) } }
+            let app = core.appConnection
             var wrong = SeededGenerator(state: UInt64(run) + 5_000)
             let wrongSecret = SpeechSessionSecret.mint(using: &wrong).wireText
             var peers: [SpeechConnectionId] = []
@@ -343,35 +403,43 @@ final class SpeechServiceCoreTests: XCTestCase {
                 let peer = peers[Int(random.next() % UInt64(peers.count))]
                 let requests: [SpeechAppRequest] = [
                     .attach(version: 1, session: nil), .attach(version: 1, session: old), .attach(version: 1, session: wrongSecret),
-                    .attach(version: 2, session: nil), .hello(version: 1, capability: capability.wireText), .hello(version: 1, capability: wrongSecret),
+                    .attach(version: 1, session: twinIssued.last!.wireText), .attach(version: 2, session: nil),
+                    .hello(version: 1, capability: capability.wireText), .hello(version: 1, capability: wrongSecret),
                     .start(request: 3, recording: "rec_01JOTHER", mode: .prompt), .pause(request: 4, reason: .toggle),
                     .pause(request: 5, reason: .appClosed), .resume(request: 6), .finish(request: 7), .status(request: 8),
                 ]
                 var outputs: [SpeechServiceOutput]
                 switch roll {
                 case 13: outputs = core.disconnected(peer); peers.removeAll { $0 == peer }
-                case 12: clock.advance(Int64(random.next() % 3_000)); outputs = core.tick()
+                case 12:
+                    clock.advance(Int64(random.next() % 9_000))
+                    outputs = core.tick()
+                    let twinOutputs = twin.tick()
+                    XCTAssertEqual(outputs.contains { if case .exit = $0 { return true } else { return false } },
+                                   twinOutputs.contains { if case .exit = $0 { return true } else { return false } }, "run \(run) step \(step)")
                 default:
                     // Half the lines are handshakes, the first line a peer must send.
-                    let pick = random.next() % 2 == 0 ? Int(random.next() % 6) : Int(random.next() % UInt64(requests.count))
+                    let pick = random.next() % 2 == 0 ? Int(random.next() % 7) : Int(random.next() % UInt64(requests.count))
                     outputs = say(peer, requests[pick])
                 }
                 for output in outputs {
                     switch output {
                     case .send(let id, let reply):
-                        if id == b { continue }
-                        XCTAssertTrue(reply == .refused(request: nil, code: .appAttached) || reply == .refused(request: nil, code: .version),
-                                      "run \(run) step \(step): \(reply)")
+                        if id == app || reply == .refused(request: nil, code: .noSecret) || reply == .refused(request: nil, code: .version) { continue }
+                        XCTFail("run \(run) step \(step): \(reply)")
                     case .close(let id):
-                        XCTAssertNotEqual(id, b, "run \(run) step \(step)")
+                        if id == app, case .exited = core.phase { continue }
+                        if id == app { XCTFail("run \(run) step \(step): the app was closed") }
                         peers.removeAll { $0 == id }
-                    case .exit: XCTFail("run \(run) step \(step): exit")
+                    case .exit: break
                     }
                 }
-                XCTAssertEqual(recorder.calls, baseline.0, "run \(run) step \(step)")
-                XCTAssertEqual(recorder.status, baseline.1, "run \(run) step \(step)")
-                XCTAssertEqual(core.appConnection, baseline.2, "run \(run) step \(step)")
-                if recorder.calls != baseline.0 || core.appConnection != baseline.2 { return }
+                // One comparison a step, asserted only when it fails: the suite has a time limit.
+                if recorder.calls != twinRecorder.calls || recorder.status != twinRecorder.status || core.phase != twin.phase || core.appConnection != app {
+                    XCTFail("run \(run) step \(step): \(recorder.calls) \(twinRecorder.calls) \(core.phase) \(twin.phase) \(String(describing: core.appConnection))")
+                    return
+                }
+                if case .exited = core.phase { break }
             }
         }
     }

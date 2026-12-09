@@ -144,8 +144,8 @@ jobs:
           products="$(vapor_swift_build -c debug --show-bin-path)"
           bash scripts/release-bundle-app.sh --binary "$products/Vapor" --out "$RUNNER_TEMP/packaging/Vapor.app"
 
-      - name: Check the audio capture symbols the app imports
-        run: python3 scripts/check-capture-entries.py --binary "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
+      - name: Check the audio capture symbols the app's Mach-O files import
+        run: python3 scripts/check-capture-entries.py --binary "$RUNNER_TEMP/packaging/Vapor.app"
 
       - name: Render synthetic Home, Cloud, and Browser visual checkpoints
         env:

@@ -139,8 +139,12 @@ final class SpeechServiceCapabilityTests: XCTestCase {
         let plan = SpeechServiceLaunchPlan(executable: "/bin/sh", argv: ["/bin/sh", "-c", script, out, SpeechServiceLaunchPlan.serviceFlag],
                                            variables: ["PATH=/usr/bin:/bin", "SPEECH_TEST=1"])
         let child = try SpeechServiceLauncher.spawn(.onForTesting, plan: plan, capability: capability)
+        // The launcher leaves its child unreaped, so the child's process id names no other
+        // process until the app has checked the service and reaps it itself.
         var status: Int32 = 0
-        while waitpid(child, &status, 0) < 0, errno == EINTR {}
+        var reaped: pid_t = -1
+        repeat { reaped = waitpid(child, &status, 0) } while reaped < 0 && errno == EINTR
+        XCTAssertEqual(reaped, child, "the caller, not the launcher, reaps the child")
         let lines = try String(contentsOfFile: out, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let hex = capability.bytes.map { String(format: "%02x", $0) }.joined()
         XCTAssertEqual(lines.first, hex, "descriptor 3 carried the bytes; \((try? String(contentsOfFile: out + ".err", encoding: .utf8)) ?? "")")
@@ -177,7 +181,9 @@ enum Glue {
         return Glibc.write(descriptor, buffer, count)
         #endif
     }
+}
 
+extension SpeechServiceCapabilityTests {
     /// A consumed capability or secret is zeroed and matches nothing, not even itself.
     func testAWipedCapabilityMatchesNothing() {
         var generator = SeededGenerator(state: 3)
@@ -188,5 +194,28 @@ enum Glue {
         XCTAssertFalse(wiped.matches(kept))
         XCTAssertFalse(kept.matches(wiped))
         XCTAssertTrue(kept.matches(kept), "the copy that was not wiped keeps its own bytes")
+    }
+
+    /// `dump` and `Mirror` of every type that holds the capability or a session secret show
+    /// neither, not even inside arrays, optionals, the service's outputs, or the service itself.
+    func testDumpAndMirrorHideTheBytes() {
+        var generator = SeededGenerator(state: 4)
+        let capability = SpeechServiceCapability.mint(using: &generator)
+        let secret = SpeechSessionSecret.mint(using: &generator)
+        let core = SpeechServiceCore(capability: capability, recorder: StubRecorder(), clock: StubServiceClock()) { secret }
+        let values: [Any] = [
+            capability, [capability], Optional(secret) as Any, SpeechAppRequest.hello(version: 1, capability: capability.wireText),
+            SpeechAppRequest.attach(version: 1, session: secret.wireText), SpeechServiceReply.welcome(version: 1, session: secret.wireText, recording: nil),
+            [SpeechServiceOutput.send(SpeechConnectionId(1), .welcome(version: 1, session: secret.wireText, recording: nil))], core,
+        ]
+        for value in values {
+            var dumped = ""
+            dump(value, to: &dumped)
+            let mirrored = Mirror(reflecting: value).children.map { "\($0.label ?? "") \($0.value)" }.joined(separator: " ")
+            for text in [dumped, mirrored] {
+                for hidden in [capability.wireText, secret.wireText] { XCTAssertFalse(text.contains(hidden), text) }
+                XCTAssertFalse(text.contains("bytes"), text)
+            }
+        }
     }
 }

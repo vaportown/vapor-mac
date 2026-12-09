@@ -334,7 +334,11 @@ public final class SpeechServiceRunner {
     /// rules hold their most connections is closed before its peer is checked.
     static let maxAcceptsPerStep = 16
     /// Refused peers counted per window; when a window fills, the backlog is left alone until
-    /// the window ends, and the kernel refuses what does not fit in it.
+    /// the window ends, and the kernel refuses what does not fit in it. This bounds the work
+    /// refused peers cause and keeps the recorder pumped. It does not keep the app in: during
+    /// a flood the backlog can be full when the app connects, so a same-user flood can keep
+    /// the app out past the orphan pause and exit. Same-user denial of service is not what
+    /// this guards against; the app's client retries.
     static let refusalWindowMs: Int64 = 1_000
     static let maxRefusalsPerWindow = 64
 
@@ -462,7 +466,8 @@ public final class SpeechServiceRunner {
                 return lost(id)
             }
             if count == 0 { return lost(id) }
-            let lines = connections[id]!.lines.append(buffer[0..<count])
+            var lines = connections[id]!.lines.append(buffer[0..<count])
+            defer { for index in lines.indices { zeroBytes(&lines[index]) } }
             if connections[id]!.lines.overflowed { return lost(id) }
             for line in lines {
                 guard connections[id] != nil else { return }
@@ -473,15 +478,26 @@ public final class SpeechServiceRunner {
 
     /// The other side went, or broke the rules of the line format.
     private func lost(_ id: SpeechConnectionId) {
-        guard let connection = connections.removeValue(forKey: id) else { return }
+        guard var connection = connections.removeValue(forKey: id) else { return }
         _ = closeDescriptor(connection.descriptor)
+        Self.wipe(&connection)
         apply(core.disconnected(id))
+    }
+
+    /// Zeroes what a connection's buffers held: a `welcome` carries the session secret.
+    private static func wipe(_ connection: inout Connection) {
+        connection.lines.wipe()
+        zeroBytes(&connection.outgoing)
     }
 
     private func flush(_ id: SpeechConnectionId) {
         guard let connection = connections[id] else { return }
         guard let sent = sendSome(connection.descriptor, connection.outgoing[...]) else { return lost(id) }
-        connections[id]!.outgoing.removeFirst(sent)
+        guard sent > 0 else { return }
+        // A copy of what is left, then the old buffer zeroed, so no sent byte stays behind.
+        var old = connections[id]!.outgoing
+        connections[id]!.outgoing = Array(old[sent...])
+        zeroBytes(&old)
     }
 
     private func apply(_ outputs: [SpeechServiceOutput]) {
@@ -497,11 +513,15 @@ public final class SpeechServiceRunner {
                 flush(id)
             case .close(let id):
                 // The rules already let it go; whatever was queued for it is sent first.
-                guard let connection = connections.removeValue(forKey: id) else { continue }
+                guard var connection = connections.removeValue(forKey: id) else { continue }
                 _ = sendSome(connection.descriptor, connection.outgoing[...])
                 _ = closeDescriptor(connection.descriptor)
+                Self.wipe(&connection)
             case .exit(let reason):
-                for connection in connections.values { _ = closeDescriptor(connection.descriptor) }
+                for var connection in connections.values {
+                    _ = closeDescriptor(connection.descriptor)
+                    Self.wipe(&connection)
+                }
                 connections.removeAll()
                 listener.close()
                 exitReason = reason

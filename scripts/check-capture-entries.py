@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every way into a recording, pinned.
+"""The ways into a recording listed below, pinned: a tripwire for review, not a proof.
 
 Run with no arguments, it reads every .swift, .m, .mm, .c, and .h file under Sources, Vendor,
 and ios, and the app's Info.plist sources. Each family below lists the files that use any word
@@ -7,11 +7,17 @@ of the family; a new file, or a file gone, fails until the list is changed here,
 with the person's action that guards the new use. Words match at a word start, so a longer
 name in the same family (AudioQueueNewInputWithDispatchQueue) is caught, and a word inside a
 string literal counts, so a class name built from pieces still names its first piece.
-Comments are not removed: a mention in a comment is pinned like a use. That keeps the scan
-free of a parser that a crafted file could confuse.
+Comments are not removed, so a comment cannot hide a pinned word.
 
-Run with --binary PATH, it lists the audio capture symbols PATH imports (`nm -u`) and compares
-them with the pinned list, which does not depend on how the source spells them.
+Run with --binary PATH (the built app bundle, or one file), it lists the audio capture symbols
+that every Mach-O file under PATH imports (`nm -u`) and compares them, file by file, with the
+pinned lists, which do not depend on how the source spells them.
+
+What it cannot see: a new use of a class or function a pinned file or binary already uses; a
+name assembled so that no piece of it is a pinned word, reached through a way to look names up
+that is not pinned; code loaded at run time from outside the bundle; and what a web page does
+inside a web view (the web view files are pinned, their pages are not read). The operating
+system's own checks, not this scan, are what can prove which process opens the microphone.
 """
 
 import functools
@@ -59,10 +65,26 @@ FAMILIES = {
          "servicesProvider", "NSUserActivity", "userActivity", "continueUserActivity", "NSXPCListener"],
         set(),
     ),
+    # The app's own wrappers around audio capture and its permission prompts: a new caller of
+    # any of them fails like a new use of the APIs they wrap.
+    "capture wrappers": (
+        ["RealtimeDictationEngine", "MicrophoneCaptureSource", "MicrophoneDelivery", "TerminalDictation", "EngineSpeechCapture",
+         "SpeechServices", "SpeechCapture", "PermissionCenter"],
+        {"Sources/VaporApp/AppDelegate.swift", "Sources/VaporApp/OnboardingWindow.swift", PERMISSIONS, "Sources/VaporApp/PoolStore.swift",
+         "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/SnapshotRenderer.swift", SPEECH_CAPTURE,
+         "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, CHUNKED_MAC, APPLE_SPEECH, TERMINAL},
+    ),
+    # Web views, whose pages could ask for the microphone through WebKit. Today: the plugin
+    # slot renderer and the model it reads.
+    "web views": (
+        ["WKWebView", "WKUIDelegate", "getUserMedia", "mediaDevices", "requestMediaCapturePermission", "WKMediaCapture"],
+        {"Sources/VaporMacCore/VaporSurfaceModels.swift", "Sources/VaporUI/VaporSlotRenderer.swift"},
+    ),
     # Names looked up at run time, which a source scan cannot read through: the symbol check
     # covers what they could reach. Today: test detection and the bundled core's loader.
     "names built at run time": (
-        ["NSClassFromString", "NSSelectorFromString", "objc_getClass", "objc_lookUpClass", "objc_msgSend", "dlsym", "dlopen"],
+        ["NSClassFromString", "NSSelectorFromString", "objc_getClass", "objc_lookUpClass", "objc_getRequiredClass", "objc_msgSend",
+         "dlsym", "dlopen", "classNamed", "principalClass", "CFBundleGetFunctionPointerForName", "CFBundleGetDataPointerForName"],
         {"Sources/VaporApp/LaunchCheck.swift", MARKS, DISPATCH, "Sources/VaporMacCore/VaporAppCoreBridge.swift"},
     ),
     # Launch arguments. The app's four flags are read in the delegate; two stores read the
@@ -107,9 +129,29 @@ FAMILIES = {
 URL_OPEN = re.compile(rb"func\s+application\s*\(\s*_\s+\w+\s*:\s*NSApplication\s*,\s*open\b")
 URL_OPEN_FILES = {DELEGATE}
 
-# The app's launch flags: every string literal starting with `--` in a file that reads the
-# launch arguments.
+# The app's launch flags: every string literal starting with `-` in a file that reads the
+# launch arguments. Such a file may not join a string literal with `+`, so a flag cannot be
+# built from pieces there.
 LAUNCH_FLAGS = {"--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots", "--speech-service"}
+JOINED_LITERAL = re.compile(rb'"(?:[^"\\\n]|\\.)*"\s*\+|\+\s*"(?:[^"\\\n]|\\.)*"')
+
+# The keys each defaults reader reads: the expression after every `forKey:` (or in
+# `AppStorage(`), and `dictionaryRepresentation`, which reads them all. A `-key value` launch
+# argument sets any key for one run, so a new key read is a new way in.
+DEFAULTS_KEY = re.compile(rb'(?:forKey\s*:|AppStorage\()\s*("[^"\n]*"|[A-Za-z_][A-Za-z0-9_.]*)|(dictionaryRepresentation)')
+DEFAULTS_KEYS = {
+    "Sources/VaporApp/AppDelegate.swift": {"OnboardingPolicy.completedKey", "dictionaryRepresentation"},
+    "Sources/VaporApp/MainWindow/MainWindowModel.swift": {"Self.densityKey", "Self.gridWidthKey"},
+    "Sources/VaporApp/MainWindow/WindowDragArea.swift": {'"AppleActionOnDoubleClick"'},
+    "Sources/VaporApp/NotificationLaunch.swift": {"key"},
+    "Sources/VaporApp/OnboardingWindow.swift": {"OnboardingPolicy.completedKey"},
+    "Sources/VaporApp/PanelShortcutController.swift": {"PanelShortcutSetting.defaultsKey"},
+    PERMISSIONS: {"Self.automationKey"},
+    "Sources/VaporApp/PoolStore+Identity.swift": {"Self.rememberedEmailsKey"},
+    "Sources/VaporApp/PoolStore.swift": {"PoolStore.setupHiddenKey", "Self.cloudRelayURLKey", "Self.daemonURLKey", "Self.setupHiddenKey",
+                                         "Self.useCloudRelayKey", "discoveryDefaultsKey"},
+    "Sources/VaporUI/LocalModelSettings.swift": {"internalFlag"},
+}
 
 # Every environment name the readers above name.
 ENVIRONMENT_NAMES = {
@@ -136,19 +178,26 @@ PHONE_PLIST_KEYS = {
 }
 URL_SCHEMES = {"vapor"}
 
-# Audio capture symbols the built app imports, from `nm -u`. A symbol here is an import, not
-# a call: each is reached only through the files in the "audio capture" family. Any symbol of
-# a capture family counts, not only those that open an input: the engine's configuration
-# notification is listed because the two engines observe it.
+# Audio capture symbols each Mach-O file of the built bundle imports, from `nm -u`, by path
+# inside the bundle; a file not listed must import none. A symbol here is an import, not a
+# call: in the app each is reached only through the files in the "audio capture" family. Any
+# symbol of a capture family counts, not only those that open an input: the engine's
+# configuration notification is listed because the two engines observe it. Run-time lookups
+# of functions are listed too, since they reach a function without importing it.
 CAPTURE_SYMBOL = re.compile(
     r"AVCapture|AVAudioEngine|AVAudioInputNode|AVAudioSinkNode|AVAudioRecorder|AVAudioSession|AVAudioApplication"
     r"|AudioQueueNewInput|AudioDeviceCreateIOProc|AudioDeviceAddIOProc|AudioDeviceStart|AudioOutputUnitStart"
-    r"|AudioComponentInstanceNew|AUAudioUnit|AudioHardwareCreateProcessTap|CATapDescription|AudioHardwareCreateAggregateDevice"
-    r"|SCStream|SCShareableContent|SCContentFilter|SFSpeech")
+    r"|AudioComponentInstanceNew|AudioComponentInstantiate|AudioUnitSetProperty|AUAudioUnit|AUGraph"
+    r"|AudioHardwareCreateProcessTap|CATapDescription|AudioHardwareCreateAggregateDevice|MTAudioProcessingTap|CMIO"
+    r"|SCStream|SCShareableContent|SCContentFilter|SFSpeech|CFBundleGetFunctionPointer|CFBundleGetDataPointer")
+MAIN_EXECUTABLE = "Contents/MacOS/Vapor"
+SYMBOL_LABEL = "capture symbols"
 CAPTURE_SYMBOLS = {
-    "_AVAudioEngineConfigurationChangeNotification",
-    "_OBJC_CLASS_$_AVAudioEngine",
-    "_OBJC_CLASS_$_AVCaptureDevice",
+    MAIN_EXECUTABLE: {
+        "_AVAudioEngineConfigurationChangeNotification",
+        "_OBJC_CLASS_$_AVAudioEngine",
+        "_OBJC_CLASS_$_AVCaptureDevice",
+    },
 }
 
 WORD_BYTE = re.compile(rb"[A-Za-z0-9_]")
@@ -204,7 +253,7 @@ def facts(data):
     families = frozenset(family for family, (words, _) in FAMILIES.items()
                          if any(starts_word(data, word) for word in words) or EXTRA_MATCH.get(family, lambda d: False)(data))
     literals = string_literals(data) if b'"' in data else []
-    flags = frozenset(text for text in literals if re.fullmatch(r"--[a-z][a-z0-9-]*", text))
+    flags = frozenset(text for text in literals if text.startswith("-"))
     names = frozenset(text for text in literals if re.fullmatch(r"[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+", text))
     hands_environment = re.search(rb"environment\s*(?:\[|:\s*\[String\s*:\s*String\])", data) is not None
     return families, flags, names, hands_environment, URL_OPEN.search(data) is not None
@@ -217,9 +266,16 @@ def scan_sources(files):
     for family, (_, expected) in FAMILIES.items():
         compare(problems, family, {path for path, fact in known.items() if family in fact[0]}, expected)
     compare(problems, "URL handler", {path for path, fact in known.items() if fact[4]}, URL_OPEN_FILES)
-    # Flags in every file that reads the launch arguments.
+    # Flags in every file that reads the launch arguments, and no literal joined there.
     flags = set().union(*(fact[1] for fact in known.values() if "launch arguments" in fact[0]))
     compare(problems, "launch flags", flags, LAUNCH_FLAGS)
+    for path in sorted(path for path, fact in known.items() if "launch arguments" in fact[0]):
+        if JOINED_LITERAL.search(files[path]):
+            problems.append(f"launch flags: {path} joins a string literal with +")
+    # The keys each defaults reader reads.
+    keys = {f"{path}: {key}" for path, fact in known.items() if "defaults" in fact[0]
+            for key in (a.decode() or b.decode() for a, b in DEFAULTS_KEY.findall(files[path]))}
+    compare(problems, "defaults keys", keys, {f"{path}: {key}" for path, pinned in DEFAULTS_KEYS.items() for key in pinned})
     # Names in every file that reads the environment or subscripts or takes an environment
     # dictionary (a reader may hand its dictionary to a pure helper).
     names = set().union(*(fact[2] for fact in known.values() if "environment" in fact[0] or fact[3]))
@@ -257,17 +313,44 @@ def capture_symbols(nm_output):
     return {line.strip().split()[-1] for line in nm_output.splitlines() if line.strip() and CAPTURE_SYMBOL.search(line)}
 
 
-def scan_binary(path):
-    return scan_symbols(subprocess.run(["nm", "-u", "-j", path], capture_output=True, text=True, check=True).stdout)
+MACH_O_MAGIC = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"}
 
 
-def scan_symbols(listing):
-    """What differs from the pinned capture symbols in an `nm -u -j` listing."""
-    found = capture_symbols(listing)
+def mach_o_files(root):
+    """Every Mach-O file under `root` (or `root` itself), by path relative to the bundle; links skipped."""
+    root = pathlib.Path(root)
+    if root.is_file():
+        return {MAIN_EXECUTABLE: root}
+    out = {}
+    for path in sorted(root.rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as handle:
+            if handle.read(4) in MACH_O_MAGIC:
+                out[path.relative_to(root).as_posix()] = path
+    return out
+
+
+def scan_binary(root):
+    files = mach_o_files(root)
+    if MAIN_EXECUTABLE not in files:
+        return [f"{SYMBOL_LABEL}: {MAIN_EXECUTABLE} is not in {root}"]
+    listings = {name: subprocess.run(["nm", "-u", "-j", "-arch", "all", str(path)], capture_output=True, text=True, check=True).stdout
+                for name, path in files.items()}
+    return scan_symbols(listings)
+
+
+def scan_symbols(listings):
+    """What differs from the pinned capture symbols in `nm -u -j` listings, by file."""
+    if isinstance(listings, str):
+        listings = {MAIN_EXECUTABLE: listings}
     problems = []
-    compare(problems, "capture symbols", found, CAPTURE_SYMBOLS)
-    if problems:
-        problems.append("capture symbols imported: " + ", ".join(sorted(found)))
+    for name in sorted(set(listings) | set(CAPTURE_SYMBOLS)):
+        found = capture_symbols(listings.get(name, ""))
+        before = len(problems)
+        compare(problems, f"{SYMBOL_LABEL} in {name}", found, CAPTURE_SYMBOLS.get(name, set()))
+        if len(problems) > before:
+            problems.append(f"{SYMBOL_LABEL} imported by {name}: " + (", ".join(sorted(found)) or "none"))
     return problems
 
 

@@ -9,17 +9,23 @@
 //   passes must say `hello` or `attach` within 2 s, as its first line, or it is closed.
 // - The capability is consumed by the first `hello` that matches. A later `hello` is a
 //   replay: closed. A wrong one: closed.
-// - Each `welcome` carries a new session secret for the app it attaches.
-// - `attach` is how a returning app comes back. It is accepted only after the capability was
-//   consumed, from a peer that passed the check, and only while no app is attached (the
-//   recording is orphaned). While an app is attached, `attach` takes over only with the
-//   secret of that app's newest `welcome`: the same app reconnecting wins; any other peer,
-//   even one signed like the app, is refused with `appAttached` and closed, and the attached
+// - No connection is served on the peer check alone: the check is a second barrier, not
+//   proof of who sends the lines (see `SpeechPeerCheck.swift`). Every connection presents a
+//   secret before any request but `hello` is honoured: the capability for the first `hello`,
+//   and afterwards the session secret of the newest `welcome`.
+// - Each `welcome` carries a new session secret. The app keeps it in memory only.
+// - `attach` carries that secret, and is accepted only with it, whether the app is attached
+//   (the same app's new connection takes over) or gone (the same app instance returns within
+//   the orphan window). Any peer without it, even one signed like the app, is refused with
+//   `noSecret` and closed, learns nothing of the recording, and changes nothing; the attached
 //   app is not disturbed. The recording keeps its state: a paused recording stays paused.
+// - A relaunched app holds no secret, so it does not reattach: its recording is paused and
+//   closed here, and the new app continues it from disk through a new service. Reattaching
+//   across a relaunch comes back when the app can keep the secret in its keychain item.
 // - When the app's connection goes and no app returns: after 10 s a listening recording is
 //   paused with `appClosed` ("Paused while Vapor was closed"); if that pause does not take,
 //   the recorder is shut down at once. 60 s after the pause the service exits, whatever the
-//   recorder reports.
+//   recorder reports, and shuts the recorder down.
 
 /// One connection of the service.
 public struct SpeechConnectionId: Sendable, Hashable, CustomStringConvertible {
@@ -100,7 +106,7 @@ public final class SpeechServiceCore {
     private let clock: SpeechServiceClock
     private let makeSecret: () -> SpeechSessionSecret
     private var capability: SpeechServiceCapability?
-    /// The secret of the newest `welcome`, while an app is attached.
+    /// The secret of the newest `welcome`, kept until the service exits.
     private var session: SpeechSessionSecret?
     private var phaseValue: Phase
     private var connections: [SpeechConnectionId: Connection] = [:]
@@ -186,8 +192,6 @@ public final class SpeechServiceCore {
     public func disconnected(_ id: SpeechConnectionId) -> [SpeechServiceOutput] {
         guard connections.removeValue(forKey: id) != nil else { return [] }
         if case .attached(id) = phaseValue {
-            session?.wipe()
-            session = nil
             phaseValue = .orphaned(since: clock.monotonicMs(), pausedAt: nil)
         }
         return []
@@ -250,16 +254,15 @@ public final class SpeechServiceCore {
             guard version == SpeechWire.version else { return [.send(id, .refused(request: nil, code: .version))] + drop(id) }
             guard capabilityConsumed else { return drop(id) }
             switch phaseValue {
-            case .orphaned:
-                return becomeApp(id)
-            case .attached:
-                // Only the attached app, by the secret of its newest `welcome`, takes over.
+            case .attached, .orphaned:
+                // Only the app that holds the secret of the newest `welcome`, live or orphaned.
+                // The refusal is the same in both, so it tells nothing of the recording.
                 var presented = text.flatMap { SpeechSessionSecret(wireText: $0) }
                 let matched = session != nil && presented.map { session!.matches($0) } == true
                 presented?.wipe()
                 guard matched else {
                     refusedAttaches += 1
-                    return [.send(id, .refused(request: nil, code: .appAttached))] + drop(id)
+                    return [.send(id, .refused(request: nil, code: .noSecret))] + drop(id)
                 }
                 return becomeApp(id)
             case .awaitingApp, .exited:

@@ -13,19 +13,18 @@ import Glibc
 // The capability is then bound to the first app connection: the service serves nothing to
 // anyone until a peer that passes the code-signature check says `hello` with these bytes,
 // within 10 s of the service starting. The first such `hello` consumes it; any later
-// `hello` (a replay) is refused and its connection closed. An app that returns to a running
-// service says `attach`, which is accepted only from a peer that passes the same check, only
-// after the capability was consumed, and only while no app is attached, unless it carries the
-// session secret the service gave the attached app in its newest `welcome` (the same app
-// reconnecting). The secret has the capability's form: 32 random bytes, compared in constant
-// time, never logged, and new at every `welcome`.
+// `hello` (a replay) is refused and its connection closed. Any later connection says
+// `attach` with the session secret the service gave in its newest `welcome`, and nothing else
+// is served without it. The secret has the capability's form: 32 random bytes, compared in
+// constant time, never logged, new at every `welcome`, and held by the app in memory only.
 //
-// Buffers that held the bytes are zeroed when the code is done with them, as far as Swift
-// lets it: an array the code still uniquely owns is zeroed in place; copies made by the
-// runtime are not reachable from here.
+// Zeroing: the child's read buffer, the stored and presented values, the service's socket
+// read buffer, its line buffer, the lines it decoded, and its outgoing buffer are zeroed when
+// done with. Strings (the base64 text), `Data` from decoding, and the JSON decoder's own
+// copies cannot be zeroed from Swift and are not.
 
 /// The one-time capability the app hands the speech service.
-public struct SpeechServiceCapability: Sendable, CustomStringConvertible {
+public struct SpeechServiceCapability: Sendable, CustomStringConvertible, CustomReflectable {
     public static let byteCount = 32
     /// The child's descriptor that carries it.
     public static let descriptor: Int32 = 3
@@ -79,6 +78,9 @@ public struct SpeechServiceCapability: Sendable, CustomStringConvertible {
 
     /// Never the bytes.
     public var description: String { "SpeechServiceCapability(redacted)" }
+
+    /// No children, so `dump` and `Mirror` never reach the bytes.
+    public var customMirror: Mirror { Mirror(self, children: [Mirror.Child]()) }
 
     /// Zeroes the bytes this value holds; it matches nothing after.
     mutating func wipe() {
@@ -200,7 +202,9 @@ public enum SpeechServiceLaunchError: Error, Sendable, Equatable {
 
 public enum SpeechServiceLauncher {
     /// Starts the plan's child with the capability on its descriptor 3 and returns its process
-    /// id. On the Mac only the standard descriptors and descriptor 3 reach the child.
+    /// id. On the Mac only the standard descriptors and descriptor 3 reach the child. The child
+    /// is not reaped here: the caller reaps it only after its own check of the service
+    /// (`SpeechServicePeerCheck`), so the id names no other process until then.
     public static func spawn(_ captureSwitch: ChunkedCaptureSwitch, plan: SpeechServiceLaunchPlan,
                              capability: SpeechServiceCapability) throws -> pid_t {
         guard captureSwitch.isOn else { throw SpeechServiceLaunchError.switchedOff }

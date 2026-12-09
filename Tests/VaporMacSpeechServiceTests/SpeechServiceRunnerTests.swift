@@ -30,15 +30,20 @@ final class SpeechServiceRunnerTests: XCTestCase {
 
     /// A peer that has said `hello` and read its welcome.
     private func app(_ runner: SpeechServiceRunner) throws -> StubPeer {
+        try appWithSecret(runner).peer
+    }
+
+    /// The app after its `hello`, and the session secret of its `welcome`.
+    private func appWithSecret(_ runner: SpeechServiceRunner) throws -> (peer: StubPeer, secret: String) {
         let (peer, end) = try StubPeer.pair()
         XCTAssertNotNil(runner.adopt(descriptor: end))
         peer.send(.hello(version: 1, capability: capability.wireText))
         runner.step(timeoutMs: 0)
-        guard case .welcome(1, _, nil)? = peer.replies().first else {
+        guard case .welcome(1, let secret, nil)? = peer.replies().first else {
             XCTFail("no welcome")
-            return peer
+            return (peer, "")
         }
-        return peer
+        return (peer, secret)
     }
 
     // MARK: The socket and its folder
@@ -229,13 +234,20 @@ final class SpeechServiceRunnerTests: XCTestCase {
         XCTAssertNil(inode(paths.socketPath))
     }
 
-    /// The app restarts while the service records: the new app attaches over a new
-    /// connection and finds the recording listening.
-    func testARestartedAppReattachesToItsRecording() throws {
+    /// The app's connection drops while the service records. A relaunched app, which holds
+    /// no secret, is refused and the recording is untouched; the same app instance, on a new
+    /// connection with its secret, attaches and finds the recording listening.
+    func testOnlyTheAppWithItsSecretReattachesToItsRecording() throws {
         XCTAssertEqual(mkdir(folder.sub("recordings"), 0o700), 0)
         let rig = try CaptureRig(root: folder.sub("recordings"), clock: clock)
         let service = try runner(rig.recorder)
-        var first: StubPeer? = try app(service)
+        var first: StubPeer?
+        let secret: String
+        do {
+            let started = try appWithSecret(service)
+            first = started.peer
+            secret = started.secret
+        }
         first!.send(.start(request: 1, recording: "rec_01JRESTART", mode: .prompt))
         service.step(timeoutMs: 0)
         first = nil
@@ -244,9 +256,18 @@ final class SpeechServiceRunnerTests: XCTestCase {
         rig.source.feed(seconds: 1)
         service.step(timeoutMs: 0)
 
+        let (relaunched, relaunchedEnd) = try StubPeer.pair()
+        service.adopt(descriptor: relaunchedEnd)
+        relaunched.send(.attach(version: 1, session: nil))
+        relaunched.send(.status(request: 1))
+        service.step(timeoutMs: 0)
+        XCTAssertEqual(relaunched.replies(), [.refused(request: nil, code: .noSecret)])
+        XCTAssertTrue(relaunched.closed)
+        XCTAssertEqual(service.core.phase, .orphaned(paused: false))
+
         let (second, end) = try StubPeer.pair()
         service.adopt(descriptor: end)
-        second.send(.attach(version: 1, session: nil))
+        second.send(.attach(version: 1, session: secret))
         service.step(timeoutMs: 0)
         guard case .welcome(1, _, let status?)? = second.replies().first else { return XCTFail("no welcome") }
         XCTAssertEqual(status.id, "rec_01JRESTART")

@@ -88,13 +88,14 @@ final class SpeechPeerCheckTests: XCTestCase {
         defer { _ = closeDescriptor(service) }
         let verdict = CodeSignaturePeerVerifier(requirementText: own, policy: Self.policy).verify(descriptor: service)
         switch verdict {
-        case .app, .refused(.noHardenedRuntime), .refused(.debugged), .refused(.openEntitlement), .refused(.buildTooOld), .refused(.signingUnreadable): break
+        case .app, .refused(.noHardenedRuntime), .refused(.debugged), .refused(.openEntitlement), .refused(.signingUnreadable): break
         default: XCTFail("\(verdict)")
         }
-        XCTAssertNotNil(CodeSignaturePeerVerifier.auditToken(service))
+        let token = try XCTUnwrap(CodeSignaturePeerVerifier(requirementText: own, policy: Self.policy).token(service))
+        XCTAssertEqual(token.processId, getpid(), "the process id comes from the audit token: a socket pair's peer is this process")
         var me: SecCode?
         XCTAssertEqual(SecCodeCopySelf(SecCSFlags(), &me), errSecSuccess)
-        var facts = PeerSigningFacts(status: nil, flags: nil, entitlements: nil, build: nil)
+        var facts = PeerSigningFacts(status: nil, flags: nil, entitlements: nil)
         XCTAssertEqual(CodeSignaturePeerVerifier.signingFacts(try XCTUnwrap(me), into: &facts), errSecSuccess)
         XCTAssertNotNil(facts.status, "the dynamic status is read")
         XCTAssertNotNil(facts.flags)
@@ -123,62 +124,48 @@ final class SpeechPeerCheckTests: XCTestCase {
 
     // MARK: The signing rules
 
-    static let policy = PeerSigningPolicy(minimumBuild: "45")!
-    static let good = PeerSigningFacts(status: 0x1 | 0x1_0000, flags: 0x1_0000, entitlements: ["com.apple.security.device.audio-input"], build: "45")
+    static let policy = PeerSigningPolicy()
+    static let good = PeerSigningFacts(status: 0x1 | 0x1_0000, flags: 0x1_0000, entitlements: ["com.apple.security.device.audio-input"])
 
     func testTheSigningRules() {
         XCTAssertNil(Self.policy.refusal(Self.good))
-        var facts = Self.good
-        facts.build = "46"
-        XCTAssertNil(Self.policy.refusal(facts))
         let cases: [(PeerSigningFacts, PeerRefusal)] = [
-            (PeerSigningFacts(status: nil, flags: 0x1_0000, entitlements: [], build: "45"), .signingUnreadable(0)),
-            (PeerSigningFacts(status: 0x1, flags: nil, entitlements: [], build: "45"), .signingUnreadable(0)),
-            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: nil, build: "45"), .signingUnreadable(0)),
-            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: [], build: nil), .signingUnreadable(0)),
-            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: [], build: "45a"), .signingUnreadable(0)),
-            (PeerSigningFacts(status: 0x1, flags: 0, entitlements: [], build: "45"), .noHardenedRuntime),
-            (PeerSigningFacts(status: 0x1 | 0x1000_0000, flags: 0x1_0000, entitlements: [], build: "45"), .debugged),
-            (PeerSigningFacts(status: 0, flags: 0x1_0000, entitlements: [], build: "45"), .debugged),
-            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: ["com.apple.security.get-task-allow"], build: "45"),
+            (PeerSigningFacts(status: nil, flags: 0x1_0000, entitlements: []), .signingUnreadable(0)),
+            (PeerSigningFacts(status: 0x1, flags: nil, entitlements: []), .signingUnreadable(0)),
+            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: nil), .signingUnreadable(0)),
+            (PeerSigningFacts(status: 0x1, flags: 0, entitlements: []), .noHardenedRuntime),
+            (PeerSigningFacts(status: 0x1 | 0x1000_0000, flags: 0x1_0000, entitlements: []), .debugged),
+            (PeerSigningFacts(status: 0, flags: 0x1_0000, entitlements: []), .debugged),
+            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: ["com.apple.security.get-task-allow"]),
              .openEntitlement("com.apple.security.get-task-allow")),
-            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: ["com.apple.security.cs.disable-library-validation"], build: "45"),
+            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: ["com.apple.security.cs.disable-library-validation"]),
              .openEntitlement("com.apple.security.cs.disable-library-validation")),
-            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: ["com.apple.security.cs.allow-dyld-environment-variables"], build: "45"),
+            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: ["com.apple.security.cs.allow-dyld-environment-variables"]),
              .openEntitlement("com.apple.security.cs.allow-dyld-environment-variables")),
-            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: [], build: "44"), .buildTooOld),
-            (PeerSigningFacts(status: 0x1, flags: 0x1_0000, entitlements: [], build: "9"), .buildTooOld),
         ]
         for (facts, refusal) in cases { XCTAssertEqual(Self.policy.refusal(facts), refusal, "\(facts)") }
     }
 
-    /// Builds compare as numbers, part by part, never as text.
-    func testBuildsCompareAsNumbers() {
-        XCTAssertNil(PeerSigningPolicy(minimumBuild: ""))
-        XCTAssertNil(PeerSigningPolicy(minimumBuild: "1..2"))
-        XCTAssertNil(PeerSigningPolicy(minimumBuild: "-1"))
-        let policy = PeerSigningPolicy(minimumBuild: "10.2")!
-        for (build, older) in [("9.9", true), ("10", true), ("10.1", true), ("10.2", false), ("10.2.0", false), ("10.10", false), ("11", false)] {
-            var facts = Self.good
-            facts.build = build
-            XCTAssertEqual(policy.refusal(facts) == .buildTooOld, older, build)
-        }
-    }
-
     // MARK: The app's check of the service
 
+    /// One token gives the process id and the code: a peer that is not the child is not
+    /// checked further, and the code check gets the same token.
     func testTheAppChecksTheServiceIsItsChild() throws {
         let (peer, end) = try StubPeer.pair()
         defer { _ = closeDescriptor(end) }
-        XCTAssertEqual(SpeechPeerVerifiers.peerProcessId(end), getpid(), "a socket pair's peer is this process")
-        let verifier = StubVerifier()
-        XCTAssertEqual(SpeechServicePeerCheck(child: getpid(), verifier: verifier).verify(descriptor: end), .app)
-        XCTAssertEqual(SpeechServicePeerCheck(child: getpid() + 1, verifier: verifier).verify(descriptor: end), .refused(.notTheChild))
-        XCTAssertEqual(verifier.checks, 1, "a peer that is not the child is not checked further")
-        XCTAssertEqual(SpeechServicePeerCheck(child: getpid(), verifier: StubVerifier(.refused(.notTheApp(-67050)))).verify(descriptor: end),
-                       .refused(.notTheApp(-67050)))
-        guard case .refused(.noCredentials) = SpeechServicePeerCheck(child: getpid(), verifier: verifier, processId: { _ in nil }).verify(descriptor: end)
+        let child: pid_t = 4_242
+        let verifier = StubTokenVerifier(token: SpeechPeerToken(processId: child, bytes: [7]))
+        XCTAssertEqual(SpeechServicePeerCheck(child: child, verifier: verifier).verify(descriptor: end), .app)
+        XCTAssertEqual(verifier.checked, [SpeechPeerToken(processId: child, bytes: [7])])
+        XCTAssertEqual(SpeechServicePeerCheck(child: child + 1, verifier: verifier).verify(descriptor: end), .refused(.notTheChild))
+        XCTAssertEqual(verifier.checked.count, 1, "a peer that is not the child is not checked further")
+        verifier.verdict = .refused(.notTheApp(-67050))
+        XCTAssertEqual(SpeechServicePeerCheck(child: child, verifier: verifier).verify(descriptor: end), .refused(.notTheApp(-67050)))
+        verifier.tokenValue = nil
+        guard case .refused(.noCredentials) = SpeechServicePeerCheck(child: child, verifier: verifier).verify(descriptor: end)
         else { return XCTFail("an unreadable peer") }
+        guard case .refused(.noCredentials) = SpeechServicePeerCheck(child: getpid(), verifier: RefuseEveryPeer()).verify(descriptor: end)
+        else { return XCTFail("no token where there is no check") }
         _ = peer
     }
 }

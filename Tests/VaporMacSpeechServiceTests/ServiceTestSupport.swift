@@ -32,6 +32,22 @@ final class StubVerifier: SpeechPeerVerifier {
     }
 }
 
+/// A token check with a set token and verdict, recording the tokens it judged.
+final class StubTokenVerifier: SpeechPeerTokenVerifier {
+    var tokenValue: SpeechPeerToken?
+    var verdict: PeerVerdict = .app
+    private(set) var checked: [SpeechPeerToken] = []
+
+    init(token: SpeechPeerToken?) { tokenValue = token }
+
+    func verify(descriptor: Int32) -> PeerVerdict { tokenValue.map(verify(token:)) ?? .refused(.noCredentials(0)) }
+    func token(_ descriptor: Int32) -> SpeechPeerToken? { tokenValue }
+    func verify(token: SpeechPeerToken) -> PeerVerdict {
+        checked.append(token)
+        return verdict
+    }
+}
+
 /// A recorder that keeps a status and counts what it was asked.
 final class StubRecorder: SpeechServiceRecorder {
     var status: SpeechRecordingStatus?

@@ -18,7 +18,8 @@ nativeFrameworks = [
 coreDependencies.append("VaporCoreBindings")
 #endif
 var targets: [Target] = nativeFrameworks + [
-    .target(name: "VaporMacCore", dependencies: coreDependencies),
+    // libbsm reads the speech service's peer audit tokens (`audit_token_to_pid`).
+    .target(name: "VaporMacCore", dependencies: coreDependencies, linkerSettings: [.linkedLibrary("bsm", .when(platforms: [.macOS]))]),
     .testTarget(
         name: "VaporMacCoreTests",
         dependencies: ["VaporMacCore"],
