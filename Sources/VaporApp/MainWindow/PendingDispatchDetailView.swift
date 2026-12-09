@@ -15,7 +15,7 @@ struct PendingDispatchDetailView: View {
     /// The Copy button that last copied something, to confirm it for a moment.
     @State private var copied: String?
 
-    private var tint: Color { QueuedDispatchRow.tint(pending) }
+    private var tint: Color { QueuedDispatchRow.tint(awaits: store.awaitsSession(pending)) }
 
     var body: some View {
         VaporSmoothScrollView {
@@ -44,11 +44,13 @@ struct PendingDispatchDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             sectionLabel("Status")
             HStack(spacing: 7) {
-                AnimatedSessionMark(kind: QueuedDispatchRow.markKind(pending))
+                AnimatedSessionMark(kind: QueuedDispatchRow.markKind(pending, awaits: store.awaitsSession(pending)))
                     .frame(width: 14, height: 15)
                 LiveClock(store: store) { now in
                     HStack(spacing: 7) {
-                        Text(pending.isSlow(nowSecs: now) ? "Queued, taking longer than usual" : pending.stateLabel)
+                        Text(pending.isSlow(nowSecs: now)
+                             ? "Queued, taking longer than usual"
+                             : pending.stateLabel(nowSecs: now, sessionsListed: store.isConnected))
                             .font(VaporFont.regular(12.5))
                             .foregroundStyle(VaporTheme.ink)
                         Text("· sent \(VaporTheme.relativeTime(since: pending.sentAtSecs, nowSecs: now))\(now >= pending.sentAtSecs + 10 ? " ago" : "")")
@@ -113,15 +115,19 @@ struct PendingDispatchDetailView: View {
             return store.isConnected
                 ? "Vapor is connected to \(service), which has not answered this request yet. Vapor keeps waiting and says so here if it stops."
                 : "Vapor is not connected to \(service) at the moment. This row says so if the request fails."
-        case .timedOut:
+        case .timedOut, .interrupted:
+            guard pending.awaitsSession(nowSecs: nowSecs, sessionsListed: store.isConnected) else {
+                return "\(PendingDispatchCopy.noSessionOpened) Retry sends it again, and Edit puts it back in the composer."
+            }
+            if pending.failureCause == .interrupted {
+                return "If the session opened, this row turns into it when the session list loads. "
+                    + "Retry sends the prompt again, and can leave two sessions if the first attempt also opened."
+            }
             let state = store.isConnected
                 ? "Vapor is connected to \(service), so it is running and slow to answer."
                 : "Vapor is not connected to \(service) at the moment."
-            return "\(state) The session may still open. If it does, this row turns into it. "
+            return "\(state) The session may open late. If it does, this row turns into it. "
                 + "Retry sends the prompt again, and can leave two sessions if the first attempt also opens."
-        case .interrupted:
-            return "If the session opened, this row turns into it when the session list loads. "
-                + "Retry sends the prompt again, and can leave two sessions if the first attempt also opened."
         case .unreachable:
             return local
                 ? "Nothing was sent. Check that vapord is running in Settings, then retry."
@@ -294,11 +300,12 @@ struct PendingDispatchDetailView: View {
 /// back to the grid.
 struct PendingDispatchHeaderView: View {
     let pending: PendingDispatch
+    let store: PoolStore
     @Bindable var model: MainWindowModel
 
     var body: some View {
         HStack(spacing: 8) {
-            AnimatedSessionMark(kind: QueuedDispatchRow.markKind(pending))
+            AnimatedSessionMark(kind: QueuedDispatchRow.markKind(pending, awaits: store.awaitsSession(pending)))
                 .frame(width: 14, height: 15)
             Text(pending.title)
                 .font(VaporFont.regular(13))

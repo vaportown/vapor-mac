@@ -69,7 +69,7 @@ final class PoolStore {
             // would copy the state on every change.
             guard !pendingDispatches.isIdle else { return }
             var ledger = pendingDispatches
-            ledger.reconcile(tasks: state.tasks)
+            ledger.reconcile(tasks: state.tasks, scope: dispatchScope)
             if ledger != pendingDispatches { pendingDispatches = ledger }
         }
     }
@@ -212,6 +212,7 @@ final class PoolStore {
             // in the badge, so stop reminding about the ones already notified.
             reminders.markSeen()
             nowSecs = UInt64(Date().timeIntervalSince1970)
+            lapseSlowDaemonNote(nowSecs: nowSecs)
             startTickTimer()
             if case .connected = state.connection {
                 refreshTasksAndProjects()
@@ -290,12 +291,14 @@ final class PoolStore {
     private var connectionErrorMessage: String?
     var cloudExpiryConfirmDelay: Duration = .seconds(3)
     private var syncUsageTask: Task<Void, Never>?
-    private var lastUsageSyncAttemptSecs: UInt64 = 0
+    var lastUsageSyncAttemptSecs: UInt64 = 0
     /// Automatic usage syncs that failed in a row. Each one widens the gap to the next.
-    @ObservationIgnored private var autoSyncFailures = 0
+    @ObservationIgnored private(set) var autoSyncFailures = 0
     /// Daemon requests (dispatch, usage sync) that timed out in a row. Reads can keep
     /// working meanwhile, so this never marks the connection as down.
     var daemonTimeouts = 0
+    /// When the last of them happened, so the slow note lapses if nothing asks again.
+    @ObservationIgnored private var lastDaemonTimeoutSecs: UInt64 = 0
     var trailRunways = TrailRunways()
     /// Claude account id to the email its local profile is signed in as.
     var claudeEmails: [String: String] = [:]
@@ -370,7 +373,7 @@ final class PoolStore {
         // The marks file is given by the one caller that runs the real app; every other
         // store (renders, journeys, tests) keeps its marks in memory.
         self.marks = SessionMarksStore(url: marksURL, recorder: self.recorder)
-        // Like the marks, only the real app is given a file for its unsettled prompts.
+        // Like the marks, only the app as a person runs it is given a file for its unsettled prompts.
         self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder)
 
         if let envStatePath = env["VAPOR_MAC_STATE_PATH"]?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -454,6 +457,50 @@ final class PoolStore {
     /// Waits for the last write of the unsettled prompts, before the app quits.
     func flushPendingDispatches() {
         dispatchFile.flush()
+    }
+
+    /// The connection in use and the Macs it reaches: a queued prompt is listed, matched
+    /// to a session, and retried only on the connection it was sent on.
+    var dispatchScope: PendingDispatchLedger.Scope {
+        PendingDispatchLedger.Scope(connection: connectionMode.connectionKey, hostCount: state.hosts.count)
+    }
+
+    /// The queued and failed prompts to draw: the ones sent on this connection, for the
+    /// Mac picker's choice.
+    var visiblePendingDispatches: [PendingDispatch] {
+        pendingDispatches.visible(selectedHostId: state.selectedHostId, connection: connectionMode.connectionKey)
+    }
+
+    /// The daemon did not answer a request that asks it for work.
+    private func noteDaemonTimeout() {
+        daemonTimeouts += 1
+        lastDaemonTimeoutSecs = UInt64(Date().timeIntervalSince1970)
+    }
+
+    /// The daemon answered such a request, so it is not slow.
+    private func noteDaemonAnswered() {
+        if daemonTimeouts != 0 { daemonTimeouts = 0 }
+    }
+
+    /// Dispatch and usage sync are the only requests that count timeouts, and neither may
+    /// run for a while (usage arrives on the stream too). The note about a slow daemon
+    /// therefore lapses on its own, `slowNoteSecs` after the last timeout.
+    func lapseSlowDaemonNote(nowSecs: UInt64) {
+        // A count a fixture set has no time and stays.
+        guard daemonTimeouts != 0, lastDaemonTimeoutSecs != 0,
+              nowSecs >= lastDaemonTimeoutSecs + UsageFreshnessFormatter.slowNoteSecs else { return }
+        daemonTimeouts = 0
+    }
+
+    /// A request that went unanswered for long enough to call the daemon slow. A dropped
+    /// connection is not one: nothing says the daemon was slow.
+    static func isDaemonTimeout(_ error: Error) -> Bool {
+        switch error {
+        case VaporClientError.requestTimedOut: return true
+        case let error as VaporClientError: return error.isGatewayTimeout
+        case let error as URLError: return error.code == .timedOut
+        default: return false
+        }
     }
 
     func setPopoverOpen(_ open: Bool) {
@@ -789,11 +836,17 @@ final class PoolStore {
         cloudBilling = nil
         useCloudRelay = false
         state = PoolState()
-        pendingDispatches.removeAll()
+        removeRelayDispatches()
         PoolReducer.clearSubscriptionRequired(state: &state)
         recorder.record(level: .warn, event: "cloud_session_expired")
         reconnect()
         showNotice(VaporNotice(tone: .error, message: "Your vapor.town sign-in expired. Sign in again in Settings to reconnect this Mac."))
+    }
+
+    /// The sign-in the relay's prompts were sent under is gone, so they cannot be retried
+    /// or matched. Prompts sent to a local daemon stay.
+    private func removeRelayDispatches() {
+        pendingDispatches.removeAll { $0.connection?.hasPrefix(RelayConnectionMode.relayKeyPrefix) != false }
     }
 
     func signOutOfCloud() {
@@ -829,7 +882,7 @@ final class PoolStore {
         cloudBilling = nil
         useCloudRelay = false
         state = PoolState()
-        pendingDispatches.removeAll()
+        removeRelayDispatches()
         PoolReducer.clearSubscriptionRequired(state: &state)
         recorder.record(level: .info, event: "cloud_signed_out")
         reconnect()
@@ -976,7 +1029,8 @@ final class PoolStore {
         }
     }
 
-    private func receive(_ frame: SurfaceFrame) {
+    /// One frame from the live connection. Not private so that a test can deliver one.
+    func receive(_ frame: SurfaceFrame) {
         let result = feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
         if result.needsBaseline { activeConnection?.refresh() }
         switch frame.change {
@@ -993,8 +1047,10 @@ final class PoolStore {
         if let error = result.accessError {
             switch error {
             case .unauthorized where connectionMode.isCloudRelay, .httpError(statusCode: 403, _) where connectionMode.isCloudRelay:
+                // Queued and failed prompts stay until the sign-in is confirmed expired
+                // (`expireCloudSession`): a 401 can be a passing error, and they are also
+                // what is kept on disk.
                 state = PoolState()
-                pendingDispatches.removeAll()
                 handleCloudUnauthorized()
             case .subscriptionRequired(let url, _): PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
             default: break
@@ -1098,6 +1154,8 @@ final class PoolStore {
             project: selectedProject,
             provider: selectedProvider,
             hostId: state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil),
+            connection: connectionMode.connectionKey,
+            knownSessions: Set(state.tasks.map(\.id)),
             createdAtSecs: UInt64(Date().timeIntervalSince1970)
         )
         pendingDispatches.enqueue(pending)
@@ -1109,7 +1167,10 @@ final class PoolStore {
 
     /// Sends a failed queued row again.
     func retryDispatch(_ id: String) async {
-        guard let pending = pendingDispatches.requeue(id, nowSecs: UInt64(Date().timeIntervalSince1970)) else { return }
+        // A prompt is retried only on the connection it was sent on; elsewhere it is not listed.
+        guard pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).contains(where: { $0.id == id }),
+              let pending = pendingDispatches.requeue(id, nowSecs: UInt64(Date().timeIntervalSince1970),
+                                                      knownSessions: Set(state.tasks.map(\.id))) else { return }
         await send(pending)
     }
 
@@ -1171,7 +1232,7 @@ final class PoolStore {
                 pendingDispatches.remove(pending.id)
                 return
             }
-            daemonTimeouts = 0
+            noteDaemonAnswered()
             var task = resp.task
             if task.hostId == nil { task.hostId = target }
             // Link first, then insert: the session is drawn under the queued row's key from
@@ -1188,7 +1249,8 @@ final class PoolStore {
             )
             // The main window follows the new session only while the person is not
             // already writing or waiting on the next one.
-            if dispatchPrompt.isEmpty, composerAttachments.isEmpty, pendingDispatches.visible(selectedHostId: nil).isEmpty {
+            if dispatchPrompt.isEmpty, composerAttachments.isEmpty,
+               pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).isEmpty {
                 lastDispatchedTaskId = task.id
             }
             refreshTasksAndProjects()
@@ -1203,8 +1265,10 @@ final class PoolStore {
                 PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
                 message = serverMessage ?? error.localizedDescription
             case VaporClientError.unauthorized where destination.mode.isCloudRelay:
-                // Signed out: the state is reset for another connection, and this row with it.
-                pendingDispatches.remove(pending.id)
+                // Nothing was sent. A 401 can be a passing error, so the prompt is kept
+                // with Retry; if the sign-in is confirmed expired, `expireCloudSession`
+                // takes the relay's rows away.
+                pendingDispatches.fail(pending.id, message: error.localizedDescription, cause: .refused, tasks: state.tasks)
                 handleCloudUnauthorized()
                 return
             default:
@@ -1212,10 +1276,14 @@ final class PoolStore {
                 if Self.isConnectionFailure(error) { connectionErrorMessage = message }
             }
             let cause = Self.dispatchFailureCause(error)
-            pendingDispatches.fail(pending.id, message: message, cause: cause)
+            pendingDispatches.fail(pending.id, message: message, cause: cause, tasks: state.tasks)
             recorder.record(level: .error, event: "dispatch_task_failed", detail: "cause=\(cause.rawValue) \(message)",
                             ms: Int(Date().timeIntervalSince(start) * 1000))
-            if cause == .timedOut { daemonTimeouts += 1 }
+            if Self.isDaemonTimeout(error) {
+                noteDaemonTimeout()
+            } else if cause == .refused {
+                noteDaemonAnswered()
+            }
             // The daemon may have taken the prompt after all: look for its session.
             if cause.mayStillStart { refreshTasksAndProjects() }
         }
@@ -1232,6 +1300,8 @@ final class PoolStore {
         switch error {
         case VaporClientError.requestTimedOut: return .timedOut
         case VaporClientError.transportUnavailable: return .unreachable
+        // The relay or a proxy gave up waiting for the host, which may have taken the prompt.
+        case let error as VaporClientError where error.isGatewayTimeout: return .timedOut
         case let error as URLError:
             switch error.code {
             // The request may have been sent before the connection dropped.
@@ -1461,12 +1531,9 @@ final class PoolStore {
         let now = UInt64(Date().timeIntervalSince1970)
         // Each automatic sync that fails widens the gap, so a daemon that is slow to
         // answer is not asked again every minute.
-        let gap = max(minAttemptGapSecs, UsageFreshnessFormatter.retryGapSecs(consecutiveFailures: autoSyncFailures))
-        if lastUsageSyncAttemptSecs > 0 {
-            if now <= lastUsageSyncAttemptSecs || (now - lastUsageSyncAttemptSecs) < gap {
-                return
-            }
-        }
+        guard UsageFreshnessFormatter.mayAttemptAutoSync(lastAttemptSecs: lastUsageSyncAttemptSecs, nowSecs: now,
+                                                         minGapSecs: minAttemptGapSecs,
+                                                         consecutiveFailures: autoSyncFailures) else { return }
         guard UsageFreshnessFormatter.shouldAutoSync(
             accounts: state.filteredAccounts,
             lastSnapshotAtSecs: state.lastSnapshotAtSecs,
@@ -1511,6 +1578,9 @@ final class PoolStore {
     }
 
     func syncUsage(userInitiated: Bool = false, hostId: String? = nil) async {
+        // Asking by hand puts the automatic sync back on its usual schedule, also while
+        // an automatic one is in flight and this call has nothing more to do.
+        if userInitiated { autoSyncFailures = 0 }
         guard !isSyncingUsage else { return }
         let targetClient = client
         let targetHostId = hostId ?? state.selectedHostId
@@ -1524,8 +1594,6 @@ final class PoolStore {
         let operation = UUID()
         usageSyncOperation = operation
         isSyncingUsage = true
-        // Asking by hand puts the automatic sync back on its usual schedule.
-        if userInitiated { autoSyncFailures = 0 }
         let startSecs = UInt64(Date().timeIntervalSince1970)
         lastUsageSyncAttemptSecs = startSecs
         let previousLatest = UsageFreshnessFormatter.latestSyncTimestamp(
@@ -1558,7 +1626,7 @@ final class PoolStore {
             let now = UInt64(Date().timeIntervalSince1970)
             nowSecs = now
             autoSyncFailures = 0
-            daemonTimeouts = 0
+            noteDaemonAnswered()
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             recorder.record(
                 level: .info,
@@ -1579,7 +1647,7 @@ final class PoolStore {
                 return
             }
             if !userInitiated { autoSyncFailures += 1 }
-            if case VaporClientError.requestTimedOut = error { daemonTimeouts += 1 } else { daemonTimeouts = 0 }
+            if Self.isDaemonTimeout(error) { noteDaemonTimeout() } else { noteDaemonAnswered() }
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             recorder.record(
                 level: .warn,
@@ -2460,6 +2528,7 @@ final class PoolStore {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled else { return }
                 self.nowSecs = UInt64(Date().timeIntervalSince1970)
+                self.lapseSlowDaemonNote(nowSecs: self.nowSecs)
                 if self.isPopoverOpen || self.isMainWindowOpen {
                     self.maybeAutoSyncUsage(maxAgeSecs: 90, minAttemptGapSecs: 60)
                 }

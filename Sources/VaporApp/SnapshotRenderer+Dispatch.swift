@@ -4,8 +4,9 @@ import VaporMacCore
 import VaporUI
 
 /// The `dispatch-failure-recovery` journey's checkpoints: a prompt the daemon is slow to
-/// take, one it never answered, one it refused, the panel that explains each, and the
-/// divider dragged to another width. Rows are synthetic and kept in memory.
+/// take, one it never answered, one it refused, the panel that explains each, one whose
+/// time for a late session has passed, and the divider dragged to another width. Rows
+/// are synthetic and kept in memory.
 extension SnapshotRenderer {
     static func dispatchSpecs(baseNow: UInt64) -> [WindowSpec] {
         let size = MainWindowMetrics.defaultSize
@@ -39,7 +40,7 @@ extension SnapshotRenderer {
             ("88-dispatch-queued-panel.png", wide, {
                 let s = store { ledger in
                     // A prompt that was queued when the app last quit, and one sent since.
-                    ledger.restore([dispatchRow("kept", sentAt: baseNow - 3_600)],
+                    ledger.restore([dispatchRow("kept", sentAt: baseNow - 240)],
                                    interruptedMessage: PendingDispatchFile.interruptedMessage)
                     ledger.enqueue(dispatchRow("slow", sentAt: baseNow - 42))
                 }
@@ -54,6 +55,15 @@ extension SnapshotRenderer {
                     model.chosenGridWidth = 420
                     model.select("grid-0", store: s)
                 }
+            }),
+            ("92-dispatch-no-session-opened.png", wide, {
+                // Sent 20 minutes ago and never answered: past the 15 minutes a late session has.
+                let s = store { ledger in
+                    ledger.enqueue(dispatchRow("slow", sentAt: baseNow - 1_200))
+                    ledger.fail("dispatch-slow", message: VaporClientError.requestTimedOut(.localDaemon).localizedDescription,
+                                cause: .timedOut)
+                }
+                return makeMainWindow(store: s) { model, _ in model.selectPending("dispatch-slow") }
             }),
             ("91-dispatch-narrow-detail.png", MainWindowMetrics.minimumSize, {
                 let s = store(slowDaemon: true) { addSettledRows(to: &$0, baseNow: baseNow) }

@@ -3,8 +3,9 @@ import Foundation
 /// Prompts with no session yet, kept on disk so a relaunch (an update, a crash) never
 /// loses one: one small JSON document, written whole and atomically like the marks file.
 ///
-/// A missing, damaged, or newer file reads as "nothing kept" and is left as it is. Unknown
-/// fields are ignored, and a row that cannot be read is skipped without losing the others.
+/// A missing, damaged, or newer file reads as "nothing kept". One that cannot be read is
+/// moved aside, so later prompts are kept all the same. Unknown fields are ignored, and a
+/// row that cannot be read is skipped without losing the others.
 public enum PendingDispatchFile {
     public static let fileName = "pending-dispatches.json"
     public static let currentVersion = 1
@@ -16,7 +17,10 @@ public enum PendingDispatchFile {
     public enum LoadOutcome: Equatable, Sendable {
         case missing
         case loaded
-        /// Damaged, unreadable, or written by a newer app. Nothing is written over it.
+        /// Damaged, unreadable, or written by a newer app, and moved to `asideURL(for:)`.
+        /// The list starts empty and the file is free to write.
+        case setAside
+        /// The same, and it could not be moved: nothing is written over it.
         case unusable
     }
 
@@ -54,14 +58,20 @@ public enum PendingDispatchFile {
         var project: String?
         var provider: ProviderKind
         var hostId: String?
+        /// Which daemon the prompt was sent to: `local:` with its address, or `relay:`
+        /// with the relay's host. Never a token.
+        var connection: String?
+        /// The ids of the sessions listed when the prompt was sent.
+        var knownSessions: [String]?
         var sentAtSecs: UInt64
         /// Absent while the prompt was queued.
         var failure: Failure?
 
         enum CodingKeys: String, CodingKey {
-            case id, prompt, attachments, project, provider, failure
+            case id, prompt, attachments, project, provider, failure, connection
             case composerText = "composer_text"
             case hostId = "host_id"
+            case knownSessions = "known_sessions"
             case sentAtSecs = "sent_at_secs"
         }
     }
@@ -111,6 +121,8 @@ public enum PendingDispatchFile {
             project: pending.project,
             provider: pending.provider,
             hostId: pending.hostId,
+            connection: pending.connection,
+            knownSessions: pending.knownSessions.map { $0.sorted() },
             sentAtSecs: pending.sentAtSecs,
             failure: pending.failureCause.map { Failure(cause: $0.rawValue, message: pending.failureMessage ?? "") }
         )
@@ -118,7 +130,7 @@ public enum PendingDispatchFile {
 
     private static func dispatch(_ row: Row) -> PendingDispatch? {
         guard !row.id.isEmpty, !row.prompt.isEmpty else { return nil }
-        // A cause from a newer app reads as a plain failure: never as one that adopts a session.
+        // A cause from a newer app reads as a known failure: never as one that adopts a session.
         let phase: PendingDispatch.Phase = row.failure.map {
             .failed($0.message, PendingDispatch.FailureCause(rawValue: $0.cause) ?? .refused)
         } ?? .queued
@@ -136,6 +148,8 @@ public enum PendingDispatchFile {
             project: row.project,
             provider: row.provider,
             hostId: row.hostId,
+            connection: row.connection,
+            knownSessions: row.knownSessions.map(Set.init),
             createdAtSecs: row.sentAtSecs,
             phase: phase
         )
@@ -143,10 +157,24 @@ public enum PendingDispatchFile {
 
     // MARK: - Reading and writing
 
+    /// Where a file that cannot be read is kept: one copy, replaced by the next.
+    public static func asideURL(for url: URL) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent("\(url.lastPathComponent).unreadable")
+    }
+
+    /// Reads the kept rows. A file that cannot be read is moved aside so that one bad
+    /// write, or a file from a newer app, does not stop prompts from being kept.
     public static func load(from url: URL, fileManager: FileManager = .default) -> ([PendingDispatch], LoadOutcome) {
         guard fileManager.fileExists(atPath: url.path) else { return ([], .missing) }
-        guard let data = try? Data(contentsOf: url), let rows = decode(data) else { return ([], .unusable) }
-        return (rows, .loaded)
+        if let data = try? Data(contentsOf: url), let rows = decode(data) { return (rows, .loaded) }
+        let aside = asideURL(for: url)
+        try? fileManager.removeItem(at: aside)
+        do {
+            try fileManager.moveItem(at: url, to: aside)
+            return ([], .setAside)
+        } catch {
+            return ([], .unusable)
+        }
     }
 
     /// Writes the rows privately (0600) and atomically. With no rows the file is removed,

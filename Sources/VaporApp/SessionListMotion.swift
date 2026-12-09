@@ -85,7 +85,7 @@ struct AnimatedSessionMark: View {
         case session(TaskMark)
         case queued
         case queueFailed
-        /// Sent, and no answer came back: the session may still open.
+        /// Sent, and no answer came back: the session may open late.
         case queueUnanswered
     }
 
@@ -240,22 +240,25 @@ struct QueuedDispatchRow: View {
         pending.failureCause?.rawValue ?? "queued"
     }
 
-    static func markKind(_ pending: PendingDispatch) -> AnimatedSessionMark.Kind {
+    /// `awaits`: the prompt went unanswered and its session may yet appear
+    /// (`PoolStore.awaitsSession`).
+    static func markKind(_ pending: PendingDispatch, awaits: Bool) -> AnimatedSessionMark.Kind {
         guard pending.isFailed else { return .queued }
-        return pending.mayStillStart ? .queueUnanswered : .queueFailed
+        return awaits ? .queueUnanswered : .queueFailed
     }
 
     /// Red for a known failure, amber while the outcome is unknown.
-    static func tint(_ pending: PendingDispatch) -> Color {
-        pending.mayStillStart ? VaporTheme.warn : VaporTheme.err
+    static func tint(awaits: Bool) -> Color {
+        awaits ? VaporTheme.warn : VaporTheme.err
     }
 
     private var showsActions: Bool { pending.isFailed && (isHovering || isSelected) }
-    private var tint: Color { Self.tint(pending) }
+    private var awaits: Bool { store.awaitsSession(pending) }
+    private var tint: Color { Self.tint(awaits: awaits) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            AnimatedSessionMark(kind: Self.markKind(pending))
+            AnimatedSessionMark(kind: Self.markKind(pending, awaits: awaits))
                 .frame(width: 14, height: 15, alignment: .center)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -281,7 +284,7 @@ struct QueuedDispatchRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     VaporProviderIcon(provider: pending.provider, size: 10, tint: VaporTheme.providerColor(pending.provider))
                     LiveClock(store: store) { now in
-                        Text(pending.metaLine(nowSecs: now))
+                        Text(pending.metaLine(nowSecs: now, sessionsListed: store.isConnected))
                             .font(VaporFont.regular(10.5))
                             .foregroundStyle(pending.isFailed ? tint : VaporTheme.inkMuted)
                             .lineLimit(metaLines)
@@ -307,10 +310,15 @@ struct QueuedDispatchRow: View {
         .animation(.easeOut(duration: 0.12), value: showsActions)
         .help(helpText)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(pending.title), \(pending.stateLabel)")
+        .accessibilityLabel("\(pending.title), \(stateLabel)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : (onSelect == nil ? [] : .isButton))
         .accessibilityAction(named: "Show details") { onSelect?() }
         .accessibilityIdentifier("vapor.dispatch.pending.\(pending.isFailed ? "failed" : "queued")")
+    }
+
+    private var stateLabel: String {
+        guard pending.mayStillStart else { return pending.stateLabel }
+        return awaits ? "No answer yet" : "No session opened"
     }
 
     /// Three 22-point buttons and the gaps between them.
@@ -334,7 +342,7 @@ struct QueuedDispatchRow: View {
         if showsActions {
             HStack(spacing: 3) {
                 actionButton("Retry", glyph: .refresh, id: "retry",
-                             help: pending.mayStillStart ? "Retry. If the first attempt also opens, there will be two sessions." : nil) {
+                             help: awaits ? PendingDispatchCopy.retryMayDouble : nil) {
                     Task { await store.retryDispatch(pending.id) }
                 }
                 actionButton("Edit", glyph: .edit, id: "edit",
@@ -370,7 +378,7 @@ struct QueuedDispatchRow: View {
 
     private var helpText: String {
         var lines = [String(pending.prompt.prefix(400))]
-        if pending.mayStillStart { lines.append(PendingDispatchCopy.mayStillOpen) }
+        if pending.mayStillStart { lines.append(awaits ? PendingDispatchCopy.mayOpenLate : PendingDispatchCopy.noSessionOpened) }
         if let message = pending.failureMessage { lines.append(message) }
         else { lines.append("Sent. Vapor is opening a pane in Rex.") }
         return lines.joined(separator: "\n")
@@ -380,5 +388,8 @@ struct QueuedDispatchRow: View {
 /// Sentences the row and the panel share.
 enum PendingDispatchCopy {
     static let editBlocked = "Send or clear the prompt you are writing to edit this one"
-    static let mayStillOpen = "The daemon has not answered yet, so the session may still open. If it does, this row turns into it."
+    static let mayOpenLate = "The daemon has not answered yet, so the session may open late. If it does, this row turns into it."
+    static let retryMayDouble = "Retry. If the first attempt also opens, there will be two sessions."
+    /// After `PendingDispatch.lateSessionWindowSecs` with the session list current.
+    static let noSessionOpened = "No session opened in the \(PendingDispatch.lateSessionWindowSecs / 60) minutes after this prompt was sent, so it did not start."
 }

@@ -40,7 +40,7 @@ struct SessionGridView: View {
 
     @ViewBuilder
     private func content(layout: SessionGridLayout, density: GridDensity, columns: Int, width: CGFloat) -> some View {
-        let pending = model.showsArchive ? [] : visiblePending
+        let pending = model.drawnPending(store)
         if layout.isEmpty && pending.isEmpty {
             emptyState
         } else {
@@ -95,13 +95,6 @@ struct SessionGridView: View {
         ids.append("|")
         ids += layout.archived.prefix(model.archiveShown).map(\.hostIdentity)
         return ids
-    }
-
-    private var visiblePending: [PendingDispatch] {
-        let pending = store.pendingDispatches.visible(selectedHostId: store.state.selectedHostId)
-        let query = model.filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return pending }
-        return pending.filter { $0.prompt.localizedCaseInsensitiveContains(query) }
     }
 
     /// Shown once after the marks file could not be read: the arrangement started fresh
@@ -168,7 +161,8 @@ struct SessionGridView: View {
 
     @ViewBuilder
     private func recentSection(_ tasks: [TaskRecord], density: GridDensity, columns: Int, width: CGFloat) -> some View {
-        let shown = Array(tasks.prefix(model.recentShown))
+        // A failed session drawn as its failed prompt has no second cell here.
+        let shown = tasks.prefix(model.recentShown).filter { !store.pendingDispatches.hides($0) }
         let startOfToday = UInt64(Calendar.current.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(store.nowSecs))).timeIntervalSince1970)
         let days = Dictionary(grouping: shown) { RecentDay.of($0.updatedAtSecs, startOfTodaySecs: startOfToday) }
         VStack(alignment: .leading, spacing: 6) {
@@ -238,6 +232,15 @@ struct SessionGridView: View {
                                       isSelected: model.pane == .sessions && model.pendingSelection == pending.id,
                                       onSelect: { model.selectPending(pending.id, pushCompactDetail: model.compactLayout) })
                         .frame(width: size.width, height: size.height, alignment: .topLeading)
+                        // Like a session's cell, so an arrow key that lands here scrolls it into view.
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(
+                                    key: SelectedSessionFrameKey.self,
+                                    value: model.pendingSelection == pending.id ? geo.frame(in: .named("vaporSessionGrid")) : .zero
+                                )
+                            }
+                        )
                 case .task(let task):
                     SessionCell(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator,
                                 section: section, density: density)

@@ -4,8 +4,8 @@ import VaporUI
 
 /// The line between the grid column and the panel beside it. Dragging it resizes the grid
 /// column, and a double click hands the width back to the window. The line is drawn here
-/// and the handle is a plain view over it: no split view, so the panes keep their own
-/// title strips and the window still drags by them.
+/// and the handle is an AppKit view over it: no split view, so the panes keep their own
+/// title strips and the window drags by them as before.
 struct PaneDivider: View {
     /// The grid column's width as drawn.
     let width: CGFloat
@@ -15,11 +15,14 @@ struct PaneDivider: View {
     let topInset: CGFloat
     /// The width asked for by a drag, or nil for the automatic one.
     let onChange: (CGFloat?) -> Void
+    /// The drag ended, or a double click reset the width: the place to store it.
+    let onCommit: () -> Void
 
     @State private var isActive = false
 
-    /// How far the handle reaches to either side of the half-point line.
-    private static let reach: CGFloat = 4
+    /// How far the handle reaches from the line, into the panel only. The grid's overlay
+    /// scroller sits against the other side of the line, and its knob keeps its clicks.
+    private static let reach: CGFloat = 8
 
     var body: some View {
         Rectangle()
@@ -33,14 +36,14 @@ struct PaneDivider: View {
                     .opacity(isActive ? 1 : 0)
                     .allowsHitTesting(false)
             )
-            .overlay(
-                PaneDividerHandle(width: width, onChange: onChange, onActive: { isActive = $0 })
-                    .frame(width: Self.reach * 2 + 1)
+            .overlay(alignment: .leading) {
+                PaneDividerHandle(width: width, onChange: onChange, onCommit: onCommit, onActive: { isActive = $0 })
+                    .frame(width: Self.reach)
                     .padding(.top, topInset)
                     .help(isChosen ? "Drag to resize. Double-click to fit the window." : "Drag to resize")
                     .accessibilityLabel("Resize the session grid")
                     .accessibilityIdentifier("vapor.main.divider")
-            )
+            }
             .animation(.easeOut(duration: 0.12), value: isActive)
     }
 }
@@ -48,6 +51,7 @@ struct PaneDivider: View {
 private struct PaneDividerHandle: NSViewRepresentable {
     let width: CGFloat
     let onChange: (CGFloat?) -> Void
+    let onCommit: () -> Void
     let onActive: (Bool) -> Void
 
     func makeNSView(context: Context) -> HandleView {
@@ -59,12 +63,14 @@ private struct PaneDividerHandle: NSViewRepresentable {
     func updateNSView(_ view: HandleView, context: Context) {
         view.gridWidth = width
         view.onChange = onChange
+        view.onCommit = onCommit
         view.onActive = onActive
     }
 
     final class HandleView: NSView {
         var gridWidth: CGFloat = 0
         var onChange: ((CGFloat?) -> Void)?
+        var onCommit: (() -> Void)?
         var onActive: ((Bool) -> Void)?
 
         /// Where the drag began: the pointer's x in the window and the width then.
@@ -102,6 +108,7 @@ private struct PaneDividerHandle: NSViewRepresentable {
             if event.clickCount == 2 {
                 dragStart = nil
                 onChange?(nil)
+                onCommit?()
                 return
             }
             dragStart = (event.locationInWindow.x, gridWidth)
@@ -116,6 +123,7 @@ private struct PaneDividerHandle: NSViewRepresentable {
         }
 
         override func mouseUp(with event: NSEvent) {
+            if dragStart != nil { onCommit?() }
             dragStart = nil
             onActive?(isInside)
             window?.invalidateCursorRects(for: self)

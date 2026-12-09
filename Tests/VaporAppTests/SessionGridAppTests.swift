@@ -58,6 +58,65 @@ final class SessionGridAppTests: XCTestCase {
         resume?()
     }
 
+    func testArrowKeysWalkQueuedAndFailedPromptsWhereTheyAreDrawn() throws {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        model.panelWait = {}
+        model.gridColumns = 3
+        var ledger = PendingDispatchLedger()
+        for id in ["dispatch-a", "dispatch-b"] {
+            ledger.enqueue(PendingDispatch(id: id, prompt: "prompt \(id)", composerText: "prompt \(id)", project: nil,
+                                           provider: .claude, hostId: nil, createdAtSecs: 1_765_000_000))
+        }
+        ledger.fail("dispatch-a", message: "rex refused")
+        s.pendingDispatches = ledger
+
+        let sessions = model.layout(s).sessions.map(\.hostIdentity)
+        let walk = model.walkOrder(s)
+        XCTAssertEqual(Array(walk.prefix(2 + sessions.count)), ["dispatch-b", "dispatch-a"] + sessions,
+                       "the prompts lead the Sessions section, as drawn")
+
+        // Right from nothing lands on the first cell, a queued prompt, and opens its panel.
+        model.moveSelection(by: 1, store: s, across: true)
+        XCTAssertEqual(model.pendingSelection, "dispatch-b")
+        XCTAssertNil(model.selection)
+        XCTAssertEqual(model.panelPending(s)?.id, "dispatch-b")
+        XCTAssertTrue(model.revealsSelection, "the grid scrolls the cell into view")
+
+        // Down moves one row of three cells: the session under it, in the same column.
+        model.moveSelection(by: 1, store: s)
+        XCTAssertEqual(model.selection, sessions[1], "two prompts and one session fill the first row")
+        XCTAssertNil(model.pendingSelection)
+
+        // Up returns to the prompt, and left and right pass through the failed one.
+        model.moveSelection(by: -1, store: s)
+        XCTAssertEqual(model.pendingSelection, "dispatch-b")
+        model.moveSelection(by: 1, store: s, across: true)
+        XCTAssertEqual(model.pendingSelection, "dispatch-a")
+        model.moveSelection(by: 1, store: s, across: true)
+        XCTAssertEqual(model.selection, sessions[0])
+
+        // The filter hides a prompt from the walk as it hides its cell.
+        model.filter = "dispatch-a"
+        XCTAssertEqual(model.walkOrder(s).filter { $0.hasPrefix("dispatch-") }, ["dispatch-a"])
+    }
+
+    func testTheDividerWidthIsStoredWhenTheDragEnds() throws {
+        let suite = "vapor-divider-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = MainWindowModel(defaults: defaults)
+        model.chosenGridWidth = 412
+        model.chosenGridWidth = 430
+        XCTAssertNil(defaults.object(forKey: "vapor.main.gridWidth"), "a drag writes nothing while it moves")
+        model.keepGridWidth()
+        XCTAssertEqual(defaults.double(forKey: "vapor.main.gridWidth"), 430)
+        XCTAssertEqual(MainWindowModel(defaults: defaults).chosenGridWidth, 430)
+        model.chosenGridWidth = nil
+        model.keepGridWidth()
+        XCTAssertNil(defaults.object(forKey: "vapor.main.gridWidth"))
+    }
+
     func testUnpinReturnsTheCellToTheEndOfSessions() throws {
         let s = store()
         let model = MainWindowModel(defaults: nil)

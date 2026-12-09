@@ -574,7 +574,7 @@
     },
     "dispatch-failure-recovery": {
       "title": "Recover a prompt the daemon was slow to answer, and resize the session column",
-      "start": "macOS 14+ and full Xcode. The real menu bar and main window views render offscreen with synthetic sessions and prompts held in memory; nothing is ordered on screen, no daemon is contacted, and no pending-dispatches file is read or written. PendingDispatchTests, PendingDispatchFileTests, TransportFailureTests, and PaneSplitTests cover the row's states, the late session, the kept file, the error wording, and the divider's limits; DispatchTimeoutTests runs a timed-out dispatch and a relaunch against a mock URLSession. Hover, clicks, the drag itself, and the resize cursor need a live run.",
+      "start": "macOS 14+ and full Xcode. The real menu bar and main window views render offscreen with synthetic sessions and prompts held in memory; nothing is ordered on screen, no daemon is contacted, and no pending-dispatches file is read or written. PendingDispatchTests, PendingDispatchFileTests, TransportFailureTests, and PaneSplitTests cover the row's states, the late session, which session a prompt may take, the file's fields, the error wording, and the divider's limits. DispatchTimeoutTests, PendingDispatchStoreTests, CloudExpiryTests, and SessionGridAppTests run a timed-out dispatch, a relaunch, an unreadable file, a 401 from the relay, and the arrow keys over prompt cells against a mock URLSession. Hover, clicks, the drag itself, and the resize cursor need a live run.",
       "steps": [
         {
           "action": "Send two prompts while vapord is slow, and look at the grid 42 seconds after the first.",
@@ -583,12 +583,12 @@
         },
         {
           "action": "Wait until the first request times out, beside a prompt that Rex refused.",
-          "expect": "The timed-out cell is amber with a clock mark and reads No answer yet, the session may still open. The refused cell is red and its reason wraps over four lines instead of being cut after a few words. Neither counts as a session in the section header. The footer says vapord is answering slowly with an amber dot, and nothing says the daemon is offline or unreachable.",
+          "expect": "The timed-out cell is amber with a clock mark and reads No answer yet, the session may open late. The refused cell is red and its reason wraps over four lines instead of being cut after a few words. Neither counts as a session in the section header. The footer says vapord is answering slowly with an amber dot, and nothing says the daemon is offline or unreachable.",
           "image": "85-dispatch-no-answer.png"
         },
         {
           "action": "Click the timed-out cell.",
-          "expect": "The cell is selected and shows Retry, Edit, and Dismiss in place of its time. The panel on the right shows No answer yet and when the prompt was sent, the whole error with Copy error, one paragraph saying vapord is running and slow, that the session may still open, that this row then turns into it, and that Retry can leave two sessions. Below are Retry, Edit, Dismiss, Open Settings, and Copy diagnostics, then the whole prompt with Copy, then Project, Client, and Sent. The footer hints are esc Close and Command-N New session.",
+          "expect": "The cell is selected and shows Retry, Edit, and Dismiss in place of its time. The panel on the right shows No answer yet and when the prompt was sent, the whole error with Copy error, one paragraph saying vapord is running and slow, that the session may open late, that this row then turns into it, and that Retry can leave two sessions. Below are Retry, Edit, Dismiss, Open Settings, and Copy diagnostics, then the whole prompt with Copy, then Project, Client, and Sent. The footer hints are esc Close and Command-N New session.",
           "image": "86-dispatch-no-answer-panel.png"
         },
         {
@@ -597,13 +597,18 @@
           "image": "87-dispatch-refused-panel.png"
         },
         {
-          "action": "Quit Vapor while a prompt is queued, open it an hour later, switch to list rows, send another prompt and click it after 42 seconds.",
-          "expect": "The prompt from before the relaunch is listed again in amber: Vapor quit before an answer, the session may still open. The new prompt's row is selected and its panel says Queued, taking longer than usual, and that vapord has not answered this request yet. A queued prompt has no Retry, Edit, or Dismiss.",
+          "action": "Quit Vapor while a prompt is queued, open it four minutes later, switch to list rows, send another prompt and click it after 42 seconds.",
+          "expect": "The prompt from before the relaunch is listed again in amber: Vapor quit before an answer, the session may open late. The new prompt's row is selected and its panel says Queued, taking longer than usual, and that vapord has not answered this request yet. A queued prompt has no Retry, Edit, or Dismiss.",
           "image": "88-dispatch-queued-panel.png"
         },
         {
+          "action": "Leave an unanswered prompt for 20 minutes with Vapor connected, then click it.",
+          "expect": "The cell is red with the failed mark and reads No answer in 15 minutes, no session opened. The panel shows No session opened, the error, and one paragraph saying no session opened in the 15 minutes after the prompt was sent, so it did not start, and that Retry sends it again. Nothing warns about a second session.",
+          "image": "92-dispatch-no-session-opened.png"
+        },
+        {
           "action": "Drag the line between the grid and the panel left to 420 points, then click a session.",
-          "expect": "The grid column is one cell wide and the session panel takes the rest. The same width applies to every panel until the line is dragged again or double-clicked, which restores half the window.",
+          "expect": "The grid column is one cell wide and the session panel takes the rest. The same width applies to every panel until the line is dragged again or double-clicked, which restores half the window. The handle lies on the panel's side of the line, so the grid's scroller keeps its clicks, and the width is stored when the drag ends.",
           "image": "89-grid-divider-resized.png"
         },
         {
@@ -638,7 +643,11 @@
         "Tests/VaporMacCoreTests/PendingDispatchFileTests.swift",
         "Tests/VaporMacCoreTests/TransportFailureTests.swift",
         "Tests/VaporMacCoreTests/PaneSplitTests.swift",
-        "Tests/VaporAppTests/DispatchTimeoutTests.swift"
+        "Tests/VaporAppTests/DispatchTimeoutTests.swift",
+        "Sources/VaporMacCore/SessionGrid.swift",
+        "Tests/VaporAppTests/PendingDispatchStoreTests.swift",
+        "Tests/VaporAppTests/CloudExpiryTests.swift",
+        "Tests/VaporAppTests/SessionGridAppTests.swift"
       ]
     },
     "menu-bar-opens-app": {

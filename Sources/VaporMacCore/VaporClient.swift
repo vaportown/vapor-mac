@@ -21,6 +21,25 @@ extension RelayConnectionMode {
         if isCloudRelay { return .relay }
         return isLocalLoopback ? .localDaemon : .remoteDaemon
     }
+
+    /// Prefix of `connectionKey` for every relay connection.
+    public static let relayKeyPrefix = "relay:"
+
+    /// Names the daemon this mode talks to, to tell one connection's queued prompts from
+    /// another's: the local daemon's address, or the relay's host. It holds no token or
+    /// other secret, so it can be written to disk.
+    public var connectionKey: String {
+        switch self {
+        case .local(let endpoint):
+            switch endpoint.kind {
+            case .unixSocket(let path): return "local:unix:\(path)"
+            case .tcp(let scheme, let host, let port):
+                return "local:\(scheme)://\(host.lowercased())" + (port.map { ":\($0)" } ?? "")
+            }
+        case .cloudRelay(let baseURL, _):
+            return Self.relayKeyPrefix + (baseURL.host?.lowercased() ?? "")
+        }
+    }
 }
 
 /// Typed errors returned by `VaporClient` for local `vapord` and `vapor.town` Cloud Relay requests.
@@ -29,7 +48,7 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
     case invalidResponse
     /// No connection was made: nothing reached the daemon.
     case transportUnavailable(DaemonRoute)
-    /// The request was sent and no answer came back in time. The daemon may still act on it.
+    /// The request was sent and no answer came back in time. The daemon may act on it all the same.
     case requestTimedOut(DaemonRoute)
     case unauthorized
     case subscriptionRequired(upgradeURL: URL?, message: String?)
@@ -75,15 +94,25 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
     }
 
     /// The Rust transport reports every failure to get an answer as `Unavailable` with one
-    /// of three messages. Only this one means the request was sent and went unanswered.
+    /// of three messages, written in `crates/vapor-app-core/src/network_session.rs` of
+    /// `vaportown/vapor`: "could not connect to configured host", "local daemon
+    /// unavailable", and this one. Only this one means the request was sent and went
+    /// unanswered. A message this app does not know reads as no connection.
     static let nativeTimeoutMessage = "HTTP request timed out"
+
+    /// A gateway between this Mac and the daemon gave up waiting (504), or the request
+    /// timed out on the way (408). Like a timeout here, the daemon may have acted on it.
+    public var isGatewayTimeout: Bool {
+        if case .httpError(let statusCode, _) = self { return statusCode == 504 || statusCode == 408 }
+        return false
+    }
 
     /// Tells a timeout apart from a connection that was never made.
     public static func transportFailure(nativeMessage: String, route: DaemonRoute) -> VaporClientError {
         nativeMessage.contains(nativeTimeoutMessage) ? .requestTimedOut(route) : .transportUnavailable(route)
     }
 
-    /// A `URLSession` timeout as the same typed error; every other `URLError` is left as it is.
+    /// A `URLSession` timeout as the same error case; every other `URLError` is left as it is.
     public static func transportFailure(_ error: URLError, route: DaemonRoute) -> VaporClientError? {
         error.code == .timedOut ? .requestTimedOut(route) : nil
     }

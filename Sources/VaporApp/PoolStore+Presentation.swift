@@ -9,6 +9,13 @@ extension PoolStore {
         return false
     }
 
+    /// An unanswered prompt whose session may yet appear. Reads the clock only for such
+    /// a prompt, so other rows do not follow the one-second tick.
+    func awaitsSession(_ pending: PendingDispatch) -> Bool {
+        guard pending.mayStillStart else { return false }
+        return pending.awaitsSession(nowSecs: nowSecs, sessionsListed: isConnected)
+    }
+
     /// Connected, but the last requests that ask the daemon to do work went unanswered.
     /// Reads keep working, so this is a slow daemon and never an offline one.
     var isDaemonAnsweringSlowly: Bool {

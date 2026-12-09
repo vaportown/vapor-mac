@@ -2,7 +2,7 @@ import Foundation
 import VaporMacCore
 
 /// Prompts with no session yet, kept in `pending-dispatches.json` beside the marks file so
-/// that a relaunch for an update never loses one. Only the real app is given a file: a
+/// that a relaunch for an update never loses one. Only the app as a person runs it is given a file: a
 /// render, a journey, a test, and a diagnostics run keep their rows in memory.
 ///
 /// The file is read once, when the store is made. Writes run off the main thread, in
@@ -25,10 +25,11 @@ final class PendingDispatchStore: Sendable {
         }
         let (rows, outcome) = PendingDispatchFile.load(from: url)
         self.restored = rows
-        // A file this app cannot read may come from a newer one: leave it as it is.
+        // Only a file that could be neither read nor moved aside is left alone.
         self.url = outcome == .unusable ? nil : url
-        if outcome == .unusable {
-            recorder?.record(level: .warn, event: "pending_dispatches_unreadable", detail: url.path)
+        if outcome == .setAside || outcome == .unusable {
+            recorder?.record(level: .warn, event: "pending_dispatches_unreadable",
+                             detail: outcome == .setAside ? "set_aside" : "left_in_place")
         }
     }
 

@@ -104,13 +104,15 @@ struct MainWindowView: View {
                 .frame(width: panel ? grid : width)
 
             if panel {
-                PaneDivider(width: grid, isChosen: model.chosenGridWidth != nil, topInset: model.titlebarHeight) { dragged in
-                    model.chosenGridWidth = dragged.map {
-                        PaneSplit.gridWidth(chosen: Double($0), automatic: Double($0), window: Double(width),
-                                            minimumGrid: Double(MainWindowMetrics.sidebarWidth))
-                    }
-                }
-                // Above the panel, so the part of its handle that overlaps the panel takes the drag.
+                PaneDivider(width: grid, isChosen: model.chosenGridWidth != nil, topInset: model.titlebarHeight,
+                            onChange: { dragged in
+                                model.chosenGridWidth = dragged.map {
+                                    PaneSplit.gridWidth(chosen: Double($0), automatic: Double($0), window: Double(width),
+                                                        minimumGrid: Double(MainWindowMetrics.sidebarWidth))
+                                }
+                            },
+                            onCommit: { model.keepGridWidth() })
+                // Above the panel: the handle lies over the panel's leading edge and takes the drag.
                 .zIndex(1)
 
                 VStack(spacing: 0) {
@@ -300,7 +302,7 @@ struct MainWindowView: View {
             switch model.pane {
             case .sessions:
                 if let pending = model.panelPending(store) {
-                    PendingDispatchHeaderView(pending: pending, model: model)
+                    PendingDispatchHeaderView(pending: pending, store: store, model: model)
                 } else if store.isConnected, let task = model.panelTask(store) {
                     SessionHeaderView(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator)
                 } else {

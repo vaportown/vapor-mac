@@ -4,7 +4,7 @@ import Foundation
 /// The person may drag it; the width they chose is kept and fitted to the window each time
 /// it is drawn, so a smaller window never squeezes either side below a usable width.
 public enum PaneSplit {
-    /// The panel keeps at least this much, as long as the grid still has its own minimum.
+    /// The panel keeps at least this much, as long as the grid keeps its own minimum.
     public static let minimumPanelWidth: Double = 320
 
     /// The grid column's width in a window `window` points wide.

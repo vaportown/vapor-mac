@@ -26,7 +26,7 @@ struct TasksView: View {
 
     var body: some View {
         let groups = VaporAppCoreBridge.shared.sessionGroups(visibleTasks, query: "", width: 360)
-        let pending = store.pendingDispatches.visible(selectedHostId: store.state.selectedHostId)
+        let pending = store.visiblePendingDispatches
         let rows = sections.map { section in
             (section, SessionListItem.items(section: section, tasks: groups.tasks(in: section),
                                             pending: pending, ledger: store.pendingDispatches))

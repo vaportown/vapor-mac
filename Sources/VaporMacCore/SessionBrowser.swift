@@ -38,12 +38,16 @@ public enum SessionBrowser {
     /// The selection after an arrow key. With nothing selected, down picks the first row
     /// and up the last. The selection stops at either end.
     public static func move(selection: String?, by delta: Int, in ordered: [TaskRecord]) -> String? {
+        move(selection: selection, by: delta, among: ordered.map(\.hostIdentity))
+    }
+
+    /// The same over row keys, for a list that also holds rows that are not sessions.
+    public static func move(selection: String?, by delta: Int, among ordered: [String]) -> String? {
         guard !ordered.isEmpty else { return nil }
-        guard let selection, let index = ordered.firstIndex(where: { $0.hostIdentity == selection }) else {
-            return delta >= 0 ? ordered.first?.hostIdentity : ordered.last?.hostIdentity
+        guard let selection, let index = ordered.firstIndex(of: selection) else {
+            return delta >= 0 ? ordered.first : ordered.last
         }
-        let next = min(max(index + delta, 0), ordered.count - 1)
-        return ordered[next].hostIdentity
+        return ordered[min(max(index + delta, 0), ordered.count - 1)]
     }
 
     /// The selection to show for the current list. A selection that is still listed stays,

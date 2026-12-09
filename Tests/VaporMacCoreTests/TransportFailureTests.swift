@@ -76,6 +76,29 @@ final class TransportFailureTests: XCTestCase {
         XCTAssertEqual(UsageFreshnessFormatter.retryGapSecs(consecutiveFailures: 3), 300)
         XCTAssertEqual(UsageFreshnessFormatter.retryGapSecs(consecutiveFailures: 40), 300)
         XCTAssertEqual(UsageFreshnessFormatter.retryGapSecs(consecutiveFailures: -1), 0)
+
+        // The gate the automatic sync passes: the usual gap, or the wider one after failures.
+        func may(_ sinceLast: UInt64, failures: Int) -> Bool {
+            UsageFreshnessFormatter.mayAttemptAutoSync(lastAttemptSecs: 1_000, nowSecs: 1_000 + sinceLast, minGapSecs: 60,
+                                                       consecutiveFailures: failures)
+        }
+        XCTAssertFalse(may(59, failures: 0))
+        XCTAssertTrue(may(60, failures: 0))
+        XCTAssertTrue(may(60, failures: 1))
+        XCTAssertFalse(may(119, failures: 2))
+        XCTAssertTrue(may(120, failures: 2))
+        XCTAssertFalse(may(299, failures: 3))
+        XCTAssertTrue(may(300, failures: 9))
+        XCTAssertTrue(UsageFreshnessFormatter.mayAttemptAutoSync(lastAttemptSecs: 0, nowSecs: 5, minGapSecs: 60, consecutiveFailures: 3),
+                      "nothing was tried yet")
+        XCTAssertFalse(UsageFreshnessFormatter.mayAttemptAutoSync(lastAttemptSecs: 1_000, nowSecs: 990, minGapSecs: 60,
+                                                                  consecutiveFailures: 0), "a clock that went back waits")
+
+        // A gateway that gave up waiting is an unanswered request, like a timeout here.
+        XCTAssertTrue(VaporClientError.httpError(statusCode: 504, message: "").isGatewayTimeout)
+        XCTAssertTrue(VaporClientError.httpError(statusCode: 408, message: "").isGatewayTimeout)
+        XCTAssertFalse(VaporClientError.httpError(statusCode: 502, message: "").isGatewayTimeout)
+        XCTAssertFalse(VaporClientError.requestTimedOut(.relay).isGatewayTimeout)
         XCTAssertEqual(UsageFreshnessFormatter.slowAfterTimeouts, 2)
     }
 }

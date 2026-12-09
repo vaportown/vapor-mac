@@ -70,17 +70,10 @@ final class MainWindowModel {
     }
     /// The queued or failed prompt the panel shows in place of a session (`PendingDispatch.id`).
     private(set) var pendingSelection: String?
-    /// The grid column's width after the person dragged the divider; nil follows the window.
-    var chosenGridWidth: Double? {
-        didSet {
-            guard chosenGridWidth != oldValue else { return }
-            if let chosenGridWidth {
-                densityDefaults?.set(chosenGridWidth, forKey: Self.gridWidthKey)
-            } else {
-                densityDefaults?.removeObject(forKey: Self.gridWidthKey)
-            }
-        }
-    }
+    /// The grid column's width after the person dragged the divider; nil follows the
+    /// window. A drag changes it many times a second: `keepGridWidth` stores it once the
+    /// drag ends.
+    var chosenGridWidth: Double?
     /// The session the panel shows.
     private(set) var panelSelection: String?
     /// Return asks the panel to take keyboard focus.
@@ -176,10 +169,36 @@ final class MainWindowModel {
         return store.state.filteredTasks.first { $0.hostIdentity == panelSelection }
     }
 
+    /// Stores the divider's place on this Mac, when a drag ends or a double click resets it.
+    func keepGridWidth() {
+        if let chosenGridWidth {
+            densityDefaults?.set(chosenGridWidth, forKey: Self.gridWidthKey)
+        } else {
+            densityDefaults?.removeObject(forKey: Self.gridWidthKey)
+        }
+    }
+
+    /// The queued and failed prompts the grid draws at the head of Sessions: none in the
+    /// archive, and only the ones the filter text matches.
+    func drawnPending(_ store: PoolStore) -> [PendingDispatch] {
+        guard !showsArchive else { return [] }
+        let pending = store.visiblePendingDispatches
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return pending }
+        return pending.filter { $0.prompt.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// Every cell on screen by row key, in the order the arrow keys walk them: sessions
+    /// by `hostIdentity`, queued and failed prompts by row id.
+    func walkOrder(_ store: PoolStore) -> [String] {
+        SessionGrid.walkOrder(layout(store), archived: showsArchive, recentShown: showsArchive ? archiveShown : recentShown,
+                              pending: drawnPending(store).map(\.id), hidden: store.pendingDispatches.hiddenTasks)
+    }
+
     /// The queued or failed prompt the panel shows, while its row is listed.
     func panelPending(_ store: PoolStore) -> PendingDispatch? {
         guard let pendingSelection else { return nil }
-        return store.pendingDispatches.visible(selectedHostId: store.state.selectedHostId).first { $0.id == pendingSelection }
+        return store.visiblePendingDispatches.first { $0.id == pendingSelection }
     }
 
     /// Opens a queued or failed prompt in the panel: its full text, its state, and why it
@@ -261,13 +280,19 @@ final class MainWindowModel {
         }
     }
 
-    /// Up and down move by a row of cells, left and right by one.
+    /// Up and down move by a row of cells, left and right by one. Queued and failed
+    /// prompts are cells like any other: landing on one opens its panel.
     func moveSelection(by delta: Int, store: PoolStore, across: Bool = false) {
-        let ordered = drawn(store)
         let step = across ? delta : delta * max(1, gridColumns)
-        guard let next = SessionBrowser.move(selection: selection, by: step, in: ordered), next != selection else { return }
+        let current = pendingSelection ?? selection
+        guard let next = SessionBrowser.move(selection: current, by: step, among: walkOrder(store)), next != current else { return }
         revealsSelection = true
         if renamingTaskId != nil { cancelRename() }
+        if store.visiblePendingDispatches.contains(where: { $0.id == next }) {
+            panelDelay?.cancel()
+            selectPending(next)
+            return
+        }
         selection = next
         pane = .sessions
         // Holding an arrow passes many cells; the panel follows once the selection rests.

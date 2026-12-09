@@ -783,8 +783,21 @@ public enum UsageFreshnessFormatter {
         }
     }
 
+    /// Whether an automatic sync may start at `nowSecs`: not sooner after the last attempt
+    /// than the usual gap, or the wider one that follows failures.
+    public static func mayAttemptAutoSync(lastAttemptSecs: UInt64, nowSecs: UInt64, minGapSecs: UInt64,
+                                          consecutiveFailures: Int) -> Bool {
+        guard lastAttemptSecs > 0 else { return true }
+        let gap = max(minGapSecs, retryGapSecs(consecutiveFailures: consecutiveFailures))
+        return nowSecs > lastAttemptSecs && nowSecs - lastAttemptSecs >= gap
+    }
+
     /// Request timeouts in a row before the interface says the daemon is answering slowly.
     public static let slowAfterTimeouts = 2
+
+    /// How long after the last timeout the interface goes on saying so. Nothing may ask
+    /// the daemon for work in the meantime, so the note cannot wait for an answer to clear it.
+    public static let slowNoteSecs: UInt64 = 5 * 60
 
     /// True when a background usage sync should run automatically.
     public static func shouldAutoSync(

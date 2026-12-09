@@ -77,28 +77,33 @@ final class PendingDispatchFileTests: XCTestCase {
         XCTAssertTrue(ledger.pending[0].mayStillStart)
     }
 
-    func testSaveWritesPrivatelyAndRemovesTheFileOnceNothingIsKept() throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("vapor-pending-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let url = folder.appendingPathComponent("nested").appendingPathComponent(PendingDispatchFile.fileName)
+    func testARowKeepsItsConnectionAndTheSessionsListedWhenItWasSent() throws {
+        let sent = PendingDispatch(id: "dispatch-1", prompt: "p", composerText: "p", project: nil, provider: .claude, hostId: nil,
+                                   connection: "relay:vapor.town", knownSessions: ["task-b", "task-a"], createdAtSecs: 10)
+        let data = try PendingDispatchFile.encode([sent])
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let first = try XCTUnwrap((object["rows"] as? [[String: Any]])?.first)
+        XCTAssertEqual(first["connection"] as? String, "relay:vapor.town")
+        XCTAssertEqual(first["known_sessions"] as? [String], ["task-a", "task-b"])
+        XCTAssertEqual(PendingDispatchFile.decode(data), [sent])
 
-        XCTAssertEqual(PendingDispatchFile.load(from: url).1, .missing)
-        let rows = [row("dispatch-1"), row("dispatch-2", phase: .failed("no answer", .timedOut))]
-        try PendingDispatchFile.save(rows, to: url)
-        let (loaded, outcome) = PendingDispatchFile.load(from: url)
-        XCTAssertEqual(outcome, .loaded)
-        XCTAssertEqual(loaded, rows)
-        let permissions = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber
-        XCTAssertEqual(permissions?.intValue, 0o600, "a prompt is the person's text: only they can read it")
+        // A row written before these were recorded reads as belonging to any connection.
+        let older = try XCTUnwrap(PendingDispatchFile.decode(Data(
+            #"{"version": 1, "rows": [{"id": "d", "prompt": "p", "provider": "claude", "sent_at_secs": 10}]}"#.utf8)))
+        XCTAssertNil(older[0].connection)
+        XCTAssertNil(older[0].knownSessions)
+    }
 
-        try PendingDispatchFile.save([], to: url)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "no prompt stays on disk once it has a session")
-        try PendingDispatchFile.save([], to: url)
-
-        try Data("not json".utf8).write(to: url)
-        let (none, damaged) = PendingDispatchFile.load(from: url)
-        XCTAssertEqual(damaged, .unusable)
-        XCTAssertTrue(none.isEmpty)
+    func testTheConnectionKeyNamesTheDaemonAndHoldsNoSecret() throws {
+        XCTAssertEqual(RelayConnectionMode.local(.defaultLocal).connectionKey, "local:http://127.0.0.1:7845")
+        XCTAssertEqual(RelayConnectionMode.local(try XCTUnwrap(DaemonEndpoint.parse("unix:///run/vapord.sock"))).connectionKey,
+                       "local:unix:/run/vapord.sock")
+        XCTAssertNotEqual(RelayConnectionMode.local(try XCTUnwrap(DaemonEndpoint.parse("http://studio.local:7845"))).connectionKey,
+                          RelayConnectionMode.local(.defaultLocal).connectionKey)
+        let relay = RelayConnectionMode.cloudRelay(baseURL: try XCTUnwrap(URL(string: "https://Vapor.Town/api")), token: "secret-token")
+        XCTAssertEqual(relay.connectionKey, "relay:vapor.town")
+        XCTAssertTrue(relay.connectionKey.hasPrefix(RelayConnectionMode.relayKeyPrefix))
+        XCTAssertFalse(relay.connectionKey.contains("secret"))
     }
 
     func testOnlyAPlainRunOfTheAppGetsTheRealFile() {
