@@ -18,6 +18,12 @@ private final class UsageSyncProtocol: URLProtocol, @unchecked Sendable {
         }
         func recorded() -> [URLRequest] { lock.withLock { requests } }
         func receive(_ handler: UsageSyncProtocol) {
+            // These tests pin the version rules: answer the feature probe as a daemon without
+            // /v2/meta does, and keep it out of the recorded requests.
+            if handler.request.url?.path == "/v2/meta" {
+                handler.deliver(status: 404, body: Data())
+                return
+            }
             let response: (Int, Data)? = lock.withLock {
                 requests.append(handler.request)
                 if shouldHold { held = (handler, status, body); shouldHold = false; return nil }
