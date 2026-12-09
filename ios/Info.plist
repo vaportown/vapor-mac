@@ -59,5 +59,7 @@
 	</array>
 	<key>VaporAPNSEnvironment</key>
 	<string>$(APNS_ENVIRONMENT)</string>
+	<key>VaporOfficialBuild</key>
+	<string>$(VAPOR_OFFICIAL_BUILD)</string>
 </dict>
 </plist>

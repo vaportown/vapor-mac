@@ -293,7 +293,7 @@ final class ShortcutRecorderSession {
 }
 
 /// Reports the window that hosts a SwiftUI view.
-private struct HostWindowReader: NSViewRepresentable {
+struct HostWindowReader: NSViewRepresentable {
     let onWindow: (NSWindow?) -> Void
 
     func makeNSView(context: Context) -> NSView {

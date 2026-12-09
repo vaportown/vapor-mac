@@ -19,9 +19,12 @@ private final class MemoryConsentStore: TelemetryConsentStore, @unchecked Sendab
 private final class RecordingTransport: TelemetryTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var bodies: [Data] = []
+    private var configFetches = 0
     var succeeds = true
-    func send(_ body: Data) async -> Bool { lock.withLock { bodies.append(body) }; return succeeds }
-    func fetchConfig() async -> TelemetryRemoteConfig? { nil }
+    var onSend: (@Sendable () -> Void)?
+    func send(_ body: Data) async -> Bool { lock.withLock { bodies.append(body) }; onSend?(); return succeeds }
+    func fetchConfig() async -> TelemetryRemoteConfig? { lock.withLock { configFetches += 1 }; return nil }
+    var configFetchCount: Int { lock.withLock { configFetches } }
     var events: [[String: Any]] {
         lock.withLock { bodies }.flatMap { body -> [[String: Any]] in
             let object = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
@@ -132,6 +135,49 @@ final class TelemetryTests: XCTestCase {
         await client.flush()
         XCTAssertEqual(transport.sendCount, 0)
         XCTAssertTrue(printed.lines.contains { $0.contains("\"feature_used\"") })
+    }
+
+    func testNothingIsRequestedBeforeTheNoticeNotEvenConfig() async throws {
+        let (client, _, transport) = makeClient()
+        await client.start()
+        await client.flush()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(transport.configFetchCount, 0)
+        XCTAssertEqual(transport.sendCount, 0)
+        await client.noticeShown()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(transport.configFetchCount, 1)
+    }
+
+    func testTurningOnInSettingsCountsTheInstallOnce() async {
+        let (client, _, transport) = makeClient()
+        await client.start()
+        await client.setEnabled(true)
+        await client.flush()
+        await client.setEnabled(false)
+        await client.setEnabled(true)
+        await client.noticeShown()
+        await client.flush()
+        XCTAssertEqual(transport.events.filter { $0["event"] as? String == "install_first_run" }.count, 1)
+    }
+
+    func testTurningOffBetweenBatchesDropsTheRest() async {
+        // No start(): its immediate flush would send while events are still being recorded.
+        let (client, store, transport) = makeClient()
+        await client.setEnabled(true)
+        for _ in 0..<150 { await client.record(.featureUsed(.dispatch)) }
+        let spooled = await client.spooled.count
+        XCTAssertGreaterThan(spooled, 100)
+        let time = now
+        transport.onSend = { _ = try? store.update { current in
+            guard case .loaded(var record) = current else { return nil }
+            record.disable(now: time)
+            return record
+        } }
+        await client.flush()
+        XCTAssertEqual(transport.sendCount, 1, "the second batch is not sent once the record says off")
+        let left = await client.spooled
+        XCTAssertTrue(left.isEmpty)
     }
 
     func testUnreadableRecordStaysOffUntilAnExplicitEnable() async {

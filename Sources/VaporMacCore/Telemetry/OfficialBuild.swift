@@ -9,8 +9,13 @@ public enum OfficialBuild {
     public static let teamIdentifier = "8AAP53VTW3"
     public static let macBundleIdentifier = "town.vapor.mac"
     public static let iosBundleIdentifier = "town.vapor.ios"
-    /// Set to true in Info.plist only by the release workflow's bundling step.
+    /// Set in Info.plist only by the release workflows: the Mac release's bundling step
+    /// (`<true/>`) and the iOS TestFlight archive (`YES`).
     public static let infoPlistMarker = "VaporOfficialBuild"
+
+    static func isMarked(_ value: Any?) -> Bool {
+        (value as? Bool) == true || (value as? String) == "YES"
+    }
 
     public static var isOfficial: Bool {
         #if DEBUG
@@ -21,10 +26,11 @@ public enum OfficialBuild {
               NSClassFromString("XCTestCase") == nil else { return false }
         #if os(macOS)
         guard Bundle.main.bundleIdentifier == macBundleIdentifier,
-              Bundle.main.object(forInfoDictionaryKey: infoPlistMarker) as? Bool == true else { return false }
+              isMarked(Bundle.main.object(forInfoDictionaryKey: infoPlistMarker)) else { return false }
         return isSignedByVaporDeveloperID()
         #elseif os(iOS) && !targetEnvironment(simulator)
-        guard Bundle.main.bundleIdentifier == iosBundleIdentifier else { return false }
+        guard Bundle.main.bundleIdentifier == iosBundleIdentifier,
+              isMarked(Bundle.main.object(forInfoDictionaryKey: infoPlistMarker)) else { return false }
         return keychainTeamPrefix() == teamIdentifier
         #else
         return false

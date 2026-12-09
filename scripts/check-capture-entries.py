@@ -370,6 +370,7 @@ PHONE_PLIST_KEYS = {
     "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleTypeRole",
     "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption", "NSMicrophoneUsageDescription",
     "UIAppFonts", "UIBackgroundModes", "UILaunchScreen", "UISupportedInterfaceOrientations~ipad", "VaporAPNSEnvironment",
+    "VaporOfficialBuild",
 }
 # The speech service's Info.plist: no URL types, no document types, nothing but what launchd and
 # the microphone prompt read.

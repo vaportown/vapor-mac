@@ -438,7 +438,7 @@ struct SettingsView: View {
     }
 }
 
-/// "Share anonymous usage data and crash reports" (contract C1). Writes the shared consent
+/// "Share usage counts and crash reports" (contract C1). Writes the shared consent
 /// record, so `vapor telemetry` in the CLI shows the same choice.
 struct TelemetrySettingRow: View {
     private var telemetry: TelemetryController { .shared }

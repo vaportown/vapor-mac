@@ -168,6 +168,7 @@ public actor TelemetryClient {
             record(.installFirstRun)
         }
         recordDailyActive()
+        refreshRemoteConfigIfStale()
         return status()
     }
 
@@ -200,6 +201,13 @@ public actor TelemetryClient {
         local.appNoticeShown = true
         local.identified = nil
         saveLocal()
+        // Turned on before the notice ever counted: this is the install's first event.
+        if enabled, !local.firstRunSent, block() == nil {
+            local.firstRunSent = true
+            saveLocal()
+            record(.installFirstRun)
+        }
+        if enabled { refreshRemoteConfigIfStale() }
         return status()
     }
 
@@ -325,20 +333,14 @@ public actor TelemetryClient {
     private var inFlightID: UUID? { inFlight?.id }
 
     private func sendSpooled() async {
-        reloadConsent()
-        guard block() == nil else {
-            // Turned off since these were recorded: they are dropped, not kept for later.
-            if !spool.isEmpty, environment.override != nil || consent?.enabled != true || local.remote?.enabled == false {
-                spool.removeAll()
-                saveSpool()
-            }
-            return
-        }
+        guard !droppedBecauseBlocked() else { return }
         let cutoff = now().addingTimeInterval(-Self.maxAge)
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         spool.removeAll { ($0.attempts >= Self.maxAttempts) || (formatter.date(from: $0.timestamp).map { $0 < cutoff } ?? true) }
         while !spool.isEmpty {
+            // The CLI or the settings switch may have turned sending off during the last batch.
+            guard !droppedBecauseBlocked() else { return }
             let batch = Array(spool.prefix(100))
             guard let body = try? TelemetryEnvelope.batchBody(batch), body.count <= 256 * 1024 else {
                 spool.removeFirst(batch.count)
@@ -358,6 +360,18 @@ public actor TelemetryClient {
         saveSpool()
     }
 
+    /// Reads the consent record again; when sending is blocked, says so, and drops what is
+    /// spooled if it was turned off (not just waiting for the notice).
+    private func droppedBecauseBlocked() -> Bool {
+        reloadConsent()
+        guard block() != nil else { return false }
+        if !spool.isEmpty, environment.override != nil || consent?.enabled != true || local.remote?.enabled == false {
+            spool.removeAll()
+            saveSpool()
+        }
+        return true
+    }
+
     public var spooled: [TelemetryEnvelope] { spool }
 
     private func scheduleFlush(after delay: Duration) {
@@ -371,7 +385,9 @@ public actor TelemetryClient {
     private func refreshRemoteConfigIfStale() {
         let fetchedAt = local.remoteFetchedAt.map(Date.init(timeIntervalSince1970:)) ?? .distantPast
         guard now().timeIntervalSince(fetchedAt) >= Self.configMaxAge, configTask == nil,
-              environment.override == nil, consent?.enabled == true else { return }
+              environment.override == nil, consent?.enabled == true,
+              // Nothing reaches vapor.town, not even this request, before the notice was seen.
+              local.appNoticeShown, consent?.hasSeenNotice == true else { return }
         configTask = Task { [weak self, transport] in
             let config = await transport.fetchConfig()
             await self?.applyRemote(config)

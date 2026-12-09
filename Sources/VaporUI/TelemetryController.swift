@@ -92,7 +92,8 @@ public final class TelemetryController {
     public func learnUserId(client: VaporClient, token: String) {
         guard let telemetry = self.client else { return }
         Task {
-            guard await telemetry.signedInUserId == nil,
+            // No request for the id while telemetry cannot send: it would only be thrown away.
+            guard await telemetry.status().block == nil, await telemetry.signedInUserId == nil,
                   let id = try? await client.fetchCurrentDeviceUserId(token: token) else { return }
             await telemetry.signedIn(userId: id, freshSignIn: false)
         }
