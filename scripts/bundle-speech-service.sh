@@ -21,6 +21,41 @@ usage() {
   exit 2
 }
 
+# Remove every run path from a Mach-O file with one architecture.
+strip_thin_run_paths() {
+  local rpath
+  while IFS= read -r rpath; do
+    [[ -n "$rpath" ]] && install_name_tool -delete_rpath "$rpath" "$1"
+  done < <(
+    otool -l "$1" | awk '
+      $1 == "cmd" && $2 == "LC_RPATH" { in_rpath = 1; next }
+      in_rpath && $1 == "path" { print $2; in_rpath = 0 }
+    '
+  )
+}
+
+# Remove every run path from an executable. A release build has two architectures, and
+# install_name_tool deletes a path only when every architecture in the file has it, once:
+# `otool -l` lists a shared path once per architecture, and the second delete failed the
+# 0.14.4 release. Each architecture is edited alone and the file is put back together.
+strip_run_paths() {
+  local binary="$1" archs arch work
+  local -a slices=()
+  archs="$(lipo -archs "$binary")"
+  if [[ "$archs" != *" "* ]]; then
+    strip_thin_run_paths "$binary"
+    return
+  fi
+  work="$(mktemp -d)"
+  for arch in $archs; do
+    lipo "$binary" -thin "$arch" -output "$work/$arch"
+    strip_thin_run_paths "$work/$arch"
+    slices+=("$work/$arch")
+  done
+  lipo -create "${slices[@]}" -output "$binary"
+  rm -rf "$work"
+}
+
 [[ $# -ge 2 ]] || usage
 APP="$2"
 SERVICE="$APP/Contents/XPCServices/VaporSpeech.xpc"
@@ -37,14 +72,7 @@ case "$1" in
     done
     plutil -convert xml1 "$SERVICE/Contents/Info.plist"
     # It links system libraries only, and keeps no build path.
-    while IFS= read -r rpath; do
-      [[ -n "$rpath" ]] && install_name_tool -delete_rpath "$rpath" "$SERVICE/Contents/MacOS/VaporSpeech"
-    done < <(
-      otool -l "$SERVICE/Contents/MacOS/VaporSpeech" | awk '
-        $1 == "cmd" && $2 == "LC_RPATH" { in_rpath = 1; next }
-        in_rpath && $1 == "path" { print $2; in_rpath = 0 }
-      '
-    )
+    strip_run_paths "$SERVICE/Contents/MacOS/VaporSpeech"
     ;;
   sign)
     [[ $# -eq 2 && -d "$SERVICE" ]] || usage
