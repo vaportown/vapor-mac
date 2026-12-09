@@ -823,6 +823,42 @@
         "Tests/VaporMacCoreTests/MissionWireTests.swift",
         "Tests/VaporAppTests/MissionRecoveryTests.swift"
       ]
+    },
+    "landing-pull-requests": {
+      "title": "Follow a pull request that vapord is landing from the session list",
+      "start": "Same offscreen runner as home-harnesses-and-sessions. Each synthetic session sits at an empty prompt and carries a vapor.landing facet in one phase. LandingTests covers the facet, the section, the mark, and the wording; the daemon, the forge, and the line typed into the session need a live run.",
+      "steps": [
+        {
+          "action": "Look at Home's session list with one landing in each phase, beside a session that needs you, one that is working, and one that is ready.",
+          "expect": "Landings that are checking, failed, or queued to merge sit at the top of Working with the working mark, and each second line differs: Landing #84 with 0/5 checks, #85 with 3/5 checks, #86 with Required failed, #87 with merge queued, #88 with checks passed, and #89 with the reason the merge could not be queued. Merged landings sit under Ready and read Merged #90, Merged #91 with checks running, and Merged #92 with the check that failed after the merge. The cancelled landing reads what its session last reported.",
+          "image": "94-home-landing.png"
+        },
+        {
+          "action": "Draw the same list 280 points wide.",
+          "expect": "Titles and second lines end in an ellipsis inside the row, and each age keeps its place at the right edge.",
+          "image": "95-home-landing-narrow.png"
+        },
+        {
+          "action": "Open the main window with the same sessions.",
+          "expect": "Each cell shows the same landing text as its last report, wrapped over two lines where it is long. The long project name is cut in the middle of its chip.",
+          "image": "96-main-landing.png"
+        },
+        {
+          "action": "Shrink the main window to its minimum size.",
+          "expect": "Cells become one column of two-line rows with the landing text beside the project chip.",
+          "image": "97-main-landing-narrow.png"
+        }
+      ],
+      "run": [
+        "bash",
+        "scripts/replay-home.sh"
+      ],
+      "sources": [
+        "Sources/VaporMacCore/Models.swift",
+        "Sources/VaporApp/MainWindow/SessionGridView.swift",
+        "Sources/VaporApp/SnapshotRenderer+Landing.swift",
+        "Tests/VaporMacCoreTests/LandingTests.swift"
+      ]
     }
   }
 }

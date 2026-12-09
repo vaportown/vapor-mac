@@ -132,6 +132,7 @@ bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-
 bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk compose-a-prompt
 bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk main-window-sessions
 bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk dispatch-failure-recovery
+bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk landing-pull-requests
 ```
 
 The Harnesses Settings checkpoint (`35-main-settings-accounts.png`) includes a measured Trail range, a reset-first estimate, and a harness without an estimate. `TrailRunwaysTests` checks missing and malformed facets, stale readings, and changed enrollments.
