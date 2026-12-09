@@ -16,4 +16,8 @@ trap 'rm -rf "$STAGING"' EXIT
 python3 "$ROOT_DIR/scripts/stage-browser-release.py" \
   --pin "$ROOT_DIR/Resources/Builtins/browser-release.json" \
   --output "$STAGING/VaporBrowser.app"
+# The release workflow of vaportown/vapor-mac is the one producer of official builds.
+if [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == vaportown/vapor-mac ]]; then
+  export VAPOR_OFFICIAL_BUILD=1
+fi
 bash "$ROOT_DIR/scripts/bundle-app.sh" "$@" --browser-app "$STAGING/VaporBrowser.app" --preserve-browser-signature

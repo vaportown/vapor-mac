@@ -631,6 +631,14 @@ public struct VaporClient: Sendable {
         return try await executeDecoded(request)
     }
 
+    /// The vapor.town account id for this device's sign-in (`GET /api/device/current`).
+    public func fetchCurrentDeviceUserId(token: String) async throws -> String? {
+        struct Current: Decodable { struct User: Decodable { let id: String? }; let user: User? }
+        let request = try buildCloudRequest(method: "GET", path: "/api/device/current", bearerToken: token)
+        let current: Current = try await executeDecoded(request)
+        return current.user?.id
+    }
+
     public func revokeCurrentDevice(token: String) async throws {
         let request = try buildCloudRequest(method: "DELETE", path: "/api/device/current", bearerToken: token)
         _ = try await executeRaw(request)

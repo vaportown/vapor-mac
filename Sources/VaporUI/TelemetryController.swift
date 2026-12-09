@@ -1,0 +1,129 @@
+import Foundation
+import Observation
+import VaporMacCore
+
+/// The app's one telemetry pipeline (contracts C1 and C2), shared by Vapor for Mac and Vapor
+/// for iOS. Nothing is collected until `configure` runs, which only the shipping app does:
+/// renders, journeys, and tests never configure it.
+@MainActor
+@Observable
+public final class TelemetryController {
+    public static let shared = TelemetryController()
+
+    /// Nil until configured.
+    public private(set) var status: TelemetryStatus?
+    @ObservationIgnored private var client: TelemetryClient?
+    @ObservationIgnored private var collector: AnyObject?
+
+    public init() {}
+
+    public var isConfigured: Bool { client != nil }
+
+    /// The first-run notice is due: telemetry is on and nothing has been sent from this app.
+    public var needsNotice: Bool {
+        guard let status else { return false }
+        return status.needsNotice && status.override == nil && status.block != .unreadableConsent
+    }
+
+    public func configure(app: TelemetryApp, installMethod: TelemetryInstallMethod, updateMethod: TelemetryInstallMethod,
+                          consentStore: any TelemetryConsentStore, cachesFolder: String,
+                          environment: TelemetryEnvironment? = nil) {
+        guard client == nil else { return }
+        let environment = environment ?? TelemetryEnvironment(
+            variables: ProcessInfo.processInfo.environment,
+            isOfficialBuild: OfficialBuild.isOfficial,
+            managedDisabled: Self.managedDisabled())
+        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(cachesFolder, isDirectory: true)
+        let client = TelemetryClient(
+            common: TelemetryCommon.current(app: app, installMethod: installMethod),
+            consentStore: consentStore, environment: environment,
+            transport: VaporTownTelemetryTransport(),
+            spoolURL: caches.appendingPathComponent("telemetry-spool.json"),
+            updateMethod: updateMethod)
+        self.client = client
+        Task {
+            let status = await client.start()
+            self.status = status
+            // Reports from the last run are read once the consent record is loaded.
+            self.startCrashCollection(client: client, environment: environment,
+                                      markerURL: caches.appendingPathComponent("exception-marker.json"))
+        }
+    }
+
+    private func startCrashCollection(client: TelemetryClient, environment: TelemetryEnvironment, markerURL: URL) {
+        #if canImport(MetricKit) && (os(macOS) || os(iOS))
+        // Crash collection runs only where events could be sent or printed; a debug or fork
+        // build leaves no exception marker behind.
+        guard environment.override == nil || environment.isDebugPrinting else { return }
+        let collector = CrashCollector(appModules: ["Vapor"], markerURL: markerURL) { exception in
+            Task { await client.record(.exception(exception)) }
+        }
+        collector.start()
+        self.collector = collector
+        #endif
+    }
+
+    /// The notice is on screen now.
+    public func noticeShown() {
+        update { await $0.noticeShown() }
+    }
+
+    public func setEnabled(_ enabled: Bool) {
+        update { await $0.setEnabled(enabled) }
+    }
+
+    public func becameActive() {
+        update { await $0.becameActive() }
+    }
+
+    public func record(_ event: TelemetryEvent) {
+        guard let client else { return }
+        Task { await client.record(event) }
+    }
+
+    /// `userId` is the opaque vapor.town account id, never the e-mail address.
+    public func signedIn(userId: String, freshSignIn: Bool) {
+        guard let client else { return }
+        Task { await client.signedIn(userId: userId, freshSignIn: freshSignIn) }
+    }
+
+    /// A sign-in from before this version: learn its account id once from vapor.town.
+    public func learnUserId(client: VaporClient, token: String) {
+        guard let telemetry = self.client else { return }
+        Task {
+            guard await telemetry.signedInUserId == nil,
+                  let id = try? await client.fetchCurrentDeviceUserId(token: token) else { return }
+            await telemetry.signedIn(userId: id, freshSignIn: false)
+        }
+    }
+
+    public func signedOut() {
+        update { client in
+            await client.signedOut()
+            return await client.status()
+        }
+    }
+
+    public func flush() async {
+        await client?.flush()
+    }
+
+    private func update(_ change: @escaping @Sendable (TelemetryClient) async -> TelemetryStatus) {
+        guard let client else { return }
+        Task {
+            let status = await change(client)
+            self.status = status
+        }
+    }
+
+    /// macOS managed preference `town.vapor` `DisableTelemetry`.
+    static func managedDisabled() -> Bool {
+        #if os(macOS)
+        let value = CFPreferencesCopyAppValue("DisableTelemetry" as CFString, "town.vapor" as CFString)
+        return (value as? Bool) == true
+        #else
+        return false
+        #endif
+    }
+}

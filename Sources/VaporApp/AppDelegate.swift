@@ -212,6 +212,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                 updaterDelegate: delegate,
                 userDriverDelegate: delegate
             )
+            // Usage data and crash reports: nothing is sent until the panel's first-run
+            // notice has been shown, and only from the release-signed app.
+            TelemetryController.shared.configure(
+                app: .vaporMac, installMethod: .dmg, updateMethod: .sparkle,
+                consentStore: TelemetryConsentFile(url: TelemetryConsentFile.defaultURL()),
+                cachesFolder: "town.vapor.mac")
             NotificationManager.shared.registerDelegateIfBundled()
         }
 
@@ -748,6 +754,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func showPanel(source: String, focusPrompt: Bool = false, anchor suppliedAnchor: PanelAnchor? = nil) {
+        // A menu bar app runs for days; the daily count is taken when the panel opens.
+        TelemetryController.shared.becameActive()
         panelPresentation?.cancel()
         guard let panel, let anchor = suppliedAnchor ?? panelAnchor() else {
             showMainWindow(pane: focusPrompt ? .newSession : nil)

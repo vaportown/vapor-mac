@@ -68,6 +68,8 @@ struct IOSSettingsView: View {
                                            hostName: nil, enabled: store.isSignedIn && !store.isPreview, onDevice: true)
                             .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
                     }
+                    IOSTelemetrySettingsGroup()
+
                     IOSGroup(title: "Diagnostics") {
                         IOSActionRow(title: copiedDiagnostics ? "Copied diagnostics JSON" : "Copy diagnostics") {
                             UIPasteboard.general.string = store.diagnosticsJSON()

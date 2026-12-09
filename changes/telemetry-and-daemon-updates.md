@@ -1,0 +1,5 @@
+- Vapor for Mac and Vapor for iOS send anonymous usage counts and crash reports to vapor.town, after a first-run notice on the Mac and a first-launch choice on iPhone. Turn it off with "Share anonymous usage data and crash reports" in Settings, `VAPOR_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1`, or the managed `town.vapor` `DisableTelemetry` key. The Mac app shares its choice with the `vapor` CLI through `~/.config/vapor/telemetry.json`.
+- Update vapord runs `vapor update --yes` when the CLI has it, and the harness list shows a staged vapord release that restarts when its sessions finish.
+- Vapor for Mac reads the features a daemon serves from `/v2/meta`, and uses its version only for daemons too old to list them.
+- Scheduled app updates appear as a reminder in the panel instead of a window. `defaults write town.vapor.mac vapor.updates.beta -bool true` adds the beta channel.
+- `install.sh --with-vapor` installs the vapor release this app pins (or `--vapor-version latest`) instead of the main branch.

@@ -1,10 +1,11 @@
 import AppKit
 import Sparkle
 import VaporMacCore
+import VaporUI
 
 /// Sparkle's delegate for a menu bar app: scheduled update alerts arrive as a gentle reminder
 /// in the panel instead of a window over whatever the person is doing, the beta channel is
-/// opt-in.
+/// opt-in, and each check is counted as `update_checked`.
 @MainActor
 final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDelegate {
     /// `defaults write town.vapor.mac vapor.updates.beta -bool true` adds the beta channel.
@@ -67,5 +68,22 @@ final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriver
                 store.dismissNotice()
             }
         }
+    }
+
+    // MARK: - update_checked
+
+    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        MainActor.assumeIsolated { TelemetryController.shared.record(.updateChecked(.available)) }
+    }
+
+    nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        MainActor.assumeIsolated { TelemetryController.shared.record(.updateChecked(.current)) }
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
+        let error = error as NSError
+        // 1001 is "no update"; 4007 is the person cancelling. Fetch and download failures count.
+        guard error.domain == SUSparkleErrorDomain, (1000..<3000).contains(error.code), error.code != 1001 else { return }
+        MainActor.assumeIsolated { TelemetryController.shared.record(.updateChecked(.error)) }
     }
 }

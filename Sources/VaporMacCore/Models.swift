@@ -1955,6 +1955,8 @@ public struct DeviceAuthPollResponse: Codable, Equatable, Hashable, Sendable {
     public let status: String
     public let accessToken: String?
     public let email: String?
+    /// The opaque vapor.town account id (`user.id`), used to identify telemetry.
+    public let userId: String?
     public let plan: String?
     public let error: String?
 
@@ -1970,34 +1972,38 @@ public struct DeviceAuthPollResponse: Codable, Equatable, Hashable, Sendable {
         status: String,
         accessToken: String? = nil,
         email: String? = nil,
+        userId: String? = nil,
         plan: String? = nil,
         error: String? = nil
     ) {
         self.status = status
         self.accessToken = accessToken
         self.email = email
+        self.userId = userId
         self.plan = plan
         self.error = error
     }
 
     public init(from decoder: any Decoder) throws {
-        struct User: Decodable { let email: String }
+        struct User: Decodable { let email: String; let id: String? }
         struct Subscription: Decodable { let plan: String }
         let container = try decoder.container(keyedBy: CodingKeys.self)
         status = try container.decode(String.self, forKey: .status)
         accessToken = try container.decodeIfPresent(String.self, forKey: .accessToken)
-        email = try container.decodeIfPresent(User.self, forKey: .user)?.email
+        let user = try container.decodeIfPresent(User.self, forKey: .user)
+        email = user?.email
+        userId = user?.id
         plan = try container.decodeIfPresent(Subscription.self, forKey: .subscription)?.plan
         error = try container.decodeIfPresent(String.self, forKey: .error)
     }
 
     public func encode(to encoder: any Encoder) throws {
-        struct User: Encodable { let email: String }
+        struct User: Encodable { let email: String; let id: String? }
         struct Subscription: Encodable { let plan: String }
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(status, forKey: .status)
         try container.encodeIfPresent(accessToken, forKey: .accessToken)
-        if let email { try container.encode(User(email: email), forKey: .user) }
+        if let email { try container.encode(User(email: email, id: userId), forKey: .user) }
         if let plan { try container.encode(Subscription(plan: plan), forKey: .subscription) }
         try container.encodeIfPresent(error, forKey: .error)
     }

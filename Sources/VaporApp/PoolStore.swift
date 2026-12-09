@@ -5,6 +5,7 @@ import Foundation
 import Observation
 import VaporMacCore
 import VaporML
+import VaporUI
 
 enum PopoverPage: Equatable {
     case pool
@@ -896,6 +897,7 @@ final class PoolStore {
             let billing = try await client.fetchBillingStatus(token: token)
             guard cloudToken == token, !Task.isCancelled else { return }
             cloudBilling = billing
+            TelemetryController.shared.learnUserId(client: client, token: token)
             if billing.subscriptionRequired && useCloudRelay {
                 let url = billing.upgradeUrl.flatMap(URL.init(string:)) ?? RelayConnectionMode.defaultPricingURL
                 PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
@@ -969,6 +971,7 @@ final class PoolStore {
         removeRelayDispatches()
         PoolReducer.clearSubscriptionRequired(state: &state)
         recorder.record(level: .warn, event: "cloud_session_expired")
+        TelemetryController.shared.signedOut()
         reconnect()
         showNotice(VaporNotice(tone: .error, message: "Your vapor.town sign-in expired. Sign in again in Settings to reconnect this Mac."))
     }
@@ -1018,6 +1021,7 @@ final class PoolStore {
         removeRelayDispatches()
         PoolReducer.clearSubscriptionRequired(state: &state)
         recorder.record(level: .info, event: "cloud_signed_out")
+        TelemetryController.shared.signedOut()
         reconnect()
     }
 
@@ -1038,6 +1042,7 @@ final class PoolStore {
                         cloudAuthSession = nil
                         useCloudRelay = true
                         recorder.record(level: .info, event: "cloud_auth_approved")
+                        if let userId = poll.userId { TelemetryController.shared.signedIn(userId: userId, freshSignIn: true) }
                         if pendingCloudHostId != nil {
                             do { try await performCloudHostLink(token: token, generation: generation) }
                             catch {
@@ -1286,6 +1291,7 @@ final class PoolStore {
     func dispatchTask() async {
         // The composer empties on the first ⌘↩, so a second one finds nothing to send.
         guard ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
+        TelemetryController.shared.record(.featureUsed(.dispatch))
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
         if explainMissingRexIfNeeded() { return }
         let prompt = ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments)
@@ -2299,6 +2305,7 @@ final class PoolStore {
             recorder.record(level: .info, event: "install_local_daemon", detail: "launched_terminal_script")
             // The Terminal script stages the update; follow it for up to five minutes.
             if expectedVersion != nil { refreshDaemonFeatures(followUps: 20) }
+            if expectedVersion != nil { TelemetryController.shared.record(.featureUsed(.daemonUpdate)) }
         } catch {
             showNotice(
                 VaporNotice(

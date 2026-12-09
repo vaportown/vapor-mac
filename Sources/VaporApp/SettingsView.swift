@@ -137,6 +137,8 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("vapor.settings.notificationAlerts")
                             }
                         }
+
+                        TelemetrySettingRow()
                     }
                     .task(id: notificationsToggle) {
                         notificationDelivery = await NotificationManager.shared.delivery()
@@ -436,3 +438,30 @@ struct SettingsView: View {
     }
 }
 
+/// "Share anonymous usage data and crash reports" (contract C1). Writes the shared consent
+/// record, so `vapor telemetry` in the CLI shows the same choice.
+struct TelemetrySettingRow: View {
+    private var telemetry: TelemetryController { .shared }
+
+    var body: some View {
+        let status = telemetry.status
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(
+                get: { status.map { $0.enabled && $0.override == nil } ?? false },
+                set: { telemetry.setEnabled($0) }
+            )) {
+                Text(TelemetryNoticeCopy.toggle)
+                    .font(VaporFont.regular(13))
+                    .foregroundStyle(VaporTheme.ink)
+            }
+            .toggleStyle(VaporToggleStyle())
+            .disabled(status == nil || status?.override != nil)
+            .accessibilityIdentifier("vapor.settings.telemetry")
+
+            Text(status?.override != nil ? TelemetryNoticeCopy.overridden : TelemetryNoticeCopy.detail)
+                .font(VaporFont.regular(11.5))
+                .foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

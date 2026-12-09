@@ -7,6 +7,11 @@ struct PoolView: View {
     @Bindable var store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
     @State private var homeScrollController = VaporScrollController()
+    /// The first-run telemetry notice, once counted as seen, stays until the person closes it.
+    @State private var keepsTelemetryNotice = false
+
+    private var showsTelemetryNotice: Bool { TelemetryController.shared.needsNotice || keepsTelemetryNotice }
+
     var body: some View {
         VStack(spacing: 0) {
             DispatchBar(store: store, overlayCoordinator: overlayCoordinator)
@@ -20,6 +25,41 @@ struct PoolView: View {
                         NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
                     }
                 )
+            }
+
+            if showsTelemetryNotice {
+                banner(
+                    glyph: .info,
+                    tint: tintForNotice(.info),
+                    text: TelemetryNoticeCopy.notice,
+                    primaryAction: VaporNoticeAction(label: "OK") {
+                        TelemetryController.shared.noticeShown()
+                        keepsTelemetryNotice = false
+                    },
+                    secondaryAction: VaporNoticeAction(label: "Turn off") {
+                        TelemetryController.shared.setEnabled(false)
+                        keepsTelemetryNotice = false
+                    }
+                )
+                .accessibilityIdentifier("vapor.telemetry.notice")
+                .task(id: TelemetryController.shared.needsNotice) {
+                    // Counted as seen after 10 s on screen in the key panel, or when dismissed.
+                    // A closed or covered panel cancels the wait and starts it again next time.
+                    guard TelemetryController.shared.needsNotice else { return }
+                    var seen: Duration = .zero
+                    while seen < .seconds(10) {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        if Task.isCancelled { return }
+                        if let window = NSApp.keyWindow, window.isVisible, window.occlusionState.contains(.visible),
+                           store.isPopoverOpen || window.isMainWindow {
+                            seen += .milliseconds(500)
+                        } else {
+                            seen = .zero
+                        }
+                    }
+                    keepsTelemetryNotice = true
+                    TelemetryController.shared.noticeShown()
+                }
             }
 
             if store.state.subscriptionRequired {

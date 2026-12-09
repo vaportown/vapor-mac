@@ -22,6 +22,7 @@ struct VaporIOSApp: App {
         #else
         _store = State(initialValue: IOSPoolStore())
         #endif
+        if ProcessInfo.processInfo.environment["VAPOR_IOS_PREVIEW_SCENARIO"] == nil { IOSTelemetry.configure() }
         VaporFontRegistry.setAvailable(
             regular: UIFont(name: VaporFontRegistry.regularPostScriptName, size: 12) != nil,
             bold: UIFont(name: VaporFontRegistry.boldPostScriptName, size: 12) != nil
@@ -39,6 +40,7 @@ struct VaporIOSApp: App {
                     mainTabView
                 }
             }
+            .overlay { IOSTelemetryPrompt() }
             .onOpenURL { store.openWorkspaceURL($0) }
             .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceSuspended).receive(on: RunLoop.main)) {
                 store.handleReplicaSuspension($0)
@@ -66,6 +68,7 @@ struct VaporIOSApp: App {
                 switch newPhase {
                 case .active:
                     store.handleSceneBecameActive()
+                    TelemetryController.shared.becameActive()
                 case .background:
                     store.handleSceneDidEnterBackground()
                 default:
