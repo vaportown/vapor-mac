@@ -68,6 +68,16 @@ final class SpeechWireAdditionsTests: XCTestCase {
         }
     }
 
+    /// An escape JSON does not have is refused before decoding (the Linux decoder traps on some).
+    func testAnInvalidEscapeIsRefused() {
+        for text in [#"\o"#, #"\u12"#, #"\uZZZZ"#, #"\x41"#, "\\"] {
+            XCTAssertNil(SpeechWire.decodeRequest(Array((#"{"kind":"pause","request":1,"reason":"tog"# + text + #"gle"}"#).utf8)), text)
+        }
+        XCTAssertNil(SpeechWire.decodeRequest(Array(#"{"kind":"status","request":1}\"#.utf8)))
+        let escaped = #"{"kind":"caption","text":"a\"b\\c\/d\n\u00e9"}"#
+        XCTAssertEqual(SpeechWire.decodeReply(Array(escaped.utf8)), .caption(text: "a\"b\\c/d\né"))
+    }
+
     /// Lines with bytes changed, dropped, or repeated never crash the codec, and whatever it
     /// reads writes back to a line it reads the same.
     func testMutatedLinesNeverBreakTheCodec() {

@@ -574,8 +574,37 @@ extension SpeechWire {
             }
         }
 
+        /// Whether every backslash starts a JSON escape: one of `"\/bfnrt`, or `u` and four hex
+        /// digits. The Linux decoder traps on some invalid escapes instead of throwing, so a line
+        /// with one is refused here first.
+        static func escapesAreValid(_ line: some Collection<UInt8>) -> Bool {
+            guard line.contains(UInt8(ascii: "\\")) else { return true }
+            let bytes = Array(line)
+            var index = 0
+            while index < bytes.count {
+                guard bytes[index] == UInt8(ascii: "\\") else {
+                    index += 1
+                    continue
+                }
+                guard index + 1 < bytes.count else { return false }
+                switch bytes[index + 1] {
+                case UInt8(ascii: "\""), UInt8(ascii: "\\"), UInt8(ascii: "/"), UInt8(ascii: "b"), UInt8(ascii: "f"), UInt8(ascii: "n"),
+                     UInt8(ascii: "r"), UInt8(ascii: "t"):
+                    index += 2
+                case UInt8(ascii: "u"):
+                    guard index + 5 < bytes.count, bytes[(index + 2)...(index + 5)].allSatisfy({
+                        (0x30...0x39).contains($0) || (0x41...0x46).contains($0) || (0x61...0x66).contains($0)
+                    }) else { return false }
+                    index += 6
+                default:
+                    return false
+                }
+            }
+            return true
+        }
+
         static func decode(_ line: some Collection<UInt8>) -> Frame? {
-            guard line.count < SpeechWire.maxLineBytes, line.first == UInt8(ascii: "{") else { return nil }
+            guard line.count < SpeechWire.maxLineBytes, line.first == UInt8(ascii: "{"), escapesAreValid(line) else { return nil }
             guard let frame = try? JSONDecoder().decode(Frame.self, from: Data(line)), !frame.kind.isEmpty,
                   frame.kind.utf8.count <= 32
             else { return nil }
