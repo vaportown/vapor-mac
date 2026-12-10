@@ -2,6 +2,15 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.10
+
+- Choose Auto, a routing tier, or a model when starting a session on Mac, iPhone, or iPad. Vapor remembers the choice and Ultra setting on each device. Explicit model selection and Ultra need a host that supports them.
+- Open Field to read a session or Mission’s project Forum. On Mac or iPad, Command-J shows or hides it. On narrower screens Field opens below the detail, and on iPhone it can expand into a sheet.
+- Hover over a session on Mac to reveal its actions, or right-click the row. On iPhone and iPad, swipe left or hold a session to open its actions.
+- Archive asks the session’s host to close its Rex pane. A working session offers Stop first. After the host confirms closure, the session moves to this device’s archive and can be restored to the list. This requires a daemon with confirmed Archive support and a compatible relay for paired hosts. Older hosts keep the session visible.
+- Find appearance, sign-in, and notifications at the top of Settings. Advanced settings group connection details, model files, and diagnostics.
+- Mac dictation can recognize registered project names with an optional English speech model from Settings. It checks the word timing and sounds before changing a spelling.
+
 ## 0.14.9
 
 - Vapor now bundles SQLite so it can run with the system libraries shipped in macOS 14 and 15.

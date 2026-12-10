@@ -1,1 +1,0 @@
-- Choose Auto, a routing tier, or a model in the session composer on Mac, iPhone, and iPad. The picker remembers each device’s choice and Ultra setting. Model selection and Ultra require a compatible host.

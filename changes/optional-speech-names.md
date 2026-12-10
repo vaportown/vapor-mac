@@ -1,1 +1,0 @@
-Mac dictation can use an optional English speech model to recognize registered project names. It checks the sounds and timing of a completed phrase before changing a spelling. Install the model from Settings.
