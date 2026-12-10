@@ -213,6 +213,7 @@ final class CountingFileSystem: CaptureFileSystem {
     func isDirectory(_ path: CapturePath) -> Bool { directories.contains(path) }
     func truncate(_ path: CapturePath, to length: Int64) throws {}
     func lock(_ path: CapturePath) throws -> CaptureLock? { CaptureLock(id: 0) }
+    func inspectionLock(_ path: CapturePath) throws -> CaptureLock? { CaptureLock(id: 0) }
     func unlock(_ lock: CaptureLock) {}
     func isLocked(_ path: CapturePath) throws -> Bool { false }
     func modifiedMs(_ path: CapturePath) throws -> Int64 { 0 }

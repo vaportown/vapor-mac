@@ -193,9 +193,17 @@ final class MemoryFileSystem: CaptureFileSystem {
     }
 
     func lock(_ path: CapturePath) throws -> CaptureLock? {
+        try takeLock(path, create: true)
+    }
+
+    func inspectionLock(_ path: CapturePath) throws -> CaptureLock? {
+        try takeLock(path, create: false)
+    }
+
+    private func takeLock(_ path: CapturePath, create: Bool) throws -> CaptureLock? {
         try step(path)
         guard lockHolders[path] == nil else { return nil }
-        if nodes[path] == nil {
+        if create, nodes[path] == nil {
             guard parentExists(path) else { throw CaptureFileError.missing(path.description) }
             nodes[path] = Node(isDirectory: false, mode: 0o600, nameDurable: false)
         }

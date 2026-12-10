@@ -87,7 +87,8 @@ public enum RecordingRecovery {
     private static func offer(id: String, files: CaptureFileSystem, device: String) throws -> RecoveryOffer? {
         guard let manifest = RecordingFolder.manifestPath(id), let lockPath = RecordingFolder.lockPath(id) else { return nil }
         // An owner that holds the lock is alive.
-        if try files.isLocked(lockPath) { return nil }
+        guard let lock = try files.inspectionLock(lockPath) else { return nil }
+        defer { files.unlock(lock) }
         let replay = ManifestReplay.replay(try files.readAll(manifest), identity: ManifestIdentity(id))
         let phase = replay.state.recording.phase
         let offer: RecoveryOffer.Offer
@@ -178,12 +179,16 @@ public enum RecordingRecovery {
         var removed: [String] = []
         for id in try files.list(.root).sorted() where RecordingFolder.isRecordingId(id) {
             guard let folder = RecordingFolder.folder(id), files.isDirectory(folder), let lockPath = RecordingFolder.lockPath(id),
-                  !(try files.isLocked(lockPath))
+                  let lock = try files.inspectionLock(lockPath)
             else { continue }
+            defer { files.unlock(lock) }
             let known: Set<String> = [RecordingFolder.manifest, RecordingFolder.audio, RecordingFolder.lock, AudioSealLayout.keyFileName]
-            guard Set(try files.list(folder)).isSubset(of: known) else { continue }
-            if let audio = RecordingFolder.audioPath(id), files.isDirectory(audio), !(try files.list(audio)).isEmpty { continue }
-            if let manifest = RecordingFolder.manifestPath(id), (try? files.size(manifest)) != nil {
+            let entries = Set(try files.list(folder))
+            guard entries.isSubset(of: known) else { continue }
+            if entries.contains(RecordingFolder.audio) {
+                guard let audio = RecordingFolder.audioPath(id), files.isDirectory(audio), try files.list(audio).isEmpty else { continue }
+            }
+            if entries.contains(RecordingFolder.manifest), let manifest = RecordingFolder.manifestPath(id) {
                 let replay = ManifestReplay.replay(try files.readAll(manifest), identity: ManifestIdentity(id))
                 guard replay.pieceIndicesSeen.isEmpty, replay.state.pieces.isEmpty, !replay.newerFormat, replay.otherRecording == nil else { continue }
             }
