@@ -190,9 +190,23 @@ public enum RecordingRecovery {
             }
             if entries.contains(RecordingFolder.manifest), let manifest = RecordingFolder.manifestPath(id) {
                 let replay = ManifestReplay.replay(try files.readAll(manifest), identity: ManifestIdentity(id))
-                guard replay.pieceIndicesSeen.isEmpty, replay.state.pieces.isEmpty, !replay.newerFormat, replay.otherRecording == nil else { continue }
+                // A sealed begin can be on disk before the key line. A damaged complete
+                // line may have named a piece, so keep that recording for inspection.
+                guard replay.damage.allSatisfy({ $0 == .noKeyLine }), replay.pieceIndicesSeen.isEmpty, replay.state.pieces.isEmpty,
+                      !replay.newerFormat, replay.otherRecording == nil else { continue }
             }
-            try SealedFolder.remove(folder, files: files)
+            if entries.contains(AudioSealLayout.keyFileName) {
+                guard let key = folder.appending(AudioSealLayout.keyFileName), try files.isRegularFile(key) else { continue }
+                try files.remove(key)
+                try files.syncDirectory(folder)
+            }
+            // Only entries inspected above may be removed. An unexpectedly nonempty
+            // directory fails removal and keeps its contents.
+            for name in entries.subtracting([AudioSealLayout.keyFileName]).sorted() {
+                if let path = folder.appending(name) { try files.remove(path) }
+            }
+            try files.remove(folder)
+            try files.syncDirectory(.root)
             removed.append(id)
         }
         return removed

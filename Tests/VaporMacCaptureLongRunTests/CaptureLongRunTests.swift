@@ -211,6 +211,7 @@ final class CountingFileSystem: CaptureFileSystem {
     func size(_ path: CapturePath) throws -> Int64 { sizes[path] ?? 0 }
     func list(_ path: CapturePath) throws -> [String] { sizes.keys.filter { $0.parent == path }.compactMap(\.name) }
     func isDirectory(_ path: CapturePath) -> Bool { directories.contains(path) }
+    func isRegularFile(_ path: CapturePath) throws -> Bool { sizes[path] != nil }
     func truncate(_ path: CapturePath, to length: Int64) throws {}
     func lock(_ path: CapturePath) throws -> CaptureLock? { CaptureLock(id: 0) }
     func inspectionLock(_ path: CapturePath) throws -> CaptureLock? { CaptureLock(id: 0) }

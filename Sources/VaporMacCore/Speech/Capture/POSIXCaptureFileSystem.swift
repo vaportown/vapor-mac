@@ -163,6 +163,12 @@ public final class POSIXCaptureFileSystem: CaptureFileSystem {
         return lstat(full(path), &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
     }
 
+    public func isRegularFile(_ path: CapturePath) throws -> Bool {
+        var info = stat()
+        guard lstat(full(path), &info) == 0 else { throw failure(path) }
+        return info.st_mode & S_IFMT == S_IFREG
+    }
+
     public func truncate(_ path: CapturePath, to length: Int64) throws {
         let descriptor = systemOpen(full(path), O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0)
         guard descriptor >= 0 else { throw failure(path) }

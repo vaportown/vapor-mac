@@ -184,6 +184,12 @@ final class MemoryFileSystem: CaptureFileSystem {
         return nodes[path]?.isDirectory == true
     }
 
+    func isRegularFile(_ path: CapturePath) throws -> Bool {
+        try step(path)
+        guard let node = nodes[path] else { throw CaptureFileError.missing(path.description) }
+        return !node.isDirectory
+    }
+
     func truncate(_ path: CapturePath, to length: Int64) throws {
         try step(path, "truncate")
         guard var node = nodes[path], !node.isDirectory else { throw CaptureFileError.missing(path.description) }

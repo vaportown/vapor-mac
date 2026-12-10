@@ -85,6 +85,8 @@ public protocol CaptureFileSystem: AnyObject {
     /// Names in a folder, in no order.
     func list(_ path: CapturePath) throws -> [String]
     func isDirectory(_ path: CapturePath) -> Bool
+    /// Checks the directory entry itself, without following links.
+    func isRegularFile(_ path: CapturePath) throws -> Bool
     /// Cuts a file to `length` bytes and forces the cut to stable storage.
     func truncate(_ path: CapturePath, to length: Int64) throws
     /// Takes the lock file at `path` (made 0600 if missing), or nil when another owner holds it.
