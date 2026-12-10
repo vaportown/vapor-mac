@@ -150,9 +150,12 @@ struct MissionPageView: View {
                 Button {
                     model.work { try await model.open(mission.id) }
                 } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(mission.brief.title).font(VaporFont.bold(15))
-                        Text(mission.brief.project + " · " + MissionWorkspaceModel.state(mission)).foregroundStyle(VaporTheme.inkMuted)
+                    HStack(spacing: 8) {
+                        VaporEntityAvatar(.mission, id: mission.id, size: 18)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(mission.brief.title).font(VaporFont.bold(15))
+                            Text(mission.brief.project + " · " + MissionWorkspaceModel.state(mission)).foregroundStyle(VaporTheme.inkMuted)
+                        }
                     }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
                         .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
                 }.buttonStyle(.plain).accessibilityIdentifier("mission.row." + mission.id)
@@ -185,7 +188,10 @@ struct MissionPageView: View {
             action("All Missions") { model.work { try await model.list() } }
             action("Refresh") { model.work { try await model.open(m.id) } }
         }
-        Text(m.brief.title).font(VaporFont.bold(22))
+        HStack(spacing: 8) {
+            VaporEntityAvatar(.mission, id: m.id, size: 20)
+            Text(m.brief.title).font(VaporFont.bold(22))
+        }
         Text(m.brief.project + " · " + MissionWorkspaceModel.state(m, question: model.linkedQuestion)).foregroundStyle(VaporTheme.accent)
         if let q = model.linkedQuestion {
             VaporHairline()

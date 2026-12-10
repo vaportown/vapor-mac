@@ -246,12 +246,6 @@ public final class LocalLLMRouter: @unchecked Sendable {
     return result
   }
 
-  public func icon(_ request: MLIconRequest, fallback: LocalIconGenerator) async throws
-    -> MLIconResponse
-  {
-    try await NativeInference.shared.icon(request, fallback: fallback)
-  }
-
   private func infer<Input: Encodable, Output: Decodable>(_ operation: String, _ input: Input)
     async throws -> Output
   {

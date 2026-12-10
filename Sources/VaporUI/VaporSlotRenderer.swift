@@ -126,7 +126,7 @@ public struct VaporTaskMarkView: View {
     }
 }
 
-// MARK: - Bonsai / Procedural `IconTile` with Corner Status Dot Badge
+// MARK: - Plugin image tile with a status badge
 
 public struct VaporIconTileView: View {
     @Environment(\.vaporBlobSource) private var source
@@ -239,6 +239,17 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
         switch node {
         case .defaultSlot:
             defaultContent()
+
+        case .sessionAvatar(let id, let size, let status):
+            ZStack(alignment: .bottomTrailing) {
+                VaporEntityAvatar(.session, id: id, size: CGFloat(size))
+                Circle().fill(VaporTaskMarkView.dotColor(for: status))
+                    .frame(width: size * 0.34, height: size * 0.34)
+                    .overlay(Circle().strokeBorder(VaporTheme.panelBg, lineWidth: 1.25))
+                    .offset(x: 1.5, y: 1.5)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(VaporTaskMarkView.spokenState(status))
 
         case .iconTile(let sha256, let sizePt, let cornerRadiusPt, let statusMark, let wraps, let glyph, let accent, let child):
             VaporIconTileView(
@@ -738,7 +749,8 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
     fileprivate var sessions: [String: [VaporSlotId: VaporViewNode]] = [:]
 
     public func node(_ slot: VaporSlotId, task: VaporTask?) -> VaporViewNode {
-        sessions[task?.hostIdentity ?? ""]?[slot] ?? .defaultSlot
+        if let projected = sessions[task?.hostIdentity ?? ""]?[slot] { return projected }
+        return task.map { VaporViewNode.defaultSlot.sessionVisual(slot, record: $0) } ?? .defaultSlot
     }
 
     @concurrent fileprivate static func load(tasks: [VaporTask], client: VaporClient?, hostId: String?) async -> Self {
@@ -769,13 +781,13 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
                     if let wire = response?[task.id] {
                         for (name, value) in wire {
                             if let slot = VaporSlotId(rawValue: name), let node = VaporAppCoreBridge.nativeSlot(value, task: task) {
-                                row[slot] = node
+                                row[slot] = node.sessionVisual(slot, record: task)
                             }
                         }
                     } else {
                         for slot in slots {
                             let node = runtime.evaluateTaskSlot(slot, task: task)
-                            if node != .defaultSlot { row[slot] = node }
+                            if node != .defaultSlot { row[slot] = node.sessionVisual(slot, record: task) }
                         }
                     }
                     result.sessions[task.hostIdentity] = row

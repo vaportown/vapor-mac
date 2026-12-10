@@ -62,20 +62,6 @@
       "appearance": "original"
     },
     {
-      "id": "prismml",
-      "name": "PrismML",
-      "models": [
-        "bonsai-image"
-      ],
-      "evidence": [
-        "https://huggingface.co/prism-ml/bonsai-image-ternary-4B-mlx-2bit/blob/2c24c81b934a658ba5590cf39088ba929985b4a8/README.md",
-        "https://prismml.com/"
-      ],
-      "source": "https://cdn.prod.website-files.com/697a3312d33c2cc715ec3899/69cc265e2bd7afe8b30d9ca8_fav-light-192.png",
-      "sha256": "9d86ec7264d5d1871fe378c37a2a1eec5e2e9861fc5c80f6993f6c48d26a6573",
-      "file": "prismml.png"
-    },
-    {
       "id": "thinking-machines",
       "name": "Thinking Machines Lab",
       "models": [

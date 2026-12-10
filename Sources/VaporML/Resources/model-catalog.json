@@ -251,42 +251,6 @@
       }
     ]
   },
-  "bonsai-image": {
-    "repository": "prism-ml/bonsai-image-ternary-4B-mlx-2bit",
-    "revision": "2c24c81b934a658ba5590cf39088ba929985b4a8",
-    "files": [
-      {
-        "path": "text_encoder-mlx-4bit/model.safetensors",
-        "bytes": 2263022529,
-        "sha256": "e240c0bdc0ebb0681bf0da0f98d9719fd6ebe269a3633f81542c13e81345651d",
-        "url": "https://huggingface.co/prism-ml/bonsai-image-ternary-4B-mlx-2bit/resolve/2c24c81b934a658ba5590cf39088ba929985b4a8/text_encoder-mlx-4bit/model.safetensors"
-      },
-      {
-        "path": "tokenizer/tokenizer.json",
-        "bytes": 11422654,
-        "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
-        "url": "https://huggingface.co/prism-ml/bonsai-image-ternary-4B-mlx-2bit/resolve/2c24c81b934a658ba5590cf39088ba929985b4a8/tokenizer/tokenizer.json"
-      },
-      {
-        "path": "tokenizer/tokenizer_config.json",
-        "bytes": 5404,
-        "sha256": "443bfa629eb16387a12edbf92a76f6a6f10b2af3b53d87ba1550adfcf45f7fa0",
-        "url": "https://huggingface.co/prism-ml/bonsai-image-ternary-4B-mlx-2bit/resolve/2c24c81b934a658ba5590cf39088ba929985b4a8/tokenizer/tokenizer_config.json"
-      },
-      {
-        "path": "transformer-packed-mflux/diffusion_pytorch_model.safetensors",
-        "bytes": 1425271472,
-        "sha256": "b21737bdf02690b7d662907781c4dc8b8bf22a2c98b823b1ca3336f48371a84f",
-        "url": "https://huggingface.co/prism-ml/bonsai-image-ternary-4B-mlx-2bit/resolve/2c24c81b934a658ba5590cf39088ba929985b4a8/transformer-packed-mflux/diffusion_pytorch_model.safetensors"
-      },
-      {
-        "path": "vae.safetensors",
-        "bytes": 55910611,
-        "sha256": "b8bc0f15841c4df07467f4122b382360c913dd86125788ed2f2b83370b383398",
-        "url": "https://github.com/duration-ai/bonsai-image-ios/releases/download/v0.1.0/vae.safetensors"
-      }
-    ]
-  },
   "clef-flash-9b": {
     "repository": "FluidInference/clef-flash-coreml",
     "revision": "c1b8fdae2ec1bcc643af30aa801d42ad4df216e1",

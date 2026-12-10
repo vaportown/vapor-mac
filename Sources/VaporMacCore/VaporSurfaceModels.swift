@@ -212,7 +212,8 @@ public enum VaporCanvasCommand: Codable, Equatable, Hashable, Sendable {
 public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
     /// Renders the host surface's native built-in view for this slot (used inside `:around` lenses).
     case defaultSlot
-    /// Content-addressed `128x128` icon tile (e.g. `@vapor/bonsai-namer`) with optional corner status badge.
+    case sessionAvatar(id: String, size: Double, status: TaskMark)
+    /// A plugin-provided content-addressed image with an optional status badge.
     case iconTile(
         sha256: String,
         sizePt: Double = 18.0,
@@ -245,6 +246,37 @@ public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
     /// Tier-3 isolated `WKWebView` surface served strictly over `vapor-plugin://` with `connect-src 'none'`.
     case isolatedWebSurface(pluginId: String, title: String, html: String, heightPt: Double = 240.0)
 
+    /// Older bundled runtimes return a built-in icon around the native mark. Keep the native
+    /// identity tile in that slot even when the older runtime names an image from a past title.
+    public func sessionVisual(_ slot: VaporSlotId, record: VaporTask) -> Self {
+        guard slot == .sessionRowLeadingVisual || slot == .sessionDetailHeaderVisual else { return self }
+        let avatar = Self.sessionAvatar(id: record.id, size: slot == .sessionRowLeadingVisual ? 18 : 20,
+                                        status: TaskPresentation.mark(for: record))
+        switch self {
+        case .defaultSlot: return avatar
+        case let .iconTile(sha, size, radius, mark, wraps, glyph, accent, child):
+            // A built-in first-party row wraps the default. A custom image presenter may
+            // replace it or wrap it too, so wrapping alone cannot identify the built-in.
+            if wraps, child == nil, let stored = record.sessionArtIconSha256,
+               (sha.hasPrefix("sha256:") ? String(sha.dropFirst(7)) : sha) == stored { return avatar }
+            #if canImport(CryptoKit)
+            if wraps, child == nil, size == 18, slot == .sessionRowLeadingVisual, record.sessionArtIconSha256 == nil,
+               EntityAvatar.matchesSessionPresenter(record: record, glyph: glyph, accent: accent) { return avatar }
+            #endif
+            guard let child else { return self }
+            return .iconTile(sha256: sha, sizePt: size, cornerRadiusPt: radius, statusMark: mark, wrapsDefaultSlot: wraps,
+                             fallbackGlyph: glyph, accentHex: accent, child: child.sessionVisual(slot, record: record))
+        case let .stack(axis, spacing, children):
+            return .stack(axis: axis, spacingPt: spacing, children: children.map { $0.sessionVisual(slot, record: record) })
+        case .sectionList(let sections):
+            return .sectionList(sections: sections.map { section in
+                VaporViewSection(id: section.id, title: section.title, dotTone: section.dotTone,
+                                 rows: section.rows.map { $0.sessionVisual(slot, record: record) })
+            })
+        default: return self
+        }
+    }
+
     /// Returns true if this node tree invokes `.defaultSlot` anywhere within its hierarchy.
     public var containsDefaultSlot: Bool {
         switch self {
@@ -256,7 +288,7 @@ public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
             return children.contains(where: \.containsDefaultSlot)
         case .sectionList(let sections):
             return sections.contains { $0.rows.contains(where: \.containsDefaultSlot) }
-        case .badgePill, .threadView, .keyValueCard, .statusBanner, .actionButton, .canvas2D, .isolatedWebSurface:
+        case .sessionAvatar, .badgePill, .threadView, .keyValueCard, .statusBanner, .actionButton, .canvas2D, .isolatedWebSurface:
             return false
         }
     }

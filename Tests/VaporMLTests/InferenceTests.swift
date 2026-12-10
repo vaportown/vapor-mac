@@ -1,8 +1,8 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-import CryptoKit
 import Foundation
+import ImageIO
 import MLX
 import VaporMacCore
 import XCTest
@@ -60,10 +60,46 @@ final class InferenceTests: XCTestCase, @unchecked Sendable {
       Set(catalog.keys),
       [
         "embeddinggemma-2", "inkling-2-mini", "gemma-4-e4b",
-        "gemma-4-e2b", "gemma-4-26b-a4b", "bonsai-image", "cerebellum-2b", "clef-flash-9b",
+        "gemma-4-e2b", "gemma-4-26b-a4b", "cerebellum-2b", "clef-flash-9b",
       ])
     let decision = try XCTUnwrap(catalog["cerebellum-2b"])
     XCTAssertTrue(decision.files.contains { $0.path == "heads.pt" })
+  }
+
+  func testLegacyIconEndpointUsesOnlyTheSeedAndKeepsTheBlobReadable() async throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = ModelArtifactStore(modelsRootURL: root.appendingPathComponent("models"), blobsRootURL: root.appendingPathComponent("blobs"))
+    let server = VaporMLServer(store: store)
+    func request(_ title: String, slot: Int) async throws -> MLIconResponse {
+      let body = try JSONEncoder().encode(MLIconRequest(seedKey: "example-42", prompt: title, providerSlot: slot, sizePx: 70))
+      let reply = await server.dispatchHTTP(method: "POST", path: "/v1/ml/icon", body: body)
+      XCTAssertEqual(reply.status, 200)
+      return try JSONDecoder().decode(MLIconResponse.self, from: reply.data)
+    }
+    let before = try await request("Before", slot: 1)
+    let after = try await request("After", slot: 3)
+    XCTAssertEqual(before, after)
+    XCTAssertEqual(after.generator, "vapor.avatar.v1")
+    XCTAssertEqual(after.width, 70)
+    XCTAssertEqual(after.height, 70)
+    let blob = await server.dispatchHTTP(method: "GET", path: "/v1/blobs/" + after.sha256, body: Data())
+    XCTAssertEqual(blob.status, 200)
+    XCTAssertEqual(blob.data, Data(base64Encoded: after.pngBase64))
+    let source = try XCTUnwrap(CGImageSourceCreateWithData(blob.data as CFData, nil))
+    let image = try XCTUnwrap(CGImageSourceCreateImageAtIndex(source, 0, nil))
+    let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+    func pixel(_ x: Int, _ y: Int) throws -> [UInt8] {
+      let sample = try XCTUnwrap(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+      let context = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                            space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+      context.draw(sample, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+      let rgb = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+      return [rgb[0], rgb[1], rgb[2]]
+    }
+    XCTAssertEqual(try pixel(15, 15), [0xDA, 0x9D, 0xE3])
+    XCTAssertEqual(try pixel(35, 15), [0x18, 0x20, 0x2B])
+    XCTAssertFalse(FileManager.default.fileExists(atPath: store.modelsRootURL.path))
   }
 
   /// Set the model ID and a dedicated VAPOR_MODELS_DIR to qualify the local inference entry point.
@@ -119,14 +155,6 @@ final class InferenceTests: XCTestCase, @unchecked Sendable {
       XCTAssertEqual(response.selected, "billing")
       XCTAssertEqual(response.probabilities.values.reduce(0, +), 1, accuracy: 0.001)
       if id == "cerebellum-2b" { XCTAssertNotNil(response.escalateProbability) }
-    case "bonsai-image":
-      let result = try await engine.icon(
-        .init(seedKey: "testing", prompt: "A blue fox on a charcoal background"), fallback: .shared)
-      XCTAssertTrue(result.generator.contains("bonsai-image-ternary"), result.generator)
-      let png = try XCTUnwrap(Data(base64Encoded: result.pngBase64))
-      XCTAssertEqual(
-        SHA256.hash(data: png).map { String(format: "%02x", $0) }.joined(), result.sha256)
-      XCTAssertEqual(Array(png[16..<24]), [0, 0, 0, 128, 0, 0, 0, 128])
     case "gemma-4-e2b", "gemma-4-e4b", "gemma-4-26b-a4b", "inkling-2-mini":
       let response = try await engine.complete(
         .init(

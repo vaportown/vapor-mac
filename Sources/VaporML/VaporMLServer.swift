@@ -18,7 +18,6 @@ public final class VaporMLServer: @unchecked Sendable {
     private let availableConnections = DispatchSemaphore(value: 8)
     private let store: ModelArtifactStore
     private let router: LocalLLMRouter
-    private let iconGenerator: LocalIconGenerator
     private let transcriber: (any TranscriberBackend)?
 
     private var socketPath: String?
@@ -27,12 +26,10 @@ public final class VaporMLServer: @unchecked Sendable {
     public init(
         store: ModelArtifactStore = .shared,
         router: LocalLLMRouter = .shared,
-        iconGenerator: LocalIconGenerator = .shared,
         transcriber: (any TranscriberBackend)? = nil
     ) {
         self.store = store
         self.router = router
-        self.iconGenerator = iconGenerator
         self.transcriber = transcriber
     }
 
@@ -193,7 +190,7 @@ public final class VaporMLServer: @unchecked Sendable {
 
             case ("POST", "/v1/ml/icon"):
                 let req = try decoder.decode(MLIconRequest.self, from: body)
-                let resp = try await router.icon(req, fallback: iconGenerator)
+                let resp = try LocalIconGenerator.response(req, store: store)
                 return (200, "application/json", try encoder.encode(resp))
 
             default:
