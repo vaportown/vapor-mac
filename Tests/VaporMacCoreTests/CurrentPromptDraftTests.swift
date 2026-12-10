@@ -5,7 +5,7 @@ import XCTest
 @testable import VaporMacCore
 
 final class CurrentPromptDraftTests: XCTestCase {
-    @MainActor func testRelaunchKeepsMarkdownAndReferencesAndEarlierWipes() throws {
+    @MainActor func testRelaunchKeepsMarkdownAndReferencesAndEarlierWipes() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let file = root.appendingPathComponent("draft.json")
@@ -33,7 +33,7 @@ final class CurrentPromptDraftTests: XCTestCase {
         XCTAssertEqual(permissions, 0o600)
     }
 
-    @MainActor func testRepeatedBackspaceRecoversTheFullDraftAcrossAProcessRestart() {
+    @MainActor func testRepeatedBackspaceRecoversTheFullDraftAcrossAProcessRestart() async {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         let first = CurrentPromptDraft(file: file)
@@ -49,7 +49,7 @@ final class CurrentPromptDraftTests: XCTestCase {
         third.flush()
     }
 
-    @MainActor func testReturningToAPairingReusesTheEditorOwnedByPendingWork() throws {
+    @MainActor func testReturningToAPairingReusesTheEditorOwnedByPendingWork() async throws {
         let url = try XCTUnwrap(URL(string: "https://example.test"))
         let a = RelayConnectionMode.cloudRelay(baseURL: url, token: "fixture-a")
         let b = RelayConnectionMode.cloudRelay(baseURL: url, token: "fixture-b")
@@ -65,7 +65,7 @@ final class CurrentPromptDraftTests: XCTestCase {
         XCTAssertEqual(pending.body.text, "newer writing")
     }
 
-    @MainActor func testLatestSmallDraftAndNewestFittingCheckpointSurviveAFullHistory() throws {
+    @MainActor func testLatestSmallDraftAndNewestFittingCheckpointSurviveAFullHistory() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         let draft = CurrentPromptDraft(file: file, writeLimit: 1024)
@@ -86,7 +86,7 @@ final class CurrentPromptDraftTests: XCTestCase {
         next.flush()
     }
 
-    @MainActor func testOversizedCurrentDraftStaysEditableAndReportsTheFailure() {
+    @MainActor func testOversizedCurrentDraftStaysEditableAndReportsTheFailure() async {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         let draft = CurrentPromptDraft(file: file, writeLimit: 1024)
@@ -104,7 +104,7 @@ final class CurrentPromptDraftTests: XCTestCase {
         XCTAssertEqual(CurrentPromptDraft(file: file, writeLimit: 1024).body.text, "small")
     }
 
-    @MainActor func testAnUnreadableDraftIsLeftInPlaceAndEditingStillWorks() throws {
+    @MainActor func testAnUnreadableDraftIsLeftInPlaceAndEditingStillWorks() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         let unreadable = Data("old-format-fixture".utf8)
@@ -117,7 +117,7 @@ final class CurrentPromptDraftTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), unreadable)
     }
 
-    @MainActor func testReplacingSelectedTextKeepsThePriorBodyAcrossRelaunch() {
+    @MainActor func testReplacingSelectedTextKeepsThePriorBodyAcrossRelaunch() async {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         let draft = CurrentPromptDraft(file: file)
@@ -134,7 +134,7 @@ final class CurrentPromptDraftTests: XCTestCase {
         reopened.flush()
     }
 
-    @MainActor func testUndoAfterSubmissionIsDeviceMemoryOnlyAndDoesNotReplaceOtherWriting() throws {
+    @MainActor func testUndoAfterSubmissionIsDeviceMemoryOnlyAndDoesNotReplaceOtherWriting() async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         let draft = CurrentPromptDraft(file: file)
@@ -150,7 +150,7 @@ final class CurrentPromptDraftTests: XCTestCase {
         draft.flush()
     }
 
-    @MainActor func testLateSendCannotConsumeAnEditEvenWhenTheTextReturnsToItsOldValue() {
+    @MainActor func testLateSendCannotConsumeAnEditEvenWhenTheTextReturnsToItsOldValue() async {
         let draft = CurrentPromptDraft()
         draft.edit(text: "send this")
         let sent = draft.revision
@@ -166,7 +166,7 @@ final class CurrentPromptDraftTests: XCTestCase {
 
 #if canImport(CryptoKit)
 extension CurrentPromptDraftTests {
-    @MainActor func testPairedDraftsOnlyReopenWithTheirOwnPairing() throws {
+    @MainActor func testPairedDraftsOnlyReopenWithTheirOwnPairing() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: base) }
         let origin = try XCTUnwrap(URL(string: "https://example.test"))

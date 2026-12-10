@@ -132,6 +132,7 @@ struct IOSPromptEditor: UIViewRepresentable {
         editor.textColor = UIColor(VaporTheme.ink)
         editor.tintColor = UIColor(VaporTheme.accent)
         editor.font = UIFont(name: VaporFontRegistry.regularPostScriptName, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular)
+        editor.accessibilityIdentifier = "vapor.compose.prompt"
         editor.accessibilityLabel = "Prompt"
         return editor
     }

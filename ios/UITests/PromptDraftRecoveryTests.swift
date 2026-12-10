@@ -11,7 +11,12 @@ final class PromptDraftRecoveryTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "composer-keyboard"
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
         app.launch()
-        let prompt = app.textViews["Prompt"]
+        // A newly created simulator can present the system keyboard's slide-to-type introduction.
+        let keyboardIntroduction = app.otherElements["UIContinuousPathIntroductionView"]
+        if keyboardIntroduction.waitForExistence(timeout: 2) {
+            keyboardIntroduction.buttons["Continue"].tap()
+        }
+        let prompt = app.textViews["vapor.compose.prompt"]
         XCTAssertTrue(prompt.waitForExistence(timeout: 10))
         prompt.tap()
         prompt.typeText("sample")
