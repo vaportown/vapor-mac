@@ -5,7 +5,8 @@ import XCTest
 @testable import VaporMacCore
 
 @MainActor
-final class CurrentPromptDraftTests: XCTestCase {
+// The Linux XCTest discovery thunk can send this stateless case to its main-actor tests.
+final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
     func testRelaunchKeepsMarkdownAndReferencesAndEarlierWipes() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

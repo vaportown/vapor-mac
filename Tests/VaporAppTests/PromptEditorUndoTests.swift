@@ -15,8 +15,6 @@ final class PromptEditorUndoTests: XCTestCase {
         editor.string = "start"
 
         func edit(_ text: String, group: UUID?) {
-            manager.beginUndoGrouping()
-            defer { manager.endUndoGrouping() }
             let before = PromptEditorUndo.Snapshot(editor.string, selection: editor.selectedRange())
             editor.string = text
             undo.record(before, dictation: group, manager: manager) { state in

@@ -26,7 +26,10 @@ public final class PromptEditorUndo {
         guard let manager else { return }
         if let dictation, dictation == lastDictation { return }
         lastDictation = dictation
+        let ownsGroup = manager.groupingLevel == 0
+        if ownsGroup { manager.beginUndoGrouping() }
         register(before, name: dictation == nil ? "Prompt edit" : "Dictation", manager: manager, restore: restore)
+        if ownsGroup { manager.endUndoGrouping() }
     }
 
     private func register(_ state: Snapshot, name: String, manager: UndoManager,
