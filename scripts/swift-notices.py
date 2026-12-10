@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Collect distribution notices from the exact SwiftPM sources linked by the Apple apps."""
 import argparse
 from collections import defaultdict

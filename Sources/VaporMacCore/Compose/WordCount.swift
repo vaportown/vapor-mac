@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 
 // The word count of a writing's body, by one rule on every surface. Other implementations

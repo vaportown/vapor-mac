@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // Joins the words of two adjacent recognition segments that overlap in time.
 //
 // After a forced cut the next segment starts 2 s before the cut, so the window

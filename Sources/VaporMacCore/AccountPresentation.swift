@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 
 /// What an account row says about itself, kept apart from the views so it can be tested on Linux.

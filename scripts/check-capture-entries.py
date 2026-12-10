@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """The ways into a recording listed below, pinned: a tripwire for review, not a proof.
 
 Run with no arguments, it reads every .swift, .m, .mm, .c, and .h file under Sources, Vendor,
@@ -362,13 +365,14 @@ MAC_PLIST_KEYS = {
     "ATSApplicationFontsPath", "CFBundleDevelopmentRegion", "CFBundleDisplayName", "CFBundleExecutable", "CFBundleIconFile",
     "CFBundleIdentifier", "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString",
     "CFBundleTypeRole", "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "LSMinimumSystemVersion",
-    "LSUIElement", "NSAppleEventsUsageDescription", "NSHighResolutionCapable", "NSMicrophoneUsageDescription",
+    "LSUIElement", "NSAppleEventsUsageDescription", "NSHighResolutionCapable", "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
     "SUEnableAutomaticChecks", "SUFeedURL", "SUPublicEDKey", "VaporOfficialBuild", "VaporTerminalDictationProtocol",
 }
 PHONE_PLIST_KEYS = {
     "BGTaskSchedulerPermittedIdentifiers", "CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIdentifier",
     "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleTypeRole",
-    "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption", "NSMicrophoneUsageDescription",
+    "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption",
+    "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
     "UIAppFonts", "UIBackgroundModes", "UILaunchScreen", "UISupportedInterfaceOrientations~ipad", "VaporAPNSEnvironment",
     "VaporOfficialBuild",
 }

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Check that both generated Swift files match the immutable SDK consumed by SwiftPM."""
 import argparse
 import hashlib

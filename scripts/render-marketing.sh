@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 # Product screenshots from the real SwiftUI views, offscreen:
 #   bash scripts/render-marketing.sh
 # Writes docs/images/*.png (override with OUT_DIR). No window opens and no daemon is contacted.

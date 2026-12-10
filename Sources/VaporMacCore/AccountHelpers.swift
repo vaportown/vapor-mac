@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 
 /// Safe, deterministic account slug generator (`[a-z0-9-]`, max 32 chars, collision-deduped).

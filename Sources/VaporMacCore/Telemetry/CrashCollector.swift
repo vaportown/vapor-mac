@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 #if canImport(MetricKit) && (os(macOS) || os(iOS))
 import Foundation
 import MetricKit

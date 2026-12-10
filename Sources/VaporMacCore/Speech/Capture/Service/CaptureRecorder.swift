@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // The speech service's recorder over chunked capture: one `ChunkedCapture` per recording,
 // made by the caller's factory with the recording's mode. It is as switched off as capture
 // itself: with the switch off, every start is refused before anything is touched.

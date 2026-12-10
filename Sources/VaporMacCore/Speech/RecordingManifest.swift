@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // A recording's manifest, `manifest.jsonl` in its working folder: an append-only list of
 // what happened, one JSON object per line, synced at every cut, pause, resume, and change of
 // state. This file works on bytes only; reading and writing the file belong to the capture

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 # Code-enforced test-time and reducer hot-path budget gate for vaportown/vapor-mac (Linux CI).
 set -euo pipefail
 

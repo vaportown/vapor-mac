@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // Converts a recording written before sealing existed (a format 1 manifest and plain chunks,
 // made only by test and debug builds) into a sealed copy, through its own staging prefix
 // `.sealing-`, which the legacy migration does not claim:

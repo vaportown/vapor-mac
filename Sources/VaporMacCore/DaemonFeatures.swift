@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 
 /// `GET /v2/meta` from vapord (contract C6, amended): the feature names the daemon serves and,

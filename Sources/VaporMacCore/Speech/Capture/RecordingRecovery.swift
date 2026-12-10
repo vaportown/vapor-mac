@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // Finding recordings left open by a process that is gone, and the crash path for one.
 //
 // The scan only reads, and creates nothing: it asks whether an owner holds each folder's

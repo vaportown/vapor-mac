@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Zero-dependency mock vapord + vapor-browser scenario server for Vapor macOS dogfooding."""
 
 from __future__ import annotations

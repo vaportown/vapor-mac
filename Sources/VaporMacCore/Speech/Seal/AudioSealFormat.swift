@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // The sealed audio file format, version 1: the byte layouts, their bounds, and the reading
 // rule, without any key. Everything in this file is pure and runs on Linux too; sealing and
 // opening, which need CryptoKit, are in `AudioSeal.swift`.

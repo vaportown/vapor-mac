@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Tests for `bundle-speech-service.sh assemble` on real Mach-O files: no run path is left in
 any architecture of the service's executable. It needs clang, lipo, otool and plutil, so it runs
 on macOS and is skipped elsewhere; the macOS CI job runs it."""

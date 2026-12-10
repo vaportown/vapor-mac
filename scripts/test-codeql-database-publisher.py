@@ -1,3 +1,6 @@
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Exercise the main-only CodeQL database publisher without contacting GitHub."""
 from contextlib import ExitStack
 from importlib import import_module

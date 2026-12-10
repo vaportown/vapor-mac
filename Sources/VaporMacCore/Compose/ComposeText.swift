@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // Shared text helpers for the composer's pure core.
 //
 // Every offset here counts UTF-16 code units, as `NSTextView` ranges do, so the editor passes

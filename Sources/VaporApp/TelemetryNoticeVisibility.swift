@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import AppKit
 
 /// When the first-run telemetry notice counts as seen (contract C1, amended): only while the

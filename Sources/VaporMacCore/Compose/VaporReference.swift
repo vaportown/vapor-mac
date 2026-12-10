@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // A reference to a Vapor record: `<kind>/<id>[#<fragment>][@<host>]`.
 //
 // - `kind`: 1 to 32 lowercase ASCII letters, digits, or `-`, starting with a letter.

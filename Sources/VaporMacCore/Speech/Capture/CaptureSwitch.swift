@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // How chunked capture is off. Every entry point of this folder (`ChunkedCapture.start`,
 // `open`, `resume`, and `discard`, `RecordingRecovery`, `LegacyDictationMigration`, the
 // POSIX file system) and the Mac's adapters take a `ChunkedCaptureSwitch` and refuse, before
