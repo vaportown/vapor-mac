@@ -192,7 +192,9 @@ struct ModelInstaller: Sendable {
     let store: ModelStore
     let manifest: ModelManifest
 
-    func install() async throws -> URL {
+    /// Receipts keep the original pinned manifest, so a change of download host
+    /// preserves cache recognition for both new clients and previously shipped clients.
+    func install(downloadURL: @Sendable (ModelFile) -> URL = { $0.url }) async throws -> URL {
         let locks = try store.directory([".locks"], create: true)
         let lock = Darwin.open(locks.appendingPathComponent(manifest.name + ".lock").path, O_CREAT | O_NOFOLLOW | O_RDWR | O_CLOEXEC, 0o600)
         guard lock >= 0 else { throw CocoaError(.fileWriteNoPermission) }
@@ -234,7 +236,7 @@ struct ModelInstaller: Sendable {
                         try FileManager.default.moveItem(at: output, to: quarantine.appendingPathComponent(UUID().uuidString))
                     }
                 }
-                let (download, response) = try await session.download(from: file.url)
+                let (download, response) = try await session.download(from: downloadURL(file))
                 defer { try? FileManager.default.removeItem(at: download) }
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
                 try ModelStore.verify(download, file)

@@ -8,9 +8,15 @@ enum ParakeetArtifacts {
     struct File { let path: String; let bytes: Int64; let sha256: String }
     static let engine = "FluidInference/FluidAudio@e396cf780c4abf8e395087467c0585d3b0d17f68"
     static let model = "FluidInference/parakeet-ultra-coreml@95eaa59a39d4394f047a4dc5cce480388a60d1b6"
+    static func downloadURL(_ file: ModelFile) -> URL {
+        let base = URL(string: "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-ultra-" + manifest.revision)!
+        return base.appendingPathComponent(file.path.replacingOccurrences(of: "/", with: "--"))
+    }
+
     static let manifest: ModelManifest = {
         let repository = "FluidInference/parakeet-ultra-coreml"
         let revision = "95eaa59a39d4394f047a4dc5cce480388a60d1b6"
+        // This origin is part of the receipt already shared with older clients.
         let base = URL(string: "https://huggingface.co/" + repository + "/resolve/" + revision)!
         // All paths and hashes below are pinned source constants.
         return try! ModelManifest(repository: repository, revision: revision, files: files.map {

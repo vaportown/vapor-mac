@@ -16,7 +16,7 @@ public final class ModelArtifactStore: @unchecked Sendable {
 
     public static let appGroupIdentifier = "8AAP53VTW3.com.hraness.models"
     public static let parakeetDirectoryName = "FluidInference--parakeet-ultra-coreml@95eaa59a39d4394f047a4dc5cce480388a60d1b6"
-    public static let parakeetAttribution = "NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0, FluidInference/parakeet-ultra-coreml)"
+    public static let parakeetAttribution = "Parakeet Ultra by Moondream, based on NVIDIA Parakeet TDT 0.6B v3, with a Core ML conversion by FluidInference (CC BY 4.0)"
     public static let embeddingGemmaDirectoryName = "google--embeddinggemma-2-256d"
     public static let defaultIdleEvictionInterval: TimeInterval = 150.0
 
@@ -95,7 +95,7 @@ public final class ModelArtifactStore: @unchecked Sendable {
     public func installDictationModel() async throws {
         let store = ModelStore(root: modelsRootURL)
         let manifest = ParakeetArtifacts.manifest
-        _ = try await ModelInstaller(store: store, manifest: manifest).install()
+        _ = try await ModelInstaller(store: store, manifest: manifest).install(downloadURL: ParakeetArtifacts.downloadURL)
         try recordInstalledModels()
     }
 
