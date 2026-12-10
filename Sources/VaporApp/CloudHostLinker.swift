@@ -68,6 +68,9 @@ private final class CloudHostCommand {
     private var continuation: CheckedContinuation<Data, any Error>?
     private var timer: Task<Void, Never>?
     private var stopped: (any Error)?
+    private var drain: CLIOutputDrain?
+    private var exitStatus: Int32?
+    private var output: Data?
 
     init(executable: String, arguments: [String], input: Data, endpoint: DaemonEndpoint, onLaunch: ((Int32) -> Void)?) {
         process.executableURL = URL(fileURLWithPath: executable)
@@ -92,6 +95,11 @@ private final class CloudHostCommand {
             }
             do {
                 try process.run()
+                let drain = CLIOutputDrain(handle: stdout.fileHandleForReading)
+                self.drain = drain
+                drain.start { [weak self] result in
+                    Task { @MainActor in self?.received(result) }
+                }
                 onLaunch?(process.processIdentifier)
                 try stdin.fileHandleForWriting.write(contentsOf: input)
                 try stdin.fileHandleForWriting.close()
@@ -99,25 +107,43 @@ private final class CloudHostCommand {
                     do { try await Task.sleep(for: timeout) } catch { return }
                     self?.stop(CloudHostLinker.failure("Connecting this Mac timed out. Try again."))
                 }
-            } catch { finish(.failure(error)) }
+            } catch { stop(error) }
         }
     }
 
     func cancel() { stop(CancellationError()) }
 
     private func stop(_ error: any Error) {
+        guard stopped == nil else { return }
         stopped = error
+        drain?.cancel()
         if process.isRunning { process.terminate() }
         else if continuation != nil { finish(.failure(error)) }
     }
 
     private func terminated(status: Int32) {
+        exitStatus = status
         if let stopped { finish(.failure(stopped)); return }
+        completeIfReady()
+    }
+
+    private func received(_ result: Result<Data, CLIOutputDrain.Failure>) {
+        guard continuation != nil, stopped == nil else { return }
+        switch result {
+        case .failure(let error): stop(error)
+        case .success(let bytes):
+            output = bytes
+            completeIfReady()
+        }
+    }
+
+    private func completeIfReady() {
+        guard let status = exitStatus, let output else { return }
         guard status == 0 else {
             finish(.failure(CloudHostLinker.failure("Could not connect this Mac. Update the Vapor CLI and try again.")))
             return
         }
-        finish(.success(stdout.fileHandleForReading.readDataToEndOfFile()))
+        finish(.success(output))
     }
 
     private func finish(_ result: Result<Data, any Error>) {
@@ -127,4 +153,48 @@ private final class CloudHostCommand {
         timer = nil
         continuation.resume(with: result)
     }
+}
+
+// DispatchIO delivers bytes on this private serial queue until EOF. The child can finish
+// a reply larger than a pipe, and cancellation closes the channel even if a child inherited it.
+private final class CLIOutputDrain: @unchecked Sendable {
+    enum Failure: LocalizedError {
+        case tooLarge, unreadable
+        var errorDescription: String? {
+            self == .tooLarge ? "The Vapor CLI output exceeded 4 MiB." : "Could not read the Vapor CLI output."
+        }
+    }
+
+    private let queue = DispatchQueue(label: "town.vapor.mac.cli-output")
+    private let channel: DispatchIO
+    // Only the channel's serial callbacks touch these fields.
+    private var bytes = Data()
+    private var finished = false
+
+    init(handle: FileHandle) {
+        channel = DispatchIO(type: .stream, fileDescriptor: handle.fileDescriptor, queue: queue) { _ in try? handle.close() }
+        channel.setLimit(lowWater: 1)
+        channel.setLimit(highWater: 16 * 1024)
+    }
+
+    func start(_ complete: @escaping @Sendable (Result<Data, Failure>) -> Void) {
+        channel.read(offset: 0, length: Int.max, queue: queue) { [self] done, chunk, error in
+            guard !finished else { return }
+            if error != 0 {
+                finished = true
+                complete(.failure(.unreadable))
+            } else if let chunk, chunk.count > 4 * 1024 * 1024 - bytes.count {
+                finished = true
+                complete(.failure(.tooLarge))
+            } else {
+                if let chunk { bytes.append(contentsOf: chunk) }
+                guard done else { return }
+                finished = true
+                complete(.success(bytes))
+            }
+            channel.close(flags: .stop)
+        }
+    }
+
+    func cancel() { channel.close(flags: .stop) }
 }
