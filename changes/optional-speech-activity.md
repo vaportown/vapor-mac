@@ -1,0 +1,1 @@
+- An optional 1.1 MB download helps the on-device recognizer detect quiet speech and discard non-speech in completed segments.

@@ -8,6 +8,8 @@ on:
       - 'Package.resolved'
       - 'Sources/VaporML/NativeSpeechBackend.swift'
       - 'Sources/VaporML/RealtimeDictationEngine.swift'
+      - 'Sources/VaporML/SpeechActivityDetector.swift'
+      - 'Sources/VaporML/Resources/silero-vad.json'
       - 'Sources/VaporML/Speech/**'
       - 'Sources/VaporML/ModelArtifactStore.swift'
       - 'Sources/VaporML/ParakeetArtifacts.swift'
@@ -15,6 +17,7 @@ on:
       - 'Sources/VaporMacCore/Speech/OverlapMerge.swift'
       - 'Tests/SpeechEval/**'
       - 'Tests/VaporMLTests/FleursSpeechTests.swift'
+      - 'Tests/VaporMLTests/SpeechActivityTests.swift'
       - 'Vendor/WhistleEngine/**'
       - 'Vendor/WhistleRuntime/**'
   workflow_dispatch:
@@ -52,6 +55,13 @@ jobs:
           export VAPOR_SPEECH_EVAL_RESULT="$RUNNER_TEMP/whistle-results.json"
           bash scripts/check-apple.sh debug VaporMLTests.FleursSpeechTests
           python Tests/SpeechEval/score.py "$VAPOR_SPEECH_EVAL_RESULT" --report "$RUNNER_TEMP/whistle-wer.json"
+      - name: Verify the optional activity model on quiet English speech and silence
+        run: |
+          export VAPOR_MODELS_DIR="$RUNNER_TEMP/vapor-activity-models"
+          export VAPOR_VAD_EVAL_STORE="$VAPOR_MODELS_DIR"
+          export VAPOR_VAD_EVAL_FILE="$GITHUB_WORKSPACE/Tests/SpeechEval/FLEURS/en_us.wav"
+          export VAPOR_VAD_EVAL_DOWNLOAD=1
+          bash scripts/check-apple.sh debug VaporMLTests.SpeechActivityTests
       - name: Save the score report
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

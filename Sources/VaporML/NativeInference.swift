@@ -11,7 +11,9 @@ import VaporMacCore
 
 public enum NativeModelCatalog {
   public static func manifests() throws -> [String: ModelManifest] {
-    try readCatalog("model-catalog")
+    var models = try readCatalog("model-catalog")
+    models[SpeechActivityDetector.modelID] = try SpeechActivityDetector.manifest.get()
+    return models
   }
 
   private static func readCatalog(_ resource: String) throws -> [String: ModelManifest] {
