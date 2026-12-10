@@ -174,9 +174,9 @@ public struct VaporClient: Sendable {
     /// post-quantum key exchange cannot be downgraded to TLS 1.2 (loopback HTTP is unaffected).
     public static func makeRelaySessionConfiguration() -> URLSessionConfiguration {
         let config = URLSessionConfiguration.default
-        config.waitsForConnectivity = false
         config.timeoutIntervalForRequest = 15
         #if canImport(Security)
+        config.waitsForConnectivity = false
         config.tlsMinimumSupportedProtocolVersion = .TLSv13
         #endif
         return config
