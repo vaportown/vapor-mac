@@ -1,1 +1,0 @@
-- Typed and dictated prompts return when you reopen Vapor on Mac or iPhone. Undo and redo include confirmed dictation, even when you edit between phrases. Recover previous draft restores an accidentally cleared prompt.

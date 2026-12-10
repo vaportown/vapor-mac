@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.12
+
+- Find earlier prompts while composing. Search by words, project, or date and expand an excerpt without changing your draft.
+- Typed and dictated prompts return when you reopen Vapor on Mac or iPhone. Undo and redo include confirmed dictation, even when you edit between phrases. Recover previous draft restores an accidentally cleared prompt.
+
 ## 0.14.11
 
 - Hold a toolbar icon on iPhone or iPad to see its label. In a compact session detail, swipe from the leading edge or use Back to return to the list.
