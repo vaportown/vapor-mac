@@ -15,6 +15,7 @@ final class MissionWorkspaceModel {
     var rows: [VaporMission] = []
     var current: VaporMission?
     var passes: [MissionPass] = []
+    var recentPassFuel = RecentPassFuel()
     var question: ForumQuestion?
     var historicQuestion: ForumQuestion?
     var fuelPool: MissionFuelPool?
@@ -174,6 +175,7 @@ final class MissionWorkspaceModel {
         let host = mission.host
         adopt(mission)
         passes = []
+        recentPassFuel = RecentPassFuel()
         passCursor = nil
         nextPass = nil
         screen = .detail
@@ -216,6 +218,8 @@ final class MissionWorkspaceModel {
         guard let host, let current else { return }
         let page = try await client.missionPasses(host: host, mission: current.id, after: after)
         try Task.checkCancellation()
+        guard self.host == host, self.current?.id == current.id else { return }
+        if after == nil { recentPassFuel = RecentPassFuel(page.passes) }
         passes = page.passes
         nextPass = page.nextCursor
         passCursor = after

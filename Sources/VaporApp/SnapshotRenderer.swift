@@ -413,7 +413,7 @@ enum SnapshotRenderer {
         #if DEBUG
         let missionScenes: [(String, MissionJourneyView.Scene)] = [
             ("50-mission-detail.png", .detail), ("51-mission-retry.png", .recovery), ("53-mission-pool-update.png", .poolUpdate),
-            ("55-mission-answer-received.png", .answerReceived),
+            ("55-mission-answer-received.png", .answerReceived), ("56-mission-pass-fuel.png", .passFuel),
         ]
         for (file, scene) in missionScenes {
             let url = dirURL.appendingPathComponent(file)

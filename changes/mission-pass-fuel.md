@@ -1,0 +1,1 @@
+- A gauge beside each Mission pass shows how its measured Fuel compares with recent passes on the same price basis. Tap the gauge on iPhone or iPad, hover on Mac, or use a screen reader for the amount and comparison.

@@ -106,6 +106,7 @@ for pair in \
     'mission-recovery:13-ios-mission-recovery' \
     'mission-pool-update:14-ios-mission-pool-update' \
     'mission-answer-received:15-ios-mission-answer-received' \
+    'mission-pass-fuel:19-ios-mission-pass-fuel' \
     'pool:03-ios-selected-host-pool' \
     'subscription-expired:04-ios-subscription-recovery' \
     'auth-expired:05-ios-sign-in-recovery' \
