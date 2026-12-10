@@ -1,0 +1,54 @@
+name: Qualify iOS share profiles
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency:
+  group: ios-share-profile
+  cancel-in-progress: false
+jobs:
+  qualify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 20
+    environment: ios-testflight
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Archive the two signing targets
+        run: |
+          set -euo pipefail
+          brew install xcodegen
+          python3 scripts/ios-share-profile.py prepare "$RUNNER_TEMP/share-profile"
+          xcodegen generate --spec "$RUNNER_TEMP/share-profile/project.json"
+          xcodebuild -project "$RUNNER_TEMP/share-profile/ShareProfiles.xcodeproj" -scheme Vapor \
+            -configuration Release -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/share.xcarchive" \
+            CODE_SIGNING_ALLOWED=NO archive
+          python3 scripts/ios-share-profile.py record "$RUNNER_TEMP/share.xcarchive/Products/Applications/Vapor.app"
+      - name: Export a signed IPA for inspection
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$RUNNER_TEMP/share-signing.p8"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$key"
+          unset ASC_KEY_P8_BASE64
+          options="$RUNNER_TEMP/share-export.plist"
+          plutil -create xml1 "$options"
+          plutil -insert method -string app-store-connect "$options"
+          plutil -insert destination -string export "$options"
+          plutil -insert teamID -string 8AAP53VTW3 "$options"
+          plutil -insert signingStyle -string automatic "$options"
+          plutil -insert manageAppVersionAndBuildNumber -bool NO "$options"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/share.xcarchive" -exportOptionsPlist "$options" \
+            -exportPath "$RUNNER_TEMP/share-export" -allowProvisioningUpdates -authenticationKeyPath "$key" \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Verify both distribution profile grants
+        run: |
+          set -euo pipefail
+          ditto -x -k "$RUNNER_TEMP/share-export/Vapor.ipa" "$RUNNER_TEMP/share-unpacked"
+          python3 scripts/ios-share-profile.py verify "$RUNNER_TEMP/share-unpacked/Payload/Vapor.app"
