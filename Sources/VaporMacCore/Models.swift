@@ -1043,6 +1043,7 @@ extension TaskOrigin: Codable {
     }
 }
 
+// spec[ref sync.compat.released-apps]
 public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// Task IDs are only unique per Mac (`task-<secs>-<counter>`); with Cloud Relay the
     /// same ID can arrive from two Macs. Lists, updates and notifications key on this.
