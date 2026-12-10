@@ -6,6 +6,20 @@ import XCTest
 import VaporMacCore
 @testable import VaporApp
 
+// A send can finish while the store is still refreshing the session list. Wait for all
+// the refresh requests before changing the fixture's reply or invalidating its session.
+extension PoolStore {
+    func dispatchAndWaitForRefresh() async {
+        await dispatchTask()
+        await refreshTasksTask?.value
+    }
+
+    func retryAndWaitForRefresh(_ id: String) async {
+        await retryDispatch(id)
+        await refreshTasksTask?.value
+    }
+}
+
 /// A daemon that takes requests and does not answer: every request times out, until the
 /// fixture is told to reply some other way.
 private final class UnansweredProtocol: URLProtocol, @unchecked Sendable {
@@ -86,8 +100,9 @@ final class DispatchTimeoutTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         loadSessionList(store)
 
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
 
+        XCTAssertEqual(UnansweredProtocol.fixture.requests("/projects"), 1, "the fixture has finished serving the dispatch refresh")
         let row = try XCTUnwrap(store.pendingDispatches.pending.first)
         XCTAssertEqual(row.failureCause, .timedOut)
         XCTAssertEqual(row.failureMessage, "vapord on this Mac was reached but did not answer in time.")
@@ -109,7 +124,7 @@ final class DispatchTimeoutTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         // Connected, and the list has not arrived: an empty list is not evidence.
         store.state.connection = .connected(hasInitialSnapshot: true)
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         let row = try XCTUnwrap(store.pendingDispatches.pending.first)
         XCTAssertNil(row.knownSessions)
 
@@ -134,7 +149,7 @@ final class DispatchTimeoutTests: XCTestCase {
     func testNoSessionOpenedIsSaidOnlyOnceTheSessionListHasLoaded() async throws {
         let (store, session) = makeStore()
         defer { session.invalidateAndCancel() }
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         let row = try XCTUnwrap(store.pendingDispatches.pending.first)
         store.nowSecs = row.sentAtSecs + PendingDispatch.lateSessionWindowSecs + 60
 
@@ -157,7 +172,7 @@ final class DispatchTimeoutTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let local = store.connectionMode
         UnansweredProtocol.fixture.set(.held)
-        let sending = Task { @MainActor in await store.dispatchTask() }
+        let sending = Task { @MainActor in await store.dispatchAndWaitForRefresh() }
         let deadline = Date().addingTimeInterval(2)
         while UnansweredProtocol.fixture.requests("/dispatch") == 0, Date() < deadline {
             try await Task.sleep(for: .milliseconds(2))
@@ -209,7 +224,7 @@ final class DispatchTimeoutTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         loadSessionList(store)
         UnansweredProtocol.fixture.set(.status(504))
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         let row = try XCTUnwrap(store.pendingDispatches.pending.first)
         XCTAssertEqual(row.failureCause, .timedOut, "the host may have taken the prompt")
         XCTAssertEqual(row.connection, "local:http://127.0.0.1:7845")
@@ -219,7 +234,7 @@ final class DispatchTimeoutTests: XCTestCase {
         // The relay asking for a subscription is not the daemon answering: the count stays.
         UnansweredProtocol.fixture.set(.status(402))
         store.dispatchPrompt = "a prompt the relay turns away"
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         XCTAssertEqual(store.pendingDispatches.pending.first?.failureCause, .refused)
         XCTAssertEqual(store.daemonTimeouts, 1, "only the daemon's own answer clears a slow daemon")
         XCTAssertFalse(PoolStore.isDaemonAnswer(VaporClientError.subscriptionRequired(upgradeURL: nil, message: nil)))
@@ -231,13 +246,13 @@ final class DispatchTimeoutTests: XCTestCase {
 
         UnansweredProtocol.fixture.set(.dropped)
         store.dispatchPrompt = "another prompt"
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         XCTAssertEqual(store.pendingDispatches.pending.first?.failureCause, .timedOut, "it may have been sent before the drop")
         XCTAssertEqual(store.daemonTimeouts, 1, "a dropped connection says nothing about a slow daemon")
 
         UnansweredProtocol.fixture.set(.status(500))
         store.dispatchPrompt = "a prompt the daemon refuses"
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         XCTAssertEqual(store.daemonTimeouts, 0, "the daemon answered, with an error")
     }
 
@@ -247,7 +262,7 @@ final class DispatchTimeoutTests: XCTestCase {
         let (store, session) = makeStore(mode: relay)
         defer { session.invalidateAndCancel() }
         UnansweredProtocol.fixture.set(.status(401))
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         // A 401 can be a passing error: the prompt is not thrown away on the strength of one.
         let row = try XCTUnwrap(store.pendingDispatches.pending.first)
         XCTAssertEqual(row.failureCause, .refused, "nothing was sent")
@@ -260,7 +275,7 @@ final class DispatchTimeoutTests: XCTestCase {
         let (store, session) = makeStore()
         defer { session.invalidateAndCancel() }
         loadSessionList(store)
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         let row = try XCTUnwrap(store.pendingDispatches.pending.first)
         // Only a session that could be confused with the prompt is recorded: one with the
         // same text. This one is from long before, so the row does not take it.
@@ -270,14 +285,14 @@ final class DispatchTimeoutTests: XCTestCase {
         store.state.tasks = [same, onAnotherMac, self.session("task-other", prompt: "something else", createdAt: row.sentAtSecs)]
         XCTAssertEqual(store.visiblePendingDispatches.map(\.id), [row.id])
 
-        await store.retryDispatch(row.id)
+        await store.retryAndWaitForRefresh(row.id)
         XCTAssertEqual(UnansweredProtocol.fixture.requests("/dispatch"), 2)
         XCTAssertEqual(store.pendingDispatches.pending.first?.knownSessions, ["task-same", "mini:task-same"],
                        "told apart by Mac, since an id is unique on one Mac only")
 
         // With the list stale, a retry records nothing.
         store.sessionsLoaded = false
-        await store.retryDispatch(row.id)
+        await store.retryAndWaitForRefresh(row.id)
         XCTAssertNil(store.pendingDispatches.pending.first?.knownSessions)
         XCTAssertEqual(UnansweredProtocol.fixture.requests("/dispatch"), 3)
 
@@ -289,7 +304,7 @@ final class DispatchTimeoutTests: XCTestCase {
                        interruptedMessage: "")
         store.pendingDispatches = ledger
         XCTAssertTrue(store.visiblePendingDispatches.isEmpty)
-        await store.retryDispatch("dispatch-relay")
+        await store.retryAndWaitForRefresh("dispatch-relay")
         XCTAssertEqual(UnansweredProtocol.fixture.requests("/dispatch"), 3, "nothing was sent")
         XCTAssertEqual(store.pendingDispatches.unsettled.map(\.id), ["dispatch-relay"], "it is kept for its own connection")
         XCTAssertTrue(store.pendingDispatches.isIdle(on: store.connectionMode.connectionKey), "and does not hold up the list")
@@ -299,7 +314,7 @@ final class DispatchTimeoutTests: XCTestCase {
     func testAPromptWithNoSessionSurvivesARelaunch() async throws {
         let file = folder.appendingPathComponent(PendingDispatchFile.fileName)
         let (first, firstSession) = makeStore(file: file)
-        await first.dispatchTask()
+        await first.dispatchAndWaitForRefresh()
         let sent = try XCTUnwrap(first.pendingDispatches.pending.first)
         first.flushPendingDispatches()
         firstSession.invalidateAndCancel()
@@ -381,7 +396,7 @@ final class DispatchTimeoutTests: XCTestCase {
     func testAStoreWithoutAFileWritesNothing() async {
         let (store, session) = makeStore()
         defer { session.invalidateAndCancel() }
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         store.flushPendingDispatches()
         XCTAssertEqual(store.pendingDispatches.pending.count, 1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.path))
@@ -419,9 +434,9 @@ final class DispatchTimeoutTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         store.state.connection = .connected(hasInitialSnapshot: true)
         let before = UInt64(Date().timeIntervalSince1970)
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         store.dispatchPrompt = "a second prompt"
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         let after = UInt64(Date().timeIntervalSince1970)
         XCTAssertTrue(store.isDaemonAnsweringSlowly)
 

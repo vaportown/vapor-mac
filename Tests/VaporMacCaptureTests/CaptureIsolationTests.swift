@@ -71,25 +71,30 @@ final class CaptureIsolationTests: XCTestCase {
 
     // MARK: The source checks
 
+    // The inputs are immutable during an XCTest run. Planted violations replace only the
+    // changed files in their own copy of the token dictionary.
+    private static let sources = Result { try readSources() }
+    private static let lexedSources = sources.map { $0.mapValues(SwiftTokens.lex) }
+
     func testTheSourcesPassEveryCheck() throws {
-        let sources = try Self.sources()
+        let sources = try Self.sources.get()
         XCTAssertGreaterThan(sources.count, 50, "the sources were found")
         XCTAssertNotNil(sources[Self.switchFile])
         XCTAssertGreaterThanOrEqual(sources.keys.filter(Self.isSlice).count, 9)
-        XCTAssertEqual(Self.violations(in: sources), [])
+        XCTAssertEqual(Self.violations(lexed: try Self.lexedSources.get()), [])
     }
 
     /// The recordings' data root is resolved outside the slice, from the password database,
     /// and the slice names it in one file only: the identity the service names and the app
     /// compares, never a folder handed to a file system.
     func testTheDataRootIsNamedOnlyForTheIdentity() throws {
-        let sources = try Self.sources()
+        let lexed = try Self.lexedSources.get()
         // Every file in Sources, not only the slice's, so an alias elsewhere cannot carry the name in.
-        let naming = sources.filter { SwiftTokens.lex($0.value).wordSet.contains("SpeechDataRoot") }.keys.sorted()
+        let naming = lexed.filter { $0.value.wordSet.contains("SpeechDataRoot") }.keys.sorted()
         XCTAssertEqual(naming, ["Sources/VaporMacCore/Speech/SpeechDataRoot.swift", "Sources/VaporSpeechXPC/SpeechProcessIdentity.swift"])
         XCTAssertFalse(Self.isSlice("Sources/VaporMacCore/Speech/SpeechDataRoot.swift"))
-        let own = try XCTUnwrap(sources["Sources/VaporMacCore/Speech/SpeechDataRoot.swift"])
-        XCTAssertFalse(SwiftTokens.lex(own).wordSet.contains("typealias"), "no alias of it is declared beside it either")
+        let own = try XCTUnwrap(lexed["Sources/VaporMacCore/Speech/SpeechDataRoot.swift"])
+        XCTAssertFalse(own.wordSet.contains("typealias"), "no alias of it is declared beside it either")
     }
 
     // MARK: The release gate
@@ -101,7 +106,7 @@ final class CaptureIsolationTests: XCTestCase {
     /// not come before one that reads them. Whenever the switch file holds an on value outside
     /// `#if DEBUG`, the round trips below must hold; they are also checked every run.
     func testAnOnSwitchOutsideDebugNeedsTheManifestAdditions() throws {
-        let source = try XCTUnwrap(try Self.sources()[Self.switchFile])
+        let source = try XCTUnwrap(try Self.sources.get()[Self.switchFile])
         // The switch on outside DEBUG: the manifest additions are required.
         if Self.isOnOutsideDebug(source) { Self.assertManifestAdditions() }
         Self.assertManifestAdditions()
@@ -158,8 +163,8 @@ final class CaptureIsolationTests: XCTestCase {
     /// Each planted violation is caught, alone, on top of the real sources: the five a
     /// review planted, the control, and more ways in.
     func testEveryPlantedViolationIsCaught() throws {
-        let sources = try Self.sources()
-        let lexed = sources.mapValues(SwiftTokens.lex)
+        let sources = try Self.sources.get()
+        let lexed = try Self.lexedSources.get()
         let switchText = try XCTUnwrap(sources[Self.switchFile])
         let models = "Sources/VaporMacCore/Models.swift"
         let capture = "Sources/VaporMacCore/Speech/Capture/ChunkedCapture.swift"
@@ -267,9 +272,6 @@ final class CaptureIsolationTests: XCTestCase {
     ]
     static let forbiddenStrings: Set<String> = ["HOME", "TMPDIR", "TMP", "USER", "LOGNAME"]
 
-    /// Everything wrong with `sources` (path relative to the repository: text).
-    static func violations(in sources: [String: String]) -> [String] { violations(lexed: sources.mapValues(SwiftTokens.lex)) }
-
     static func violations(lexed: [String: SwiftTokens]) -> [String] {
         var found: [String] = []
         // 1. The switch file is exactly the pinned code.
@@ -342,7 +344,7 @@ final class CaptureIsolationTests: XCTestCase {
 
     /// The Swift sources of the app, the core, and the phone app, by path from the
     /// repository's root.
-    static func sources() throws -> [String: String] {
+    private static func readSources() throws -> [String: String] {
         let repository = URL(fileURLWithPath: #filePath).resolvingSymlinksInPath().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
         var out: [String: String] = [:]
