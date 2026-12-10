@@ -96,19 +96,34 @@ final class SpeechWireAdditionsTests: XCTestCase {
         ]
         var lines: [[UInt8]] = []
         for inside in insides {
-            lines += [caption + inside + close, pause + inside + close, status + inside + closeStatus]
+            let inCaption: [UInt8] = caption + inside + close
+            let inPause: [UInt8] = pause + inside + close
+            let inStatus: [UInt8] = status + inside + closeStatus
+            lines += [inCaption, inPause, inStatus]
         }
-        lines += [
-            utf8(#"{"kind":"goodbye","request":18446744073709551616}"#), utf8(#"{"kind":"goodbye","request":-9223372036854775809}"#),
-            utf8(#"{"kind":"goodbye","request":1.0}"#), utf8(#"{"kind":"goodbye","request":1e999999}"#),
-            utf8(#"{"kind":"goodbye","request":-0}"#), utf8(#"{"kind":"goodbye","request":12,"request":13}"#),
-            utf8(#"{"kind":"goodbye","kind":"status","request":1}"#), [0xEF, 0xBB, 0xBF] + utf8(#"{"kind":"status","request":1}"#),
-            utf8(#"{"kind":"status","request":1,"x":"#) + [UInt8](repeating: UInt8(ascii: "["), count: 8_000)
-                + [UInt8](repeating: UInt8(ascii: "]"), count: 8_000) + utf8("}"),
-            caption + [UInt8](repeating: UInt8(ascii: "a"), count: SpeechWire.maxLineBytes - caption.count - close.count - 1) + close,
-            caption + [UInt8](repeating: UInt8(ascii: "a"), count: SpeechWire.maxLineBytes - caption.count - close.count) + close,
-            utf8(#"{"kind":"status","request":1"# + (0..<1_500).map { #","k\#($0)":\#($0)"# }.joined() + "}"),
-        ]
+        // Each line built on its own: one long expression is too slow for the type checker.
+        for text in [#"{"kind":"goodbye","request":18446744073709551616}"#, #"{"kind":"goodbye","request":-9223372036854775809}"#,
+                     #"{"kind":"goodbye","request":1.0}"#, #"{"kind":"goodbye","request":1e999999}"#, #"{"kind":"goodbye","request":-0}"#,
+                     #"{"kind":"goodbye","request":12,"request":13}"#, #"{"kind":"goodbye","kind":"status","request":1}"#] {
+            lines.append(utf8(text))
+        }
+        let byteOrderMark: [UInt8] = [0xEF, 0xBB, 0xBF]
+        lines.append(byteOrderMark + utf8(#"{"kind":"status","request":1}"#))
+        var nested: [UInt8] = utf8(#"{"kind":"status","request":1,"x":"#)
+        nested += [UInt8](repeating: UInt8(ascii: "["), count: 8_000)
+        nested += [UInt8](repeating: UInt8(ascii: "]"), count: 8_000)
+        nested += utf8("}")
+        lines.append(nested)
+        let room: Int = SpeechWire.maxLineBytes - caption.count - close.count
+        for fill in [room - 1, room] {
+            var full: [UInt8] = caption
+            full += [UInt8](repeating: UInt8(ascii: "a"), count: fill)
+            full += close
+            lines.append(full)
+        }
+        var manyKeys: String = #"{"kind":"status","request":1"#
+        for key in 0..<1_500 { manyKeys += #","k\#(key)":\#(key)"# }
+        lines.append(utf8(manyKeys + "}"))
         for line in lines {
             if let request = SpeechWire.decodeRequest(line) {
                 XCTAssertEqual(SpeechWire.decodeRequest(SpeechWire.encode(request).dropLast()), request)
