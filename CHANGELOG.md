@@ -2,6 +2,15 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.13
+
+- On supported local hosts, choose Include similar wording to search prompt history by both text and meaning. The Mac remembers the choice and shows how it found the results.
+- Local search can verify that stored passages and new queries use the same installed embedding model, tokenizer and retrieval format.
+- Long prompt drafts and their most recent cleared text survive relaunch, including when the writing exceeds the undo history budget.
+- Click a code, text, or image attachment in the Mac prompt to preview it. The file stays in place. Removing the attachment is a separate control.
+- Play a selected audio or video attachment in its Mac preview. The player opens paused and stops when you close the sheet.
+- Read earlier chapters, the current chapter and the latest turn in local session details. Expand a chapter to see its turn summaries.
+
 ## 0.14.12
 
 - Find earlier prompts while composing. Search by words, project, or date and expand an excerpt without changing your draft.

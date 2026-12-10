@@ -1,1 +1,0 @@
-- Play a selected audio or video attachment in its Mac preview. The player opens paused and stops when you close the sheet.
