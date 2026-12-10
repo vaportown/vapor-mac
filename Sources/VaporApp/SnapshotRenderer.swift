@@ -777,6 +777,23 @@ enum SnapshotRenderer {
                 return AnyView(VaporSessionHistoryView(hosts: [], hostID: nil, requiresHost: false, load: { _, _, _ in page }, close: {})
                     .preferredColorScheme(.dark))
             }),
+            ("session-chapters-expanded.png", NSSize(width: 400, height: 360), {
+                // Render the production list in the expanded state. All prose is synthetic.
+                let projection = #"""
+                {"host_id":"demo","task_id":"demo-task","trail_session_id":"demo-trail","source":"supplied_digests",
+                 "chapters":[{"first_turn":1,"last_turn":2,"summary":"Compared the two baseline samples.",
+                             "turns":[{"exchange_id":"e1","turn":1,"summary":"Measured the first sample."},
+                                      {"exchange_id":"e2","turn":2,"summary":"Repeated the measurement."}]},
+                            {"first_turn":3,"last_turn":3,"summary":"Started checking the release."}],
+                 "latest_turn":{"exchange_id":"e3","turn":3,"summary":"Verified the package checksum."},"pending_from":4}
+                """#
+                guard let page = try? JSONDecoder().decode(SessionChapters.self, from: Data(projection.utf8)) else {
+                    preconditionFailure("Invalid chapter snapshot")
+                }
+                return AnyView(SessionChapterList(result: page, expanded: .constant(1))
+                    .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .foregroundStyle(VaporTheme.ink).background(VaporTheme.fieldBg).preferredColorScheme(.dark))
+            }),
             ("composer-prompt-history.png", NSSize(width: 410, height: 470), {
                 let records = [
                     ("mix", "studio", "Find the room microphone track from the rehearsal and compare its timing with the close microphone."),

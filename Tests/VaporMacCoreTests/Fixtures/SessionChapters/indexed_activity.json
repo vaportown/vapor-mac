@@ -1,0 +1,49 @@
+{
+  "source": "indexed_activity",
+  "chapters": [
+    {
+      "first_turn": 1,
+      "last_turn": 6,
+      "summary": "6 finished turns with 6 usage records and 0 tool actions recorded.",
+      "turns": [
+        {
+          "exchange_id": "e_b3e58b53c0652853a625491f",
+          "turn": 1,
+          "summary": "Completed. Recorded 1 usage record and 0 tool actions."
+        },
+        {
+          "exchange_id": "e_af40f316015ab7c1e421d686",
+          "turn": 2,
+          "summary": "Completed. Recorded 1 usage record and 0 tool actions."
+        },
+        {
+          "exchange_id": "e_e2f104b2e0f893e0d92ee327",
+          "turn": 3,
+          "summary": "Completed. Recorded 1 usage record and 0 tool actions."
+        },
+        {
+          "exchange_id": "e_71ce21e1bf52b4787d498650",
+          "turn": 4,
+          "summary": "Completed. Recorded 1 usage record and 0 tool actions."
+        },
+        {
+          "exchange_id": "e_fac6406858a81c0ae4f6ea81",
+          "turn": 5,
+          "summary": "Completed. Recorded 1 usage record and 0 tool actions."
+        },
+        {
+          "exchange_id": "e_0c8580e8f240ea1427397d72",
+          "turn": 6,
+          "summary": "Completed. Recorded 1 usage record and 0 tool actions."
+        }
+      ]
+    }
+  ],
+  "latest_turn": null,
+  "pending_from": null,
+  "state": "ready",
+  "host_id": "fixture-host",
+  "task_id": "fixture-task",
+  "session_id": "fixture-wrapper",
+  "trail_session_id": "claude:b56b0b4ca77374b4dfe30975"
+}
