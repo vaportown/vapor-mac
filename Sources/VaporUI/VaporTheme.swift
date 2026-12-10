@@ -597,10 +597,10 @@ public struct VaporToolButtonStyle: ButtonStyle {
 // MARK: - Restrained Action Button Styles (Thin OpenMono Regular, vapor.town Industrial Aesthetic)
 
 public enum VaporButtonVariant: Sendable {
+    case destructive
+    case secondary
     case inverted
     case accent
-    case secondary
-    case destructive
 }
 
 public struct VaporActionButtonStyle: ButtonStyle {

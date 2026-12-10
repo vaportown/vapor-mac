@@ -12,9 +12,9 @@ import Foundation
 public struct OutsidePressTracker: Sendable {
     public enum Event: Sendable {
         case leftDown(CGPoint)
+        case rightDown(CGPoint)
         case leftDragged
         case leftUp(CGPoint)
-        case rightDown(CGPoint)
     }
 
     public enum Decision: Sendable, Equatable {

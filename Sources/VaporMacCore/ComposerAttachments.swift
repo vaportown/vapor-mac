@@ -9,10 +9,10 @@ import Foundation
 /// only pasted screenshots and collapsed pasted text live in the app's own attachments directory.
 public struct ComposerAttachment: Identifiable, Equatable, Hashable, Sendable {
     public enum Kind: String, Sendable {
-        case image
-        case file
         case folder
         case text
+        case image
+        case file
     }
 
     /// Stable unique id (independent of the path, so the same file can be re-attached after removal).

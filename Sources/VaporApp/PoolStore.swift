@@ -16,10 +16,10 @@ enum PopoverPage: Equatable {
 }
 
 enum VaporNoticeTone: String, Equatable {
-    case error
-    case warning
     case info
+    case error
     case success
+    case warning
 }
 
 struct VaporNoticeAction: Identifiable {
