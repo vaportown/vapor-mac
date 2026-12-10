@@ -152,7 +152,7 @@ final class IOSPoolStore {
         self.recorder = FlightRecorder()
         self.cloudToken = nil
         IOSPreview.configure(self, scenario: scenario)
-        if scenario == .composerKeyboard, let id = IOSPreviewScenario.draftTestID {
+        if scenario == .sessionRowActions, let id = IOSPreviewScenario.draftTestID {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
             currentDraft = CurrentPromptDraft(paired: client.mode, root: root)
         }
