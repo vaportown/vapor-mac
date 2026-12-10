@@ -24,6 +24,20 @@ class SpeechModelReleaseTests(unittest.TestCase):
         self.assertEqual(next(f["sha256"] for f in files if f["path"] == "README.md"),
                          "9e9e26b6da628a0dc34b9c55f2029e486fc02304ccd7f83825333572ae11c158")
 
+    def test_native_voice_activity_assets_keep_their_source_rights_and_download_identity(self):
+        model = STAGE["SILERO"]
+        files = STAGE["inventory"](model)
+        self.assertEqual(sum(f["bytes"] for f in files if ".mlmodelc/" in f["path"]), 1_063_425)
+        self.assertEqual({f["path"] for f in files if ".mlmodelc/" not in f["path"]}, {"README.md", "LICENSE.txt"})
+        upstream_license = next(f for f in files if f["path"] == "LICENSE.txt")
+        self.assertEqual(upstream_license["sha256"], "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b")
+        self.assertEqual(model.license, "MIT")
+        self.assertNotEqual(model.tag, STAGE["PARAKEET"].tag)
+        self.assertEqual(json.loads(STAGE["manifest_bytes"](files, model))["revision"], model.revision)
+        previous = STAGE["manifest_bytes"](STAGE["inventory"]())
+        # This signed manifest already ships in the first immutable speech release.
+        self.assertEqual(hashlib.sha256(previous).hexdigest(), "d3eb1af30d87b034a01f59ca32d9ed0c0fa141f60bcf98b3d827644d5ab47847")
+
     def test_staging_checks_size_and_digest_during_the_copy(self):
         data = b"pinned model"
         digest = hashlib.sha256(data).hexdigest()
@@ -41,7 +55,7 @@ class SpeechModelReleaseTests(unittest.TestCase):
         source = "a" * 40
         expected = {"one": (1, "1"), "two": (2, "2")}
         assets = [{"name": "one", "state": "uploaded", "size": 1, "digest": "sha256:1"}]
-        draft = {"id": 7, "tag_name": PUBLISH["TAG"], "draft": True, "prerelease": True, "target_commitish": source}
+        draft = {"id": 7, "tag_name": PUBLISH["PARAKEET"].tag, "draft": True, "prerelease": True, "target_commitish": source}
         calls = []
 
         def api(path):
@@ -70,8 +84,8 @@ class SpeechModelReleaseTests(unittest.TestCase):
                 draft["draft"] = False
 
         scope = PUBLISH["publish"].__globals__
-        with patch.dict(scope, dict(gh=gh, release=lambda: draft, api=api, list_items=lambda _: assets,
-                                    staged_assets=lambda _: expected)):
+        with patch.dict(scope, dict(gh=gh, release=lambda _: draft, api=api, list_items=lambda _: assets,
+                                    staged_assets=lambda *_: expected)):
             with self.assertRaisesRegex(ValueError, "prerelease draft"):
                 PUBLISH["publish"](Path("/stage"), source)
             self.assertEqual(calls, [])
@@ -85,7 +99,7 @@ class SpeechModelReleaseTests(unittest.TestCase):
 
     def test_created_draft_uses_its_receipt_when_release_listing_is_stale(self):
         source = "a" * 40
-        draft = dict(id=7, tag_name=PUBLISH["TAG"], draft=True, prerelease=True, target_commitish=source)
+        draft = dict(id=7, tag_name=PUBLISH["PARAKEET"].tag, draft=True, prerelease=True, target_commitish=source)
         scope = PUBLISH["publish"].__globals__
         def api(path):
             if path.startswith("compare/"):
@@ -99,7 +113,7 @@ class SpeechModelReleaseTests(unittest.TestCase):
         def create(*args, input_text):
             self.assertEqual(args, ("api", "--method", "POST", f"{PUBLISH['API']}/releases", "--input", "-"))
             self.assertEqual(json.loads(input_text), {
-                "tag_name": PUBLISH["TAG"], "target_commitish": source, "draft": True, "prerelease": False,
+                "tag_name": PUBLISH["PARAKEET"].tag, "target_commitish": source, "draft": True, "prerelease": False,
                 "make_latest": "false", "name": "Parakeet Ultra speech model", "body": "Fixture notice",
             })
             return json.dumps(draft)
@@ -107,7 +121,7 @@ class SpeechModelReleaseTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "NOTICE.md").write_text("Fixture notice")
-            with patch.dict(scope, dict(release=lambda: None, api=api, staged_assets=lambda _: {},
+            with patch.dict(scope, dict(release=lambda _: None, api=api, staged_assets=lambda *_: {},
                                         gh=create)):
                 with self.assertRaisesRegex(ValueError, "prerelease draft"):
                     PUBLISH["publish"](root, source)

@@ -2,12 +2,18 @@ name: Publish pinned speech model
 
 on:
   workflow_dispatch:
+    inputs:
+      model:
+        description: Speech model to verify and publish
+        type: choice
+        default: parakeet-ultra
+        options: [parakeet-ultra, silero-vad]
 
 permissions:
   contents: read
 
 concurrency:
-  group: publish-parakeet-ultra
+  group: publish-speech-${{ inputs.model }}
   cancel-in-progress: false
 
 jobs:
@@ -17,13 +23,15 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write
+    env:
+      SPEECH_MODEL: ${{ inputs.model }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           persist-credentials: false
       - name: Fetch and verify the pinned conversion and its credits
-        run: python3 scripts/stage-speech-model.py "$RUNNER_TEMP/speech-model"
+        run: python3 scripts/stage-speech-model.py "$RUNNER_TEMP/speech-model" --model "$SPEECH_MODEL"
       - name: Publish and verify the immutable model release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/publish-speech-model.py "$RUNNER_TEMP/speech-model" "$GITHUB_SHA"
+        run: python3 scripts/publish-speech-model.py "$RUNNER_TEMP/speech-model" "$GITHUB_SHA" --model "$SPEECH_MODEL"
