@@ -144,7 +144,9 @@ FAMILIES = {
          "Sources/VaporIOS/IOSPoolStore.swift",
          # The update channel, telemetry bookkeeping, iOS consent, and the managed opt-out.
          "Sources/VaporApp/UpdaterDelegate.swift", "Sources/VaporMacCore/Telemetry/TelemetryClient.swift",
-         "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift", "Sources/VaporUI/TelemetryController.swift"},
+         "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift", "Sources/VaporUI/TelemetryController.swift",
+         # The appearance: a palette and a light/dark mode.
+         "Sources/VaporMacCore/VaporAppearance.swift", "Sources/VaporUI/VaporAppearanceModel.swift"},
     ),
     # The `vapor:` URL handler: it opens a workspace page and nothing else.
     "URL handler": (
@@ -348,6 +350,8 @@ DEFAULTS_KEYS = {
     "Sources/VaporMacCore/Telemetry/TelemetryClient.swift": {"stateKey"},
     "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift": {"Self.key"},
     "Sources/VaporUI/TelemetryController.swift": {'"DisableTelemetry"'},
+    # The palette and light/dark mode, which only change colors.
+    "Sources/VaporMacCore/VaporAppearance.swift": {"defaultsKey", "Self.defaultsKey"},
 }
 
 # Every environment name the readers above name.
