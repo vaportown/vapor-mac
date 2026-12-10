@@ -1,0 +1,57 @@
+[
+  {
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "language": "en_us",
+    "original_name": "10197164397713068203.wav",
+    "sentence_id": "1728",
+    "raw_transcript": "The cabbage juice changes color depending on how acidic or basic (alkaline) the chemical is.",
+    "normalized_transcript": "the cabbage juice changes color depending on how acidic or basic alkaline the chemical is",
+    "duration_frames": 92160,
+    "rate_hz": 16000,
+    "source_sha256": "b174be7730f0aab6a26762130b66f2125392b50550645727bd057d8479fb6219"
+  },
+  {
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "language": "de_de",
+    "original_name": "10229344228128634115.wav",
+    "sentence_id": "1797",
+    "raw_transcript": "Jeder nimmt an der Gesellschaft teil und benutzt Transportsysteme. Fast jeder beklagt sich über die Transportsysteme.x",
+    "normalized_transcript": "jeder nimmt an der gesellschaft teil und benutzt transportsysteme. fast jeder beklagt sich über die transportsysteme.x",
+    "duration_frames": 114240,
+    "rate_hz": 16000,
+    "source_sha256": "bd32736573baee445faef9d586796c76adfc105dde0c666120e778f5b4ff5838"
+  },
+  {
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "language": "es_419",
+    "original_name": "10149016836336603986.wav",
+    "sentence_id": "1747",
+    "raw_transcript": "Los luchadores compañeros de Luna también le rindieron homenaje.",
+    "normalized_transcript": "los luchadores compañeros de luna también le rindieron homenaje",
+    "duration_frames": 90240,
+    "rate_hz": 16000,
+    "source_sha256": "13b06188bd62a1a63ed350e6fe1a1ee8518db1ea7bc8f75d72849ca023de7c32"
+  },
+  {
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "language": "fr_fr",
+    "original_name": "10174413140250646001.wav",
+    "sentence_id": "1853",
+    "raw_transcript": "Giancarlo Fisichella a perdu le contrôle de sa voiture et a terminé la course peu après le démarrage.",
+    "normalized_transcript": "giancarlo fisichella a perdu le contrôle de sa voiture et a terminé la course peu après le démarrage",
+    "duration_frames": 115200,
+    "rate_hz": 16000,
+    "source_sha256": "bbd0709fac97a44791bceecac6d7e9ebf799625bbe62f13658d5634c7a8ddc2e"
+  },
+  {
+    "revision": "70bb2e84b976b7e960aa89f1c648e09c59f894dd",
+    "language": "it_it",
+    "original_name": "1006729518827641482.wav",
+    "sentence_id": "1987",
+    "raw_transcript": "L'incidente è avvenuto in alta montagna e si ritiene sia stato causato da fuoco nemico.",
+    "normalized_transcript": "l'incidente è avvenuto in alta montagna e si ritiene sia stato causato da fuoco nemico",
+    "duration_frames": 113280,
+    "rate_hz": 16000,
+    "source_sha256": "5672391e9d06efa5d7c46adb35494575d2dc39b836abba7ea120953aab660757"
+  }
+]
