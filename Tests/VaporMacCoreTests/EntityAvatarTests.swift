@@ -30,12 +30,22 @@ final class EntityAvatarTests: XCTestCase {
             record.facets["session-art"] = .object(["icon_sha256": .string("old")])
             return record
         }
-        let legacy = VaporViewNode.iconTile(sha256: "old", statusMark: .working, wrapsDefaultSlot: true)
-        for visual in [VaporViewNode.defaultSlot, legacy] {
+        let row = VaporViewNode.iconTile(sha256: "old", statusMark: .working, wrapsDefaultSlot: true)
+        let header = VaporViewNode.iconTile(sha256: "old", sizePt: 20, cornerRadiusPt: 5, statusMark: .working, wrapsDefaultSlot: true)
+        for visual in [VaporViewNode.defaultSlot, row] {
             XCTAssertEqual(visual.sessionVisual(.sessionRowLeadingVisual, record: record("Before")),
                            .sessionAvatar(id: "example-42", size: 18, status: .working))
+        }
+        for visual in [VaporViewNode.defaultSlot, header] {
             XCTAssertEqual(visual.sessionVisual(.sessionDetailHeaderVisual, record: record("After")),
                            .sessionAvatar(id: "example-42", size: 20, status: .working))
+        }
+        let styled = VaporViewNode.iconTile(sha256: "old", sizePt: 32, cornerRadiusPt: 6, statusMark: .working, wrapsDefaultSlot: true)
+        let rounded = VaporViewNode.iconTile(sha256: "old", sizePt: 18, cornerRadiusPt: 9, statusMark: .working, wrapsDefaultSlot: true)
+        let ownStatus = VaporViewNode.iconTile(sha256: "old", statusMark: .failed, wrapsDefaultSlot: true)
+        let tinted = VaporViewNode.iconTile(sha256: "old", statusMark: .working, wrapsDefaultSlot: true, fallbackGlyph: "♡", accentHex: "#123456")
+        for custom in [styled, rounded, ownStatus, tinted, header] {
+            XCTAssertEqual(custom.sessionVisual(.sessionRowLeadingVisual, record: record("After")), custom)
         }
         let plugin = VaporViewNode.iconTile(sha256: "own", wrapsDefaultSlot: true, fallbackGlyph: "♡", accentHex: "#123456")
         XCTAssertEqual(plugin.sessionVisual(.sessionRowLeadingVisual, record: record("After")), plugin)
@@ -46,11 +56,11 @@ final class EntityAvatarTests: XCTestCase {
         var unpersisted = record("Before")
         unpersisted.facets = [:]
         for (glyph, tint) in [("\u{f029a}", "#e879d8"), ("\u{f048b}", "#DA9DE3")] {
-            let builtin = VaporViewNode.iconTile(sha256: "", wrapsDefaultSlot: true, fallbackGlyph: glyph, accentHex: tint)
+            let builtin = VaporViewNode.iconTile(sha256: "", statusMark: .working, wrapsDefaultSlot: true, fallbackGlyph: glyph, accentHex: tint)
             XCTAssertEqual(builtin.sessionVisual(.sessionRowLeadingVisual, record: unpersisted),
                            .sessionAvatar(id: "example-42", size: 18, status: .working))
         }
         #endif
-        XCTAssertEqual(legacy.sessionVisual(.sessionRowBadges, record: record("After")), legacy)
+        XCTAssertEqual(row.sessionVisual(.sessionRowBadges, record: record("After")), row)
     }
 }

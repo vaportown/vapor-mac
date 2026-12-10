@@ -250,19 +250,29 @@ public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
     /// identity tile in that slot even when the older runtime names an image from a past title.
     public func sessionVisual(_ slot: VaporSlotId, record: VaporTask) -> Self {
         guard slot == .sessionRowLeadingVisual || slot == .sessionDetailHeaderVisual else { return self }
-        let avatar = Self.sessionAvatar(id: record.id, size: slot == .sessionRowLeadingVisual ? 18 : 20,
-                                        status: TaskPresentation.mark(for: record))
+        let standardSize: Double = slot == .sessionRowLeadingVisual ? 18 : 20
+        let status = TaskPresentation.mark(for: record)
+        let avatar = Self.sessionAvatar(id: record.id, size: standardSize, status: status)
         switch self {
         case .defaultSlot: return avatar
         case let .iconTile(sha, size, radius, mark, wraps, glyph, accent, child):
-            // A built-in first-party row wraps the default. A custom image presenter may
-            // replace it or wrap it too, so wrapping alone cannot identify the built-in.
-            if wraps, child == nil, let stored = record.sessionArtIconSha256,
-               (sha.hasPrefix("sha256:") ? String(sha.dropFirst(7)) : sha) == stored { return avatar }
-            #if canImport(CryptoKit)
-            if wraps, child == nil, size == 18, slot == .sessionRowLeadingVisual, record.sessionArtIconSha256 == nil,
-               EntityAvatar.matchesSessionPresenter(record: record, glyph: glyph, accent: accent) { return avatar }
-            #endif
+            // A custom presenter can use the very same stored image and still supply its
+            // own shape, status or colors. Match the composition shipped by the old clients.
+            if wraps, child == nil, size == standardSize, radius == standardSize / 4, mark == status {
+                if let stored = record.sessionArtIconSha256 {
+                    let digest = sha.hasPrefix("sha256:") ? String(sha.dropFirst(7)) : sha
+                    let original = record.facets["session-art"]
+                    let stockFallback = glyph == (original?["fallback_glyph"]?.stringValue ?? "\u{f06a9}") &&
+                        accent?.lowercased() == (original?["accent_hex"]?.stringValue ?? "#e85d2a").lowercased()
+                    if digest == stored, (glyph == nil && accent == nil) || stockFallback { return avatar }
+                } else {
+                    #if canImport(CryptoKit)
+                    if slot == .sessionRowLeadingVisual, EntityAvatar.matchesSessionPresenter(record: record, glyph: glyph, accent: accent) {
+                        return avatar
+                    }
+                    #endif
+                }
+            }
             guard let child else { return self }
             return .iconTile(sha256: sha, sizePt: size, cornerRadiusPt: radius, statusMark: mark, wrapsDefaultSlot: wraps,
                              fallbackGlyph: glyph, accentHex: accent, child: child.sessionVisual(slot, record: record))
