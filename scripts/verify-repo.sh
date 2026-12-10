@@ -138,5 +138,6 @@ python3 scripts/check-speech-service-bundle.py repo
 python3 scripts/test-check-speech-service-bundle.py
 python3 scripts/test-bundle-speech-service.py
 python3 scripts/test-verify-provisioning.py
+python3 scripts/test-ios-share-profile.py
 python3 scripts/verify-provisioning.py repo
 python3 scripts/stage-browser-release.py --pin Resources/Builtins/browser-release.json --check-pin
