@@ -1345,10 +1345,11 @@ public struct DispatchRequest: Codable, Equatable, Hashable, Sendable {
     public let project: String?
     public let cwd: String?
     public let provider: ProviderKind?
+    public let route: SessionModelPreference?
     public let hostId: String?
 
     enum CodingKeys: String, CodingKey {
-        case prompt
+        case prompt, route
         case project
         case cwd
         case provider
@@ -1360,8 +1361,10 @@ public struct DispatchRequest: Codable, Equatable, Hashable, Sendable {
         project: String? = nil,
         cwd: String? = nil,
         provider: ProviderKind? = nil,
-        hostId: String? = nil
+        hostId: String? = nil,
+        route: SessionModelPreference? = nil
     ) {
+        self.route = route
         self.prompt = prompt
         self.project = project
         self.cwd = cwd

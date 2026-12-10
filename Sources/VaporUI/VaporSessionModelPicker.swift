@@ -1,0 +1,159 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import SwiftUI
+import VaporMacCore
+
+@MainActor
+@Observable
+public final class VaporSessionModelPicker {
+    public private(set) var tier: SessionModelChoice?
+    public private(set) var highlighted: SessionModelChoice
+    public let preference: Binding<SessionModelPreference>
+    public private(set) var supportsSelection: Bool?
+    @ObservationIgnored private let checkSupport: @MainActor () async -> Bool?
+
+    public init(preference: Binding<SessionModelPreference>, checkSupport: @escaping @MainActor () async -> Bool?) {
+        self.preference = preference
+        self.checkSupport = checkSupport
+        let current = preference.wrappedValue.choice
+        tier = SessionModelChoice.roots.first { $0.children.contains(current) }
+        highlighted = current
+    }
+
+    public func refreshSupport() async {
+        let support = await checkSupport()
+        if !Task.isCancelled { supportsSelection = support }
+    }
+
+    var choices: [SessionModelChoice] { tier?.children ?? SessionModelChoice.roots }
+
+    func move(_ delta: Int) {
+        let list = choices
+        let index = list.firstIndex(of: highlighted) ?? 0
+        highlighted = list[(index + delta + list.count) % list.count]
+    }
+
+    func enter(_ choice: SessionModelChoice) {
+        guard let first = choice.children.first else { return }
+        tier = choice
+        highlighted = choice.children.contains(preference.wrappedValue.choice) ? preference.wrappedValue.choice : first
+    }
+
+    @discardableResult func back() -> Bool {
+        guard let tier else { return false }
+        self.tier = nil
+        highlighted = tier
+        return true
+    }
+
+    func canChoose(_ choice: SessionModelChoice) -> Bool {
+        supportsSelection != false || (choice == .auto && !preference.wrappedValue.ultra)
+    }
+
+    func select(_ choice: SessionModelChoice) -> Bool {
+        guard canChoose(choice) else { return false }
+        preference.wrappedValue.choice = choice
+        return true
+    }
+
+    var canToggleUltra: Bool {
+        let current = preference.wrappedValue
+        return current.ultra || supportsSelection != false
+    }
+
+    func toggleUltra() {
+        if canToggleUltra { preference.wrappedValue.ultra.toggle() }
+    }
+}
+
+/// Both native composers use the same tier drill-down and footer. The root overlay
+/// anchors the sheet at the bottom so all controls remain reachable on a phone.
+struct VaporSessionModelPanel: View {
+    let picker: VaporSessionModelPicker
+    let dismiss: () -> Void
+
+    #if os(macOS)
+    private let rowHeight: CGFloat = 30
+    #else
+    private let rowHeight: CGFloat = 44
+    #endif
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                if picker.tier != nil {
+                    Button { _ = picker.back() } label: { Label("Back", systemImage: "chevron.backward") }
+                        .accessibilityIdentifier("vapor.model.back")
+                }
+                Spacer()
+                Text(picker.tier?.label ?? "Model").font(VaporFont.regular(15))
+                Spacer()
+                Button("Done", action: dismiss)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 16)
+            .frame(minHeight: rowHeight)
+            Divider()
+            ForEach(picker.choices, id: \.self) { choice in
+                HStack(spacing: 0) {
+                    Button {
+                        if picker.select(choice) { dismiss() }
+                    } label: {
+                        HStack(spacing: 8) {
+                            if let provider = choice.provider {
+                                VaporProviderIcon(provider: provider, size: 16, tint: VaporTheme.providerColor(provider))
+                            }
+                            Text(choice.label)
+                            Spacer()
+                            if choice == picker.preference.wrappedValue.choice { Image(systemName: "checkmark") }
+                        }
+                        .frame(minHeight: rowHeight)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!picker.canChoose(choice))
+                    .accessibilityIdentifier("vapor.model.\(choice.rawValue)")
+                    .accessibilityAddTraits(choice == picker.preference.wrappedValue.choice ? .isSelected : [])
+                    if !choice.children.isEmpty {
+                        Button { picker.enter(choice) } label: {
+                            Image(systemName: "chevron.forward").frame(width: rowHeight, height: rowHeight).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("Show \(choice.label) models")
+                        .accessibilityLabel("Show \(choice.label) models")
+                        .accessibilityIdentifier("vapor.model.expand.\(choice.rawValue)")
+                    }
+                }
+                .padding(.leading, 16).padding(.trailing, choice.children.isEmpty ? 16 : 0)
+                .background(picker.highlighted == choice ? VaporTheme.rowHover : .clear)
+                .onHover { hovering in if hovering { picker.highlight(choice) } }
+            }
+            Divider()
+            if picker.supportsSelection == false {
+                Text("Update Vapor on this host to choose a model or use Ultra.")
+                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                    .padding(.horizontal, 16).padding(.top, 8)
+            }
+            Toggle("Ultra", isOn: Binding(get: { picker.preference.wrappedValue.ultra }, set: { value in
+                if value != picker.preference.wrappedValue.ultra { picker.toggleUltra() }
+            }))
+            .toggleStyle(VaporToggleStyle())
+            .disabled(!picker.canToggleUltra)
+            .accessibilityIdentifier("vapor.model.ultra")
+            .help(VaporShortcut.toggleUltra.labelling("Toggle Ultra"))
+            .padding(.horizontal, 16).frame(minHeight: 48)
+        }
+        .task { await picker.refreshSupport() }
+        .font(VaporFont.regular(13))
+        .foregroundStyle(VaporTheme.ink)
+        .background(RoundedRectangle(cornerRadius: 12).fill(VaporTheme.panelBg))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(VaporTheme.panelRim) }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("vapor.model.picker")
+    }
+}
+
+private extension VaporSessionModelPicker {
+    func highlight(_ choice: SessionModelChoice) { highlighted = choice }
+}

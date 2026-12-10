@@ -369,6 +369,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             if event.keyCode == MainWindowKeys.escapeKey && textView?.isEditable != true { model.showsSessionHistory = false; return nil }
             return event
         }
+        if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command, event.charactersIgnoringModifiers == "/" {
+            store.openModelPicker(in: overlayCoordinator)
+            return nil
+        }
         if overlayCoordinator.handleKeyDown(event) {
             return nil
         }

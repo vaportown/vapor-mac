@@ -47,7 +47,8 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     public let composerText: String
     public let attachments: [ComposerAttachment]
     public let project: String?
-    public let provider: ProviderKind
+    public let provider: ProviderKind?
+    public let route: SessionModelPreference?
     /// The Mac the prompt was aimed at; `nil` lets the daemon decide.
     public let hostId: String?
     /// The connection the prompt was sent on (`RelayConnectionMode.connectionKey`): the
@@ -73,7 +74,8 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
         composerText: String,
         attachments: [ComposerAttachment] = [],
         project: String?,
-        provider: ProviderKind,
+        provider: ProviderKind?,
+        route: SessionModelPreference? = nil,
         hostId: String?,
         connection: String? = nil,
         knownSessions: Set<String>? = nil,
@@ -85,6 +87,7 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
         self.composerText = composerText
         self.attachments = attachments
         self.project = project
+        self.route = route
         self.provider = provider
         self.hostId = hostId
         self.connection = connection

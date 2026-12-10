@@ -450,7 +450,8 @@ private struct IOSNewTaskSheet: View {
     @State private var modelAvailable = NativeSpeechBackend.isAvailable()
     @State private var selectedHostId: String?
     @State private var selectedProject: String?
-    @State private var selectedProvider: ProviderKind = .claude
+    @State private var sending = false
+    @State private var dispatchError: String?
     @State private var menus = VaporOverlayCoordinator()
 
     private var availableProjects: [ProjectInfo] {
@@ -500,6 +501,7 @@ private struct IOSNewTaskSheet: View {
                         if !speechStatus.isEmpty { Text(speechStatus).font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted) }
                     }
 
+                    if let dispatchError { Text(dispatchError).font(IOSType.body).foregroundStyle(VaporTheme.ink) }
                     VaporFormGroup("Target") {
                         if !store.state.hosts.isEmpty {
                             chooser("Mac host", value: store.state.hostName(for: selectedHostId) ?? "Auto") {
@@ -514,20 +516,36 @@ private struct IOSNewTaskSheet: View {
                         chooser("Project", value: selectedProject ?? "Auto", search: VaporMenuSearch(
                             placeholder: "Find a project", emptyText: "No matching projects", items: projectItems
                         )) { projectItems("") }
-                        chooser("Provider", value: selectedProvider.displayName) {
-                            [ProviderKind.claude, .codex].map { provider in
-                                VaporMenuItem(id: provider.rawValue, title: provider.displayName, providerIcon: provider, isSelected: selectedProvider == provider) {
-                                    selectedProvider = provider
-                                }
+                        Button {
+                            let destination = store.client
+                            let host = selectedHostId ?? (store.state.hosts.count == 1 ? store.state.hosts[0].hostId : nil)
+                            menus.showModelPicker(preference: Binding(get: { store.modelPreference }, set: { store.modelPreference = $0 })) {
+                                guard !store.isPreview, let host else { return nil }
+                                do {
+                                    let meta = try await destination.fetchFeatures(hostId: host)
+                                    return meta?.features.contains("dispatch-model-selection") == true
+                                } catch { return nil }
                             }
+                        } label: {
+                            HStack {
+                                Text("Model")
+                                Spacer()
+                                if let provider = store.modelPreference.choice.provider {
+                                    VaporProviderIcon(provider: provider, size: 16, tint: VaporTheme.providerColor(provider))
+                                }
+                                Text(store.modelPreference.label).foregroundStyle(VaporTheme.inkMuted)
+                                VaporGlyphIcon(glyph: .chevronDown, size: 12)
+                            }.font(IOSType.body).frame(minHeight: IOSMetric.touch).contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut("/", modifiers: .command)
+                        .accessibilityIdentifier("vapor.dispatch.model")
                     }
                 }.padding(IOSMetric.gutter)
             }
             .background(VaporTheme.panelBg)
-            .overlay { VaporMenuOverlayHost(coordinator: menus) }
-            .coordinateSpace(name: "vaporPanel")
             .onChange(of: selectedHostId) { _, _ in
+                menus.dismiss()
                 if let selectedProject, !availableProjects.contains(where: { $0.name == selectedProject }) { self.selectedProject = nil }
             }
             .onChange(of: scenePhase) { _, phase in
@@ -556,6 +574,8 @@ private struct IOSNewTaskSheet: View {
             }
             #endif
         }
+        .overlay { VaporMenuOverlayHost(coordinator: menus) }
+        .coordinateSpace(name: "vaporPanel")
     }
     private func projectItems(_ query: String) -> [VaporMenuItem] {
         let tasks = store.state.tasks.filter { selectedHostId == nil || $0.hostId == selectedHostId }
@@ -592,18 +612,25 @@ private struct IOSNewTaskSheet: View {
     }
 
     private var canDispatch: Bool {
-        speechHold == nil && !dictation.isRecording && !dictation.isFinishing
+        !sending && !menus.isMenuOpen && speechHold == nil && !dictation.isRecording && !dictation.isFinishing
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy
     }
 
     private func dispatch() {
         guard canDispatch else { return }
+        sending = true
+        dispatchError = nil
         let draft = prompt
         let host = selectedHostId
         let project = selectedProject
-        let provider = selectedProvider
+        let route = store.modelPreference
         Task {
-            if await store.dispatchTask(prompt: draft, project: project, hostId: host, provider: provider) { onClose() }
+            defer { sending = false }
+            if await store.dispatchTask(prompt: draft, project: project, hostId: host, route: route) {
+                onClose()
+            } else {
+                dispatchError = store.errorMessage
+            }
         }
     }
 

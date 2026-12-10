@@ -226,7 +226,8 @@ struct PendingDispatchDetailView: View {
         var facts: [(String, String)] = []
         let project = pending.project?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         facts.append(("Project", project.isEmpty ? "Auto, inferred from the prompt" : project))
-        facts.append(("Client", pending.provider.displayName))
+        if let route = pending.route { facts.append(("Model", route.label)) }
+        else if let provider = pending.provider { facts.append(("Client", provider.displayName)) }
         if store.state.hosts.count > 1, let host = store.state.hostName(for: pending.hostId) {
             facts.append(("Mac", host))
         }

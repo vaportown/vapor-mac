@@ -182,58 +182,24 @@ struct DispatchBar: View {
     }
 
     private var providerPicker: some View {
-        let providerColor = VaporTheme.providerColor(store.selectedProvider)
-        return VaporMenuTrigger(
-            id: "dispatch.provider",
-            coordinator: overlayCoordinator,
-            minWidth: 140,
-            maxWidth: 184,
-            alignment: .leading,
-            accessibilityId: "vapor.dispatch.provider",
-            items: {
-                Self.providers.map { provider in
-                    VaporMenuItem(
-                        id: "provider.\(provider.rawValue)",
-                        title: provider.displayName,
-                        providerIcon: provider,
-                        isSelected: store.selectedProvider == provider,
-                        accessibilityId: "vapor.dispatch.provider.\(provider.rawValue)",
-                        action: { store.selectedProvider = provider }
-                    )
-                }
+        let provider = store.selectedProvider ?? store.modelPreference.choice.provider
+        let label = store.selectedProvider?.displayName ?? store.modelPreference.label
+        return Button { store.openModelPicker(in: overlayCoordinator) } label: {
+            HStack(spacing: 5) {
+                if let provider { VaporProviderIcon(provider: provider, size: 12, tint: VaporTheme.providerColor(provider)) }
+                Text(label).font(VaporFont.regular(11.5)).lineLimit(1)
+                VaporGlyphIcon(glyph: .chevronDown, size: 12).foregroundStyle(VaporTheme.inkMuted)
             }
-        ) { isOpen, isHovered in
-            HStack(spacing: 5.5) {
-                VaporProviderIcon(
-                    provider: store.selectedProvider,
-                    size: 12,
-                    tint: providerColor
-                )
-                Text(store.selectedProvider.displayName)
-                    .font(VaporFont.regular(11.5))
-                    .foregroundStyle(isOpen || isHovered ? VaporTheme.ink : VaporTheme.ink.opacity(0.88))
-                    .lineLimit(1)
-                VaporGlyphIcon(glyph: .chevronDown, size: 12)
-                    .foregroundStyle(isOpen ? VaporTheme.ink : VaporTheme.inkMuted)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: Self.controlHeight)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isOpen ? VaporTheme.tabActiveBg : (isHovered ? VaporTheme.rowHover : Color.clear))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(
-                        isOpen ? VaporTheme.focusRing : (isHovered ? VaporTheme.rule : VaporTheme.ruleSubtle),
-                        lineWidth: 0.5
-                    )
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .help("The client that runs the session")
+            .padding(.horizontal, 8).frame(height: Self.controlHeight)
+            .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5) }
+            .contentShape(Rectangle())
         }
-        .fixedSize()
-        .layoutPriority(1)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Model, " + label)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("vaporPanel")) } action: { overlayCoordinator.modelPickerAnchor = $0 }
+        .accessibilityIdentifier("vapor.dispatch.model")
+        .help(VaporShortcut.modelPicker.labelling("Choose a model"))
+        .fixedSize().layoutPriority(1)
     }
 
     private var canDispatch: Bool {
@@ -345,5 +311,20 @@ struct CappedWidthLayout: Layout {
             anchor: .topLeading,
             proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
         )
+    }
+}
+
+extension PoolStore {
+    func openModelPicker(in coordinator: VaporOverlayCoordinator) {
+        if coordinator.modelPicker != nil { coordinator.dismiss(); return }
+        let destination = client
+        let host = state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+        coordinator.showModelPicker(preference: Binding(get: { self.modelPreference }, set: { self.modelPreference = $0 })) {
+            guard self.allowConnections, !destination.mode.isCloudRelay || host != nil else { return nil }
+            do {
+                let meta = try await destination.fetchFeatures(hostId: host)
+                return meta?.features.contains("dispatch-model-selection") == true
+            } catch { return nil }
+        }
     }
 }

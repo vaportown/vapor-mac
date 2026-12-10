@@ -118,6 +118,8 @@ public enum VaporShortcut {
     // MARK: The prompt
 
     public static let dispatch = KeyChord(.command, "↩", spoken: "Return")
+    public static let modelPicker = KeyChord(.command, "/", spoken: "Slash")
+    public static let toggleUltra = KeyChord(.command, ".", spoken: "Period")
     /// Starts, pauses and resumes dictation while a prompt has the keyboard: the keys the
     /// composer listens for, so the label cannot say another.
     public static let dictate = ComposerKeys.speechToggle.chord

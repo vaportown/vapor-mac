@@ -62,7 +62,8 @@ public enum PendingDispatchFile {
         var composerText: String?
         var attachments: [Attachment]?
         var project: String?
-        var provider: ProviderKind
+        var provider: ProviderKind?
+        var route: SessionModelPreference?
         var hostId: String?
         /// Which daemon the prompt was sent to: `local:` with its address, or `relay:`
         /// with the relay's host. Never a token.
@@ -74,7 +75,7 @@ public enum PendingDispatchFile {
         var failure: Failure?
 
         enum CodingKeys: String, CodingKey {
-            case id, prompt, attachments, project, provider, failure, connection
+            case id, prompt, attachments, project, provider, route, failure, connection
             case composerText = "composer_text"
             case hostId = "host_id"
             case knownSessions = "known_sessions"
@@ -132,6 +133,7 @@ public enum PendingDispatchFile {
             },
             project: pending.project,
             provider: pending.provider,
+            route: pending.route,
             hostId: pending.hostId,
             connection: pending.connection,
             knownSessions: pending.knownSessions.map { $0.sorted() },
@@ -141,7 +143,7 @@ public enum PendingDispatchFile {
     }
 
     private static func dispatch(_ row: Row) -> PendingDispatch? {
-        guard !row.id.isEmpty, !row.prompt.isEmpty else { return nil }
+        guard !row.id.isEmpty, !row.prompt.isEmpty, (row.provider != nil) != (row.route != nil) else { return nil }
         // A cause from a newer app reads as a known failure: never as one that adopts a session.
         let phase: PendingDispatch.Phase = row.failure.map {
             .failed($0.message, PendingDispatch.FailureCause(rawValue: $0.cause) ?? .refused)
@@ -159,6 +161,7 @@ public enum PendingDispatchFile {
             },
             project: row.project,
             provider: row.provider,
+            route: row.route,
             hostId: row.hostId,
             connection: row.connection,
             knownSessions: row.knownSessions.map(Set.init),

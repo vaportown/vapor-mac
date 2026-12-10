@@ -167,7 +167,6 @@ enum MarketingRenderer {
         // Fixed helper state, so the Settings line does not depend on the machine that renders.
         store.localBrowserPath = "/Applications/Vapor.app/Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser"
         store.localClaudeResetPath = "/Applications/VaporClaudeReset.app/Contents/MacOS/vapor-plugin-claude-reset"
-        store.selectedProvider = .claude
         // The version this app expects, so no screenshot asks for a daemon update.
         let daemonVersion = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
         store.daemonVersion = daemonVersion
