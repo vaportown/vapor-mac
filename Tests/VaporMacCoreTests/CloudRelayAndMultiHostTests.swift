@@ -366,9 +366,9 @@ final class CloudRelayAndMultiHostTests: XCTestCase {
 
     func testRelaySessionConfigurationEnforcesTLS13ForPostQuantumHandshake() {
         let config = VaporClient.makeRelaySessionConfiguration()
-        XCTAssertFalse(config.waitsForConnectivity)
         XCTAssertEqual(config.timeoutIntervalForRequest, 15)
         #if canImport(Security)
+        XCTAssertFalse(config.waitsForConnectivity)
         XCTAssertEqual(config.tlsMinimumSupportedProtocolVersion, .TLSv13)
         #endif
     }
