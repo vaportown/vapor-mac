@@ -49,7 +49,7 @@
       "sources": [
         "Sources/VaporUI/VaporComposerHistory.swift",
         "Sources/VaporApp/PoolView.swift",
-        "Sources/VaporIOS/IOSTasksView.swift"
+        "ios/UITests/ComposerHistoryTests.swift"
       ]
     },
     "home-daemon-recovery": {
