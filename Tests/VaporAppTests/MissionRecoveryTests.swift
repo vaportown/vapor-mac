@@ -168,6 +168,27 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class MissionRecoveryTests: XCTestCase {
+    func testOpeningAGridMissionReadsTheNamedRecordAndKeepsTheHostsPendingCommand() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        MissionTestProtocol.host.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .local(.defaultLocal), session: session)
+        let journal = MissionCommandJournal(root: root)
+        let pending = MissionCommand(missionId: "other", host: "studio", expectedRevision: 1, action: .init(.pause))
+        try await journal.reserve(pending, mode: client.mode)
+        let model = MissionWorkspaceModel(client: client, host: "studio", journal: journal)
+        try await model.openFromGrid("welcome")
+        XCTAssertEqual(model.current?.host, "studio")
+        XCTAssertEqual(model.current?.id, "welcome")
+        XCTAssertEqual(model.pending, pending)
+        XCTAssertTrue(model.rows.isEmpty)
+        let saved = try await journal.pending(client.mode, host: "studio")
+        XCTAssertEqual(saved, pending)
+    }
     func testLostAcknowledgementReopensAndRetriesOriginalGrant() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

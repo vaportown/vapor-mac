@@ -44,7 +44,12 @@ struct SessionGridView: View {
     @ViewBuilder
     private func content(layout: SessionGridLayout, density: GridDensity, columns: Int, width: CGFloat) -> some View {
         let pending = model.drawnPending(store)
-        if layout.isEmpty && pending.isEmpty {
+        let grid = model.missionGrid
+        let source = MissionGridScope(store)
+        let showMissions = !model.showsArchive && !source.targets.isEmpty && grid.scope == source
+        let query = model.filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let missions = showMissions ? grid.rows.filter { query.isEmpty || $0.brief.title.localizedCaseInsensitiveContains(query) || $0.brief.project.localizedCaseInsensitiveContains(query) } : []
+        if layout.isEmpty && pending.isEmpty && missions.isEmpty && !showMissions {
             emptyState
         } else {
             VaporSmoothScrollView(controller: scrollController) {
@@ -53,6 +58,12 @@ struct SessionGridView: View {
                         section(.archived, tasks: Array(layout.archived.prefix(model.archiveShown)), total: layout.archived.count,
                                 pending: [], density: density, columns: columns, width: width)
                     } else {
+                        if showMissions {
+                            missionSection(missions, columns: columns, density: density)
+                        }
+                        if layout.isEmpty && pending.isEmpty && missions.isEmpty && grid.more.isEmpty && !grid.failed {
+                            emptyState
+                        }
                         if !layout.pinned.isEmpty {
                             section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [],
                                     density: density, columns: columns, width: width)
@@ -85,6 +96,46 @@ struct SessionGridView: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel(model.showsArchive ? "Archived sessions" : "Sessions")
             .accessibilityIdentifier("vapor.grid")
+        }
+    }
+
+    /// spec[impl mission.grid.section]
+    private func missionSection(_ missions: [VaporMission], columns: Int, density: GridDensity) -> some View {
+        let grid = model.missionGrid
+        return VStack(alignment: .leading, spacing: 6) {
+            VaporSectionHeader("Missions") {
+                Button(grid.failed ? "Retry" : "Refresh") { model.refreshMissions() }
+                    .disabled(grid.busy).buttonStyle(.plain)
+            }
+            if grid.failed {
+                Text("Some Missions could not be read from their host.").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+            }
+            LazyVGrid(columns: Array(repeating: SwiftUI.GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
+                ForEach(missions, id: \.gridKey) { mission in
+                    let host = store.client.mode.isCloudRelay ? store.state.hosts.first { $0.hostId == mission.host }?.name ?? mission.host : nil
+                    let isLocal = !store.client.mode.isCloudRelay
+                    let manager = mission.activeRunId.flatMap { id in
+                        store.state.tasks.first { $0.id == id && ($0.hostId == mission.host || (isLocal && $0.hostId == nil)) }
+                    }
+                    VaporMissionCell(mission, host: host, density: density, selected: model.pane == .mission(mission.gridKey),
+                                     managerModel: manager?.model, needsYou: manager?.needsYou == true) {
+                        model.selectMission(mission.gridKey)
+                    }
+                }
+            }
+            if !grid.more.isEmpty {
+                Button("Show more Missions") { loadMoreMissions() }
+                    .buttonStyle(.plain).disabled(grid.busy)
+            }
+        }
+        .accessibilityIdentifier("vapor.grid.missions")
+    }
+
+    private func loadMoreMissions() {
+        let source = MissionGridScope(store), client = store.client
+        Task {
+            guard source == MissionGridScope(store) else { return }
+            await model.missionGrid.load(source, nextPage: true) { try await client.missions(host: $0, after: $1) }
         }
     }
 

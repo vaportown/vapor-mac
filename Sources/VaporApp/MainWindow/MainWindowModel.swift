@@ -13,6 +13,7 @@ enum MainPane: Equatable {
     case pool
     case forum
     case sessions
+    case mission(MissionGridKey)
     case newSession
 }
 
@@ -53,10 +54,17 @@ enum MainWindowMetrics {
 @MainActor
 @Observable
 final class MainWindowModel {
+    let missionGrid = MissionGrid()
+    private var selectedMissionMode: RelayConnectionMode?
+    private var missionRefresh: UInt = 0
     var showsMissions = false
     var missionSeed: TaskRecord?
     var showsSessionHistory = false
-    var pane: MainPane = .sessions
+    var pane: MainPane = .sessions {
+        didSet {
+            if case .mission = oldValue, pane != oldValue { refreshMissions() }
+        }
+    }
     var settingsSection: MainSettingsSection = .accounts
     /// The selected cell. The panel follows it: at once for a click, Return, or a session
     /// opened from elsewhere; after 150 ms without movement for the arrow keys.
@@ -220,6 +228,42 @@ final class MainWindowModel {
         guard pendingSelection != nil else { return }
         pendingSelection = nil
         compactShowsDetail = false
+    }
+
+    func selectMission(_ key: MissionGridKey) {
+        cancelRename()
+        panelDelay?.cancel()
+        selection = nil
+        pendingSelection = nil
+        selectedMissionMode = missionGrid.scope?.mode
+        pane = .mission(key)
+        compactShowsDetail = true
+    }
+
+    func canShowMission(_ key: MissionGridKey, on source: MissionGridScope) -> Bool {
+        selectedMissionMode == source.mode && source.includes(key.host)
+    }
+
+    func reconcileMission(on source: MissionGridScope) {
+        guard case .mission(let key) = pane, !canShowMission(key, on: source) else { return }
+        compactShowsDetail = false
+        pane = .sessions
+    }
+
+    func refreshMissions() { missionRefresh &+= 1 }
+
+    func missionGridRead(on scope: MissionGridScope) -> MissionGridRead {
+        MissionGridRead(scope: scope, refresh: missionRefresh, workspaceOpen: showsMissions)
+    }
+
+    func readMissionGrid(_ request: MissionGridRead, allowed: Bool, read: @escaping MissionGrid.Read) async {
+        reconcileMission(on: request.scope)
+        guard allowed, !request.workspaceOpen else { return }
+        await missionGrid.load(request.scope, read: read)
+    }
+
+    func gridHasMissions(_ store: PoolStore) -> Bool {
+        missionGrid.scope == MissionGridScope(store) && !missionGrid.rows.isEmpty
     }
 
     /// Opens the panel on the selected cell without waiting.
@@ -453,6 +497,7 @@ final class MainWindowModel {
         }
         if compactShowsDetail {
             compactShowsDetail = false
+            if case .mission = pane { pane = .sessions }
             selection = nil
             pendingSelection = nil
             return true

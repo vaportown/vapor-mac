@@ -18,6 +18,9 @@ struct MainWindowView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private var missionScope: MissionGridScope { MissionGridScope(store) }
+    private var hasMissionRows: Bool { model.gridHasMissions(store) }
+
     var body: some View {
         GeometryReader { geo in
             let viewport = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(geo.size.width))
@@ -61,6 +64,11 @@ struct MainWindowView: View {
         .environment(\.vaporBlobSource, store.allowConnections && store.isConnected ? VaporBlobSource(client: store.client, hostId: store.state.selectedHostId) : nil)
         .ignoresSafeArea()
         .onAppear { model.syncSelection(store) }
+        .task(id: model.missionGridRead(on: missionScope)) {
+            let request = model.missionGridRead(on: missionScope)
+            let client = store.client
+            await model.readMissionGrid(request, allowed: store.allowConnections) { try await client.missions(host: $0, after: $1) }
+        }
         .onChange(of: model.ordered(store).map(\.hostIdentity)) { _, _ in
             model.syncSelection(store)
         }
@@ -86,14 +94,17 @@ struct MainWindowView: View {
     /// sessions, or recovery while offline. With none of those the grid fills the window.
     private var showsPanel: Bool {
         model.pane != .sessions || model.panelSelection != nil || model.panelPending(store) != nil
-            || !store.isConnected || store.state.filteredTasks.isEmpty
+            || !store.isConnected || (store.state.filteredTasks.isEmpty && !hasMissionRows)
     }
 
     /// A session opens beside the grid in equal halves; other panes keep the grid to the
     /// width of one column of cells. A width the person dragged the divider to replaces
     /// both, fitted to the window so neither side drops below its minimum.
     private func gridWidth(_ width: CGFloat) -> CGFloat {
-        let opensSession = model.pane == .sessions && (model.panelSelection != nil || model.panelPending(store) != nil)
+        let opensSession: Bool
+        if case .mission = model.pane { opensSession = true } else {
+            opensSession = model.pane == .sessions && (model.panelSelection != nil || model.panelPending(store) != nil)
+        }
         let automatic = opensSession ? (width / 2).rounded(.down) : MainWindowMetrics.sidebarWidth
         return CGFloat(PaneSplit.gridWidth(chosen: model.chosenGridWidth, automatic: Double(automatic), window: Double(width),
                                            minimumGrid: Double(MainWindowMetrics.sidebarWidth)))
@@ -140,7 +151,7 @@ struct MainWindowView: View {
 
     private var showsCompactSessionListRoot: Bool {
         model.pane == .sessions && !model.compactShowsDetail
-            && !(store.isConnected && store.state.filteredTasks.isEmpty)
+            && !(store.isConnected && store.state.filteredTasks.isEmpty && !hasMissionRows)
     }
 
     private var compactLayout: some View {
@@ -170,7 +181,7 @@ struct MainWindowView: View {
         HStack(spacing: 8) {
             Spacer(minLength: max(0, model.windowButtonsInset - 8))
 
-            if (model.pane == .sessions && model.compactShowsDetail) || model.pane == .newSession {
+            if model.compactShowsDetail || model.pane == .newSession {
                 Button {
                     model.closePending()
                     model.compactShowsDetail = false
@@ -198,6 +209,9 @@ struct MainWindowView: View {
             }
 
             switch model.pane {
+            case .mission:
+                stripTitle("Mission")
+                Spacer(minLength: 4)
             case .sessions:
                 if model.compactShowsDetail, let pending = model.panelPending(store) {
                     Text(pending.title)
@@ -272,7 +286,7 @@ struct MainWindowView: View {
 
     private var compactModeBar: some View {
         let selected: VaporSurfaceTab = switch model.pane {
-        case .sessions, .newSession: .sessions
+        case .sessions, .newSession, .mission: .sessions
         case .pool: .pool
         case .forum: .forum
         case .settings: .settings
@@ -297,12 +311,15 @@ struct MainWindowView: View {
     // MARK: - Strip above the detail (shares the title bar)
 
     private var showsComposerInSessions: Bool {
-        model.pane == .sessions && store.isConnected && store.state.filteredTasks.isEmpty
+        model.pane == .sessions && store.isConnected && store.state.filteredTasks.isEmpty && !hasMissionRows
     }
 
     private var detailStrip: some View {
         HStack(spacing: 8) {
             switch model.pane {
+            case .mission:
+                stripTitle("Mission")
+                Spacer()
             case .sessions:
                 if let pending = model.panelPending(store) {
                     PendingDispatchHeaderView(pending: pending, store: store, model: model)
@@ -362,6 +379,18 @@ struct MainWindowView: View {
     @ViewBuilder
     private var detail: some View {
         switch model.pane {
+        case .mission(let key):
+            if model.canShowMission(key, on: missionScope) {
+                VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: key.host,
+                                      projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired,
+                                      seed: nil, initialMission: key.id, changed: model.refreshMissions, close: {
+                    model.pane = .sessions
+                    model.compactShowsDetail = false
+                }) { task in Task { await store.focusTask(task) } }
+                .id(key)
+            } else {
+                Text("This Mission is unavailable on the selected host.").foregroundStyle(VaporTheme.inkMuted)
+            }
         case .settings:
             MainSettingsView(
                 store: store,
@@ -442,6 +471,7 @@ struct MainWindowView: View {
         let back: Hint = ([VaporShortcut.escape], "Back to sessions")
         let newSession: Hint = ([VaporShortcut.newSession], "New session")
         switch model.pane {
+        case .mission: return [close, newSession]
         case .sessions:
             if model.panelPending(store) != nil {
                 return [close, newSession]
