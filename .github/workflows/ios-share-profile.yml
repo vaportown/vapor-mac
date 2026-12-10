@@ -1,13 +1,35 @@
 name: Qualify iOS share profiles
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      inventory_only:
+        description: Read the two bundle registrations and distribution profile counts without building or exporting
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: ios-share-profile
   cancel-in-progress: false
 jobs:
+  inventory:
+    if: github.ref == 'refs/heads/main' && inputs.inventory_only
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    environment: ios-testflight
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Inspect the two bundle registrations
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: python3 scripts/ios-testflight.py share-inventory
   qualify:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && !inputs.inventory_only
+    # cost-lint: native-surface — Xcode exports and verifies both iOS distribution bundles.
     runs-on: macos-26
     timeout-minutes: 20
     environment: ios-testflight
@@ -34,7 +56,7 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          key="$RUNNER_TEMP/share-signing.p8"
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           trap 'rm -f "$key"' EXIT
           printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$key"
           unset ASC_KEY_P8_BASE64

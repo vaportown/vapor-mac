@@ -2,9 +2,13 @@
 # Copyright 2026 XTE Industries LLC
 # SPDX-License-Identifier: FSL-1.1-MIT
 
+from contextlib import redirect_stdout
+import io
 from pathlib import Path
 import runpy
 import unittest
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 
 share = runpy.run_path(str(Path(__file__).with_name("ios-share-profile.py")))
@@ -12,6 +16,32 @@ team = share["TEAM"]
 
 
 class DistributionProfileTests(unittest.TestCase):
+    def test_inventory_reports_only_exact_bundle_capabilities_and_app_store_counts(self):
+        inspect = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))["share_inventory"]
+        visited = []
+
+        def read(path):
+            url = urlsplit(path)
+            query = parse_qs(url.query)
+            visited.append(url.path)
+            if url.path == "/v1/bundleIds":
+                identifier = query["filter[identifier]"][0]
+                return {"data": [{"id": "fixture", "attributes": {"identifier": identifier}}] if identifier == share["APP"] else []}
+            if url.path == "/v1/bundleIds/fixture/bundleIdCapabilities":
+                return {"data": [{"attributes": {"capabilityType": "APP_GROUPS"}}]}
+            self.assertEqual(url.path, "/v1/bundleIds/fixture/profiles")
+            self.assertEqual(query["fields[profiles]"], ["profileState,profileType"])
+            return {"data": [{"attributes": {"profileState": "ACTIVE", "profileType": kind}}
+                             for kind in ("IOS_APP_DEVELOPMENT", "IOS_APP_STORE")]}
+
+        output = io.StringIO()
+        with patch.dict(inspect.__globals__, {"api": read}), redirect_stdout(output):
+            inspect(None)
+        self.assertEqual(len(visited), 4)
+        self.assertIn("App Groups enabled=True", output.getvalue())
+        self.assertIn("active App Store profiles=1", output.getvalue())
+        self.assertIn(share["SHARE"] + ": Apple has no matching registration.", output.getvalue())
+
     def test_store_profiles_and_signed_roles(self):
         for extension, identifier in [(False, share["APP"]), (True, share["SHARE"])]:
             ent = dict(share["entitlements"](extension), **{"application-identifier": team + "." + identifier,
