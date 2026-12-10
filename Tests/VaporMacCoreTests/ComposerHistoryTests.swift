@@ -11,6 +11,38 @@ final class ComposerHistoryTests: XCTestCase {
                    rexSession: "", state: .working, headline: "", createdAtSecs: started, updatedAtSecs: 500)
     }
 
+    func testMeaningSearchRequiresAnExplicitNonemptyRequestAndMatchingHostReceipt() throws {
+        var filter = ComposerHistoryFilter()
+        filter.query = "similar words"
+        func payload(_ request: ComposerHistoryRequest) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        }
+        let lexical = try ComposerHistoryRequest(filter: filter, cursor: nil)
+        XCTAssertNil(try payload(lexical)["hybrid"])
+        let semantic = Data(#"{"items":[],"projects":[],"used_vectors":true}"#.utf8)
+        XCTAssertThrowsError(try lexical.decodePage(semantic))
+        filter.similarMeaning = true
+        let requested = try ComposerHistoryRequest(filter: filter, cursor: nil)
+        XCTAssertEqual(try payload(requested)["hybrid"] as? Bool, true)
+        XCTAssertTrue(try requested.decodePage(semantic).usedVectors)
+        XCTAssertFalse(try requested.decodePage(Data(#"{"items":[],"projects":[],"used_vectors":false}"#.utf8)).usedVectors)
+        filter.query = "   "
+        XCTAssertNil(try payload(ComposerHistoryRequest(filter: filter, cursor: nil))["hybrid"])
+    }
+
+    func testPreparationUsesBoundedReceiptsAndStopsWithoutProgress() throws {
+        func decode(_ json: String) throws -> ComposerSearchPreparation {
+            try ComposerSearchPreparation(response: Data(json.utf8))
+        }
+        XCTAssertEqual(try decode(#"{"status":"ready","examined":8,"embedded":6}"#), .embedded(6))
+        XCTAssertEqual(try decode(#"{"status":"ready","examined":8,"embedded":0}"#), .changed)
+        XCTAssertEqual(try decode(#"{"status":"current","examined":0,"embedded":0}"#), .current)
+        XCTAssertEqual(try decode(#"{"status":"deferred_power","embedded":0}"#), .deferredPower)
+        XCTAssertThrowsError(try decode(#"{"status":"ready","examined":8,"embedded":9}"#))
+        XCTAssertThrowsError(try decode(#"{"status":"ready","examined":9,"embedded":9}"#))
+        XCTAssertThrowsError(try decode(#"{"status":"future","embedded":0}"#))
+    }
+
     func testRecentUsesSubmissionTimeAndRespectsCombinedFilters() {
         var filter = ComposerHistoryFilter()
         let records = [row("a","Mix the new track",started: 5), row("b","Tune the piano",started: 10),
