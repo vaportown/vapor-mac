@@ -9,7 +9,28 @@ public struct SpeechSegmentTranscript: Equatable, Sendable {
 
     public init(text: String, words: [SpokenWord]? = nil) {
         self.text = text
-        self.words = words
+        self.words = words.flatMap { Self.align($0, with: text) }
+    }
+
+    /// Keep timing evidence only when every recognized word has one matching range.
+    /// The transcript supplies case and punctuation when time-aligned chunks are joined.
+    private static func align(_ words: [SpokenWord], with text: String) -> [SpokenWord]? {
+        let spellings = text.split(whereSeparator: \.isWhitespace)
+        guard spellings.count == words.count else { return nil }
+        var aligned: [SpokenWord] = []
+        aligned.reserveCapacity(words.count)
+        for (word, spelling) in zip(words, spellings) {
+            guard matchKey(word.text) == matchKey(String(spelling)) else { return nil }
+            var copy = word
+            copy.text = String(spelling)
+            aligned.append(copy)
+        }
+        return aligned
+    }
+
+    private static func matchKey(_ text: String) -> String {
+        let folded = text.lowercased().filter { !$0.isPunctuation }
+        return folded.isEmpty ? text : folded
     }
 }
 

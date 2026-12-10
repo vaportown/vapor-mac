@@ -31,6 +31,21 @@ final class SegmentTranscriptionTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(words([token("▁park", 0.3, 0.4, .nan)])?.first?.confidence)
     }
 
+    func testFinalSegmentsRetainTheCompleteDecoderTextWhenTimingsArePartial() {
+        let decoderText = "Silver river, runs."
+        let silver = SpokenWord("silver", startMs: 0, endMs: 200)
+        let river = SpokenWord("river", startMs: 210, endMs: 400)
+        let runs = SpokenWord("runs", startMs: 500, endMs: 800)
+        for timings in [[silver, runs], [silver, river, river], [silver, runs, river]] {
+            let segment = SpeechSegmentTranscript(text: decoderText, words: timings)
+            XCTAssertEqual(segment.text, decoderText)
+            XCTAssertNil(segment.words)
+        }
+        let aligned = SpeechSegmentTranscript(text: decoderText, words: [silver, river, runs])
+        XCTAssertEqual(aligned.words?.map(\.text), ["Silver", "river,", "runs."])
+        XCTAssertEqual(aligned.words?.map(\.startMs), [0, 210, 500])
+    }
+
     func testServiceOnlyReturnsWordTimesOnAnExplicitFinalRequest() async throws {
         struct Decoder: TranscriberBackend {
             var modelId: String { "fixture" }
