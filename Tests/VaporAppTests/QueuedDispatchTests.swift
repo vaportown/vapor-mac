@@ -24,7 +24,7 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let path = request.url?.path ?? ""
-        var status = 500
+        var status = path.hasSuffix("/v2/meta") ? 404 : 500
         var body = Data(#"{"error":"rex is not running"}"#.utf8)
         if path == "/api/relay/v1/dispatch", let (ok, n) = Self.fixture.next(), ok {
             status = 200

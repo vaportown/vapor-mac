@@ -59,10 +59,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     #if DEBUG
     private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested && !SpeechServiceJourney.isRequested, marksURL: SessionMarksStore.appURL(),
                                   pendingDispatchesURL: PendingDispatchStore.appURL(),
-                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()))
+                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()),
+                                  modelDefaults: MenuBarJourney.isRequested || SpeechServiceJourney.isRequested ? nil : .standard)
     #else
     private let store = PoolStore(marksURL: SessionMarksStore.appURL(), pendingDispatchesURL: PendingDispatchStore.appURL(),
-                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()))
+                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()), modelDefaults: .standard)
     #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
     private var statusItem: NSStatusItem?
@@ -421,6 +422,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             // Escape pauses listening before it closes a menu or the panel. It never discards.
             if event.keyCode == 53, self.store.speechEscape() {
+                return nil
+            }
+            if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command, event.charactersIgnoringModifiers == "/" {
+                self.store.openModelPicker(in: self.overlayCoordinator)
                 return nil
             }
             if self.overlayCoordinator.handleKeyDown(event) {

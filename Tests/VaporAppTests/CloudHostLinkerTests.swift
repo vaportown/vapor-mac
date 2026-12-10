@@ -23,6 +23,18 @@ final class CloudHostLinkerTests: XCTestCase {
     }
 
     @MainActor
+    func testLargePromptCannotBlockTheMainActorOrItsDeadline() async {
+        do {
+            _ = try await CloudHostLinker.run(executable: "/bin/sleep", arguments: ["30"],
+                                              input: Data(repeating: 42, count: 512 * 1024), endpoint: .defaultLocal,
+                                              timeout: .milliseconds(50), modelDispatch: true)
+            XCTFail("The CLI did not read the prompt before its deadline.")
+        } catch {
+            XCTAssertEqual(error as? VaporClientError, .requestTimedOut(.localDaemon))
+        }
+    }
+
+    @MainActor
     func testExcessiveCLIOutputIsBounded() async {
         do {
             _ = try await CloudHostLinker.run(executable: "/bin/dd", arguments: ["if=/dev/zero", "bs=65536", "count=65"],

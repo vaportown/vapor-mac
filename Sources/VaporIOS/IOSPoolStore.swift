@@ -84,6 +84,10 @@ final class IOSPoolStore {
     private var authGeneration = UUID()
     private var inFlightCount = 0
 
+    var modelPreference: SessionModelPreference {
+        didSet { if !isPreview { modelPreference.save(in: .standard) } }
+    }
+
     var isSignedIn: Bool {
         guard let cloudToken else { return false }
         return !cloudToken.isEmpty
@@ -103,6 +107,7 @@ final class IOSPoolStore {
     }
 
     init() {
+        self.modelPreference = SessionModelPreference(defaults: .standard)
         self.isPreview = false
         // Fail fast offline and require TLS 1.3 minimum for system post-quantum key exchange.
         self.session = URLSession(configuration: VaporClient.makeRelaySessionConfiguration())
@@ -124,6 +129,7 @@ final class IOSPoolStore {
 
     #if DEBUG
     init(preview scenario: IOSPreviewScenario) {
+        self.modelPreference = .init()
         self.isPreview = true
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [IOSPreviewNetworkBlocker.self]
@@ -644,27 +650,23 @@ final class IOSPoolStore {
         prompt: String,
         project: String?,
         hostId: String?,
-        provider: ProviderKind
+        route: SessionModelPreference
     ) async -> Bool {
-        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+        guard ComposerPrompt.canSubmit(text: prompt, attachments: []) else { return false }
 
         let target = client
         beginBusy()
         defer { endBusy() }
         do {
-            let req = DispatchRequest(
-                prompt: trimmed,
-                project: project,
-                cwd: nil,
-                provider: provider,
-                hostId: hostId
-            )
+            let host = hostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+            let selected = try await target.routeForDispatch(route, hostId: host)
+            guard !Task.isCancelled, target.mode == client.mode else { return false }
+            let req = DispatchRequest(prompt: prompt, project: project, hostId: host, route: selected)
             let resp = try await target.dispatchTask(req)
             guard !Task.isCancelled, target.mode == client.mode else { return false }
             recordTaskMutation()
             let now = UInt64(Date().timeIntervalSince1970)
-            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(resp.task), nowSecs: now, hostId: hostId)
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(resp.task), nowSecs: now, hostId: host)
             refreshAll()
             return true
         } catch {

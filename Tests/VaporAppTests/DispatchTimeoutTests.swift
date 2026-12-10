@@ -44,7 +44,8 @@ private final class UnansweredProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let status: Int
-        switch Self.fixture.next(request.url?.path ?? "") {
+        let reply: Reply = request.url?.path.hasSuffix("/v2/meta") == true ? .status(404) : Self.fixture.next(request.url?.path ?? "")
+        switch reply {
         case .timeout:
             client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
             return

@@ -23,7 +23,7 @@ private final class RemoteAttachmentProtocol: URLProtocol, @unchecked Sendable {
         Self.fixture.record(path)
         let local = request.url?.host == "127.0.0.1" && path == "/v1/hosts"
         let body = local ? Data(#"[{"host_id":"host_this_mac","name":"This Mac","online":true,"last_seen_secs":1,"project_count":0,"active_tasks":0}]"#.utf8) : Data("{}".utf8)
-        let response = HTTPURLResponse(url: request.url!, statusCode: local ? 200 : 500, httpVersion: "HTTP/1.1",
+        let response = HTTPURLResponse(url: request.url!, statusCode: local ? 200 : (path.hasSuffix("/v2/meta") ? 404 : 500), httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         client?.urlProtocol(self, didLoad: body)
@@ -48,7 +48,7 @@ final class RemoteAttachmentTests: XCTestCase {
         let (store, session) = makeStore(selectedHost: "host_this_mac")
         defer { session.invalidateAndCancel() }
         await store.dispatchTask()
-        XCTAssertEqual(RemoteAttachmentProtocol.fixture.relayPaths, ["/api/relay/v1/dispatch"])
+        XCTAssertEqual(RemoteAttachmentProtocol.fixture.relayPaths, ["/api/relay/v2/meta", "/api/relay/v1/dispatch"])
     }
 
     @MainActor
@@ -56,7 +56,7 @@ final class RemoteAttachmentTests: XCTestCase {
         let (store, session) = makeStore(selectedHost: nil)
         defer { session.invalidateAndCancel() }
         await store.dispatchTask()
-        XCTAssertEqual(RemoteAttachmentProtocol.fixture.relayPaths, ["/api/relay/v1/dispatch"])
+        XCTAssertEqual(RemoteAttachmentProtocol.fixture.relayPaths, ["/api/relay/v2/meta", "/api/relay/v1/dispatch"])
     }
 
     @MainActor

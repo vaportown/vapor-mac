@@ -285,7 +285,9 @@ struct QueuedDispatchRow: View {
                     .accessibilityHidden(showsActions)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    VaporProviderIcon(provider: pending.provider, size: 10, tint: VaporTheme.providerColor(pending.provider))
+                    if let provider = pending.route?.choice.provider ?? pending.provider {
+                        VaporProviderIcon(provider: provider, size: 10, tint: VaporTheme.providerColor(provider))
+                    }
                     LiveClock(store: store) { now in
                         Text(pending.metaLine(nowSecs: now, sessionsListed: store.sessionsCurrent,
                                               candidateListed: store.candidateListed(pending)))

@@ -110,7 +110,15 @@ final class PoolStore {
     /// A system file chooser is open: the panel must stay up while the person uses it.
     var attachmentChooser: NSOpenPanel?
     var isChoosingFiles: Bool { attachmentChooser != nil }
-    var selectedProvider: ProviderKind = .claude
+    /// A targeted action such as “New session with this account” retains its provider.
+    var selectedProvider: ProviderKind?
+    @ObservationIgnored private let modelDefaults: UserDefaults?
+    var modelPreference: SessionModelPreference {
+        didSet {
+            selectedProvider = nil
+            if let modelDefaults { modelPreference.save(in: modelDefaults) }
+        }
+    }
     var shouldFocusPrompt = false
     var isInlineAddExpanded = false
     var nowSecs: UInt64 = UInt64(Date().timeIntervalSince1970)
@@ -407,7 +415,9 @@ final class PoolStore {
          pendingDispatchesURL: URL? = nil, relaunchDraftURL: URL? = nil,
          appBuild: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
          launchedAt: Date = Date(), notificationDefaults: UserDefaults = .standard,
-         rexPresenter: RexPresenter = .live) {
+         modelDefaults: UserDefaults? = nil, rexPresenter: RexPresenter = .live) {
+        self.modelDefaults = modelDefaults
+        self.modelPreference = modelDefaults.map(SessionModelPreference.init(defaults:)) ?? .init()
         let env = environment ?? ProcessInfo.processInfo.environment
         let defaults = UserDefaults.standard
         let homeDir = NSHomeDirectory()
@@ -590,7 +600,7 @@ final class PoolStore {
     private func listedSessions(withPrompt prompt: String) -> Set<String>? {
         guard sessionsCurrent else { return nil }
         return Set(state.tasks.lazy
-            .filter { $0.prompt.trimmingCharacters(in: .whitespacesAndNewlines) == prompt }
+            .filter { PendingDispatchLedger.samePrompt($0.prompt, prompt) }
             .map(\.hostIdentity))
     }
 
@@ -1302,12 +1312,14 @@ final class PoolStore {
             // The daemon picks the project: from an @name at the start, or the prompt's words.
             project: nil,
             provider: selectedProvider,
+            route: selectedProvider == nil ? modelPreference : nil,
             hostId: state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil),
             connection: connectionMode.connectionKey,
             knownSessions: listedSessions(withPrompt: prompt),
             createdAtSecs: UInt64(Date().timeIntervalSince1970)
         )
         pendingDispatches.enqueue(pending)
+        selectedProvider = nil
         dispatchPrompt = ""
         composerAttachments = []
         recorder.record(level: .info, event: "dispatch_queued", detail: "row=\(pending.id)")
@@ -1336,6 +1348,8 @@ final class PoolStore {
         guard canEditFailedDispatch, let pending = pendingDispatches.remove(id) else { return false }
         dispatchPrompt = pending.composerText
         composerAttachments = pending.attachments
+        if let route = pending.route { modelPreference = route }
+        selectedProvider = pending.provider
         promptFocusRequest &+= 1
         return true
     }
@@ -1369,14 +1383,35 @@ final class PoolStore {
                 }
                 target = thisMac
             }
+            var route: SessionModelPreference?
+            if let selected = pending.route {
+                do {
+                    route = try await destination.routeForDispatch(selected, hostId: target)
+                } catch {
+                    // Only the read ran. Keep a recoverable draft, even if the meta request timed out.
+                    pendingDispatches.fail(pending.id, message: error.localizedDescription, cause: .refused)
+                    if destination.mode == connectionMode, editFailedDispatch(pending.id) { errorMessage = error.localizedDescription }
+                    return
+                }
+                guard destination.mode == connectionMode, !Task.isCancelled else {
+                    pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
+                    return
+                }
+            }
             let req = DispatchRequest(
                 prompt: pending.prompt,
                 project: pending.project,
                 cwd: nil,
                 provider: pending.provider,
-                hostId: target
+                hostId: target,
+                route: route
             )
-            let resp = try await destination.dispatchTask(req)
+            let resp: DispatchResponse
+            if let route, case .local(let endpoint) = destination.mode {
+                resp = try await NativeModelDispatch.start(req, route: route, endpoint: endpoint)
+            } else {
+                resp = try await destination.dispatchTask(req)
+            }
             var task = resp.task
             if task.hostId == nil { task.hostId = target }
             // The person switched to another daemon meanwhile. The reply named the
@@ -1394,7 +1429,7 @@ final class PoolStore {
             recorder.record(
                 level: .info,
                 event: "dispatch_task",
-                detail: "id=\(task.id) provider=\(pending.provider.rawValue)",
+                detail: "id=\(task.id) provider=\(task.provider.rawValue)",
                 ms: Int(Date().timeIntervalSince(start) * 1000)
             )
             // The main window follows the new session only while the person is not
@@ -1435,6 +1470,9 @@ final class PoolStore {
             }
             let cause = Self.dispatchFailureCause(error)
             pendingDispatches.fail(pending.id, message: message, cause: cause, tasks: state.tasks)
+            if pending.route != nil, case VaporClientError.httpError(422, _) = error, editFailedDispatch(pending.id) {
+                errorMessage = message
+            }
             // The session the row was shown as is free: an unanswered row may take it.
             reconcileDispatches()
             recorder.record(level: .error, event: "dispatch_task_failed", detail: "cause=\(cause.rawValue) \(message)",

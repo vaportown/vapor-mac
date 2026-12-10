@@ -168,22 +168,7 @@ enum SnapshotRenderer {
                     browserTabs: []
                 )
                 let coordinator = VaporOverlayCoordinator()
-                coordinator.open(
-                    id: "dispatch.provider",
-                    anchorRect: CGRect(x: 84, y: 48, width: 78, height: 22),
-                    minWidth: 132,
-                    maxWidth: 170,
-                    alignment: .leading,
-                    items: DispatchBar.providers.map { provider in
-                        VaporMenuItem(
-                            id: "provider.\(provider.rawValue)",
-                            title: provider.displayName,
-                            providerIcon: provider,
-                            isSelected: store.selectedProvider == provider,
-                            action: {}
-                        )
-                    }
-                )
+                store.openModelPicker(in: coordinator)
                 return AnyView(makeRoot(store: store, overlayCoordinator: coordinator))
             }),
             ("10-onboarding-no-daemon.png", {
@@ -971,7 +956,6 @@ enum SnapshotRenderer {
         store.page = page
         store.dispatchPrompt = dispatchPrompt
         store.localDaemonPath = "/usr/local/bin/vapord"
-        store.selectedProvider = .claude
         store.daemonVersion = daemonVersion
         store.sessionsLoaded = true
         store.state = PoolState(

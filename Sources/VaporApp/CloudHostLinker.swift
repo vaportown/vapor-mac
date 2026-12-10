@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import Darwin
 import Foundation
 import VaporMacCore
 
@@ -16,6 +17,11 @@ enum CloudHostLinker {
 
     static func runInstalledCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint) async throws -> Data {
         try await run(executable: installedCLI(), arguments: arguments, input: input, endpoint: endpoint)
+    }
+
+    static func runModelCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint) async throws -> Data {
+        let executable = try installedCLI()
+        return try await run(executable: executable, arguments: arguments, input: input, endpoint: endpoint, modelDispatch: true)
     }
 
     private static func installedCLI() throws -> String {
@@ -42,8 +48,8 @@ enum CloudHostLinker {
         }
     }
 
-    static func run(executable: String, arguments: [String], input: Data = Data(), endpoint: DaemonEndpoint, timeout: Duration = .seconds(20), onLaunch: ((Int32) -> Void)? = nil) async throws -> Data {
-        let command = CloudHostCommand(executable: executable, arguments: arguments, input: input, endpoint: endpoint, onLaunch: onLaunch)
+    static func run(executable: String, arguments: [String], input: Data = Data(), endpoint: DaemonEndpoint, timeout: Duration = .seconds(20), modelDispatch: Bool = false, onLaunch: ((Int32) -> Void)? = nil) async throws -> Data {
+        let command = CloudHostCommand(executable: executable, arguments: arguments, input: input, endpoint: endpoint, modelDispatch: modelDispatch, onLaunch: onLaunch)
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await command.run(timeout: timeout)
@@ -64,6 +70,8 @@ private final class CloudHostCommand {
     private let stdin = Pipe()
     private let stdout = Pipe()
     private let input: Data
+    private let modelDispatch: Bool
+    private var writer: DispatchIO?
     private let onLaunch: ((Int32) -> Void)?
     private var continuation: CheckedContinuation<Data, any Error>?
     private var timer: Task<Void, Never>?
@@ -72,7 +80,7 @@ private final class CloudHostCommand {
     private var exitStatus: Int32?
     private var output: Data?
 
-    init(executable: String, arguments: [String], input: Data, endpoint: DaemonEndpoint, onLaunch: ((Int32) -> Void)?) {
+    init(executable: String, arguments: [String], input: Data, endpoint: DaemonEndpoint, modelDispatch: Bool, onLaunch: ((Int32) -> Void)?) {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         var environment = ProcessInfo.processInfo.environment
@@ -81,6 +89,7 @@ private final class CloudHostCommand {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
+        self.modelDispatch = modelDispatch
         self.input = input
         self.onLaunch = onLaunch
     }
@@ -101,14 +110,27 @@ private final class CloudHostCommand {
                     Task { @MainActor in self?.received(result) }
                 }
                 onLaunch?(process.processIdentifier)
-                try stdin.fileHandleForWriting.write(contentsOf: input)
-                try stdin.fileHandleForWriting.close()
+                writer = Self.writeInput(input, to: stdin.fileHandleForWriting)
                 timer = Task { [weak self] in
                     do { try await Task.sleep(for: timeout) } catch { return }
-                    self?.stop(CloudHostLinker.failure("Connecting this Mac timed out. Try again."))
+                    guard let self else { return }
+                    stop(modelDispatch ? VaporClientError.requestTimedOut(.localDaemon) : CloudHostLinker.failure("Connecting this Mac timed out. Try again."))
                 }
             } catch { stop(error) }
         }
+    }
+
+    private nonisolated static func writeInput(_ input: Data, to handle: FileHandle) -> DispatchIO {
+        let queue = DispatchQueue(label: "town.vapor.mac.cli-input")
+        _ = fcntl(handle.fileDescriptor, F_SETNOSIGPIPE, 1)
+        let channel = DispatchIO(type: .stream, fileDescriptor: handle.fileDescriptor, queue: queue) { _ in try? handle.close() }
+        let data = input.withUnsafeBytes { DispatchData(bytes: $0) }
+        channel.write(offset: 0, data: data, queue: queue) { done, _, _ in
+            // An older CLI may reject the flags before reading stdin. Its exit and
+            // structured response determine the result even after a broken pipe.
+            if done { channel.close() }
+        }
+        return channel
     }
 
     func cancel() { stop(CancellationError()) }
@@ -116,6 +138,7 @@ private final class CloudHostCommand {
     private func stop(_ error: any Error) {
         guard stopped == nil else { return }
         stopped = error
+        writer?.close(flags: .stop)
         drain?.cancel()
         if process.isRunning { process.terminate() }
         else if continuation != nil { finish(.failure(error)) }
@@ -130,7 +153,7 @@ private final class CloudHostCommand {
     private func received(_ result: Result<Data, CLIOutputDrain.Failure>) {
         guard continuation != nil, stopped == nil else { return }
         switch result {
-        case .failure(let error): stop(error)
+        case .failure(let error): stop(modelDispatch ? VaporClientError.requestTimedOut(.localDaemon) : error)
         case .success(let bytes):
             output = bytes
             completeIfReady()
@@ -140,7 +163,11 @@ private final class CloudHostCommand {
     private func completeIfReady() {
         guard let status = exitStatus, let output else { return }
         guard status == 0 else {
-            finish(.failure(CloudHostLinker.failure("Could not connect this Mac. Update the Vapor CLI and try again.")))
+            if modelDispatch {
+                finish(.failure(NativeModelDispatch.refusal(in: output) ?? VaporClientError.requestTimedOut(.localDaemon)))
+            } else {
+                finish(.failure(CloudHostLinker.failure("Could not connect this Mac. Update the Vapor CLI and try again.")))
+            }
             return
         }
         finish(.success(output))

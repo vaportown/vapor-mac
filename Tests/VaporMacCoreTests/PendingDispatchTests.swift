@@ -98,6 +98,15 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertTrue(ledger.aliases.isEmpty)
     }
 
+    func testLegacyTrimmedReceiptsMatchOnlyWholeDrafts() {
+        let draft = "    code block\n  second line\n\n"
+        let stored = "code block\n  second line"
+        XCTAssertTrue(PendingDispatchLedger.samePrompt(stored, draft))
+        XCTAssertTrue(PendingDispatchLedger.samePrompt(draft, stored))
+        XCTAssertFalse(PendingDispatchLedger.samePrompt("code block\nsecond line", draft))
+        XCTAssertFalse(PendingDispatchLedger.samePrompt("  code block\n  second line", draft))
+    }
+
     func testIdenticalPromptsStayTwoRowsMatchedInOrder() {
         var ledger = PendingDispatchLedger()
         let a = queued("run tests", at: 1_000, id: "a")

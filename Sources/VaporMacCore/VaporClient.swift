@@ -476,13 +476,27 @@ public struct VaporClient: Sendable {
     }
 
     /// `GET /v2/meta` (C6). Nil from a daemon too old to serve it.
-    public func fetchFeatures() async throws -> DaemonFeatures? {
+    public func fetchFeatures(hostId: String? = nil) async throws -> DaemonFeatures? {
         do {
-            let features: DaemonFeatures = try await sendDecoded(method: "GET", path: "/v2/meta")
+            let features: DaemonFeatures = try await sendDecoded(method: "GET", path: "/v2/meta", queryItems: hostQuery(hostId))
             return features
         } catch VaporClientError.httpError(let statusCode, _) where statusCode == 404 || statusCode == 405 {
             return nil
         }
+    }
+
+    /// Negotiate before sending a prompt. A failed read is always safe to retry manually.
+    public func routeForDispatch(_ selection: SessionModelPreference, hostId: String?) async throws -> SessionModelPreference? {
+        if mode.isCloudRelay, hostId == nil {
+            // “All Macs” lets the relay place a normal automatic session. An explicit
+            // request needs one identity for both capability discovery and the write.
+            guard selection == SessionModelPreference() else {
+                throw VaporClientError.httpError(statusCode: 422, message: "Choose a Mac host for this model selection.")
+            }
+            return nil
+        }
+        let features = try await fetchFeatures(hostId: hostId)
+        return try selection.dispatchRoute(features: features)
     }
 
     public func fetchHosts() async throws -> [HostSummary] {
@@ -518,8 +532,19 @@ public struct VaporClient: Sendable {
     }
 
     public func dispatchTask(_ request: DispatchRequest) async throws -> DispatchResponse {
-        let body = try JSONEncoder().encode(request)
-        return try await sendDecoded(method: "POST", path: "/v1/dispatch", body: body)
+        if request.route != nil {
+            guard mode.isCloudRelay, request.provider == nil, let host = request.hostId, !host.isEmpty else {
+                throw VaporClientError.invalidURL
+            }
+            let body = try JSONEncoder().encode(request)
+            do {
+                return try await sendDecoded(method: "POST", path: "/v2/dispatch", queryItems: hostQuery(host), body: body)
+            } catch is DecodingError {
+                // The host accepted the write, but its receipt cannot identify a session.
+                throw VaporClientError.requestTimedOut(mode.route)
+            }
+        }
+        return try await sendDecoded(method: "POST", path: "/v1/dispatch", body: JSONEncoder().encode(request))
     }
 
     /// Shows a session in Rex. The daemon answers 409 when a later request for another
