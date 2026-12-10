@@ -129,7 +129,8 @@ targets.append(
 targets.append(.testTarget(name: "VaporMLTests", dependencies: ["VaporML", "VaporMacCore", "ClefHalfPrecision"]))
 // The XPC adapter over an anonymous listener in this process: no launchd, no service launch.
 targets.append(.testTarget(name: "VaporSpeechXPCTests", dependencies: ["VaporSpeechXPC", "VaporSpeech"]))
-targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC"]))
+targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC"],
+                           resources: [.copy("MediaFixtures")]))
 #endif
 
 // Keep diagnostics strict on shipped Swift sources and their tests. Passing

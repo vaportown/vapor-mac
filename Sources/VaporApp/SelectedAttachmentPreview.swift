@@ -13,6 +13,7 @@ import VaporUI
 enum SelectedAttachmentPreview {
     case text(String, truncated: Bool)
     case image(CGImage)
+    case media(SelectedMediaSource)
     case unavailable(String)
 
     private static let textLimit = 256 * 1024
@@ -24,7 +25,7 @@ enum SelectedAttachmentPreview {
         return revision(info)
     }
 
-    private static func revision(_ info: stat) -> ComposerAttachment.FileRevision? {
+    static func revision(_ info: stat) -> ComposerAttachment.FileRevision? {
         guard info.st_mode & S_IFMT == S_IFREG else { return nil }
         return .init(device: Int64(info.st_dev), inode: info.st_ino, bytes: info.st_size,
                      modifiedSeconds: Int64(info.st_mtimespec.tv_sec), modifiedNanoseconds: Int64(info.st_mtimespec.tv_nsec))
@@ -43,6 +44,10 @@ enum SelectedAttachmentPreview {
         }
         let ext = URL(fileURLWithPath: attachment.path).pathExtension.lowercased()
         let type = UTType(filenameExtension: ext)
+        if let type, type.conforms(to: .movie) || type.conforms(to: .audio) {
+            return SelectedMediaSource.open(handle: handle, attachment: attachment, type: type)
+                .map(Self.media) ?? .unavailable("This audio or video format could not be previewed.")
+        }
         let isImage = attachment.kind == .image || type?.conforms(to: .image) == true
         let isText = attachment.kind == .text || type?.conforms(to: .text) == true || ext.isEmpty
             || ["rs", "toml", "yaml", "yml", "json", "jsonl", "md", "log", "csv", "sql", "sh", "go", "tsx", "jsx"].contains(ext)
@@ -117,6 +122,8 @@ struct SelectedAttachmentSheet: View {
                 if truncated { Text("Showing the first 256 KiB.").font(VaporFont.regular(12)) }
             case .image(let image):
                 Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .media(let source):
+                SelectedMediaPlayer(source: source)
             case .unavailable(let message):
                 Text(message).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             case nil:
