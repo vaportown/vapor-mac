@@ -122,6 +122,7 @@ python3 scripts/test-codeql-semantics.py
 python3 scripts/test-codeql-database-publisher.py
 python3 scripts/test-browser-helper.py
 python3 scripts/test-cut-release.py
+python3 scripts/test-speech-model-release.py
 python3 scripts/test-stage-browser-release.py
 python3 scripts/test-check-budgets.py
 python3 scripts/check-capture-entries.py
