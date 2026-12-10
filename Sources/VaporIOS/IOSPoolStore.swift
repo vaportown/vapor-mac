@@ -104,12 +104,8 @@ final class IOSPoolStore {
 
     init() {
         self.isPreview = false
-        let config = URLSessionConfiguration.default
-        // Fail fast offline: waiting for connectivity holds the request (and the busy
-        // spinner) until the resource timeout, which defaults to seven days.
-        config.waitsForConnectivity = false
-        config.timeoutIntervalForRequest = 15
-        self.session = URLSession(configuration: config)
+        // Fail fast offline and require TLS 1.3 minimum for system post-quantum key exchange.
+        self.session = URLSession(configuration: VaporClient.makeRelaySessionConfiguration())
         self.recorder = FlightRecorder(logFileURL: FlightRecorder.defaultLogFileURL())
         self.cloudToken = KeychainTokenStore().load()
         let expectedToken = self.cloudToken

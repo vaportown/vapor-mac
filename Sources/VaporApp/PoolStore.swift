@@ -461,10 +461,7 @@ final class PoolStore {
 
         self.notificationDefaults = notificationDefaults
         self.notificationsEnabled = NotificationPreference.load(from: notificationDefaults)
-        let config = URLSessionConfiguration.default
-        config.waitsForConnectivity = false
-        config.timeoutIntervalForRequest = 15
-        self.session = session ?? URLSession(configuration: config)
+        self.session = session ?? URLSession(configuration: VaporClient.makeRelaySessionConfiguration())
         self.useNativeTransport = session == nil && allowConnections
         self.openVerificationURL = openVerificationURL ?? { NSWorkspace.shared.open($0) }
         self.allowConnections = allowConnections

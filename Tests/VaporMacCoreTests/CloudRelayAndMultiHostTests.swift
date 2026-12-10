@@ -363,4 +363,13 @@ final class CloudRelayAndMultiHostTests: XCTestCase {
         let body409 = Data(#"{"error":"active leases","active_sessions":3}"#.utf8)
         XCTAssertEqual(VaporClient.classifyHTTPError(statusCode: 409, data: body409), .conflict(activeSessions: 3))
     }
+
+    func testRelaySessionConfigurationEnforcesTLS13ForPostQuantumHandshake() {
+        let config = VaporClient.makeRelaySessionConfiguration()
+        XCTAssertFalse(config.waitsForConnectivity)
+        XCTAssertEqual(config.timeoutIntervalForRequest, 15)
+        #if canImport(Security)
+        XCTAssertEqual(config.tlsMinimumSupportedProtocolVersion, .TLSv13)
+        #endif
+    }
 }
