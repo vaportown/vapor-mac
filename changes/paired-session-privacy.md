@@ -1,0 +1,2 @@
+- Vapor includes the SQLite engine it needs at startup on macOS 14 and 15.
+- The paired-device sync engine removes prompts, local folders, automatic titles and private plugin details from queued session updates before sending them.
