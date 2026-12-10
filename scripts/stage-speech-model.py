@@ -42,8 +42,14 @@ SILERO = Model("silero-vad", "Silero voice activity model", "FluidInference/sile
     ("ONNX-LICENSE.txt", "https://huggingface.co/onnx-community/silero-vad/resolve/e71cae966052b992a7eca6b17738916ce0eca4ec/LICENSE",
      1075, "2e63e9a38b6e8fc0c7bc37ce174caca1862870856c6daf5697cfb785e925520b"),
 ))
-MODELS = {model.name: model for model in (PARAKEET, SILERO)}
-SILERO_LICENSE = "https://raw.githubusercontent.com/snakers4/silero-vad/7e30209a3e901f9842f81b225f3e93d8199902b1/LICENSE"
+KEYWORDS = Model("parakeet-keywords", "Parakeet English keyword model", "FluidInference/parakeet-ctc-110m-coreml",
+                 "accdafd8cf8a2ff1cabe3c11e54416b405d409aa", "CC-BY-4.0 AND Apache-2.0",
+                 ROOT / "release/speech/parakeet-keywords/NOTICE.md", ())
+MODELS = {model.name: model for model in (PARAKEET, SILERO, KEYWORDS)}
+SOURCE_OVERRIDES = {
+    ("silero-vad", "LICENSE.txt"): "https://raw.githubusercontent.com/snakers4/silero-vad/7e30209a3e901f9842f81b225f3e93d8199902b1/LICENSE",
+    ("parakeet-keywords", "NVIDIA.md"): "https://huggingface.co/nvidia/parakeet-tdt_ctc-110m/resolve/431a349f3051ab85c22b9b7a2741b5fe77065665/README.md",
+}
 
 
 def parakeet_files():
@@ -69,21 +75,22 @@ def parakeet_files():
 def inventory(model=PARAKEET):
     if model == PARAKEET:
         return parakeet_files()
-    manifest = json.loads((ROOT / "Sources/VaporML/Resources/silero-vad.json").read_text())
+    manifest = json.loads((ROOT / "Sources/VaporML/Resources" / f"{model.name}.json").read_text())
     if manifest["repository"] != model.repository or manifest["revision"] != model.revision:
-        raise ValueError("The native voice activity revision differs from its publisher")
+        raise ValueError("The native model revision differs from its publisher")
     entries = []
     for file in manifest["files"]:
         path = file["path"]
         if (not re.fullmatch(r"[A-Za-z0-9._/-]+", path) or any(part in ("", ".", "..") for part in path.split("/"))
                 or not 0 < file["bytes"] < 2**31 or not re.fullmatch(r"[a-f0-9]{64}", file["sha256"])):
-            raise ValueError("Invalid voice activity manifest entry")
+            raise ValueError("Invalid native model manifest entry")
         name = path.replace("/", "--")
         if file["url"] != f"https://github.com/vaportown/vapor-mac/releases/download/{model.tag}/{name}":
-            raise ValueError("Unexpected voice activity download source")
+            raise ValueError("Unexpected native model download source")
         entries.append(dict(path=path, bytes=file["bytes"], sha256=file["sha256"], asset=name))
-    if len(entries) != 7 or len({f["asset"].lower() for f in entries}) != 7:
-        raise ValueError("Unexpected voice activity model files")
+    count = {SILERO.name: 7, KEYWORDS.name: 16}[model.name]
+    if len(entries) != count or len({f["asset"].lower() for f in entries}) != count:
+        raise ValueError("Unexpected native model files")
     return entries
 
 
@@ -109,9 +116,10 @@ def copy_verified(source, destination, size, expected):
 def fetch(root, path, model):
     if root is not None:
         return (root / path).open("rb")
-    if model == SILERO and path == "LICENSE.txt":
-        return urlopen(SILERO_LICENSE, timeout=90)
-    return urlopen(f"https://huggingface.co/{model.repository}/resolve/{model.revision}/{path}", timeout=90)
+    if model == KEYWORDS and path in ("CC-BY-4.0.txt", "Apache-2.0.txt"):
+        return (model.notice.parent / path).open("rb")
+    source = SOURCE_OVERRIDES.get((model.name, path), f"https://huggingface.co/{model.repository}/resolve/{model.revision}/{path}")
+    return urlopen(source, timeout=90)
 
 
 def stage(destination, local=None, model=PARAKEET):
