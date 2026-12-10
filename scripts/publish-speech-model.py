@@ -87,13 +87,15 @@ def publish(directory, sha):
     if item is None or item["tag_name"] != TAG:
         raise ValueError("Could not identify the model release")
     if item["draft"]:
+        if item["prerelease"]:
+            raise ValueError("An existing prerelease draft does not match this stable model")
         if item["target_commitish"] != sha or any(ref["object"]["sha"] != sha for ref in refs):
             raise ValueError("Existing draft or tag belongs to another source")
         for name in missing_assets(expected, list_items(f"releases/{item['id']}/assets")):
             gh("release", "upload", TAG, str(directory / name), "--repo", REPO)
         if missing_assets(expected, list_items(f"releases/{item['id']}/assets")):
             raise ValueError("Draft is incomplete")
-        gh("release", "edit", TAG, "--draft=false", "--latest=false", "--repo", REPO)
+        gh("release", "edit", TAG, "--draft=false", "--prerelease=false", "--latest=false", "--repo", REPO)
     published = api(f"releases/{item['id']}")
     if (published["tag_name"] != TAG or published["draft"] or published["prerelease"] or not published.get("immutable")
             or missing_assets(expected, list_items(f"releases/{item['id']}/assets"))):

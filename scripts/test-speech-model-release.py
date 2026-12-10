@@ -40,7 +40,7 @@ class SpeechModelReleaseTests(unittest.TestCase):
         source = "a" * 40
         expected = {"one": (1, "1"), "two": (2, "2")}
         assets = [{"name": "one", "state": "uploaded", "size": 1, "digest": "sha256:1"}]
-        draft = {"id": 7, "tag_name": PUBLISH["TAG"], "draft": True, "target_commitish": source}
+        draft = {"id": 7, "tag_name": PUBLISH["TAG"], "draft": True, "prerelease": True, "target_commitish": source}
         calls = []
 
         def api(path):
@@ -65,11 +65,16 @@ class SpeechModelReleaseTests(unittest.TestCase):
             if args[:2] == ("release", "edit"):
                 self.assertEqual(len(assets), 2)
                 self.assertIn("--latest=false", args)
+                self.assertIn("--prerelease=false", args)
                 draft["draft"] = False
 
         scope = PUBLISH["publish"].__globals__
         with patch.dict(scope, dict(gh=gh, release=lambda: draft, api=api, list_items=lambda _: assets,
                                     staged_assets=lambda _: expected)):
+            with self.assertRaisesRegex(ValueError, "prerelease draft"):
+                PUBLISH["publish"](Path("/stage"), source)
+            self.assertEqual(calls, [])
+            draft["prerelease"] = False
             PUBLISH["publish"](Path("/stage"), source)
             self.assertEqual(sum(c[:2] == ("release", "upload") for c in calls), 1)
             self.assertEqual(calls[-1][:2], ("release", "verify"))
