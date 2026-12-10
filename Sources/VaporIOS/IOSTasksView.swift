@@ -10,6 +10,7 @@ import VaporUI
 
 struct IOSTasksView: View {
     let store: IOSPoolStore
+    @State private var fieldVisible = false
     @State private var showHistory = false
     @State private var showMissions = false
     @State private var missionSeed: TaskRecord?
@@ -63,6 +64,8 @@ struct IOSTasksView: View {
                     sessionList(width: width)
                 }
             }
+            .environment(\.vaporFieldWindowWidth, width)
+            .onPreferenceChange(VaporFieldVisible.self) { fieldVisible = $0 }
             .frame(width: width, height: geometry.size.height, alignment: .topLeading)
             .background(VaporTheme.panelBg)
         }
@@ -107,7 +110,9 @@ struct IOSTasksView: View {
         let sidebar = CGFloat(VaporSurfaceTokens.sidebarPoints)
         switch panel {
         case .none: return width
-        case .session: return max(sidebar, (width / 2).rounded(.down))
+        case .session:
+            let columns: CGFloat = fieldVisible && width >= FieldPanelLayout.wideWidth ? 3 : 2
+            return max(sidebar, (width / columns).rounded(.down))
         case .newSession, .pane: return sidebar
         }
     }
@@ -147,7 +152,7 @@ struct IOSTasksView: View {
                 }
             })
             VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
-                                  projects: store.state.projects, online: missionsOnline,
+                                  projects: store.state.projects, online: missionsOnline, allowFieldReads: !store.isPreview,
                                   seed: missionSeed, close: { showMissions = false; missionSeed = nil }) { task in
                 Task {
                     do {
@@ -166,11 +171,14 @@ struct IOSTasksView: View {
     }
 
     private func detailPane(_ task: TaskRecord, closeTitle: String) -> some View {
-        IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
-                           nowSecs: store.nowSecs, closeTitle: closeTitle,
-                           onDismissTask: { Task { await store.dismissTask(task) } },
-                           onMission: { missionSeed = task; showMissions = true },
-                           onClose: { store.inspectedTaskIdentity = nil })
+        VaporFieldDetail(subject: FieldSubject(task, mode: store.client.mode, hosts: store.state.hosts), client: !store.isPreview && missionsOnline ? store.client : nil,
+                         projects: store.state.projects) {
+            IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
+                               nowSecs: store.nowSecs, closeTitle: closeTitle,
+                               onDismissTask: { Task { await store.dismissTask(task) } },
+                               onMission: { missionSeed = task; showMissions = true },
+                               onClose: { store.inspectedTaskIdentity = nil })
+        }
     }
 
     /// Opens a session in the panel, leaving any other pane.

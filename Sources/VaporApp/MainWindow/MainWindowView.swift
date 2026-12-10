@@ -18,6 +18,8 @@ struct MainWindowView: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var fieldVisible = false
+
     private var missionScope: MissionGridScope { MissionGridScope(store) }
     private var hasMissionRows: Bool { model.gridHasMissions(store) }
 
@@ -28,7 +30,7 @@ struct MainWindowView: View {
             ZStack(alignment: .topLeading) {
                 if model.showsMissions {
                     VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
-                                          projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired,
+                                          projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired, allowFieldReads: store.allowConnections,
                                           seed: model.missionSeed, close: { model.showsMissions = false; model.missionSeed = nil }) { task in
                         Task { await store.focusTask(task) }
                     }.padding(.top, model.titlebarHeight)
@@ -48,6 +50,8 @@ struct MainWindowView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+            .environment(\.vaporFieldWindowWidth, geo.size.width)
+            .onPreferenceChange(VaporFieldVisible.self) { fieldVisible = $0 }
             .onAppear { model.compactLayout = viewport == .compact }
             .onChange(of: viewport == .compact) { _, compact in model.compactLayout = compact }
         }
@@ -105,7 +109,8 @@ struct MainWindowView: View {
         if case .mission = model.pane { opensSession = true } else {
             opensSession = model.pane == .sessions && (model.panelSelection != nil || model.panelPending(store) != nil)
         }
-        let automatic = opensSession ? (width / 2).rounded(.down) : MainWindowMetrics.sidebarWidth
+        let columns: CGFloat = fieldVisible && width >= FieldPanelLayout.wideWidth ? 3 : 2
+        let automatic = opensSession ? (width / columns).rounded(.down) : MainWindowMetrics.sidebarWidth
         return CGFloat(PaneSplit.gridWidth(chosen: model.chosenGridWidth, automatic: Double(automatic), window: Double(width),
                                            minimumGrid: Double(MainWindowMetrics.sidebarWidth)))
     }
@@ -382,7 +387,7 @@ struct MainWindowView: View {
         case .mission(let key):
             if model.canShowMission(key, on: missionScope) {
                 VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: key.host,
-                                      projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired,
+                                      projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired, allowFieldReads: store.allowConnections,
                                       seed: nil, initialMission: key.id, changed: model.refreshMissions, close: {
                     model.pane = .sessions
                     model.compactShowsDetail = false
@@ -435,7 +440,11 @@ struct MainWindowView: View {
             } else if !store.isConnected {
                 offline
             } else if let task = model.panelTask(store) {
-                SessionDetailView(task: task, store: store, model: model)
+                VaporFieldDetail(subject: FieldSubject(task, mode: store.client.mode, hosts: store.state.hosts),
+                                 client: store.allowConnections && !store.state.subscriptionRequired ? store.client : nil,
+                                 projects: store.state.projects) {
+                    SessionDetailView(task: task, store: store, model: model)
+                }
             } else if store.state.filteredTasks.isEmpty {
                 NewSessionView(store: store, model: model, overlayCoordinator: overlayCoordinator)
             } else {
