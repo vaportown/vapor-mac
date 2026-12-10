@@ -22,17 +22,33 @@ public struct ComposerAttachment: Identifiable, Equatable, Hashable, Sendable, C
     public let path: String
     /// Short label for the chip.
     public let displayName: String
+    /// The local file observed when the person chose this attachment. Older drafts have no revision.
+    public let fileRevision: FileRevision?
+
+    public struct FileRevision: Equatable, Hashable, Sendable, Codable {
+        public let device: Int64, inode: UInt64, bytes: Int64, modifiedSeconds: Int64, modifiedNanoseconds: Int64
+
+        public init(device: Int64, inode: UInt64, bytes: Int64, modifiedSeconds: Int64, modifiedNanoseconds: Int64) {
+            self.device = device
+            self.inode = inode
+            self.bytes = bytes
+            self.modifiedSeconds = modifiedSeconds
+            self.modifiedNanoseconds = modifiedNanoseconds
+        }
+    }
 
     public init(
         id: String = UUID().uuidString,
         kind: Kind,
         path: String,
-        displayName: String? = nil
+        displayName: String? = nil,
+        fileRevision: FileRevision? = nil
     ) {
         self.id = id
         self.kind = kind
         self.path = path
         self.displayName = displayName ?? ComposerPrompt.displayName(forPath: path)
+        self.fileRevision = fileRevision
     }
 
     /// The label when the prompt's one row of chips is tight: what it is for pasted content
