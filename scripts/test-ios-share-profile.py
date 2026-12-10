@@ -28,9 +28,10 @@ class DistributionProfileTests(unittest.TestCase):
                 identifier = query["filter[identifier]"][0]
                 return {"data": [{"id": "fixture", "attributes": {"identifier": identifier}}] if identifier == share["APP"] else []}
             if url.path == "/v1/bundleIds/fixture/bundleIdCapabilities":
+                self.assertEqual(query, {"fields[bundleIdCapabilities]": ["capabilityType"]})
                 return {"data": [{"attributes": {"capabilityType": "APP_GROUPS"}}]}
             self.assertEqual(url.path, "/v1/bundleIds/fixture/profiles")
-            self.assertEqual(query["fields[profiles]"], ["profileState,profileType"])
+            self.assertEqual(query, {"fields[profiles]": ["profileState,profileType"]})
             return {"data": [{"attributes": {"profileState": "ACTIVE", "profileType": kind}}
                              for kind in ("IOS_APP_DEVELOPMENT", "IOS_APP_STORE")]}
 
