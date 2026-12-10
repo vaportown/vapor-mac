@@ -63,13 +63,58 @@ public enum RecordingRecovery {
     /// The recordings in the folder whose owner is gone and that are not finished, sorted
     /// by id, and every folder that could not be read. Reads only, and creates nothing.
     public static func scan(_ captureSwitch: ChunkedCaptureSwitch, files: CaptureFileSystem, device: String) throws -> [RecoveryOffer] {
-        guard captureSwitch.isOn else { throw CaptureError.switchedOff }
-        guard files.isDirectory(.root) else { return [] }
-        var offers: [RecoveryOffer] = []
-        for id in try files.list(.root).sorted() where RecordingFolder.isRecordingId(id) {
-            guard let folder = RecordingFolder.folder(id), files.isDirectory(folder) else { continue }
+        try LaunchScan(captureSwitch, files: files, device: device, atMs: 0).offers
+    }
+
+    /// A single launch scan. A held recording has no offer. After ten seconds its id
+    /// can be shown as Closing, and the next check is due every five seconds.
+    public struct LaunchScan {
+        private let files: CaptureFileSystem
+        private let device: String
+        private var pending = Set<String>()
+        private var found: [String: RecoveryOffer] = [:]
+        public private(set) var closing: [String] = []
+        /// Monotonic milliseconds, from the same clock the caller uses for each check.
+        public private(set) var nextCheckMs: Int64?
+        public var offers: [RecoveryOffer] { found.values.sorted { $0.id < $1.id } }
+
+        public init(_ captureSwitch: ChunkedCaptureSwitch, files: CaptureFileSystem, device: String, atMs now: Int64) throws {
+            guard captureSwitch.isOn else { throw CaptureError.switchedOff }
+            self.files = files
+            self.device = device
+            guard files.isDirectory(.root) else { return }
+            for id in try files.list(.root).sorted() where RecordingFolder.isRecordingId(id) { inspect(id) }
+            if !pending.isEmpty { nextCheckMs = now + 10_000 }
+        }
+
+        /// Call on the next deadline. Calling early never opens a recording.
+        public mutating func check(atMs now: Int64) {
+            guard let nextCheckMs, now >= nextCheckMs else { return }
+            for id in pending.sorted() { inspect(id) }
+            closing = pending.sorted()
+            self.nextCheckMs = pending.isEmpty ? nil : now + 5_000
+        }
+
+        /// A service or file notification can arrive before the deadline. Always
+        /// take the lock again, since a different owner may already have it.
+        public mutating func ownerMayHaveClosed(_ id: String) {
+            guard pending.contains(id) else { return }
+            inspect(id)
+            if !pending.contains(id) { closing.removeAll { $0 == id } }
+            if pending.isEmpty { nextCheckMs = nil }
+        }
+
+        private mutating func inspect(_ id: String) {
+            pending.remove(id)
+            guard let folder = RecordingFolder.folder(id), files.isDirectory(folder),
+                  let manifest = RecordingFolder.manifestPath(id), let lockPath = RecordingFolder.lockPath(id) else { return }
             do {
-                if let offer = try offer(id: id, files: files, device: device) { offers.append(offer) }
+                guard let lock = try files.inspectionLock(lockPath) else {
+                    pending.insert(id)
+                    return
+                }
+                defer { files.unlock(lock) }
+                found[id] = try RecordingRecovery.offer(id: id, manifest: manifest, files: files, device: device)
             } catch {
                 let reason: CaptureFileError
                 switch error {
@@ -77,18 +122,13 @@ public enum RecordingRecovery {
                 case CaptureError.file(let error): reason = error
                 default: reason = .io(id, 0)
                 }
-                offers.append(RecoveryOffer(id: id, offer: .unreadable(reason), phase: nil, closedSamples: 0, openSamples: 0, rate: nil,
-                                            damage: []))
+                found[id] = RecoveryOffer(id: id, offer: .unreadable(reason), phase: nil, closedSamples: 0, openSamples: 0, rate: nil,
+                                          damage: [])
             }
         }
-        return offers
     }
 
-    private static func offer(id: String, files: CaptureFileSystem, device: String) throws -> RecoveryOffer? {
-        guard let manifest = RecordingFolder.manifestPath(id), let lockPath = RecordingFolder.lockPath(id) else { return nil }
-        // An owner that holds the lock is alive.
-        guard let lock = try files.inspectionLock(lockPath) else { return nil }
-        defer { files.unlock(lock) }
+    private static func offer(id: String, manifest: CapturePath, files: CaptureFileSystem, device: String) throws -> RecoveryOffer? {
         let replay = ManifestReplay.replay(try files.readAll(manifest), identity: ManifestIdentity(id))
         let phase = replay.state.recording.phase
         let offer: RecoveryOffer.Offer
