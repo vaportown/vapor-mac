@@ -36,6 +36,22 @@
         "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },
+    "compose-prompt-history": {
+      "title": "Find an earlier prompt while writing",
+      "steps": [
+        {
+          "action": "Open recent prompts from the composer.",
+          "expect": "Available prompts show their excerpts, project chips and submission dates below an independent search field. Project and date filters and Back are visible.",
+          "image": "composer-prompt-history.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": [
+        "Sources/VaporUI/VaporComposerHistory.swift",
+        "Sources/VaporApp/PoolView.swift",
+        "ios/UITests/ComposerHistoryTests.swift"
+      ]
+    },
     "home-daemon-recovery": {
       "title": "Recover when the local daemon is unavailable",
       "start": "Same offscreen runner as home-harnesses-and-sessions. These checkpoints inspect connection recovery affordances; the separate scenario harness exercises clicks.",

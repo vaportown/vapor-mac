@@ -1,0 +1,1 @@
+- Find earlier prompts while composing. Search by words, project, or date and expand an excerpt without changing your draft.

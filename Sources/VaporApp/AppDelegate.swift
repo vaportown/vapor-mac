@@ -137,6 +137,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             print("Vapor launch check: ok \(LaunchCheck.codeSigningStatus())")
             Foundation.exit(0)
         }
+        if CommandLine.arguments.dropFirst().first == "--install-search-model" {
+            guard CommandLine.arguments.count == 2 else {
+                FileHandle.standardError.write(Data("Usage: Vapor --install-search-model\n".utf8))
+                Foundation.exit(64)
+            }
+            Task { @MainActor in
+                do {
+                    try await NativeModelCatalog.install("embeddinggemma-2")
+                    print("Installed and verified the local embedding model.")
+                    Foundation.exit(0)
+                } catch {
+                    FileHandle.standardError.write(Data("Search model installation failed: \(error.localizedDescription)\n".utf8))
+                    Foundation.exit(1)
+                }
+            }
+            dispatchMain()
+        }
         if CommandLine.arguments.dropFirst().elementsEqual(["--dictate-prompt"]) {
             Task { @MainActor in Foundation.exit(await TerminalDictation.run()) }
             dispatchMain()

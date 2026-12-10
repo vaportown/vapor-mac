@@ -44,6 +44,14 @@ curl -fsSL https://raw.githubusercontent.com/vaportown/vapor-mac/main/scripts/in
 
 This installs `Vapor.app`, embeds [Vapor Browser](https://github.com/vaportown/vapor-browser), and installs the [`vapor`](https://github.com/vaportown/vapor) CLI and `vapord` service. Omit `-s -- --with-vapor` to install `Vapor.app` alone, or download the `.dmg` or `.zip` from [Releases](https://github.com/vaportown/vapor-mac/releases/latest) and drag `Vapor.app` into `/Applications`. Updates ship automatically via Sparkle 2.
 
+### Local search model
+
+Vapor computes search embeddings on the Mac. For unattended setup, run the installed app’s model installer. It verifies the model files and exits without opening a window. Existing sessions can keep running.
+
+```sh
+/Applications/Vapor.app/Contents/MacOS/Vapor --install-search-model
+```
+
 ## Quickstart
 
 1. Open `Vapor.app` and follow the **Set up** checklist on Home: start the Vapor service, choose **Install Rex** (Vapor downloads Rex from Superlogical, checks its signature, and installs it in `/Applications`), and choose **Find on This Mac** to add the Claude Code, Codex, and Antigravity logins already signed in here.
