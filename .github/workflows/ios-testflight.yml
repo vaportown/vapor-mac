@@ -85,6 +85,7 @@ jobs:
           app="$RUNNER_TEMP/Vapor.xcarchive/Products/Applications/Vapor.app"
           cmp Resources/Builtins/VaporSwift-NOTICES.txt "$app/VaporSwift-NOTICES.txt"
           cmp Resources/Builtins/VaporAppCore-NOTICES.txt "$app/VaporAppCore-NOTICES.txt"
+          python3 scripts/check-apple-sqlite.py "$app" iphoneos
           cmp Vendor/WhistleEngine/Resources/Whistle-NOTICES.txt "$app/VaporMac_WhistleEngine.bundle/Whistle-NOTICES.txt"
           test -s "$app/mlx-swift_Cmlx.bundle/default.metallib"
           test -s "$app/VaporMac_VaporML.bundle/model-catalog.json"

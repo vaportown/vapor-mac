@@ -160,6 +160,14 @@ fdeflate 0.3.7 — MIT OR Apache-2.0
   LICENSE-APACHE [4bf96504d6e83ce5c6fc7167f1795d9ceaa68e70ab86bc5d08ab93184262bbbe]
   LICENSE-MIT [77949ead506e84e3ff5c31f784bdc17b6c4095d4102edae05dc5557ef6c61c8c]
 
+fips203 0.5.0 — MIT OR Apache-2.0
+  LICENSE-APACHE [e8541ea93f027a6c2cf077362f74492bdf0bb8354f63029962d84f1c130937a4]
+  LICENSE-MIT [ea3358adfd416b24a0a71fd783f35510248af23db80d4ca11dd997b63a283ea9]
+
+fips204 0.5.0 — MIT OR Apache-2.0
+  LICENSE-APACHE [e8541ea93f027a6c2cf077362f74492bdf0bb8354f63029962d84f1c130937a4]
+  LICENSE-MIT [ea3358adfd416b24a0a71fd783f35510248af23db80d4ca11dd997b63a283ea9]
+
 flate2 1.1.11 — MIT OR Apache-2.0
   LICENSE-APACHE [954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76]
   LICENSE-MIT [1b7402ea003f3186c7365a26343794193828b67f2650bdbb75d5a4f588e56c7d]
@@ -290,6 +298,10 @@ json-escape-simd 3.1.3 — MIT
   LICENSE-APACHE [283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b]
   NOTICE [6cc81e648b41a365fbc5eb4dce11223c7c7c438802c9126197a91bc6836b6840]
   benches/generic/LICENSE [26dd05665c5c327d6ec1c00406f5a2b4b866a60306a01551437614444eb11d20]
+
+keccak 0.1.6 — Apache-2.0 OR MIT
+  LICENSE-APACHE [e8541ea93f027a6c2cf077362f74492bdf0bb8354f63029962d84f1c130937a4]
+  LICENSE-MIT [d640976912a163b157d0b76d45379fe61d6cbeaeaa4ef27d82b4efae51d721f9]
 
 libc 0.2.191 — MIT OR Apache-2.0
   LICENSE-APACHE [85ad950cce8752f716dbf49be95b2639172cb49f291336d57f1fdc9989e38179]
@@ -480,6 +492,11 @@ rand_core 0.10.1 — MIT OR Apache-2.0
   LICENSE-APACHE [179c83ef07a51414e7fb13941958470bbd43c072efbe9635951ebcd7583ae5d5]
   LICENSE-MIT [704f0e5f1c8486094f9b08e23ff0955c895dcee8d7de7390beafcad46b5dc4d5]
 
+rand_core 0.6.4 — MIT OR Apache-2.0
+  COPYRIGHT [2411d70acb18e15ac32f7aace439a5c2725b8d0074510caf651d4c270d7c05aa]
+  LICENSE-APACHE [179c83ef07a51414e7fb13941958470bbd43c072efbe9635951ebcd7583ae5d5]
+  LICENSE-MIT [cc367a7134c2b07d995a2f8dea591094a1d100e49c68513f729fdf3eaf580a21]
+
 rand_core 0.9.5 — MIT OR Apache-2.0
   COPYRIGHT [2411d70acb18e15ac32f7aace439a5c2725b8d0074510caf651d4c270d7c05aa]
   LICENSE-APACHE [179c83ef07a51414e7fb13941958470bbd43c072efbe9635951ebcd7583ae5d5]
@@ -551,19 +568,19 @@ seq-macro 0.3.6 — MIT OR Apache-2.0
   LICENSE-APACHE [85ad950cce8752f716dbf49be95b2639172cb49f291336d57f1fdc9989e38179]
   LICENSE-MIT [30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652]
 
-serde 1.0.229 — MIT OR Apache-2.0
+serde 1.0.230 — MIT OR Apache-2.0
   LICENSE-APACHE [85ad950cce8752f716dbf49be95b2639172cb49f291336d57f1fdc9989e38179]
   LICENSE-MIT [30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652]
 
-serde_core 1.0.229 — MIT OR Apache-2.0
+serde_core 1.0.230 — MIT OR Apache-2.0
   LICENSE-APACHE [85ad950cce8752f716dbf49be95b2639172cb49f291336d57f1fdc9989e38179]
   LICENSE-MIT [30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652]
 
-serde_derive 1.0.229 — MIT OR Apache-2.0
+serde_derive 1.0.230 — MIT OR Apache-2.0
   LICENSE-APACHE [85ad950cce8752f716dbf49be95b2639172cb49f291336d57f1fdc9989e38179]
   LICENSE-MIT [30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652]
 
-serde_json 1.0.154 — MIT OR Apache-2.0
+serde_json 1.0.157 — MIT OR Apache-2.0
   LICENSE-APACHE [85ad950cce8752f716dbf49be95b2639172cb49f291336d57f1fdc9989e38179]
   LICENSE-MIT [30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652]
 
@@ -578,6 +595,10 @@ sha1 0.10.7 — MIT OR Apache-2.0
 sha2 0.10.9 — MIT OR Apache-2.0
   LICENSE-APACHE [e8541ea93f027a6c2cf077362f74492bdf0bb8354f63029962d84f1c130937a4]
   LICENSE-MIT [4031faf6212ee74481b2597dc84fb61568d6a732480c3efdf317f2ac83d330b4]
+
+sha3 0.10.9 — MIT OR Apache-2.0
+  LICENSE-APACHE [e8541ea93f027a6c2cf077362f74492bdf0bb8354f63029962d84f1c130937a4]
+  LICENSE-MIT [720a36b5c6f3bab95528ad54d8fdf0800282dd500776b3dd289e97c0a067532c]
 
 signal-hook-registry 1.4.8 — MIT OR Apache-2.0
   LICENSE-APACHE [954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76]
@@ -775,17 +796,32 @@ utf_types 1.0.0 — Apache-2.0 OR MIT
   LICENSE-APACHE [283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b]
   LICENSE-MIT [7dc2f64024477c92b147ae4a93bbcef90031b33ba0de6a84bd570d59e6c0688b]
 
-vapor-app-core 0.7.0 — FSL-1.1-MIT
-  LICENSE [02a5555a4832175f3115bb251b7cc3af2b0782983afe0987068f13421bbdc835]
+vapor-app-core 0.7.12 — FSL-1.1-MIT
+  LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-core 0.7.0 — FSL-1.1-MIT
-  LICENSE [02a5555a4832175f3115bb251b7cc3af2b0782983afe0987068f13421bbdc835]
+vapor-core 0.7.12 — FSL-1.1-MIT
+  LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-proto 0.7.0 — FSL-1.1-MIT
-  LICENSE [02a5555a4832175f3115bb251b7cc3af2b0782983afe0987068f13421bbdc835]
+vapor-events 0.7.12 — FSL-1.1-MIT
+  LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-store 0.7.0 — FSL-1.1-MIT
-  LICENSE [02a5555a4832175f3115bb251b7cc3af2b0782983afe0987068f13421bbdc835]
+vapor-kernel 0.7.12 — FSL-1.1-MIT
+  LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
+
+vapor-notify 0.7.12 — FSL-1.1-MIT
+  LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
+
+vapor-os 0.7.12 — FSL-1.1-MIT
+  LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
+
+vapor-proto 0.7.12 — FSL-1.1-MIT
+  LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
+
+vapor-store 0.7.12 — FSL-1.1-MIT
+  LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
+
+vapor-tls 0.7.12 — FSL-1.1-MIT
+  LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
 vsimd 0.8.0 — MIT
   Nugine/simd@d74c030d9dc4f3cae02146d1f497ff62726ef09a/LICENSE [71674605ec4c087fe9eb534e3e4f9e26eb2e4aabcd76a29fd156c6a844d44b3d]
@@ -847,6 +883,10 @@ zeroize 1.9.2 — Apache-2.0 OR MIT
   LICENSE-APACHE [283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b]
   LICENSE-MIT [836ed921bbad486c21fe437f1f565aef73cf20f242f7344eae04b01ed53a2d57]
 
+zeroize_derive 1.5.0 — Apache-2.0 OR MIT
+  LICENSE-APACHE [283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b]
+  LICENSE-MIT [1038b7737a0a04bd9268bbb8d17ee4e13c9bb3cf36f39da46c3a1818c798aa20]
+
 zerotrie 0.2.5 — Unicode-3.0
   LICENSE [cde87abe221f413fede55ded0f17985f37b8fdc23e5f6cba9a3955437facb3ae]
 
@@ -861,118 +901,6 @@ zlib-rs 0.6.9 — Zlib
 
 zmij 1.0.23 — MIT
   LICENSE-MIT [30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652]
-
-[02a5555a4832175f3115bb251b7cc3af2b0782983afe0987068f13421bbdc835]
-# Functional Source License, Version 1.1, MIT Future License
-
-## Abbreviation
-
-FSL-1.1-MIT
-
-## Notice
-
-Copyright 2026 Hraness
-
-## Terms and Conditions
-
-### Licensor ("We")
-
-The party offering the Software under these Terms and Conditions.
-
-### The Software
-
-The "Software" is each version of the software that we make available under
-these Terms and Conditions, as indicated by our inclusion of these Terms and
-Conditions with the Software.
-
-### License Grant
-
-Subject to your compliance with this License Grant and the Patents,
-Redistribution and Trademark clauses below, we hereby grant you the right to
-use, copy, modify, create derivative works, publicly perform, publicly display
-and redistribute the Software for any Permitted Purpose identified below.
-
-### Permitted Purpose
-
-A Permitted Purpose is any purpose other than a Competing Use. A Competing Use
-means making the Software available to others in a commercial product or
-service that:
-
-1. substitutes for the Software;
-
-2. substitutes for any other product or service we offer using the Software
-   that exists as of the date we make the Software available; or
-
-3. offers the same or substantially similar functionality as the Software.
-
-Permitted Purposes specifically include using the Software:
-
-1. for your internal use and access;
-
-2. for non-commercial education;
-
-3. for non-commercial research; and
-
-4. in connection with professional services that you provide to a licensee
-   using the Software in accordance with these Terms and Conditions.
-
-### Patents
-
-To the extent your use for a Permitted Purpose would necessarily infringe our
-patents, the license grant above includes a license under our patents. If you
-make a claim against any party that the Software infringes or contributes to
-the infringement of any patent, then your patent license to the Software ends
-immediately.
-
-### Redistribution
-
-The Terms and Conditions apply to all copies, modifications and derivatives of
-the Software.
-
-If you redistribute any copies, modifications or derivatives of the Software,
-you must include a copy of or a link to these Terms and Conditions and not
-remove any copyright notices provided in or with the Software.
-
-### Disclaimer
-
-THE SOFTWARE IS PROVIDED "AS IS" AND WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING WITHOUT LIMITATION WARRANTIES OF FITNESS FOR A PARTICULAR
-PURPOSE, MERCHANTABILITY, TITLE OR NON-INFRINGEMENT.
-
-IN NO EVENT WILL WE HAVE ANY LIABILITY TO YOU ARISING OUT OF OR RELATED TO THE
-SOFTWARE, INCLUDING INDIRECT, SPECIAL, INCIDENTAL OR CONSEQUENTIAL DAMAGES,
-EVEN IF WE HAVE BEEN INFORMED OF THEIR POSSIBILITY IN ADVANCE.
-
-### Trademarks
-
-Except for displaying the License Details and identifying us as the origin of
-the Software, you have no right under these Terms and Conditions to use our
-trademarks, trade names, service marks or product names.
-
-## Grant of Future License
-
-We hereby irrevocably grant you an additional license to use the Software under
-the MIT license that is effective on the second anniversary of the date we make
-the Software available. On or after that date, you may use the Software under
-the MIT license, in which case the following will apply:
-
-Permission is hereby granted, free of charge, to any person obtaining a copy of
-this software and associated documentation files (the "Software"), to deal in
-the Software without restriction, including without limitation the rights to
-use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
-of the Software, and to permit persons to whom the Software is furnished to do
-so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
 
 [033a9383ff21d1e4811d98dd2e0081b0ba0d9c9a31d6c7ba9e63e3488479bf29]
 Copyright (c) 2015 The Rust Project Developers
@@ -1099,6 +1027,33 @@ distributed under the License is distributed on an "AS IS" BASIS,
 WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
+
+[1038b7737a0a04bd9268bbb8d17ee4e13c9bb3cf36f39da46c3a1818c798aa20]
+Copyright (c) 2019-2026 The RustCrypto Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 
 [112d1beb5fcb0478799ffe856253e9ac08afe88f71cdde313a2aa629e28f8d58]
 Copyright (c) 2015 David Roundy <roundyd@physics.oregonstate.edu>
@@ -6429,6 +6384,36 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+[720a36b5c6f3bab95528ad54d8fdf0800282dd500776b3dd289e97c0a067532c]
+Copyright (c) 2006-2009 Graydon Hoare
+Copyright (c) 2009-2013 Mozilla Foundation
+Copyright (c) 2014 Sébastien Martini
+Copyright (c) 2016-2023 Artyom Pavlov, Marek Kotewicz
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
 [73af2019a565c0e6d05ae4ad97bf9c1815f75b7d559ec2c3c5abebf60444b040]
 Copyright (c) 2018-2025 The rust-random Project Developers
 Copyright (c) 2014 The Rust Project Developers
@@ -9637,6 +9622,118 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
+[c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
+# Functional Source License, Version 1.1, MIT Future License
+
+## Abbreviation
+
+FSL-1.1-MIT
+
+## Notice
+
+Copyright 2026 XTE Industries LLC
+
+## Terms and Conditions
+
+### Licensor ("We")
+
+The party offering the Software under these Terms and Conditions.
+
+### The Software
+
+The "Software" is each version of the software that we make available under
+these Terms and Conditions, as indicated by our inclusion of these Terms and
+Conditions with the Software.
+
+### License Grant
+
+Subject to your compliance with this License Grant and the Patents,
+Redistribution and Trademark clauses below, we hereby grant you the right to
+use, copy, modify, create derivative works, publicly perform, publicly display
+and redistribute the Software for any Permitted Purpose identified below.
+
+### Permitted Purpose
+
+A Permitted Purpose is any purpose other than a Competing Use. A Competing Use
+means making the Software available to others in a commercial product or
+service that:
+
+1. substitutes for the Software;
+
+2. substitutes for any other product or service we offer using the Software
+   that exists as of the date we make the Software available; or
+
+3. offers the same or substantially similar functionality as the Software.
+
+Permitted Purposes specifically include using the Software:
+
+1. for your internal use and access;
+
+2. for non-commercial education;
+
+3. for non-commercial research; and
+
+4. in connection with professional services that you provide to a licensee
+   using the Software in accordance with these Terms and Conditions.
+
+### Patents
+
+To the extent your use for a Permitted Purpose would necessarily infringe our
+patents, the license grant above includes a license under our patents. If you
+make a claim against any party that the Software infringes or contributes to
+the infringement of any patent, then your patent license to the Software ends
+immediately.
+
+### Redistribution
+
+The Terms and Conditions apply to all copies, modifications and derivatives of
+the Software.
+
+If you redistribute any copies, modifications or derivatives of the Software,
+you must include a copy of or a link to these Terms and Conditions and not
+remove any copyright notices provided in or with the Software.
+
+### Disclaimer
+
+THE SOFTWARE IS PROVIDED "AS IS" AND WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING WITHOUT LIMITATION WARRANTIES OF FITNESS FOR A PARTICULAR
+PURPOSE, MERCHANTABILITY, TITLE OR NON-INFRINGEMENT.
+
+IN NO EVENT WILL WE HAVE ANY LIABILITY TO YOU ARISING OUT OF OR RELATED TO THE
+SOFTWARE, INCLUDING INDIRECT, SPECIAL, INCIDENTAL OR CONSEQUENTIAL DAMAGES,
+EVEN IF WE HAVE BEEN INFORMED OF THEIR POSSIBILITY IN ADVANCE.
+
+### Trademarks
+
+Except for displaying the License Details and identifying us as the origin of
+the Software, you have no right under these Terms and Conditions to use our
+trademarks, trade names, service marks or product names.
+
+## Grant of Future License
+
+We hereby irrevocably grant you an additional license to use the Software under
+the MIT license that is effective on the second anniversary of the date we make
+the Software available. On or after that date, you may use the Software under
+the MIT license, in which case the following will apply:
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies
+of the Software, and to permit persons to whom the Software is furnished to do
+so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
 [c5e7f780f961f850c7ac6e80e29b6aa3e5c3a503677eb7b7a9826fc6d735eb2e]
 Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
 
@@ -9914,6 +10011,33 @@ insights.
 
 [d3a3a6ce6fec6621d6510a066681e1ce39bb83a3af50e12d95e6be8a43d3808d]
 Copyright (c) 2018-2024 Robin Freyler
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+[d640976912a163b157d0b76d45379fe61d6cbeaeaa4ef27d82b4efae51d721f9]
+Copyright (c) 2018-2022 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -10480,6 +10604,33 @@ limitations under the License.
 [e915669a595b11a200873df8286561881b0e04932f6412a585db6297ba0bc97c]
 This work is derived in part from the `linked-hash-map` crate, Copyright (c)
 2015 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+[ea3358adfd416b24a0a71fd783f35510248af23db80d4ca11dd997b63a283ea9]
+Copyright (c) 2020-2022 RustCrypto Developers
 
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
