@@ -1,0 +1,29 @@
+name: Publish pinned speech model
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-parakeet-ultra
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.repository == 'vaportown/vapor-mac' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the pinned conversion and its credits
+        run: python3 scripts/stage-speech-model.py "$RUNNER_TEMP/speech-model"
+      - name: Publish and verify the immutable model release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/publish-speech-model.py "$RUNNER_TEMP/speech-model" "$GITHUB_SHA"
