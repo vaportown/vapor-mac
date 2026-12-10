@@ -31,7 +31,7 @@
 // duplicated phrase can be read past or fixed, a dropped one cannot be recovered.
 
 /// A recognised word with its times in speech milliseconds from the recording's start.
-public struct SpokenWord: Sendable, Equatable, Hashable {
+public struct SpokenWord: Codable, Sendable, Equatable, Hashable {
     public var text: String
     public var startMs: Int64
     public var endMs: Int64
@@ -40,12 +40,22 @@ public struct SpokenWord: Sendable, Equatable, Hashable {
     /// The word's language as a BCP 47 tag, if known.
     public var language: String?
 
-    public init(_ text: String, startMs: Int64, endMs: Int64, speaker: String? = nil, language: String? = nil) {
+    /// The recognizer's word probability, when the engine supplies one.
+    public var confidence: Float?
+
+    enum CodingKeys: String, CodingKey {
+        case text, speaker, language, confidence
+        case startMs = "start_ms"
+        case endMs = "end_ms"
+    }
+
+    public init(_ text: String, startMs: Int64, endMs: Int64, speaker: String? = nil, language: String? = nil, confidence: Float? = nil) {
         self.text = text
         self.startMs = startMs
         self.endMs = endMs
         self.speaker = speaker
         self.language = language
+        self.confidence = confidence
     }
 
     var midMs: Int64 { startMs + (endMs - startMs) / 2 }

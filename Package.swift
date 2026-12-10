@@ -66,7 +66,7 @@ targets.append(.target(name: "WhistleRuntime", path: "Vendor/WhistleRuntime", cS
     .define("WASM_RT_MEMCHECK_BOUNDS_CHECK", to: "1"),
     .define("WASM_RT_STACK_DEPTH_COUNT", to: "1"),
 ]))
-targets.append(.target(name: "WhistleEngine", dependencies: ["WhistleRuntime"],
+targets.append(.target(name: "WhistleEngine", dependencies: ["WhistleRuntime", "VaporSpeechCore"],
     path: "Vendor/WhistleEngine", resources: [.process("Resources")]))
 targets.append(
     .target(

@@ -153,10 +153,16 @@ public final class VaporMLServer: @unchecked Sendable {
                 let transcriber = transcriber ?? NativeSpeechBackend.current(in: store)
                 let text: String
                 var previewQuality: Bool?
+                var words: [SpokenWord]?
                 if req.partialPreview {
+                    guard req.wordTimings != true else { throw CocoaError(.fileReadCorruptFile) }
                     let preview = try await transcriber.preview(samples16kHz: samples)
                     text = preview.text
                     previewQuality = preview.isFinalQuality
+                } else if req.wordTimings == true {
+                    let segment = try await transcriber.transcribe(segment: samples)
+                    text = segment.text
+                    words = segment.words
                 } else {
                     text = try await transcriber.transcribe(samples16kHz: samples, isPartial: false)
                 }
@@ -169,7 +175,8 @@ public final class VaporMLServer: @unchecked Sendable {
                     modelId: transcriber.modelId,
                     attribution: transcriber.attribution,
                     latencyMs: ms,
-                    previewIsFinalQuality: previewQuality
+                    previewIsFinalQuality: previewQuality,
+                    words: words
                 )
                 return (200, "application/json", try encoder.encode(resp))
 

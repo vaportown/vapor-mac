@@ -37,6 +37,18 @@ final class FirstRunSpeechTests: XCTestCase, @unchecked Sendable {
         let spoken = try JSONDecoder().decode(MLTranscribeResponse.self, from: response.data)
         XCTAssertEqual(spoken.modelId, "Cactus-Compute/whistle")
         XCTAssertTrue(spoken.text.lowercased().contains("silver river"), spoken.text)
+        XCTAssertNil(spoken.words)
+        let timed = MLTranscribeRequest(pcmBase64: input.pcmBase64, wordTimings: true)
+        let timedResponse = await server.dispatchHTTP(method: "POST", path: "/v1/ml/transcribe", body: try JSONEncoder().encode(timed))
+        XCTAssertEqual(timedResponse.status, 200)
+        let segment = try JSONDecoder().decode(MLTranscribeResponse.self, from: timedResponse.data)
+        let words = try XCTUnwrap(segment.words)
+        XCTAssertEqual(segment.text, spoken.text)
+        XCTAssertTrue(words.map(\.text).joined(separator: " ").lowercased().contains("silver river"))
+        XCTAssertTrue(words.allSatisfy {
+            $0.startMs >= 0 && $0.endMs >= $0.startMs && $0.endMs <= Int64((file.length + 8) / 16)
+                && $0.language == "en" && $0.confidence.map { (0...1).contains($0) } == true
+        })
         let preview = MLTranscribeRequest(pcmBase64: input.pcmBase64, partialPreview: true)
         let previewResponse = await server.dispatchHTTP(method: "POST", path: "/v1/ml/transcribe", body: try JSONEncoder().encode(preview))
         XCTAssertEqual(previewResponse.status, 200)

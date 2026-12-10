@@ -16,9 +16,14 @@ public protocol TranscriberBackend: Sendable {
     /// The quality flag describes this exact result, including when a service selects the model.
     func preview(samples16kHz: [Float]) async throws -> (text: String, isFinalQuality: Bool)
     func transcribe(samples16kHz: [Float], isPartial: Bool) async throws -> String
+    func transcribe(segment: [Float]) async throws -> SpeechSegmentTranscript
 }
 
 public extension TranscriberBackend {
+    func transcribe(segment: [Float]) async throws -> SpeechSegmentTranscript {
+        SpeechSegmentTranscript(text: try await transcribe(samples16kHz: segment, isPartial: false))
+    }
+
     func preview(samples16kHz: [Float]) async throws -> (text: String, isFinalQuality: Bool) {
         (try await transcribe(samples16kHz: samples16kHz, isPartial: true), false)
     }
@@ -128,7 +133,17 @@ public actor CoreMLParakeetBackend: TranscriberBackend {
     }
 
     public func transcribe(samples16kHz: [Float], isPartial: Bool) async throws -> String {
-        guard SpeechEvidenceGuard.analyze(samples16kHz: samples16kHz).hasSpeechEvidence else { return "" }
+        try await recognize(samples16kHz, wordTimings: false).text
+    }
+
+    public func transcribe(segment: [Float]) async throws -> SpeechSegmentTranscript {
+        try await recognize(segment, wordTimings: true)
+    }
+
+    private func recognize(_ samples16kHz: [Float], wordTimings: Bool) async throws -> SpeechSegmentTranscript {
+        guard SpeechEvidenceGuard.analyze(samples16kHz: samples16kHz).hasSpeechEvidence else {
+            return SpeechSegmentTranscript(text: "", words: wordTimings ? [] : nil)
+        }
         idleEviction?.cancel()
         activeRequests += 1
         defer {
@@ -145,7 +160,47 @@ public actor CoreMLParakeetBackend: TranscriberBackend {
         var state = TdtDecoderState.make(decoderLayers: await recognizer.decoderLayerCount)
         let padded = samples16kHz + Array(repeating: Float.zero, count: max(0, 16_000 - samples16kHz.count))
         let result = try await recognizer.transcribe(padded, decoderState: &state)
-        return SpeechEvidenceGuard.filter(transcript: result.text, samples16kHz: samples16kHz)
+        let text = SpeechEvidenceGuard.filter(transcript: result.text, samples16kHz: samples16kHz)
+        guard wordTimings, !text.isEmpty else {
+            return SpeechSegmentTranscript(text: text, words: wordTimings ? [] : nil)
+        }
+        return SpeechSegmentTranscript(text: text, words: Self.words(for: result, frames: samples16kHz.count))
+    }
+
+    static func words(for result: ASRResult, frames: Int) -> [SpokenWord]? {
+        guard let tokens = result.tokenTimings, !tokens.isEmpty else { return nil }
+        var words: [SpokenWord] = []
+        var piece = ""
+        var start = 0.0
+        var end = 0.0
+        var confidence: Float?
+
+        func flush() -> Bool {
+            let text = piece.trimmingCharacters(in: .whitespaces)
+            guard !text.isEmpty else { return true }
+            guard let word = SpokenWord(recognized: text, startSeconds: start, endSeconds: end,
+                                        frames: frames, confidence: confidence) else { return false }
+            words.append(word)
+            return true
+        }
+
+        for token in tokens where !token.token.isEmpty && token.token != "<blank>" && token.token != "<pad>" {
+            guard token.startTime.isFinite, token.endTime.isFinite,
+                  token.startTime >= 0, token.endTime >= token.startTime else { return nil }
+            let score = (0...1).contains(token.confidence) ? token.confidence : nil
+            if piece.isEmpty || isWordBoundary(token.token) {
+                guard flush() else { return nil }
+                piece = stripWordBoundaryPrefix(token.token)
+                start = token.startTime
+                confidence = score
+            } else {
+                piece += token.token
+                // A word uses the least confident of its emitted subwords.
+                confidence = confidence.flatMap { previous in score.map { min(previous, $0) } }
+            }
+            end = token.endTime
+        }
+        return flush() && !words.isEmpty ? words : nil
     }
     private func releaseIfIdle() {
         guard activeRequests == 0, !Task.isCancelled else { return }

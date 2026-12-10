@@ -12,4 +12,6 @@ void vapor_whistle_destroy(VaporWhistleSession *session);
 // Returns the number of UTF-8 JSON bytes written, or -1 on failure.
 int vapor_whistle_transcribe(VaporWhistleSession *session, const float *samples,
                              size_t count, uint8_t *json, size_t capacity);
+int vapor_whistle_decode(VaporWhistleSession *session, const float *samples,
+                         size_t count, int word_timings, uint8_t *json, size_t capacity);
 #endif

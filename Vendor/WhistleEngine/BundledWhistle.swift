@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import WhistleRuntime
+import VaporSpeechCore
 
 private enum WhistleError: LocalizedError {
     case invalid(String)
@@ -19,15 +20,34 @@ private final class WhistleSession {
     }
     deinit { vapor_whistle_destroy(handle) }
 
-    func decode(_ samples: UnsafeBufferPointer<Float>) throws -> String {
-        struct Transcript: Decodable { let text: String }
-        var json = Data(count: 32768)
+    func decode(_ samples: UnsafeBufferPointer<Float>, wordTimings: Bool) throws -> SpeechSegmentTranscript {
+        struct Transcript: Decodable {
+            struct Word: Decodable {
+                let word: String
+                let start: Double
+                let end: Double
+                let probability: Float?
+            }
+            let text: String
+            let language: String?
+            let words: [Word]?
+        }
+        var json = Data(count: wordTimings ? 65536 : 32768)
         let length = json.withUnsafeMutableBytes { buffer in
-            vapor_whistle_transcribe(handle, samples.baseAddress, samples.count,
-                                     buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
+            vapor_whistle_decode(handle, samples.baseAddress, samples.count, wordTimings ? 1 : 0,
+                                 buffer.bindMemory(to: UInt8.self).baseAddress, buffer.count)
         }
         guard length > 0 else { throw WhistleError.invalid("The bundled speech decoder could not finish this recording.") }
-        return try JSONDecoder().decode(Transcript.self, from: json.prefix(Int(length))).text
+        let result = try JSONDecoder().decode(Transcript.self, from: json.prefix(Int(length)))
+        guard wordTimings, let raw = result.words,
+              !raw.isEmpty || result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return SpeechSegmentTranscript(text: result.text)
+        }
+        let words = raw.compactMap {
+            SpokenWord(recognized: $0.word, startSeconds: $0.start, endSeconds: $0.end,
+                       frames: samples.count, language: result.language, confidence: $0.probability)
+        }
+        return SpeechSegmentTranscript(text: result.text, words: words.count == raw.count ? words : nil)
     }
 }
 
@@ -65,36 +85,62 @@ public actor BundledWhistle {
     }
 
     public func transcribe(_ samples: [Float]) throws -> String {
+        try recognize(samples, wordTimings: false).text
+    }
+
+    public func transcribe(segment samples: [Float]) throws -> SpeechSegmentTranscript {
+        try recognize(samples, wordTimings: true)
+    }
+
+    private func recognize(_ samples: [Float], wordTimings: Bool) throws -> SpeechSegmentTranscript {
         guard samples.count <= 960_000, samples.allSatisfy(\.isFinite) else {
             throw WhistleError.invalid("Expected at most one minute of finite 16 kHz audio.")
         }
-        guard samples.count >= 320 else { return "" }
+        guard samples.count >= 320 else { return SpeechSegmentTranscript(text: "", words: wordTimings ? [] : nil) }
         eviction?.cancel()
         defer { scheduleEviction() }
         let session = try load()
         var transcript: [Substring] = []
+        var words: [SpokenWord]? = wordTimings ? [] : nil
+        var previousEnd = 0
         var start = 0
         while start < samples.count {
             try Task.checkCancellation()
             let end = min(start + 480_000, samples.count)
-            let text: String
+            let result: SpeechSegmentTranscript
             do {
-                text = try samples.withUnsafeBufferPointer { audio in
-                    try session.decode(UnsafeBufferPointer(rebasing: audio[start..<end]))
+                result = try samples.withUnsafeBufferPointer { audio in
+                    try session.decode(UnsafeBufferPointer(rebasing: audio[start..<end]), wordTimings: wordTimings)
                 }
             } catch {
                 loaded = nil
                 throw error
             }
-            let next = text.split(whereSeparator: \.isWhitespace)
+            if let previous = words, let segment = result.words {
+                let offset = Int64(start / 16)
+                let shifted = segment.map { word in
+                    var absolute = word
+                    absolute.startMs += offset
+                    absolute.endMs += offset
+                    return absolute
+                }
+                words = start == 0 ? shifted : OverlapMerge.merge(previous, shifted,
+                    window: (offset, Int64(previousEnd / 16))).words
+            } else {
+                words = nil
+            }
+            let next = result.text.split(whereSeparator: \.isWhitespace)
             let limit = min(32, min(transcript.count, next.count))
             let overlap = (0...limit).reversed().first {
                 transcript.suffix($0).map { $0.lowercased() } == next.prefix($0).map { $0.lowercased() }
             } ?? 0
             transcript.append(contentsOf: next.dropFirst(overlap))
             if end == samples.count { break }
+            previousEnd = end
             start = end - 16_000
         }
-        return transcript.joined(separator: " ")
+        // Time alignment, when available, retains intentional repetitions at chunk boundaries.
+        let text = previousEnd > 0 ? words?.map(\.text).joined(separator: " ") : nil
+        return SpeechSegmentTranscript(text: text ?? transcript.joined(separator: " "), words: words)
     }
 }

@@ -3,6 +3,7 @@
 
 import Foundation
 import WhistleEngine
+import VaporMacCore
 
 public enum NativeSpeechBackend {
     public static func isAvailable(in store: ModelArtifactStore = .shared) -> Bool {
@@ -21,6 +22,15 @@ private struct WhistleBackend: TranscriberBackend {
 
     func preview(samples16kHz: [Float]) async throws -> (text: String, isFinalQuality: Bool) {
         (try await transcribe(samples16kHz: samples16kHz, isPartial: false), true)
+    }
+
+    func transcribe(segment: [Float]) async throws -> SpeechSegmentTranscript {
+        guard SpeechEvidenceGuard.analyze(samples16kHz: segment).hasSpeechEvidence else {
+            return SpeechSegmentTranscript(text: "", words: [])
+        }
+        let result = try await BundledWhistle.shared.transcribe(segment: segment)
+        let text = SpeechEvidenceGuard.filter(transcript: result.text, samples16kHz: segment)
+        return SpeechSegmentTranscript(text: text, words: text.isEmpty ? [] : result.words)
     }
 
     func transcribe(samples16kHz: [Float], isPartial: Bool) async throws -> String {
