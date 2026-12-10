@@ -10,17 +10,20 @@ public struct MLTranscribeRequest: Codable, Equatable, Hashable, Sendable {
     public let pcmBase64: String
     public let sampleRateHz: Int
     public let partialPreview: Bool
+    public let wordTimings: Bool?
 
     enum CodingKeys: String, CodingKey {
         case pcmBase64 = "pcm_base64"
         case sampleRateHz = "sample_rate_hz"
         case partialPreview = "partial_preview"
+        case wordTimings = "word_timings"
     }
 
-    public init(pcmBase64: String, sampleRateHz: Int = 16_000, partialPreview: Bool = false) {
+    public init(pcmBase64: String, sampleRateHz: Int = 16_000, partialPreview: Bool = false, wordTimings: Bool? = nil) {
         self.pcmBase64 = pcmBase64
         self.sampleRateHz = sampleRateHz
         self.partialPreview = partialPreview
+        self.wordTimings = wordTimings
     }
 }
 
@@ -32,9 +35,10 @@ public struct MLTranscribeResponse: Codable, Equatable, Hashable, Sendable {
     public let attribution: String?
     public let latencyMs: Double
     public let previewIsFinalQuality: Bool?
+    public let words: [SpokenWord]?
 
     enum CodingKeys: String, CodingKey {
-        case text
+        case text, words
         case isFinal = "is_final"
         case modelId = "model_id"
         case attribution
@@ -48,7 +52,8 @@ public struct MLTranscribeResponse: Codable, Equatable, Hashable, Sendable {
         modelId: String,
         attribution: String? = nil,
         latencyMs: Double = 0,
-        previewIsFinalQuality: Bool? = nil
+        previewIsFinalQuality: Bool? = nil,
+        words: [SpokenWord]? = nil
     ) {
         self.text = text
         self.isFinal = isFinal
@@ -56,6 +61,7 @@ public struct MLTranscribeResponse: Codable, Equatable, Hashable, Sendable {
         self.attribution = attribution
         self.latencyMs = latencyMs
         self.previewIsFinalQuality = previewIsFinalQuality
+        self.words = words
     }
 }
 

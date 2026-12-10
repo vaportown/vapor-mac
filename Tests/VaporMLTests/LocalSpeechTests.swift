@@ -236,7 +236,16 @@ final class LocalSpeechTests: XCTestCase, @unchecked Sendable {
         let samples = Array(UnsafeBufferPointer(start: data, count: Int(buffer.frameLength)))
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let engine = RealtimeDictationEngine(backend: CoreMLParakeetBackend(store: store), recoveryDirectoryURL: dir)
+        let backend = CoreMLParakeetBackend(store: store)
+        let segment = try await backend.transcribe(segment: samples)
+        let words = try XCTUnwrap(segment.words)
+        let spellings = words.map(\.text).joined(separator: " ").lowercased()
+        XCTAssertTrue(spellings.contains("silver") && spellings.contains("river"))
+        XCTAssertTrue(words.allSatisfy {
+            $0.startMs >= 0 && $0.endMs >= $0.startMs && $0.endMs <= Int64(samples.count / 16)
+                && $0.confidence.map { (0...1).contains($0) } == true && $0.language == nil
+        })
+        let engine = RealtimeDictationEngine(backend: backend, recoveryDirectoryURL: dir)
         try engine.beginSyntheticSession()
         await engine.ingestSamples(samples)
         let clock = ContinuousClock()

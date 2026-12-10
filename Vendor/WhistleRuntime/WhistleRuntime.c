@@ -85,8 +85,8 @@ VaporWhistleSession *vapor_whistle_create(const uint8_t *model, size_t bytes) {
     return NULL;
 }
 
-int vapor_whistle_transcribe(VaporWhistleSession *session, const float *samples,
-                             size_t count, uint8_t *json, size_t capacity) {
+int vapor_whistle_decode(VaporWhistleSession *session, const float *samples,
+                         size_t count, int word_timings, uint8_t *json, size_t capacity) {
     if (!session || !session->ready || !samples || !count || count > 480000 ||
         !json || capacity < 2 || capacity > 65536) return -1;
     if (wasm_rt_impl_try()) {
@@ -101,7 +101,7 @@ int vapor_whistle_transcribe(VaporWhistleSession *session, const float *samples,
     if (audio && output) {
         memcpy(guest_bytes(&session->host, audio, bytes), samples, bytes);
         *guest_bytes(&session->host, output, 1) = 0;
-        int32_t status = (int32_t)w2c_cactus_y(engine, audio, (u32)count, 0, 0, 0, output, (u32)capacity);
+        int32_t status = (int32_t)w2c_cactus_y(engine, audio, (u32)count, 0, 0, word_timings != 0, output, (u32)capacity);
         if (status >= 0) {
             const uint8_t *start = guest_bytes(&session->host, output, capacity);
             const uint8_t *end = memchr(start, 0, capacity);
@@ -114,4 +114,9 @@ int vapor_whistle_transcribe(VaporWhistleSession *session, const float *samples,
     if (audio) w2c_cactus_G(engine, audio);
     if (output) w2c_cactus_G(engine, output);
     return written;
+}
+
+int vapor_whistle_transcribe(VaporWhistleSession *session, const float *samples,
+                             size_t count, uint8_t *json, size_t capacity) {
+    return vapor_whistle_decode(session, samples, count, 0, json, capacity);
 }
