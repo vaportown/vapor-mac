@@ -5,6 +5,7 @@ import Foundation
 import Observation
 import XCTest
 import VaporMacCore
+import VaporUI
 @testable import VaporApp
 
 // Synthetic host replies. Any request outside the fixture fails locally.
@@ -74,6 +75,17 @@ private final class ArchiveFixture: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class SessionGridAppTests: XCTestCase {
+    func testProjectedCopyActionRequiresPromptText() {
+        let node = VaporViewNode.actionButton(id: "session.copy_prompt", label: "Copy")
+        let empty = VaporSessionMenu.items(node: node, defaults: [], hasPrompt: false) { _ in }
+        XCTAssertTrue(empty.isEmpty)
+        var chosen: String?
+        let available = VaporSessionMenu.items(node: node, defaults: [], hasPrompt: true) { chosen = $0 }
+        XCTAssertEqual(available.map(\.title), ["Copy"])
+        available.first?.action()
+        XCTAssertEqual(chosen, "session.copy_prompt")
+    }
+
     private func store(_ count: Int = 6) -> PoolStore {
         let now: UInt64 = 1_765_000_000
         return SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: SnapshotRenderer.gridTasks(count: count, nowSecs: now))

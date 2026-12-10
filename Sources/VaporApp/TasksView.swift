@@ -279,7 +279,8 @@ private struct TaskRowView: View {
                     )
                 )
             }
-            return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: items, onAction: handleSlotAction)
+            return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: items,
+                                          hasPrompt: !task.prompt.isEmpty, onAction: handleSlotAction)
         }
     }
 

@@ -466,9 +466,10 @@ public extension View {
         id: String,
         coordinator: VaporOverlayCoordinator,
         minWidth: CGFloat = 156,
+        touchActions: (() -> Void)? = nil,
         items: @escaping () -> [VaporMenuItem]
     ) -> some View {
-        modifier(VaporContextMenuModifier(id: id, coordinator: coordinator, minWidth: minWidth, items: items))
+        modifier(VaporContextMenuModifier(id: id, coordinator: coordinator, minWidth: minWidth, touchActions: touchActions, items: items))
     }
 }
 
@@ -476,6 +477,7 @@ private struct VaporContextMenuModifier: ViewModifier {
     let id: String
     let coordinator: VaporOverlayCoordinator
     let minWidth: CGFloat
+    let touchActions: (() -> Void)?
     let items: () -> [VaporMenuItem]
 
     @State private var rowRect: CGRect = .zero
@@ -499,6 +501,9 @@ private struct VaporContextMenuModifier: ViewModifier {
             .onChange(of: coordinator.keyboardContextMenuID == id ? rowRect : .zero, initial: true) { _, anchor in
                 guard !anchor.isEmpty else { return }
                 coordinator.keyboardContextMenuID = nil
+                #if os(iOS)
+                if let touchActions { touchActions(); return }
+                #endif
                 coordinator.open(id: id, anchorRect: anchor, minWidth: minWidth, items: items())
             }
 
@@ -522,19 +527,24 @@ private struct VaporContextMenuModifier: ViewModifier {
             }
         )
         #else
-        return base.simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.42).onEnded { _ in
+        if let touchActions {
+            base.simultaneousGesture(LongPressGesture(minimumDuration: 0.42).onEnded { _ in
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                coordinator.open(
-                    id: id,
-                    anchorRect: rowRect,
-                    minWidth: minWidth,
-                    maxWidth: 240,
-                    alignment: .leading,
-                    items: items()
-                )
-            }
-        )
+                touchActions()
+            }).simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                if SessionRowGesture.opensActions(startX: drag.startLocation.x,
+                                                  horizontal: drag.translation.width,
+                                                  vertical: drag.translation.height) {
+                    touchActions()
+                }
+            })
+        } else {
+            base.simultaneousGesture(LongPressGesture(minimumDuration: 0.42).onEnded { _ in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                coordinator.open(id: id, anchorRect: rowRect, minWidth: minWidth, maxWidth: 240,
+                                 alignment: .leading, items: items())
+            })
+        }
         #endif
     }
 }

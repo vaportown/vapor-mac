@@ -32,6 +32,13 @@ struct VaporIOSApp: App {
         )
     }
 
+    private var acceptsInput: Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if store.isPreview, IOSPreviewScenario.current == .sessionRowActions { return true }
+        #endif
+        return !store.isPreview
+    }
+
     var body: some Scene {
         WindowGroup {
             Group {
@@ -50,7 +57,7 @@ struct VaporIOSApp: App {
             }
             .vaporAppearance()
             .tint(VaporTheme.accent)
-            .allowsHitTesting(!store.isPreview)
+            .allowsHitTesting(acceptsInput)
             .onAppear {
                 pushDelegate.store = store
                 store.handleSceneBecameActive()

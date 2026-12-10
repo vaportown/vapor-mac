@@ -443,7 +443,7 @@ struct SessionCell: View {
     private var title: String { store.marks.title(for: task) }
     private var control: TaskRowControl? { TaskRowControl.control(for: task) }
     private var showsHoverActions: Bool {
-        isHovering && !isRenaming && density != .list && (SessionActions.canOpenInRex(task) || control != nil)
+        isHovering && !isRenaming
     }
 
     /// The request while one is open, else what the session last reported.
@@ -501,6 +501,7 @@ struct SessionCell: View {
             let defaults = GridMenu.items(task: task, store: store, model: model, section: section)
             if model.showsArchive { return defaults }
             return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: defaults,
+                                          hasPrompt: !task.prompt.isEmpty,
                                           onAction: { SessionActions.handleSlotAction($0, task: task, store: store) })
         }
     }
@@ -649,7 +650,7 @@ struct SessionCell: View {
     private var hoverActions: some View {
         if showsHoverActions {
             HStack(spacing: 3) {
-                switch control {
+                switch density == .list ? nil : control {
                 case .stop:
                     hoverButton(.stop, help: "Stop", label: "Stop \(title)", id: "stop") {
                         guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
@@ -663,10 +664,13 @@ struct SessionCell: View {
                 case nil:
                     EmptyView()
                 }
-                if SessionActions.canOpenInRex(task) {
+                if density != .list && SessionActions.canOpenInRex(task) {
                     hoverButton(.external, help: "Open in Rex", label: "Open \(title) in Rex", id: "open") {
                         Task { await store.focusTask(task) }
                     }
+                }
+                hoverButton(.ellipsis, help: "Session actions", label: "Actions for " + title, id: "menu") {
+                    overlayCoordinator.keyboardContextMenuID = "main.session." + task.hostIdentity
                 }
             }
             .padding(.top, 6)
