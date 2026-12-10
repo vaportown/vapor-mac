@@ -53,6 +53,7 @@ public struct RecoveryOffer: Sendable, Equatable {
         switch pauseReason {
         case .vaporQuitUnexpectedly?: return "A recording was interrupted at \(at) when Vapor quit unexpectedly. Recover it?"
         case .vaporQuit?: return "A recording was paused at \(at) when Vapor quit. Recover it?"
+        case .serviceStopped?: return "A recording was interrupted at \(at) when Vapor's speech service was stopped. Recover it?"
         default: return nil
         }
     }

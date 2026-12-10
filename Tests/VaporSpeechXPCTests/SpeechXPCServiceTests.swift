@@ -203,7 +203,7 @@ final class SpeechXPCServiceTests: XCTestCase {
         XCTAssertEqual(app.next(), .ended)
         rig.onQueue {
             XCTAssertEqual(rig.recorder.calls, ["start", "shutdown"])
-            XCTAssertEqual(rig.recorder.status?.reason, .vaporQuitUnexpectedly)
+            XCTAssertEqual(rig.recorder.status?.reason, .serviceStopped)
             XCTAssertEqual(rig.recorder.departures, [.lost(cause: .terminationImminent, host: .xpc, serviceBuild: "7")])
             XCTAssertFalse(rig.keepAlive.held)
         }
@@ -223,7 +223,7 @@ final class SpeechXPCServiceTests: XCTestCase {
         XCTAssertEqual(rig.exit(), .terminated)
         rig.onQueue {
             XCTAssertEqual(rig.recorder.calls, ["start", "shutdown"])
-            XCTAssertEqual(rig.recorder.status?.reason, .vaporQuitUnexpectedly)
+            XCTAssertEqual(rig.recorder.status?.reason, .serviceStopped)
             XCTAssertEqual(rig.recorder.departures, [.lost(cause: .terminated, host: .xpc, serviceBuild: "7")])
         }
     }

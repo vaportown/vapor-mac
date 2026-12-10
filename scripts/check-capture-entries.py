@@ -506,17 +506,18 @@ def facts(data):
 
 # The speech service's start-up: core dumps off, then `xpc_main`, and nothing else first. A core
 # file would hold the recording key and plain audio.
-SERVICE_MAIN = re.compile(rb"func vaporSpeechServiceMain\(\) -> Never \{\s*disableCoreDumps\(\)\s*xpc_main \{")
+SERVICE_MAIN = re.compile(rb"func vaporSpeechServiceMain\(\) -> Never \{\s*guard disableCoreDumps\(\) else \{ _exit\(71\) \}\s*xpc_main \{")
 
 
 def scan_service_main(files):
-    """The service's main turns core dumps off before `xpc_main`, as its only earlier call."""
+    """The service's main turns core dumps off before `xpc_main`, as its only earlier call, and
+    exits when it cannot."""
     data = files.get(SPEECH_PROCESS)
     if data is None:
         return [f"service start-up: {SPEECH_PROCESS} is missing"]
     problems = []
     if not SERVICE_MAIN.search(data):
-        problems.append(f"service start-up: {SPEECH_PROCESS} must call disableCoreDumps() and then xpc_main, with nothing between or before")
+        problems.append(f"service start-up: {SPEECH_PROCESS} must exit unless disableCoreDumps() succeeds, then call xpc_main, with nothing between or before")
     code = b"\n".join(line for line in data.splitlines() if not line.lstrip().startswith(b"//"))
     calls = len(re.findall(rb"(?<![A-Za-z0-9_])xpc_main(?![A-Za-z0-9_])", code))
     if calls != 1:

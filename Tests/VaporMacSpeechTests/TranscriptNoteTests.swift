@@ -29,6 +29,8 @@ final class TranscriptNoteTests: XCTestCase {
         XCTAssertEqual(lost.text(utcOffsetSeconds: -5 * 3600), "Vapor quit unexpectedly at 09:02:11; recording paused.")
         XCTAssertEqual(lost.text(utcOffsetSeconds: 10 * 3600 + 1800), "Vapor quit unexpectedly at 00:32:11; recording paused.")
         XCTAssertEqual(TranscriptNote(atMs: 0, wallMs: wallMs, reason: .vaporQuit).text(utcOffsetSeconds: 0), "Vapor quit at 14:02:11; recording paused.")
+        XCTAssertEqual(TranscriptNote(atMs: 0, wallMs: wallMs, reason: .serviceStopped).text(utcOffsetSeconds: 0),
+                       "Vapor's speech service was stopped at 14:02:11; recording paused.")
         XCTAssertNil(TranscriptNote(atMs: 0, wallMs: wallMs, reason: .toggle).text(utcOffsetSeconds: 0))
     }
 

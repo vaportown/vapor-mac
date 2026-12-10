@@ -72,7 +72,7 @@ final class StubRecorder: SpeechServiceRecorder {
         departures.append(departure)
         if !stuck, status?.phase == .listening {
             status?.phase = .paused
-            status?.reason = departure == .quit ? .vaporQuit : .vaporQuitUnexpectedly
+            status?.reason = departure?.pauseReason ?? .vaporQuitUnexpectedly
         }
     }
 

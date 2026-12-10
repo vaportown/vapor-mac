@@ -12,7 +12,7 @@ import XPC
 // then calls `xpc_main`: no other top-level code, static initialiser, logging, or model setup
 // runs first, so a direct launch (which launch constraints already refuse) runs nothing else of
 // ours. A core file would hold the recording key and plain audio, so `RLIMIT_CORE` is 0, soft
-// and hard, before anything else happens. The service is made on the first peer connection: it reads its
+// and hard, before anything else happens; if it cannot be, the process exits at once. The service is made on the first peer connection: it reads its
 // build from its own bundle, and nothing from the arguments or the environment. `SIGTERM`'s
 // default disposition is ignored and a dispatch source handles it instead, so the service
 // pauses, closes, and lets go before it exits.
@@ -23,12 +23,11 @@ import XPC
 // the real key store.
 
 func vaporSpeechServiceMain() -> Never {
-    disableCoreDumps()
+    guard disableCoreDumps() else { _exit(71) }
     xpc_main { peer in SpeechServiceProcess.accept(peer) }
 }
 
 /// Sets `RLIMIT_CORE` to 0, soft and hard. True when the limit reads back as 0 for both.
-@discardableResult
 func disableCoreDumps() -> Bool {
     var limit = rlimit(rlim_cur: 0, rlim_max: 0)
     guard setrlimit(RLIMIT_CORE, &limit) == 0, getrlimit(RLIMIT_CORE, &limit) == 0 else { return false }

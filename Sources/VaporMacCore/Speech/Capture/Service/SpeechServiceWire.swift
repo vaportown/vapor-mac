@@ -149,7 +149,7 @@ extension SpeechAppRequest: CustomStringConvertible {
 }
 
 /// A recording as the service reports it.
-public struct SpeechRecordingStatus: Sendable, Equatable {
+public struct SpeechRecordingStatus: Sendable, Equatable, CustomStringConvertible, CustomReflectable {
     public var id: String
     public var mode: RecordingMode
     public var phase: RecordingPhase
@@ -176,6 +176,15 @@ public struct SpeechRecordingStatus: Sendable, Equatable {
     public static func isInputName(_ name: String) -> Bool {
         (1...maxInputNameBytes).contains(name.utf8.count) && name.unicodeScalars.allSatisfy { !$0.properties.generalCategory.isControl }
     }
+
+    /// The status with the input device's name left out: a device name can name its owner.
+    public var description: String {
+        "SpeechRecordingStatus(id: \(id), mode: \(mode.rawValue), phase: \(phase), reason: \(reason?.rawValue ?? "nil"), "
+            + "speechMs: \(speechMs), inputName: \(inputName == nil ? "nil" : "<redacted>"))"
+    }
+
+    /// No children: `dump` and `Mirror` show the description only.
+    public var customMirror: Mirror { Mirror(self, children: [Mirror.Child]()) }
 }
 
 extension Unicode.GeneralCategory {
@@ -213,6 +222,10 @@ public struct SpeechServiceIdentity: Sendable, Equatable {
         case dataRoot
         case executable
         case auditSession
+        /// The connection's other end, as the kernel reports it, is in another audit session.
+        case peerAuditSession
+        /// The connection's other end runs as another effective user.
+        case peerUser
     }
 
     /// Checks `welcome` against what the app resolved for itself, the same way: its data root,

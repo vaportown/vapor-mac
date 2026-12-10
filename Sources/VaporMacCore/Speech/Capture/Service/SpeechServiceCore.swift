@@ -47,7 +47,8 @@
 //   termination-imminent) does the same. How the app went decides what the recording says:
 //   after the app's `goodbye` (unexpired, with no request since), a listening recording pauses
 //   with `vaporQuit`; otherwise an open recording gets an `app_gone` line with the cause, then a
-//   listening one pauses with `vaporQuitUnexpectedly`. The first of the three events decides;
+//   listening one pauses with `vaporQuitUnexpectedly`, or with `serviceStopped` after a
+//   termination, which says nothing of whether the app was quitting (a logout sends one). The first of the three events decides;
 //   the service has exited by the second.
 // - The `welcome` names the service's identity (`SpeechServiceIdentity`): its host, its data
 //   root, its executable's real path, and its audit session, which the app checks.
@@ -415,9 +416,13 @@ public final class SpeechServiceCore {
         return out
     }
 
-    /// Writes the session item: the secret, the newest recording, and the build.
+    /// Writes the session item: the secret, the newest recording, and the build. When no item can
+    /// be made, the old one is deleted rather than left holding an older secret.
     private func keepSession() {
-        guard let session, let item = SessionItem(secret: session, recording: recorder.status?.id ?? "", build: xpcBuild ?? "0") else { return }
+        guard let session, let item = SessionItem(secret: session, recording: recorder.status?.id ?? "", build: xpcBuild ?? "0") else {
+            try? sessionStore.delete()
+            return
+        }
         try? sessionStore.write(item)
     }
 

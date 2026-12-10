@@ -57,7 +57,7 @@ final class StubRecorder: SpeechServiceRecorder, @unchecked Sendable {
         departures.append(departure)
         if status?.phase == .listening {
             status?.phase = .paused
-            status?.reason = departure == .quit ? .vaporQuit : .vaporQuitUnexpectedly
+            status?.reason = departure?.pauseReason ?? .vaporQuitUnexpectedly
         }
     }
 }

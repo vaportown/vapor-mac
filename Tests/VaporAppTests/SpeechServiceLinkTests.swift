@@ -327,7 +327,8 @@ final class SpeechServiceLinkTests: XCTestCase {
         for failure in [ServiceSpeechCapture.Failure.ended, .leftOpen] {
             XCTAssertFalse(failure.message.lowercased().contains("recover"), failure.message)
         }
-        XCTAssertEqual(ServiceSpeechCapture.Failure.ended.message, "The speech service stopped. The recording was paused and kept on this Mac.")
+        XCTAssertEqual(ServiceSpeechCapture.Failure.ended.message, "The speech service stopped. What was recorded is kept on this Mac.")
+        XCTAssertFalse(ServiceSpeechCapture.Failure.ended.message.contains("paused"), "a crashed service wrote no pause")
         XCTAssertEqual(ServiceSpeechCapture.Failure.leftOpen.message, "A recording from before is still open, so dictation cannot start.")
     }
 

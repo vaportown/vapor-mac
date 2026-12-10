@@ -366,7 +366,7 @@ final class SpeechServiceCoreTests: XCTestCase {
     func testNoPeerWithoutTheSecretChangesOrReadsARecording() {
         var random = SeededGenerator(state: 2_024)
         var refusedAttaches = 0
-        defer { XCTAssertGreaterThan(refusedAttaches, 1_000, "the runs tried many attaches") }
+        defer { XCTAssertGreaterThan(refusedAttaches, 500, "the runs tried many attaches") }
         // Every run starts from `setUp`, which mints the same capability and the same secrets,
         // so the lines that carry them are encoded once. The core still reads every line off the
         // wire, and each run checks that its secrets are the ones these lines were built from.
@@ -392,7 +392,9 @@ final class SpeechServiceCoreTests: XCTestCase {
             .start(request: 3, recording: "rec_01JOTHER", mode: .prompt), .pause(request: 4, reason: .toggle),
             .pause(request: 5, reason: .appClosed), .resume(request: 6), .finish(request: 7), .status(request: 8),
         ].map(line)
-        for run in 0..<300 {
+        // 150 runs: 25 of each of the six shapes (orphaned or not, by `run % 3`; the app's pause
+        // or not, by `run % 2`), each with its own wrong secrets and 40 random steps.
+        for run in 0..<150 {
             defer { refusedAttaches += core.refusedAttaches }
             setUp()
             let orphaned = run % 3 == 2

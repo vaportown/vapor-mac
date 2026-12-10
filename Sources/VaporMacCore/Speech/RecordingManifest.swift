@@ -23,8 +23,8 @@ import CryptoKit
 // lines that change no state: `app_gone` (the app went without a goodbye: its cause, the
 // host, the sample position, and the service's build), `app_back` (an app returned: the
 // position, its build, and how long it was gone), and `input` (the input device's UID, or
-// its hash, never its name); and the pause reasons `vaporQuit`, `vaporQuitUnexpectedly`, and
-// `sessionSwitched`. `appClosed` is still read and no longer written. A reader refuses an
+// its hash, never its name); and the pause reasons `vaporQuit`, `vaporQuitUnexpectedly`,
+// `serviceStopped`, and `sessionSwitched`. `appClosed` is still read and no longer written. A reader refuses an
 // event name or reason it does not know as a damaged line, so anything added after a
 // release that can turn capture on needs a new format version. The
 // sequence number counts lines from 0 with no gaps. The checksum is CRC-32 (the IEEE
@@ -178,6 +178,17 @@ public enum AppDeparture: Sendable, Equatable {
     case quit
     /// It went without one.
     case lost(cause: AppGoneCause, host: RecordingHost, serviceBuild: String)
+
+    /// The pause a listening recording gets: `vaporQuit` after a goodbye, `serviceStopped` when
+    /// the system stopped the service first (it says nothing of the app), and
+    /// `vaporQuitUnexpectedly` when the app's connection went.
+    public var pauseReason: RecordingPauseReason {
+        switch self {
+        case .quit: return .vaporQuit
+        case .lost(.terminated, _, _), .lost(.terminationImminent, _, _): return .serviceStopped
+        case .lost(.invalidated, _, _): return .vaporQuitUnexpectedly
+        }
+    }
 }
 
 /// Which process held a recording.
@@ -201,7 +212,7 @@ public enum ManifestInput {
     }
 
     /// Whether `value` is what an `input` line may hold: a plain UID, or `sha256:` and 32
-    /// lower-case hex digits.
+    /// lower-case hex digits. The hashed form is itself plain, so the one check covers both.
     public static func isValid(_ value: String) -> Bool { isPlain(value) }
 
     /// What an `input` line holds for device UID `uid`: the UID itself when it is plain, else

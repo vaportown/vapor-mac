@@ -409,7 +409,7 @@ public final class ChunkedCapture {
     /// - `.quit`: the app said goodbye. A listening recording pauses with `vaporQuit`.
     /// - `.lost`: the app went without one. An open recording gets an `app_gone` line first,
     ///   before the open piece is closed, then a listening one pauses with
-    ///   `vaporQuitUnexpectedly`.
+    ///   `vaporQuitUnexpectedly`, or `serviceStopped` when the system stopped the service.
     /// - nil (the capture was dropped): a listening recording pauses with
     ///   `vaporQuitUnexpectedly`, with no `app_gone` line, since no cause is known.
     public func shutdown(_ departure: AppDeparture? = nil) {
@@ -418,7 +418,7 @@ public final class ChunkedCapture {
             run { try append(.event(.appGone(cause: cause, host: host, sample: heard, serviceBuild: build), atMs: clock.nowMs())) }
         }
         // A pause, or the failure a refused pause becomes, stops the source and observers.
-        if listening { pause(departure == .quit ? .vaporQuit : .vaporQuitUnexpectedly) }
+        if listening { pause(departure?.pauseReason ?? .vaporQuitUnexpectedly) }
         closeAll()
     }
 

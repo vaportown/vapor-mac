@@ -31,7 +31,7 @@ final class ManifestAppPresenceTests: XCTestCase {
         roundTrips(.appBack(sample: 0, appBuild: "49", goneMs: 12_500))
         roundTrips(.input(uid: "AppleUSBAudioEngine:Vendor:Mic:1234:1"))
         roundTrips(.input(uid: ManifestInput.hashed(digestPrefix: (0..<32).map { UInt8($0 * 7) })))
-        for reason in [RecordingPauseReason.vaporQuit, .vaporQuitUnexpectedly, .sessionSwitched] {
+        for reason in [RecordingPauseReason.vaporQuit, .vaporQuitUnexpectedly, .serviceStopped, .sessionSwitched] {
             XCTAssertTrue(reason.isInterruption)
             roundTrips(.pause(reason))
         }

@@ -63,6 +63,9 @@ public enum RecordingPauseReason: String, Sendable, Equatable, CaseIterable {
     case vaporQuit
     /// Vapor went away without saying so: killed, crashed, or force quit.
     case vaporQuitUnexpectedly
+    /// The system stopped the speech service holding the recording before Vapor said goodbye:
+    /// at logout or shutdown, say. Whether Vapor itself was quitting is not known.
+    case serviceStopped
     /// The person switched to another user on this Mac.
     case sessionSwitched
 
@@ -71,7 +74,7 @@ public enum RecordingPauseReason: String, Sendable, Equatable, CaseIterable {
         switch self {
         case .toggle, .typing, .escape, .holdRelease, .send, .focusLost, .recovered: return false
         case .call, .microphoneTaken, .sleep, .microphoneDisconnected, .deviceChanged, .diskLow, .appClosed, .captureLost,
-             .vaporQuit, .vaporQuitUnexpectedly, .sessionSwitched: return true
+             .vaporQuit, .vaporQuitUnexpectedly, .serviceStopped, .sessionSwitched: return true
         }
     }
 }

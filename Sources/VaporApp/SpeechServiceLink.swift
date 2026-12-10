@@ -225,8 +225,8 @@ final class SpeechServiceLink {
 ///
 /// - One path per press: nothing here falls back to the in-app engine. A start that cannot
 ///   reach the service fails visibly.
-/// - A connection that ends mid-recording loses the capture: the service has already paused
-///   the recording (`vaporQuitUnexpectedly`) and kept it on disk. A later connect never
+/// - A connection that ends mid-recording loses the capture. What was recorded is on disk, but
+///   a service that crashed or was killed wrote no pause, so the message does not say paused. A later connect never
 ///   restarts it, and a `welcome` that reports an open recording refuses the next start. The
 ///   messages promise nothing more: no screen offers the recording back yet.
 /// - After `finish`, the words must come within `wordsTimeout`, or the press fails visibly.
@@ -240,7 +240,7 @@ final class ServiceSpeechCapture: SpeechCapture {
         static let timedOut = Failure(message: "The speech service did not answer.")
         static let relaunch = Failure(message: "Vapor was updated. Quit and reopen it to dictate.")
         static let unreachable = Failure(message: "The speech service could not be reached.")
-        static let ended = Failure(message: "The speech service stopped. The recording was paused and kept on this Mac.")
+        static let ended = Failure(message: "The speech service stopped. What was recorded is kept on this Mac.")
         static let leftOpen = Failure(message: "A recording from before is still open, so dictation cannot start.")
         static let noWords = Failure(message: "The speech service returned no words.")
         static let wordsTimedOut = Failure(message: "The speech service did not return the words in time.")

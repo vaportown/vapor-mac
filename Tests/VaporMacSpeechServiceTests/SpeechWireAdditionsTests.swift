@@ -78,13 +78,58 @@ final class SpeechWireAdditionsTests: XCTestCase {
         XCTAssertEqual(SpeechWire.decodeReply(Array(escaped.utf8)), .caption(text: "a\"b\\c/d\né"))
     }
 
+    /// Hand-picked hostile lines: surrogate escapes alone, reversed, and paired; escaped NUL and
+    /// byte order mark; raw bytes that are not UTF-8; numbers out of range or not integers; repeated
+    /// keys; deep nesting; a line at the size limit; many keys. None traps the codec on either
+    /// platform's decoder, and whatever it reads writes back to a line it reads the same.
+    func testHandPickedHostileLinesNeverTrapTheCodec() {
+        func utf8(_ text: String) -> [UInt8] { Array(text.utf8) }
+        let caption = utf8(#"{"kind":"caption","text":""#), pause = utf8(#"{"kind":"pause","request":1,"reason":""#)
+        let status = utf8(#"{"kind":"state","request":1,"recording":{"id":"rec_01JNAME","mode":"prompt","phase":"listening","reason":null,"speech_ms":1,"input_name":""#)
+        let close = utf8(#""}"#), closeStatus = utf8(#""}}"#)
+        // Text that goes inside a JSON string, escaped or raw.
+        let insides: [[UInt8]] = [
+            utf8(#"\uD800"#), utf8(#"\uDC00"#), utf8(#"\uDFFF"#), utf8(#"\uDBFF\uD800"#), utf8(#"\uDC00\uD800"#), utf8(#"😀"#),
+            utf8(#"a\uD800b"#), utf8(#"\uD800A"#), utf8(#"\uD800\n"#), utf8(#"\uD800\"#), utf8(#"\u0000"#), utf8(#"﻿"#),
+            [0xFF], [0xFE], [0xC0, 0x80], [0xC1, 0xBF], [0xED, 0xA0, 0x80], [0xED, 0xBF, 0xBF], [0xF4, 0x90, 0x80, 0x80],
+            [0xE2, 0x82], [0xF0, 0x9F, 0x98], [0x80], [0x61, 0x00, 0x62], [0xEF, 0xBB, 0xBF], [0xF8, 0x88, 0x80, 0x80, 0x80],
+        ]
+        var lines: [[UInt8]] = []
+        for inside in insides {
+            lines += [caption + inside + close, pause + inside + close, status + inside + closeStatus]
+        }
+        lines += [
+            utf8(#"{"kind":"goodbye","request":18446744073709551616}"#), utf8(#"{"kind":"goodbye","request":-9223372036854775809}"#),
+            utf8(#"{"kind":"goodbye","request":1.0}"#), utf8(#"{"kind":"goodbye","request":1e999999}"#),
+            utf8(#"{"kind":"goodbye","request":-0}"#), utf8(#"{"kind":"goodbye","request":12,"request":13}"#),
+            utf8(#"{"kind":"goodbye","kind":"status","request":1}"#), [0xEF, 0xBB, 0xBF] + utf8(#"{"kind":"status","request":1}"#),
+            utf8(#"{"kind":"status","request":1,"x":"#) + [UInt8](repeating: UInt8(ascii: "["), count: 8_000)
+                + [UInt8](repeating: UInt8(ascii: "]"), count: 8_000) + utf8("}"),
+            caption + [UInt8](repeating: UInt8(ascii: "a"), count: SpeechWire.maxLineBytes - caption.count - close.count - 1) + close,
+            caption + [UInt8](repeating: UInt8(ascii: "a"), count: SpeechWire.maxLineBytes - caption.count - close.count) + close,
+            utf8(#"{"kind":"status","request":1"# + (0..<1_500).map { #","k\#($0)":\#($0)"# }.joined() + "}"),
+        ]
+        for line in lines {
+            if let request = SpeechWire.decodeRequest(line) {
+                XCTAssertEqual(SpeechWire.decodeRequest(SpeechWire.encode(request).dropLast()), request)
+            }
+            if let reply = SpeechWire.decodeReply(line) {
+                XCTAssertEqual(SpeechWire.decodeReply(SpeechWire.encode(reply).dropLast()), reply)
+            }
+        }
+        XCTAssertEqual(SpeechWire.decodeReply(caption + utf8(#"😀"#) + close), .caption(text: "\u{1F600}"), "a paired surrogate reads")
+    }
+
     /// Lines with bytes changed, dropped, or repeated never crash the codec, and whatever it
     /// reads writes back to a line it reads the same.
     func testMutatedLinesNeverBreakTheCodec() {
         var random = SeededGenerator(state: 2_026)
         let lines = Self.requests.map { Array(SpeechWire.encode($0).dropLast()) } + Self.replies.map { Array(SpeechWire.encode($0).dropLast()) }
         let bytes = Array(#"{}[]":,0123456789-.a\"#.utf8)
-        for _ in 0..<600 {
+        // 300 mutations: about 33 for each of the nine lines. The hostile classes a random byte
+        // rarely makes (surrogates, bytes that are not UTF-8, deep nesting) are in the hand-picked
+        // test above.
+        for _ in 0..<300 {
             var line = lines[Int(random.next() % UInt64(lines.count))]
             for _ in 0..<(1 + random.next() % 3) {
                 let at = Int(random.next() % UInt64(line.count))
@@ -106,6 +151,16 @@ final class SpeechWireAdditionsTests: XCTestCase {
     func testDescriptionsStillHideTheSecret() {
         for text in ["\(Self.requests[1])", "\(Self.replies[0])"] {
             XCTAssertFalse(text.contains(Self.session), text)
+        }
+    }
+
+    func testDescriptionsLeaveOutTheInputName() {
+        guard case .state(_, let status?) = Self.replies[2] else { return XCTFail("no status") }
+        var dumped = ""
+        dump(status, to: &dumped)
+        for text in ["\(Self.replies[2])", "\(status)", String(reflecting: status), dumped] {
+            XCTAssertFalse(text.contains("MacBook"), text)
+            XCTAssertTrue(text.contains("<redacted>"), text)
         }
     }
 }

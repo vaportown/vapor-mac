@@ -36,6 +36,7 @@ public struct TranscriptNote: Sendable, Equatable {
         switch reason {
         case .vaporQuitUnexpectedly: return "Vapor quit unexpectedly at \(time); recording paused."
         case .vaporQuit: return "Vapor quit at \(time); recording paused."
+        case .serviceStopped: return "Vapor's speech service was stopped at \(time); recording paused."
         case .sessionSwitched: return "You switched to another user at \(time); recording paused."
         default: return nil
         }
@@ -54,7 +55,7 @@ public struct TranscriptNote: Sendable, Equatable {
                 rate = pieceRate
             case .begin(let header):
                 if rate == 0 { rate = header.rate }
-            case .event(.pause(let reason), let atMs) where [.vaporQuit, .vaporQuitUnexpectedly, .sessionSwitched].contains(reason):
+            case .event(.pause(let reason), let atMs) where [.vaporQuit, .vaporQuitUnexpectedly, .serviceStopped, .sessionSwitched].contains(reason):
                 notes.append(TranscriptNote(atMs: rate > 0 ? samples * 1000 / rate : 0, wallMs: atMs, reason: reason))
             default:
                 break

@@ -77,6 +77,20 @@ final class CaptureDepartureTests: XCTestCase {
         XCTAssertEqual(try FolderReading(files, id: id).state.recording.pauseReason, .vaporQuit)
     }
 
+    /// A logout or shutdown stops the service before any goodbye: the recording says the
+    /// service was stopped, not that Vapor quit unexpectedly.
+    func testATerminationPausesAsTheServiceStopped() throws {
+        for cause in [AppGoneCause.terminated, .terminationImminent] {
+            let files = MemoryFileSystem()
+            let rig = CaptureRig(files: files)
+            try rig.capture.start(id: id)
+            rig.feed(TestAudio.loud(TestAudio.seconds(1)))
+            rig.capture.shutdown(.lost(cause: cause, host: .xpc, serviceBuild: "48"))
+            XCTAssertEqual(try FolderReading(files, id: id).state.recording.pauseReason, .serviceStopped, cause.rawValue)
+            XCTAssertEqual(TranscriptNote.notes(in: try entries(files)).map(\.reason), [.serviceStopped])
+        }
+    }
+
     /// A paused recording keeps its own pause; the loss is still written.
     func testALossWhilePausedIsWrittenAndThePauseKept() throws {
         let files = MemoryFileSystem()
@@ -108,6 +122,8 @@ final class CaptureDepartureTests: XCTestCase {
         var quit = offer
         quit.pauseReason = .vaporQuit
         XCTAssertEqual(quit.notice, "A recording was paused at 0:02 when Vapor quit. Recover it?")
+        quit.pauseReason = .serviceStopped
+        XCTAssertEqual(quit.notice, "A recording was interrupted at 0:02 when Vapor's speech service was stopped. Recover it?")
         quit.pauseReason = .toggle
         XCTAssertNil(quit.notice, "only the app's going gets a notice")
         quit.pauseReason = .vaporQuitUnexpectedly

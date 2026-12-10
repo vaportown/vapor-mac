@@ -295,9 +295,11 @@ class CaptureEntryTests(unittest.TestCase):
     def test_the_service_turns_core_dumps_off_before_xpc_main(self):
         process = SOURCES[entries.SPEECH_PROCESS].decode()
         for label, text in [
-            ("a call before", process.replace("    disableCoreDumps()\n", "    planted()\n    disableCoreDumps()\n")),
-            ("no call", process.replace("    disableCoreDumps()\n", "")),
-            ("a call between", process.replace("    disableCoreDumps()\n", "    disableCoreDumps()\n    planted()\n")),
+            ("a call before", process.replace("    guard disableCoreDumps()", "    planted()\n    guard disableCoreDumps()")),
+            ("no call", process.replace("    guard disableCoreDumps() else { _exit(71) }\n", "")),
+            ("a call between", process.replace(" else { _exit(71) }\n", " else { _exit(71) }\n    planted()\n")),
+            ("the result ignored", process.replace("    guard disableCoreDumps() else { _exit(71) }\n", "    _ = disableCoreDumps()\n")),
+            ("no exit on failure", process.replace("else { _exit(71) }", "else { return planted() }")),
             ("a soft limit only", process.replace("rlimit(rlim_cur: 0, rlim_max: 0)", "rlimit(rlim_cur: 0, rlim_max: RLIM_INFINITY)")),
             ("a second xpc_main", process + "\nfunc planted() { xpc_main { _ in } }\n"),
         ]:

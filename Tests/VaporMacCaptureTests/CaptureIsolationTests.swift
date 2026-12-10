@@ -84,9 +84,12 @@ final class CaptureIsolationTests: XCTestCase {
     /// compares, never a folder handed to a file system.
     func testTheDataRootIsNamedOnlyForTheIdentity() throws {
         let sources = try Self.sources()
-        let naming = sources.filter { Self.isSlice($0.key) && SwiftTokens.lex($0.value).wordSet.contains("SpeechDataRoot") }.keys.sorted()
-        XCTAssertEqual(naming, ["Sources/VaporSpeechXPC/SpeechProcessIdentity.swift"])
+        // Every file in Sources, not only the slice's, so an alias elsewhere cannot carry the name in.
+        let naming = sources.filter { SwiftTokens.lex($0.value).wordSet.contains("SpeechDataRoot") }.keys.sorted()
+        XCTAssertEqual(naming, ["Sources/VaporMacCore/Speech/SpeechDataRoot.swift", "Sources/VaporSpeechXPC/SpeechProcessIdentity.swift"])
         XCTAssertFalse(Self.isSlice("Sources/VaporMacCore/Speech/SpeechDataRoot.swift"))
+        let own = try XCTUnwrap(sources["Sources/VaporMacCore/Speech/SpeechDataRoot.swift"])
+        XCTAssertFalse(SwiftTokens.lex(own).wordSet.contains("typealias"), "no alias of it is declared beside it either")
     }
 
     // MARK: The release gate
@@ -143,7 +146,7 @@ final class CaptureIsolationTests: XCTestCase {
             RecordingHost.allCases.map { ManifestEvent.appGone(cause: cause, host: $0, sample: 16_000, serviceBuild: "48") }
         } + [.appBack(sample: 16_000, appBuild: "48", goneMs: 2_000), .input(uid: "BuiltInMicrophoneDevice"),
              .input(uid: ManifestInput.hashed(digestPrefix: [UInt8](repeating: 0xAB, count: 16))),
-             .pause(.vaporQuit), .pause(.vaporQuitUnexpectedly), .pause(.sessionSwitched)]
+             .pause(.vaporQuit), .pause(.vaporQuitUnexpectedly), .pause(.serviceStopped), .pause(.sessionSwitched)]
         for event in events {
             let entry = ManifestEntry.event(event, atMs: 1_765_000_000_000)
             let bytes = ManifestLine.encode(entry, sequence: 4, identity: identity)

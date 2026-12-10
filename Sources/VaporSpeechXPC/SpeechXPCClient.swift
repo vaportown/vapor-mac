@@ -14,7 +14,9 @@ import XPC
 // `build` refusal, ends the session: the bundle changed under the running app, which must be
 // relaunched. A `welcome` whose identity is not the expected one (its data root, the real path
 // of the service in the app's own bundle, the audit session) ends it too, with one log line,
-// before anything but `hello` is sent.
+// before anything but `hello` is sent. Those fields are what the service says of itself, so the
+// app also checks what the kernel says of the connection's other end: its audit session and
+// effective user must be the app's own.
 //
 // The app makes a client only through `SpeechServiceLink`, and only while the capture switch is
 // on, which it is in no shipped build.
@@ -46,16 +48,20 @@ public final class SpeechXPCClient: @unchecked Sendable {
     /// What the `welcome` must name, when checked; `.some(nil)` when it could not be resolved,
     /// which no service matches.
     private let expected: SpeechServiceIdentity??
+    /// The effective user the service must run as: the app's own.
+    private let user: uid_t
 
     /// A client over `connection`, which is not yet activated. Events arrive on `queue`. With
-    /// `expected` given, the `welcome`'s identity must equal it.
+    /// `expected` given, the `welcome`'s identity must equal it, and the connection's other end
+    /// must be in its audit session and run as `user`.
     public init(connection: xpc_connection_t, requirement: String, build: String, queue: DispatchQueue,
-                expected: SpeechServiceIdentity?? = nil, onEvent: @escaping @Sendable (Event) -> Void) {
+                expected: SpeechServiceIdentity?? = nil, user: uid_t = geteuid(), onEvent: @escaping @Sendable (Event) -> Void) {
         self.connection = connection
         self.requirement = requirement
         self.build = build
         self.queue = queue
         self.expected = expected
+        self.user = user
         self.onEvent = onEvent
     }
 
@@ -68,14 +74,36 @@ public final class SpeechXPCClient: @unchecked Sendable {
     }
 
     /// Says `goodbye` and waits up to `timeout` for the service's answer, on the caller's
-    /// thread, which must not be `queue`. True when it answered.
+    /// thread, which must not be `queue`. True when it answered. The wait ends at any reply,
+    /// so a connection that is already gone, which answers with an error at once, costs nothing.
     public func goodbye(request: Int, timeout: DispatchTimeInterval = SpeechXPCClient.goodbyeTimeout) -> Bool {
-        let answered = DispatchSemaphore(value: 0)
+        let replied = DispatchSemaphore(value: 0)
+        let answer = GoodbyeAnswer()
         xpc_connection_send_message_with_reply(connection, SpeechXPCMessage.make(SpeechWire.encode(.goodbye(request: request))),
                                                DispatchQueue.global(qos: .userInitiated)) { reply in
-            if xpc_get_type(reply) == XPC_TYPE_DICTIONARY { answered.signal() }
+            answer.set(xpc_get_type(reply) == XPC_TYPE_DICTIONARY)
+            replied.signal()
         }
-        return answered.wait(timeout: .now() + timeout) == .success
+        guard replied.wait(timeout: .now() + timeout) == .success else { return false }
+        return answer.answered
+    }
+
+    /// Whether the goodbye's reply was the service's answer rather than an error.
+    private final class GoodbyeAnswer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+
+        func set(_ answered: Bool) {
+            lock.lock()
+            value = answered
+            lock.unlock()
+        }
+
+        var answered: Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            return value
+        }
     }
 
     /// Sets the requirement, activates the connection, and says `hello`. False, with the
@@ -119,9 +147,14 @@ public final class SpeechXPCClient: @unchecked Sendable {
             return
         case .welcome(_, _, _, _, let identity):
             if case .some(let wanted) = expected {
-                let mismatch = wanted.map {
-                    SpeechServiceIdentity.check(identity, dataRoot: $0.dataRoot, executable: $0.executable, auditSession: $0.auditSession)
-                } ?? .missing
+                let mismatch: SpeechServiceIdentity.Mismatch?
+                if let wanted {
+                    mismatch = SpeechServiceIdentity.check(identity, dataRoot: wanted.dataRoot, executable: wanted.executable,
+                                                           auditSession: wanted.auditSession)
+                        ?? peerMismatch(auditSession: wanted.auditSession)
+                } else {
+                    mismatch = .missing
+                }
                 if let mismatch {
                     Self.log.error("speech service refused: its \(mismatch.rawValue, privacy: .public) is not this app's")
                     end(.wrongService(mismatch))
@@ -135,6 +168,14 @@ public final class SpeechXPCClient: @unchecked Sendable {
             break
         }
         onEvent(.reply(reply))
+    }
+
+    /// What the kernel says of the connection's other end, against the app's audit session and
+    /// effective user.
+    private func peerMismatch(auditSession: Int64) -> SpeechServiceIdentity.Mismatch? {
+        if Int64(xpc_connection_get_asid(connection)) != auditSession { return .peerAuditSession }
+        if xpc_connection_get_euid(connection) != user { return .peerUser }
+        return nil
     }
 
     private func end(_ event: Event) {

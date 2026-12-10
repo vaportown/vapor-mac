@@ -95,6 +95,7 @@ final class SpeechServiceDepartureTests: XCTestCase {
             XCTAssertEqual(core.terminate(), [], "the second event finds the service gone")
             XCTAssertEqual(core.disconnected(a), [])
             XCTAssertEqual(recorder.departures, [Self.lost(cause)])
+            XCTAssertEqual(recorder.status?.reason, cause == .invalidated ? .vaporQuitUnexpectedly : .serviceStopped, cause.rawValue)
         }
     }
 
@@ -166,6 +167,25 @@ final class SpeechServiceDepartureTests: XCTestCase {
         _ = core.disconnected(a)
         XCTAssertNil(try store.read(), "the item goes with the service")
     }
+
+    func testTheStoredSecretsBytesAreZeroWhenRewrittenAndAfterTheExit() throws {
+        let store = InMemorySessionSecretStore()
+        let core = make(StubRecorder(), store: store)
+        XCTAssertEqual(core.connected(a), [])
+        _ = say(core, a, .hello(version: 1, capability: nil, build: "42"))
+        // A copy of the item shares the stored secret's one buffer, so it reads what the store holds.
+        let first = try XCTUnwrap(try store.read())
+        XCTAssertFalse(first.heldSecretBytes.allSatisfy { $0 == 0 })
+        _ = say(core, a, .start(request: 1, recording: "rec_01JWIPE", mode: .prompt))
+        XCTAssertTrue(first.heldSecretBytes.allSatisfy { $0 == 0 }, "the old item is zeroed when the new one is written")
+        XCTAssertEqual(first.heldSecretBytes.count, SpeechSessionSecret.byteCount)
+        let second = try XCTUnwrap(try store.read())
+        XCTAssertEqual(second.recording, "rec_01JWIPE")
+        XCTAssertFalse(second.heldSecretBytes.allSatisfy { $0 == 0 })
+        _ = core.disconnected(a)
+        XCTAssertTrue(second.heldSecretBytes.allSatisfy { $0 == 0 }, "the exit zeroes the stored secret's bytes")
+        XCTAssertNil(try store.read())
+    }
 }
 
 /// The session item's fixed layout and the store.
@@ -218,6 +238,29 @@ final class SessionItemTests: XCTestCase {
         XCTAssertEqual(try store.read(), item)
         try store.delete()
         XCTAssertNil(try store.read())
+        XCTAssertTrue(item.heldSecretBytes.allSatisfy { $0 == 0 }, "the deleted item is zeroed")
+        let next = try XCTUnwrap(SessionItem(secret: secret(12), recording: "", build: "48"))
+        let later = try XCTUnwrap(SessionItem(secret: secret(14), recording: "", build: "48"))
+        try store.write(next)
+        try store.write(later)
+        XCTAssertTrue(next.heldSecretBytes.allSatisfy { $0 == 0 }, "the replaced item is zeroed")
+        XCTAssertFalse(later.heldSecretBytes.allSatisfy { $0 == 0 })
+    }
+
+    func testAWipeZeroesTheOneBufferEveryCopyShares() throws {
+        let secret = secret(13)
+        var item = try XCTUnwrap(SessionItem(secret: secret, recording: "", build: "48"))
+        let copy = item
+        XCTAssertEqual(copy.heldSecretBytes, secret.bytes)
+        XCTAssertTrue(copy.secret.matches(secret))
+        item.wipe()
+        XCTAssertEqual(copy.heldSecretBytes, [UInt8](repeating: 0, count: 32), "the copy's bytes are the same bytes")
+        XCTAssertTrue(item.isWiped)
+        XCTAssertFalse(item.secret.matches(secret))
+        XCTAssertFalse(item.secret.matches(SpeechSessionSecret(bytes: [UInt8](repeating: 0, count: 32))!), "a wiped secret matches nothing")
+        XCTAssertNotEqual(item, item)
+        XCTAssertEqual(secret.bytes.count, 32, "the secret it was made from keeps its own bytes")
+        XCTAssertTrue(secret.matches(secret))
     }
 }
 

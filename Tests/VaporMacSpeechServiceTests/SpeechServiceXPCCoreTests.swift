@@ -103,7 +103,7 @@ final class SpeechServiceXPCCoreTests: XCTestCase {
         _ = attach(core, a)
         _ = say(core, a, .start(request: 1, recording: "rec_01JTERM", mode: .prompt))
         XCTAssertEqual(core.terminate(), [.departed(Self.lost(.terminated), recording: "rec_01JTERM"), .close(a), .exit(.terminated)])
-        XCTAssertEqual(recorder.status?.reason, .vaporQuitUnexpectedly)
+        XCTAssertEqual(recorder.status?.reason, .serviceStopped, "a termination says nothing of whether the app was quitting")
         XCTAssertEqual(core.terminate(), [])
         XCTAssertEqual(recorder.calls, ["start", "shutdown"])
     }

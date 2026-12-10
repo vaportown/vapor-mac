@@ -34,10 +34,10 @@ final class SpeechXPCAdditionsTests: XCTestCase {
         }
     }
 
-    private func client(_ rig: ServiceRig, expected: SpeechServiceIdentity?? = nil) -> (SpeechXPCClient, ClientEvents) {
+    private func client(_ rig: ServiceRig, expected: SpeechServiceIdentity?? = nil, user: uid_t = geteuid()) -> (SpeechXPCClient, ClientEvents) {
         let events = ClientEvents()
         let client = SpeechXPCClient(connection: xpc_connection_create_from_endpoint(rig.endpoint), requirement: ServiceRig.selfRequirement,
-                                     build: "7", queue: DispatchQueue(label: "test.client"), expected: expected) { events.take($0) }
+                                     build: "7", queue: DispatchQueue(label: "test.client"), expected: expected, user: user) { events.take($0) }
         return (client, events)
     }
 
@@ -77,6 +77,19 @@ final class SpeechXPCAdditionsTests: XCTestCase {
         client.cancel()
     }
 
+    /// A goodbye to a connection that is already gone ends at its error, not at the limit.
+    func testAGoodbyeToAGoneConnectionEndsAtOnce() {
+        let rig = ServiceRig()
+        let (client, events) = client(rig)
+        XCTAssertTrue(client.start())
+        guard case .reply(.welcome)? = events.next() else { return XCTFail("no welcome") }
+        client.cancel()
+        let started = Date()
+        XCTAssertFalse(client.goodbye(request: 0, timeout: .seconds(5)), "an error is not an answer")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 1, "the wait ended at the error")
+        XCTAssertEqual(rig.exit(), .appGone)
+    }
+
     func testTheWelcomeNamesTheServiceAndTheClientChecksIt() throws {
         let named = try XCTUnwrap(SpeechProcessIdentity.service(), "this process can name itself")
         XCTAssertEqual(named.host, .xpc)
@@ -101,6 +114,25 @@ final class SpeechXPCAdditionsTests: XCTestCase {
         let (missing, missingEvents) = client(quiet, expected: .some(named))
         XCTAssertTrue(missing.start())
         XCTAssertEqual(missingEvents.next(), .wrongService(.missing), "a welcome that names no identity is refused")
+    }
+
+    /// A welcome that names what the app expects still fails when the kernel says the
+    /// connection's other end is in another audit session or runs as another user.
+    func testTheClientAlsoChecksWhatTheKernelSaysOfThePeer() throws {
+        let real = try XCTUnwrap(SpeechProcessIdentity.service())
+        var claimed = real
+        claimed.auditSession = real.auditSession == 1 ? 2 : 1
+        let lying = ServiceRig(identity: claimed)
+        let (refusing, events) = client(lying, expected: .some(claimed))
+        XCTAssertTrue(refusing.start())
+        XCTAssertEqual(events.next(), .wrongService(.peerAuditSession), "the service named the session the app expected, but is not in it")
+        XCTAssertEqual(lying.exit(), .appGone)
+
+        let other = ServiceRig(identity: real)
+        let (otherUser, otherEvents) = client(other, expected: .some(real), user: geteuid() &+ 1)
+        XCTAssertTrue(otherUser.start())
+        XCTAssertEqual(otherEvents.next(), .wrongService(.peerUser))
+        XCTAssertEqual(other.exit(), .appGone)
     }
 
     func testTheIdentityIsResolvedTheSameWayOnBothSides() throws {
