@@ -88,10 +88,10 @@ struct IOSTasksView: View {
 
     /// What the right side shows. With nothing open the session grid fills the width.
     private enum RegularPanel: Equatable {
-        case none
-        case session(String)
-        case newSession
         case pane(IOSTab)
+        case newSession
+        case session(String)
+        case none
     }
 
     private var regularPanel: RegularPanel {

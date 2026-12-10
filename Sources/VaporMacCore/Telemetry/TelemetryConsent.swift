@@ -239,15 +239,15 @@ public struct TelemetryConsentDefaults: TelemetryConsentStore, @unchecked Sendab
 /// Why nothing is being sent. `nil` from `TelemetryGate.block` means events may be sent.
 public enum TelemetryBlock: String, Equatable, Sendable {
     case unreadableConsent = "unreadable_consent"
-    case disabledByPerson = "disabled"
-    case environmentDisabled = "env_disabled"
-    case doNotTrack = "do_not_track"
     case continuousIntegration = "ci"
-    case unofficialBuild = "unofficial_build"
+    case disabledByPerson = "disabled"
     case managedPolicy = "managed_policy"
-    case noticePending = "notice_pending"
     case remoteDisabled = "remote_disabled"
+    case noticePending = "notice_pending"
+    case unofficialBuild = "unofficial_build"
     case sampledOut = "sampled_out"
+    case doNotTrack = "do_not_track"
+    case environmentDisabled = "env_disabled"
 }
 
 /// The facts about this process that decide whether telemetry may run (C1 overrides).

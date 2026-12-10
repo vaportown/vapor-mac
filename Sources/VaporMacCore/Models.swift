@@ -23,8 +23,8 @@ public struct HealthResponse: Codable, Equatable, Hashable, Sendable {
 
 /// Supported AI coding agent providers, with forward-compatible decoding for unknown values.
 public enum ProviderKind: Equatable, Hashable, Sendable {
-    case claude
     case codex
+    case claude
     case antigravity
     case unknown(String)
 
@@ -116,10 +116,10 @@ public enum ProviderPaletteSlot: Int, CaseIterable, Equatable, Hashable, Sendabl
 
 /// Logical model tier used for fallback decisions, with forward-compatible decoding.
 public enum ModelTier: Equatable, Hashable, Sendable {
-    case frontier
     case standard
-    case hydrogen
     case unknown(String)
+    case frontier
+    case hydrogen
 
     public var rawValue: String {
         switch self {
@@ -732,13 +732,13 @@ public struct HoldAccountRequest: Codable, Equatable, Hashable, Sendable {
 
 /// Lifecycle state of a dispatched Rex task, with forward-compatible decoding.
 public enum TaskState: Equatable, Hashable, Sendable {
-    case launching
-    case working
-    case waiting
-    case idle
     case exited
+    case idle
+    case launching
     case failed
     case unknown(String)
+    case waiting
+    case working
 
     public var rawValue: String {
         switch self {

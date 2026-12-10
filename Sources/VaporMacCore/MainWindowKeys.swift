@@ -10,11 +10,11 @@ import VaporCoreBindings
 /// tested: which keys belong to a text field, which to the list, and which work anywhere.
 public enum MainWindowKeys {
     public enum Pane: Sendable, Equatable {
-        case sessions
-        case newSession
+        case settings
         case pool
         case forum
-        case settings
+        case sessions
+        case newSession
     }
 
     public struct Context: Sendable, Equatable {

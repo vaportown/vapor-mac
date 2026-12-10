@@ -571,10 +571,10 @@ public enum LocalPluginDiscovery {
 
     /// Health state of a `plugin.toml` manifest on disk.
     public enum ManifestHealth: Equatable, Sendable {
-        case missing
         case ok(executablePath: String)
-        case stale(executablePath: String)
         case translocated(executablePath: String)
+        case stale(executablePath: String)
+        case missing
 
         public var summaryLabel: String {
             switch self {
