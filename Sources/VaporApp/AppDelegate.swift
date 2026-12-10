@@ -75,6 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     /// screen back to it instead of leaving this app in front with nothing to show.
     private var lastOtherFrontmostApp: NSRunningApplication?
     private var appActivationObserver: NSObjectProtocol?
+    /// This user's session leaving the console: an open service recording pauses.
+    private var sessionResignObserver: NSObjectProtocol?
     private var inAppClickMonitor: Any?
     private var lastNotificationClick = Date.distantPast
     private var pendingReopen: DispatchWorkItem?
@@ -256,6 +258,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                       app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return }
                 self.lastOtherFrontmostApp = app
             }
+        }
+
+        // A fast user switch pauses a recording the speech service holds; with capture
+        // switched off the link is connected to nothing and this does nothing.
+        sessionResignObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.store.speechServiceLink.sessionResigned() }
         }
 
         // The panel closes on a click anywhere else. Clicks in other apps come through
@@ -639,6 +649,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // The quit can no longer be cancelled: a recording the speech service holds is a quit.
+        store.speechServiceLink.sayGoodbye()
         store.flushPendingDispatches()
         sigusr1Source?.cancel()
         sigusr1Source = nil

@@ -23,17 +23,21 @@ public enum SpeechServiceRecorders {
         /// tests give stubs.
         public var source: (ChunkedCaptureSwitch) -> CaptureAudioSource & CaptureSystemEvents
         public var sleep: (ChunkedCaptureSwitch) -> CaptureSystemEvents?
+        /// This user's session leaving the console.
+        public var console: (ChunkedCaptureSwitch) -> CaptureSystemEvents?
         public var power: (ChunkedCaptureSwitch) -> CapturePowerAssertion?
 
         public init(keys: any AudioKeyStore, root: String, device: String,
                     source: @escaping (ChunkedCaptureSwitch) -> CaptureAudioSource & CaptureSystemEvents = { MicrophoneCaptureSource(switch: $0) },
                     sleep: @escaping (ChunkedCaptureSwitch) -> CaptureSystemEvents? = { SystemSleepEvents($0) },
+                    console: @escaping (ChunkedCaptureSwitch) -> CaptureSystemEvents? = { ConsoleSessionEvents($0) },
                     power: @escaping (ChunkedCaptureSwitch) -> CapturePowerAssertion? = { IdleSleepAssertion($0) }) {
             self.keys = keys
             self.root = root
             self.device = device
             self.source = source
             self.sleep = sleep
+            self.console = console
             self.power = power
         }
     }
@@ -48,7 +52,7 @@ public enum SpeechServiceRecorders {
             // Each recording gets its own file system handle, microphone source, and events.
             let files = POSIXCaptureFileSystem(captureSwitch, root: parts.root)!
             let source = parts.source(captureSwitch)
-            let events: [CaptureSystemEvents] = [source] + [parts.sleep(captureSwitch)].compactMap { $0 }
+            let events: [CaptureSystemEvents] = [source] + [parts.sleep(captureSwitch), parts.console(captureSwitch)].compactMap { $0 }
             return ChunkedCapture(switch: captureSwitch, atRest: .sealed(parts.keys), files: files, source: source,
                                   clock: SystemCaptureClock(), disk: VolumeDiskSpace(path: parts.root), power: power,
                                   events: CombinedSystemEvents(events), settings: CaptureSettings(device: parts.device, mode: mode))

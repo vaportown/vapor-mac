@@ -15,16 +15,21 @@ import Foundation
 //     {"kind":"hello","protocol":1,"capability":"<base64 of 32 bytes>"}   the app that started the service
 //     {"kind":"hello","protocol":1,"build":"42"}                          the app, to its XPC service
 //     {"kind":"attach","protocol":1,"session":"<base64 of 32 bytes>"}     the same app on a new connection
+//     {"kind":"attach","protocol":1,"session":"…","recording":"rec_…","agent_instance":"<32 hex>","build":"42"}
+//                                                                         a later reattach; refused today
 //     {"kind":"start","request":7,"recording":"rec_…","mode":"prompt"}
 //     {"kind":"pause","request":8,"reason":"toggle"}
 //     {"kind":"resume","request":9}
 //     {"kind":"finish","request":10}
 //     {"kind":"status","request":11}
+//     {"kind":"goodbye","request":12}   the app is quitting, once that is certain
 //
 // The service answers:
 //
 //     {"kind":"welcome","protocol":1,"session":"<base64 of 32 bytes>","recording":{…}|null}
-//     {"kind":"welcome","protocol":1,"session":"…","recording":null,"build":"42"}   from the XPC service
+//     {"kind":"welcome","protocol":1,"session":"…","recording":null,"build":"42",
+//      "host":"xpc","agent_instance":null,"data_root":"/…/Recordings","executable":"/…/VaporSpeech","audit_session":100008}
+//                                                                         from the XPC service
 //     {"kind":"state","request":7|null,"recording":{…}|null}
 //     {"kind":"refused","request":7|null,"code":"busy"}
 //     {"kind":"words","recording":"rec_…","text":"…","more":true}   a finished prompt recording's words, in parts
@@ -33,7 +38,9 @@ import Foundation
 //
 // and, for the recording bar and the terminal: `level` (`peak_milli`, 0 to 1000) and `caption`
 // (`text`), which the XPC service paces with `SpeechStreamPacer`; nothing produces them yet. A recording's status is
-// `{"id":"rec_…","mode":"prompt","phase":"paused","reason":"appClosed"|null,"speech_ms":42000}`.
+// `{"id":"rec_…","mode":"prompt","phase":"paused","reason":"vaporQuit"|null,"speech_ms":42000}`, with
+// `"input_name":"…"`, the input device's name for the bar, when the service knows it. The name
+// is on the wire only, never in the manifest.
 //
 // The capability and the session secret are never logged: the descriptions and the reflection
 // (`dump`, `Mirror`) of the types that carry them print a placeholder.
@@ -97,19 +104,23 @@ public enum SpeechAppRequest: Sendable, Equatable {
     case hello(version: Int, capability: String?, build: String? = nil)
     /// The same app on a new connection. `session` is the secret of the newest `welcome`;
     /// without it, or with another, the service refuses with `noSecret`.
-    case attach(version: Int, session: String?)
+    case attach(version: Int, session: String?, recording: String? = nil, agentInstance: String? = nil, build: String? = nil)
     case start(request: Int, recording: String, mode: RecordingMode)
     /// Only the person's own pause reasons are accepted from the app.
     case pause(request: Int, reason: RecordingPauseReason)
     case resume(request: Int)
     case finish(request: Int)
     case status(request: Int)
+    /// The app is quitting, and the quit can no longer be cancelled: a recording left open is
+    /// a quit, not a loss. Answered with `state`, as an XPC reply where there is one.
+    case goodbye(request: Int)
     /// A kind this code does not know: skipped.
     case unknown(kind: String)
 
     public var request: Int? {
         switch self {
-        case .start(let request, _, _), .pause(let request, _), .resume(let request), .finish(let request), .status(let request):
+        case .start(let request, _, _), .pause(let request, _), .resume(let request), .finish(let request), .status(let request),
+             .goodbye(let request):
             return request
         case .hello, .attach, .unknown:
             return nil
@@ -123,32 +134,117 @@ extension SpeechAppRequest: CustomStringConvertible {
         switch self {
         case .hello(let version, let capability, let build):
             return "hello(version: \(version), capability: \(capability == nil ? "none" : "<redacted>"), build: \(build ?? "none"))"
-        case .attach(let version, let session): return "attach(version: \(version), session: \(session == nil ? "none" : "<redacted>"))"
+        case .attach(let version, let session, let recording, let instance, let build):
+            return "attach(version: \(version), session: \(session == nil ? "none" : "<redacted>"), recording: \(recording ?? "none"), "
+                + "agent_instance: \(instance ?? "none"), build: \(build ?? "none"))"
         case .start(let request, let recording, let mode): return "start(request: \(request), recording: \(recording), mode: \(mode.rawValue))"
         case .pause(let request, let reason): return "pause(request: \(request), reason: \(reason.rawValue))"
         case .resume(let request): return "resume(request: \(request))"
         case .finish(let request): return "finish(request: \(request))"
         case .status(let request): return "status(request: \(request))"
+        case .goodbye(let request): return "goodbye(request: \(request))"
         case .unknown(let kind): return "unknown(kind: \(kind))"
         }
     }
 }
 
 /// A recording as the service reports it.
-public struct SpeechRecordingStatus: Sendable, Equatable {
+public struct SpeechRecordingStatus: Sendable, Equatable, CustomStringConvertible, CustomReflectable {
     public var id: String
     public var mode: RecordingMode
     public var phase: RecordingPhase
     public var reason: RecordingPauseReason?
     /// Captured speech, in milliseconds of sample time.
     public var speechMs: Int64
+    /// The input device's name, for the bar: 1 to 128 bytes with no control characters. On the
+    /// wire only, never in the manifest.
+    public var inputName: String?
 
-    public init(id: String, mode: RecordingMode, phase: RecordingPhase, reason: RecordingPauseReason?, speechMs: Int64) {
+    public static let maxInputNameBytes = 128
+
+    public init(id: String, mode: RecordingMode, phase: RecordingPhase, reason: RecordingPauseReason?, speechMs: Int64,
+                inputName: String? = nil) {
         self.id = id
         self.mode = mode
         self.phase = phase
         self.reason = reason
         self.speechMs = speechMs
+        self.inputName = inputName
+    }
+
+    /// Whether `name` may be sent as an input name.
+    public static func isInputName(_ name: String) -> Bool {
+        (1...maxInputNameBytes).contains(name.utf8.count) && name.unicodeScalars.allSatisfy { !$0.properties.generalCategory.isControl }
+    }
+
+    /// The status with the input device's name left out: a device name can name its owner.
+    public var description: String {
+        "SpeechRecordingStatus(id: \(id), mode: \(mode.rawValue), phase: \(phase), reason: \(reason?.rawValue ?? "nil"), "
+            + "speechMs: \(speechMs), inputName: \(inputName == nil ? "nil" : "<redacted>"))"
+    }
+
+    /// No children: `dump` and `Mirror` show the description only.
+    public var customMirror: Mirror { Mirror(self, children: [Mirror.Child]()) }
+}
+
+extension Unicode.GeneralCategory {
+    var isControl: Bool { self == .control || self == .format || self == .lineSeparator || self == .paragraphSeparator }
+}
+
+/// Who the process holding a recording is, as its `welcome` says, so the app can tell it is
+/// talking to its own service, in its own login session, over its own data.
+public struct SpeechServiceIdentity: Sendable, Equatable {
+    public var host: RecordingHost
+    /// A login-item agent's instance id (32 lower-case hex digits); nil for the XPC service.
+    public var agentInstance: String?
+    /// The absolute path of the recordings' data root.
+    public var dataRoot: String
+    /// The real path of the holding process's running image.
+    public var executable: String
+    /// The holding process's audit session id.
+    public var auditSession: Int64
+
+    /// The longest path carried.
+    public static let maxPathBytes = 1_024
+
+    public init(host: RecordingHost, agentInstance: String? = nil, dataRoot: String, executable: String, auditSession: Int64) {
+        self.host = host
+        self.agentInstance = agentInstance
+        self.dataRoot = dataRoot
+        self.executable = executable
+        self.auditSession = auditSession
+    }
+
+    /// Why a `welcome`'s identity is not the one the app expects, or nil when it is.
+    public enum Mismatch: String, Sendable, Equatable {
+        case missing
+        case host
+        case dataRoot
+        case executable
+        case auditSession
+        /// The connection's other end, as the kernel reports it, is in another audit session.
+        case peerAuditSession
+        /// The connection's other end runs as another effective user.
+        case peerUser
+    }
+
+    /// Checks `welcome` against what the app resolved for itself, the same way: its data root,
+    /// the real path of the service executable in its own bundle, and its audit session.
+    public static func check(_ welcome: SpeechServiceIdentity?, dataRoot: String, executable: String, auditSession: Int64) -> Mismatch? {
+        guard let welcome else { return .missing }
+        if welcome.host != .xpc || welcome.agentInstance != nil { return .host }
+        if welcome.dataRoot != dataRoot { return .dataRoot }
+        if welcome.executable != executable { return .executable }
+        if welcome.auditSession != auditSession { return .auditSession }
+        return nil
+    }
+
+    static func isPath(_ path: String) -> Bool {
+        path.hasPrefix("/") && path.utf8.count <= maxPathBytes && path.unicodeScalars.allSatisfy { !$0.properties.generalCategory.isControl }
+    }
+
+    static func isInstance(_ text: String) -> Bool {
+        text.utf8.count == 32 && text.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x61...0x66).contains($0) }
     }
 }
 
@@ -177,6 +273,12 @@ public enum SpeechRefusal: String, Sendable, Equatable, CaseIterable {
     /// The app's build is not the service's: the bundle changed under a running app. The app
     /// ends the session and asks for a relaunch.
     case build
+    /// Another app is attached to the recording. For a later login-item agent; the XPC service
+    /// never sends it.
+    case appAttached
+    /// The recording cannot outlive the app here. For a later login-item agent; the XPC
+    /// service never sends it.
+    case outliveUnavailable
 }
 
 /// What the service says to the app.
@@ -184,7 +286,7 @@ public enum SpeechServiceReply: Sendable, Equatable {
     /// The app is attached. `session` is a new secret for this attachment, which the same app
     /// presents in `attach` on any later connection. The XPC service names its own build, which
     /// the app compares with its own.
-    case welcome(version: Int, session: String, recording: SpeechRecordingStatus?, build: String? = nil)
+    case welcome(version: Int, session: String, recording: SpeechRecordingStatus?, build: String? = nil, identity: SpeechServiceIdentity? = nil)
     /// The open recording, or nil when none is open; `request` names the request it answers.
     case state(request: Int?, recording: SpeechRecordingStatus?)
     case refused(request: Int?, code: SpeechRefusal)
@@ -214,8 +316,9 @@ extension SpeechServiceReply: CustomStringConvertible {
     /// The reply with its session secret and caption text replaced by placeholders.
     public var description: String {
         switch self {
-        case .welcome(let version, _, let recording, let build):
-            return "welcome(version: \(version), session: <redacted>, recording: \(recording.map { "\($0)" } ?? "nil"), build: \(build ?? "none"))"
+        case .welcome(let version, _, let recording, let build, let identity):
+            return "welcome(version: \(version), session: <redacted>, recording: \(recording.map { "\($0)" } ?? "nil"), build: \(build ?? "none"), "
+                + "host: \(identity?.host.rawValue ?? "none"))"
         case .state(let request, let recording): return "state(request: \(request.map(String.init) ?? "nil"), recording: \(recording.map { "\($0)" } ?? "nil"))"
         case .refused(let request, let code): return "refused(request: \(request.map(String.init) ?? "nil"), code: \(code.rawValue))"
         case .level(let peak): return "level(peakMilli: \(peak))"
@@ -237,9 +340,12 @@ extension SpeechWire {
             line.string("kind", "hello"); line.int("protocol", version)
             if let capability { line.string("capability", capability) }
             if let build { line.string("build", build) }
-        case .attach(let version, let session):
+        case .attach(let version, let session, let recording, let instance, let build):
             line.string("kind", "attach"); line.int("protocol", version)
             if let session { line.string("session", session) }
+            if let recording { line.string("recording", recording) }
+            if let instance { line.string("agent_instance", instance) }
+            if let build { line.string("build", build) }
         case .start(let request, let recording, let mode):
             line.string("kind", "start"); line.int("request", request); line.string("recording", recording); line.string("mode", mode.rawValue)
         case .pause(let request, let reason):
@@ -250,6 +356,8 @@ extension SpeechWire {
             line.string("kind", "finish"); line.int("request", request)
         case .status(let request):
             line.string("kind", "status"); line.int("request", request)
+        case .goodbye(let request):
+            line.string("kind", "goodbye"); line.int("request", request)
         case .unknown(let kind):
             line.string("kind", kind)
         }
@@ -259,9 +367,15 @@ extension SpeechWire {
     public static func encode(_ reply: SpeechServiceReply) -> [UInt8] {
         var line = JSONLine()
         switch reply {
-        case .welcome(let version, let session, let recording, let build):
+        case .welcome(let version, let session, let recording, let build, let identity):
             line.string("kind", "welcome"); line.int("protocol", version); line.string("session", session); line.status("recording", recording)
             if let build { line.string("build", build) }
+            if let identity {
+                line.string("host", identity.host.rawValue)
+                if let instance = identity.agentInstance { line.string("agent_instance", instance) } else { line.null("agent_instance") }
+                line.string("data_root", identity.dataRoot); line.string("executable", identity.executable)
+                line.int("audit_session", identity.auditSession)
+            }
         case .state(let request, let recording):
             line.string("kind", "state"); line.optionalInt("request", request); line.status("recording", recording)
         case .refused(let request, let code):
@@ -290,8 +404,12 @@ extension SpeechWire {
             guard let version = frame.version, frame.capability != nil || frame.build != nil, frame.buildIsValidOrAbsent else { return nil }
             return .hello(version: version, capability: frame.capability, build: frame.build)
         case "attach":
-            guard let version = frame.version else { return nil }
-            return .attach(version: version, session: frame.session)
+            guard let version = frame.version, frame.buildIsValidOrAbsent,
+                  frame.recording == nil || frame.recordingId.map(RecordingFolder.isRecordingId) == true,
+                  frame.agent_instance.map(SpeechServiceIdentity.isInstance) ?? true
+            else { return nil }
+            return .attach(version: version, session: frame.session, recording: frame.recordingId, agentInstance: frame.agent_instance,
+                           build: frame.build)
         case "start":
             guard let request = frame.validRequest, let id = frame.recordingId, RecordingFolder.isRecordingId(id),
                   let mode = frame.mode.flatMap(RecordingMode.init(rawValue:))
@@ -306,6 +424,8 @@ extension SpeechWire {
             return frame.validRequest.map { .finish(request: $0) }
         case "status":
             return frame.validRequest.map { .status(request: $0) }
+        case "goodbye":
+            return frame.validRequest.map { .goodbye(request: $0) }
         default:
             return .unknown(kind: frame.kind)
         }
@@ -317,9 +437,9 @@ extension SpeechWire {
         switch frame.kind {
         case "welcome":
             guard let version = frame.version, let session = frame.session, let recording = frame.recordingStatus,
-                  frame.buildIsValidOrAbsent
+                  frame.buildIsValidOrAbsent, let identity = frame.identity
             else { return nil }
-            return .welcome(version: version, session: session, recording: recording.value, build: frame.build)
+            return .welcome(version: version, session: session, recording: recording.value, build: frame.build, identity: identity.value)
         case "state":
             guard frame.requestIsValidOrAbsent, let recording = frame.recordingStatus else { return nil }
             return .state(request: frame.request, recording: recording.value)
@@ -348,11 +468,17 @@ extension SpeechWire {
             var phase: String
             var reason: String?
             var speech_ms: Int64
+            var input_name: String?
         }
 
         /// A `recording` key that is present: null, or a valid status.
         struct RecordingField {
             var value: SpeechRecordingStatus?
+        }
+
+        /// A `welcome`'s identity fields: none, or all of them, valid.
+        struct IdentityField {
+            var value: SpeechServiceIdentity?
         }
 
         var kind: String
@@ -368,6 +494,11 @@ extension SpeechWire {
         var text: String?
         var more: Bool?
         var build: String?
+        var host: String?
+        var agent_instance: String?
+        var data_root: String?
+        var executable: String?
+        var audit_session: Int64?
 
         enum RecordingValue: Decodable {
             case id(String)
@@ -390,6 +521,7 @@ extension SpeechWire {
             case kind
             case version = "protocol"
             case capability, session, request, recording, mode, reason, code, peak_milli, text, more, build
+            case host, agent_instance, data_root, executable, audit_session
         }
 
         /// As synthesised, except that a `recording` of null is kept apart from no `recording`.
@@ -410,6 +542,23 @@ extension SpeechWire {
             text = try container.decodeIfPresent(String.self, forKey: .text)
             more = try container.decodeIfPresent(Bool.self, forKey: .more)
             build = try container.decodeIfPresent(String.self, forKey: .build)
+            host = try container.decodeIfPresent(String.self, forKey: .host)
+            agent_instance = try container.decodeIfPresent(String.self, forKey: .agent_instance)
+            data_root = try container.decodeIfPresent(String.self, forKey: .data_root)
+            executable = try container.decodeIfPresent(String.self, forKey: .executable)
+            audit_session = try container.decodeIfPresent(Int64.self, forKey: .audit_session)
+        }
+
+        /// A `welcome`'s identity: absent (`value` nil) when it names no host, else all of it,
+        /// valid; nil when it names a host but a field is missing or not valid.
+        var identity: IdentityField? {
+            guard let host else { return IdentityField(value: nil) }
+            guard let parsed = RecordingHost(rawValue: host), agent_instance.map(SpeechServiceIdentity.isInstance) ?? true,
+                  let data_root, SpeechServiceIdentity.isPath(data_root), let executable, SpeechServiceIdentity.isPath(executable),
+                  let audit_session, (0...Int64(UInt32.max)).contains(audit_session)
+            else { return nil }
+            return IdentityField(value: SpeechServiceIdentity(host: parsed, agentInstance: agent_instance, dataRoot: data_root,
+                                                              executable: executable, auditSession: audit_session))
         }
 
         var peakMilli: Int? { peak_milli }
@@ -431,14 +580,44 @@ extension SpeechWire {
                     guard let parsed = RecordingPauseReason(rawValue: text) else { return nil }
                     reason = parsed
                 }
+                if let name = status.input_name, !SpeechRecordingStatus.isInputName(name) { return nil }
                 return RecordingField(value: SpeechRecordingStatus(id: status.id, mode: mode, phase: phase, reason: reason,
-                                                                   speechMs: status.speech_ms))
+                                                                   speechMs: status.speech_ms, inputName: status.input_name))
             case .id?, nil: return nil
             }
         }
 
+        /// Whether every backslash starts a JSON escape: one of `"\/bfnrt`, or `u` and four hex
+        /// digits. The Linux decoder traps on some invalid escapes instead of throwing, so a line
+        /// with one is refused here first.
+        static func escapesAreValid(_ line: some Collection<UInt8>) -> Bool {
+            guard line.contains(UInt8(ascii: "\\")) else { return true }
+            let bytes = Array(line)
+            var index = 0
+            while index < bytes.count {
+                guard bytes[index] == UInt8(ascii: "\\") else {
+                    index += 1
+                    continue
+                }
+                guard index + 1 < bytes.count else { return false }
+                switch bytes[index + 1] {
+                case UInt8(ascii: "\""), UInt8(ascii: "\\"), UInt8(ascii: "/"), UInt8(ascii: "b"), UInt8(ascii: "f"), UInt8(ascii: "n"),
+                     UInt8(ascii: "r"), UInt8(ascii: "t"):
+                    index += 2
+                case UInt8(ascii: "u"):
+                    guard index + 5 < bytes.count, bytes[(index + 2)...(index + 5)].allSatisfy({
+                        (0x30...0x39).contains($0) || (0x41...0x46).contains($0) || (0x61...0x66).contains($0)
+                    }) else { return false }
+                    index += 6
+                default:
+                    return false
+                }
+            }
+            return true
+        }
+
         static func decode(_ line: some Collection<UInt8>) -> Frame? {
-            guard line.count < SpeechWire.maxLineBytes, line.first == UInt8(ascii: "{") else { return nil }
+            guard line.count < SpeechWire.maxLineBytes, line.first == UInt8(ascii: "{"), escapesAreValid(line) else { return nil }
             guard let frame = try? JSONDecoder().decode(Frame.self, from: Data(line)), !frame.kind.isEmpty,
                   frame.kind.utf8.count <= 32
             else { return nil }
@@ -492,6 +671,7 @@ struct JSONLine {
         inner.string("phase", status.phase.rawValue)
         if let reason = status.reason { inner.string("reason", reason.rawValue) } else { inner.null("reason") }
         inner.int("speech_ms", status.speechMs)
+        if let name = status.inputName { inner.string("input_name", name) }
         inner.bytes.append(UInt8(ascii: "}"))
         bytes += inner.bytes
     }

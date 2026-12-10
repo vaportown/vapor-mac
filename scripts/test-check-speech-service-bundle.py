@@ -238,13 +238,21 @@ class SpeechServiceBundleTests(unittest.TestCase):
                                 "/System/Library/Frameworks/Speech.framework/Versions/A/Speech",
                                 "/System/Library/Frameworks/ScreenCaptureKit.framework/Versions/A/ScreenCaptureKit",
                                 "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
-                                "/usr/lib/swift/libswiftScreenCaptureKit.dylib"]],
+                                "/usr/lib/swift/libswiftScreenCaptureKit.dylib",
+                                # Overlays the allowlist no longer holds, since no build links them.
+                                "/usr/lib/swift/libswiftAVFoundation.dylib", "/usr/lib/swift/libswiftCoreImage.dylib",
+                                "/usr/lib/swift/libswiftOSLog.dylib", "/usr/lib/swift/libswiftQuartzCore.dylib",
+                                "/usr/lib/swift/libswiftSpatial.dylib"]],
             *[(NM + planted + "\n", OTOOL, "the service's executable imports capture symbols or run-time lookups "
                f"{sorted(['_AVAudioEngineConfigurationChangeNotification', '_OBJC_CLASS_$_AVAudioEngine', planted])}, pinned {PINNED}")
               for planted in ["_dlopen", "_NSSelectorFromString", "_NSProtocolFromString", "_objc_getRequiredClass", "_objc_getMetaClass"]],
             # The capture set links: the microphone's framework and its Swift overlay pass.
             (NM, OTOOL + "Load command 15\n          cmd LC_LOAD_DYLIB\n         name /System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio (offset 24)\n",
              None),
+            *[(NM, OTOOL + f"Load command 15\n          cmd LC_LOAD_DYLIB\n         name {library} (offset 24)\n", None)
+              for library in ["/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio",
+                              "/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration",
+                              *[f"/usr/lib/swift/libswift{name}.dylib" for name in check.SWIFT_OVERLAYS]]],
         ]:
             with self.subTest(problem):
                 self.bundle.nm, self.bundle.otool = nm, otool

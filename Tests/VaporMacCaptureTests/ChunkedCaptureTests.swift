@@ -271,7 +271,8 @@ final class ChunkedCaptureTests: XCTestCase {
             XCTAssertEqual(files.heldLocks, 0)
             let state = try FolderReading(files, id: id).state
             XCTAssertEqual(state.recording.phase, .paused)
-            XCTAssertEqual(state.recording.pauseReason, .appClosed)
+            // Dropped or shut down with no departure: no cause is known, so no `app_gone` line.
+            XCTAssertEqual(state.recording.pauseReason, .vaporQuitUnexpectedly)
             XCTAssertEqual(state.recording.speechSamples, 32_000)
         }
     }

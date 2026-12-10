@@ -53,16 +53,28 @@ public enum RecordingPauseReason: String, Sendable, Equatable, CaseIterable {
     /// stopped, and the person resumes on whatever input is there then.
     case deviceChanged
     case diskLow
+    /// Written by builds before the speech service told a quit from a loss; still read, never
+    /// written.
     case appClosed
     case captureLost
     /// A recovered recording continues as paused.
     case recovered
+    /// Vapor quit while the recording was open, and said so first.
+    case vaporQuit
+    /// Vapor went away without saying so: killed, crashed, or force quit.
+    case vaporQuitUnexpectedly
+    /// The system stopped the speech service holding the recording before Vapor said goodbye:
+    /// at logout or shutdown, say. Whether Vapor itself was quitting is not known.
+    case serviceStopped
+    /// The person switched to another user on this Mac.
+    case sessionSwitched
 
     /// True for a pause the person did not ask for.
     public var isInterruption: Bool {
         switch self {
         case .toggle, .typing, .escape, .holdRelease, .send, .focusLost, .recovered: return false
-        case .call, .microphoneTaken, .sleep, .microphoneDisconnected, .deviceChanged, .diskLow, .appClosed, .captureLost: return true
+        case .call, .microphoneTaken, .sleep, .microphoneDisconnected, .deviceChanged, .diskLow, .appClosed, .captureLost,
+             .vaporQuit, .vaporQuitUnexpectedly, .serviceStopped, .sessionSwitched: return true
         }
     }
 }

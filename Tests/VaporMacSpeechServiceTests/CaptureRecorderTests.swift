@@ -53,7 +53,7 @@ final class CaptureRecorderTests: XCTestCase {
     }
 
     /// The app's connection ends mid-recording. 10 s later the recording is paused on disk
-    /// with `appClosed`, every sample delivered before is kept, and the service exits 60 s
+    /// with `vaporQuitUnexpectedly`, every sample delivered before is kept, and the service exits 60 s
     /// after that with the recording still paused for the next launch to continue.
     func testAnOrphanedRecordingIsPausedOnDiskAndTheServiceExits() throws {
         let folder = try TemporaryFolder(self)
@@ -77,7 +77,7 @@ final class CaptureRecorderTests: XCTestCase {
         XCTAssertFalse(rig.power.held)
         var manifest = try rig.manifest(id)
         XCTAssertEqual(manifest.recording.phase, .paused)
-        XCTAssertEqual(manifest.recording.pauseReason, .appClosed)
+        XCTAssertEqual(manifest.recording.pauseReason, .vaporQuitUnexpectedly)
         XCTAssertEqual(manifest.recording.speechSamples, 7 * 16_000, "every sample delivered before the pause is kept")
         clock.advance(SpeechServiceCore.orphanExitMs)
         XCTAssertEqual(core.tick(), [.exit(.orphaned)])

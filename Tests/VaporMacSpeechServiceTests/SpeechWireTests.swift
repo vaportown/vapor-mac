@@ -85,7 +85,7 @@ final class SpeechWireTests: XCTestCase {
             XCTAssertFalse(text.contains(Self.capability) || text.contains(Self.session) || text.contains("private words"), text)
         }
         XCTAssertTrue(printed[0].contains("<redacted>"))
-        XCTAssertEqual("\(SpeechAppRequest.attach(version: 1, session: nil))", "attach(version: 1, session: none)")
+        XCTAssertEqual("\(SpeechAppRequest.attach(version: 1, session: nil))", "attach(version: 1, session: none, recording: none, agent_instance: none, build: none)")
     }
 
     func testEveryRefusalCodeRoundTrips() {

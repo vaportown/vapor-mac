@@ -64,11 +64,15 @@ final class StubRecorder: SpeechServiceRecorder {
 
     func pump() {}
 
-    func shutdown() {
+    /// The departures `shutdown` was given, in order.
+    private(set) var departures: [AppDeparture?] = []
+
+    func shutdown(_ departure: AppDeparture?) {
         calls.append("shutdown")
+        departures.append(departure)
         if !stuck, status?.phase == .listening {
             status?.phase = .paused
-            status?.reason = .appClosed
+            status?.reason = departure?.pauseReason ?? .vaporQuitUnexpectedly
         }
     }
 

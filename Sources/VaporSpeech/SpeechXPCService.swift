@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import os
 import VaporSpeechCore
 import VaporSpeechXPC
 import XPC
@@ -16,9 +17,13 @@ import XPC
 // - `state` and `refused` go out in order as plain messages and are never dropped. `level` and
 //   `caption` go out as messages that expect a reply, paced by `SpeechStreamPacer`.
 // - When the app's connection is invalidated, on `XPC_ERROR_TERMINATION_IMMINENT`, and on
-//   `terminate()` (the process's `SIGTERM` source), the core pauses a listening recording with
-//   `appClosed`, the recorder lets go of everything (the recording's lock included), and the
-//   service exits.
+//   `terminate()` (the process's `SIGTERM` source), the core records how the app went (a quit
+//   after its `goodbye`, else a loss with that cause), the recorder lets go of everything (the
+//   recording's lock included), and the service exits. One log line, subsystem
+//   `town.vapor.speech`, category `outlive`, names the departure, the recording id, and the
+//   build; nothing derived from speech.
+// - A `goodbye` that expects a reply is answered with its `state` as the XPC reply, so the
+//   quitting app can wait for it.
 // - While a recording is open the service holds an XPC transaction and the activity
 //   assertion (`SpeechServiceKeepAlive`), so launchd does not take it for idle.
 // - A finished prompt recording is recognised by the `SpeechServiceRecognizer` off this
@@ -76,11 +81,16 @@ public final class SpeechXPCService: @unchecked Sendable {
     private var timer: DispatchSourceTimer?
     private var holding = false
     private var exitReason: SpeechServiceExit?
+    /// The `goodbye` being handled and its connection: answered as its XPC reply when it awaits one.
+    private var replyTarget: (id: SpeechConnectionId, message: xpc_object_t)?
+    private let build: String
+    private static let log = Logger(subsystem: "town.vapor.speech", category: "outlive")
 
-    /// A service of build `build` whose peers must satisfy `requirement`. `onExit` is called
-    /// once, on `queue`, after every connection is cancelled and the recorder has let go.
+    /// A service of build `build` whose peers must satisfy `requirement`, whose `welcome` names
+    /// `identity`. `onExit` is called once, on `queue`, after every connection is cancelled and
+    /// the recorder has let go.
     public init(build: String, recorder: SpeechServiceRecorder, recognizer: SpeechServiceRecognizer = NoSpeechRecognizer(),
-                requirement: String, queue: DispatchQueue,
+                requirement: String, queue: DispatchQueue, identity: SpeechServiceIdentity? = nil,
                 clock: SpeechServiceClock = SystemSpeechServiceClock(), keepAlive: SpeechServiceKeepAlive = SystemSpeechServiceKeepAlive(),
                 onExit: @escaping @Sendable (SpeechServiceExit) -> Void) {
         self.queue = queue
@@ -90,7 +100,8 @@ public final class SpeechXPCService: @unchecked Sendable {
         self.clock = clock
         self.keepAlive = keepAlive
         self.onExit = onExit
-        core = SpeechServiceCore(xpcBuild: build, recorder: recorder, clock: clock)
+        self.build = build
+        core = SpeechServiceCore(xpcBuild: build, recorder: recorder, clock: clock, identity: identity)
         queue.async { self.reschedule() }
     }
 
@@ -156,7 +167,7 @@ public final class SpeechXPCService: @unchecked Sendable {
         guard exitReason == nil else { return }
         if xpc_get_type(event) == XPC_TYPE_ERROR {
             if event === XPC_ERROR_TERMINATION_IMMINENT {
-                apply(core.terminate())
+                apply(core.terminate(.terminationImminent))
             } else {
                 // Invalidated, interrupted, or a message that failed the requirement: the
                 // connection is gone for this service.
@@ -166,7 +177,10 @@ public final class SpeechXPCService: @unchecked Sendable {
             return
         }
         // A message that is not one line reaches the core as an empty line, which it refuses.
-        apply(core.received(id, line: SpeechXPCMessage.line(of: event) ?? []))
+        let line = SpeechXPCMessage.line(of: event) ?? []
+        if case .goodbye? = SpeechWire.decodeRequest(line) { replyTarget = (id, event) }
+        defer { replyTarget = nil }
+        apply(core.received(id, line: line))
     }
 
     // MARK: Outputs
@@ -176,7 +190,20 @@ public final class SpeechXPCService: @unchecked Sendable {
             switch output {
             case .send(let id, let reply):
                 guard let peer = peers[id] else { continue }
-                xpc_connection_send_message(peer, SpeechXPCMessage.make(SpeechWire.encode(reply)))
+                if let target = replyTarget, target.id == id, Self.answers(reply),
+                   let answer = SpeechXPCMessage.reply(to: target.message, SpeechWire.encode(reply)) {
+                    replyTarget = nil
+                    xpc_connection_send_message(peer, answer)
+                } else {
+                    xpc_connection_send_message(peer, SpeechXPCMessage.make(SpeechWire.encode(reply)))
+                }
+            case .departed(let departure, let recording):
+                switch departure {
+                case .quit:
+                    Self.log.notice("app quit; recording \(recording ?? "none", privacy: .public); build \(self.build, privacy: .public)")
+                case .lost(let cause, _, _):
+                    Self.log.error("app lost: \(cause.rawValue, privacy: .public); recording \(recording ?? "none", privacy: .public); build \(self.build, privacy: .public)")
+                }
             case .close(let id):
                 if let peer = peers.removeValue(forKey: id) { xpc_connection_cancel(peer) }
             case .exit(let reason):
@@ -194,6 +221,14 @@ public final class SpeechXPCService: @unchecked Sendable {
         }
         updateKeepAlive()
         reschedule()
+    }
+
+    /// Whether `reply` is the answer to a request: `state` or `refused`.
+    private static func answers(_ reply: SpeechServiceReply) -> Bool {
+        switch reply {
+        case .state, .refused: return true
+        default: return false
+        }
     }
 
     private func sendPaced(_ reply: SpeechServiceReply, to app: SpeechConnectionId) {

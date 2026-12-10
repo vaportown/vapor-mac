@@ -21,5 +21,5 @@ public final class SwitchedOffRecorder: SpeechServiceRecorder {
 
     public func pump() {}
 
-    public func shutdown() {}
+    public func shutdown(_ departure: AppDeparture?) {}
 }

@@ -48,12 +48,16 @@ final class StubRecorder: SpeechServiceRecorder, @unchecked Sendable {
 
     func pump() {}
 
-    /// Lets go: a listening recording pauses with `appClosed`, and its lock is released.
-    func shutdown() {
+    /// The departures `shutdown` was given, in order.
+    private(set) var departures: [AppDeparture?] = []
+
+    /// Lets go: a listening recording pauses as the departure says, and its lock is released.
+    func shutdown(_ departure: AppDeparture?) {
         calls.append("shutdown")
+        departures.append(departure)
         if status?.phase == .listening {
             status?.phase = .paused
-            status?.reason = .appClosed
+            status?.reason = departure?.pauseReason ?? .vaporQuitUnexpectedly
         }
     }
 }
@@ -182,11 +186,11 @@ final class ServiceRig: @unchecked Sendable {
     let service: SpeechXPCService
 
     init(requirement: String = ServiceRig.selfRequirement, build: String = "7",
-         recognizer: SpeechServiceRecognizer = NoSpeechRecognizer()) {
+         recognizer: SpeechServiceRecognizer = NoSpeechRecognizer(), identity: SpeechServiceIdentity? = nil) {
         listener = xpc_connection_create(nil, queue)
         let exits = exits
         service = SpeechXPCService(build: build, recorder: recorder, recognizer: recognizer, requirement: requirement, queue: queue,
-                                   keepAlive: keepAlive) { exits.record($0) }
+                                   identity: identity, keepAlive: keepAlive) { exits.record($0) }
         let service = self.service
         xpc_connection_set_event_handler(listener) { peer in
             if xpc_get_type(peer) == XPC_TYPE_CONNECTION { service.accept(peer) }
@@ -202,7 +206,7 @@ final class ServiceRig: @unchecked Sendable {
     func app(file: StaticString = #filePath, line: UInt = #line) -> (FakePeer, String) {
         let app = peer()
         app.send(.hello(version: 1, capability: nil, build: "7"))
-        guard case .reply(.welcome(1, let session, nil, "7"), false)? = app.next() else {
+        guard case .reply(.welcome(1, let session, nil, "7", _), false)? = app.next() else {
             XCTFail("no welcome", file: file, line: line)
             return (app, "")
         }

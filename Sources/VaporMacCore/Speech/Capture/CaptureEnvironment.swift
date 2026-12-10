@@ -159,11 +159,14 @@ public enum CaptureSystemEvent: Sendable, Equatable {
     case deviceChanged
     /// The input moved to another microphone and capture continues on it.
     case inputChanged
+    /// This user's session left the console: the person switched to another user.
+    case sessionSwitched
 
     /// The reason a recording pauses for, or nil when it keeps listening.
     public var pauseReason: RecordingPauseReason? {
         switch self {
         case .willSleep: return .sleep
+        case .sessionSwitched: return .sessionSwitched
         case .call: return .call
         case .microphoneTaken: return .microphoneTaken
         case .microphoneDisconnected: return .microphoneDisconnected
@@ -177,6 +180,23 @@ public enum CaptureSystemEvent: Sendable, Equatable {
 public protocol CaptureSystemEvents: AnyObject {
     func observe(_ handler: @escaping @Sendable (CaptureSystemEvent) -> Void)
     func stopObserving()
+    /// The capture stopped listening, and its pause, if it wrote one, is on disk. A source
+    /// that holds the Mac's sleep until the recording is paused lets it go now. Called on the
+    /// capture's queue, after `stopObserving`, possibly more than once.
+    func listeningEnded()
+}
+
+extension CaptureSystemEvents {
+    public func listeningEnded() {}
+}
+
+/// The device an audio source records from.
+public protocol CaptureInputDevice: AnyObject {
+    /// The default input device's UID (`kAudioDevicePropertyDeviceUID` on the Mac), or nil
+    /// when there is none. Written to the manifest (hashed when it is not plain).
+    var inputUID: String? { get }
+    /// The device's name, for the bar only: never written to the manifest.
+    var inputName: String? { get }
 }
 
 /// Several sources of system events as one, for a capture that takes one: on the Mac, the
@@ -197,6 +217,10 @@ public final class CombinedSystemEvents: CaptureSystemEvents {
 
     public func stopObserving() {
         for source in sources.reversed() { source.stopObserving() }
+    }
+
+    public func listeningEnded() {
+        for source in sources.reversed() { source.listeningEnded() }
     }
 }
 

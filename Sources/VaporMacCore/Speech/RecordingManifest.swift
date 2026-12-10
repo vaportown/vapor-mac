@@ -1,6 +1,10 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+
 // A recording's manifest, `manifest.jsonl` in its working folder: an append-only list of
 // what happened, one JSON object per line, synced at every cut, pause, resume, and change of
 // state. This file works on bytes only; reading and writing the file belong to the capture
@@ -15,7 +19,14 @@
 // recording key by a `key` line at sequence 1, `{"s":1,"t":"key","kid":"<dek_id>",…}`,
 // whose chunks are sealed files under that key, and adds the cut kind `open`. A `gap`
 // event says audio was lost while listening; the piece after it starts that many samples
-// after the piece before, so sample positions keep matching time. The
+// after the piece before, so sample positions keep matching time. Format 2 also has three
+// lines that change no state: `app_gone` (the app went without a goodbye: its cause, the
+// host, the sample position, and the service's build), `app_back` (an app returned: the
+// position, its build, and how long it was gone), and `input` (the input device's UID, or
+// its hash, never its name); and the pause reasons `vaporQuit`, `vaporQuitUnexpectedly`,
+// `serviceStopped`, and `sessionSwitched`. `appClosed` is still read and no longer written. A reader refuses an
+// event name or reason it does not know as a damaged line, so anything added after a
+// release that can turn capture on needs a new format version. The
 // sequence number counts lines from 0 with no gaps. The checksum is CRC-32 (the IEEE
 // polynomial of zip and PNG), in lower-case hex, of the recording's id and a newline
 // followed by the line's bytes before `,"c":"`. The id comes from the recording's folder,
@@ -121,8 +132,19 @@ public enum ManifestEvent: Sendable, Equatable {
     /// Audio lost while listening: `droppedSamples` of time between the piece before and the
     /// piece after, which starts that many samples later.
     case gap(droppedSamples: Int64)
+    /// The app went away without saying goodbye while the recording was open: how it went,
+    /// which process held the recording, the sample position then, and that process's build.
+    /// It changes no state; the pause after it, if any, does.
+    case appGone(cause: AppGoneCause, host: RecordingHost, sample: Int64, serviceBuild: String)
+    /// An app came back to a recording its predecessor left: the sample position, its build,
+    /// and how long the recording was without an app. It changes no state.
+    case appBack(sample: Int64, appBuild: String, goneMs: Int64)
+    /// The input device a listening run records from, as `ManifestInput` writes it. It changes
+    /// no state.
+    case input(uid: String)
 
-    public var recordingEvent: RecordingEvent {
+    /// The reducer's event, or nil for a line that changes no state.
+    public var recordingEvent: RecordingEvent? {
         switch self {
         case .pause(let reason): return .pause(reason)
         case .resume: return .resume
@@ -135,7 +157,80 @@ public enum ManifestEvent: Sendable, Equatable {
         case .recovered: return .recovered
         case .captureFailed(let flushed): return .captureFailed(flushedSamples: flushed)
         case .gap(let dropped): return .gap(droppedSamples: dropped)
+        case .appGone, .appBack, .input: return nil
         }
+    }
+}
+
+/// How the app's connection to the process holding a recording ended.
+public enum AppGoneCause: String, Sendable, Equatable, CaseIterable {
+    /// The connection was invalidated: the app exited, crashed, or was killed.
+    case invalidated
+    /// The holding process got `SIGTERM`.
+    case terminated
+    /// The system said the holding process is about to be ended.
+    case terminationImminent = "termination_imminent"
+}
+
+/// How the app left the process holding its recording.
+public enum AppDeparture: Sendable, Equatable {
+    /// It said goodbye first: a quit.
+    case quit
+    /// It went without one.
+    case lost(cause: AppGoneCause, host: RecordingHost, serviceBuild: String)
+
+    /// The pause a listening recording gets: `vaporQuit` after a goodbye, `serviceStopped` when
+    /// the system stopped the service first (it says nothing of the app), and
+    /// `vaporQuitUnexpectedly` when the app's connection went.
+    public var pauseReason: RecordingPauseReason {
+        switch self {
+        case .quit: return .vaporQuit
+        case .lost(.terminated, _, _), .lost(.terminationImminent, _, _): return .serviceStopped
+        case .lost(.invalidated, _, _): return .vaporQuitUnexpectedly
+        }
+    }
+}
+
+/// Which process held a recording.
+public enum RecordingHost: String, Sendable, Equatable, CaseIterable {
+    /// The XPC service in the app's bundle.
+    case xpc
+    /// A login-item agent. No build writes this yet.
+    case agent
+}
+
+/// The input device's id as the manifest holds it. Never its name.
+public enum ManifestInput {
+    /// The most bytes of a device UID kept as it is.
+    public static let maxUIDBytes = 128
+    static let hashPrefix = "sha256:"
+
+    /// Whether `uid` may be kept as it is: 1 to 128 bytes of printable ASCII other than `"`
+    /// and `\`.
+    public static func isPlain(_ uid: String) -> Bool {
+        (1...maxUIDBytes).contains(uid.utf8.count) && uid.utf8.allSatisfy { (0x20...0x7E).contains($0) && $0 != 0x22 && $0 != 0x5C }
+    }
+
+    /// Whether `value` is what an `input` line may hold: a plain UID, or `sha256:` and 32
+    /// lower-case hex digits. The hashed form is itself plain, so the one check covers both.
+    public static func isValid(_ value: String) -> Bool { isPlain(value) }
+
+    /// What an `input` line holds for device UID `uid`: the UID itself when it is plain, else
+    /// its hash. Nil where no hash is available (Linux, which records nothing).
+    public static func value(forUID uid: String) -> String? {
+        if isPlain(uid) { return uid }
+        #if canImport(CryptoKit)
+        return hashed(digestPrefix: SHA256.hash(data: Array(uid.utf8)))
+        #else
+        return nil
+        #endif
+    }
+
+    /// `sha256:` and 32 lower-case hex digits: how a UID that is not plain is written, given
+    /// the first 16 bytes of its SHA-256.
+    public static func hashed(digestPrefix bytes: some Sequence<UInt8>) -> String {
+        let digits = Array("0123456789abcdef")
+        return hashPrefix + String(bytes.prefix(16).flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 0xF)]] })
     }
 }
 
@@ -409,7 +504,7 @@ public struct ManifestState: Sendable, Equatable {
             // A gap moves the next piece's start; the position stays within the format's bound.
             if case .gap(let dropped) = event, dropped > ManifestFormat.maxPosition - endSample { return (.pieceRange, nil) }
             var recording = recording
-            if let rejection = recording.apply(event.recordingEvent) { return (.event(rejection), nil) }
+            if let change = event.recordingEvent, let rejection = recording.apply(change) { return (.event(rejection), nil) }
             return (nil, nil)
         case .encoded(let index):
             guard let piece = pieces[index], !piece.encoded else { return (.encoding, nil) }
@@ -457,7 +552,7 @@ public struct ManifestState: Sendable, Equatable {
             endSample = max(endSample, range.to)
         case .event(let event, let atMs):
             let from = recording.phase
-            recording.apply(event.recordingEvent)
+            if let change = event.recordingEvent { recording.apply(change) }
             switch event {
             case .pause:
                 pause(at: atMs)
@@ -885,6 +980,16 @@ public enum ManifestLine {
             case .recover(let same): number("same_device", same ? 1 : 0)
             case .captureFailed(let flushed): number("flushed", flushed)
             case .gap(let dropped): number("dropped", dropped)
+            case .appGone(let cause, let host, let sample, let build):
+                text("cause", cause.rawValue)
+                text("host", host.rawValue)
+                number("sample", sample)
+                text("service_build", build)
+            case .appBack(let sample, let build, let goneMs):
+                number("sample", sample)
+                text("app_build", build)
+                number("gone_ms", goneMs)
+            case .input(let uid): text("uid", uid)
             case .resume, .routeChanged, .finish, .ownerGone, .recovered: break
             }
             number("at", at)
@@ -1015,6 +1120,11 @@ public enum ManifestLine {
         }
     }
 
+    /// A build as a manifest holds it: 1 to 32 characters, digits and dots.
+    static func validBuild(_ build: String) -> Bool {
+        (1...32).contains(build.utf8.count) && build.utf8.allSatisfy { (0x30...0x39).contains($0) || $0 == 0x2E }
+    }
+
     /// 1 to `max` bytes, no control characters.
     static func validName(_ name: String, max: Int = 64) -> Bool {
         (1...max).contains(name.utf8.count) && name.utf8.allSatisfy { $0 >= 0x20 && $0 != 0x7F }
@@ -1049,6 +1159,9 @@ public enum ManifestLine {
         case .recovered: return "recovered"
         case .captureFailed: return "capture_failed"
         case .gap: return "gap"
+        case .appGone: return "app_gone"
+        case .appBack: return "app_back"
+        case .input: return "input"
         }
     }
 
@@ -1081,6 +1194,22 @@ public enum ManifestLine {
         case "gap":
             guard c.key("dropped"), let dropped = c.bounded(1...ManifestFormat.maxPosition) else { return nil }
             return .gap(droppedSamples: dropped)
+        case "app_gone":
+            guard c.key("cause"), let cause = c.string().flatMap(AppGoneCause.init(rawValue:)),
+                  c.key("host"), let host = c.string().flatMap(RecordingHost.init(rawValue:)),
+                  c.key("sample"), let sample = c.bounded(0...ManifestFormat.maxPosition),
+                  c.key("service_build"), let build = c.string(), validBuild(build)
+            else { return nil }
+            return .appGone(cause: cause, host: host, sample: sample, serviceBuild: build)
+        case "app_back":
+            guard c.key("sample"), let sample = c.bounded(0...ManifestFormat.maxPosition),
+                  c.key("app_build"), let build = c.string(), validBuild(build),
+                  c.key("gone_ms"), let goneMs = c.bounded(0...ManifestFormat.maxWallMs)
+            else { return nil }
+            return .appBack(sample: sample, appBuild: build, goneMs: goneMs)
+        case "input":
+            guard c.key("uid"), let uid = c.string(), ManifestInput.isValid(uid) else { return nil }
+            return .input(uid: uid)
         case "resume": return .resume
         case "route_changed": return .routeChanged
         case "finish": return .finish

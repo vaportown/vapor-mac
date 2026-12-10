@@ -59,7 +59,7 @@ final class SpeechXPCServiceTests: XCTestCase {
         let client = SpeechXPCClient(connection: xpc_connection_create_from_endpoint(rig.endpoint), requirement: ServiceRig.selfRequirement,
                                      build: "7", queue: DispatchQueue(label: "test.client")) { events.add($0) }
         XCTAssertTrue(client.start())
-        guard case .reply(.welcome(_, _, _, "7"))? = events.next() else { return XCTFail("no welcome") }
+        guard case .reply(.welcome(_, _, _, "7", _))? = events.next() else { return XCTFail("no welcome") }
         rig.service.offer(.level(peakMilli: 100))
         XCTAssertEqual(events.next(), .reply(.level(peakMilli: 100)))
         // The client's reply frees the stream: the next level goes out after the spacing.
@@ -182,7 +182,8 @@ final class SpeechXPCServiceTests: XCTestCase {
         rig.onQueue {
             XCTAssertEqual(rig.recorder.calls, ["start", "shutdown"])
             XCTAssertEqual(rig.recorder.status?.phase, .paused)
-            XCTAssertEqual(rig.recorder.status?.reason, .appClosed)
+            XCTAssertEqual(rig.recorder.status?.reason, .vaporQuitUnexpectedly)
+            XCTAssertEqual(rig.recorder.departures, [.lost(cause: .invalidated, host: .xpc, serviceBuild: "7")])
             XCTAssertFalse(rig.keepAlive.held)
             XCTAssertEqual(rig.service.exited, .appGone)
         }
@@ -202,7 +203,8 @@ final class SpeechXPCServiceTests: XCTestCase {
         XCTAssertEqual(app.next(), .ended)
         rig.onQueue {
             XCTAssertEqual(rig.recorder.calls, ["start", "shutdown"])
-            XCTAssertEqual(rig.recorder.status?.reason, .appClosed)
+            XCTAssertEqual(rig.recorder.status?.reason, .serviceStopped)
+            XCTAssertEqual(rig.recorder.departures, [.lost(cause: .terminationImminent, host: .xpc, serviceBuild: "7")])
             XCTAssertFalse(rig.keepAlive.held)
         }
     }
@@ -221,7 +223,8 @@ final class SpeechXPCServiceTests: XCTestCase {
         XCTAssertEqual(rig.exit(), .terminated)
         rig.onQueue {
             XCTAssertEqual(rig.recorder.calls, ["start", "shutdown"])
-            XCTAssertEqual(rig.recorder.status?.reason, .appClosed)
+            XCTAssertEqual(rig.recorder.status?.reason, .serviceStopped)
+            XCTAssertEqual(rig.recorder.departures, [.lost(cause: .terminated, host: .xpc, serviceBuild: "7")])
         }
     }
 
@@ -292,6 +295,7 @@ final class SpeechXPCServiceTests: XCTestCase {
         let parts = SpeechServiceRecorders.Parts(keys: UnavailableKeyStore(), root: NSTemporaryDirectory(), device: "dev",
                                                  source: { _ in fatalError("no source is made with the switch off") },
                                                  sleep: { _ in fatalError("no sleep events are made with the switch off") },
+                                                 console: { _ in fatalError("no console events are made with the switch off") },
                                                  power: { _ in fatalError("no assertion is made with the switch off") })
         XCTAssertTrue(SpeechServiceRecorders.make(switch: .off, parts: parts) is SwitchedOffRecorder)
         XCTAssertTrue(SpeechServiceRecorders.make(switch: .onForTesting, parts: nil) is SwitchedOffRecorder, "no key store, no capture")
@@ -300,7 +304,7 @@ final class SpeechXPCServiceTests: XCTestCase {
     func testTheSwitchOnWithItsPartsMakesTheCaptureRecorder() {
         let parts = SpeechServiceRecorders.Parts(keys: UnavailableKeyStore(), root: NSTemporaryDirectory(), device: "dev",
                                                  source: { _ in fatalError("no source until a recording starts") },
-                                                 sleep: { _ in nil }, power: { _ in QuietPower() })
+                                                 sleep: { _ in nil }, console: { _ in nil }, power: { _ in QuietPower() })
         XCTAssertTrue(SpeechServiceRecorders.make(switch: .onForTesting, parts: parts) is CaptureRecorder)
     }
 

@@ -31,9 +31,13 @@ protocol SpeechServiceConnection: AnyObject {
     func start() -> Bool
     func send(_ request: SpeechAppRequest)
     func cancel()
+    /// Says `goodbye` and waits briefly for the answer. True when it came.
+    func sayGoodbye(request: Int) -> Bool
 }
 
-extension SpeechXPCClient: SpeechServiceConnection {}
+extension SpeechXPCClient: SpeechServiceConnection {
+    func sayGoodbye(request: Int) -> Bool { goodbye(request: request) }
+}
 
 /// The app's one connection to its speech service, opened on first use and only while the
 /// switch is on. With the switch off, `connect` returns false and makes nothing: no
@@ -60,7 +64,14 @@ final class SpeechServiceLink {
         case noBuild
         /// No `welcome` came within `handshakeTimeout`; the connection was cancelled.
         case handshakeTimedOut
+        /// The `welcome` named another data root, executable, or login session than this
+        /// app's: the connection was closed and nothing is recorded until a relaunch.
+        case wrongService
     }
+
+    /// The request number of what the link itself sends (`goodbye`, the user-switch pause),
+    /// apart from a capture's own requests, which start at 1.
+    static let linkRequest = 0
 
     /// How long `hello` may wait for `welcome`.
     static let handshakeTimeout: Duration = .seconds(3)
@@ -70,6 +81,7 @@ final class SpeechServiceLink {
     typealias MakeConnection = @MainActor (_ build: String, _ onEvent: @escaping @Sendable (SpeechXPCClient.Event) -> Void)
         -> SpeechServiceConnection
 
+    let schedule: Schedule
     private(set) var status: Status = .idle
     /// The recording the service reported open in its `welcome`: one the app left when its
     /// last connection ended. It is offered for recovery and never restarted by a connect.
@@ -83,7 +95,6 @@ final class SpeechServiceLink {
     let route: SpeechCaptureRoute
     private let build: String
     private let makeConnection: MakeConnection
-    private let schedule: Schedule
     private var connection: SpeechServiceConnection?
     /// Counts connections, so an event from an ended one is ignored.
     private var generation = 0
@@ -122,7 +133,7 @@ final class SpeechServiceLink {
         guard route == .service else { return false }
         switch status {
         case .connecting, .connected: return true
-        case .needsRelaunch, .failed(.noBuild): return false
+        case .needsRelaunch, .failed(.noBuild), .failed(.wrongService): return false
         case .idle, .failed(.handshakeTimedOut): break
         }
         guard SpeechWire.isBuild(build) else {
@@ -156,6 +167,23 @@ final class SpeechServiceLink {
         connection?.send(request)
     }
 
+    /// The app is quitting and can no longer cancel: tells the service, so an open recording is
+    /// a quit, not a loss, and waits up to a second for its answer. Called only from
+    /// `applicationWillTerminate`. False when nothing was connected or no answer came.
+    @discardableResult
+    func sayGoodbye() -> Bool {
+        guard case .connected = status, let connection else { return false }
+        return connection.sayGoodbye(request: Self.linkRequest)
+    }
+
+    /// This user's session left the console (a fast user switch): an open recording pauses
+    /// with `sessionSwitched`. The service watches the console too; whichever comes second
+    /// finds it paused. Nothing resumes on return.
+    func sessionResigned() {
+        guard case .connected = status else { return }
+        connection?.send(.pause(request: Self.linkRequest, reason: .sessionSwitched))
+    }
+
     /// Ends the connection; the service then pauses any recording and exits.
     func disconnect() {
         connection?.cancel()
@@ -167,7 +195,7 @@ final class SpeechServiceLink {
     private func handle(_ event: SpeechXPCClient.Event, generation: Int) {
         guard generation == self.generation else { return }
         switch event {
-        case .reply(.welcome(_, let session, let open, _)):
+        case .reply(.welcome(_, let session, let open, _, _)):
             openRecording = open?.isOpen == true ? open : nil
             set(.connected(session: session))
         case .reply(let reply):
@@ -178,6 +206,9 @@ final class SpeechServiceLink {
         case .ended:
             connection = nil
             set(.idle)
+        case .wrongService:
+            connection = nil
+            set(.failed(.wrongService))
         }
     }
 
@@ -194,9 +225,11 @@ final class SpeechServiceLink {
 ///
 /// - One path per press: nothing here falls back to the in-app engine. A start that cannot
 ///   reach the service fails visibly.
-/// - A connection that ends mid-recording loses the capture: the service has already paused
-///   the recording with `appClosed`, and it is offered for recovery. A later connect never
-///   restarts it, and a `welcome` that reports an open recording refuses the next start.
+/// - A connection that ends mid-recording loses the capture. What was recorded is on disk, but
+///   a service that crashed or was killed wrote no pause, so the message does not say paused. A later connect never
+///   restarts it, and a `welcome` that reports an open recording refuses the next start. The
+///   messages promise nothing more: no screen offers the recording back yet.
+/// - After `finish`, the words must come within `wordsTimeout`, or the press fails visibly.
 @MainActor
 final class ServiceSpeechCapture: SpeechCapture {
     /// Why a press failed or a capture was lost, in words for the person.
@@ -207,9 +240,17 @@ final class ServiceSpeechCapture: SpeechCapture {
         static let timedOut = Failure(message: "The speech service did not answer.")
         static let relaunch = Failure(message: "Vapor was updated. Quit and reopen it to dictate.")
         static let unreachable = Failure(message: "The speech service could not be reached.")
-        static let ended = Failure(message: "The speech service stopped. The recording is kept for recovery.")
-        static let leftOpen = Failure(message: "A recording from before is still open. Recover it before dictating again.")
+        static let ended = Failure(message: "The speech service stopped. What was recorded is kept on this Mac.")
+        static let leftOpen = Failure(message: "A recording from before is still open, so dictation cannot start.")
         static let noWords = Failure(message: "The speech service returned no words.")
+        static let wordsTimedOut = Failure(message: "The speech service did not return the words in time.")
+        static let wrongService = Failure(message: "This copy of Vapor could not confirm its speech service, so dictation is off. Quit and reopen Vapor.")
+        static let sessionSwitched = Failure(message: "Paused: you switched to another user")
+
+        /// The capture paused by itself for `reason`.
+        static func paused(_ reason: RecordingPauseReason) -> Failure {
+            reason == .sessionSwitched ? .sessionSwitched : Failure(message: "The recording paused (\(reason.rawValue)).")
+        }
 
         static func refused(_ code: SpeechRefusal) -> Failure {
             Failure(message: "The speech service refused (\(code.rawValue)).")
@@ -219,6 +260,7 @@ final class ServiceSpeechCapture: SpeechCapture {
             switch status {
             case .failed(.noBuild): .noBuild
             case .failed(.handshakeTimedOut): .timedOut
+            case .failed(.wrongService): .wrongService
             case .needsRelaunch: .relaunch
             case .idle, .connecting, .connected: .unreachable
             }
@@ -227,6 +269,8 @@ final class ServiceSpeechCapture: SpeechCapture {
 
     /// The newest levels kept, like the engine's 50 ms peaks.
     static let levelsKept = 64
+    /// How long the words may take after `finish`.
+    static let wordsTimeout: Duration = .seconds(30)
 
     let recording: String
     private let link: SpeechServiceLink
@@ -276,6 +320,10 @@ final class ServiceSpeechCapture: SpeechCapture {
         startWaits = false
         if started {
             link.send(.finish(request: take()))
+            link.schedule(Self.wordsTimeout) { [weak self] in
+                guard let self, self.result == nil else { return }
+                self.lose(.wordsTimedOut)
+            }
         } else {
             settle(text: "", error: nil)
         }
@@ -300,8 +348,10 @@ final class ServiceSpeechCapture: SpeechCapture {
     private func handle(_ reply: SpeechServiceReply) {
         guard result == nil else { return }
         switch reply {
-        case .refused(let request?, let code) where request < nextRequest:
+        case .refused(let request?, let code) where (1..<nextRequest).contains(request):
             lose(.refused(code))
+        case .state(_, let status?) where status.id == recording && status.phase == .paused && isCapturing:
+            if let reason = status.reason, reason.isInterruption { lose(.paused(reason)) }
         case .level(let peakMilli) where isCapturing:
             levels.append(Float(peakMilli) / 1000)
             if levels.count > Self.levelsKept { levels.removeFirst(levels.count - Self.levelsKept) }
@@ -374,14 +424,16 @@ extension SpeechServiceLink {
         defer { timer.cancel() }
         guard client.start() else { throw JourneyFailure(description: "the client could not start") }
         var iterator = events.makeAsyncIterator()
-        guard case .reply(.welcome(_, _, nil, build))? = await iterator.next() else {
-            throw JourneyFailure(description: "no welcome naming build \(build) and no open recording")
+        let next = await iterator.next()
+        if case .wrongService(let mismatch)? = next { throw JourneyFailure(description: "the service's identity did not match: \(mismatch.rawValue)") }
+        guard case .reply(.welcome(_, _, nil, build, let identity?))? = next, identity.host == .xpc else {
+            throw JourneyFailure(description: "no welcome naming build \(build), its identity, and no open recording")
         }
         client.send(.start(request: 1, recording: ServiceSpeechCapture.newRecordingId(), mode: .prompt))
         guard case .reply(.refused(1, .switchedOff))? = await iterator.next() else {
             throw JourneyFailure(description: "the start was not refused as switched off")
         }
-        return "welcome build=\(build); start refused: switchedOff"
+        return "welcome build=\(build) host=\(identity.host.rawValue) identity checked; start refused: switchedOff"
     }
 }
 #endif

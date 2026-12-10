@@ -15,8 +15,9 @@ What it checks:
   town.vapor.mac.speech, package type XPC!, ServiceType Application, JoinExistingSession, and
   the app's versions, minimum system, and microphone usage string.
 - Its executable hands the process to xpc_main, keeps no build path, links only libraries of
-  LIBRARIES (the system's, plus the capture set: AVFAudio for the microphone, IOKit for sleep,
-  and the Swift overlays they bring; no speech or screen capture framework), imports exactly
+  LIBRARIES (the system's, plus the capture set: AVFAudio for the microphone, CoreAudio for its
+  device, IOKit for sleep, SystemConfiguration for the console user, and the Swift overlays seen
+  linked; no speech or screen capture framework), imports exactly
   the capture symbols pinned for it in check-capture-entries.py and no run-time lookup, and
   names no selector that loads a bundle or looks a class up in one.
 - It is signed with the hardened runtime, exactly the entitlements of
@@ -52,6 +53,10 @@ EXCEPTION = "com.apple.security.cs."
 # The keys the template sets, and the ones bundle-app.sh copies from the app's Info.plist.
 COPIED = ("CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion", "NSMicrophoneUsageDescription")
 SERVICE_ENTITLEMENTS = {"com.apple.security.device.audio-input", "com.apple.security.application-groups"}
+# The Swift overlays AVFAudio's interface pulls in, only those seen linked: CoreAudio, CoreMIDI,
+# Metal, and simd with the local SDK, and CoreMedia's and UniformTypeIdentifiers' too with CI's.
+# Any other fails.
+SWIFT_OVERLAYS = ("CoreAudio", "CoreMedia", "CoreMIDI", "Metal", "simd", "UniformTypeIdentifiers")
 # The libraries the service links today, exactly: libSystem, libobjc, Foundation and CryptoKit,
 # and the Swift runtime. A build may link fewer (CoreFoundation is a release-only link).
 LIBRARIES = {
@@ -59,14 +64,14 @@ LIBRARIES = {
     "/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation",
     "/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation",
     "/System/Library/Frameworks/CryptoKit.framework/Versions/A/CryptoKit",
-    # The capture set: the microphone through AVAudioEngine, and sleep through IOKit. The Swift
-    # overlays below are the ones AVFAudio's interface pulls in; which of them a build links
-    # depends on the SDK (CI's links CoreMedia's, a newer local one does not).
+    # The capture set: the microphone through AVAudioEngine, its device's UID and name through
+    # CoreAudio, sleep through IOKit, and the console user through SystemConfiguration.
     "/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio",
+    "/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio",
     "/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit",
+    "/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration",
 } | {f"/usr/lib/swift/libswift{name}.dylib" for name in ("Core", "CoreFoundation", "Darwin", "Dispatch", "IOKit", "ObjectiveC", "XPC", "os")} \
-  | {f"/usr/lib/swift/libswift{name}.dylib" for name in ("AVFoundation", "CoreAudio", "CoreImage", "CoreMedia", "CoreMIDI", "Metal", "OSLog",
-                                                        "QuartzCore", "Spatial", "UniformTypeIdentifiers", "simd")}
+  | {f"/usr/lib/swift/libswift{name}.dylib" for name in SWIFT_OVERLAYS}
 # Selectors that load a bundle's code or look a class up in one: with `NSBundle`, which the
 # service imports for its own Info.plist, they would reach a capture framework by path.
 BUNDLE_LOADING = {"load", "loadAndReturnError:", "preflightAndReturnError:", "classNamed:", "principalClass", "bundleWithPath:",

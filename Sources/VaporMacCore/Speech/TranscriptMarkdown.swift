@@ -7,7 +7,63 @@ import Foundation
 // turns headed `**Name** · 0:31`, each followed by its paragraphs. A prompt shows speakers
 // only when two or more each hold 15 percent of the words; otherwise it is plain paragraphs
 // with no times. A pause in the recording, or 2 s of silence between words, ends a
-// paragraph. The same document always renders to the same bytes.
+// paragraph. Where the app's going paused the recording, a note block says so, as a Markdown
+// quote (`> Vapor quit unexpectedly at 14:02:11; recording paused.`); a paragraph never starts
+// with `>` unescaped, so the note reads back apart from the words, and the composer's insertion
+// leaves it out. The same document always renders to the same bytes.
+
+/// A line the transcript shows between the words: where the app's going paused the recording.
+public struct TranscriptNote: Sendable, Equatable {
+    /// The speech time at which it stands.
+    public var atMs: Int64
+    /// The wall-clock milliseconds since 1970 of the pause.
+    public var wallMs: Int64
+    public var reason: RecordingPauseReason
+
+    public init(atMs: Int64, wallMs: Int64, reason: RecordingPauseReason) {
+        self.atMs = atMs
+        self.wallMs = wallMs
+        self.reason = reason
+    }
+
+    /// The note's words, with the time of day at `utcOffsetSeconds` from UTC; nil for a pause
+    /// that gets no note.
+    public func text(utcOffsetSeconds: Int) -> String? {
+        let day = Int64(86_400)
+        let seconds = ((wallMs / 1000 + Int64(utcOffsetSeconds)) % day + day) % day
+        func two(_ value: Int64) -> String { value < 10 ? "0\(value)" : "\(value)" }
+        let time = "\(two(seconds / 3600)):\(two(seconds % 3600 / 60)):\(two(seconds % 60))"
+        switch reason {
+        case .vaporQuitUnexpectedly: return "Vapor quit unexpectedly at \(time); recording paused."
+        case .vaporQuit: return "Vapor quit at \(time); recording paused."
+        case .serviceStopped: return "Vapor's speech service was stopped at \(time); recording paused."
+        case .sessionSwitched: return "You switched to another user at \(time); recording paused."
+        default: return nil
+        }
+    }
+
+    /// The notes a manifest's entries give: one for each pause the app's going or a user switch
+    /// caused, at the speech time of the pieces before it.
+    public static func notes(in entries: [ManifestEntry]) -> [TranscriptNote] {
+        var samples: Int64 = 0
+        var rate: Int64 = 0
+        var notes: [TranscriptNote] = []
+        for entry in entries {
+            switch entry {
+            case .piece(_, let range, _, let pieceRate, _):
+                samples = max(samples, Int64(range.to))
+                rate = pieceRate
+            case .begin(let header):
+                if rate == 0 { rate = header.rate }
+            case .event(.pause(let reason), let atMs) where [.vaporQuit, .vaporQuitUnexpectedly, .serviceStopped, .sessionSwitched].contains(reason):
+                notes.append(TranscriptNote(atMs: rate > 0 ? samples * 1000 / rate : 0, wallMs: atMs, reason: reason))
+            default:
+                break
+            }
+        }
+        return notes
+    }
+}
 
 /// What a transcript renders from.
 public struct TranscriptDocument: Sendable, Equatable {
@@ -27,10 +83,18 @@ public struct TranscriptDocument: Sendable, Equatable {
     public var fixedChanges: Int?
     /// The person's title for the recording, if any.
     public var title: String?
+    /// Notes between the words, by speech time.
+    public var notes: [TranscriptNote]
+    /// The offset from UTC of the time of day the notes show, so the same document always
+    /// renders the same.
+    public var utcOffsetSeconds: Int
 
     public init(recordingId: String, mode: RecordingMode, startedAtMs: Int64, speechMs: Int64, words: [SpokenWord],
-                pausesMs: [Int64] = [], speakerNames: [String: String] = [:], fixedChanges: Int? = nil, title: String? = nil) {
+                pausesMs: [Int64] = [], speakerNames: [String: String] = [:], fixedChanges: Int? = nil, title: String? = nil,
+                notes: [TranscriptNote] = [], utcOffsetSeconds: Int = 0) {
         self.title = title
+        self.notes = notes
+        self.utcOffsetSeconds = utcOffsetSeconds
         self.recordingId = recordingId
         self.mode = mode
         self.startedAtMs = startedAtMs
@@ -58,6 +122,14 @@ public enum TranscriptMarkdown {
         public var speakers: [String]
         public var languages: [String]
         public var turns: [Turn]
+        /// Notes, each before the paragraph of this index counted across all turns (the count
+        /// of paragraphs puts it at the end).
+        public var notes: [(beforeParagraph: Int, text: String)] = []
+
+        public static func == (a: Layout, b: Layout) -> Bool {
+            a.speakers == b.speakers && a.languages == b.languages && a.turns == b.turns
+                && a.notes.map(\.beforeParagraph) == b.notes.map(\.beforeParagraph) && a.notes.map(\.text) == b.notes.map(\.text)
+        }
     }
 
     /// The share of words a language needs to be listed: 5 percent.
@@ -105,6 +177,11 @@ public enum TranscriptMarkdown {
         }
 
         let pauses = document.pausesMs.sorted()
+        let notes = document.notes.sorted { $0.atMs < $1.atMs }.compactMap { note in
+            note.text(utcOffsetSeconds: document.utcOffsetSeconds).map { (atMs: note.atMs, text: $0) }
+        }
+        var placed: [(beforeParagraph: Int, text: String)] = []
+        var paragraphsSoFar = 0
         var turns: [Turn] = []
         var paragraph: [String] = []
         var lastKey: String?? = nil
@@ -114,10 +191,16 @@ public enum TranscriptMarkdown {
             guard !paragraph.isEmpty else { return }
             turns[turns.count - 1].paragraphs.append(paragraph.joined(separator: " "))
             paragraph = []
+            paragraphsSoFar += 1
         }
         for (word, key) in zip(document.words, keys) {
             let text = clean(word.text)
             if text.isEmpty { continue }
+            // A note ends the paragraph before it and stands before the next.
+            while placed.count < notes.count, notes[placed.count].atMs <= word.startMs {
+                flushParagraph()
+                placed.append((paragraphsSoFar, notes[placed.count].text))
+            }
             let pausesBefore = pauses.prefix { $0 <= word.startMs }.count
             let newTurn = turns.isEmpty || (showsSpeakers && lastKey != .some(key))
             if newTurn {
@@ -133,9 +216,10 @@ public enum TranscriptMarkdown {
             lastEndMs = word.endMs
         }
         flushParagraph()
+        while placed.count < notes.count { placed.append((paragraphsSoFar, notes[placed.count].text)) }
         if !showsSpeakers, turns.count == 1 { turns[0].atSeconds = 0 }
         return Layout(speakers: showsSpeakers ? order.compactMap { names[$0] } : [],
-                      languages: languages(document.words), turns: turns)
+                      languages: languages(document.words), turns: turns, notes: placed)
     }
 
     /// Languages with at least `languageShare` of the words, most words first.
@@ -189,6 +273,14 @@ public enum TranscriptMarkdown {
 
     static func renderBody(_ layout: Layout) -> String {
         var blocks: [String] = []
+        var paragraphIndex = 0
+        var notes = layout.notes[...]
+        func notesBefore(_ index: Int) {
+            while let note = notes.first, note.beforeParagraph <= index {
+                blocks.append(noteBlock(note.text))
+                notes = notes.dropFirst()
+            }
+        }
         for turn in layout.turns {
             var block: [String] = []
             if let speaker = turn.speaker {
@@ -196,20 +288,42 @@ public enum TranscriptMarkdown {
             }
             let paragraphs = turn.paragraphs.map(escape)
             if turn.speaker != nil, let first = paragraphs.first {
+                notesBefore(paragraphIndex)
                 blocks.append((block + [first]).joined(separator: "\n"))
-                blocks.append(contentsOf: paragraphs.dropFirst())
+                paragraphIndex += 1
+                for paragraph in paragraphs.dropFirst() {
+                    notesBefore(paragraphIndex)
+                    blocks.append(paragraph)
+                    paragraphIndex += 1
+                }
             } else {
-                blocks.append(contentsOf: paragraphs)
+                for paragraph in paragraphs {
+                    notesBefore(paragraphIndex)
+                    blocks.append(paragraph)
+                    paragraphIndex += 1
+                }
             }
         }
+        notesBefore(Int.max)
         return blocks.isEmpty ? "" : blocks.joined(separator: "\n\n") + "\n"
+    }
+
+    /// A note as a Markdown quote. Its words are this file's own, never spoken text.
+    static func noteBlock(_ text: String) -> String { "> " + text }
+
+    /// The notes of a rendered body, in order.
+    public static func parseNotes(_ body: String) -> [String] {
+        body.components(separatedBy: "\n\n").compactMap { block in
+            block.hasPrefix("> ") ? String(block.dropFirst(2)).trimmingCharacters(in: .newlines) : nil
+        }
     }
 
     /// Reads a rendered body back into turns. Paragraphs that follow a turn's speaker line
     /// belong to it until the next speaker line.
     public static func parseBody(_ body: String, hasSpeakers: Bool) -> [Turn] {
         var turns: [Turn] = []
-        for block in body.components(separatedBy: "\n\n") where !block.isEmpty {
+        // A note is not a paragraph: a paragraph never starts with an unescaped `>`.
+        for block in body.components(separatedBy: "\n\n") where !block.isEmpty && !block.hasPrefix("> ") {
             var lines = block.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             if lines.last == "" { lines.removeLast() }
             if hasSpeakers, let header = lines.first, let (name, seconds) = speakerLine(header) {

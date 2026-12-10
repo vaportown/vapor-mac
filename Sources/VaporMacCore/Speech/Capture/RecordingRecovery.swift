@@ -41,6 +41,22 @@ public struct RecoveryOffer: Sendable, Equatable {
     public var openSamples: Int64
     public var rate: Int64?
     public var damage: [ManifestDamage]
+    /// Why its manifest says it last paused, when it is paused.
+    public var pauseReason: RecordingPauseReason? = nil
+
+    /// What to tell the person about a recording the app's going interrupted, at the speech
+    /// time it stopped: "A recording was interrupted at 42:10 when Vapor quit unexpectedly.
+    /// Recover it?". Nil for any other recording, or one that cannot be recovered here.
+    public var notice: String? {
+        guard case .recover = offer, phase == .paused, let rate, rate > 0 else { return nil }
+        let at = TranscriptMarkdown.clock(seconds: (closedSamples + openSamples) / rate)
+        switch pauseReason {
+        case .vaporQuitUnexpectedly?: return "A recording was interrupted at \(at) when Vapor quit unexpectedly. Recover it?"
+        case .vaporQuit?: return "A recording was paused at \(at) when Vapor quit. Recover it?"
+        case .serviceStopped?: return "A recording was interrupted at \(at) when Vapor's speech service was stopped. Recover it?"
+        default: return nil
+        }
+    }
 }
 
 public enum RecordingRecovery {
@@ -88,7 +104,8 @@ public enum RecordingRecovery {
         if case .fromAnotherDevice = offer, phase.isFinal { return nil }
         let open = try unnamedAudio(id: id, replay: replay, files: files)
         return RecoveryOffer(id: id, offer: offer, phase: phase, closedSamples: replay.state.recording.speechSamples,
-                             openSamples: open.samples, rate: replay.state.rate ?? open.rate, damage: replay.damage)
+                             openSamples: open.samples, rate: replay.state.rate ?? open.rate, damage: replay.damage,
+                             pauseReason: phase == .paused ? replay.state.recording.pauseReason : nil)
     }
 
     /// The crash path for a recording this device captured, whose owner is gone: the torn
