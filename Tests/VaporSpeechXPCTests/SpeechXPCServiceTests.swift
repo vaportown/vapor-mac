@@ -3,10 +3,12 @@
 
 import Foundation
 import XCTest
+import CryptoKit
 import Security
 import XPC
 @testable import VaporSpeechCore
 @testable import VaporSpeechXPC
+@testable import VaporSpeech
 
 /// The adapter end to end over an anonymous listener in this process.
 ///
@@ -231,7 +233,76 @@ final class SpeechXPCServiceTests: XCTestCase {
         XCTAssertEqual(rig.onQueue { rig.keepAlive.holds }, 0)
     }
 
+    // MARK: Push-to-talk's words
+
+    func testAFinishedPromptRecordingsWordsComeBackToTheApp() {
+        let recognizer = FixedRecognizer("hello there")
+        let rig = ServiceRig(recognizer: recognizer)
+        let (app, _) = rig.app()
+        app.send(.start(request: 1, recording: "rec_01JWORDS", mode: .prompt))
+        guard case .reply(.state(1, _), false)? = app.next() else { return XCTFail("no start") }
+        app.send(.finish(request: 2))
+        guard case .reply(.state(2, let status?), false)? = app.next() else { return XCTFail("no finish") }
+        XCTAssertEqual(status.phase, .processing)
+        XCTAssertEqual(app.next(), .reply(.words(recording: "rec_01JWORDS", text: "hello there"), expectsReply: false))
+        XCTAssertEqual(rig.onQueue { recognizer.asked }, ["rec_01JWORDS"])
+    }
+
+    func testNoRecogniserMeansNoWordsNotSilence() {
+        let rig = ServiceRig()
+        let (app, _) = rig.app()
+        app.send(.start(request: 1, recording: "rec_01JNONE", mode: .prompt))
+        _ = app.next()
+        app.send(.finish(request: 2))
+        _ = app.next()
+        XCTAssertEqual(app.next(), .reply(.words(recording: "rec_01JNONE", text: nil), expectsReply: false))
+    }
+
+    // MARK: The client always answers
+
+    /// A message that expects a reply gets one even when this build cannot read it, so a lost
+    /// message never stops its stream for the session.
+    func testTheClientAnswersAMessageItCannotRead() {
+        let queue = DispatchQueue(label: "test.unreadable")
+        let answered = DispatchSemaphore(value: 0)
+        let listener = xpc_connection_create(nil, queue)
+        xpc_connection_set_event_handler(listener) { peer in
+            guard xpc_get_type(peer) == XPC_TYPE_CONNECTION else { return }
+            xpc_connection_set_event_handler(peer) { _ in }
+            xpc_connection_activate(peer)
+            let message = xpc_dictionary_create(nil, nil, 0)
+            xpc_dictionary_set_string(message, SpeechXPCMessage.key, "not a line this build reads")
+            xpc_connection_send_message_with_reply(peer, message, queue) { reply in
+                if xpc_get_type(reply) == XPC_TYPE_DICTIONARY { answered.signal() }
+            }
+        }
+        xpc_connection_activate(listener)
+        defer { xpc_connection_cancel(listener) }
+        let client = SpeechXPCClient(connection: xpc_connection_create_from_endpoint(xpc_endpoint_create(listener)),
+                                     requirement: ServiceRig.selfRequirement, build: "7", queue: DispatchQueue(label: "test.client")) { _ in }
+        XCTAssertTrue(client.start())
+        XCTAssertEqual(answered.wait(timeout: .now() + 2), .success)
+        client.cancel()
+    }
+
     // MARK: The shipped recorder
+
+    func testTheShippedSwitchMakesTheSwitchedOffRecorder() {
+        XCTAssertTrue(SpeechServiceRecorders.make(switch: .off, parts: nil) is SwitchedOffRecorder)
+        let parts = SpeechServiceRecorders.Parts(keys: UnavailableKeyStore(), root: NSTemporaryDirectory(), device: "dev",
+                                                 source: { _ in fatalError("no source is made with the switch off") },
+                                                 sleep: { _ in fatalError("no sleep events are made with the switch off") },
+                                                 power: { _ in fatalError("no assertion is made with the switch off") })
+        XCTAssertTrue(SpeechServiceRecorders.make(switch: .off, parts: parts) is SwitchedOffRecorder)
+        XCTAssertTrue(SpeechServiceRecorders.make(switch: .onForTesting, parts: nil) is SwitchedOffRecorder, "no key store, no capture")
+    }
+
+    func testTheSwitchOnWithItsPartsMakesTheCaptureRecorder() {
+        let parts = SpeechServiceRecorders.Parts(keys: UnavailableKeyStore(), root: NSTemporaryDirectory(), device: "dev",
+                                                 source: { _ in fatalError("no source until a recording starts") },
+                                                 sleep: { _ in nil }, power: { _ in QuietPower() })
+        XCTAssertTrue(SpeechServiceRecorders.make(switch: .onForTesting, parts: parts) is CaptureRecorder)
+    }
 
     func testTheShippedRecorderRefusesEveryStart() {
         let service = SpeechXPCService(build: "7", recorder: SwitchedOffRecorder(), requirement: ServiceRig.selfRequirement,
@@ -268,5 +339,21 @@ final class EventBox: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return events.removeFirst()
+    }
+}
+
+final class QuietPower: CapturePowerAssertion {
+    func hold(reason: String) {}
+    func release() {}
+}
+
+/// A key store that has no keys: enough to make a recorder, which never starts here.
+final class UnavailableKeyStore: AudioKeyStore, @unchecked Sendable {
+    func wrappingKey(create: Bool) throws(AudioKeyStoreError) -> AudioKeyId { throw .unavailable }
+    func wrap(_ recordingKey: SymmetricKey, dek: AudioKeyId, under kek: AudioKeyId, recording: String) throws(AudioKeyStoreError) -> [UInt8] {
+        throw .unavailable
+    }
+    func unwrap(_ keyFile: [UInt8], recording: String) throws -> (key: SymmetricKey, dek: AudioKeyId, kek: AudioKeyId) {
+        throw AudioKeyStoreError.unavailable
     }
 }

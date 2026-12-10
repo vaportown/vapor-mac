@@ -150,9 +150,9 @@ final class CaptureIsolationTests: XCTestCase {
     static let sliceFolder = "Sources/VaporMacCore/Speech/Capture/"
     /// The sealer is part of the slice: it finds no folder and reads no setting either.
     static let sealFolder = "Sources/VaporMacCore/Speech/Seal/"
-    static let adapterFile = "Sources/VaporML/ChunkedCaptureMac.swift"
-    /// The speech service's XPC adapter and process drive the core: they find no folder and
-    /// read no setting, argument, or environment variable either.
+    /// The speech service's XPC client and codec, and its executable: the process, the service
+    /// side of the connection, the Mac's capture adapters, and the recorder choice. They drive
+    /// the core: they find no folder and read no setting, argument, or environment variable.
     static let serviceFolder = "Sources/VaporSpeechXPC/"
     static let serviceProcessFolder = "Sources/VaporSpeech/"
     /// The app's one door to the speech service. It is held to the slice's rules, and its own
@@ -161,7 +161,7 @@ final class CaptureIsolationTests: XCTestCase {
     static let doorFile = "Sources/VaporApp/SpeechServiceLink.swift"
 
     static func isSlice(_ path: String) -> Bool {
-        path.hasPrefix(sliceFolder) || path.hasPrefix(sealFolder) || path.hasPrefix(serviceFolder) || path.hasPrefix(serviceProcessFolder) || path == adapterFile
+        path.hasPrefix(sliceFolder) || path.hasPrefix(sealFolder) || path.hasPrefix(serviceFolder) || path.hasPrefix(serviceProcessFolder)
             || path == doorFile
     }
 

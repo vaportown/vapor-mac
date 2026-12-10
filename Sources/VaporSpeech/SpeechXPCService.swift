@@ -3,6 +3,7 @@
 
 import Foundation
 import VaporSpeechCore
+import VaporSpeechXPC
 import XPC
 
 // The speech service's side of its XPC connection: it carries the codec's lines between the
@@ -20,6 +21,8 @@ import XPC
 //   service exits.
 // - While a recording is open the service holds an XPC transaction and the activity
 //   assertion (`SpeechServiceKeepAlive`), so launchd does not take it for idle.
+// - A finished prompt recording is recognised by the `SpeechServiceRecognizer` off this
+//   queue; its words come back here and go to the app as `words`.
 
 /// What keeps the service alive while a recording is open.
 public protocol SpeechServiceKeepAlive: AnyObject {
@@ -62,6 +65,7 @@ public final class SpeechXPCService: @unchecked Sendable {
     public let queue: DispatchQueue
     private let core: SpeechServiceCore
     private let recorder: SpeechServiceRecorder
+    private let recognizer: SpeechServiceRecognizer
     private let requirement: String
     private let clock: SpeechServiceClock
     private let keepAlive: SpeechServiceKeepAlive
@@ -75,11 +79,13 @@ public final class SpeechXPCService: @unchecked Sendable {
 
     /// A service of build `build` whose peers must satisfy `requirement`. `onExit` is called
     /// once, on `queue`, after every connection is cancelled and the recorder has let go.
-    public init(build: String, recorder: SpeechServiceRecorder, requirement: String, queue: DispatchQueue,
+    public init(build: String, recorder: SpeechServiceRecorder, recognizer: SpeechServiceRecognizer = NoSpeechRecognizer(),
+                requirement: String, queue: DispatchQueue,
                 clock: SpeechServiceClock = SystemSpeechServiceClock(), keepAlive: SpeechServiceKeepAlive = SystemSpeechServiceKeepAlive(),
                 onExit: @escaping @Sendable (SpeechServiceExit) -> Void) {
         self.queue = queue
         self.recorder = recorder
+        self.recognizer = recognizer
         self.requirement = requirement
         self.clock = clock
         self.keepAlive = keepAlive
@@ -176,6 +182,14 @@ public final class SpeechXPCService: @unchecked Sendable {
             case .exit(let reason):
                 finish(reason)
                 return
+            case .recognize(let recording):
+                recognizer.recognize(recording: recording) { [weak self] text in
+                    guard let self else { return }
+                    self.queue.async {
+                        guard self.exitReason == nil else { return }
+                        self.apply(self.core.recognized(recording: recording, text: text))
+                    }
+                }
             }
         }
         updateKeepAlive()

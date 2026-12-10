@@ -66,7 +66,9 @@ Contents of (__TEXT,__objc_methname) section
 000000010009ca27  performSelector:
 000000010009cb44  respondsToSelector:
 """
-NM = "_xpc_main\n_xpc_connection_set_peer_code_signing_requirement\n_objc_msgSend\n"
+NM = ("_xpc_main\n_xpc_connection_set_peer_code_signing_requirement\n_objc_msgSend\n"
+      "_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVAudioEngine\n")
+PINNED = "['_AVAudioEngineConfigurationChangeNotification', '_OBJC_CLASS_$_AVAudioEngine']"
 OTOOL = """Load command 12
           cmd LC_LOAD_DYLIB
          name /usr/lib/libSystem.B.dylib (offset 24)
@@ -218,27 +220,35 @@ class SpeechServiceBundleTests(unittest.TestCase):
 
     def test_the_executable_is_checked(self):
         for nm, otool, problem in [
-            ("_objc_msgSend\n", OTOOL, "the service's executable does not call xpc_main"),
-            (NM + "_dlsym\n", OTOOL, "the service's executable imports capture symbols or run-time lookups: ['_dlsym']"),
-            (NM + "_OBJC_CLASS_$_AVAudioEngine\n", OTOOL,
-             "the service's executable imports capture symbols or run-time lookups: ['_OBJC_CLASS_$_AVAudioEngine']"),
+            (NM.replace("_xpc_main\n", ""), OTOOL, "the service's executable does not call xpc_main"),
+            (NM + "_dlsym\n", OTOOL, "the service's executable imports capture symbols or run-time lookups "
+             f"['_AVAudioEngineConfigurationChangeNotification', '_OBJC_CLASS_$_AVAudioEngine', '_dlsym'], pinned {PINNED}"),
+            (NM + "_OBJC_CLASS_$_AVCaptureDevice\n", OTOOL, "the service's executable imports capture symbols or run-time lookups "
+             f"['_AVAudioEngineConfigurationChangeNotification', '_OBJC_CLASS_$_AVAudioEngine', '_OBJC_CLASS_$_AVCaptureDevice'], pinned {PINNED}"),
+            (NM.replace("_OBJC_CLASS_$_AVAudioEngine\n", ""), OTOOL, "the service's executable imports capture symbols or run-time lookups "
+             f"['_AVAudioEngineConfigurationChangeNotification'], pinned {PINNED}"),
             (NM, OTOOL + "Load command 14\n          cmd LC_RPATH\n         path /work/.build/out/Products/Release (offset 12)\n",
              "the service's executable keeps the build path /work/.build/out/Products/Release"),
             (NM, OTOOL + "Load command 15\n          cmd LC_LOAD_DYLIB\n         name @rpath/libAppCore.dylib (offset 24)\n",
              "the service's executable links @rpath/libAppCore.dylib, which is not one of its libraries"),
             *[(NM, OTOOL + f"Load command 15\n          cmd LC_LOAD_DYLIB\n         name {framework} (offset 24)\n",
                f"the service's executable links {framework}, which is not one of its libraries")
-              for framework in ["/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio",
+              for framework in ["/System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation",
                                 "/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox",
                                 "/System/Library/Frameworks/Speech.framework/Versions/A/Speech",
                                 "/System/Library/Frameworks/ScreenCaptureKit.framework/Versions/A/ScreenCaptureKit",
-                                "/usr/lib/swift/libswiftAVFoundation.dylib"]],
-            *[(NM + planted + "\n", OTOOL, f"the service's executable imports capture symbols or run-time lookups: ['{planted}']")
+                                "/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit",
+                                "/usr/lib/swift/libswiftScreenCaptureKit.dylib"]],
+            *[(NM + planted + "\n", OTOOL, "the service's executable imports capture symbols or run-time lookups "
+               f"{sorted(['_AVAudioEngineConfigurationChangeNotification', '_OBJC_CLASS_$_AVAudioEngine', planted])}, pinned {PINNED}")
               for planted in ["_dlopen", "_NSSelectorFromString", "_NSProtocolFromString", "_objc_getRequiredClass", "_objc_getMetaClass"]],
+            # The capture set links: the microphone's framework and its Swift overlay pass.
+            (NM, OTOOL + "Load command 15\n          cmd LC_LOAD_DYLIB\n         name /System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio (offset 24)\n",
+             None),
         ]:
             with self.subTest(problem):
                 self.bundle.nm, self.bundle.otool = nm, otool
-                self.assertEqual(self.bundle.problems(), [problem])
+                self.assertEqual(self.bundle.problems(), [problem] if problem else [])
 
     def test_bundle_loading_selectors_fail(self):
         for selector in ["load", "loadAndReturnError:", "classNamed:", "principalClass", "bundleWithPath:", "initWithURL:"]:

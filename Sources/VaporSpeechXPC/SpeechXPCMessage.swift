@@ -8,11 +8,11 @@ import XPC
 // One speech-service line in one XPC message: a dictionary whose one string, `line`, holds the
 // codec's line (`SpeechWire`) without its newline. The message is the boundary.
 
-enum SpeechXPCMessage {
-    static let key = "line"
+public enum SpeechXPCMessage {
+    public static let key = "line"
 
     /// A new message holding `line`, whose trailing newline is dropped.
-    static func make(_ line: [UInt8]) -> xpc_object_t {
+    public static func make(_ line: [UInt8]) -> xpc_object_t {
         let message = xpc_dictionary_create(nil, nil, 0)
         var bytes = line
         if bytes.last == UInt8(ascii: "\n") { bytes.removeLast() }
@@ -25,7 +25,7 @@ enum SpeechXPCMessage {
 
     /// The line a message holds, or nil when it is not a dictionary with a `line` string of at
     /// most `SpeechWire.maxLineBytes` bytes.
-    static func line(of message: xpc_object_t) -> [UInt8]? {
+    public static func line(of message: xpc_object_t) -> [UInt8]? {
         guard xpc_get_type(message) == XPC_TYPE_DICTIONARY, let text = xpc_dictionary_get_string(message, key) else { return nil }
         let count = strnlen(text, SpeechWire.maxLineBytes)
         guard count < SpeechWire.maxLineBytes else { return nil }

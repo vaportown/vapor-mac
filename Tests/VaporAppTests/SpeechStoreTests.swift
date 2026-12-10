@@ -4,6 +4,7 @@
 import AppKit
 import XCTest
 import VaporMacCore
+@testable import VaporSpeechCore
 @testable import VaporApp
 
 /// The store's speech routes with a fake audio input: the input opens only for a key owner,
@@ -334,6 +335,29 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(store.speechServiceLink.status, .idle)
     }
 
+    /// With the switch on, a press goes to the speech service and only there: the in-app
+    /// capture is never made, and a service that cannot be reached fails the press visibly.
+    func testWithTheSwitchOnAPressUsesTheServiceAndNeverTheApp() {
+        store.speechServiceLink = SpeechServiceLink(switch: .onForTesting, build: "1") { _, _ in UnstartableConnection() }
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(captures.count, 0, "no in-app capture, and no fallback to one")
+        XCTAssertNotEqual(store.speech.phase, .listening)
+        XCTAssertEqual(store.notice?.message, ServiceSpeechCapture.Failure.unreachable.message)
+    }
+
+    /// An unbundled run has no build number: the press fails, saying so, and nothing connects.
+    func testAnEmptyBuildFailsThePressVisibly() {
+        var connections = 0
+        store.speechServiceLink = SpeechServiceLink(switch: .onForTesting, build: "") { _, _ in
+            connections += 1
+            return UnstartableConnection()
+        }
+        store.toggleSpeech(from: first)
+        XCTAssertEqual(connections, 0)
+        XCTAssertEqual(captures.count, 0)
+        XCTAssertEqual(store.notice?.message, ServiceSpeechCapture.Failure.noBuild.message)
+    }
+
     /// Updates wait while dictation would lose words; the store says when that starts and ends.
     func testTheStoreReportsDictationHoldingARelaunch() async {
         var holds: [Bool] = []
@@ -624,4 +648,11 @@ final class ManualSpeechClock {
         sleepers.removeAll()
         for sleeper in all { sleeper.wake.resume() }
     }
+}
+
+/// A connection to the speech service that cannot start.
+private final class UnstartableConnection: SpeechServiceConnection {
+    func start() -> Bool { false }
+    func send(_ request: SpeechAppRequest) {}
+    func cancel() {}
 }

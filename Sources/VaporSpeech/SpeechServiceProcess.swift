@@ -15,7 +15,10 @@ import XPC
 // default disposition is ignored and a dispatch source handles it instead, so the service
 // pauses, closes, and lets go before it exits.
 //
-// The recorder is `SwitchedOffRecorder`: this build captures nothing.
+// The recorder comes from `SpeechServiceRecorders` with the switch every shipped build has,
+// `.off`, and no key store or folder: it is `SwitchedOffRecorder`, and this build captures
+// nothing. The recogniser is none for the same reason. Switching capture on gives both, with
+// the real key store.
 
 func vaporSpeechServiceMain() -> Never {
     xpc_main { peer in SpeechServiceProcess.accept(peer) }
@@ -25,7 +28,8 @@ enum SpeechServiceProcess {
     private static let service: SpeechXPCService = {
         let queue = DispatchQueue(label: "town.vapor.mac.speech.service")
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-        let service = SpeechXPCService(build: build, recorder: SwitchedOffRecorder(), requirement: SpeechServiceRequirement.app,
+        let service = SpeechXPCService(build: build, recorder: SpeechServiceRecorders.make(switch: .off, parts: nil),
+                                       recognizer: NoSpeechRecognizer(), requirement: SpeechServiceRequirement.app,
                                        queue: queue) { _ in
             // Every connection is cancelled and the recording let go by now; `_exit` runs no
             // atexit handler on the service's queue.

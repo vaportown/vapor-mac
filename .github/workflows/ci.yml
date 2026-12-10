@@ -160,6 +160,11 @@ jobs:
           RA_WALK_DIR: ${{ runner.temp }}/home-preview/menu-bar
         run: bash scripts/replay-menu-bar.sh "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
 
+      - name: Connect the packaged app to its speech service, which refuses every start
+        env:
+          RA_WALK_DIR: ${{ runner.temp }}/speech-service
+        run: bash scripts/replay-speech-service.sh "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
+
       - name: Save synthetic native Home checkpoints
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

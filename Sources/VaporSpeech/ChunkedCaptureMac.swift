@@ -2,19 +2,21 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 // The Mac's side of chunked capture: the microphone, system sleep, and the idle-sleep
-// assertion, behind the protocols the pipeline in VaporMacCore takes.
+// assertion, behind the protocols the pipeline in VaporSpeechCore takes. They are sources of the
+// speech service's executable, so only the service links them.
 //
-// Nothing constructs these today. Chunked capture is off (see `ChunkedCaptureSwitch`): the
-// sleep events and the power assertion cannot be made without a switch that is on, and the
-// microphone source refuses to start without one. No test constructs or starts them: tests
-// use stub sources. A capture observes both event sources through `CombinedSystemEvents`,
-// microphone first, then sleep.
+// Only `SpeechServiceRecorders` makes them, and only with a capture switch that is on, which no
+// shipped build has: the sleep events and the power assertion cannot be made without one, and
+// the microphone source refuses to start without one. No test starts them: tests use stub
+// sources. A capture observes both event sources through `CombinedSystemEvents`, microphone
+// first, then sleep.
 #if os(macOS)
-import AppKit
-import AVFoundation
+import AVFAudio
 import Foundation
+import IOKit
+import IOKit.pwr_mgt
 import os
-import VaporMacCore
+import VaporSpeechCore
 
 /// The default input device through `AVAudioEngine`, converted to mono Float32 at `rate`.
 ///
@@ -115,9 +117,19 @@ public final class MicrophoneCaptureSource: CaptureAudioSource, CaptureSystemEve
     }
 }
 
-/// The Mac going to sleep, from the shared workspace's notification centre.
-public final class WorkspaceSleepEvents: CaptureSystemEvents, @unchecked Sendable {
-    private let observer = OSAllocatedUnfairLock<NSObjectProtocol?>(uncheckedState: nil)
+/// The Mac going to sleep, from IOKit's system power notifications (no AppKit, so the speech
+/// service links none). The sleep is allowed at once: the capture pauses on `willSleep`.
+public final class SystemSleepEvents: CaptureSystemEvents, @unchecked Sendable {
+    private struct Registration {
+        var port: IONotificationPortRef
+        var notifier: io_object_t
+        var root: io_connect_t
+        var context: Unmanaged<SystemSleepEvents>
+    }
+
+    private let state = OSAllocatedUnfairLock<(registration: Registration?, handler: (@Sendable (CaptureSystemEvent) -> Void)?)>(
+        uncheckedState: (nil, nil))
+    private let queue = DispatchQueue(label: "town.vapor.mac.speech.sleep")
 
     /// Nil when the switch is off.
     public init?(_ captureSwitch: ChunkedCaptureSwitch) {
@@ -126,17 +138,50 @@ public final class WorkspaceSleepEvents: CaptureSystemEvents, @unchecked Sendabl
 
     public func observe(_ handler: @escaping @Sendable (CaptureSystemEvent) -> Void) {
         stopObserving()
-        let token = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil,
-                                                                      queue: nil) { _ in handler(.willSleep) }
-        observer.withLockUnchecked { $0 = token }
+        let context = Unmanaged.passRetained(self)
+        var port: IONotificationPortRef?
+        var notifier: io_object_t = 0
+        let root = IORegisterForSystemPower(context.toOpaque(), &port, { refcon, _, message, argument in
+            guard let refcon else { return }
+            Unmanaged<SystemSleepEvents>.fromOpaque(refcon).takeUnretainedValue().power(message, argument)
+        }, &notifier)
+        guard root != 0, let port else {
+            context.release()
+            return
+        }
+        IONotificationPortSetDispatchQueue(port, queue)
+        state.withLockUnchecked {
+            $0 = (Registration(port: port, notifier: notifier, root: root, context: context), handler)
+        }
     }
 
     public func stopObserving() {
-        if let token = observer.withLockUnchecked({ state -> NSObjectProtocol? in
-            defer { state = nil }
-            return state
-        }) {
-            NSWorkspace.shared.notificationCenter.removeObserver(token)
+        guard let registration = state.withLockUnchecked({ current -> Registration? in
+            defer { current = (nil, nil) }
+            return current.registration
+        }) else { return }
+        var notifier = registration.notifier
+        IODeregisterForSystemPower(&notifier)
+        IOServiceClose(registration.root)
+        IONotificationPortDestroy(registration.port)
+        registration.context.release()
+    }
+
+    // `iokit_common_msg(0x270)` and `(0x280)`, macros Swift does not import.
+    private static let canSystemSleep: natural_t = 0xE000_0270
+    private static let systemWillSleep: natural_t = 0xE000_0280
+
+    private func power(_ message: natural_t, _ argument: UnsafeMutableRawPointer?) {
+        let (registration, handler) = state.withLockUnchecked { ($0.registration, $0.handler) }
+        guard let registration else { return }
+        switch message {
+        case Self.systemWillSleep:
+            handler?(.willSleep)
+            IOAllowPowerChange(registration.root, Int(bitPattern: argument))
+        case Self.canSystemSleep:
+            IOAllowPowerChange(registration.root, Int(bitPattern: argument))
+        default:
+            break
         }
     }
 }

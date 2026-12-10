@@ -23,9 +23,12 @@ final class SpeechServiceLinkTests: XCTestCase {
 
     private var made: [FakeConnection] = []
     private var startResult = true
+    /// Scheduled actions, run by the test: no timer runs.
+    private var timers: [(Duration, @MainActor () -> Void)] = []
 
-    private func link(_ captureSwitch: ChunkedCaptureSwitch) -> SpeechServiceLink {
-        SpeechServiceLink(switch: captureSwitch, build: "7") { [unowned self] build, onEvent in
+    private func link(_ captureSwitch: ChunkedCaptureSwitch, build: String = "7") -> SpeechServiceLink {
+        SpeechServiceLink(switch: captureSwitch, build: build, schedule: { [unowned self] in timers.append(($0, $1)) }) {
+            [unowned self] build, onEvent in
             XCTAssertEqual(build, "7")
             let connection = FakeConnection(onEvent: onEvent)
             connection.startResult = self.startResult
@@ -116,5 +119,124 @@ final class SpeechServiceLinkTests: XCTestCase {
         link.send(.status(request: 1))
         XCTAssertEqual(made, 0)
         XCTAssertEqual(link.status, .idle)
+    }
+
+    // MARK: Failing visibly
+
+    func testAnEmptyBuildFailsAtOnceAndMakesNothing() {
+        for build in ["", String(repeating: "9", count: 33)] {
+            let link = link(.onForTesting, build: build)
+            XCTAssertFalse(link.connect())
+            XCTAssertEqual(link.status, .failed(.noBuild))
+            XCTAssertFalse(link.connect())
+            link.disconnect()
+            XCTAssertEqual(link.status, .failed(.noBuild), "a development run keeps saying why")
+        }
+        XCTAssertEqual(made.count, 0)
+    }
+
+    func testNoWelcomeInTimeFailsAndTheNextPressTriesAgain() {
+        let link = link(.onForTesting)
+        link.connect()
+        XCTAssertEqual(timers.map(\.0), [SpeechServiceLink.handshakeTimeout])
+        timers[0].1()
+        XCTAssertEqual(link.status, .failed(.handshakeTimedOut))
+        XCTAssertEqual(made[0].cancels, 1)
+        made[0].onEvent(.reply(.welcome(version: 1, session: session, recording: nil, build: "7")))
+        XCTAssertEqual(link.status, .failed(.handshakeTimedOut), "a late welcome of the cancelled connection is ignored")
+        XCTAssertTrue(link.connect())
+        XCTAssertEqual(made.count, 2)
+        made[1].onEvent(.reply(.welcome(version: 1, session: session, recording: nil, build: "7")))
+        timers[1].1()
+        XCTAssertEqual(link.status, .connected(session: session), "the timer of a welcomed connection does nothing")
+    }
+
+    // MARK: Push-to-talk through the service
+
+    private func welcome(_ connection: FakeConnection, open: SpeechRecordingStatus? = nil) {
+        connection.onEvent(.reply(.welcome(version: 1, session: session, recording: open, build: "7")))
+    }
+
+    func testAPressRecordsAPromptAndItsWordsComeBack() async {
+        let link = link(.onForTesting)
+        let capture = ServiceSpeechCapture(link: link, recording: "rec_01JPRESS")
+        var captions: [String] = []
+        capture.onTranscript = { captions.append($1) }
+        try? capture.start()
+        XCTAssertTrue(capture.isCapturing)
+        XCTAssertEqual(made[0].sent, [], "the start waits for the welcome")
+        welcome(made[0])
+        XCTAssertEqual(made[0].sent, [.start(request: 1, recording: "rec_01JPRESS", mode: .prompt)])
+        made[0].onEvent(.reply(.level(peakMilli: 500)))
+        made[0].onEvent(.reply(.caption(text: "hel")))
+        XCTAssertEqual(capture.levels, [0.5])
+        XCTAssertEqual(captions, ["hel"])
+        capture.stop()
+        XCTAssertEqual(made[0].sent.last, .finish(request: 2))
+        for part in SpeechWire.words(recording: "rec_01JPRESS", text: "hello there") { made[0].onEvent(.reply(part)) }
+        let result = await capture.finish(keepRecoveryFile: false)
+        XCTAssertEqual(result.text, "hello there")
+        XCTAssertNil(result.error)
+    }
+
+    func testARefusedStartFailsVisibly() async {
+        let link = link(.onForTesting)
+        let capture = ServiceSpeechCapture(link: link, recording: "rec_01JREFUSE")
+        var lost = 0
+        capture.onCaptureLost = { lost += 1 }
+        try? capture.start()
+        welcome(made[0])
+        made[0].onEvent(.reply(.refused(request: 1, code: .switchedOff)))
+        XCTAssertEqual(lost, 1)
+        let result = await capture.finish(keepRecoveryFile: false)
+        XCTAssertEqual(result.error, ServiceSpeechCapture.Failure.refused(.switchedOff).message)
+    }
+
+    /// The connection ends mid-recording: the capture is lost, and the recording the service
+    /// paused is never restarted by the next connect; the next press is refused until it is
+    /// recovered.
+    func testALostConnectionIsNeverSilentlyRestarted() async {
+        let link = link(.onForTesting)
+        let capture = ServiceSpeechCapture(link: link, recording: "rec_01JLOST")
+        var lost = 0
+        capture.onCaptureLost = { lost += 1 }
+        try? capture.start()
+        welcome(made[0])
+        made[0].onEvent(.ended)
+        XCTAssertEqual(lost, 1)
+        XCTAssertFalse(capture.isCapturing)
+        let result = await capture.finish(keepRecoveryFile: true)
+        XCTAssertEqual(result.error, ServiceSpeechCapture.Failure.ended.message)
+        XCTAssertEqual(made[0].sent, [.start(request: 1, recording: "rec_01JLOST", mode: .prompt)], "no finish on a gone connection")
+
+        let next = ServiceSpeechCapture(link: link, recording: "rec_01JNEXT")
+        try? next.start()
+        let paused = SpeechRecordingStatus(id: "rec_01JLOST", mode: .prompt, phase: .paused, reason: .appClosed, speechMs: 10)
+        welcome(made[1], open: paused)
+        XCTAssertEqual(link.openRecording, paused)
+        XCTAssertEqual(made[1].sent, [], "nothing is started or resumed")
+        let refused = await next.finish(keepRecoveryFile: false)
+        XCTAssertEqual(refused.error, ServiceSpeechCapture.Failure.leftOpen.message)
+        XCTAssertThrowsError(try ServiceSpeechCapture(link: link).start()) {
+            XCTAssertEqual($0 as? ServiceSpeechCapture.Failure, .leftOpen)
+        }
+    }
+
+    /// Another build is shown to the person; nothing relaunches or reconnects.
+    func testARelaunchIsShownAndNeverActedOn() async {
+        let link = link(.onForTesting)
+        let capture = ServiceSpeechCapture(link: link, recording: "rec_01JRELAUNCH")
+        try? capture.start()
+        made[0].onEvent(.relaunchNeeded)
+        let result = await capture.finish(keepRecoveryFile: false)
+        XCTAssertEqual(result.error, ServiceSpeechCapture.Failure.relaunch.message)
+        XCTAssertThrowsError(try ServiceSpeechCapture(link: link).start()) {
+            XCTAssertEqual($0 as? ServiceSpeechCapture.Failure, .relaunch)
+        }
+        XCTAssertEqual(made.count, 1)
+    }
+
+    func testANewRecordingIdIsValid() {
+        XCTAssertTrue(AudioSealLayout.isRecordingId(ServiceSpeechCapture.newRecordingId()))
     }
 }

@@ -3176,13 +3176,13 @@ final class PoolStore {
 
     /// Checks the model and the permission, then opens the microphone.
     private func startSpeech() {
-        // The speech service path, only with the switch on; a no-op in every shipped build.
-        speechServiceLink.connect()
         guard !installingSpeech, speechCapture == nil else {
             startFailed(SpeechControlWords.microphoneUnavailable)
             return
         }
-        guard speechServices.modelAvailable() else {
+        // One path per press, fixed by the capture switch: the in-app engine in every shipped
+        // build, else the speech service, which recognises without the in-app model.
+        guard speechServiceLink.route == .service || speechServices.modelAvailable() else {
             startFailed(SpeechControlWords.downloadNotice)
             if speech.phase == .failed { dismissSpeechFailure() }
             showNotice(VaporNotice(tone: .info, message: SpeechControlWords.downloadNotice,
@@ -3299,7 +3299,11 @@ final class PoolStore {
             playStartCueThenOpen()
             return
         }
-        let capture = speechServices.makeCapture()
+        // Never both, and no fallback: a service capture that cannot start fails visibly.
+        let capture: SpeechCapture = switch speechServiceLink.route {
+        case .inApp: speechServices.makeCapture()
+        case .service: ServiceSpeechCapture(link: speechServiceLink)
+        }
         let id = UUID()
         speechCapture = capture
         speechCaptureID = id
@@ -3334,8 +3338,9 @@ final class PoolStore {
             speechCapture = nil
             speechCaptureID = nil
             refreshMicrophoneMark()
-            startFailed(SpeechControlWords.microphoneUnavailable)
-            showNotice(VaporNotice(tone: .warning, message: SpeechControlWords.microphoneUnavailable))
+            let message = (error as? ServiceSpeechCapture.Failure)?.message ?? SpeechControlWords.microphoneUnavailable
+            startFailed(message)
+            showNotice(VaporNotice(tone: .warning, message: message))
         }
     }
 

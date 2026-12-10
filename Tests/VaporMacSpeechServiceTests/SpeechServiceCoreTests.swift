@@ -46,6 +46,18 @@ final class SpeechServiceCoreTests: XCTestCase {
         XCTAssertEqual(core.phase, .attached)
     }
 
+    // MARK: Push-to-talk's words
+
+    /// A finished prompt recording is recognised, and its words go to the app that asked.
+    func testAFinishedPromptIsRecognisedForTheAppThatAsked() {
+        attachApp(a)
+        _ = say(a, .start(request: 1, recording: "rec_01JWORDS", mode: .prompt))
+        XCTAssertTrue(say(a, .finish(request: 2)).contains(.recognize(recording: "rec_01JWORDS")))
+        XCTAssertEqual(core.recognized(recording: "rec_01JOTHER", text: "no"), [])
+        XCTAssertEqual(core.recognized(recording: "rec_01JWORDS", text: "hi"), [.send(a, .words(recording: "rec_01JWORDS", text: "hi"))])
+        XCTAssertEqual(core.recognized(recording: "rec_01JWORDS", text: "hi"), [], "once")
+    }
+
     // MARK: The handshake
 
     func testHelloWithTheCapabilityAttachesTheApp() {
@@ -451,7 +463,7 @@ final class SpeechServiceCoreTests: XCTestCase {
                         if id == app, case .exited = core.phase { continue }
                         if id == app { XCTFail("run \(run) step \(step): the app was closed") }
                         peers.removeAll { $0 == id }
-                    case .exit: break
+                    case .exit, .recognize: break
                     }
                 }
                 // One comparison a step, asserted only when it fails: the suite has a time limit.
