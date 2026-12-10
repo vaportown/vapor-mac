@@ -16,7 +16,7 @@ enum CloudHostLinker {
     }
 
     static func runInstalledCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint) async throws -> Data {
-        try await run(executable: installedCLI(), arguments: arguments, input: input, endpoint: endpoint)
+        try await runInstalledCLI(arguments: arguments, input: input, endpoint: endpoint, timeout: .seconds(20))
     }
 
     static func queryPromptHistory(_ request: ComposerHistoryRequest) async throws -> ComposerHistoryPage {
@@ -36,6 +36,11 @@ enum CloudHostLinker {
     static func runModelCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint) async throws -> Data {
         let executable = try installedCLI()
         return try await run(executable: executable, arguments: arguments, input: input, endpoint: endpoint, modelDispatch: true)
+    }
+
+    static func runInstalledCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint,
+                                timeout: Duration) async throws -> Data {
+        try await run(executable: installedCLI(), arguments: arguments, input: input, endpoint: endpoint, timeout: timeout)
     }
 
     private static func installedCLI() throws -> String {
