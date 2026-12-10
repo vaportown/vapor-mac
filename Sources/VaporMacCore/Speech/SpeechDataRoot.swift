@@ -33,7 +33,7 @@ public enum SpeechDataRoot {
         var entry = passwd()
         var result: UnsafeMutablePointer<passwd>?
         var buffer = [CChar](repeating: 0, count: 4_096)
-        let status = buffer.withUnsafeMutableBufferPointer { getpwuid_r(uid, &entry, $0.baseAddress, $0.count, &result) }
+        let status = buffer.withUnsafeMutableBufferPointer { getpwuid_r(uid, &entry, $0.baseAddress!, $0.count, &result) }
         guard status == 0, result != nil, let directory = entry.pw_dir else { return nil }
         return String(cString: directory)
     }

@@ -242,7 +242,7 @@ class SpeechServiceBundleTests(unittest.TestCase):
                                 # Overlays the allowlist no longer holds, since no build links them.
                                 "/usr/lib/swift/libswiftAVFoundation.dylib", "/usr/lib/swift/libswiftCoreImage.dylib",
                                 "/usr/lib/swift/libswiftOSLog.dylib", "/usr/lib/swift/libswiftQuartzCore.dylib",
-                                "/usr/lib/swift/libswiftSpatial.dylib", "/usr/lib/swift/libswiftUniformTypeIdentifiers.dylib"]],
+                                "/usr/lib/swift/libswiftSpatial.dylib"]],
             *[(NM + planted + "\n", OTOOL, "the service's executable imports capture symbols or run-time lookups "
                f"{sorted(['_AVAudioEngineConfigurationChangeNotification', '_OBJC_CLASS_$_AVAudioEngine', planted])}, pinned {PINNED}")
               for planted in ["_dlopen", "_NSSelectorFromString", "_NSProtocolFromString", "_objc_getRequiredClass", "_objc_getMetaClass"]],

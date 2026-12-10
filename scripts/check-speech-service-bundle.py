@@ -54,8 +54,9 @@ EXCEPTION = "com.apple.security.cs."
 COPIED = ("CFBundleShortVersionString", "CFBundleVersion", "LSMinimumSystemVersion", "NSMicrophoneUsageDescription")
 SERVICE_ENTITLEMENTS = {"com.apple.security.device.audio-input", "com.apple.security.application-groups"}
 # The Swift overlays AVFAudio's interface pulls in, only those seen linked: CoreAudio, CoreMIDI,
-# Metal, and simd with the local SDK, and CoreMedia's too with CI's. Any other fails.
-SWIFT_OVERLAYS = ("CoreAudio", "CoreMedia", "CoreMIDI", "Metal", "simd")
+# Metal, and simd with the local SDK, and CoreMedia's and UniformTypeIdentifiers' too with CI's.
+# Any other fails.
+SWIFT_OVERLAYS = ("CoreAudio", "CoreMedia", "CoreMIDI", "Metal", "simd", "UniformTypeIdentifiers")
 # The libraries the service links today, exactly: libSystem, libobjc, Foundation and CryptoKit,
 # and the Swift runtime. A build may link fewer (CoreFoundation is a release-only link).
 LIBRARIES = {
