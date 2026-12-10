@@ -24,6 +24,8 @@ What it checks:
   Resources/SpeechService/VaporSpeech.entitlements, and two launch constraints: its parent is
   launchd (is-init-proc), and its responsible process is Vapor (team and signing identifier in
   a Developer ID build; the signing identifier alone ad hoc, which has no team).
+- A helper other than the app or the speech service cannot claim the speech session Keychain
+  group, including through a wildcard. Inspect the signed entitlements of each architecture.
 - No com.apple.security.cs.* entitlement, in the committed files or in any signed Mach-O file of
   the bundle.
 - The service is signed the way the app is: both ad hoc, or both Developer ID by the team. A
@@ -48,6 +50,7 @@ EXECUTABLE = f"{SERVICE_PATH}/Contents/MacOS/VaporSpeech"
 SERVICE_ID = "town.vapor.mac.speech"
 APP_ID = "town.vapor.mac"
 TEAM = "8AAP53VTW3"
+SESSION_GROUP = TEAM + ".town.vapor.mac.speech-session"
 DEBUG_MARKER = b"/* debug build, signed ad hoc */"
 EXCEPTION = "com.apple.security.cs."
 # The keys the template sets, and the ones bundle-app.sh copies from the app's Info.plist.
@@ -77,7 +80,8 @@ LIBRARIES = {
 BUNDLE_LOADING = {"load", "loadAndReturnError:", "preflightAndReturnError:", "classNamed:", "principalClass", "bundleWithPath:",
                   "bundleWithURL:", "bundleWithIdentifier:", "initWithPath:", "initWithURL:", "allBundles", "allFrameworks"}
 REQUIREMENTS = ROOT / "Sources/VaporSpeechXPC/SpeechServiceRequirement.swift"
-MACH_O_MAGIC = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca"}
+MACH_O_MAGIC = {b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca",
+                b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca"}
 
 
 def load(path):
@@ -213,11 +217,29 @@ def codesign_display(path):
     return result.stderr + result.stdout
 
 
-def signed_entitlements(path):
-    result = run(["codesign", "-d", "--entitlements", "-", "--xml", str(path)])
-    if result.returncode != 0 or not result.stdout.strip():
-        return {}
-    return plistlib.loads(result.stdout.encode())
+def signed_entitlements(path, arch=None):
+    command = ["codesign", "-d", "--entitlements", "-", "--xml"]
+    if arch:
+        command += ["--arch", arch]
+    result = subprocess.run(command + [str(path)], check=True, capture_output=True)
+    return plistlib.loads(result.stdout) if result.stdout.strip() else {}
+
+
+def architectures(path):
+    slices = subprocess.check_output(["lipo", "-archs", str(path)], text=True).split()
+    if not slices:
+        raise ValueError(f"cannot inspect the architectures of {path}")
+    return slices
+
+
+def helper_session_group(entitlements, where):
+    groups = entitlements.get("keychain-access-groups", [])
+    if not isinstance(groups, list) or not all(isinstance(group, str) for group in groups):
+        return [f"{where} has malformed keychain-access-groups"]
+    for group in groups:
+        if group == SESSION_GROUP or (group.endswith("*") and SESSION_GROUP.startswith(group[:-1])):
+            return [f"{where} claims the speech session Keychain group"]
+    return []
 
 
 def signing_mode(facts):
@@ -251,7 +273,7 @@ def selectors(text):
     return out
 
 
-def check_bundle(app, root=ROOT, display=None, entitlements_of=None, nm=None, otool=None, methnames=None):
+def check_bundle(app, root=ROOT, display=None, entitlements_of=None, nm=None, otool=None, methnames=None, architectures_of=architectures):
     """Problems with a built app. The callables stand in for codesign, nm, and otool in tests."""
     display = display or codesign_display
     entitlements_of = entitlements_of or signed_entitlements
@@ -322,7 +344,14 @@ def check_bundle(app, root=ROOT, display=None, entitlements_of=None, nm=None, ot
     # requirement anywhere, and the release requirement each end checks the other with.
     files = mach_o_files(app)
     for name, path in files.items():
-        problems += exceptions(entitlements_of(path), name)
+        # A universal helper can carry different signed entitlements on Intel and Apple silicon.
+        exception_problems = set()
+        for arch in architectures_of(path):
+            entitlements = entitlements_of(path, arch)
+            exception_problems.update(exceptions(entitlements, name))
+            if name not in ("Contents/MacOS/Vapor", EXECUTABLE):
+                problems += helper_session_group(entitlements, f"{name} ({arch})")
+        problems += sorted(exception_problems)
         if "developer-id" in (mode, app_mode) and DEBUG_MARKER in path.read_bytes():
             problems.append(f"{name} holds a debug build's requirement in a Developer ID build")
     if "developer-id" in (mode, app_mode):

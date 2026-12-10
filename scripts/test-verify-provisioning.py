@@ -68,7 +68,10 @@ class ProfileTests(unittest.TestCase):
                 self.run_check(entitlements={**self.entitlements, key: value})
 
     def test_wildcard_grants_cover_matching_claims(self):
-        self.run_check(entitlements={**self.entitlements, "keychain-access-groups": [f"{TEAM}.town.vapor.mac"]})
+        groups = [f"{TEAM}.town.vapor.mac", f"{TEAM}.town.vapor.mac.speech-session"]
+        self.run_check(entitlements={**self.entitlements, "keychain-access-groups": groups})
+        with self.assertRaisesRegex(GATE.ProvisioningError, "does not grant"):
+            self.run_check(entitlements={**self.entitlements, "keychain-access-groups": groups + ["OTHER12345.shared"]})
 
     def test_profile_without_the_time_sensitive_grant_fails(self):
         profile = copy.deepcopy(self.profile)

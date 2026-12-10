@@ -10,8 +10,10 @@ import importlib.util
 import pathlib
 import plistlib
 import shutil
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("check_speech_service_bundle", ROOT / "scripts" / "check-speech-service-bundle.py")
@@ -117,7 +119,8 @@ class Bundle:
 
     def problems(self):
         return check.check_bundle(self.app, display=lambda path: self.app_display if path == self.app and self.app_display else self.display,
-                                  entitlements_of=lambda path: self.entitlements.get(str(path), {}),
+                                  entitlements_of=lambda path, arch=None: self.entitlements.get((str(path), arch), self.entitlements.get(str(path), {})),
+                                  architectures_of=lambda _: ["arm64", "x86_64"],
                                   nm=lambda _: self.nm, otool=lambda _: self.otool, methnames=lambda _: self.methnames)
 
 
@@ -176,6 +179,34 @@ class SpeechServiceBundleTests(unittest.TestCase):
         self.bundle.entitlements[str(self.bundle.app / "Contents/MacOS/Vapor")] = {}
         self.bundle.entitlements[str(self.bundle.app)] = {"com.apple.security.cs.allow-unsigned-executable-memory": True}
         self.assertEqual(self.bundle.problems(), ["Vapor.app claims com.apple.security.cs.allow-unsigned-executable-memory"])
+
+    def test_only_the_app_and_speech_service_may_claim_the_session_group(self):
+        group = "8AAP53VTW3.town.vapor.mac.speech-session"
+        helper = self.bundle.app / "Contents/Helpers/VaporBrowser.app/Contents/MacOS/Vapor"
+        helper.parent.mkdir(parents=True)
+        helper.write_bytes(b"\xca\xfe\xba\xbf" + bytes(28))
+        self.bundle.entitlements[str(self.bundle.app / "Contents/MacOS/Vapor")] = {"keychain-access-groups": [group]}
+        self.bundle.entitlements[str(self.bundle.app / check.EXECUTABLE)] = {"keychain-access-groups": [group]}
+        for claim in [group, "8AAP53VTW3.town.vapor.*", "*"]:
+            with self.subTest(claim=claim):
+                self.bundle.entitlements[(str(helper), "x86_64")] = {"keychain-access-groups": [claim]}
+                self.assertEqual(self.bundle.problems(), [
+                    "Contents/Helpers/VaporBrowser.app/Contents/MacOS/Vapor (x86_64) claims the speech session Keychain group"
+                ])
+        self.bundle.entitlements[(str(helper), "x86_64")] = {"keychain-access-groups": group}
+        self.assertEqual(self.bundle.problems(), [
+            "Contents/Helpers/VaporBrowser.app/Contents/MacOS/Vapor (x86_64) has malformed keychain-access-groups"
+        ])
+        self.bundle.entitlements[(str(helper), "x86_64")] = {"keychain-access-groups": [group + "-other"]}
+        self.assertEqual(self.bundle.problems(), [])
+
+    def test_unreadable_signature_stops_the_check(self):
+        with patch.object(check.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "codesign")) as read:
+            with self.assertRaises(subprocess.CalledProcessError):
+                check.signed_entitlements("helper", "x86_64")
+        command = read.call_args.args[0]
+        self.assertEqual(command[command.index("--arch") + 1], "x86_64")
+        self.assertTrue(read.call_args.kwargs["check"])
 
     def test_other_entitlements_fail(self):
         service = str(self.bundle.app / check.SERVICE_PATH)
