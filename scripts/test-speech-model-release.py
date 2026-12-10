@@ -4,6 +4,7 @@
 
 import hashlib
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -81,6 +82,35 @@ class SpeechModelReleaseTests(unittest.TestCase):
             calls.clear()
             PUBLISH["publish"](Path("/stage"), source)
             self.assertEqual([c[:2] for c in calls], [("release", "verify")])
+
+    def test_created_draft_uses_its_receipt_when_release_listing_is_stale(self):
+        source = "a" * 40
+        draft = dict(id=7, tag_name=PUBLISH["TAG"], draft=True, prerelease=True, target_commitish=source)
+        scope = PUBLISH["publish"].__globals__
+        def api(path):
+            if path.startswith("compare/"):
+                return {"status": "identical"}
+            if path == "releases/latest":
+                return {"immutable": True}
+            if path.startswith("git/matching-refs/"):
+                return []
+            self.fail(path)
+
+        def create(*args, input_text):
+            self.assertEqual(args, ("api", "--method", "POST", f"{PUBLISH['API']}/releases", "--input", "-"))
+            self.assertEqual(json.loads(input_text), {
+                "tag_name": PUBLISH["TAG"], "target_commitish": source, "draft": True, "prerelease": False,
+                "make_latest": "false", "name": "Parakeet Ultra speech model", "body": "Fixture notice",
+            })
+            return json.dumps(draft)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "NOTICE.md").write_text("Fixture notice")
+            with patch.dict(scope, dict(release=lambda: None, api=api, staged_assets=lambda _: {},
+                                        gh=create)):
+                with self.assertRaisesRegex(ValueError, "prerelease draft"):
+                    PUBLISH["publish"](root, source)
 
     def test_unrecognized_partial_duplicate_or_changed_remote_assets_are_refused(self):
         expected = {"one": (5, "a")}
