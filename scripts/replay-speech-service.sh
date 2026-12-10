@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
 # CI only, on the hosted macOS runner: never on a person's screen. Launches the packaged app
 # with a disconnected store, which says hello to its bundled speech service, checks the
 # welcome and that a prompt start is refused as switched off, then exits. The service must
