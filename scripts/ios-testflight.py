@@ -104,14 +104,17 @@ def share_inventory(_args):
         identity = urllib.parse.quote(matches[0]["id"], safe="")
         base = "/v1/bundleIds/" + identity
         query = urllib.parse.urlencode({"fields[bundleIdCapabilities]": "capabilityType"})
-        caps = {row["attributes"]["capabilityType"] for row in api(base + "/bundleIdCapabilities?" + query)["data"]}
+        capabilities = api(base + "/bundleIdCapabilities?" + query)
+        caps = {row["attributes"]["capabilityType"] for row in capabilities["data"]}
+        missing = "unknown (additional pages)" if capabilities.get("links", {}).get("next") else "False"
         query = urllib.parse.urlencode({"fields[profiles]": "profileState,profileType"})
         profiles = api(base + "/profiles?" + query)
         active = sum(row["attributes"].get("profileType") == "IOS_APP_STORE"
                      and row["attributes"].get("profileState") == "ACTIVE" for row in profiles["data"])
         suffix = " on the first page" if profiles.get("links", {}).get("next") else ""
-        print(f"{bundle}: registered; App Groups enabled={ 'APP_GROUPS' in caps }; "
-              f"Push Notifications enabled={ 'PUSH_NOTIFICATIONS' in caps }; active App Store profiles={active}{suffix}.")
+        print(f"{bundle}: registered; App Groups enabled={'True' if 'APP_GROUPS' in caps else missing}; "
+              f"Push Notifications enabled={'True' if 'PUSH_NOTIFICATIONS' in caps else missing}; "
+              f"active App Store profiles={active}{suffix}.")
 
 
 def builds(app: str, version: str, build: str):

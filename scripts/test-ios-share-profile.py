@@ -29,7 +29,7 @@ class DistributionProfileTests(unittest.TestCase):
                 return {"data": [{"id": "fixture", "attributes": {"identifier": identifier}}] if identifier == share["APP"] else []}
             if url.path == "/v1/bundleIds/fixture/bundleIdCapabilities":
                 self.assertEqual(query, {"fields[bundleIdCapabilities]": ["capabilityType"]})
-                return {"data": [{"attributes": {"capabilityType": "APP_GROUPS"}}]}
+                return {"data": [{"attributes": {"capabilityType": "APP_GROUPS"}}], "links": {"next": "next-page"}}
             self.assertEqual(url.path, "/v1/bundleIds/fixture/profiles")
             self.assertEqual(query, {"fields[profiles]": ["profileState,profileType"]})
             return {"data": [{"attributes": {"profileState": "ACTIVE", "profileType": kind}}
@@ -40,6 +40,7 @@ class DistributionProfileTests(unittest.TestCase):
             inspect(None)
         self.assertEqual(len(visited), 4)
         self.assertIn("App Groups enabled=True", output.getvalue())
+        self.assertIn("Push Notifications enabled=unknown (additional pages)", output.getvalue())
         self.assertIn("active App Store profiles=1", output.getvalue())
         self.assertIn(share["SHARE"] + ": Apple has no matching registration.", output.getvalue())
 
