@@ -14,13 +14,24 @@ public enum SpeechXPCMessage {
     /// A new message holding `line`, whose trailing newline is dropped.
     public static func make(_ line: [UInt8]) -> xpc_object_t {
         let message = xpc_dictionary_create(nil, nil, 0)
+        set(line, in: message)
+        return message
+    }
+
+    /// The reply to `request`, holding `line`; nil when `request` awaits none.
+    public static func reply(to request: xpc_object_t, _ line: [UInt8]) -> xpc_object_t? {
+        guard let message = xpc_dictionary_create_reply(request) else { return nil }
+        set(line, in: message)
+        return message
+    }
+
+    private static func set(_ line: [UInt8], in message: xpc_object_t) {
         var bytes = line
         if bytes.last == UInt8(ascii: "\n") { bytes.removeLast() }
         bytes.append(0)
         bytes.withUnsafeBufferPointer { buffer in
             buffer.baseAddress!.withMemoryRebound(to: CChar.self, capacity: buffer.count) { xpc_dictionary_set_string(message, key, $0) }
         }
-        return message
     }
 
     /// The line a message holds, or nil when it is not a dictionary with a `line` string of at

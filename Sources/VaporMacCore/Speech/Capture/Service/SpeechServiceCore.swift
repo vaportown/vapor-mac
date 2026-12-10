@@ -27,7 +27,7 @@
 //   across a relaunch comes back when the app can keep the secret in its keychain item.
 // - The orphan rules below apply where the service can outlive the app's connection. When the
 //   app's connection goes and no app returns: after 10 s a listening recording is
-//   paused with `appClosed` ("Paused while Vapor was closed"); if that pause does not take,
+//   paused with `vaporQuitUnexpectedly`; if that pause does not take,
 //   the recorder is shut down at once. 60 s after the pause the service exits, whatever the
 //   recorder reports, and shuts the recorder down.
 //
@@ -42,9 +42,15 @@
 //   connection that has not become the app. It is bookkeeping and a second barrier only: the
 //   app's process is the only one that holds it and the only one that can connect.
 // - `attach` is refused whatever it carries: a new app instance gets a new service.
-// - When the app's connection goes, the service does not wait for it: the recording pauses
-//   with `appClosed`, the recorder lets go (its lock included), and the service exits. A
-//   termination (`SIGTERM`, or the system's termination-imminent) does the same.
+// - When the app's connection goes, the service does not wait for it: the recorder lets go (its
+//   lock included), and the service exits. A termination (`SIGTERM`, or the system's
+//   termination-imminent) does the same. How the app went decides what the recording says:
+//   after the app's `goodbye` (unexpired, with no request since), a listening recording pauses
+//   with `vaporQuit`; otherwise an open recording gets an `app_gone` line with the cause, then a
+//   listening one pauses with `vaporQuitUnexpectedly`. The first of the three events decides;
+//   the service has exited by the second.
+// - The `welcome` names the service's identity (`SpeechServiceIdentity`): its host, its data
+//   root, its executable's real path, and its audit session, which the app checks.
 //
 // Push-to-talk is a prompt recording. Once one finishes, the core asks for its words
 // (`recognize`); the transport runs the recogniser off this code's queue and hands the result
@@ -84,6 +90,9 @@ public enum SpeechServiceOutput: Sendable, Equatable {
     case exit(SpeechServiceExit)
     /// Recognise the finished prompt recording `recording`, then call `recognized`.
     case recognize(recording: String)
+    /// The app went, as `departure` says, while `recording` was the newest recording (nil for
+    /// none): for the service's one log line. Comes before the exit.
+    case departed(AppDeparture, recording: String?)
 }
 
 /// Where the service is.
@@ -106,8 +115,9 @@ public protocol SpeechServiceRecorder: AnyObject {
     func finish() -> SpeechRefusal?
     /// Writes what was captured; called at least every 250 ms.
     func pump()
-    /// A listening recording pauses with `appClosed`, and everything is let go.
-    func shutdown()
+    /// Everything is let go after the app went as `departure` says (nil when the service ends
+    /// with no app): see `ChunkedCapture.shutdown`.
+    func shutdown(_ departure: AppDeparture?)
 }
 
 extension SpeechRecordingStatus {
@@ -124,6 +134,8 @@ public final class SpeechServiceCore {
     public static let orphanExitMs: Int64 = 60_000
     /// The most connections held at once; more are closed at once.
     public static let maxConnections = 4
+    /// A `goodbye` counts for this long, unless a request follows it on its connection.
+    public static let goodbyeMs: Int64 = 5_000
 
     private enum Phase: Equatable {
         case awaitingApp(deadline: Int64)
@@ -135,6 +147,8 @@ public final class SpeechServiceCore {
     private struct Connection {
         var openedAt: Int64
         var isApp = false
+        /// When this connection said `goodbye`; cleared by any later request on it.
+        var goodbyeAt: Int64?
     }
 
     private let recorder: SpeechServiceRecorder
@@ -142,6 +156,9 @@ public final class SpeechServiceCore {
     private let makeSecret: () -> SpeechSessionSecret
     /// The service's build, in the XPC arrangement; nil where a capability was given.
     public let xpcBuild: String?
+    /// What the XPC service's `welcome` says it is.
+    private let identity: SpeechServiceIdentity?
+    private let sessionStore: SessionSecretStore
     private var capability: SpeechServiceCapability?
     /// The secret of the newest `welcome`, kept until the service exits.
     private var session: SpeechSessionSecret?
@@ -161,9 +178,12 @@ public final class SpeechServiceCore {
         self.init(launch: .capability(capability), recorder: recorder, clock: clock, makeSecret: { SpeechSessionSecret.mint() })
     }
 
-    /// The XPC service of build `xpcBuild` (its `CFBundleVersion`), started by launchd.
-    public convenience init(xpcBuild: String, recorder: SpeechServiceRecorder, clock: SpeechServiceClock) {
-        self.init(launch: .xpc(build: xpcBuild), recorder: recorder, clock: clock, makeSecret: { SpeechSessionSecret.mint() })
+    /// The XPC service of build `xpcBuild` (its `CFBundleVersion`), started by launchd, whose
+    /// `welcome` names `identity`. The session item is kept in `sessionStore`.
+    public convenience init(xpcBuild: String, recorder: SpeechServiceRecorder, clock: SpeechServiceClock,
+                            identity: SpeechServiceIdentity? = nil, sessionStore: SessionSecretStore = InMemorySessionSecretStore()) {
+        self.init(launch: .xpc(build: xpcBuild), recorder: recorder, clock: clock, makeSecret: { SpeechSessionSecret.mint() },
+                  identity: identity, sessionStore: sessionStore)
     }
 
     /// Any source of session secrets, for tests.
@@ -173,7 +193,10 @@ public final class SpeechServiceCore {
     }
 
     init(launch: SpeechServiceLaunch, recorder: SpeechServiceRecorder, clock: SpeechServiceClock,
-         makeSecret: @escaping () -> SpeechSessionSecret) {
+         makeSecret: @escaping () -> SpeechSessionSecret, identity: SpeechServiceIdentity? = nil,
+         sessionStore: SessionSecretStore = InMemorySessionSecretStore()) {
+        self.identity = identity
+        self.sessionStore = sessionStore
         switch launch {
         case .capability(let given):
             capability = given
@@ -241,9 +264,9 @@ public final class SpeechServiceCore {
 
     /// A connection ended from the other side. The XPC service's app leaving ends the service.
     public func disconnected(_ id: SpeechConnectionId) -> [SpeechServiceOutput] {
-        guard connections.removeValue(forKey: id) != nil else { return [] }
+        guard let gone = connections.removeValue(forKey: id) else { return [] }
+        if case .attached(id) = phaseValue, xpcBuild != nil { return depart(.invalidated, goodbyeAt: gone.goodbyeAt, exit: .appGone) }
         if case .attached(id) = phaseValue {
-            if xpcBuild != nil { return exit(.appGone) }
             phaseValue = .orphaned(since: clock.monotonicMs(), pausedAt: nil)
         }
         return []
@@ -258,11 +281,22 @@ public final class SpeechServiceCore {
         return SpeechWire.words(recording: recording, text: text).map { .send(asked.app, $0) }
     }
 
-    /// The system is ending the service (`SIGTERM`, or termination-imminent): a listening
-    /// recording pauses with `appClosed`, the recorder lets go, and the service exits.
-    public func terminate() -> [SpeechServiceOutput] {
+    /// The system is ending the service: `SIGTERM` (`terminated`) or termination-imminent. The
+    /// recording says how the app went, the recorder lets go, and the service exits.
+    public func terminate(_ cause: AppGoneCause = .terminated) -> [SpeechServiceOutput] {
         if case .exited = phaseValue { return [] }
-        return exit(.terminated)
+        var said: Int64?
+        if case .attached(let app) = phaseValue { said = connections[app]?.goodbyeAt }
+        return depart(cause, goodbyeAt: said, exit: .terminated)
+    }
+
+    /// How the app went, by the first of the three events: a quit after an unexpired `goodbye`
+    /// on the app's connection (said at `goodbyeAt`), else a loss with `cause`.
+    private func depart(_ cause: AppGoneCause, goodbyeAt: Int64?, exit reason: SpeechServiceExit) -> [SpeechServiceOutput] {
+        var departure = AppDeparture.lost(cause: cause, host: .xpc, serviceBuild: xpcBuild ?? "0")
+        if let said = goodbyeAt, clock.monotonicMs() - said < Self.goodbyeMs { departure = .quit }
+        let recording = recorder.status?.id
+        return [.departed(departure, recording: recording)] + exit(reason, departure: departure)
     }
 
     /// Acts on the time: handshakes that took too long, the app's absence, and a change in
@@ -282,7 +316,7 @@ public final class SpeechServiceCore {
             if now - since >= Self.orphanPauseMs {
                 if recorder.status?.phase == .listening {
                     // A pause that does not take must not leave the microphone open.
-                    if recorder.pause(.appClosed) != nil || recorder.status?.phase == .listening { recorder.shutdown() }
+                    if recorder.pause(.vaporQuitUnexpectedly) != nil || recorder.status?.phase == .listening { recorder.shutdown(nil) }
                 }
                 phaseValue = .orphaned(since: since, pausedAt: now)
             }
@@ -319,7 +353,7 @@ public final class SpeechServiceCore {
             capability = nil
             capabilityConsumed = true
             return becomeApp(id)
-        case .attach(let version, let text)?:
+        case .attach(let version, let text, _, _, _)?:
             guard version == SpeechWire.version else { return [.send(id, .refused(request: nil, code: .version))] + drop(id) }
             guard capabilityConsumed else { return drop(id) }
             switch phaseValue {
@@ -375,23 +409,40 @@ public final class SpeechServiceCore {
         session = secret
         let status = recorder.status
         lastReported = status
-        out.append(.send(id, .welcome(version: SpeechWire.version, session: secret.wireText, recording: status, build: xpcBuild)))
+        keepSession()
+        out.append(.send(id, .welcome(version: SpeechWire.version, session: secret.wireText, recording: status, build: xpcBuild,
+                                      identity: xpcBuild == nil ? nil : identity)))
         return out
+    }
+
+    /// Writes the session item: the secret, the newest recording, and the build.
+    private func keepSession() {
+        guard let session, let item = SessionItem(secret: session, recording: recorder.status?.id ?? "", build: xpcBuild ?? "0") else { return }
+        try? sessionStore.write(item)
     }
 
     // MARK: The app's requests
 
     private func serve(_ id: SpeechConnectionId, _ request: SpeechAppRequest) -> [SpeechServiceOutput] {
+        // A goodbye stands only until the app asks for anything else.
+        if case .goodbye = request {
+            connections[id]?.goodbyeAt = clock.monotonicMs()
+        } else {
+            connections[id]?.goodbyeAt = nil
+        }
         let refusal: SpeechRefusal?
         switch request {
         case .hello, .attach:
             return [.send(id, .refused(request: nil, code: .malformed))]
         case .unknown:
             return []
+        case .goodbye:
+            refusal = nil
         case .start(_, let recording, let mode):
             refusal = recorder.status?.isOpen == true ? .busy : recorder.start(id: recording, mode: mode)
         case .pause(_, let reason):
-            if reason.isInterruption || reason == .recovered {
+            // The app may also say the person switched users; no other interruption.
+            if (reason.isInterruption && reason != .sessionSwitched) || reason == .recovered {
                 refusal = .reason
             } else {
                 refusal = recorder.status?.isOpen == true ? recorder.pause(reason) : .noRecording
@@ -404,6 +455,7 @@ public final class SpeechServiceCore {
             refusal = nil
         }
         if let refusal { return [.send(id, .refused(request: request.request, code: refusal))] }
+        if case .start = request { keepSession() }
         let status = recorder.status
         lastReported = status
         var out: [SpeechServiceOutput] = [.send(id, .state(request: request.request, recording: status))]
@@ -421,11 +473,12 @@ public final class SpeechServiceCore {
         return [.close(id)]
     }
 
-    private func exit(_ reason: SpeechServiceExit) -> [SpeechServiceOutput] {
-        recorder.shutdown()
+    private func exit(_ reason: SpeechServiceExit, departure: AppDeparture? = nil) -> [SpeechServiceOutput] {
+        recorder.shutdown(departure)
         recognizing = nil
         session?.wipe()
         session = nil
+        try? sessionStore.delete()
         capability?.wipe()
         capability = nil
         let out = connections.keys.sorted { $0.value < $1.value }.map { SpeechServiceOutput.close($0) }

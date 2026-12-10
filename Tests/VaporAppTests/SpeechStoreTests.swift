@@ -655,4 +655,5 @@ private final class UnstartableConnection: SpeechServiceConnection {
     func start() -> Bool { false }
     func send(_ request: SpeechAppRequest) {}
     func cancel() {}
+    func sayGoodbye(request: Int) -> Bool { false }
 }

@@ -29,7 +29,7 @@ final class SpeechServiceXPCCoreTests: XCTestCase {
     /// Connects `id` and says the app's `hello`; returns the session secret of its `welcome`.
     private func attach(_ core: SpeechServiceCore, _ id: SpeechConnectionId) -> String? {
         XCTAssertEqual(core.connected(id), [])
-        guard case .send(id, .welcome(1, let session, nil, "42"))? = say(core, id, .hello(version: 1, capability: nil, build: "42")).first
+        guard case .send(id, .welcome(1, let session, nil, "42", _))? = say(core, id, .hello(version: 1, capability: nil, build: "42")).first
         else { return nil }
         return session
     }
@@ -80,15 +80,19 @@ final class SpeechServiceXPCCoreTests: XCTestCase {
         XCTAssertEqual(recorder.calls, [])
     }
 
+    /// A loss as this test's service, build 42, records it.
+    static func lost(_ cause: AppGoneCause) -> AppDeparture { .lost(cause: cause, host: .xpc, serviceBuild: "42") }
+
     func testTheAppLeavingPausesLetsGoAndExitsAtOnce() {
         let recorder = StubRecorder()
         let core = make(recorder)
         _ = attach(core, a)
         _ = say(core, a, .start(request: 1, recording: "rec_01JGONE", mode: .meeting))
-        XCTAssertEqual(core.disconnected(a), [.exit(.appGone)])
+        XCTAssertEqual(core.disconnected(a), [.departed(Self.lost(.invalidated), recording: "rec_01JGONE"), .exit(.appGone)])
         XCTAssertEqual(recorder.calls, ["start", "shutdown"])
+        XCTAssertEqual(recorder.departures, [Self.lost(.invalidated)])
         XCTAssertEqual(recorder.status?.phase, .paused)
-        XCTAssertEqual(recorder.status?.reason, .appClosed)
+        XCTAssertEqual(recorder.status?.reason, .vaporQuitUnexpectedly)
         XCTAssertEqual(core.phase, .exited(.appGone))
         XCTAssertEqual(core.connected(b), [.close(b)])
     }
@@ -98,8 +102,8 @@ final class SpeechServiceXPCCoreTests: XCTestCase {
         let core = make(recorder)
         _ = attach(core, a)
         _ = say(core, a, .start(request: 1, recording: "rec_01JTERM", mode: .prompt))
-        XCTAssertEqual(core.terminate(), [.close(a), .exit(.terminated)])
-        XCTAssertEqual(recorder.status?.reason, .appClosed)
+        XCTAssertEqual(core.terminate(), [.departed(Self.lost(.terminated), recording: "rec_01JTERM"), .close(a), .exit(.terminated)])
+        XCTAssertEqual(recorder.status?.reason, .vaporQuitUnexpectedly)
         XCTAssertEqual(core.terminate(), [])
         XCTAssertEqual(recorder.calls, ["start", "shutdown"])
     }
@@ -119,12 +123,12 @@ final class SpeechServiceXPCCoreTests: XCTestCase {
         XCTAssertTrue(try rig.files.isLocked(lock))
         rig.source.feed(seconds: 1)
         rig.recorder.pump()
-        XCTAssertEqual(core.disconnected(a), [.exit(.appGone)])
+        XCTAssertEqual(core.disconnected(a), [.departed(Self.lost(.invalidated), recording: id), .exit(.appGone)])
         XCTAssertFalse(try rig.files.isLocked(lock))
         XCTAssertFalse(rig.source.isOpen)
         let manifest = try rig.manifest(id)
         XCTAssertEqual(manifest.recording.phase, .paused)
-        XCTAssertEqual(manifest.recording.pauseReason, .appClosed)
+        XCTAssertEqual(manifest.recording.pauseReason, .vaporQuitUnexpectedly)
     }
 
     /// The recorder the shipped service drives, and `CaptureRecorder` over a capture built with

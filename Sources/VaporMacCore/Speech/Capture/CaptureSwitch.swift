@@ -28,6 +28,14 @@
 ///   nothing calls it.
 /// - The microphone source rewires itself on a device change. Today it pauses the recording
 ///   with `deviceChanged`, and the person resumes.
+/// - A release that reads every line such a build writes has shipped first: the manifest's
+///   `app_gone`, `app_back`, and `input` lines and the `vaporQuit`, `vaporQuitUnexpectedly`,
+///   and `sessionSwitched` pauses, which an older reader takes as damage. A test beside the
+///   pin of this file requires their round trips whenever this file is on outside `#if DEBUG`.
+/// - The session secret and the device audio key are kept in the keychain, with the
+///   entitlements for both groups; today the service keeps its session item in memory.
+/// - The real-Mac checks pass on a signed bundle: sleep, a fast user switch, a change of input
+///   device, and the service's identity check.
 public struct ChunkedCaptureSwitch: Sendable, Equatable {
     public let isOn: Bool
 

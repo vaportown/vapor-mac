@@ -25,7 +25,7 @@ public final class CaptureRecorder: SpeechServiceRecorder {
         let rate = capture.manifest?.rate ?? 16_000
         let samples = state.closedSamples + state.openSamples
         return SpeechRecordingStatus(id: id, mode: mode, phase: phase, reason: phase == .paused ? state.pauseReason : nil,
-                                     speechMs: rate > 0 ? samples * 1000 / rate : 0)
+                                     speechMs: rate > 0 ? samples * 1000 / rate : 0, inputName: capture.inputName)
     }
 
     public func start(id: String, mode: RecordingMode) -> SpeechRefusal? {
@@ -73,8 +73,8 @@ public final class CaptureRecorder: SpeechServiceRecorder {
         capture?.pump()
     }
 
-    public func shutdown() {
-        capture?.shutdown()
+    public func shutdown(_ departure: AppDeparture?) {
+        capture?.shutdown(departure)
     }
 
     private static func refusal(_ error: Error) -> SpeechRefusal {

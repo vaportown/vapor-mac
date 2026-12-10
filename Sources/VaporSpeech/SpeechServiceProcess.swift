@@ -8,9 +8,11 @@ import VaporSpeechXPC
 import XPC
 
 // The speech service's process, in its own executable target, so the app links none of it.
-// `main.swift`'s one statement calls `vaporSpeechServiceMain`, which calls `xpc_main` before
-// anything else: no other top-level code, static initialiser, logging, or model setup runs first, so a direct launch (which launch constraints already
-// refuse) runs nothing of ours. The service is made on the first peer connection: it reads its
+// `main.swift`'s one statement calls `vaporSpeechServiceMain`, which turns core dumps off and
+// then calls `xpc_main`: no other top-level code, static initialiser, logging, or model setup
+// runs first, so a direct launch (which launch constraints already refuse) runs nothing else of
+// ours. A core file would hold the recording key and plain audio, so `RLIMIT_CORE` is 0, soft
+// and hard, before anything else happens. The service is made on the first peer connection: it reads its
 // build from its own bundle, and nothing from the arguments or the environment. `SIGTERM`'s
 // default disposition is ignored and a dispatch source handles it instead, so the service
 // pauses, closes, and lets go before it exits.
@@ -21,7 +23,16 @@ import XPC
 // the real key store.
 
 func vaporSpeechServiceMain() -> Never {
+    disableCoreDumps()
     xpc_main { peer in SpeechServiceProcess.accept(peer) }
+}
+
+/// Sets `RLIMIT_CORE` to 0, soft and hard. True when the limit reads back as 0 for both.
+@discardableResult
+func disableCoreDumps() -> Bool {
+    var limit = rlimit(rlim_cur: 0, rlim_max: 0)
+    guard setrlimit(RLIMIT_CORE, &limit) == 0, getrlimit(RLIMIT_CORE, &limit) == 0 else { return false }
+    return limit.rlim_cur == 0 && limit.rlim_max == 0
 }
 
 enum SpeechServiceProcess {
@@ -30,7 +41,7 @@ enum SpeechServiceProcess {
         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
         let service = SpeechXPCService(build: build, recorder: SpeechServiceRecorders.make(switch: .off, parts: nil),
                                        recognizer: NoSpeechRecognizer(), requirement: SpeechServiceRequirement.app,
-                                       queue: queue) { _ in
+                                       queue: queue, identity: SpeechProcessIdentity.service()) { _ in
             // Every connection is cancelled and the recording let go by now; `_exit` runs no
             // atexit handler on the service's queue.
             _exit(0)

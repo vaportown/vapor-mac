@@ -171,7 +171,8 @@ final class SpeechServiceCoreTests: XCTestCase {
     func testTheAppCannotGiveASystemPauseReason() {
         attachApp(a)
         _ = say(a, .start(request: 1, recording: "rec_01JTEST", mode: .prompt))
-        for reason in RecordingPauseReason.allCases where reason.isInterruption || reason == .recovered {
+        // A user switch is the one interruption the app may also report.
+        for reason in RecordingPauseReason.allCases where (reason.isInterruption && reason != .sessionSwitched) || reason == .recovered {
             XCTAssertEqual(say(a, .pause(request: 2, reason: reason)), [.send(a, .refused(request: 2, code: .reason))], reason.rawValue)
         }
         XCTAssertEqual(recorder.calls, ["start"])
@@ -214,7 +215,7 @@ final class SpeechServiceCoreTests: XCTestCase {
         clock.advance(1)
         XCTAssertEqual(core.tick(), [])
         XCTAssertEqual(recorder.status?.phase, .paused)
-        XCTAssertEqual(recorder.status?.reason, .appClosed)
+        XCTAssertEqual(recorder.status?.reason, .vaporQuitUnexpectedly)
         XCTAssertEqual(core.phase, .orphaned(paused: true))
         clock.advance(SpeechServiceCore.orphanExitMs - 1)
         XCTAssertEqual(core.tick(), [])
@@ -259,10 +260,10 @@ final class SpeechServiceCoreTests: XCTestCase {
         clock.advance(30_000)
         _ = core.tick()
         _ = core.connected(b)
-        let paused = SpeechRecordingStatus(id: "rec_01JTEST", mode: .meeting, phase: .paused, reason: .appClosed, speechMs: 0)
+        let paused = SpeechRecordingStatus(id: "rec_01JTEST", mode: .meeting, phase: .paused, reason: .vaporQuitUnexpectedly, speechMs: 0)
         XCTAssertEqual(say(b, .attach(version: 1, session: secret)), [.send(b, welcome(paused))])
         XCTAssertEqual(core.tick(), [])
-        XCTAssertEqual(recorder.calls, ["start", "pause:appClosed"], "nothing resumes by itself")
+        XCTAssertEqual(recorder.calls, ["start", "pause:vaporQuitUnexpectedly"], "nothing resumes by itself")
         XCTAssertEqual(say(b, .resume(request: 2)).count, 1)
         XCTAssertEqual(recorder.status?.phase, .listening)
     }
@@ -300,7 +301,7 @@ final class SpeechServiceCoreTests: XCTestCase {
             XCTAssertEqual(recorder.status, statusBefore)
             XCTAssertEqual(core.phase, .orphaned(paused: paused))
         }
-        XCTAssertEqual(recorder.status?.reason, .appClosed)
+        XCTAssertEqual(recorder.status?.reason, .vaporQuitUnexpectedly)
         clock.advance(SpeechServiceCore.orphanExitMs)
         XCTAssertEqual(core.tick(), [.exit(.orphaned)])
     }
@@ -314,7 +315,7 @@ final class SpeechServiceCoreTests: XCTestCase {
         _ = core.disconnected(a)
         clock.advance(SpeechServiceCore.orphanPauseMs)
         XCTAssertEqual(core.tick(), [])
-        XCTAssertEqual(recorder.calls, ["start", "pause:appClosed", "shutdown"])
+        XCTAssertEqual(recorder.calls, ["start", "pause:vaporQuitUnexpectedly", "shutdown"])
         XCTAssertEqual(recorder.status?.phase, .listening, "the stub still says listening")
         clock.advance(SpeechServiceCore.orphanExitMs)
         XCTAssertEqual(core.tick(), [.exit(.orphaned)])
@@ -463,7 +464,7 @@ final class SpeechServiceCoreTests: XCTestCase {
                         if id == app, case .exited = core.phase { continue }
                         if id == app { XCTFail("run \(run) step \(step): the app was closed") }
                         peers.removeAll { $0 == id }
-                    case .exit, .recognize: break
+                    case .exit, .recognize, .departed: break
                     }
                 }
                 // One comparison a step, asserted only when it fails: the suite has a time limit.

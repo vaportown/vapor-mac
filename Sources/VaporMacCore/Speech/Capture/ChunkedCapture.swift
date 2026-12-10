@@ -402,12 +402,23 @@ public final class ChunkedCapture {
         closeAll()
     }
 
-    /// Lets everything go: a listening recording pauses with `appClosed`, keeping every
-    /// sample delivered, then the microphone, the observers, the idle-sleep assertion, the
-    /// files, and the folder's lock are released. Dropping the capture does the same.
-    public func shutdown() {
+    /// Lets everything go after the app went, as `departure` says, keeping every sample
+    /// delivered; then the microphone, the observers, the idle-sleep assertion, the files, and
+    /// the folder's lock are released. Dropping the capture does the same with no departure.
+    ///
+    /// - `.quit`: the app said goodbye. A listening recording pauses with `vaporQuit`.
+    /// - `.lost`: the app went without one. An open recording gets an `app_gone` line first,
+    ///   before the open piece is closed, then a listening one pauses with
+    ///   `vaporQuitUnexpectedly`.
+    /// - nil (the capture was dropped): a listening recording pauses with
+    ///   `vaporQuitUnexpectedly`, with no `app_gone` line, since no cause is known.
+    public func shutdown(_ departure: AppDeparture? = nil) {
+        if case .lost(let cause, let host, let build)? = departure, failure == nil, let writer,
+           [.listening, .paused].contains(writer.state.recording.phase) {
+            run { try append(.event(.appGone(cause: cause, host: host, sample: heard, serviceBuild: build), atMs: clock.nowMs())) }
+        }
         // A pause, or the failure a refused pause becomes, stops the source and observers.
-        if listening { pause(.appClosed) }
+        if listening { pause(departure == .quit ? .vaporQuit : .vaporQuitUnexpectedly) }
         closeAll()
     }
 
@@ -417,6 +428,7 @@ public final class ChunkedCapture {
         guard listening else { return }
         run {
             while listening {
+                // A sleep waits for this pause: `pauseListening` ends by letting it go.
                 if let event = queue.pauseRequested, let reason = event.pauseReason {
                     try pauseListening(reason)
                     return
@@ -435,7 +447,7 @@ public final class ChunkedCapture {
                 case .gap(let dropped):
                     try recordGap(dropped)
                 case .inputChanged:
-                    try append(.event(.routeChanged, atMs: clock.nowMs()))
+                    try inputChanged()
                 case .pause(let event):
                     try pauseListening(event.pauseReason ?? .captureLost)
                 case .empty:
@@ -468,9 +480,36 @@ public final class ChunkedCapture {
         if let writer { resetPiece(at: writer.state.endSample) }
     }
 
+    /// The input device's name for the bar, when the source knows one that may be sent.
+    public var inputName: String? {
+        guard listening, let name = (source as? CaptureInputDevice)?.inputName, SpeechRecordingStatus.isInputName(name) else { return nil }
+        return name
+    }
+
+    /// The input moved to another microphone: `route_changed`, then the new device's `input`.
+    private func inputChanged() throws {
+        try append(.event(.routeChanged, atMs: clock.nowMs()))
+        try recordInput()
+    }
+
+    /// The `input` line for the device this listening run records from, if the source says.
+    private func recordInput() throws {
+        guard let uid = (source as? CaptureInputDevice)?.inputUID, let value = ManifestInput.value(forUID: uid) else { return }
+        try append(.event(.input(uid: value), atMs: clock.nowMs()))
+    }
+
     // MARK: Listening
 
     private func openMicrophone() throws {
+        // Each listening run (a start, a resume, a continued recording) names its device
+        // before its first piece.
+        do {
+            try recordInput()
+        } catch {
+            let reason = Self.captureError(error)
+            fail(reason)
+            throw reason
+        }
         queue.reopen()
         let queue = queue
         let pending = onPending
@@ -494,6 +533,8 @@ public final class ChunkedCapture {
     }
 
     private func pauseListening(_ reason: RecordingPauseReason) throws {
+        // The pause is on disk, or has failed, before a waiting sleep may go ahead.
+        defer { events.listeningEnded() }
         try stopListening()
         try append(.event(.pause(reason), atMs: clock.nowMs()))
     }
@@ -514,7 +555,7 @@ public final class ChunkedCapture {
                 try ingest(count)
                 try endDrain()
             case .gap(let dropped): try recordGap(dropped)
-            case .inputChanged: try append(.event(.routeChanged, atMs: clock.nowMs()))
+            case .inputChanged: try inputChanged()
             case .pause:
                 after = queue.discardAll()
                 break drained
@@ -968,6 +1009,7 @@ public final class ChunkedCapture {
         ownerLock = nil
         listening = false
         setPower(false)
+        events.listeningEnded()
     }
 
     private static func captureError(_ error: Error) -> CaptureError {

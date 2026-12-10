@@ -504,6 +504,28 @@ def facts(data):
     return families, flags, names, hands_environment, URL_OPEN.search(data) is not None
 
 
+# The speech service's start-up: core dumps off, then `xpc_main`, and nothing else first. A core
+# file would hold the recording key and plain audio.
+SERVICE_MAIN = re.compile(rb"func vaporSpeechServiceMain\(\) -> Never \{\s*disableCoreDumps\(\)\s*xpc_main \{")
+
+
+def scan_service_main(files):
+    """The service's main turns core dumps off before `xpc_main`, as its only earlier call."""
+    data = files.get(SPEECH_PROCESS)
+    if data is None:
+        return [f"service start-up: {SPEECH_PROCESS} is missing"]
+    problems = []
+    if not SERVICE_MAIN.search(data):
+        problems.append(f"service start-up: {SPEECH_PROCESS} must call disableCoreDumps() and then xpc_main, with nothing between or before")
+    code = b"\n".join(line for line in data.splitlines() if not line.lstrip().startswith(b"//"))
+    calls = len(re.findall(rb"(?<![A-Za-z0-9_])xpc_main(?![A-Za-z0-9_])", code))
+    if calls != 1:
+        problems.append(f"service start-up: {SPEECH_PROCESS} names xpc_main {calls} times outside comments, pinned 1")
+    if not re.search(rb"setrlimit\(RLIMIT_CORE, &limit\)", data) or b"rlimit(rlim_cur: 0, rlim_max: 0)" not in data:
+        problems.append(f"service start-up: {SPEECH_PROCESS} must set RLIMIT_CORE to 0, soft and hard")
+    return problems
+
+
 def scan_sources(files):
     """What differs from the pins in `files` (path to bytes)."""
     problems = []
@@ -521,6 +543,7 @@ def scan_sources(files):
             problems.append(f"launch flags: {path} escapes a character of a string literal")
     # The one web view, its UI delegate, and its media-capture answer, pinned token by token.
     problems += scan_web_views(files)
+    problems += scan_service_main(files)
     # The keys each defaults reader reads.
     keys = {f"{path}: {key}" for path, fact in known.items() if "defaults" in fact[0]
             for key in (a.decode() or b.decode() for a, b in DEFAULTS_KEY.findall(files[path]))}

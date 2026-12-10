@@ -292,6 +292,21 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertIn("environment: Sources/VaporSpeech/SpeechServiceProcess.swift is not listed",
                       problems_with(entries.SPEECH_PROCESS, '\nlet planted = ProcessInfo.processInfo.environment["X"]\n'))
 
+    def test_the_service_turns_core_dumps_off_before_xpc_main(self):
+        process = SOURCES[entries.SPEECH_PROCESS].decode()
+        for label, text in [
+            ("a call before", process.replace("    disableCoreDumps()\n", "    planted()\n    disableCoreDumps()\n")),
+            ("no call", process.replace("    disableCoreDumps()\n", "")),
+            ("a call between", process.replace("    disableCoreDumps()\n", "    disableCoreDumps()\n    planted()\n")),
+            ("a soft limit only", process.replace("rlimit(rlim_cur: 0, rlim_max: 0)", "rlimit(rlim_cur: 0, rlim_max: RLIM_INFINITY)")),
+            ("a second xpc_main", process + "\nfunc planted() { xpc_main { _ in } }\n"),
+        ]:
+            with self.subTest(label):
+                self.assertNotEqual(text, process)
+                files = dict(SOURCES)
+                files[entries.SPEECH_PROCESS] = text.encode()
+                self.assertTrue([p for p in entries.scan_sources(files) if p.startswith("service start-up:")], label)
+
     def test_the_new_run_time_lookups_are_caught(self):
         main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
         for planted in ["_dlopen", "_NSSelectorFromString", "_NSProtocolFromString", "_objc_getRequiredClass", "_objc_getMetaClass"]:

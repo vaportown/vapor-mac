@@ -79,6 +79,79 @@ final class CaptureIsolationTests: XCTestCase {
         XCTAssertEqual(Self.violations(in: sources), [])
     }
 
+    /// The recordings' data root is resolved outside the slice, from the password database,
+    /// and the slice names it in one file only: the identity the service names and the app
+    /// compares, never a folder handed to a file system.
+    func testTheDataRootIsNamedOnlyForTheIdentity() throws {
+        let sources = try Self.sources()
+        let naming = sources.filter { Self.isSlice($0.key) && SwiftTokens.lex($0.value).wordSet.contains("SpeechDataRoot") }.keys.sorted()
+        XCTAssertEqual(naming, ["Sources/VaporSpeechXPC/SpeechProcessIdentity.swift"])
+        XCTAssertFalse(Self.isSlice("Sources/VaporMacCore/Speech/SpeechDataRoot.swift"))
+    }
+
+    // MARK: The release gate
+
+    /// The switch cannot be turned on in a release build before the manifest's reader and
+    /// writer know what such a build writes: the app's going (`app_gone`, `app_back`), the
+    /// input device (`input`), and the pauses for a quit, a loss, and a user switch. An older
+    /// reader takes an unknown name as a damaged line, so a release that can write these must
+    /// not come before one that reads them. Whenever the switch file holds an on value outside
+    /// `#if DEBUG`, the round trips below must hold; they are also checked every run.
+    func testAnOnSwitchOutsideDebugNeedsTheManifestAdditions() throws {
+        let source = try XCTUnwrap(try Self.sources()[Self.switchFile])
+        // The switch on outside DEBUG: the manifest additions are required.
+        if Self.isOnOutsideDebug(source) { Self.assertManifestAdditions() }
+        Self.assertManifestAdditions()
+        XCTAssertFalse(Self.isOnOutsideDebug(source), "the shipped switch is off")
+        // The detector sees an on value outside DEBUG, however it gets there.
+        let planted = [
+            source.replacingOccurrences(of: "ChunkedCaptureSwitch(isOn: false)", with: "ChunkedCaptureSwitch(isOn: true)"),
+            source.replacingOccurrences(of: "#if DEBUG", with: "#if RELEASE"),
+            source.replacingOccurrences(of: "#endif", with: "#else\n    static let shipped = ChunkedCaptureSwitch(isOn: true)\n    #endif"),
+        ]
+        for text in planted {
+            XCTAssertNotEqual(text, source)
+            XCTAssertTrue(Self.isOnOutsideDebug(text), text)
+        }
+    }
+
+    /// Whether `source` holds `true` anywhere a release build compiles: outside every
+    /// `#if DEBUG` branch (an `#else` of one is outside it).
+    static func isOnOutsideDebug(_ source: String) -> Bool {
+        let tokens = SwiftTokens.lex(source).code
+        var branches: [Bool] = []
+        for (index, token) in tokens.enumerated() {
+            switch token {
+            case .directive("#if"):
+                branches.append(index + 1 < tokens.count && tokens[index + 1] == .word("DEBUG"))
+            case .directive("#elseif"), .directive("#else"):
+                if !branches.isEmpty { branches[branches.count - 1] = false }
+            case .directive("#endif"):
+                if !branches.isEmpty { branches.removeLast() }
+            case .word("true"):
+                if !branches.contains(true) { return true }
+            default:
+                break
+            }
+        }
+        return false
+    }
+
+    static func assertManifestAdditions(file: StaticString = #filePath, line: UInt = #line) {
+        let identity = ManifestIdentity("rec_01JRELEASE")
+        let events: [ManifestEvent] = AppGoneCause.allCases.flatMap { cause in
+            RecordingHost.allCases.map { ManifestEvent.appGone(cause: cause, host: $0, sample: 16_000, serviceBuild: "48") }
+        } + [.appBack(sample: 16_000, appBuild: "48", goneMs: 2_000), .input(uid: "BuiltInMicrophoneDevice"),
+             .input(uid: ManifestInput.hashed(digestPrefix: [UInt8](repeating: 0xAB, count: 16))),
+             .pause(.vaporQuit), .pause(.vaporQuitUnexpectedly), .pause(.sessionSwitched)]
+        for event in events {
+            let entry = ManifestEntry.event(event, atMs: 1_765_000_000_000)
+            let bytes = ManifestLine.encode(entry, sequence: 4, identity: identity)
+            XCTAssertEqual(ManifestLine.decode(bytes.dropLast(), identity: identity)?.entry, entry, "\(event)", file: file, line: line)
+        }
+        XCTAssertNotNil(RecordingPauseReason(rawValue: "appClosed"), "a manifest an earlier build wrote still reads", file: file, line: line)
+    }
+
     /// Each planted violation is caught, alone, on top of the real sources: the five a
     /// review planted, the control, and more ways in.
     func testEveryPlantedViolationIsCaught() throws {

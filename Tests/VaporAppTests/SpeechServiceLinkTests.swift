@@ -19,6 +19,8 @@ final class SpeechServiceLinkTests: XCTestCase {
         func start() -> Bool { starts += 1; return startResult }
         func send(_ request: SpeechAppRequest) { sent.append(request) }
         func cancel() { cancels += 1 }
+        var goodbyes: [Int] = [], goodbyeAnswered = true
+        func sayGoodbye(request: Int) -> Bool { goodbyes.append(request); return goodbyeAnswered }
     }
 
     private var made: [FakeConnection] = []
@@ -234,6 +236,118 @@ final class SpeechServiceLinkTests: XCTestCase {
             XCTAssertEqual($0 as? ServiceSpeechCapture.Failure, .relaunch)
         }
         XCTAssertEqual(made.count, 1)
+    }
+
+    // MARK: Goodbye, the user switch, the service's identity, and the words' time limit
+
+    func testGoodbyeGoesOnlyOverAConnectedLinkWithTheLinksRequest() {
+        let off = link(.off)
+        XCTAssertFalse(off.sayGoodbye())
+        let link = link(.onForTesting)
+        XCTAssertFalse(link.sayGoodbye(), "nothing connected")
+        link.connect()
+        XCTAssertFalse(link.sayGoodbye(), "no welcome yet")
+        welcome(made[0])
+        XCTAssertTrue(link.sayGoodbye())
+        made[0].goodbyeAnswered = false
+        XCTAssertFalse(link.sayGoodbye())
+        XCTAssertEqual(made[0].goodbyes, [SpeechServiceLink.linkRequest, SpeechServiceLink.linkRequest])
+        XCTAssertEqual(made.count, 1)
+    }
+
+    func testAUserSwitchSendsThePauseOnlyOverAConnectedLink() {
+        let off = link(.off)
+        off.sessionResigned()
+        XCTAssertEqual(made.count, 0, "with the switch off nothing is made")
+        let link = link(.onForTesting)
+        link.sessionResigned()
+        XCTAssertEqual(made.count, 0, "a switch never connects")
+        link.connect()
+        welcome(made[0])
+        link.sessionResigned()
+        XCTAssertEqual(made[0].sent, [.pause(request: 0, reason: .sessionSwitched)])
+    }
+
+    /// The service paused the press for a user switch: the bar says so. A refusal of the
+    /// link's own request (the second switch pause) never ends a press.
+    func testAPressPausedForAUserSwitchSaysSo() async {
+        let link = link(.onForTesting)
+        let capture = ServiceSpeechCapture(link: link, recording: "rec_01JSWITCH")
+        try? capture.start()
+        welcome(made[0])
+        made[0].onEvent(.reply(.refused(request: SpeechServiceLink.linkRequest, code: .notListening)))
+        XCTAssertTrue(capture.isCapturing)
+        let paused = SpeechRecordingStatus(id: "rec_01JSWITCH", mode: .prompt, phase: .paused, reason: .sessionSwitched, speechMs: 10)
+        made[0].onEvent(.reply(.state(request: nil, recording: paused)))
+        XCTAssertFalse(capture.isCapturing)
+        let result = await capture.finish(keepRecoveryFile: true)
+        XCTAssertEqual(result.error, "Paused: you switched to another user")
+    }
+
+    func testAServiceThatIsNotThisAppsIsRefusedAndNeverRetried() async {
+        let link = link(.onForTesting)
+        let capture = ServiceSpeechCapture(link: link, recording: "rec_01JWRONG")
+        try? capture.start()
+        made[0].onEvent(.wrongService(.executable))
+        XCTAssertEqual(link.status, .failed(.wrongService))
+        XCTAssertFalse(link.connect())
+        XCTAssertEqual(made.count, 1)
+        let result = await capture.finish(keepRecoveryFile: false)
+        XCTAssertEqual(result.error, ServiceSpeechCapture.Failure.wrongService.message)
+    }
+
+    func testWordsThatNeverComeFailVisiblyAndLateOnesChangeNothing() async {
+        let link = link(.onForTesting)
+        let capture = ServiceSpeechCapture(link: link, recording: "rec_01JSLOW")
+        try? capture.start()
+        welcome(made[0])
+        let before = timers.count
+        capture.stop()
+        XCTAssertEqual(timers.count, before + 1)
+        XCTAssertEqual(timers.last?.0, ServiceSpeechCapture.wordsTimeout)
+        timers.last?.1()
+        for part in SpeechWire.words(recording: "rec_01JSLOW", text: "too late") { made[0].onEvent(.reply(part)) }
+        let result = await capture.finish(keepRecoveryFile: false)
+        XCTAssertEqual(result.text, "")
+        XCTAssertEqual(result.error, ServiceSpeechCapture.Failure.wordsTimedOut.message)
+
+        let quick = ServiceSpeechCapture(link: link, recording: "rec_01JQUICK")
+        try? quick.start()
+        quick.stop()
+        for part in SpeechWire.words(recording: "rec_01JQUICK", text: "in time") { made[0].onEvent(.reply(part)) }
+        timers.last?.1()
+        let done = await quick.finish(keepRecoveryFile: false)
+        XCTAssertEqual(done.text, "in time")
+        XCTAssertNil(done.error)
+    }
+
+    /// The loss and left-open messages promise only what exists: no screen offers a recording
+    /// back yet, so neither says it will be recovered.
+    func testTheMessagesPromiseNoRecovery() {
+        for failure in [ServiceSpeechCapture.Failure.ended, .leftOpen] {
+            XCTAssertFalse(failure.message.lowercased().contains("recover"), failure.message)
+        }
+        XCTAssertEqual(ServiceSpeechCapture.Failure.ended.message, "The speech service stopped. The recording was paused and kept on this Mac.")
+        XCTAssertEqual(ServiceSpeechCapture.Failure.leftOpen.message, "A recording from before is still open, so dictation cannot start.")
+    }
+
+    /// The delegate says goodbye in `applicationWillTerminate` only, once the quit is certain,
+    /// and sends the user-switch pause from the session's resign notification only.
+    func testTheDelegateSaysGoodbyeOnlyWhenTheQuitIsCertain() throws {
+        let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/VaporApp/AppDelegate.swift")
+        let source = try String(contentsOf: path, encoding: .utf8)
+        XCTAssertEqual(source.components(separatedBy: "sayGoodbye()").count, 2, "one call")
+        let terminate = try XCTUnwrap(source.range(of: "func applicationWillTerminate(_ notification: Notification) {"))
+        let call = try XCTUnwrap(source.range(of: "sayGoodbye()"))
+        let next = try XCTUnwrap(source.range(of: "\n    }\n", options: [.regularExpression], range: terminate.upperBound..<source.endIndex))
+        XCTAssertTrue(terminate.upperBound < call.lowerBound && call.upperBound <= next.lowerBound, "inside applicationWillTerminate")
+        XCTAssertFalse(source.contains("applicationShouldTerminate(_"), "never where the quit could still be cancelled")
+        XCTAssertEqual(source.components(separatedBy: "sessionResigned()").count, 2)
+        let resign = try XCTUnwrap(source.range(of: "NSWorkspace.sessionDidResignActiveNotification"))
+        let switchCall = try XCTUnwrap(source.range(of: "sessionResigned()"))
+        XCTAssertTrue(resign.upperBound < switchCall.lowerBound)
+        XCTAssertLessThan(source.distance(from: resign.upperBound, to: switchCall.lowerBound), 200)
     }
 
     func testANewRecordingIdIsValid() {

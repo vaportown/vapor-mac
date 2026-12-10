@@ -260,10 +260,10 @@ final class AudioSealFormatTests: XCTestCase {
     /// enumeration value, an id, or a device or engine name from its fixed grammar, and no
     /// field takes free text.
     func testEveryManifestFieldIsFromItsFixedGrammar() throws {
-        enum Grammar { case number, enumeration(Set<String>), recordingId, keyId, name, checksum }
+        enum Grammar { case number, enumeration(Set<String>), recordingId, keyId, name, build, deviceUID, checksum }
         let reasons = Set(RecordingPauseReason.allCases.map(\.rawValue))
         let events: Set<String> = ["pause", "resume", "route_changed", "finish", "processed", "discard", "owner_gone", "recover", "recovered",
-                                   "capture_failed", "gap"]
+                                   "capture_failed", "gap", "app_gone", "app_back", "input"]
         let grammar: [String: Grammar] = [
             "s": .number, "t": .enumeration(["begin", "key", "piece", "event", "encoded", "part", "ingested"]), "v": .number,
             "id": .recordingId, "mode": .enumeration(Set(RecordingMode.allCases.map(\.rawValue))), "device": .name, "engine": .name,
@@ -271,6 +271,8 @@ final class AudioSealFormatTests: XCTestCase {
             "cut": .enumeration(Set(CutKind.allCases.map(\.rawValue))), "e": .enumeration(events), "reason": .enumeration(reasons),
             "failed": .enumeration(Set(ProcessingStep.allCases.map(\.rawValue))), "confirmed": .number, "same_device": .number,
             "flushed": .number, "dropped": .number, "first": .number, "last": .number, "file": .name, "c": .checksum,
+            "cause": .enumeration(Set(AppGoneCause.allCases.map(\.rawValue))), "host": .enumeration(Set(RecordingHost.allCases.map(\.rawValue))),
+            "sample": .number, "service_build": .build, "app_build": .build, "gone_ms": .number, "uid": .deviceUID,
         ]
         let entries: [ManifestEntry] = [
             .begin(sealedHeader), .key(dek), .piece(index: 0, range: SampleRange(0, 3_200), kind: .open, rate: 16_000, startedAtMs: t0),
@@ -279,6 +281,9 @@ final class AudioSealFormatTests: XCTestCase {
             .event(.ownerGone, atMs: t0), .event(.recover(sameDevice: true), atMs: t0), .event(.recovered, atMs: t0),
             .event(.captureFailed(flushedSamples: 3), atMs: t0), .event(.gap(droppedSamples: 3), atMs: t0), .encoded(index: 0),
             .part(index: 0, pieces: 0...0), .ingested(index: 0, file: "blk_7f3a"),
+            .event(.appGone(cause: .invalidated, host: .xpc, sample: 3, serviceBuild: "48"), atMs: t0),
+            .event(.appBack(sample: 3, appBuild: "1.2", goneMs: 5), atMs: t0), .event(.input(uid: "BuiltInMicrophoneDevice"), atMs: t0),
+            .event(.pause(.vaporQuitUnexpectedly), atMs: t0),
         ]
         for entry in entries {
             let bytes = ManifestLine.encode(entry, sequence: 1, identity: identity)
@@ -294,18 +299,21 @@ final class AudioSealFormatTests: XCTestCase {
                 case .recordingId: XCTAssertTrue(ManifestLine.validId(try XCTUnwrap(value as? String)), key)
                 case .keyId: XCTAssertNotNil(AudioKeyId(hex: try XCTUnwrap(value as? String)), key)
                 case .name: XCTAssertTrue(ManifestLine.validName(try XCTUnwrap(value as? String), max: ManifestFormat.maxFileBytes), key)
+                case .build: XCTAssertTrue(ManifestLine.validBuild(try XCTUnwrap(value as? String)), key)
+                case .deviceUID: XCTAssertTrue(ManifestInput.isValid(try XCTUnwrap(value as? String)), key)
                 case .checksum: XCTAssertEqual((value as? String)?.count, 8)
                 }
             }
         }
         // The only free-standing strings an entry can hold are the header's device and
-        // engine names, the ingested file id, and the recording id: nothing a recogniser
-        // writes, and nothing derived from speech.
+        // engine names, the ingested file id, the recording id, a build number, and an input
+        // device's UID (from its fixed grammar): nothing a recogniser writes, and nothing
+        // derived from speech.
         func strings(_ value: Any) -> [String] {
             if let text = value as? String { return [text] }
             return Mirror(reflecting: value).children.flatMap { strings($0.value) }
         }
-        let allowed = Set([sealedHeader.id, sealedHeader.device, sealedHeader.engine, "blk_7f3a"])
+        let allowed = Set([sealedHeader.id, sealedHeader.device, sealedHeader.engine, "blk_7f3a", "48", "1.2", "BuiltInMicrophoneDevice"])
             .union(RecordingPauseReason.allCases.map(\.rawValue))
         for entry in entries {
             for text in strings(entry) where !allowed.contains(text) { XCTFail("\(entry) holds the text \(text)") }
