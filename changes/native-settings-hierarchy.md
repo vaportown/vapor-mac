@@ -1,0 +1,1 @@
+- Find appearance, sign-in, and notification settings first. Advanced settings group connection details, model files, and diagnostics on Mac and iOS.

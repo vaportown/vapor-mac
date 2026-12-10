@@ -21,6 +21,8 @@ public struct VaporAppearancePicker: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            Text("System follows this device’s light or dark appearance.")
+                .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
             LazyVGrid(columns: columns, alignment: .leading, spacing: 8) {
                 ForEach(VaporPalette.allCases, id: \.self) { palette in
                     swatch(palette)
