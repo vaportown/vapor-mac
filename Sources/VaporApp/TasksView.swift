@@ -206,7 +206,7 @@ private struct TaskRowView: View {
                 switch TaskRowControl.control(for: task) {
                 case .stop: Task { await store.stopTask(task) }
                 case .close: Task { await store.closeTask(task) }
-                case nil: store.marks.archive(task)
+                case nil: store.archive(task)
                 }
             } label: {
                 VaporGlyphIcon(glyph: hoverGlyph, size: 12)
@@ -275,7 +275,7 @@ private struct TaskRowView: View {
                         title: "Archive",
                         glyph: .archive,
                         isDividerBefore: true,
-                        action: { store.marks.archive(task) }
+                        action: { store.archive(task) }
                     )
                 )
             }

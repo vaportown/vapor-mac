@@ -19,6 +19,7 @@ public struct DaemonFeatures: Codable, Equatable, Sendable {
     }
 
     /// Absent from daemons that served `/v2/meta` before it carried versions.
+    public let host: String?
     public let version: String?
     public let daemonProtocol: ProtocolRange?
     public let features: [String]
@@ -29,7 +30,8 @@ public struct DaemonFeatures: Codable, Equatable, Sendable {
     public let runningJobs: Int?
 
     public init(version: String?, daemonProtocol: ProtocolRange? = ProtocolRange(min: 1, max: 1), features: [String],
-                updatePending: PendingUpdate? = nil, liveSessions: Int? = nil, runningJobs: Int? = nil) {
+                updatePending: PendingUpdate? = nil, liveSessions: Int? = nil, runningJobs: Int? = nil, host: String? = nil) {
+        self.host = host
         self.version = version
         self.daemonProtocol = daemonProtocol
         self.features = features
@@ -40,6 +42,7 @@ public struct DaemonFeatures: Codable, Equatable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        host = try container.decodeIfPresent(String.self, forKey: .host)
         version = try container.decodeIfPresent(String.self, forKey: .version)
         daemonProtocol = try container.decodeIfPresent(ProtocolRange.self, forKey: .daemonProtocol)
         // Each entry is `{ "name": ..., "levels": [...] }`; a bare name is read too.
@@ -49,10 +52,11 @@ public struct DaemonFeatures: Codable, Equatable, Sendable {
         runningJobs = try container.decodeIfPresent(Int.self, forKey: .runningJobs)
     }
 
-    enum CodingKeys: String, CodingKey { case version, daemonProtocol, features, updatePending, liveSessions, runningJobs }
+    enum CodingKeys: String, CodingKey { case host, version, daemonProtocol, features, updatePending, liveSessions, runningJobs }
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(host, forKey: .host)
         try container.encodeIfPresent(version, forKey: .version)
         try container.encodeIfPresent(daemonProtocol, forKey: .daemonProtocol)
         try container.encode(features.map { FeatureEntry(name: $0) }, forKey: .features)

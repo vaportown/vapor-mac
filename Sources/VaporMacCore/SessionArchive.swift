@@ -1,0 +1,40 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+
+public enum SessionArchiveAction: String, Codable, Sendable { case archive, stop }
+public enum SessionArchiveOutcome: String, Codable, Sendable { case working, closed, stopRequested = "stop_requested" }
+
+struct SessionArchiveReply: Decodable { let outcome: SessionArchiveOutcome }
+
+struct SessionArchiveRequest: Encodable {
+    let action: SessionArchiveAction
+    let hostId: String
+    let sessionId: String?
+    let pid: UInt32?
+    let createdAt: UInt64
+    let updatedAt: UInt64
+    let rexSession: String
+    let rexWindow: String?
+    let rexBlock: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case action, pid
+        case hostId = "host_id", sessionId = "session_id"
+        case createdAt = "created_at_secs", updatedAt = "updated_at_secs"
+        case rexSession = "rex_session", rexWindow = "rex_window", rexBlock = "rex_block"
+    }
+
+    init(_ task: TaskRecord, action: SessionArchiveAction, host: String) {
+        self.action = action
+        hostId = host
+        sessionId = task.sessionId
+        pid = task.pid
+        createdAt = task.createdAtSecs
+        updatedAt = task.updatedAtSecs
+        rexSession = task.rexSession
+        rexWindow = task.rexWindow
+        rexBlock = task.rexBlock
+    }
+}

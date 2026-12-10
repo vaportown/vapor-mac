@@ -566,6 +566,20 @@ public struct VaporClient: Sendable {
         return try await sendDecoded(method: "DELETE", path: "/v1/tasks/\(encoded)", queryItems: hostQuery(hostId))
     }
 
+    /// The selected record binds a control to its host, wrapper, and original Rex pane.
+    /// Older daemons lack this route; they cannot confirm an archive.
+    public func archiveSession(_ task: TaskRecord, action: SessionArchiveAction, confirmedHost host: String) async throws -> SessionArchiveOutcome {
+        guard !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              task.hostId.map({ $0 == host }) ?? !mode.isCloudRelay else {
+            throw VaporClientError.invalidURL
+        }
+        let target = SessionArchiveRequest(task, action: action, host: host)
+        let reply: SessionArchiveReply = try await sendDecoded(method: "POST",
+            path: "/v1/tasks/\(Self.encodePathSegment(task.id))/archive",
+            queryItems: hostQuery(host), body: try JSONEncoder().encode(target))
+        return reply.outcome
+    }
+
     /// Closes a session's pane in Rex and lists it as closed. Refused (409) while it works.
     /// An older daemon without this route answers 404.
     /// `updatedAt` is when the session last changed as shown; the daemon refuses (409) to

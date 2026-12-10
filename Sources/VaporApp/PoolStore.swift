@@ -347,6 +347,7 @@ final class PoolStore {
     private let startBrowserService: (String) async throws -> Void
     private let installBrowser: () throws -> Void
     /// A fixed connection for a test, which can change it to stand for the person switching.
+    @ObservationIgnored var archivingSessions = Set<String>()
     @ObservationIgnored var connectionModeOverride: RelayConnectionMode?
     private let localResetActions: LocalResetActions?
     private let keychain = KeychainTokenStore()
@@ -1592,6 +1593,37 @@ final class PoolStore {
                     self.showNotice(VaporNotice(tone: .warning, message: message))
                 }
             }
+        }
+    }
+
+    func archiveSession(_ task: TaskRecord, action: SessionArchiveAction) async -> SessionArchiveOutcome? {
+        guard allowConnections else { return nil }
+        let destination = client
+        beginBusy()
+        defer { endBusy() }
+        do {
+            guard !destination.mode.isCloudRelay || task.hostId?.isEmpty == false else {
+                showNotice(VaporNotice(tone: .warning, message: "Select the paired host that owns this session before archiving it."))
+                return nil
+            }
+            let features = try await destination.fetchFeatures(hostId: task.hostId)
+            guard currentArchiveSelection(task, origin: destination.mode) != nil, !Task.isCancelled else { return nil }
+            guard let features, features.features.contains("confirmed-session-archive"),
+                  let host = features.host, !host.isEmpty, task.hostId.map({ $0 == host }) ?? true else {
+                showNotice(VaporNotice(tone: .warning, message: "The selected host cannot confirm this archive. Check its identity and update its Vapor daemon."))
+                return nil
+            }
+            let outcome = try await destination.archiveSession(task, action: action, confirmedHost: host)
+            guard destination.mode == connectionMode, !Task.isCancelled else { return nil }
+            return outcome
+        } catch {
+            guard destination.mode == connectionMode, !Task.isCancelled else { return nil }
+            if case VaporClientError.httpError(let code, _) = error, code == 404 || code == 405 {
+                showNotice(VaporNotice(tone: .warning, message: "The host could not confirm this archive. Check the session and update its Vapor daemon."))
+            } else {
+                showNotice(VaporNotice(tone: .warning, message: error.localizedDescription))
+            }
+            return nil
         }
     }
 
