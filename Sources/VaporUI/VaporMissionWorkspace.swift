@@ -11,18 +11,20 @@ public struct VaporMissionWorkspace: View {
     private let online: Bool
     private let seed: TaskRecord?
     private let initialMission: String?
+    private let changed: @MainActor () -> Void
     private let close: () -> Void
     private let openSession: (TaskRecord) -> Void
     @State private var target: String?
 
     public init(client: VaporClient, hosts: [HostSummary], host: String?, projects: [ProjectInfo], online: Bool,
-                seed: TaskRecord?, initialMission: String? = nil, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
+                seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
         self.client = client
         self.hosts = hosts
         self.projects = projects
         self.online = online
         self.seed = seed
         self.initialMission = initialMission
+        self.changed = changed
         self.close = close
         self.openSession = openSession
         self._target = State(initialValue: host ?? seed?.hostId ?? (hosts.count == 1 ? hosts[0].hostId : nil))
@@ -51,7 +53,7 @@ public struct VaporMissionWorkspace: View {
             } else {
                 MissionPageView(client: client, host: target, projects: projects.filter {
                     $0.hostId == target || (!client.mode.isCloudRelay && $0.hostId == nil)
-                }, seed: seed, initialMission: initialMission, openSession: openSession)
+                }, seed: seed, initialMission: initialMission, changed: changed, openSession: openSession)
                 .id(ForumConnection(mode: client.mode, hostId: target))
             }
             Spacer(minLength: 0)
@@ -72,9 +74,9 @@ struct MissionPageView: View {
     @State private var menus = VaporOverlayCoordinator()
     @Environment(\.scenePhase) private var scenePhase
 
-    init(client: VaporClient, host: String?, projects: [ProjectInfo], seed: TaskRecord?, initialMission: String? = nil, openSession: @escaping (TaskRecord) -> Void) {
+    init(client: VaporClient, host: String?, projects: [ProjectInfo], seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void) {
         self.localSeed = !client.mode.isCloudRelay
-        self._model = State(initialValue: MissionWorkspaceModel(client: client, host: host))
+        self._model = State(initialValue: MissionWorkspaceModel(client: client, host: host, changed: changed))
         self.projects = projects
         self.seed = seed
         self.initialMission = initialMission

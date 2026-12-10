@@ -64,15 +64,10 @@ struct MainWindowView: View {
         .environment(\.vaporBlobSource, store.allowConnections && store.isConnected ? VaporBlobSource(client: store.client, hostId: store.state.selectedHostId) : nil)
         .ignoresSafeArea()
         .onAppear { model.syncSelection(store) }
-        .task(id: missionScope) {
-            let source = missionScope
-            if case .mission = model.pane, model.selectedMissionScope != source {
-                model.compactShowsDetail = false
-                model.pane = .sessions
-            }
-            guard store.allowConnections else { return }
+        .task(id: model.missionGridRead(on: missionScope)) {
+            let request = model.missionGridRead(on: missionScope)
             let client = store.client
-            await model.missionGrid.load(source) { try await client.missions(host: $0, after: $1) }
+            await model.readMissionGrid(request, allowed: store.allowConnections) { try await client.missions(host: $0, after: $1) }
         }
         .onChange(of: model.ordered(store).map(\.hostIdentity)) { _, _ in
             model.syncSelection(store)
@@ -385,10 +380,10 @@ struct MainWindowView: View {
     private var detail: some View {
         switch model.pane {
         case .mission(let key):
-            if model.selectedMissionScope == missionScope, model.missionGrid.scope == missionScope {
+            if model.canShowMission(key, on: missionScope) {
                 VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: key.host,
                                       projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired,
-                                      seed: nil, initialMission: key.id, close: {
+                                      seed: nil, initialMission: key.id, changed: model.refreshMissions, close: {
                     model.pane = .sessions
                     model.compactShowsDetail = false
                 }) { task in Task { await store.focusTask(task) } }

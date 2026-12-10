@@ -46,9 +46,9 @@ private actor DeferredMissionPage {
 }
 
 @MainActor final class MissionGridTests: XCTestCase {
-    private func scope(token: String = "fixture", host: String? = nil, online: Bool = true) -> MissionGridScope {
+    private func scope(token: String = "fixture", host: String? = nil, online: Bool = true, live: [String] = ["a", "b"]) -> MissionGridScope {
         let hosts = ["a", "b", "offline"].map {
-            HostSummary(hostId: $0, name: $0, online: $0 != "offline", lastSeenSecs: 0, projectCount: 0, activeTasks: 0)
+            HostSummary(hostId: $0, name: $0, online: live.contains($0), lastSeenSecs: 0, projectCount: 0, activeTasks: 0)
         }
         return MissionGridScope(mode: .cloudRelay(baseURL: URL(string: "https://relay.invalid")!, token: token),
                                 host: host, hosts: hosts, online: online)
@@ -63,7 +63,7 @@ private actor DeferredMissionPage {
         let mission = try XCTUnwrap(grid.rows.last)
         window.selectMission(mission.gridKey)
         XCTAssertEqual(window.pane, .mission(mission.gridKey))
-        XCTAssertEqual(window.selectedMissionScope, scope())
+        XCTAssertTrue(window.canShowMission(mission.gridKey, on: scope()))
         XCTAssertNil(window.selection)
         XCTAssertTrue(window.compactShowsDetail)
         let renderer = ImageRenderer(content: VaporMissionCell(mission, host: "Host B", density: .standard,
@@ -72,6 +72,45 @@ private actor DeferredMissionPage {
         XCTAssertTrue(window.handleEscape())
         XCTAssertEqual(window.pane, .sessions)
         XCTAssertFalse(window.compactShowsDetail)
+    }
+
+    func testUnrelatedPeerChurnPreservesPanelWhileAccountAndSelectedHostChangesCloseIt() async throws {
+        let window = MainWindowModel(defaults: nil)
+        await window.missionGrid.load(scope()) { host, _ in try missionPage(XCTUnwrap(host), id: "shared") }
+        let key = try XCTUnwrap(window.missionGrid.rows.last).gridKey
+        window.selectMission(key)
+        window.reconcileMission(on: scope(live: ["b"]))
+        XCTAssertEqual(window.pane, .mission(key))
+        window.reconcileMission(on: scope())
+        XCTAssertEqual(window.pane, .mission(key))
+        window.reconcileMission(on: scope(host: "a"))
+        XCTAssertEqual(window.pane, .sessions)
+        window.selectMission(key)
+        window.reconcileMission(on: scope(token: "different"))
+        XCTAssertEqual(window.pane, .sessions)
+        window.selectMission(key)
+        window.reconcileMission(on: scope(live: ["a"]))
+        XCTAssertEqual(window.pane, .sessions)
+    }
+
+    func testReturningFromWorkspaceAndRefreshingAnEmptyGridReadTheSameHostAgain() async throws {
+        let window = MainWindowModel(defaults: nil)
+        let source = scope(host: "a")
+        let first = window.missionGridRead(on: source)
+        await window.readMissionGrid(first, allowed: true) { _, _ in
+            try MissionWire.decode(MissionPage.self, from: Data(#"{"host":"a","missions":[]}"#.utf8))
+        }
+        XCTAssertTrue(window.missionGrid.rows.isEmpty)
+        window.showsMissions = true
+        let creating = window.missionGridRead(on: source)
+        await window.readMissionGrid(creating, allowed: true) { _, _ in XCTFail("workspace already owns its reads"); throw URLError(.badURL) }
+        window.showsMissions = false
+        let returned = window.missionGridRead(on: source)
+        XCTAssertNotEqual(creating, returned)
+        await window.readMissionGrid(returned, allowed: true) { host, _ in try missionPage(XCTUnwrap(host), id: "created") }
+        XCTAssertEqual(window.missionGrid.rows.map(\.id), ["created"])
+        window.refreshMissions()
+        XCTAssertNotEqual(returned, window.missionGridRead(on: source))
     }
 
     func testPartialFailurePagingAndAccountChange() async throws {

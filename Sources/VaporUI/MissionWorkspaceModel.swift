@@ -44,9 +44,11 @@ final class MissionWorkspaceModel {
     private(set) var nextPass: String?
     private var active: Task<Void, Never>?
     private let client: VaporClient
+    private let changed: @MainActor () -> Void
     private let journal: MissionCommandJournal
 
-    init(client: VaporClient, host: String?, journal: MissionCommandJournal = .shared) {
+    init(client: VaporClient, host: String?, journal: MissionCommandJournal = .shared, changed: @escaping @MainActor () -> Void = {}) {
+        self.changed = changed
         self.journal = journal
         self.client = client
         self.host = host
@@ -260,6 +262,7 @@ final class MissionWorkspaceModel {
             try Task.checkCancellation()
             self.pending = nil
             self.adopt(record)
+            self.changed()
             self.screen = .detail
             try await self.open(record.id)
         }

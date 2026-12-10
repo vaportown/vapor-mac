@@ -45,10 +45,11 @@ struct SessionGridView: View {
     private func content(layout: SessionGridLayout, density: GridDensity, columns: Int, width: CGFloat) -> some View {
         let pending = model.drawnPending(store)
         let grid = model.missionGrid
-        let showMissions = !model.showsArchive && grid.scope == MissionGridScope(store)
+        let source = MissionGridScope(store)
+        let showMissions = !model.showsArchive && !source.targets.isEmpty && grid.scope == source
         let query = model.filter.trimmingCharacters(in: .whitespacesAndNewlines)
         let missions = showMissions ? grid.rows.filter { query.isEmpty || $0.brief.title.localizedCaseInsensitiveContains(query) || $0.brief.project.localizedCaseInsensitiveContains(query) } : []
-        if layout.isEmpty && pending.isEmpty && missions.isEmpty && !(showMissions && (grid.failed || !grid.more.isEmpty)) {
+        if layout.isEmpty && pending.isEmpty && missions.isEmpty && !showMissions {
             emptyState
         } else {
             VaporSmoothScrollView(controller: scrollController) {
@@ -57,8 +58,11 @@ struct SessionGridView: View {
                         section(.archived, tasks: Array(layout.archived.prefix(model.archiveShown)), total: layout.archived.count,
                                 pending: [], density: density, columns: columns, width: width)
                     } else {
-                        if showMissions && (!missions.isEmpty || !grid.more.isEmpty || grid.failed) {
+                        if showMissions {
                             missionSection(missions, columns: columns, density: density)
+                        }
+                        if layout.isEmpty && pending.isEmpty && missions.isEmpty && grid.more.isEmpty && !grid.failed {
+                            emptyState
                         }
                         if !layout.pinned.isEmpty {
                             section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [],
@@ -100,7 +104,7 @@ struct SessionGridView: View {
         let grid = model.missionGrid
         return VStack(alignment: .leading, spacing: 6) {
             VaporSectionHeader("Missions") {
-                Button(grid.failed ? "Retry" : "Refresh") { loadMissions(next: false) }
+                Button(grid.failed ? "Retry" : "Refresh") { model.refreshMissions() }
                     .disabled(grid.busy).buttonStyle(.plain)
             }
             if grid.failed {
@@ -120,18 +124,18 @@ struct SessionGridView: View {
                 }
             }
             if !grid.more.isEmpty {
-                Button("Show more Missions") { loadMissions(next: true) }
+                Button("Show more Missions") { loadMoreMissions() }
                     .buttonStyle(.plain).disabled(grid.busy)
             }
         }
         .accessibilityIdentifier("vapor.grid.missions")
     }
 
-    private func loadMissions(next: Bool) {
+    private func loadMoreMissions() {
         let source = MissionGridScope(store), client = store.client
         Task {
             guard source == MissionGridScope(store) else { return }
-            await model.missionGrid.load(source, nextPage: next) { try await client.missions(host: $0, after: $1) }
+            await model.missionGrid.load(source, nextPage: true) { try await client.missions(host: $0, after: $1) }
         }
     }
 

@@ -36,10 +36,20 @@ struct MissionGridScope: Hashable {
         }
     }
 
+    func includes(_ host: String) -> Bool {
+        targets.contains(host) || (!mode.isCloudRelay && targets.contains(nil))
+    }
+
     @MainActor init(_ store: PoolStore) {
         self.init(mode: store.connectionMode, host: store.state.selectedHostId, hosts: store.state.hosts,
                   online: store.isConnected && !store.state.subscriptionRequired)
     }
+}
+
+struct MissionGridRead: Equatable {
+    let scope: MissionGridScope
+    let refresh: UInt
+    let workspaceOpen: Bool
 }
 
 @MainActor @Observable
