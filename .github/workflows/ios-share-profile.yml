@@ -18,6 +18,7 @@ jobs:
       - name: Archive the two signing targets
         run: |
           set -euo pipefail
+          python3 scripts/test-ios-share-profile.py
           brew install xcodegen
           python3 scripts/ios-share-profile.py prepare "$RUNNER_TEMP/share-profile"
           xcodegen generate --spec "$RUNNER_TEMP/share-profile/project.json"

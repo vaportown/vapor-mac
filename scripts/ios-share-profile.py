@@ -74,9 +74,19 @@ def record(app):
 def validate(ent, extension, identifier):
     if (ent.get("application-identifier") != TEAM + "." + identifier
             or ent.get("com.apple.developer.team-identifier") != TEAM
+            or ent.get("get-task-allow", False) is not False
             or sorted(ent.get(GROUPS, [])) != sorted(entitlements(extension)[GROUPS])
+            or (extension and "aps-environment" in ent)
             or (not extension and ent.get("aps-environment") != "production")):
         raise ValueError("Unexpected distribution entitlement grant for " + identifier)
+
+
+def validate_profile(profile, extension, identifier):
+    if (profile.get("TeamIdentifier") != [TEAM] or "ProvisionedDevices" in profile
+            or profile.get("ProvisionsAllDevices", False) is not False
+            or profile.get("Entitlements", {}).get("beta-reports-active") is not True):
+        raise ValueError("Expected an App Store distribution profile for " + identifier)
+    validate(profile["Entitlements"], extension, identifier)
 
 
 def verify(app):
@@ -86,7 +96,7 @@ def verify(app):
                                          stderr=subprocess.PIPE)
         validate(plistlib.loads(signed[signed.index(b"<?xml"):]), extension, identifier)
         profile = subprocess.check_output(["security", "cms", "-D", "-i", bundle / "embedded.mobileprovision"])
-        validate(plistlib.loads(profile)["Entitlements"], extension, identifier)
+        validate_profile(plistlib.loads(profile), extension, identifier)
         print("Verified distribution profile and signed entitlements for " + identifier)
 
 
