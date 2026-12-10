@@ -331,51 +331,51 @@ final class ChunkedCaptureTests: XCTestCase {
         let early = "rec_01JEARLY", late = "rec_01JLATE"
         try first.capture.start(id: early)
         try second.capture.start(id: late)
-        let now = ContinuousClock.now
+        let now: Int64 = 300
         let before = files.log.count
-        var scan = try RecordingRecovery.LaunchScan(CaptureRig.on, files: files, device: CaptureRig.device, at: now)
+        var scan = try RecordingRecovery.LaunchScan(CaptureRig.on, files: files, device: CaptureRig.device, atMs: now)
         XCTAssertTrue(scan.offers.isEmpty)
         XCTAssertTrue(scan.closing.isEmpty)
-        XCTAssertEqual(scan.nextCheck, now + .seconds(10))
+        XCTAssertEqual(scan.nextCheckMs, now + 10_000)
         scan.ownerMayHaveClosed(early)
-        scan.check(at: now + .seconds(9))
+        scan.check(atMs: now + 9_999)
         XCTAssertTrue(scan.closing.isEmpty)
         XCTAssertFalse(files.log[before...].contains { $0.kind == "read" })
         first.capture.shutdown()
         scan.ownerMayHaveClosed(early)
         XCTAssertEqual(scan.offers.map(\.id), [early])
         XCTAssertTrue(scan.closing.isEmpty)
-        XCTAssertEqual(scan.nextCheck, now + .seconds(10))
-        scan.check(at: now + .seconds(10))
+        XCTAssertEqual(scan.nextCheckMs, now + 10_000)
+        scan.check(atMs: now + 10_000)
         XCTAssertEqual(scan.closing, [late])
-        XCTAssertEqual(scan.nextCheck, now + .seconds(15))
+        XCTAssertEqual(scan.nextCheckMs, now + 15_000)
         second.capture.shutdown()
         let waiting = files.log.count
-        scan.check(at: now + .seconds(14))
+        scan.check(atMs: now + 14_999)
         scan.ownerMayHaveClosed("rec_01JUNKNOWN")
         XCTAssertEqual(files.log.count, waiting)
-        scan.check(at: now + .seconds(15))
+        scan.check(atMs: now + 15_000)
         XCTAssertTrue(scan.closing.isEmpty)
         XCTAssertEqual(scan.offers.map(\.id), [early, late])
-        XCTAssertNil(scan.nextCheck)
+        XCTAssertNil(scan.nextCheckMs)
         XCTAssertFalse(files.log[waiting...].contains { $0.path.components.first == early })
     }
 
     func testLaunchScanDoesNothingWhenOffAndRetiresFinalRecordingsOnRelease() throws {
-        let files = MemoryFileSystem(), now = ContinuousClock.now
-        XCTAssertThrowsError(try RecordingRecovery.LaunchScan(.off, files: files, device: CaptureRig.device, at: now))
+        let files = MemoryFileSystem(), now: Int64 = 300
+        XCTAssertThrowsError(try RecordingRecovery.LaunchScan(.off, files: files, device: CaptureRig.device, atMs: now))
         XCTAssertTrue(files.touched.isEmpty)
         let owner = CaptureRig(files: files)
         try owner.capture.start(id: id)
-        var scan = try RecordingRecovery.LaunchScan(CaptureRig.on, files: files, device: CaptureRig.device, at: now)
-        scan.check(at: now + .seconds(10))
+        var scan = try RecordingRecovery.LaunchScan(CaptureRig.on, files: files, device: CaptureRig.device, atMs: now)
+        scan.check(atMs: now + 10_000)
         XCTAssertEqual(scan.closing, [id])
         owner.capture.pause(.toggle)
         try owner.capture.discard(confirmed: true)
         scan.ownerMayHaveClosed(id)
         XCTAssertTrue(scan.closing.isEmpty)
         XCTAssertTrue(scan.offers.isEmpty)
-        XCTAssertNil(scan.nextCheck)
+        XCTAssertNil(scan.nextCheckMs)
     }
 
     /// A recording another process holds is not opened, and the scan leaves it alone.

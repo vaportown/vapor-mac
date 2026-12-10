@@ -63,7 +63,7 @@ public enum RecordingRecovery {
     /// The recordings in the folder whose owner is gone and that are not finished, sorted
     /// by id, and every folder that could not be read. Reads only, and creates nothing.
     public static func scan(_ captureSwitch: ChunkedCaptureSwitch, files: CaptureFileSystem, device: String) throws -> [RecoveryOffer] {
-        try LaunchScan(captureSwitch, files: files, device: device, at: .now).offers
+        try LaunchScan(captureSwitch, files: files, device: device, atMs: 0).offers
     }
 
     /// A single launch scan. A held recording has no offer. After ten seconds its id
@@ -74,24 +74,25 @@ public enum RecordingRecovery {
         private var pending = Set<String>()
         private var found: [String: RecoveryOffer] = [:]
         public private(set) var closing: [String] = []
-        public private(set) var nextCheck: ContinuousClock.Instant?
+        /// Monotonic milliseconds, from the same clock the caller uses for each check.
+        public private(set) var nextCheckMs: Int64?
         public var offers: [RecoveryOffer] { found.values.sorted { $0.id < $1.id } }
 
-        public init(_ captureSwitch: ChunkedCaptureSwitch, files: CaptureFileSystem, device: String, at now: ContinuousClock.Instant) throws {
+        public init(_ captureSwitch: ChunkedCaptureSwitch, files: CaptureFileSystem, device: String, atMs now: Int64) throws {
             guard captureSwitch.isOn else { throw CaptureError.switchedOff }
             self.files = files
             self.device = device
             guard files.isDirectory(.root) else { return }
             for id in try files.list(.root).sorted() where RecordingFolder.isRecordingId(id) { inspect(id) }
-            if !pending.isEmpty { nextCheck = now + .seconds(10) }
+            if !pending.isEmpty { nextCheckMs = now + 10_000 }
         }
 
         /// Call on the next deadline. Calling early never opens a recording.
-        public mutating func check(at now: ContinuousClock.Instant) {
-            guard let nextCheck, now >= nextCheck else { return }
+        public mutating func check(atMs now: Int64) {
+            guard let nextCheckMs, now >= nextCheckMs else { return }
             for id in pending.sorted() { inspect(id) }
             closing = pending.sorted()
-            self.nextCheck = pending.isEmpty ? nil : now + .seconds(5)
+            self.nextCheckMs = pending.isEmpty ? nil : now + 5_000
         }
 
         /// A service or file notification can arrive before the deadline. Always
@@ -100,7 +101,7 @@ public enum RecordingRecovery {
             guard pending.contains(id) else { return }
             inspect(id)
             if !pending.contains(id) { closing.removeAll { $0 == id } }
-            if pending.isEmpty { nextCheck = nil }
+            if pending.isEmpty { nextCheckMs = nil }
         }
 
         private mutating func inspect(_ id: String) {
