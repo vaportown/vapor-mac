@@ -99,8 +99,16 @@ struct IOSIconButton: View {
     var tint: Color = VaporTheme.ink
     let action: () -> Void
 
+    @Environment(VaporOverlayCoordinator.self) private var tooltips: VaporOverlayCoordinator?
+    @State private var tipID = UUID().uuidString
+    @State private var held = false
+    @State private var hovered = false
+
     var body: some View {
-        Button(action: action) {
+        let button = Button {
+            held = false
+            action()
+        } label: {
             VaporGlyphIcon(glyph: glyph, size: 17)
                 .foregroundStyle(tint)
                 .frame(width: IOSMetric.touch, height: IOSMetric.touch)
@@ -108,6 +116,40 @@ struct IOSIconButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+        if let tooltips {
+            button
+                .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in held = true })
+                .onHover { hovered = $0 }
+                .vaporHoverCard(id: tipID, coordinator: tooltips, isPresented: held || hovered) {
+                    Text(label)
+                        .font(IOSType.meta)
+                        .foregroundStyle(VaporTheme.ink)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(VaporTheme.rule))
+                        .accessibilityIdentifier("vapor.icon.tooltip")
+                }
+                .task(id: held) {
+                    guard held else { return }
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    held = false
+                }
+        } else {
+            button
+        }
+    }
+}
+
+struct IOSBackButton: View {
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: "chevron.backward").accessibilityHidden(true)
+                Text("Back")
+            }
+        }
+        .buttonStyle(.ios(.ghost))
     }
 }
 
@@ -168,7 +210,11 @@ struct IOSSheetHeader<Action: View>: View {
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
                 HStack {
-                    Button(cancelTitle, action: onCancel).buttonStyle(.ios(.ghost))
+                    if cancelTitle == "Back" {
+                        IOSBackButton(action: onCancel)
+                    } else {
+                        Button(cancelTitle, action: onCancel).buttonStyle(.ios(.ghost))
+                    }
                     Spacer()
                     action()
                 }
