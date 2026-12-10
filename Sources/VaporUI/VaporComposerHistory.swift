@@ -9,6 +9,10 @@ public struct VaporComposerHistory: View {
     public typealias Loader = @MainActor (ComposerHistoryFilter, String?) async throws -> ComposerHistoryPage
     private let records: [TaskRecord]
     private let load: Loader?
+    public typealias Prepare = @MainActor () async throws -> ComposerSearchPreparation
+    private let prepare: Prepare?
+    @AppStorage("vapor.composer.search.similar-meaning") private var includeSimilarMeaning = false
+    @State private var usedVectors = false
     private let menus: VaporOverlayCoordinator
     private let slot: (String) -> Int?
     private let close: (() -> Void)?
@@ -31,12 +35,13 @@ public struct VaporComposerHistory: View {
     @State private var deviceRequest: DeviceRequest?
 
     public init(records: [TaskRecord], menus: VaporOverlayCoordinator, slot: @escaping (String) -> Int?,
-                close: (() -> Void)? = nil, load: Loader? = nil) {
+                close: (() -> Void)? = nil, prepare: Prepare? = nil, load: Loader? = nil) {
         self.records = records
         self.menus = menus
         self.slot = slot
         self.close = close
         self.load = load
+        self.prepare = prepare
     }
 
     private enum HistoryDays: String, CaseIterable {
@@ -102,6 +107,22 @@ public struct VaporComposerHistory: View {
                 }) { _, _ in filterLabel(time.rawValue) }
                 Spacer(minLength: 0)
             }
+            if !local, let prepare {
+                Toggle("Include similar wording", isOn: $includeSimilarMeaning)
+                    .toggleStyle(.switch)
+                    .font(VaporFont.regular(12))
+                    .help("Combine text matching with this Mac’s local embedding model.")
+                    .accessibilityIdentifier("vapor.composer.history.meaning")
+                if filter.similarMeaning {
+                    ComposerSearchPreparationView(prepare: prepare) {
+                        requestedCursor = nil
+                        retry += 1
+                    }
+                }
+                if filter.similarMeaning && !filter.query.isEmpty && readyFor == filter && !failed {
+                    hint(usedVectors ? "Matched by text and meaning on this Mac." : "This search used text matching.")
+                }
+            }
             if time == .custom {
                 DatePicker("From", selection: $firstDate, displayedComponents: .date)
                     .onChange(of: firstDate) { _, new in
@@ -157,6 +178,9 @@ public struct VaporComposerHistory: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .onChange(of: prepare != nil && !local && includeSimilarMeaning, initial: true) { _, enabled in
+            filter.similarMeaning = enabled
+        }
         .onChange(of: filter) { _, _ in
             requestedCursor = nil
             expanded = nil
@@ -200,6 +224,7 @@ public struct VaporComposerHistory: View {
                 }
                 projects = page.projects
                 cursor = page.nextCursor
+                usedVectors = page.usedVectors
                 readyFor = wanted
             } catch {
                 guard !Task.isCancelled, filter == wanted, requestedCursor == after else { return }
