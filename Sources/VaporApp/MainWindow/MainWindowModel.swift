@@ -13,6 +13,7 @@ enum MainPane: Equatable {
     case pool
     case forum
     case sessions
+    case mission(MissionGridKey)
     case newSession
 }
 
@@ -53,6 +54,8 @@ enum MainWindowMetrics {
 @MainActor
 @Observable
 final class MainWindowModel {
+    let missionGrid = MissionGrid()
+    private(set) var selectedMissionScope: MissionGridScope?
     var showsMissions = false
     var missionSeed: TaskRecord?
     var showsSessionHistory = false
@@ -220,6 +223,20 @@ final class MainWindowModel {
         guard pendingSelection != nil else { return }
         pendingSelection = nil
         compactShowsDetail = false
+    }
+
+    func selectMission(_ key: MissionGridKey) {
+        cancelRename()
+        panelDelay?.cancel()
+        selection = nil
+        pendingSelection = nil
+        selectedMissionScope = missionGrid.scope
+        pane = .mission(key)
+        compactShowsDetail = true
+    }
+
+    func gridHasMissions(_ store: PoolStore) -> Bool {
+        missionGrid.scope == MissionGridScope(store) && !missionGrid.rows.isEmpty
     }
 
     /// Opens the panel on the selected cell without waiting.
@@ -453,6 +470,7 @@ final class MainWindowModel {
         }
         if compactShowsDetail {
             compactShowsDetail = false
+            if case .mission = pane { pane = .sessions }
             selection = nil
             pendingSelection = nil
             return true

@@ -96,6 +96,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             store.pendingRename = nil
         } else if let pane {
             switch pane {
+            case .mission(let key): model.selectMission(key)
             case .newSession: model.showNewSession(store: store)
             case .pool: model.showPool()
             case .forum: model.showForum()
@@ -177,7 +178,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         DispatchQueue.main.async { [weak self, weak window] in
             guard let self, let window, window.isVisible else { return }
             let showsComposer = self.model.pane == .newSession
-                || (self.model.pane == .sessions && self.store.state.filteredTasks.isEmpty)
+                || (self.model.pane == .sessions && self.store.state.filteredTasks.isEmpty && !self.model.gridHasMissions(self.store))
             if showsComposer, self.store.isConnected {
                 self.store.promptFocusRequest &+= 1
             } else if window.firstResponder is NSTextView {
@@ -395,9 +396,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     private var paneKind: MainWindowKeys.Pane {
         switch model.pane {
+        case .mission: return .mission
         case .sessions:
             // With no sessions the sessions pane shows the composer.
-            return store.state.filteredTasks.isEmpty ? .newSession : .sessions
+            return store.state.filteredTasks.isEmpty && !model.gridHasMissions(store) ? .newSession : .sessions
         case .newSession: return .newSession
         case .pool: return .pool
         case .forum: return .forum

@@ -13,6 +13,7 @@ public enum MainWindowKeys {
         case settings
         case pool
         case forum
+        case mission
         case sessions
         case newSession
     }

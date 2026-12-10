@@ -159,6 +159,15 @@ final class MissionWorkspaceModel {
         try await showDetail(mission)
     }
 
+    func openFromGrid(_ id: String) async throws {
+        guard let host else { throw VaporClientError.invalidResponse }
+        pending = try await journal.pending(client.mode, host: host)
+        try Task.checkCancellation()
+        do { try await open(id) } catch VaporClientError.httpError(404, _) {
+            alert = "This Mission is unavailable on the selected host."
+        }
+    }
+
     private func showDetail(_ mission: VaporMission) async throws {
         let host = mission.host
         adopt(mission)

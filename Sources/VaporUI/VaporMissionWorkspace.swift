@@ -10,17 +10,19 @@ public struct VaporMissionWorkspace: View {
     private let projects: [ProjectInfo]
     private let online: Bool
     private let seed: TaskRecord?
+    private let initialMission: String?
     private let close: () -> Void
     private let openSession: (TaskRecord) -> Void
     @State private var target: String?
 
     public init(client: VaporClient, hosts: [HostSummary], host: String?, projects: [ProjectInfo], online: Bool,
-                seed: TaskRecord?, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
+                seed: TaskRecord?, initialMission: String? = nil, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
         self.client = client
         self.hosts = hosts
         self.projects = projects
         self.online = online
         self.seed = seed
+        self.initialMission = initialMission
         self.close = close
         self.openSession = openSession
         self._target = State(initialValue: host ?? seed?.hostId ?? (hosts.count == 1 ? hosts[0].hostId : nil))
@@ -31,7 +33,7 @@ public struct VaporMissionWorkspace: View {
             // The iPhone draws its own header (back, title, host) above this view.
             #if !os(iOS)
             HStack {
-                Button("Back to sessions", action: close).buttonStyle(VaporActionButtonStyle(variant: .secondary))
+                Button(initialMission == nil ? "Back to sessions" : "Close Mission", action: close).buttonStyle(VaporActionButtonStyle(variant: .secondary))
                 Spacer()
                 if let hostName = hosts.first(where: { $0.hostId == target })?.name {
                     Text(hostName).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
@@ -49,7 +51,7 @@ public struct VaporMissionWorkspace: View {
             } else {
                 MissionPageView(client: client, host: target, projects: projects.filter {
                     $0.hostId == target || (!client.mode.isCloudRelay && $0.hostId == nil)
-                }, seed: seed, openSession: openSession)
+                }, seed: seed, initialMission: initialMission, openSession: openSession)
                 .id(ForumConnection(mode: client.mode, hostId: target))
             }
             Spacer(minLength: 0)
@@ -63,17 +65,19 @@ struct MissionPageView: View {
     @State var model: MissionWorkspaceModel
     let projects: [ProjectInfo]
     let seed: TaskRecord?
+    var initialMission: String?
     let openSession: (TaskRecord) -> Void
     var localSeed = false
     var frozen = false
     @State private var menus = VaporOverlayCoordinator()
     @Environment(\.scenePhase) private var scenePhase
 
-    init(client: VaporClient, host: String?, projects: [ProjectInfo], seed: TaskRecord?, openSession: @escaping (TaskRecord) -> Void) {
+    init(client: VaporClient, host: String?, projects: [ProjectInfo], seed: TaskRecord?, initialMission: String? = nil, openSession: @escaping (TaskRecord) -> Void) {
         self.localSeed = !client.mode.isCloudRelay
         self._model = State(initialValue: MissionWorkspaceModel(client: client, host: host))
         self.projects = projects
         self.seed = seed
+        self.initialMission = initialMission
         self.openSession = openSession
     }
 
@@ -95,11 +99,18 @@ struct MissionPageView: View {
                 }
                 if let pending = model.pending {
                     Text("Awaiting confirmation from the host for " + pending.action.kind.rawValue.replacingOccurrences(of: "_", with: " ") + " · " + pending.missionId).textSelection(.enabled)
-                    action("Retry the same change") { model.retry() }
+                    if initialMission == nil || initialMission == pending.missionId {
+                        action("Retry the same change") { model.retry() }
+                    }
                 }
                 Group {
                     switch model.screen {
-                    case .list: list
+                    case .list:
+                        if let initialMission {
+                            if !model.busy {
+                                action("Reload Mission") { model.work { try await model.openFromGrid(initialMission) } }
+                            }
+                        } else { list }
                     case .detail: if let m = model.current { detail(m) }
                     case .editor: editor
                     }
@@ -115,6 +126,10 @@ struct MissionPageView: View {
         .onAppear {
             guard !frozen else { return }
             model.work {
+                if let initialMission {
+                    try await model.openFromGrid(initialMission)
+                    return
+                }
                 try await model.list()
                 if model.pending == nil, let seed {
                     if seed.hostId == model.host || (localSeed && seed.hostId == nil) {
@@ -185,7 +200,7 @@ struct MissionPageView: View {
 
     @ViewBuilder private func detail(_ m: VaporMission) -> some View {
         HStack {
-            action("All Missions") { model.work { try await model.list() } }
+            if initialMission == nil { action("All Missions") { model.work { try await model.list() } } }
             action("Refresh") { model.work { try await model.open(m.id) } }
         }
         HStack(spacing: 8) {

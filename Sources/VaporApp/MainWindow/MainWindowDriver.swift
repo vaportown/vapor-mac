@@ -166,6 +166,7 @@ final class MainWindowDriver {
         let window = controller.window
         let selected = model.selectedTask(store)
         let pane: String = switch model.pane {
+        case .mission: "mission"
         case .sessions: "sessions"
         case .newSession: "newSession"
         case .pool: "pool"
