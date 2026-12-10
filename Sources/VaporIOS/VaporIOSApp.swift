@@ -48,7 +48,7 @@ struct VaporIOSApp: App {
             .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceSuspended).receive(on: RunLoop.main)) {
                 store.handleReplicaSuspension($0)
             }
-            .preferredColorScheme(.dark)
+            .vaporAppearance()
             .tint(VaporTheme.accent)
             .allowsHitTesting(!store.isPreview)
             .onAppear {

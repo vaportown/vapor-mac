@@ -58,6 +58,8 @@ final class MenuSearchRedrawTests: XCTestCase {
                 .preferredColorScheme(.dark)
         )
         view.frame = frame
+        // Theme colors resolve against the AppKit appearance, as in the app's windows.
+        view.appearance = NSAppearance(named: .darkAqua)
         let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
         return (window, view)

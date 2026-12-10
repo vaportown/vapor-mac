@@ -1,0 +1,1 @@
+- Vapor for Mac and Vapor for iOS offer vapor.town's palettes (Catppuccin, Gruvbox, Rosé Pine, Tokyo Night and Paper) in Light, Dark or System mode. Pick one under Appearance in Settings (General on the Mac). The choice is saved on each device. The default is Paper, following the system's light or dark setting.

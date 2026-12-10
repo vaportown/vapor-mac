@@ -203,6 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             readyForPageLinks = true
             if let link = pendingPageLink { pendingPageLink = nil; openPage(link) }
         }
+        NSApp.appearance = VaporAppearanceModel.shared.appearance
         if NotificationManager.isBundledApp {
             let delegate = UpdaterDelegate(store: store, gate: updateGate)
             delegate.onInstall = { [weak self] in
@@ -674,8 +675,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             defer: false
         )
         window.title = "Vapor Dogfood"
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(red: 0.118, green: 0.122, blue: 0.133, alpha: 1.0)
+        window.backgroundColor = VaporTheme.panelNSColor
         window.contentViewController = hostingController
         window.setContentSize(size)
         window.center()
@@ -1006,6 +1006,5 @@ struct RootPopoverView: View {
         .onChange(of: store.page) { _, _ in
             overlayCoordinator.dismiss()
         }
-        .preferredColorScheme(.dark)
     }
 }

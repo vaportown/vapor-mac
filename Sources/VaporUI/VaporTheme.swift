@@ -3,6 +3,9 @@
 
 import os
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 import VaporMacCore
 
 // MARK: - Cross-Platform Monospace Font Registry (Zero AppKit/UIKit Imports)
@@ -126,64 +129,71 @@ public enum VaporTheme {
               green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
     }
 
-    // MARK: - Surface Palette (Aligned with vapor.town --black #121212 / --dark #232323)
+    // MARK: - Surface Palette
+    // The person's vapor.town palette (`VaporAppearanceModel`), named after the site's tokens.
+    // Each color resolves to the palette's light or dark value when drawn.
 
-    /// Primary panel surface (`#141414`)
-    public static let panelBg = color(VaporSurfaceTokens.panel)
-    /// Footer bar deeper obsidian (`#101010`)
-    public static let footerBg = color(VaporSurfaceTokens.footer)
-    /// Recessed search/dispatch input & control pill fill (`#1c1c1c`)
-    public static let fieldBg = color(VaporSurfaceTokens.field)
-    /// Recessed inset callout box (`#181818`)
-    public static let calloutBg = color(VaporSurfaceTokens.callout)
-    /// Flat row hover fill (`#222222`)
-    public static let rowHover = color(VaporSurfaceTokens.rowHover)
-    /// Active tab / selected pill fill (`#252525`)
-    public static let tabActiveBg = color(VaporSurfaceTokens.selection)
-    /// Keycap fill (`#1d1d1d`)
-    public static let keycapBg = color(VaporSurfaceTokens.keycap)
-    /// Elevated floating custom menu surface (`#1b1b1b`)
-    public static let menuBg = color(VaporSurfaceTokens.menu)
+    private static var current: VaporThemeColors { VaporAppearanceModel.shared.colors }
 
-    // MARK: - Warm Paper-White Structural Rules (`#f2f2f0` alpha ramp)
+    /// Primary panel surface (`--black`)
+    public static var panelBg: Color { current.panel }
+    /// Footer bar, the deepest surface (`--page`)
+    public static var footerBg: Color { current.footer }
+    /// Recessed search/dispatch input & control pill fill (`--dark`)
+    public static var fieldBg: Color { current.field }
+    /// Recessed inset callout box (`--surface-overlay`)
+    public static var calloutBg: Color { current.callout }
+    /// Flat row hover fill (`--paper`)
+    public static var rowHover: Color { current.rowHover }
+    /// Active tab / selected pill fill (`--light`)
+    public static var tabActiveBg: Color { current.selection }
+    /// Keycap fill (`--dark`)
+    public static var keycapBg: Color { current.keycap }
+    /// Elevated floating custom menu surface (`--paper`)
+    public static var menuBg: Color { current.menu }
 
-    private static let paperWhite = color(VaporSurfaceTokens.paper)
+    // MARK: - Structural Rules (ink alpha ramp)
 
-    public static let hoverFill = paperWhite.opacity(0.06)
-    public static let pressFill = paperWhite.opacity(0.11)
-    public static let panelRim = paperWhite.opacity(0.12)
-    public static let menuRim = paperWhite.opacity(0.14)
-    public static let focusRing = paperWhite.opacity(0.24)
-    public static let keycapStroke = paperWhite.opacity(0.13)
+    public static var hoverFill: Color { ink.opacity(0.06) }
+    public static var pressFill: Color { ink.opacity(0.11) }
+    public static var panelRim: Color { ink.opacity(0.12) }
+    public static var menuRim: Color { ink.opacity(0.14) }
+    public static var focusRing: Color { ink.opacity(0.24) }
+    public static var keycapStroke: Color { ink.opacity(0.13) }
 
-    /// Crisp horizontal section divider (`#f2f2f0` @ 10%)
-    public static let rule = paperWhite.opacity(0.10)
-    /// Subtle inset row hairline (`#f2f2f0` @ 6%)
-    public static let ruleSubtle = paperWhite.opacity(0.06)
-    /// Meter track background (`#f2f2f0` @ 8%)
-    public static let meterTrack = paperWhite.opacity(0.08)
+    /// Crisp horizontal section divider (ink @ 10%)
+    public static var rule: Color { ink.opacity(0.10) }
+    /// Subtle inset row hairline (ink @ 6%)
+    public static var ruleSubtle: Color { ink.opacity(0.06) }
+    /// Meter track background (ink @ 8%)
+    public static var meterTrack: Color { ink.opacity(0.08) }
 
-    // MARK: - Ink Hierarchy (`vapor.town` --ink-light #f2f2f0)
+    // MARK: - Ink Hierarchy (`--ink-light`)
 
-    /// Primary ink (`#f2f2f0`)
-    public static let ink = paperWhite
-    /// Calm secondary ink (`#f2f2f0` @ 66%)
-    public static let inkMuted = paperWhite.opacity(0.66)
-    /// Placeholder / micro-label ink (`#f2f2f0` @ 40%)
-    public static let inkSubtle = paperWhite.opacity(0.40)
+    /// Primary ink
+    public static var ink: Color { current.ink }
+    /// Calm secondary ink (ink @ 66%)
+    public static var inkMuted: Color { ink.opacity(0.66) }
+    /// Placeholder / micro-label ink (ink @ 40%)
+    public static var inkSubtle: Color { ink.opacity(0.40) }
 
-    // MARK: - Semantic & Provider Accents (100% vapor.town vapor.css)
+    // MARK: - Semantic Accents
 
     /// Rex status blue (`#3b82f6`)
     public static let rexBlue = color(VaporSurfaceTokens.rexBlue)
-    /// Vapor terracotta accent (`#e85d2a`)
-    public static let accent = color(VaporSurfaceTokens.accent)
-    /// Emerald OK (`#2fa36b`)
-    public static let ok = color(VaporSurfaceTokens.ok)
-    /// Amber warn (`#d49b27`)
-    public static let warn = color(VaporSurfaceTokens.warn)
-    /// Crimson error (`#d94b3d`)
-    public static let err = color(VaporSurfaceTokens.error)
+    /// The palette's accent (`--accent`)
+    public static var accent: Color { current.accent }
+    /// Ink on an accent fill (`--accent-ink`)
+    public static var accentInk: Color { current.accentInk }
+    public static var ok: Color { current.ok }
+    public static var warn: Color { current.warn }
+    public static var err: Color { current.err }
+
+    #if os(macOS)
+    /// The panel and ink for AppKit (window backgrounds, scrollers).
+    public static var panelNSColor: NSColor { current.panelNS }
+    public static var inkNSColor: NSColor { current.inkNS }
+    #endif
 
     // MARK: - 6-Slot Perceptual Provider Color Space (3 Active + 3 Reserved Future Slots)
     // Calibrated in perceptual OKLCH (~60° hue spacing on `#141414` obsidian, orthogonal to ok/warn/err).
