@@ -1,0 +1,1 @@
+- Vapor for Mac shows both Vapor Pro prices vapor.town reports from Stripe (monthly and annual) beside the upgrade button, mentions the 30-day free trial only to vapor.town sign-ins that can still start one, and reads "Upgrade to Vapor Pro" with no amount until billing status loads.

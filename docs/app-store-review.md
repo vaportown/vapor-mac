@@ -6,10 +6,10 @@ Vapor for iOS is a free, login-required companion to Vapor for Mac. It sells not
 
 > Vapor for iOS is a companion to the Vapor app on macOS: it needs Vapor installed and signed in on a Mac, and its first screen says so. It shows the AI coding sessions and usage quotas of the person's own Macs, and lets them start a session on a Mac, through the vapor.town relay. The app requires an existing vapor.town account, created on the vapor.town website rather than in the app, and the app offers no purchase.
 >
-> Demo sign-in: sign in with the button on the first screen. The app shows a short code and opens vapor.town/device. Sign in there with the demo email below (a one-time link is sent to that inbox, which the reviewer can read at the address below), then approve the code. The demo vapor.town account has Cloud Relay and a demo Mac that stays online, so Sessions, Pool, and Forum show live data.
+> Demo sign-in: tap "Sign in with vapor.town" on the first screen. The app shows a short pairing code and opens the vapor.town device page in a Safari sheet with that code filled in. On that page, open "Have a review code?" below the email field, enter the demo email and the review code below, and tap "Sign in with review code". No email is sent. Then tap "Approve device"; the app finishes pairing by itself within a few seconds. The demo vapor.town account has Vapor Pro and an always-online host named "Demo Mac", so Sessions, Pool, and Forum show live data, and starting a session, holding a harness, or answering in the Forum works against it.
 >
-> - Demo email: `<owner fills in>`
-> - Demo inbox or sign-in instructions: `<owner fills in>`
+> - Demo email: `appreview@vapor.town`
+> - Review code: entered in App Store Connect's review notes by the owner (also in the password field of App Review information)
 >
 > Deleting the vapor.town account: open Settings and tap the delete button at the bottom. The person types their email to confirm; the app calls vapor.town, which deletes the vapor.town account and its data, ends any subscription, and signs out every device.
 >
@@ -17,9 +17,10 @@ Vapor for iOS is a free, login-required companion to Vapor for Mac. It sells not
 
 ## Owner work before the first submission
 
-- vaportown#184 (merged) provides the deletion endpoint that accepts the device token and `client=ios` on the device page. Confirm it is deployed before submitting.
-- Create the demo vapor.town account with an active (comped) Vapor Pro entitlement, and keep a demo Mac running `vapord` paired to it so the relay has a reachable host. The entitlement must stay active through review; a trial that ends mid-review gets the app rejected.
-- Give App Review a way to finish the magic-link or passkey sign-in on vapor.town (a shared inbox, or a demo sign-in path the vaportown side provides). Fill both placeholders above.
+- Done: vaportown#184 (vapor.town account deletion with the device token and `client=ios`, trials, and the annual plan) and vaportown#192 (review-code sign-in) are merged and deployed to vapor.town.
+- Done: the review sign-in is configured in vaportown's `production` environment. `APP_REVIEW_EMAIL` is `appreview@vapor.town`, and `APP_REVIEW_CODE_SHA256` holds the digest of the review code. That address gets Vapor Pro from this setting alone, with no Stripe subscription that could lapse mid-review, and the relay shows it a built-in "Demo Mac" host, so no real Mac has to stay online. vaportown's `docs/app-review-demo.md` describes the demo data and how to rotate or turn off the code.
+- In App Store Connect, under App Review information, turn on "Sign-in required", enter `appreview@vapor.town` as the user name, and enter the review code as the password. The review code is entered in App Store Connect's review notes by the owner; it is never written in this repository. Paste the notes above into the Notes field.
+- Before each submission, sign in once with the review code on vapor.town/device (or `/auth`) to confirm the code matches its digest. Five wrong attempts from one network address lock that address out for 15 minutes.
 - The App Store Connect record exists ("Vapor for iOS", app 6845132635). Set `CompanionAppStore.appID` in `Sources/VaporMacCore/CompanionAppStore.swift` to `6845132635` once the listing is live, so the update-required screen links to it. Until then that screen names the App Store without a button.
 - Confirm the App ID has Push Notifications and the App Group `group.com.hraness.models` enabled, matching `ios/VaporIOS.entitlements`.
 - Fill the App Privacy questionnaire to match `ios/PrivacyInfo.xcprivacy`: Email Address, User ID, and Other User Content for app functionality; Crash Data, Performance Data, Product Interaction, and User ID for analytics. All are linked to the user only while signed in, and none are used for tracking. The analytics types assume the iOS telemetry work (contracts C1 and C2) ships in the same build; if it does not, remove Crash Data, Performance Data, and Product Interaction, and drop Analytics from User ID, before submitting.

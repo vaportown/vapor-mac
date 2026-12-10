@@ -72,7 +72,19 @@
     "currentPeriodEndMs": null,
     "cancelAtPeriodEnd": false,
     "priceMonthlyUsd": 10,
-    "configured": true
+    "configured": true,
+    "trialEligible": true,
+    "trialEndsAtMs": null,
+    "interval": null,
+    "graceEndsAtMs": null,
+    "plans": [
+      {
+        "id": "monthly",
+        "interval": "month",
+        "amountCents": 1000,
+        "currency": "usd"
+      }
+    ]
   },
   "relayHealth": {
     "status": "ok",

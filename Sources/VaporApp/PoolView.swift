@@ -66,8 +66,9 @@ struct PoolView: View {
 
             if store.state.subscriptionRequired {
                 VaporUpgradeBanner(
+                    message: CloudBillingStatus.upgradeMessage(for: store.cloudBilling),
                     upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL,
-                    actionTitle: store.cloudBilling?.upgradeTitle ?? "Upgrade"
+                    actionTitle: CloudBillingStatus.upgradeTitle(for: store.cloudBilling)
                 ) {
                     let url = store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
                     NSWorkspace.shared.open(url)
