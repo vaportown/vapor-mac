@@ -1,0 +1,1 @@
+- Pin Missions and drag them into your preferred order in the session grid. You can also use Move earlier and Move later in a cell’s menu. The app remembers the order on this Mac.

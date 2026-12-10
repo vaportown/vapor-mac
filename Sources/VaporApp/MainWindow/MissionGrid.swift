@@ -1,7 +1,9 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import CoreTransferable
 import Foundation
+import UniformTypeIdentifiers
 import Observation
 import VaporMacCore
 
@@ -9,9 +11,20 @@ struct MissionGridKey: Hashable {
     let host: String
     let id: String
 
+    var subject: String { "mission/" + host + "/" + id }
+
     init(_ mission: VaporMission) {
         host = mission.host
         id = mission.id
+    }
+}
+
+struct MissionGridDrag: Codable, Transferable {
+    let window: UUID
+    let subject: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: UTType(exportedAs: "town.vapor.mission-grid-placement")).visibility(.ownProcess)
     }
 }
 
@@ -61,11 +74,67 @@ final class MissionGrid {
     private(set) var failed = false
     private(set) var busy = false
     private var request = UUID()
+    private var marks = MissionGridMarks()
+    private let marksDirectory: URL?
+    private var marksFile: URL?
+    private(set) var placementError: String?
+    private(set) var dragScope = UUID()
+
+    init(marksDirectory: URL? = nil) { self.marksDirectory = marksDirectory }
+
+    func isPinned(_ key: MissionGridKey) -> Bool { marks.pinned(key.subject) }
+
+    func togglePin(_ key: MissionGridKey, scope: UUID) {
+        guard scope == dragScope else { return }
+        _ = move(key.subject, onto: nil)
+    }
+
+    func drop(_ dragged: MissionGridDrag, on target: MissionGridKey) -> Bool {
+        guard dragged.window == dragScope else { return false }
+        return move(dragged.subject, onto: target.subject)
+    }
+
+    func step(_ key: MissionGridKey, by delta: Int, scope: UUID) {
+        guard scope == dragScope else { return }
+        let group = rows.map(\.gridKey).filter { isPinned($0) == isPinned(key) }
+        guard let index = group.firstIndex(of: key), group.indices.contains(index + delta) else { return }
+        _ = move(key.subject, onto: group[index + delta].subject)
+    }
+
+    private func move(_ subject: String, onto target: String?) -> Bool {
+        let visible = rows
+        var moved = false
+        do {
+            if let marksFile {
+                marks = try MissionGridMarks.update(marksFile) { current in
+                    moved = current.move(subject, onto: target, rows: visible)
+                    return moved
+                }
+            } else { moved = marks.move(subject, onto: target, rows: visible) }
+            placementError = nil
+            rows = marks.arrange(visible)
+            return moved
+        } catch {
+            placementError = "Mission order could not be saved on this Mac. Try again."
+            return false
+        }
+    }
 
     func load(_ source: MissionGridScope, nextPage: Bool = false, read: @escaping Read) async {
         if nextPage && (busy || source != scope || more.isEmpty) { return }
         let id = UUID()
         request = id
+        if source.mode != scope?.mode {
+            dragScope = UUID()
+            marksFile = marksDirectory.map { MissionGridMarks.file(in: $0, mode: source.mode) }
+            do {
+                marks = try marksFile.map(MissionGridMarks.load) ?? MissionGridMarks()
+                placementError = nil
+            } catch {
+                marks = MissionGridMarks()
+                placementError = "Mission order could not be read on this Mac."
+            }
+        }
         if source != scope {
             rows = []
             more = [:]
@@ -96,7 +165,7 @@ final class MissionGrid {
             }
         }
         guard !Task.isCancelled, request == id else { return }
-        rows = combined.sorted { ($0.host, $0.id) < ($1.host, $1.id) }
+        rows = marks.arrange(combined)
         more = pending
         failed = hadFailure
     }

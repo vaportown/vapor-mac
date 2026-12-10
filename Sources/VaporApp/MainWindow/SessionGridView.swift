@@ -102,6 +102,8 @@ struct SessionGridView: View {
     /// spec[impl mission.grid.section]
     private func missionSection(_ missions: [VaporMission], columns: Int, density: GridDensity) -> some View {
         let grid = model.missionGrid
+        let actionScope = grid.dragScope
+        let isLocal = !store.connectionMode.isCloudRelay
         return VStack(alignment: .leading, spacing: 6) {
             VaporSectionHeader("Missions") {
                 Button(grid.failed ? "Retry" : "Refresh") { model.refreshMissions() }
@@ -110,17 +112,30 @@ struct SessionGridView: View {
             if grid.failed {
                 Text("Some Missions could not be read from their host.").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
             }
+            if let error = grid.placementError {
+                Text(error).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.warn)
+            }
             LazyVGrid(columns: Array(repeating: SwiftUI.GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
                 ForEach(missions, id: \.gridKey) { mission in
-                    let host = store.client.mode.isCloudRelay ? store.state.hosts.first { $0.hostId == mission.host }?.name ?? mission.host : nil
-                    let isLocal = !store.client.mode.isCloudRelay
+                    let host = isLocal ? nil : store.state.hosts.first { $0.hostId == mission.host }?.name ?? mission.host
                     let manager = mission.activeRunId.flatMap { id in
                         store.state.tasks.first { $0.id == id && ($0.hostId == mission.host || (isLocal && $0.hostId == nil)) }
                     }
                     VaporMissionCell(mission, host: host, density: density, selected: model.pane == .mission(mission.gridKey),
-                                     managerModel: manager?.model, needsYou: manager?.needsYou == true) {
+                                     pinned: grid.isPinned(mission.gridKey), managerModel: manager?.model, needsYou: manager?.needsYou == true) {
                         model.selectMission(mission.gridKey)
                     }
+                    .draggable(MissionGridDrag(window: actionScope, subject: mission.gridKey.subject))
+                    .dropDestination(for: MissionGridDrag.self) { dragged, _ in
+                        guard let first = dragged.first else { return false }
+                        return grid.drop(first, on: mission.gridKey)
+                    }
+                    .vaporContextMenu(id: mission.gridKey.subject, coordinator: overlayCoordinator, minWidth: 170) {
+                        missionActions(mission.gridKey, scope: actionScope)
+                    }
+                    .accessibilityAction(named: grid.isPinned(mission.gridKey) ? "Unpin" : "Pin") { grid.togglePin(mission.gridKey, scope: actionScope) }
+                    .accessibilityAction(named: "Move earlier") { grid.step(mission.gridKey, by: -1, scope: actionScope) }
+                    .accessibilityAction(named: "Move later") { grid.step(mission.gridKey, by: 1, scope: actionScope) }
                 }
             }
             if !grid.more.isEmpty {
@@ -129,6 +144,16 @@ struct SessionGridView: View {
             }
         }
         .accessibilityIdentifier("vapor.grid.missions")
+    }
+
+    private func missionActions(_ key: MissionGridKey, scope: UUID) -> [VaporMenuItem] {
+        let grid = model.missionGrid
+        let pin = grid.isPinned(key)
+        let group = grid.rows.map(\.gridKey).filter { grid.isPinned($0) == pin }
+        var actions = [VaporMenuItem(id: "pin", title: pin ? "Unpin" : "Pin", glyph: .pin) { grid.togglePin(key, scope: scope) }]
+        if key != group.first { actions.append(VaporMenuItem(id: "earlier", title: "Move earlier") { grid.step(key, by: -1, scope: scope) }) }
+        if key != group.last { actions.append(VaporMenuItem(id: "later", title: "Move later") { grid.step(key, by: 1, scope: scope) }) }
+        return actions
     }
 
     private func loadMoreMissions() {
