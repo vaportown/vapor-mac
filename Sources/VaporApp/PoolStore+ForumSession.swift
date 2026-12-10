@@ -12,6 +12,20 @@ struct ForumSessionTarget: Equatable {
     let project: String
     let cwd: String
 
+    @MainActor
+    func readLocation(using client: VaporClient, runCLI: @MainActor ([String], DaemonEndpoint) async throws -> Data = CloudHostLinker.runInstalledCLI) async throws -> ForumPostLocation {
+        guard client.mode == connection.mode, ForumPostReference.accepts(postID) else { throw VaporClientError.invalidURL }
+        switch client.mode {
+        case .cloudRelay:
+            return try await client.fetchPairedForumPostLocation(id: postID, project: project, hostId: host)
+        case .local(let endpoint):
+            // The CLI owns local authorization. Never direct its credential at a custom endpoint.
+            guard endpoint == .defaultLocal else { throw VaporClientError.invalidURL }
+            let data = try await runCLI(["forum", "show", "post/" + postID, "--location-json"], endpoint)
+            return try JSONDecoder().decode(ForumPostLocation.self, from: data)
+        }
+    }
+
     var request: DispatchRequest {
         DispatchRequest(prompt: "The person asked for this in Forum: run `vapor forum show post/\(postID)`",
                         project: project, cwd: cwd, hostId: host)
@@ -77,7 +91,7 @@ extension PoolStore {
         // Verify both the host's reader and the exact working folder before spending fuel.
         // A daemon without the reader cannot give the new session the referenced post.
         do {
-            async let read = destination.fetchForumPost(id: target.postID, project: target.project, hostId: target.host)
+            async let read = target.readLocation(using: destination)
             async let catalog = destination.fetchProjects()
             let (stored, projects) = try await (read, catalog)
             guard !Task.isCancelled, forumSessionConfirmation == confirmation else { return }

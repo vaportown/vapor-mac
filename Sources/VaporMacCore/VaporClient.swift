@@ -783,8 +783,8 @@ public struct VaporClient: Sendable {
         try await executeDecoded(buildForumThreadsRequest(project: project, hostId: hostId))
     }
 
-    public func fetchForumPost(id: String, project: String, hostId: String) async throws -> HostedForumPost {
-        guard ForumPostReference.accepts(id), !project.isEmpty, !hostId.isEmpty else {
+    public func fetchPairedForumPostLocation(id: String, project: String, hostId: String) async throws -> ForumPostLocation {
+        guard mode.isCloudRelay, ForumPostReference.accepts(id), !project.isEmpty, !hostId.isEmpty else {
             throw VaporClientError.invalidURL
         }
         return try await sendDecoded(method: "GET", path: "/v1/forum/posts/\(id)",

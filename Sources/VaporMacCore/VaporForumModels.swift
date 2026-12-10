@@ -75,10 +75,17 @@ public enum ForumPostReference {
     }
 }
 
-/// The host attests which stored post the session can read through the Forum CLI.
-public struct HostedForumPost: Decodable, Sendable {
+/// The reader returns these coordinates for both the paired HTTP read and the local CLI read.
+public struct ForumPostLocation: Decodable, Sendable {
+    public struct Post: Decodable, Sendable {
+        public let id: String
+        public let threadId: String
+        public let project: String
+
+        enum CodingKeys: String, CodingKey { case id, project, threadId = "thread_id" }
+    }
     public let host: String
-    public let post: ForumPost
+    public let post: Post
 }
 
 public struct ForumQuestion: Codable, Equatable, Hashable, Identifiable, Sendable {

@@ -14,12 +14,21 @@ enum CloudHostLinker {
         try await sequence(token: token, endpoint: endpoint, unlink: true)
     }
 
-    private static func sequence(token: String, endpoint: DaemonEndpoint, unlink: Bool) async throws {
+    static func runInstalledCLI(arguments: [String], endpoint: DaemonEndpoint) async throws -> Data {
+        try await run(executable: installedCLI(), arguments: arguments, endpoint: endpoint)
+    }
+
+    private static func installedCLI() throws -> String {
         let candidates = LocalDaemonDiscovery.candidatePaths(homeDirectory: NSHomeDirectory())
             .map { URL(fileURLWithPath: $0).deletingLastPathComponent().appendingPathComponent("vapor").path }
         guard let executable = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
-            throw failure("Install the current Vapor CLI to connect this Mac.")
+            throw failure("Install the current Vapor CLI on this Mac.")
         }
+        return executable
+    }
+
+    private static func sequence(token: String, endpoint: DaemonEndpoint, unlink: Bool) async throws {
+        let executable = try installedCLI()
         struct Input: Encodable { let token: String }
         let payload = try JSONEncoder().encode(Input(token: token))
         let data = try await run(executable: executable, arguments: ["cloud", unlink ? "unlink" : "link", "--json-stdin"], input: payload, endpoint: endpoint)

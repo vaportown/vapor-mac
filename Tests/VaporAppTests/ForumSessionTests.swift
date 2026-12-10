@@ -42,13 +42,14 @@ private final class ForumFixture: URLProtocol, @unchecked Sendable {
         func serve(_ request: URLRequest) throws -> (Int, Data) {
             try lock.withLock {
                 let url = try XCTUnwrap(request.url)
+                guard request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture-token" else { return (401, Data()) }
                 let encoder = JSONEncoder()
                 switch url.path {
                 case "/v1/forum/snapshot":
                     let thread: [String: Any] = ["id": "thread-fixture", "project": "demo", "title": "Untrusted title",
                                                  "status": "open", "created_by": "agent/other", "created_at_secs": 1, "updated_at_secs": 1]
                     return (200, try JSONSerialization.data(withJSONObject: ["threads": [thread], "posts": [ForumFixture.storedPost],
-                                                                             "questions": [], "decisions": []]))
+                                                                             "tasks": [], "questions": [], "decisions": []]))
                 case "/v1/forum/posts/\(ForumFixture.postID)":
                     reads += 1
                     let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
@@ -109,12 +110,14 @@ final class ForumSessionTests: XCTestCase {
         configuration.protocolClasses = [ForumFixture.self]
         let session = URLSession(configuration: configuration)
         let store = PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_MAC_LOG_PATH": "/dev/null"],
+                              connectionModeOverride: .cloudRelay(baseURL: URL(string: "https://fixture.invalid")!, token: "fixture-token"),
                               locateRex: { nil })
         store.state.connection = .connected(hasInitialSnapshot: true)
         store.state.hosts = [ForumFixture.hostRow]
+        store.state.selectedHostId = ForumFixture.host
         store.state.projects = [ForumFixture.project]
         await store.openForum()
-        let post = try XCTUnwrap(store.forumSnapshot.posts.first)
+        let post = try XCTUnwrap(store.forumSnapshot.posts.first, store.notice?.message ?? "Missing fixture post")
         store.selectedForumThreadId = post.threadId
         return (store, session, post)
     }
@@ -178,6 +181,30 @@ final class ForumSessionTests: XCTestCase {
         await store.confirmForumSession(confirmation)
         XCTAssertEqual(ForumFixture.daemon.evidence().0.count, 1)
         XCTAssertTrue(store.notice?.message.contains("Check Sessions") == true)
+    }
+
+    @MainActor
+    func testLocalReaderRunsOnlyTheInstalledCLIForTheDefaultDaemon() async throws {
+        let post = ForumFixture.postID
+        for endpoint in [DaemonEndpoint.defaultLocal, DaemonEndpoint.parse("http://127.0.0.1:9999")!,
+                         DaemonEndpoint.parse("unix:///tmp/another-daemon")!, DaemonEndpoint.parse("https://fixture.invalid")!] {
+            let mode = RelayConnectionMode.local(endpoint)
+            let target = ForumSessionTarget(connection: ForumConnection(mode: mode, hostId: nil), host: ForumFixture.host,
+                                            postID: post, threadID: "thread-fixture", project: "demo", cwd: "/fixture/demo")
+            var ran = false
+            do {
+                let location = try await target.readLocation(using: VaporClient(mode: mode)) { arguments, actualEndpoint in
+                    ran = true
+                    XCTAssertEqual(arguments, ["forum", "show", "post/" + post, "--location-json"])
+                    XCTAssertEqual(actualEndpoint, .defaultLocal)
+                    return try JSONSerialization.data(withJSONObject: ["host": ForumFixture.host,
+                        "post": ["id": post, "thread_id": "thread-fixture", "project": "demo"]])
+                }
+                XCTAssertEqual(location.post.id, post)
+                XCTAssertEqual(endpoint, .defaultLocal)
+            } catch VaporClientError.invalidURL { XCTAssertNotEqual(endpoint, .defaultLocal) }
+            XCTAssertEqual(ran, endpoint == .defaultLocal)
+        }
     }
 
     func testOnlyWriterIDsCanEnterTheFixedPrompt() {
