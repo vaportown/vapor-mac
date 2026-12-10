@@ -1,0 +1,49 @@
+{
+  "clips": {
+    "de_de": {
+      "errors": 2,
+      "reference_words": 17,
+      "speech_evidence": true,
+      "timed_words": 16,
+      "wer": 0.11764705882352941
+    },
+    "en_us": {
+      "errors": 14,
+      "reference_words": 14,
+      "speech_evidence": false,
+      "timed_words": 0,
+      "wer": 1.0
+    },
+    "es_419": {
+      "errors": 0,
+      "reference_words": 9,
+      "speech_evidence": true,
+      "timed_words": 9,
+      "wer": 0.0
+    },
+    "fr_fr": {
+      "errors": 3,
+      "reference_words": 18,
+      "speech_evidence": true,
+      "timed_words": 19,
+      "wer": 0.16666666666666666
+    },
+    "it_it": {
+      "errors": 0,
+      "reference_words": 16,
+      "speech_evidence": true,
+      "timed_words": 15,
+      "wer": 0.0
+    }
+  },
+  "engine": {
+    "architecture": "arm64",
+    "model": "Cactus-Compute/whistle",
+    "os": "macOS 27.2.1",
+    "recognizer_source": "d21ce3372e8bcfa9d92f0f9b3138587f73c166ff",
+    "weights_sha256": "b6e02f048568ac5d01a2042556c658061e699acbc0aa2a1439f52f3d461dffeb"
+  },
+  "errors": 19,
+  "reference_words": 74,
+  "wer": 0.25675675675675674
+}
