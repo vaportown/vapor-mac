@@ -11,6 +11,7 @@ enum IOSPreviewScenario: String, CaseIterable {
     case onboarding
     case tasks
     case sessionRowActions = "session-row-actions"
+    case sessionArchive = "session-archive"
     case missionDetail = "mission-detail"
     case missionRecovery = "mission-recovery"
     case missionPoolUpdate = "mission-pool-update"
@@ -73,7 +74,7 @@ enum IOSPreview {
             connection: .connected(hasInitialSnapshot: true),
             accounts: [account(host: "studio"), account(host: "laptop")],
             tasks: [
-                task(id: "studio-review", host: "studio", title: "Review relay changes", state: .waiting,
+                task(id: "studio-review", host: "studio", title: "Review relay changes", state: scenario == .sessionArchive ? .idle : .waiting,
                      headline: "Waiting for your input on the relay review."),
                 task(id: "studio-build", host: "studio", title: "Build iOS companion", state: .working,
                      headline: "Checking the shared client and notification routes."),
@@ -128,7 +129,7 @@ enum IOSPreview {
             valid = store.selectedTab == .tasks && store.inspectedTaskIdentity == "studio:studio-review" && store.pushTaskId == nil
         case .onboarding:
             valid = !store.isSignedIn && store.state.accounts.isEmpty && store.errorMessage == nil
-        case .tasks, .sessionRowActions:
+        case .tasks, .sessionRowActions, .sessionArchive:
             valid = store.isSignedIn && store.billing?.isPro == true && store.state.hosts.count == 2
                 && store.state.filteredTasks.count == 2 && store.state.filteredTasks.allSatisfy { $0.hostId == "studio" }
         case .pool:

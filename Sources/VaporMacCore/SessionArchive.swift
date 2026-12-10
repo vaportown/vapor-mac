@@ -6,6 +6,15 @@ import Foundation
 public enum SessionArchiveAction: String, Codable, Sendable { case archive, stop }
 public enum SessionArchiveOutcome: String, Codable, Sendable { case working, closed, stopRequested = "stop_requested" }
 
+public extension TaskRecord {
+    /// The host may update state while a sheet is open, or another session may take its place.
+    func hasSameArchiveBinding(as other: TaskRecord) -> Bool {
+        hostIdentity == other.hostIdentity && createdAtSecs == other.createdAtSecs &&
+        sessionId == other.sessionId && pid == other.pid && rexSession == other.rexSession &&
+        rexWindow == other.rexWindow && rexBlock == other.rexBlock
+    }
+}
+
 struct SessionArchiveReply: Decodable { let outcome: SessionArchiveOutcome }
 
 struct SessionArchiveRequest: Encodable {

@@ -14,13 +14,18 @@ public struct PairedDeviceCache: Sendable {
     private static let limit = 4 * 1024 * 1024
 
     public init?(mode: RelayConnectionMode, root: URL? = nil) {
-        guard case .cloudRelay(let origin, let token) = mode, !token.isEmpty,
-              let root = root ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        guard let root = root ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first else { return nil }
+        self.init(mode: mode, directory: root.appendingPathComponent("Vapor/ConfirmedViews", isDirectory: true),
+                  domain: "town.vapor.device-cache.v1")
+    }
+
+    init?(mode: RelayConnectionMode, directory: URL, domain: String) {
+        guard case .cloudRelay(let origin, let token) = mode, !token.isEmpty else { return nil }
         let key = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: Data(token.utf8)),
-            salt: Data("town.vapor.device-cache.v1".utf8), info: Data(origin.absoluteString.utf8), outputByteCount: 32)
+            salt: Data(domain.utf8), info: Data(origin.absoluteString.utf8), outputByteCount: 32)
         self.key = key
         let dir = HMAC<SHA256>.authenticationCode(for: Data("directory".utf8), using: key).map { String(format: "%02x", $0) }.joined()
-        directory = root.appendingPathComponent("Vapor/ConfirmedViews/" + dir, isDirectory: true)
+        self.directory = directory.appendingPathComponent(dir, isDirectory: true)
     }
 
     private func url(_ name: String) -> URL {
@@ -29,42 +34,49 @@ public struct PairedDeviceCache: Sendable {
     }
 
     public func save<Value: Encodable & Sendable>(_ value: Value, name: String) {
-        Self.io.async {
-            do {
-                let data = try JSONEncoder().encode(value)
-                guard data.count <= Self.limit else { return }
-                let bytes = try AES.GCM.seal(data, using: key, authenticating: Data(name.utf8)).combined
-                guard let bytes else { return }
-                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-                #if os(iOS)
-                try bytes.write(to: url(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-                #else
-                try bytes.write(to: url(name), options: .atomic)
-                #endif
-            } catch {
-                // Offline cache writes never affect the confirmed live view.
-            }
+        Self.io.async { try? write(value, name: name) }
+    }
+
+    func write<Value: Encodable>(_ value: Value, name: String) throws {
+        let data = try JSONEncoder().encode(value)
+        guard data.count <= Self.limit else { throw CocoaError(.fileWriteOutOfSpace) }
+        guard let bytes = try AES.GCM.seal(data, using: key, authenticating: Data(name.utf8)).combined else {
+            throw CocoaError(.fileWriteUnknown)
         }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        #if os(iOS)
+        try bytes.write(to: url(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try bytes.write(to: url(name), options: .atomic)
+        #endif
     }
 
     public func load<Value: Decodable & Sendable>(_ type: Value.Type, name: String) async -> Value? {
         await withCheckedContinuation { continuation in
-            Self.io.async {
-                let target = url(name)
-                guard let size = try? target.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-                      size <= Self.limit + 64, let raw = try? Data(contentsOf: target),
-                      let box = try? AES.GCM.SealedBox(combined: raw),
-                      let clear = try? AES.GCM.open(box, using: key, authenticating: Data(name.utf8)) else {
-                    continuation.resume(returning: nil)
-                    return
-                }
-                continuation.resume(returning: try? JSONDecoder().decode(type, from: clear))
-            }
+            Self.io.async { continuation.resume(returning: try? read(type, name: name)) }
+        }
+    }
+
+    func read<Value: Decodable>(_ type: Value.Type, name: String) throws -> Value? {
+        let target = url(name)
+        do {
+            guard let size = try target.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                  size <= Self.limit + 64 else { throw CocoaError(.fileReadTooLarge) }
+            let box = try AES.GCM.SealedBox(combined: Data(contentsOf: target))
+            let clear = try AES.GCM.open(box, using: key, authenticating: Data(name.utf8))
+            return try JSONDecoder().decode(type, from: clear)
+        } catch let e as NSError where e.domain == NSCocoaErrorDomain && e.code == NSFileReadNoSuchFileError {
+            return nil
         }
     }
 
     public func clear() {
         Self.io.async { try? FileManager.default.removeItem(at: directory) }
+    }
+
+    func remove(_ name: String) throws {
+        do { try FileManager.default.removeItem(at: url(name)) }
+        catch let e as NSError where e.domain == NSCocoaErrorDomain && e.code == NSFileNoSuchFileError {}
     }
 }
 #endif

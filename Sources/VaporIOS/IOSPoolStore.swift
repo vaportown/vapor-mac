@@ -132,7 +132,11 @@ final class IOSPoolStore {
         self.modelPreference = .init()
         self.isPreview = true
         let config = URLSessionConfiguration.ephemeral
+        #if targetEnvironment(simulator)
+        config.protocolClasses = scenario == .sessionArchive ? [IOSArchiveJourneyReply.self] : [IOSPreviewNetworkBlocker.self]
+        #else
         config.protocolClasses = [IOSPreviewNetworkBlocker.self]
+        #endif
         self.session = URLSession(configuration: config)
         self.recorder = FlightRecorder()
         self.cloudToken = nil
@@ -414,13 +418,15 @@ final class IOSPoolStore {
     }
 
     /// Removes what this iPhone kept for the deleted account: confirmed views, the paired
-    /// replica, and device extensions. The Keychain token is gone already.
+    /// replica, archive marks and device extensions. The Keychain token is gone already.
     private func eraseLocalData(for mode: RelayConnectionMode) {
         PairedDeviceCache(mode: mode)?.clear()
         let suspension = replicaSuspension
         let recorder = recorder
         Task.detached {
             await suspension?.value
+            do { try await CompanionSessionArchive.shared.eraseLocalData(for: mode) }
+            catch { recorder.record(level: .warn, event: "ios_archive_erase_failed") }
             do { try PairedOfflineWorkspace.eraseLocalData(for: mode) }
             catch { recorder.record(level: .warn, event: "ios_local_data_erase_failed") }
         }
@@ -672,22 +678,6 @@ final class IOSPoolStore {
         } catch {
             if !Task.isCancelled, target.mode == client.mode { handleActionError(error) }
             return false
-        }
-    }
-
-    func dismissTask(_ task: TaskRecord) async {
-        let target = client
-        beginBusy()
-        defer { endBusy() }
-        do {
-            let resp = try await target.dismissTask(id: task.id, hostId: task.hostId)
-            guard !Task.isCancelled, target.mode == client.mode else { return }
-            if resp.dismissed {
-                recordTaskMutation()
-                PoolReducer.removeDismissedTask(state: &state, taskId: task.id, hostId: task.hostId)
-            }
-        } catch {
-            if !Task.isCancelled, target.mode == client.mode { handleActionError(error) }
         }
     }
 
