@@ -157,7 +157,6 @@ public struct VaporComposerHistory: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityIdentifier("vapor.composer.history")
         .onChange(of: filter) { _, _ in
             requestedCursor = nil
             expanded = nil

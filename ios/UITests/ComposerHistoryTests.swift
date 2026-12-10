@@ -17,9 +17,13 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
         editor.typeText("Unsent rehearsal note")
+        let hideKeyboard = app.buttons["Hide keyboard"]
+        XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 4))
+        hideKeyboard.tap()
         let search = app.textFields["vapor.composer.history.search"]
-        for _ in 0..<4 where !search.isHittable { app.swipeUp() }
-        XCTAssertTrue(search.exists)
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<4 where !search.isHittable { scroll.swipeUp() }
+        XCTAssertTrue(search.isHittable)
         search.tap()
         search.typeText("realy")
         let match = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Review relay changes")).firstMatch
