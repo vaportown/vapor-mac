@@ -348,7 +348,7 @@ final class PoolStore {
     private var feed = SurfaceFeed()
     private var wakeObserver: NSObjectProtocol?
     private var tickTask: Task<Void, Never>?
-    private var refreshTasksTask: Task<Void, Never>?
+    private(set) var refreshTasksTask: Task<Void, Never>?
     private var refreshBrowserTask: Task<Void, Never>?
     private var cloudAuthPollTask: Task<Void, Never>?
     private var cloudHostLinkTask: Task<Void, Error>?

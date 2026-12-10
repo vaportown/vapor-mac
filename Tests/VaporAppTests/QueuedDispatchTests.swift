@@ -50,7 +50,7 @@ final class QueuedDispatchTests: XCTestCase {
         let (store, session) = makeStore(succeeds: true)
         defer { session.invalidateAndCancel() }
 
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
 
         XCTAssertEqual(store.dispatchPrompt, "", "the composer clears on send")
         XCTAssertTrue(store.pendingDispatches.isEmpty, "the queued row became the session")
@@ -69,7 +69,7 @@ final class QueuedDispatchTests: XCTestCase {
         let (store, session) = makeStore(succeeds: false)
         defer { session.invalidateAndCancel() }
 
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
 
         XCTAssertEqual(store.dispatchPrompt, "")
         XCTAssertEqual(store.pendingDispatches.pending.count, 1)
@@ -79,14 +79,14 @@ final class QueuedDispatchTests: XCTestCase {
 
         // Retry sends the same prompt again and, accepted, links it in place.
         QueuedDispatchProtocol.fixture.setSucceeds(true)
-        await store.retryDispatch(row.id)
+        await store.retryAndWaitForRefresh(row.id)
         XCTAssertTrue(store.pendingDispatches.isEmpty)
         XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 2)
 
         // Edit puts a failed prompt back in an empty composer.
         QueuedDispatchProtocol.fixture.setSucceeds(false)
         store.dispatchPrompt = "fix the flaky test"
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         let failed = store.pendingDispatches.pending[0]
         store.editFailedDispatch(failed.id)
         XCTAssertTrue(store.pendingDispatches.isEmpty)
@@ -97,7 +97,7 @@ final class QueuedDispatchTests: XCTestCase {
     func testEditNeverOverwritesANewDraft() async {
         let (store, session) = makeStore(succeeds: false)
         defer { session.invalidateAndCancel() }
-        await store.dispatchTask()
+        await store.dispatchAndWaitForRefresh()
         store.dispatchPrompt = "something else"
         XCTAssertFalse(store.canEditFailedDispatch)
         XCTAssertFalse(store.editFailedDispatch(store.pendingDispatches.pending[0].id))

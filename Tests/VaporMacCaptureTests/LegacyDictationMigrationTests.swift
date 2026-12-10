@@ -25,10 +25,8 @@ final class LegacyDictationMigrationTests: XCTestCase {
     }
 
     static func floats(_ samples: [Float]) -> [UInt8] {
-        var out: [UInt8] = []
-        out.reserveCapacity(samples.count * 4)
-        for sample in samples { out += withUnsafeBytes(of: sample.bitPattern.littleEndian) { Array($0) } }
-        return out
+        let words = samples.map { $0.bitPattern.littleEndian }
+        return words.withUnsafeBytes { Array($0) }
     }
 
     private func legacyFile(samples: [Float], dataSize: Int64 = -1, rate: Double = 16_000) -> [UInt8] {
@@ -106,7 +104,8 @@ final class LegacyDictationMigrationTests: XCTestCase {
         for when in [3, 20] {
             let legacy = MemoryFileSystem(), recordings = MemoryFileSystem()
             let samples: [Float] = (0..<48_000).map { (index: Int) -> Float in Float(index % 50) / 100 }
-            try put(legacyFile(samples: samples), named: oldName, in: legacy)
+            let bytes = legacyFile(samples: samples)
+            try put(bytes, named: oldName, in: legacy)
             let source = CapturePath([oldName])!
             let more = Self.floats([Float](repeating: 0.25, count: 32_000))
             recordings.beforeOperation = { [unowned legacy] point in
@@ -115,7 +114,7 @@ final class LegacyDictationMigrationTests: XCTestCase {
             let outcome = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: legacy, recordings: recordings, device: "dev",
                                                               clock: StubClock())
             XCTAssertEqual(outcome.leftInPlace[oldName], .changedWhileCopying, "grown at operation \(when)")
-            XCTAssertEqual(legacy.data(source)?.count, legacyFile(samples: samples).count + more.count)
+            XCTAssertEqual(legacy.data(source)?.count, bytes.count + more.count)
             XCTAssertEqual(try recordings.list(.root), [], "the partial copy is gone")
             recordings.beforeOperation = nil
             let later = try LegacyDictationMigration.migrate(CaptureRig.on, legacy: legacy, recordings: recordings, device: "dev",
