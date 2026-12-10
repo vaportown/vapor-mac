@@ -39,7 +39,7 @@ final class SpeechActivityTests: XCTestCase, @unchecked Sendable {
         guard let root = environment["VAPOR_VAD_EVAL_STORE"], let file = environment["VAPOR_VAD_EVAL_FILE"] else {
             throw XCTSkip("Requires a disposable verified model store and the quiet English FLEURS fixture")
         }
-        let store = ModelArtifactStore(modelsRootURL: URL(fileURLWithPath: root))
+        let store = ModelArtifactStore(modelsRootURL: URL(fileURLWithPath: root, isDirectory: true))
         if environment["VAPOR_VAD_EVAL_DOWNLOAD"] == "1" {
             guard environment["VAPOR_MODELS_DIR"] == root,
                   ModelArtifactStore.shared.modelsRootURL.standardizedFileURL == store.modelsRootURL.standardizedFileURL else {
