@@ -159,6 +159,15 @@ public struct VaporClient: Sendable {
             self.session = URLSession(configuration: Self.makeRelaySessionConfiguration())
         }
     }
+    #else
+    public init(
+        mode: RelayConnectionMode,
+        cloudBaseURL: URL = RelayConnectionMode.defaultCloudBaseURL
+    ) {
+        self.mode = mode
+        self.cloudBaseURL = cloudBaseURL
+    }
+    #endif
 
     /// Builds a `URLSessionConfiguration` for daemon and Cloud Relay requests.
     /// Enforces TLS 1.3 minimum on Apple platforms so system `X25519MLKEM768` hybrid
@@ -172,15 +181,6 @@ public struct VaporClient: Sendable {
         #endif
         return config
     }
-    #else
-    public init(
-        mode: RelayConnectionMode,
-        cloudBaseURL: URL = RelayConnectionMode.defaultCloudBaseURL
-    ) {
-        self.mode = mode
-        self.cloudBaseURL = cloudBaseURL
-    }
-    #endif
 
     // MARK: - Pure Request Builders (Linux + macOS + iOS)
 
