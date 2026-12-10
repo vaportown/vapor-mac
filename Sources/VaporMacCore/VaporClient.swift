@@ -783,6 +783,21 @@ public struct VaporClient: Sendable {
         try await executeDecoded(buildForumThreadsRequest(project: project, hostId: hostId))
     }
 
+    public func fetchPairedForumPostLocation(id: String, project: String, hostId: String) async throws -> ForumPostLocation {
+        guard mode.isCloudRelay, ForumPostReference.accepts(id), !project.isEmpty, !hostId.isEmpty else {
+            throw VaporClientError.invalidURL
+        }
+        let request = try buildRequest(method: "GET", path: "/v1/forum/posts/\(id)",
+                                       queryItems: hostQuery(hostId) + [URLQueryItem(name: "project", value: project)])
+        return try JSONDecoder().decode(ForumPostLocation.self, from: await executeRaw(request, responseLimit: 4 * 1024 * 1024))
+    }
+
+    public func dispatchPairedForumPost(id: String, confirmed: ForumPostDispatchRequest) async throws -> DispatchResponse {
+        guard mode.isCloudRelay, ForumPostReference.accepts(id), !confirmed.hostId.isEmpty else { throw VaporClientError.invalidURL }
+        return try await sendDecoded(method: "POST", path: "/v1/forum/posts/\(id)/dispatch", queryItems: hostQuery(confirmed.hostId),
+                                     body: JSONEncoder().encode(confirmed))
+    }
+
     public func createForumPost(_ payload: ForumPostRequest, hostId: String? = nil) async throws -> ForumPost {
         try await executeDecoded(buildForumPostCreateRequest(payload, hostId: hostId))
     }

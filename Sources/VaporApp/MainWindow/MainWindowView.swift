@@ -385,6 +385,9 @@ struct MainWindowView: View {
                 },
                 onPostReply: { thread, body in
                     await store.postForumReply(thread: thread, bodyMd: body)
+                },
+                postActions: { post in
+                    AnyView(ForumPostSessionActions(post: post, store: store, menus: overlayCoordinator))
                 }
             )
             .id(ForumConnection(mode: store.connectionMode, hostId: store.state.selectedHostId))

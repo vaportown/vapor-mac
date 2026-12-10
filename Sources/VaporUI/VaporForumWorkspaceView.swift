@@ -14,6 +14,7 @@ public struct VaporForumWorkspaceView: View {
     public var onAnswerQuestion: (@MainActor (ForumQuestion, String, Bool) async -> Bool)?
     public var onPostReply: (@MainActor (ForumThread, String) async -> Bool)?
 
+    private let postActions: (@MainActor (ForumPost) -> AnyView)?
     private let client: VaporClient?
     private let hostId: String?
     @Binding private var handoff: WorkspacePageHandoff?
@@ -43,7 +44,8 @@ public struct VaporForumWorkspaceView: View {
         hostId: String? = nil,
         handoff: Binding<WorkspacePageHandoff?> = .constant(nil),
         onAnswerQuestion: (@MainActor (ForumQuestion, String, Bool) async -> Bool)? = nil,
-        onPostReply: (@MainActor (ForumThread, String) async -> Bool)? = nil
+        onPostReply: (@MainActor (ForumThread, String) async -> Bool)? = nil,
+        postActions: (@MainActor (ForumPost) -> AnyView)? = nil
     ) {
         self.client = client
         self.hostId = hostId
@@ -52,6 +54,7 @@ public struct VaporForumWorkspaceView: View {
         self._selectedThreadId = selectedThreadId
         self._filter = filter
         self.onAnswerQuestion = onAnswerQuestion
+        self.postActions = postActions
         self.onPostReply = onPostReply
     }
 
@@ -214,13 +217,13 @@ public struct VaporForumWorkspaceView: View {
                             .font(VaporFont.bold(11.5))
                             .foregroundStyle(VaporTheme.ink)
                         Spacer()
-
                     }
                     Text(post.bodyMd)
                         .font(VaporFont.regular(12))
                         .foregroundStyle(VaporTheme.ink.opacity(0.92))
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let postActions { postActions(post) }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)

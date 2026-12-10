@@ -67,6 +67,45 @@ public struct ForumPost: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// Post IDs may have been imported or minted by an older writer. Match the CLI's single-segment grammar.
+public enum ForumPostReference {
+    public static func accepts(_ id: String) -> Bool {
+        (1...128).contains(id.utf8.count) && id.utf8.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+        }
+    }
+}
+
+/// The reader returns these coordinates for both the paired HTTP read and the local CLI read.
+public struct ForumPostLocation: Decodable, Sendable {
+    public struct Post: Decodable, Sendable {
+        public let id: String
+        public let threadId: String
+        public let project: String
+
+        enum CodingKeys: String, CodingKey { case id, project, threadId = "thread_id" }
+    }
+    public let host: String
+    public let post: Post
+}
+
+/// Coordinates the person confirmed. The host constructs the fixed prompt from the post ID.
+public struct ForumPostDispatchRequest: Codable, Equatable, Sendable {
+    public let hostId: String
+    public let threadId: String
+    public let project: String
+    public let cwd: String
+
+    enum CodingKeys: String, CodingKey { case hostId = "host_id", threadId = "thread_id", project, cwd }
+
+    public init(hostId: String, threadId: String, project: String, cwd: String) {
+        self.hostId = hostId
+        self.threadId = threadId
+        self.project = project
+        self.cwd = cwd
+    }
+}
+
 public struct ForumQuestion: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let id: String
     public let project: String

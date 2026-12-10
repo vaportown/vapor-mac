@@ -16,6 +16,24 @@ final class CloudHostLinkerTests: XCTestCase {
     }
 
     @MainActor
+    func testLargeReceiptsAreDrainedWhileTheCLIIsRunning() async throws {
+        let result = try await CloudHostLinker.run(executable: "/bin/dd", arguments: ["if=/dev/zero", "bs=65536", "count=8"],
+                                                  endpoint: .defaultLocal, timeout: .seconds(2))
+        XCTAssertEqual(result, Data(repeating: 0, count: 524_288))
+    }
+
+    @MainActor
+    func testExcessiveCLIOutputIsBounded() async {
+        do {
+            _ = try await CloudHostLinker.run(executable: "/bin/dd", arguments: ["if=/dev/zero", "bs=65536", "count=65"],
+                                             endpoint: .defaultLocal, timeout: .seconds(2))
+            XCTFail("Oversized output must fail")
+        } catch {
+            XCTAssertTrue(error.localizedDescription.contains("output"), error.localizedDescription)
+        }
+    }
+
+    @MainActor
     func testCancellationTerminatesOwnedChildBeforeReturning() async throws {
         var pid: Int32?
         let task = Task {
