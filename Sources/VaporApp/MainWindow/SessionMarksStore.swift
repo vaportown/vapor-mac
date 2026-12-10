@@ -116,9 +116,8 @@ final class SessionMarksStore {
         }
     }
 
-    /// spec[impl session.archive.reversible]
-    /// Hides the session from the live grid. The session keeps running and its requests
-    /// still reach the menu bar and notifications.
+    /// spec[impl session.archive.reversible+2]
+    /// Records a confirmed archive and preserves the session's position for Unarchive.
     func archive(_ task: TaskRecord) {
         let stamp = nowMs
         change(event: "session_archived", detail: task.hostIdentity) {

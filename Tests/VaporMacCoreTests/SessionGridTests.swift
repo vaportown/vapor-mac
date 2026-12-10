@@ -57,7 +57,7 @@ final class SessionGridTests: XCTestCase {
 
     // MARK: - Sections and order
 
-    // spec[verify session.archive.reversible]
+    // spec[verify session.archive.reversible+2]
     func testSectionsPinnedThenOpenThenRecentAndArchiveHidesFromTheLiveGrid() {
         let open = [task("a", created: 10), task("b", created: 30), task("c", created: 20)]
         let ended = [task("d", created: 1, updated: 50, state: .exited), task("e", created: 2, updated: 60, state: .exited)]

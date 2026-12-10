@@ -2,9 +2,75 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import Observation
 import XCTest
 import VaporMacCore
 @testable import VaporApp
+
+// Synthetic host replies. Any request outside the fixture fails locally.
+private final class ArchiveFixture: URLProtocol, @unchecked Sendable {
+    static let delayedReply = AsyncStream<@Sendable () -> Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    private func body() -> Data? {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data()
+        var bytes = [UInt8](repeating: 0, count: 256)
+        while data.count < 4096 {
+            let count = stream.read(&bytes, maxLength: bytes.count)
+            if count < 0 { return nil }
+            if count == 0 { return data }
+            data.append(contentsOf: bytes.prefix(count))
+        }
+        return nil
+    }
+
+    override func startLoading() {
+        let url = request.url!
+        if request.httpMethod == "GET", url.path == "/v2/meta" {
+            let host = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value ?? "fixture"
+            let features = host == "older" ? [] : [["name": "confirmed-session-archive"]]
+            let data = try! JSONSerialization.data(withJSONObject: ["host": host, "features": features])
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200,
+                httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        var result = (400, "invalid")
+        if request.httpMethod == "POST", let data = body(),
+           let body = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           body["action"] as? String == "archive", body["prompt"] == nil, body["title"] == nil,
+           body["created_at_secs"] != nil, body["updated_at_secs"] != nil,
+           body["host_id"] as? String == "fixture" {
+            switch (url.path, body["rex_block"] as? String) {
+            case ("/v1/tasks/grid-2/archive", "blk-2"), ("/v1/tasks/grid-11/archive", "blk-11"):
+                result = (200, "closed")
+            case ("/v1/tasks/grid-5/archive", "blk-5"): result = (200, "working")
+            default: result = (404, "missing")
+            }
+        }
+        if result.0 == 400 { XCTFail("Unexpected synthetic archive request: \(url.path)") }
+        if url.path == "/v1/tasks/grid-11/archive" {
+            let reply = result
+            Self.delayedReply.continuation.yield { self.respond(url, reply) }
+            return
+        }
+        respond(url, result)
+    }
+
+    private func respond(_ url: URL, _ result: (Int, String)) {
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: result.0,
+            httpVersion: nil, headerFields: ["Content-Type":"application/json"])!, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("{\"outcome\":\"\(result.1)\"}".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
 
 @MainActor
 final class SessionGridAppTests: XCTestCase {
@@ -22,11 +88,92 @@ final class SessionGridAppTests: XCTestCase {
         for wanted in ["Rename…", "Open in Rex", "Pin", "Archive"] { XCTAssertTrue(titles.contains(wanted), wanted) }
         XCTAssertFalse(titles.contains { $0.localizedCaseInsensitiveContains("dismiss") })
 
-        model.archive(task, store: s)
+        // The store models the confirmed host reply used by the menu's archive view.
+        s.marks.archive(task)
         XCTAssertTrue(s.state.tasks.contains { $0.id == "grid-0" }, "archive keeps the session")
         model.toggleArchive()
         XCTAssertEqual(model.layout(s).archived.map(\.id), ["grid-0"])
         XCTAssertEqual(GridMenu.items(task: task, store: s, model: model, section: .archived).map(\.title), ["Unarchive"])
+    }
+
+    func testArchiveLeavesAWorkingSessionVisibleAndOffersStop() throws {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        let task = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-0" })
+        XCTAssertEqual(task.state, .working)
+        model.archive(task, store: s)
+        XCTAssertFalse(s.marks.isArchived(task))
+        XCTAssertEqual(s.notice?.primaryAction?.label, "Stop")
+    }
+
+    // spec[verify session.archive.stop-before-close] spec[verify session.archive.close-owned-pane]
+    func testOnlyTheOwningHostsConfirmedCloseRecordsTheArchive() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ArchiveFixture.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let s = PoolStore(session: session,
+            environment: ["VAPOR_DAEMON_URL":"http://127.0.0.1:9","VAPOR_MAC_LOG_PATH":"/dev/null"],
+            allowConnections: true, marksURL: root.appendingPathComponent("marks.json"))
+        s.state.tasks = SnapshotRenderer.gridTasks(count: 12, nowSecs: 1_765_000_000)
+        let closed = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-2" })
+        await s.archiveAfterConfirmation(closed, origin: s.connectionMode)
+        XCTAssertTrue(s.marks.isArchived(closed), s.notice?.message ?? "No host response")
+        XCTAssertTrue(s.state.tasks.contains { $0.id == closed.id })
+        s.marks.unarchive(closed)
+        XCTAssertFalse(s.marks.isArchived(closed))
+        let resumed = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-5" })
+        await s.archiveAfterConfirmation(resumed, origin: s.connectionMode)
+        XCTAssertFalse(s.marks.isArchived(resumed))
+        XCTAssertEqual(s.notice?.primaryAction?.label, "Stop", s.notice?.message ?? "No host response")
+        let stop = try XCTUnwrap(s.notice?.primaryAction)
+        s.connectionModeOverride = .cloudRelay(baseURL: URL(string: "https://relay.invalid")!, token: "fixture")
+        stop.perform()
+        XCTAssertEqual(s.notice?.message, "The selected session or connection changed. Select it again.")
+        let unboundClient = VaporClient(mode: s.connectionMode, session: session)
+        do {
+            _ = try await unboundClient.archiveSession(resumed, action: .stop, confirmedHost: "fixture")
+            XCTFail("The relay needs an identified owning host")
+        } catch {
+            XCTAssertEqual(error as? VaporClientError, .invalidURL)
+        }
+        s.connectionModeOverride = nil
+        let working = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-0" })
+        s.archive(working)
+        let queuedStop = try XCTUnwrap(s.notice?.primaryAction)
+        queuedStop.perform()
+        s.connectionModeOverride = .cloudRelay(baseURL: URL(string: "https://other.invalid")!, token: "test")
+        let declined = expectation(description: "Queued Stop rechecks its original connection")
+        withObservationTracking { _ = s.notice?.message } onChange: { declined.fulfill() }
+        await fulfillment(of: [declined], timeout: 2)
+        XCTAssertEqual(s.notice?.message, "The selected session or connection changed. Select it again.")
+        s.connectionModeOverride = nil
+
+        let rebound = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-11" })
+        var replies = ArchiveFixture.delayedReply.stream.makeAsyncIterator()
+        let origin = s.connectionMode
+        let pending = Task { await s.archiveAfterConfirmation(rebound, origin: origin) }
+        let finish = await replies.next()
+        s.state.tasks.removeAll { $0.hostIdentity == rebound.hostIdentity }
+        finish?()
+        let accepted = await pending.value
+        XCTAssertFalse(accepted)
+        XCTAssertFalse(s.marks.isArchived(rebound))
+
+        var legacyData = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(closed)) as? [String: Any])
+        legacyData["host_id"] = "older"
+        let legacy = try JSONDecoder().decode(TaskRecord.self, from: JSONSerialization.data(withJSONObject: legacyData))
+        s.state.tasks.append(legacy)
+        await s.archiveAfterConfirmation(legacy, origin: s.connectionMode)
+        XCTAssertFalse(s.marks.isArchived(legacy))
+        XCTAssertTrue(s.notice?.message.contains("cannot confirm") == true)
+
+        let missing = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-8" })
+        await s.archiveAfterConfirmation(missing, origin: s.connectionMode)
+        XCTAssertFalse(s.marks.isArchived(missing))
+        XCTAssertEqual(s.notice?.tone, .warning)
     }
 
     func testAClickOpensThePanelAtOnceAndArrowsAfterTheyRest() async throws {

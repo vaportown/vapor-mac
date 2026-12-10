@@ -391,9 +391,11 @@ final class MainWindowModel {
     }
 
     func archive(_ task: TaskRecord, store: PoolStore) {
-        store.marks.archive(task)
-        if selection == task.hostIdentity { selection = nil }
-        if renamingTaskId == task.hostIdentity { cancelRename() }
+        store.archive(task) { [weak self] in
+            guard let self else { return }
+            if self.selection == task.hostIdentity { self.selection = nil }
+            if self.renamingTaskId == task.hostIdentity { self.cancelRename() }
+        }
     }
 
     func unarchive(_ task: TaskRecord, store: PoolStore) {
