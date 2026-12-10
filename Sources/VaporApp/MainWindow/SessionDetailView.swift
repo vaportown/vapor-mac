@@ -28,7 +28,6 @@ struct SessionDetailView: View {
     var body: some View {
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                VaporSessionSlot(.sessionDetailHeaderVisual, task: task)
                 VaporSessionSlot(.sessionDetailAttentionCard, task: task, onAction: handleSlotAction) {
                     if let attention = task.attention, task.needsYou { attentionCard(attention) }
                 }
@@ -361,18 +360,8 @@ struct SessionHeaderView: View {
     private var title: String { store.marks.title(for: task) }
 
     var body: some View {
-        let headerVisualSlot = VaporAppCoreBridge.shared.evaluateTaskSlot(.sessionDetailHeaderVisual, task: task)
-        let slotNum = ProviderPaletteSlot.slot(for: task.provider).rawValue
-
         HStack(spacing: 8) {
-            VaporSlotRenderer(
-                node: headerVisualSlot,
-                fallbackSeed: "\(task.id):\(task.title)",
-                providerSlot: slotNum
-            ) {
-                SessionMarkView(mark: TaskPresentation.mark(for: task))
-                    .frame(width: 14, height: 15)
-            }
+            VaporSessionSlot(.sessionDetailHeaderVisual, task: task)
 
             if isRenaming {
                 renameField

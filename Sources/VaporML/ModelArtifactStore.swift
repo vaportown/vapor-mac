@@ -18,7 +18,6 @@ public final class ModelArtifactStore: @unchecked Sendable {
     public static let parakeetDirectoryName = "FluidInference--parakeet-ultra-coreml@95eaa59a39d4394f047a4dc5cce480388a60d1b6"
     public static let parakeetAttribution = "NVIDIA Parakeet TDT 0.6B v3 (CC-BY-4.0, FluidInference/parakeet-ultra-coreml)"
     public static let embeddingGemmaDirectoryName = "google--embeddinggemma-2-256d"
-    public static let bonsaiImageDirectoryName = "PrismML--Bonsai-Image-4B-1bit"
     public static let defaultIdleEvictionInterval: TimeInterval = 150.0
 
     public enum ArtifactError: Error, LocalizedError, Equatable {

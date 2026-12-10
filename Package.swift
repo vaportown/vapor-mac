@@ -54,12 +54,6 @@ dependencies.append(.package(url: "https://github.com/FluidInference/FluidAudio.
 dependencies.append(.package(url: "https://github.com/ml-explore/mlx-swift-lm", revision: "d8d2de27f4d5e8b90e28e1759af4489021f4154f"))
 dependencies.append(.package(url: "https://github.com/ml-explore/mlx-swift", .upToNextMinor(from: "0.33.0")))
 dependencies.append(.package(url: "https://github.com/huggingface/swift-transformers", exact: "1.4.0"))
-targets.append(.target(name: "BonsaiEngine", dependencies: [
-    .product(name: "MLX", package: "mlx-swift"),
-    .product(name: "MLXRandom", package: "mlx-swift"),
-    .product(name: "MLXFast", package: "mlx-swift"),
-    .product(name: "Tokenizers", package: "swift-transformers")
-], path:"Vendor/BonsaiEngine", exclude:["UPSTREAM"], resources:[.copy("LICENSE"),.copy("NOTICE")],swiftSettings:[.swiftLanguageMode(.v5)]))
 targets.append(.target(name: "ClefHalfPrecision", path: "Vendor/ClefHalfPrecision"))
 targets.append(.target(name: "ClefFlash", dependencies: ["ClefHalfPrecision"], path: "Vendor/ClefFlash", exclude: ["UPSTREAM"], resources: [.copy("LICENSE")]))
 products.append(.library(name: "VaporML", targets: ["VaporML"]))
@@ -77,7 +71,7 @@ targets.append(.target(name: "WhistleEngine", dependencies: ["WhistleRuntime"],
 targets.append(
     .target(
         name: "VaporML",
-        dependencies: ["VaporMacCore", "BonsaiEngine", "ClefFlash", "WhistleEngine",
+        dependencies: ["VaporMacCore", "ClefFlash", "WhistleEngine",
             .product(name: "MLXVLM", package: "mlx-swift-lm"),
             .product(name: "MLX", package: "mlx-swift"),
             .product(name: "MLXNN", package: "mlx-swift"),

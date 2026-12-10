@@ -239,45 +239,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
 
     // MARK: - Built-in Lenses (`@vapor/bonsai-namer` & `@vapor/forum`)
 
-    public static let bonsaiRowLeadingLens = VaporSlotLens(
-        id: "@vapor/bonsai-namer:session.row.leading_visual",
-        pluginId: "@vapor/bonsai-namer",
-        slot: .sessionRowLeadingVisual,
-        advice: .around
-    ) { context, inner in
-        guard let task = context.task, let sha = task.sessionArtIconSha256 else {
-            return inner
-        }
-        return .iconTile(
-            sha256: sha,
-            sizePt: 18.0,
-            cornerRadiusPt: 4.5,
-            statusMark: TaskPresentation.mark(for: task),
-            wrapsDefaultSlot: inner == .defaultSlot,
-            child: inner == .defaultSlot ? nil : inner
-        )
-    }
-
-    public static let bonsaiHeaderVisualLens = VaporSlotLens(
-        id: "@vapor/bonsai-namer:session.detail.header_visual",
-        pluginId: "@vapor/bonsai-namer",
-        slot: .sessionDetailHeaderVisual,
-        advice: .around
-    ) { context, inner in
-        guard let task = context.task, let sha = task.sessionArtIconSha256 else {
-            return inner
-        }
-        return .iconTile(
-            sha256: sha,
-            sizePt: 20.0,
-            cornerRadiusPt: 5.0,
-            statusMark: TaskPresentation.mark(for: task),
-            wrapsDefaultSlot: inner == .defaultSlot,
-            child: inner == .defaultSlot ? nil : inner
-        )
-    }
-
-    public static let bonsaiRowBadgesLens = VaporSlotLens(
+    public static let legacySessionBadgesLens = VaporSlotLens(
         id: "@vapor/bonsai-namer:session.row.badges",
         pluginId: "@vapor/bonsai-namer",
         slot: .sessionRowBadges,
@@ -294,12 +256,8 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     private func activeLenses(for slot: VaporSlotId) -> [VaporSlotLens] {
         let builtins: [VaporSlotLens]
         switch slot {
-        case .sessionRowLeadingVisual:
-            builtins = [Self.bonsaiRowLeadingLens]
-        case .sessionDetailHeaderVisual:
-            builtins = [Self.bonsaiHeaderVisualLens]
         case .sessionRowBadges:
-            builtins = [Self.bonsaiRowBadgesLens]
+            builtins = [Self.legacySessionBadgesLens]
         default:
             builtins = []
         }
