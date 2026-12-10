@@ -184,6 +184,12 @@ final class MemoryFileSystem: CaptureFileSystem {
         return nodes[path]?.isDirectory == true
     }
 
+    func isRegularFile(_ path: CapturePath) throws -> Bool {
+        try step(path)
+        guard let node = nodes[path] else { throw CaptureFileError.missing(path.description) }
+        return !node.isDirectory
+    }
+
     func truncate(_ path: CapturePath, to length: Int64) throws {
         try step(path, "truncate")
         guard var node = nodes[path], !node.isDirectory else { throw CaptureFileError.missing(path.description) }
@@ -193,9 +199,17 @@ final class MemoryFileSystem: CaptureFileSystem {
     }
 
     func lock(_ path: CapturePath) throws -> CaptureLock? {
+        try takeLock(path, create: true)
+    }
+
+    func inspectionLock(_ path: CapturePath) throws -> CaptureLock? {
+        try takeLock(path, create: false)
+    }
+
+    private func takeLock(_ path: CapturePath, create: Bool) throws -> CaptureLock? {
         try step(path)
         guard lockHolders[path] == nil else { return nil }
-        if nodes[path] == nil {
+        if create, nodes[path] == nil {
             guard parentExists(path) else { throw CaptureFileError.missing(path.description) }
             nodes[path] = Node(isDirectory: false, mode: 0o600, nameDurable: false)
         }

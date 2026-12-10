@@ -14,7 +14,7 @@ import Glibc
 public final class POSIXCaptureFileSystem: CaptureFileSystem {
     public let root: String
     private var open: [Int: Int32] = [:]
-    private var locks: [Int: Int32] = [:]
+    private var locks: [Int: [Int32]] = [:]
     private var nextId = 0
 
     /// `root` must be an absolute path; its parent must exist. Nil when the switch is off:
@@ -26,7 +26,9 @@ public final class POSIXCaptureFileSystem: CaptureFileSystem {
 
     deinit {
         for descriptor in open.values { _ = systemClose(descriptor) }
-        for descriptor in locks.values { _ = systemClose(descriptor) }
+        for descriptors in locks.values {
+            for descriptor in descriptors.reversed() { _ = systemClose(descriptor) }
+        }
     }
 
     private func full(_ path: CapturePath) -> String {
@@ -123,9 +125,10 @@ public final class POSIXCaptureFileSystem: CaptureFileSystem {
     }
 
     public func read(_ path: CapturePath, at offset: Int64, count: Int) throws -> [UInt8] {
-        let descriptor = systemOpen(full(path), O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0)
+        let descriptor = systemOpen(full(path), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK, 0)
         guard descriptor >= 0 else { throw failure(path) }
         defer { _ = systemClose(descriptor) }
+        try requireRegularFile(descriptor, at: path)
         let total = max(0, count)
         var out = [UInt8](repeating: 0, count: total)
         var done = 0
@@ -160,6 +163,12 @@ public final class POSIXCaptureFileSystem: CaptureFileSystem {
         return lstat(full(path), &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
     }
 
+    public func isRegularFile(_ path: CapturePath) throws -> Bool {
+        var info = stat()
+        guard lstat(full(path), &info) == 0 else { throw failure(path) }
+        return info.st_mode & S_IFMT == S_IFREG
+    }
+
     public func truncate(_ path: CapturePath, to length: Int64) throws {
         let descriptor = systemOpen(full(path), O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0)
         guard descriptor >= 0 else { throw failure(path) }
@@ -168,37 +177,55 @@ public final class POSIXCaptureFileSystem: CaptureFileSystem {
     }
 
     public func lock(_ path: CapturePath) throws -> CaptureLock? {
-        let descriptor = systemOpen(full(path), O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
-        guard descriptor >= 0 else { throw failure(path) }
-        if flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
-            let code = errno
-            _ = systemClose(descriptor)
-            if code == EWOULDBLOCK { return nil }
-            throw CaptureFileError.io(path.description, code)
-        }
-        guard fchmod(descriptor, 0o600) == 0 else {
-            _ = systemClose(descriptor)
+        try acquire(path, create: true)
+    }
+
+    public func inspectionLock(_ path: CapturePath) throws -> CaptureLock? {
+        try acquire(path, create: false)
+    }
+
+    private func acquire(_ path: CapturePath, create: Bool) throws -> CaptureLock? {
+        // A folder is visible before its first lock file exists. Both paths take its lock
+        // first, and keep the existing file lock for compatibility with older owners.
+        let folder = systemOpen(full(path.parent), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW, 0)
+        guard folder >= 0 else { throw failure(path.parent) }
+        var descriptors = [folder]
+        defer { for descriptor in descriptors { _ = systemClose(descriptor) } }
+        guard try exclusive(folder, path: path.parent) else { return nil }
+        let flags = (create ? O_RDWR | O_CREAT : O_RDONLY) | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK
+        let file = systemOpen(full(path), flags, 0o600)
+        if file >= 0 {
+            descriptors.append(file)
+            try requireRegularFile(file, at: path)
+            guard try exclusive(file, path: path) else { return nil }
+            if create, fchmod(file, 0o600) != 0 { throw failure(path) }
+        } else if create || errno != ENOENT {
             throw failure(path)
         }
         nextId += 1
-        locks[nextId] = descriptor
+        locks[nextId] = descriptors
+        descriptors.removeAll()
         return CaptureLock(id: nextId)
     }
 
+    private func exclusive(_ descriptor: Int32, path: CapturePath) throws -> Bool {
+        if flock(descriptor, LOCK_EX | LOCK_NB) == 0 { return true }
+        if errno == EWOULDBLOCK { return false }
+        throw failure(path)
+    }
+
+    private func requireRegularFile(_ descriptor: Int32, at path: CapturePath) throws {
+        var info = stat()
+        guard fstat(descriptor, &info) == 0 else { throw failure(path) }
+        guard info.st_mode & S_IFMT == S_IFREG else { throw CaptureFileError.io(path.description, EINVAL) }
+    }
+
     public func isLocked(_ path: CapturePath) throws -> Bool {
-        let descriptor = systemOpen(full(path), O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0)
-        guard descriptor >= 0 else {
-            if errno == ENOENT { return false }
-            throw failure(path)
-        }
-        defer { _ = systemClose(descriptor) }
-        if flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
-            let code = errno
-            if code == EWOULDBLOCK { return true }
-            throw CaptureFileError.io(path.description, code)
-        }
-        _ = flock(descriptor, LOCK_UN)
-        return false
+        do {
+            guard let lock = try inspectionLock(path) else { return true }
+            unlock(lock)
+            return false
+        } catch CaptureFileError.missing { return false }
     }
 
     public func modifiedMs(_ path: CapturePath) throws -> Int64 {
@@ -213,9 +240,8 @@ public final class POSIXCaptureFileSystem: CaptureFileSystem {
     }
 
     public func unlock(_ lock: CaptureLock) {
-        if let descriptor = locks.removeValue(forKey: lock.id) {
-            _ = flock(descriptor, LOCK_UN)
-            _ = systemClose(descriptor)
+        if let descriptors = locks.removeValue(forKey: lock.id) {
+            for descriptor in descriptors.reversed() { _ = systemClose(descriptor) }
         }
     }
 

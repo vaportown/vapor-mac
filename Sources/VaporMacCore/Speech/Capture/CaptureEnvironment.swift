@@ -85,10 +85,15 @@ public protocol CaptureFileSystem: AnyObject {
     /// Names in a folder, in no order.
     func list(_ path: CapturePath) throws -> [String]
     func isDirectory(_ path: CapturePath) -> Bool
+    /// Checks the directory entry itself, without following links.
+    func isRegularFile(_ path: CapturePath) throws -> Bool
     /// Cuts a file to `length` bytes and forces the cut to stable storage.
     func truncate(_ path: CapturePath, to length: Int64) throws
     /// Takes the lock file at `path` (made 0600 if missing), or nil when another owner holds it.
     func lock(_ path: CapturePath) throws -> CaptureLock?
+    /// Owns the folder during recovery, even when an interrupted start left no lock file.
+    /// Opens existing files only. Nil while another writer or inspector owns the folder.
+    func inspectionLock(_ path: CapturePath) throws -> CaptureLock?
     func unlock(_ lock: CaptureLock)
     /// Whether another owner holds the lock file at `path`, without making it: false when
     /// the file is not there. For the scan, which creates nothing.
