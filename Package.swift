@@ -17,7 +17,8 @@ nativeFrameworks = [
     .binaryTarget(name: "CVaporAppCore",
                   url: "https://github.com/vaportown/vapor/releases/download/v0.7.12/VaporAppCore.xcframework.zip",
                   checksum: "5ca6f934cc8a61ed7fa7c6c72a5bc28d3a1030b19cd0a8fc4e20d62ce8b0b3a7"),
-    .target(name: "VaporCoreBindings", dependencies: ["CVaporAppCore"], linkerSettings: [.linkedLibrary("sqlite3")])
+    // The SDK includes its qualified SQLite engine. A separate system link can claim its symbols first.
+    .target(name: "VaporCoreBindings", dependencies: ["CVaporAppCore"])
 ]
 coreDependencies.append("VaporCoreBindings")
 #endif
