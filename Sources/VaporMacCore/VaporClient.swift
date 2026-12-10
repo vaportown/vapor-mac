@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+#if canImport(Security)
+import Security
+#endif
 #if canImport(VaporCoreBindings)
 import VaporCoreBindings
 #endif
@@ -153,10 +156,7 @@ public struct VaporClient: Sendable {
         if let session {
             self.session = session
         } else {
-            let config = URLSessionConfiguration.default
-            config.waitsForConnectivity = false
-            config.timeoutIntervalForRequest = 15
-            self.session = URLSession(configuration: config)
+            self.session = URLSession(configuration: Self.makeRelaySessionConfiguration())
         }
     }
     #else
@@ -168,6 +168,19 @@ public struct VaporClient: Sendable {
         self.cloudBaseURL = cloudBaseURL
     }
     #endif
+
+    /// Builds a `URLSessionConfiguration` for daemon and Cloud Relay requests.
+    /// Enforces TLS 1.3 minimum on Apple platforms so system `X25519MLKEM768` hybrid
+    /// post-quantum key exchange cannot be downgraded to TLS 1.2 (loopback HTTP is unaffected).
+    public static func makeRelaySessionConfiguration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 15
+        #if canImport(Security)
+        config.waitsForConnectivity = false
+        config.tlsMinimumSupportedProtocolVersion = .TLSv13
+        #endif
+        return config
+    }
 
     // MARK: - Pure Request Builders (Linux + macOS + iOS)
 

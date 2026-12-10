@@ -4,6 +4,9 @@
 #if canImport(CryptoKit)
 import CryptoKit
 import Foundation
+#if canImport(Security)
+import Security
+#endif
 
 public enum OfficialPluginCatalog {
     public static let publisher = "d8b47631f9c92db4dd6e2e67386e7ed83e6d9819e5ff6592ea66cb60388604e7"
@@ -21,6 +24,9 @@ public enum OfficialPluginCatalog {
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 15
+        #if canImport(Security)
+        config.tlsMinimumSupportedProtocolVersion = .TLSv13
+        #endif
         let session = URLSession(configuration: config, delegate: OriginOnly(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let (stream, response) = try await session.bytes(from: base.appendingPathComponent(path))
