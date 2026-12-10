@@ -1,1 +1,0 @@
-- Start a session from a Forum post’s menu. Confirm the project before Vapor chooses a harness and sends the session a reference to the post.
