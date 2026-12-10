@@ -36,6 +36,7 @@ struct IOSTasksView: View {
     @FocusState private var listFocused: Bool
     @State private var menus = VaporOverlayCoordinator()
     @Environment(\.vaporSessionSlotProjection) private var slots
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pool, Forum and Settings, shown beside the session list when the window is wide.
     let otherPane: (IOSTab) -> AnyView
@@ -124,6 +125,15 @@ struct IOSTasksView: View {
                     IOSNewTaskSheet(store: store) { showNewTaskSheet = false }
                 } else if let task = inspectedTask {
                     detailPane(task, closeTitle: "Back")
+                        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
+                            let rightToLeft = layoutDirection == .rightToLeft
+                            let edge = rightToLeft ? width - drag.startLocation.x : drag.startLocation.x
+                            let inward = rightToLeft ? -drag.translation.width : drag.translation.width
+                            if edge <= 24, inward >= 70, inward > abs(drag.translation.height) * 2,
+                               store.inspectedTaskIdentity == task.hostIdentity {
+                                store.inspectedTaskIdentity = nil
+                            }
+                        })
                 } else {
                     sessionList(width: width)
                 }
@@ -248,7 +258,7 @@ struct IOSTasksView: View {
     private var missionsPane: some View {
         VStack(spacing: 0) {
             IOSHeader(title: "Missions", leading: {
-                IOSIconButton(glyph: .chevronLeft, label: "Back to sessions") { showMissions = false; missionSeed = nil }
+                IOSBackButton { showMissions = false; missionSeed = nil }
                     .padding(.leading, -10)
             }, trailing: {
                 if let name = store.state.hostName(for: store.state.selectedHostId) {

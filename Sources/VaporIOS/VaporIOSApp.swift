@@ -50,6 +50,7 @@ struct VaporIOSApp: App {
                     mainTabView
                 }
             }
+            .modifier(IOSWindowTooltips())
             .overlay { IOSTelemetryPrompt() }
             .onOpenURL { store.openWorkspaceURL($0) }
             .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceSuspended).receive(on: RunLoop.main)) {
@@ -146,5 +147,16 @@ struct VaporIOSApp: App {
         case .settings:
             IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister)
         }
+    }
+}
+
+/// Each scene measures and draws tooltips against its own window.
+private struct IOSWindowTooltips: ViewModifier {
+    @State private var coordinator = VaporOverlayCoordinator()
+
+    func body(content: Content) -> some View {
+        content
+            .environment(coordinator)
+            .overlay { VaporMenuOverlayHost(coordinator: coordinator).allowsHitTesting(false) }
     }
 }
