@@ -600,7 +600,7 @@ final class PoolStore {
     private func listedSessions(withPrompt prompt: String) -> Set<String>? {
         guard sessionsCurrent else { return nil }
         return Set(state.tasks.lazy
-            .filter { $0.prompt.trimmingCharacters(in: .whitespacesAndNewlines) == prompt }
+            .filter { PendingDispatchLedger.samePrompt($0.prompt, prompt) }
             .map(\.hostIdentity))
     }
 

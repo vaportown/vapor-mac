@@ -12,8 +12,8 @@ final class ComposerAttachmentsTests: XCTestCase {
 
     // MARK: - assemble
 
-    func testAssembleTextOnlyReturnsTrimmedText() {
-        XCTAssertEqual(ComposerPrompt.assemble(text: "  fix the build\n", attachments: []), "fix the build")
+    func testAssembleTextOnlyPreservesMarkdown() {
+        XCTAssertEqual(ComposerPrompt.assemble(text: "  fix the build\n", attachments: []), "  fix the build\n")
         XCTAssertEqual(ComposerPrompt.assemble(text: "line one\n\nline three", attachments: []), "line one\n\nline three")
     }
 
@@ -33,9 +33,7 @@ final class ComposerAttachmentsTests: XCTestCase {
         )
         XCTAssertEqual(
             prompt,
-            """
-            compare these
-
+            "\n  compare these  \n\n" + """
             Attached files:
             - /Users/me/Desktop/shot.png
             - /Users/me/src/app
@@ -284,7 +282,7 @@ final class ComposerAttachmentsTests: XCTestCase {
 
     func testAPromptIsAimedAtAProjectByOpeningWithItsName() {
         XCTAssertEqual(ComposerPrompt.aimed("fix the flaky test", at: "vapor-mac"), "@vapor-mac fix the flaky test")
-        XCTAssertEqual(ComposerPrompt.aimed("  fix it\n", at: "api_v2.1"), "@api_v2.1 fix it")
+        XCTAssertEqual(ComposerPrompt.aimed("  fix it\n", at: "api_v2.1"), "@api_v2.1   fix it\n")
     }
 
     func testAPromptThatAlreadyNamesAProjectKeepsIt() {

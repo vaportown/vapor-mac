@@ -609,12 +609,15 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         return true
     }
 
-    /// The session's prompt is the row's. vapord stores the prompt trimmed, as the row
-    /// holds it, so the trim is only for a daemon that does not.
-    static func samePrompt(_ listed: String, _ sent: String) -> Bool {
+    /// The current daemon can return exact Markdown. Older records may have been trimmed
+    /// on either side of an upgrade. Never normalize whitespace inside a prompt.
+    public static func samePrompt(_ listed: String, _ sent: String) -> Bool {
         if listed == sent { return true }
-        guard listed.utf8.count > sent.utf8.count else { return false }
-        return listed.trimmingCharacters(in: .whitespacesAndNewlines) == sent
+        let a = listed.utf8.count, b = sent.utf8.count
+        guard a != b else { return false }
+        let (longer, shorter) = a > b ? (listed, sent) : (sent, listed)
+        guard longer.first?.isWhitespace == true || longer.last?.isWhitespace == true else { return false }
+        return longer.trimmingCharacters(in: .whitespacesAndNewlines) == shorter
     }
 
     /// `task` is taken for the session `row`'s prompt opened: `couldOwn`, and for a row
@@ -639,7 +642,7 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         guard row.mayStillStart, row.knownSessions != nil, matches(row, task, key: key, scope: scope) else { return false }
         guard scope.isLocal || scope.hostCount == 1 || (row.hostId != nil && task.hostId == row.hostId) else { return false }
         return !inFlight.contains { other in
-            other.prompt == row.prompt && Self.sameProject(other.project, row.project)
+            samePrompt(task.prompt, other.prompt) && Self.sameProject(other.project, row.project)
         }
     }
 

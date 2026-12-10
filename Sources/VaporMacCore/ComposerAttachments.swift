@@ -59,11 +59,11 @@ public enum ComposerPrompt {
     public static let collapseByteThreshold = 2000
     public static let collapseLineThreshold = 20
 
-    /// The prompt text sent to the daemon: the trimmed text, then (when there are attachments) a blank line and
+    /// The prompt text sent to the daemon: the original nonblank text, then (when there are attachments) a blank line and
     /// "Attached files:" followed by one "- <absolute path>" line per attachment, in order, de-duplicated by path.
     /// With attachments but no text the prompt opens with "See the attached file(s)." so it still reads as a request.
     public static func assemble(text: String, attachments: [ComposerAttachment]) -> String {
-        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : text
         let paths = uniquePaths(attachments)
         guard !paths.isEmpty else {
             return body
@@ -84,7 +84,7 @@ public enum ComposerPrompt {
               }),
               !project.hasSuffix(".")
         else { return prompt }
-        return "@\(project) \(body)"
+        return "@\(project) \(prompt)"
     }
 
     /// Opening line of a prompt that has attachments and no text.

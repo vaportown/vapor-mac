@@ -652,8 +652,7 @@ final class IOSPoolStore {
         hostId: String?,
         route: SessionModelPreference
     ) async -> Bool {
-        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+        guard ComposerPrompt.canSubmit(text: prompt, attachments: []) else { return false }
 
         let target = client
         beginBusy()
@@ -662,7 +661,7 @@ final class IOSPoolStore {
             let host = hostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
             let selected = try await target.routeForDispatch(route, hostId: host)
             guard !Task.isCancelled, target.mode == client.mode else { return false }
-            let req = DispatchRequest(prompt: trimmed, project: project, hostId: host, route: selected)
+            let req = DispatchRequest(prompt: prompt, project: project, hostId: host, route: selected)
             let resp = try await target.dispatchTask(req)
             guard !Task.isCancelled, target.mode == client.mode else { return false }
             recordTaskMutation()

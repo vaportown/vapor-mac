@@ -51,7 +51,7 @@ final class ModelPickerTests: XCTestCase {
 
     func testLocalCommandSendsOneRawPromptAndRequiresTheLocalCredentialOwner() async throws {
         let preference = SessionModelPreference(choice: .carbon, ultra: true)
-        let request = DispatchRequest(prompt: "private\n--ultra", project: "test", cwd: "/test", hostId: "this-mac", route: preference)
+        let request = DispatchRequest(prompt: "    private\n--ultra\n\n", project: "test", cwd: "/test", hostId: "this-mac", route: preference)
         var calls = 0
         let run: ForumSessionTarget.CLIRunner = { args, input, endpoint in
             calls += 1
@@ -157,14 +157,15 @@ extension ModelPickerTests {
         store.state.selectedHostId = "paired-mac"
         let choice = SessionModelPreference(choice: .astra, ultra: true)
         store.modelPreference = choice
+        let draft = "    first line\n  second line\n\n"
         for status in [404, 503, 200] {
             ModelDispatchProtocol.reset(meta: status, write: 422)
-            store.dispatchPrompt = "fixture draft"
+            store.dispatchPrompt = draft
             await store.dispatchAndWaitForRefresh()
             let requests = ModelDispatchProtocol.requests
             XCTAssertEqual(requests.map(\.path), status == 200 ? ["/api/relay/v2/meta", "/api/relay/v2/dispatch"] : ["/api/relay/v2/meta"])
             XCTAssertTrue(requests.allSatisfy { $0.host == "paired-mac" && $0.authenticated })
-            XCTAssertEqual(store.dispatchPrompt, "fixture draft")
+            XCTAssertEqual(store.dispatchPrompt, draft)
             XCTAssertEqual(store.modelPreference, choice)
             XCTAssertTrue(store.pendingDispatches.isEmpty)
             if status == 200 {
@@ -172,7 +173,7 @@ extension ModelPickerTests {
                 let json = try XCTUnwrap(JSONSerialization.jsonObject(with: sent.body) as? [String: Any])
                 XCTAssertEqual(Set(json.keys), ["prompt", "host_id", "route"])
                 XCTAssertEqual(json["host_id"] as? String, "paired-mac")
-                XCTAssertEqual(json["prompt"] as? String, "fixture draft")
+                XCTAssertEqual(json["prompt"] as? String, draft)
                 XCTAssertEqual(json["route"] as? [String: AnyHashable], ["choice": "astra", "ultra": true])
             }
         }
@@ -181,7 +182,7 @@ extension ModelPickerTests {
         XCTAssertEqual(ModelDispatchProtocol.requests.filter { $0.method == "POST" }.map(\.path), ["/api/relay/v2/dispatch"])
         let unanswered = try XCTUnwrap(store.pendingDispatches.pending.first)
         XCTAssertEqual(unanswered.failureCause, .timedOut)
-        XCTAssertEqual(unanswered.composerText, "fixture draft")
+        XCTAssertEqual(unanswered.composerText, draft)
         XCTAssertEqual(unanswered.route, choice)
     }
 }
