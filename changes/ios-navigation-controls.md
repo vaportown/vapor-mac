@@ -1,1 +1,0 @@
-- Hold a toolbar icon on iPhone or iPad to see its label. In a compact session detail, swipe from the leading edge or use Back to return to the list.
