@@ -756,3 +756,30 @@ public enum GridDensity: String, CaseIterable, Sendable {
         return all[min(max(index, 0), all.count - 1)]
     }
 }
+
+
+/// A deliberate trailing swipe reveals actions. Leave the leading edge and
+/// primarily vertical drags to platform Back and list scrolling.
+public enum SessionRowGesture {
+    public static func opensActions(startX: Double, horizontal: Double, vertical: Double) -> Bool {
+        startX >= 24 && horizontal <= -48 && -horizontal > abs(vertical) * 1.5
+    }
+}
+
+/// The sheet holds a row identity and resolves its current contents when an action is chosen.
+public struct SessionRowMenuTarget: Equatable, Identifiable, Sendable {
+    public let id: String
+    private let created: UInt64
+    private let mode: RelayConnectionMode
+
+    public init(_ task: TaskRecord, mode: RelayConnectionMode) {
+        id = task.hostIdentity
+        created = task.createdAtSecs
+        self.mode = mode
+    }
+
+    public func record(in tasks: [TaskRecord], mode: RelayConnectionMode) -> TaskRecord? {
+        guard self.mode == mode else { return nil }
+        return tasks.first { $0.hostIdentity == id && $0.createdAtSecs == created }
+    }
+}

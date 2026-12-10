@@ -11,6 +11,7 @@ import VaporUI
 struct IOSTasksView: View {
     let store: IOSPoolStore
     @State private var fieldVisible = false
+    @State private var rowMenu: SessionRowMenuTarget?
     @State private var showHistory = false
     @State private var showMissions = false
     @State private var missionSeed: TaskRecord?
@@ -71,6 +72,15 @@ struct IOSTasksView: View {
         }
         .environment(\.vaporBlobSource, store.isPreview ? nil : VaporBlobSource(client: store.client, hostId: store.state.selectedHostId))
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
+        .sheet(item: $rowMenu) { target in
+            rowActionSheet(target)
+                .presentationDetents([.height(240), .medium])
+                .presentationDragIndicator(.visible)
+        }
+        .onChange(of: rowMenu?.record(in: visibleTasks, mode: store.client.mode)?.hostIdentity) { _, current in
+            if current == nil { rowMenu = nil }
+        }
+        .onChange(of: store.selectedTab) { _, _ in rowMenu = nil }
         .coordinateSpace(name: "vaporPanel")
         .onChange(of: visibleTasks) { _, rows in
             if let selected = store.inspectedTaskIdentity, !rows.contains(where: { $0.hostIdentity == selected }) { store.inspectedTaskIdentity = nil }
@@ -328,10 +338,49 @@ struct IOSTasksView: View {
         }
     }
 
+    private func menuItems(_ task: TaskRecord, target: SessionRowMenuTarget) -> [VaporMenuItem] {
+        func choose(_ action: String) {
+            guard let current = target.record(in: visibleTasks, mode: store.client.mode) else { return }
+            rowMenu = nil
+            perform(action, task: current)
+        }
+        var defaults = [VaporMenuItem(id: "session.open", title: "Open session") { choose("session.open") }]
+        if !task.prompt.isEmpty {
+            defaults.append(VaporMenuItem(id: "session.copy_prompt", title: "Copy prompt") { choose("session.copy_prompt") })
+        }
+        return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: defaults,
+                                      hasPrompt: !task.prompt.isEmpty, onAction: choose)
+    }
+
+    private func rowActionSheet(_ target: SessionRowMenuTarget) -> some View {
+        VStack(spacing: 0) {
+            IOSSheetHeader(title: "Session actions", cancelTitle: "Close", onCancel: { rowMenu = nil }) { EmptyView() }
+            if let task = target.record(in: visibleTasks, mode: store.client.mode) {
+                VaporSmoothScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(menuItems(task, target: target)) { item in
+                            IOSActionRow(title: item.title, action: item.action)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(.top, 10).background(VaporTheme.panelBg)
+        .accessibilityIdentifier("vapor.sessions.actions")
+    }
+
+    private func showRowMenu(_ target: SessionRowMenuTarget) {
+        guard let current = target.record(in: visibleTasks, mode: store.client.mode),
+              !menuItems(current, target: target).isEmpty else { return }
+        rowMenu = target
+    }
+
     private func taskRow(_ task: TaskRecord, card: Bool = false) -> some View {
         let open = store.inspectedTaskIdentity == task.hostIdentity && store.selectedTab == .tasks
         let highlighted = keyboardSelection == task.hostIdentity || (card && open)
+        let target = SessionRowMenuTarget(task, mode: store.client.mode)
         return Button {
+            guard rowMenu == nil else { return }
             self.open(task)
         } label: {
             VaporTaskRowContent(
@@ -363,22 +412,11 @@ struct IOSTasksView: View {
                 }
             }
         }
-        .vaporContextMenu(id: task.hostIdentity, coordinator: menus) {
-            let defaults = [
-                VaporMenuItem(id: "session.open", title: "Open session") { perform("session.open", task: task) },
-                VaporMenuItem(id: "session.copy_prompt", title: "Copy prompt") { perform("session.copy_prompt", task: task) }
-            ]
-            return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: defaults) {
-                perform($0, task: task)
-            }
+        .vaporContextMenu(id: task.hostIdentity, coordinator: menus, touchActions: { showRowMenu(target) }) {
+            menuItems(task, target: target)
         }
-        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-            Button(role: .destructive) {
-                Task { await store.dismissTask(task) }
-            } label: {
-                Label("Dismiss", systemImage: "xmark")
-            }
-        }
+        .accessibilityIdentifier("vapor.sessions.row." + task.hostIdentity)
+        .accessibilityAction(named: "Session actions") { showRowMenu(target) }
     }
 
     private var emptyState: some View {

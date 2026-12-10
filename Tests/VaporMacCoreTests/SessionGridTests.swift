@@ -6,6 +6,26 @@ import XCTest
 @testable import VaporMacCore
 
 final class SessionGridTests: XCTestCase {
+    func testRowMenuSwipeLeavesBackAndVerticalScrollingAlone() {
+        XCTAssertTrue(SessionRowGesture.opensActions(startX: 160, horizontal: -70, vertical: 11))
+        XCTAssertFalse(SessionRowGesture.opensActions(startX: 10, horizontal: -80, vertical: 0))
+        XCTAssertFalse(SessionRowGesture.opensActions(startX: 160, horizontal: 76, vertical: 0))
+        XCTAssertFalse(SessionRowGesture.opensActions(startX: 160, horizontal: -50, vertical: 61))
+        XCTAssertFalse(SessionRowGesture.opensActions(startX: 160, horizontal: -19, vertical: 1))
+    }
+
+    func testRowMenuFollowsOnlyTheSameSessionOnTheSameConnection() {
+        let relay = URL(string: "https://relay.example")!
+        let mode = RelayConnectionMode.cloudRelay(baseURL: relay, token: "account-a")
+        let east = task("s", host: "east")
+        let target = SessionRowMenuTarget(east, mode: mode)
+        let updated = task("s", updated: 210, state: .idle, host: "east")
+        XCTAssertEqual(target.record(in: [task("s", host: "west"), updated], mode: mode), updated)
+        XCTAssertNil(target.record(in: [task("s", created: 300, host: "east")], mode: mode))
+        XCTAssertNil(target.record(in: [east], mode: .cloudRelay(baseURL: relay, token: "account-b")))
+        XCTAssertNil(target.record(in: [], mode: mode))
+    }
+
     private func task(_ id: String, created: UInt64 = 100, updated: UInt64? = nil, project: String = "vapor",
                       state: TaskState = .working, host: String? = nil) -> TaskRecord {
         var record = TaskRecord(id: id, prompt: "", title: id, provider: .claude, cwd: "/w", project: project,

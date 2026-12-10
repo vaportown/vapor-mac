@@ -10,6 +10,7 @@ import VaporUI
 enum IOSPreviewScenario: String, CaseIterable {
     case onboarding
     case tasks
+    case sessionRowActions = "session-row-actions"
     case missionDetail = "mission-detail"
     case missionRecovery = "mission-recovery"
     case missionPoolUpdate = "mission-pool-update"
@@ -127,7 +128,7 @@ enum IOSPreview {
             valid = store.selectedTab == .tasks && store.inspectedTaskIdentity == "studio:studio-review" && store.pushTaskId == nil
         case .onboarding:
             valid = !store.isSignedIn && store.state.accounts.isEmpty && store.errorMessage == nil
-        case .tasks:
+        case .tasks, .sessionRowActions:
             valid = store.isSignedIn && store.billing?.isPro == true && store.state.hosts.count == 2
                 && store.state.filteredTasks.count == 2 && store.state.filteredTasks.allSatisfy { $0.hostId == "studio" }
         case .pool:

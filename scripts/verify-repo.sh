@@ -96,8 +96,9 @@ for swift_file in screens:
         code = line.split("//", 1)[0]
         if stock_control.search(code):
             errors.append(f"{swift_file}:{number}: use the shared Vapor control or scroller")
-        # Sign-in presents Apple's authentication browser for the system cookie session.
-        if ".sheet(" in code and swift_file.name != "OnboardingSignInView.swift":
+        # Navigation stays in the responsive surface. Authentication and temporary row controls use sheets.
+        session_actions = swift_file.name == "IOSTasksView.swift" and code.strip() == ".sheet(item: $rowMenu) { target in"
+        if ".sheet(" in code and swift_file.name != "OnboardingSignInView.swift" and not session_actions:
             errors.append(f"{swift_file}:{number}: retain navigation in the responsive surface")
 
 # The hardened app needs both to send Apple events; without them Open in Rex cannot pick a session.
