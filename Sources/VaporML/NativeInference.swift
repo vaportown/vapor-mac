@@ -48,7 +48,7 @@ public enum NativeModelCatalog {
 actor NativeInference {
   static let shared = NativeInference()
   private enum Loaded {
-    case embed(EmbeddingGemma2Embedding)
+    case embed(EmbeddingGemma2Embedding, generation: String)
     case clef(any Sendable)
     case cerebellum(Cerebellum)
     case language(String, ModelContainer, SpeculativeDecodingConfig?)
@@ -98,10 +98,13 @@ actor NativeInference {
   }
 
   private func directory(_ id: String) throws -> URL {
+    try directory(for: NativeModelCatalog.manifest(id))
+  }
+
+  private func directory(for manifest: ModelManifest) throws -> URL {
     let store = ModelStore(root: ModelArtifactStore.shared.modelsRootURL)
-    let manifest = try NativeModelCatalog.manifest(id)
     guard let url = try store.verifiedEntry(for: manifest) else {
-      throw ModelArtifactStore.ArtifactError.missingArtifact(id)
+      throw ModelArtifactStore.ArtifactError.missingArtifact(manifest.name)
     }
     try prepareKernels()
     return url
@@ -112,21 +115,40 @@ actor NativeInference {
     try begin()
     defer { finish() }
     let model: EmbeddingGemma2Embedding
-    if case .embed(let cached) = loaded {
+    let generation: String
+    if case .embed(let cached, let identity) = loaded {
       model = cached
+      generation = identity
     } else {
       unload()
+      let manifest = try NativeModelCatalog.manifest("embeddinggemma-2")
+      let url = try directory(for: manifest)
+      generation = try Self.embeddingGeneration(for: manifest)
       model = try await EmbeddingGemma2Embedding(
-        modelDirectory: directory("embeddinggemma-2"),
+        modelDirectory: url,
         tokenizerLoader: LocalTokenizerLoader())
-      loaded = .embed(model)
+      loaded = .embed(model, generation: generation)
     }
+    let purpose = request.purpose ?? .document
     let vectors = try await model.embed(
       try media.inputs(),
-      task: request.purpose == .query ? .searchQuery : .document, dimensions: 256)
+      task: purpose == .query ? .searchQuery : .document, dimensions: 256)
     return MLEmbedResponse(
       modelId: "embeddinggemma-2", embeddings: try vectors.map(Self.quantize),
-      embeddedAttachmentIndices: request.attachments?.map(\.inputIndex).sorted())
+      embeddedAttachmentIndices: request.attachments?.map(\.inputIndex).sorted(),
+      generation: generation, purpose: purpose)
+  }
+
+  // This dependency supplies both retrieval templates. The lockfile test requires an
+  // explicit generation change if the inference implementation changes.
+  static let embeddingLibraryRevision = "d8d2de27f4d5e8b90e28e1759af4489021f4154f"
+
+  static func embeddingGeneration(for manifest: ModelManifest) throws -> String {
+    guard let tokenizer = manifest.files.first(where: { $0.path == "tokenizer.json" }) else {
+      throw ModelArtifactStore.ArtifactError.missingArtifact("embedding tokenizer")
+    }
+    return "\(manifest.repository)@\(manifest.revision)/tokenizer-\(tokenizer.sha256)"
+      + "/mlx-swift-lm-\(embeddingLibraryRevision)/search-query+untitled-document/256-peak-int8-sign-lsb-v1"
   }
 
   static func quantize(_ vector: [Float]) throws -> MLEmbeddingItem {
