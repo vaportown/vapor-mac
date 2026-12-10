@@ -14,6 +14,7 @@ struct SettingsView: View {
     let onCheckForUpdates: () -> Void
     let onQuit: () -> Void
 
+    @State private var advancedExpanded = false
     @State private var urlDraft: String
     @State private var launchAtLogin: Bool
     @State private var notificationsToggle: Bool
@@ -60,48 +61,6 @@ struct SettingsView: View {
 
                     VaporHairline()
 
-                    // Daemon Endpoint
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("DAEMON ENDPOINT")
-                            .font(VaporFont.regular(10))
-                            .tracking(0.8)
-                            .foregroundStyle(VaporTheme.inkSubtle)
-
-                        TextField("http://127.0.0.1:7845", text: $urlDraft)
-                            .textFieldStyle(.plain)
-                            .font(VaporFont.regular(13))
-                            .foregroundStyle(VaporTheme.ink)
-                            .focused($isURLFocused)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 9)
-                            .background(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .fill(VaporTheme.fieldBg)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                    .strokeBorder(
-                                        isURLFocused ? VaporTheme.focusRing : VaporTheme.ruleSubtle,
-                                        lineWidth: isURLFocused ? 1 : 0.5
-                                    )
-                            )
-
-                        HStack(spacing: 8) {
-                            Button("Save & reconnect") {
-                                saveURL()
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-
-                            Button("Reset default") {
-                                urlDraft = DaemonEndpoint.defaultLocal.rawString
-                                saveURL()
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                        }
-                    }
-
-                    VaporHairline()
-
                     // Preferences
                     VStack(alignment: .leading, spacing: 10) {
                         Text("PREFERENCES")
@@ -110,7 +69,7 @@ struct SettingsView: View {
                             .foregroundStyle(VaporTheme.inkSubtle)
 
                         Toggle(isOn: $launchAtLogin) {
-                            Text("Launch at Login")
+                            Text("Open Vapor at login")
                                 .font(VaporFont.regular(13))
                                 .foregroundStyle(VaporTheme.ink)
                         }
@@ -187,12 +146,27 @@ struct SettingsView: View {
 
                     VaporHairline()
 
-                    // Tools & Diagnostics
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("TOOLS & DIAGNOSTICS")
-                            .font(VaporFont.regular(10))
-                            .tracking(0.8)
-                            .foregroundStyle(VaporTheme.inkSubtle)
+                    HStack(spacing: 8) {
+                        Button("Check for updates...") {
+                            onCheckForUpdates()
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .disabled(!canCheckForUpdates)
+
+                        Spacer()
+
+                        Button("Quit Vapor") {
+                            onQuit()
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .destructive, compact: true))
+                    }
+
+                    VaporHairline()
+
+                    VaporAdvancedSettings("Local connection, model files, and diagnostics", expanded: $advancedExpanded) {
+                        localEndpointSettings
+
+                        VaporHairline()
 
                         HStack(spacing: 8) {
                             let isConnected: Bool = {
@@ -212,21 +186,6 @@ struct SettingsView: View {
                             .accessibilityIdentifier("vapor.settings.copyDiagnostics")
                         }
 
-                        HStack(spacing: 8) {
-                            Button("Check for updates...") {
-                                onCheckForUpdates()
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                            .disabled(!canCheckForUpdates)
-
-                            Spacer()
-
-                            Button("Quit Vapor") {
-                                onQuit()
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .destructive, compact: true))
-                        }
-
                         if LocalModelSettings.showsInternalList() {
                             LocalModelSettings()
                         }
@@ -241,21 +200,21 @@ struct SettingsView: View {
                         }
                         .font(VaporFont.regular(11))
                         .foregroundStyle(VaporTheme.inkSubtle)
+                    }
 
-                        if let statusNote {
-                            HStack(spacing: 8) {
-                                Text(statusNote)
-                                    .font(VaporFont.regular(11.5))
-                                    .foregroundStyle(VaporTheme.inkMuted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                if statusNote.localizedCaseInsensitiveContains("System Settings") {
-                                    Button("Open Settings") {
-                                        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
-                                            NSWorkspace.shared.open(url)
-                                        }
+                    if let statusNote {
+                        HStack(spacing: 8) {
+                            Text(statusNote)
+                                .font(VaporFont.regular(11.5))
+                                .foregroundStyle(VaporTheme.inkMuted)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if statusNote.localizedCaseInsensitiveContains("System Settings") {
+                                Button("Open Settings") {
+                                    if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                                        NSWorkspace.shared.open(url)
                                     }
-                                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                                 }
+                                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                             }
                         }
                     }
@@ -266,6 +225,48 @@ struct SettingsView: View {
 
         }
         .background(VaporTheme.panelBg)
+    }
+
+    private var localEndpointSettings: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Local daemon address")
+                .font(VaporFont.regular(10))
+                .foregroundStyle(VaporTheme.inkSubtle)
+
+            Text("Set the address Vapor uses for a direct connection to a daemon.")
+                .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+            TextField("http://127.0.0.1:7845", text: $urlDraft)
+                .textFieldStyle(.plain)
+                .font(VaporFont.regular(13))
+                .foregroundStyle(VaporTheme.ink)
+                .focused($isURLFocused)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 9)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(VaporTheme.fieldBg)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(
+                            isURLFocused ? VaporTheme.focusRing : VaporTheme.ruleSubtle,
+                            lineWidth: isURLFocused ? 1 : 0.5
+                        )
+                )
+
+            HStack(spacing: 8) {
+                Button("Save & reconnect") {
+                    saveURL()
+                }
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+
+                Button("Reset default") {
+                    urlDraft = DaemonEndpoint.defaultLocal.rawString
+                    saveURL()
+                }
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            }
+        }
     }
 
     private var cloudRelaySection: some View {

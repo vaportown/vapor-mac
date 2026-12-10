@@ -9,6 +9,7 @@ import VaporUI
 struct IOSSettingsView: View {
     let store: IOSPoolStore
     let onRequestPushRegister: () -> Void
+    @State private var advancedExpanded = false
     @State private var copiedDiagnostics = false
 
     var body: some View {
@@ -40,16 +41,12 @@ struct IOSSettingsView: View {
                     }
 
                     IOSGroup(title: "Push notifications") {
-                        if let device = store.registeredDevice {
-                            IOSValueRow(label: "Status", value: "Registered (\(device.environment))", tint: VaporTheme.ok)
+                        if store.registeredDevice != nil {
+                            IOSValueRow(label: "Status", value: "Registered", tint: VaporTheme.ok)
                         } else if store.apnsTokenHex != nil {
                             IOSValueRow(label: "Status", value: "Token ready", tint: VaporTheme.warn)
                         } else {
                             IOSValueRow(label: "Status", value: "Not registered", tint: VaporTheme.inkMuted)
-                        }
-                        if let tail = store.registeredDevice?.tokenTail ?? store.apnsTokenHex.map({ String($0.suffix(8)) }) {
-                            IOSRowDivider()
-                            IOSValueRow(label: "Device token", value: "…\(tail)")
                         }
                         if let pushError = store.pushError {
                             IOSRowDivider()
@@ -59,35 +56,46 @@ struct IOSSettingsView: View {
                                 .padding(14)
                         }
                         IOSRowDivider()
-                        IOSActionRow(title: "Re-register push") {
+                        IOSActionRow(title: store.registeredDevice == nil ? "Register for notifications" : "Refresh registration") {
                             onRequestPushRegister()
                             Task { await store.registerPushTokenIfReady() }
                         }
                     }
 
-                    VaporFormGroup {
-                        SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
-                                           hostName: store.state.hostName(for: store.state.selectedHostId), enabled: store.isSignedIn && !store.isPreview)
-                            .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
-                    }
-                    VaporFormGroup {
-                        SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
-                                           hostName: nil, enabled: store.isSignedIn && !store.isPreview, onDevice: true)
-                            .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
-                    }
                     IOSTelemetrySettingsGroup()
 
-                    IOSGroup(title: "Diagnostics") {
-                        IOSActionRow(title: copiedDiagnostics ? "Copied diagnostics JSON" : "Copy diagnostics") {
-                            UIPasteboard.general.string = store.diagnosticsJSON()
-                            copiedDiagnostics = true
+                    VaporAdvancedSettings("Extensions, model files, and diagnostics", expanded: $advancedExpanded) {
+                        VaporFormGroup {
+                            SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
+                                               hostName: store.state.hostName(for: store.state.selectedHostId), enabled: store.isSignedIn && !store.isPreview)
+                                .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
                         }
-                        IOSRowDivider()
-                        IOSValueRow(label: "Version", value: "v\(VaporMacVersion.current) (\(VaporMacVersion.buildNumber))",
-                                    tint: VaporTheme.inkMuted)
-                        if LocalModelSettings.showsInternalList() {
+                        VaporFormGroup {
+                            SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
+                                               hostName: nil, enabled: store.isSignedIn && !store.isPreview, onDevice: true)
+                                .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
+                        }
+
+                        IOSGroup(title: "Diagnostics") {
+                            IOSActionRow(title: copiedDiagnostics ? "Copied diagnostics JSON" : "Copy diagnostics") {
+                                UIPasteboard.general.string = store.diagnosticsJSON()
+                                copiedDiagnostics = true
+                            }
                             IOSRowDivider()
-                            LocalModelSettings().padding(14)
+                            IOSValueRow(label: "Version", value: "v\(VaporMacVersion.current) (\(VaporMacVersion.buildNumber))",
+                                        tint: VaporTheme.inkMuted)
+                            if let device = store.registeredDevice {
+                                IOSRowDivider()
+                                IOSValueRow(label: "Push environment", value: device.environment)
+                            }
+                            if let tail = store.registeredDevice?.tokenTail ?? store.apnsTokenHex.map({ String($0.suffix(8)) }) {
+                                IOSRowDivider()
+                                IOSValueRow(label: "Device token", value: "…\(tail)")
+                            }
+                            if LocalModelSettings.showsInternalList() {
+                                IOSRowDivider()
+                                LocalModelSettings().padding(14)
+                            }
                         }
                     }
 
