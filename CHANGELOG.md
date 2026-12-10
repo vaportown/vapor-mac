@@ -4,7 +4,7 @@ All notable changes to Vapor for Mac are documented in this file.
 
 ## 0.14.9
 
-- Vapor now includes its own SQLite engine and starts on macOS 14 and 15.
+- Vapor now bundles SQLite so it can run with the system libraries shipped in macOS 14 and 15.
 - Paired-device sync removes prompts, local folder paths, automatic session titles, and private plugin details from queued session updates before sending them.
 - Open a Mission from the session grid to see its state, fuel, and runs. Pin Missions and arrange them by dragging or by choosing Move earlier or Move later. This Mac remembers the order.
 - Start a session from a Forum post’s menu after confirming the project. The selected host needs Vapor 0.7.12 or later. Paired hosts also need a relay that supports Forum post starts.
