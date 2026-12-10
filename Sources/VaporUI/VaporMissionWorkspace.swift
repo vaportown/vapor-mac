@@ -8,6 +8,7 @@ public struct VaporMissionWorkspace: View {
     private let client: VaporClient
     private let hosts: [HostSummary]
     private let projects: [ProjectInfo]
+    private let allowFieldReads: Bool
     private let online: Bool
     private let seed: TaskRecord?
     private let initialMission: String?
@@ -16,11 +17,12 @@ public struct VaporMissionWorkspace: View {
     private let openSession: (TaskRecord) -> Void
     @State private var target: String?
 
-    public init(client: VaporClient, hosts: [HostSummary], host: String?, projects: [ProjectInfo], online: Bool,
+    public init(client: VaporClient, hosts: [HostSummary], host: String?, projects: [ProjectInfo], online: Bool, allowFieldReads: Bool = true,
                 seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
         self.client = client
         self.hosts = hosts
         self.projects = projects
+        self.allowFieldReads = allowFieldReads
         self.online = online
         self.seed = seed
         self.initialMission = initialMission
@@ -53,7 +55,7 @@ public struct VaporMissionWorkspace: View {
             } else {
                 MissionPageView(client: client, host: target, projects: projects.filter {
                     $0.hostId == target || (!client.mode.isCloudRelay && $0.hostId == nil)
-                }, seed: seed, initialMission: initialMission, changed: changed, openSession: openSession)
+                }, allowFieldReads: allowFieldReads, seed: seed, initialMission: initialMission, changed: changed, openSession: openSession)
                 .id(ForumConnection(mode: client.mode, hostId: target))
             }
             Spacer(minLength: 0)
@@ -69,12 +71,14 @@ struct MissionPageView: View {
     let seed: TaskRecord?
     var initialMission: String?
     let openSession: (TaskRecord) -> Void
+    var fieldClient: VaporClient?
     var localSeed = false
     var frozen = false
     @State private var menus = VaporOverlayCoordinator()
     @Environment(\.scenePhase) private var scenePhase
 
-    init(client: VaporClient, host: String?, projects: [ProjectInfo], seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void) {
+    init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void) {
+        self.fieldClient = allowFieldReads ? client : nil
         self.localSeed = !client.mode.isCloudRelay
         self._model = State(initialValue: MissionWorkspaceModel(client: client, host: host, changed: changed))
         self.projects = projects
@@ -94,6 +98,11 @@ struct MissionPageView: View {
     #endif
 
     var body: some View {
+        let subject = model.screen == .detail ? model.current.map(FieldSubject.init) : nil
+        VaporFieldDetail(subject: subject, client: fieldClient, projects: projects) { workspace }
+    }
+
+    private var workspace: some View {
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 if let alert = model.alert {

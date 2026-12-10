@@ -136,6 +136,7 @@ public enum VaporShortcut {
     public static let newSession = KeyChord(.command, "N")
     public static let filter = KeyChord(.command, "K")
     public static let forum = KeyChord(.command, "3")
+    public static let fieldPanel = KeyChord(.command, "J")
     public static let showArchived = KeyChord([.command, .shift], "A")
 
     // MARK: A selected session

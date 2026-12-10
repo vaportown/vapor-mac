@@ -1,0 +1,83 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+
+/// A Field follows a particular record even when session IDs or project names repeat on another host.
+public struct FieldSubject: Hashable, Sendable {
+    public enum Kind: Hashable, Sendable { case session, mission }
+    public let kind: Kind
+    public let id: String
+    public let host: String?
+    public let project: String
+
+    public init(kind: Kind, id: String, host: String?, project: String) {
+        self.kind = kind
+        self.id = id
+        self.host = host
+        self.project = project
+    }
+
+    public init(_ task: TaskRecord, mode: RelayConnectionMode, hosts: [HostSummary]) {
+        let localHost = mode.isLocalLoopback && hosts.count == 1 && hosts[0].online ? hosts[0].hostId : nil
+        self.init(kind: .session, id: task.id, host: task.hostId ?? localHost, project: task.project)
+    }
+
+    public init(_ mission: VaporMission) {
+        self.init(kind: .mission, id: mission.id, host: mission.host, project: mission.brief.project)
+    }
+
+    public func permits(_ mode: RelayConnectionMode, projects: [ProjectInfo]) -> Bool {
+        guard !id.isEmpty, project != "*", !project.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard mode.isLocalLoopback || (mode.isCloudRelay && mode.bearerToken != nil) else { return false }
+        return projects.filter { row in
+            row.name == project && (row.hostId == host || mode.isLocalLoopback && row.hostId == nil)
+        }.count == 1
+    }
+
+    #if os(macOS) || os(iOS)
+    public func read(using client: VaporClient, projects: [ProjectInfo]) async throws -> ForumSnapshot {
+        guard permits(client.mode, projects: projects), let host else { throw VaporClientError.invalidResponse }
+        if client.mode.isLocalLoopback {
+            let hosts = try await client.fetchHosts()
+            guard hosts.count == 1, hosts[0].hostId == host else { throw VaporClientError.invalidResponse }
+        }
+        try Task.checkCancellation()
+        let request = try client.buildForumSnapshotRequest(project: project, hostId: host)
+        let data = try await client.executeRaw(request, responseLimit: 4 * 1024 * 1024)
+        try Task.checkCancellation()
+        let result = try JSONDecoder().decode(ForumSnapshot.self, from: data)
+        guard let page = projectPage(result) else { throw VaporClientError.invalidResponse }
+        return page
+    }
+    #endif
+
+    public func projectPage(_ snapshot: ForumSnapshot) -> ForumSnapshot? {
+        let threads = Set(snapshot.threads.map(\.id))
+        guard threads.count == snapshot.threads.count,
+              snapshot.threads.allSatisfy({ $0.project == project }),
+              snapshot.posts.allSatisfy({ $0.project == project }),
+              snapshot.tasks.allSatisfy({ $0.project == project }),
+              snapshot.questions.allSatisfy({ $0.project == project }),
+              snapshot.decisions.allSatisfy({ $0.project == project }) else { return nil }
+        // The reader independently pages its newest threads and oldest posts. A post
+        // whose thread is outside this page has no visible thread to attach to.
+        var page = snapshot
+        page.posts.removeAll { !threads.contains($0.threadId) }
+        return page
+    }
+}
+
+public enum FieldPanelLayout {
+    public static let wideWidth = 1180.0
+    /// At 40 percent, a 480-point column leaves about 190 points for the Forum
+    /// and the rest for detail. A shorter compact touch surface uses a sheet.
+    public static func needsCompactSheet(window: Double, height: Double) -> Bool {
+        window < 620 && height < 480
+    }
+
+    public static func beside(window: Double, detail: Double) -> Bool {
+        window >= wideWidth && detail >= 681
+    }
+}

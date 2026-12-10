@@ -31,7 +31,17 @@ public struct VaporForumWorkspaceView: View {
 
     @State private var answerDrafts: [String: String] = [:]
     @State private var keepDecisionFlags: [String: Bool] = [:]
-    @State private var selectedQuestionId: String?
+    @State private var localQuestionId: String?
+    private let selectedQuestion: Binding<String?>?
+    private var selectedQuestionId: String? {
+        get {
+            if let selectedQuestion { return selectedQuestion.wrappedValue }
+            return localQuestionId
+        }
+        nonmutating set {
+            if let selectedQuestion { selectedQuestion.wrappedValue = newValue } else { localQuestionId = newValue }
+        }
+    }
     @State private var saving = false
     @State private var replyDraft = ""
     @State private var scrollController = VaporScrollController()
@@ -40,6 +50,7 @@ public struct VaporForumWorkspaceView: View {
         snapshot: ForumSnapshot,
         selectedThreadId: Binding<String?>,
         filter: Binding<String>,
+        selectedQuestion: Binding<String?>? = nil,
         client: VaporClient? = nil,
         hostId: String? = nil,
         handoff: Binding<WorkspacePageHandoff?> = .constant(nil),
@@ -53,6 +64,7 @@ public struct VaporForumWorkspaceView: View {
         self.snapshot = snapshot
         self._selectedThreadId = selectedThreadId
         self._filter = filter
+        self.selectedQuestion = selectedQuestion
         self.onAnswerQuestion = onAnswerQuestion
         self.postActions = postActions
         self.onPostReply = onPostReply
