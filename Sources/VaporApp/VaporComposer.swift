@@ -63,7 +63,8 @@ enum ComposerAttachmentStore {
             attachments.append(
                 ComposerAttachment(
                     kind: ComposerPrompt.kind(forPath: path, isDirectory: isDirectory.boolValue),
-                    path: path
+                    path: path,
+                    fileRevision: isDirectory.boolValue ? nil : SelectedAttachmentPreview.revision(at: path)
                 )
             )
         }
@@ -86,7 +87,8 @@ enum ComposerAttachmentStore {
         return ComposerAttachment(
             kind: .text,
             path: url.path,
-            displayName: ComposerPrompt.pastedTextDisplayName(for: text)
+            displayName: ComposerPrompt.pastedTextDisplayName(for: text),
+            fileRevision: SelectedAttachmentPreview.revision(at: url.path)
         )
     }
 
@@ -209,7 +211,8 @@ enum ComposerAttachmentStore {
             fileName: ComposerAttachmentFiles.fileName(prefix: "pasted-image", fileExtension: "png"),
             in: directoryURL
         )
-        return ComposerAttachment(kind: .image, path: url.path, displayName: "Pasted image")
+        return ComposerAttachment(kind: .image, path: url.path, displayName: "Pasted image",
+                                  fileRevision: SelectedAttachmentPreview.revision(at: url.path))
     }
 
     @MainActor
@@ -1309,6 +1312,10 @@ private struct ComposerChipRow: View {
     let attachments: [ComposerAttachment]
     let isEnabled: Bool
     let onRemove: (ComposerAttachment) -> Void
+    @State private var preview: ComposerAttachment?
+    @State private var openedID: String?
+    @State private var showingFiles = false
+    @FocusState private var focusedID: String?
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
@@ -1318,24 +1325,63 @@ private struct ComposerChipRow: View {
             row(.icon, attachments.prefix(Self.narrowIconLimit))
         }
         .frame(height: Self.height)
+        .sheet(isPresented: $showingFiles, onDismiss: { focusedID = openedID; preview = nil }) {
+            if let file = preview {
+                SelectedAttachmentSheet(attachment: file, back: openedID == "more" ? { preview = nil } : nil,
+                                        remove: isEnabled ? { onRemove(file); showingFiles = false } : nil,
+                                        close: { showingFiles = false })
+                    .id(file.id)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Attachments").font(VaporFont.regular(16))
+                        Spacer()
+                        Button("Close") { showingFiles = false }.keyboardShortcut(.cancelAction)
+                    }
+                    VaporHairline()
+                    VaporSmoothScrollView {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(attachments) { file in
+                                HStack {
+                                    Button(file.displayName) { preview = file }
+                                        .lineLimit(1).truncationMode(.middle)
+                                        .accessibilityLabel("Preview " + file.displayName)
+                                    Spacer()
+                                    Button("Remove") { onRemove(file) }.disabled(!isEnabled)
+                                        .accessibilityLabel("Remove " + file.displayName)
+                                }
+                            }
+                        }
+                    }
+                }
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                .padding().frame(minWidth: 280, idealWidth: 420, minHeight: 180, idealHeight: 340)
+                .background(VaporTheme.fieldBg)
+            }
+        }
+        .onChange(of: attachments) { _, files in
+            if files.isEmpty || preview.map({ !files.contains($0) }) == true { showingFiles = false }
+        }
     }
 
     private func row(_ size: ComposerChipSize, _ shown: ArraySlice<ComposerAttachment>) -> some View {
         let hidden = attachments.dropFirst(shown.count)
         return HStack(spacing: 4) {
             ForEach(shown) { attachment in
-                ComposerAttachmentChip(attachment: attachment, size: size, isEnabled: isEnabled) {
-                    onRemove(attachment)
-                }
+                ComposerAttachmentChip(attachment: attachment, size: size, isEnabled: isEnabled, focus: $focusedID,
+                    onPreview: { openedID = attachment.id; preview = attachment; showingFiles = true },
+                    onRemove: { onRemove(attachment) })
             }
             if !hidden.isEmpty {
-                Text("+\(hidden.count)")
+                Button("+\(hidden.count)") { openedID = "more"; preview = nil; showingFiles = true }
+                    .buttonStyle(.plain)
+                    .focused($focusedID, equals: "more")
                     .font(VaporFont.regular(10.5))
                     .monospacedDigit()
                     .foregroundStyle(VaporTheme.inkMuted)
                     .padding(.leading, 2)
-                    .help(hidden.map(\.displayName).joined(separator: "\n"))
-                    .accessibilityLabel("\(hidden.count) more attachments")
+                    .help("Show all attachments")
+                    .accessibilityLabel("Show all attachments, \(hidden.count) more")
             }
         }
         .fixedSize()
@@ -1346,17 +1392,37 @@ private struct ComposerAttachmentChip: View {
     let attachment: ComposerAttachment
     let size: ComposerChipSize
     let isEnabled: Bool
+    let focus: FocusState<String?>.Binding
+    let onPreview: () -> Void
     let onRemove: () -> Void
     @State private var isHovered = false
     @State private var isRemoveHovered = false
 
     var body: some View {
         Group {
-            if size == .icon {
-                iconChip
-            } else {
-                labelledChip
+            HStack(spacing: size == .icon ? 0 : 4) {
+                Button(action: onPreview) {
+                    HStack(spacing: 5) {
+                        VaporGlyphIcon(glyph: glyph, size: glyphSize).foregroundStyle(VaporTheme.inkMuted)
+                        if size != .icon {
+                            CappedWidthLayout(maxWidth: size == .full ? 180 : 84) {
+                                Text(size == .full ? attachment.displayName : attachment.compactName)
+                                    .font(VaporFont.regular(10.5)).lineLimit(1).truncationMode(.middle)
+                            }
+                        }
+                    }
+                    .frame(minWidth: 14, minHeight: ComposerChipRow.height)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .focused(focus, equals: attachment.id)
+                .help("Preview " + attachment.displayName + "\n" + attachment.path)
+                .accessibilityLabel("Preview " + attachment.displayName)
+                .accessibilityIdentifier("vapor.dispatch.attachment.preview")
+                if size != .icon { removeButton }
             }
+            .padding(.leading, size == .icon ? 5 : 6)
+            .padding(.trailing, size == .icon ? 5 : 3)
         }
         .frame(height: ComposerChipRow.height)
         .background(
@@ -1376,57 +1442,25 @@ private struct ComposerAttachmentChip: View {
         .accessibilityIdentifier("vapor.dispatch.attachment")
     }
 
-    /// The icon becomes the remove button under the pointer.
-    private var iconChip: some View {
+    private var removeButton: some View {
         Button(action: onRemove) {
-            VaporGlyphIcon(glyph: isHovered && isEnabled ? .close : glyph, size: isHovered && isEnabled ? 10 : glyphSize)
-                .foregroundStyle(isHovered ? VaporTheme.ink : VaporTheme.inkMuted)
-                .frame(width: 24, height: ComposerChipRow.height)
+            VaporGlyphIcon(glyph: .close, size: 9)
+                .foregroundStyle(isRemoveHovered ? VaporTheme.ink : VaporTheme.inkSubtle)
+                .frame(width: 14, height: 14)
+                .background(
+                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                        .fill(isRemoveHovered ? VaporTheme.hoverFill : Color.clear)
+                )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
-        .help("Remove \(attachment.displayName)\n\(attachment.path)")
+        .onHover { hovering in
+            isRemoveHovered = hovering
+        }
+        .help("Remove attachment")
         .accessibilityLabel("Remove \(attachment.displayName)")
         .accessibilityIdentifier("vapor.dispatch.attachment.remove")
-    }
-
-    private var labelledChip: some View {
-        HStack(spacing: 5) {
-            VaporGlyphIcon(glyph: glyph, size: glyphSize)
-                .foregroundStyle(VaporTheme.inkMuted)
-                .accessibilityHidden(true)
-
-            CappedWidthLayout(maxWidth: size == .full ? 180 : 84) {
-                Text(size == .full ? attachment.displayName : attachment.compactName)
-                    .font(VaporFont.regular(10.5))
-                    .foregroundStyle(isHovered ? VaporTheme.ink : VaporTheme.inkMuted)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-
-            Button(action: onRemove) {
-                VaporGlyphIcon(glyph: .close, size: 9)
-                    .foregroundStyle(isRemoveHovered ? VaporTheme.ink : VaporTheme.inkSubtle)
-                    .frame(width: 14, height: 14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                            .fill(isRemoveHovered ? VaporTheme.hoverFill : Color.clear)
-                    )
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!isEnabled)
-            .onHover { hovering in
-                isRemoveHovered = hovering
-            }
-            .help("Remove attachment")
-            .accessibilityLabel("Remove \(attachment.displayName)")
-            .accessibilityIdentifier("vapor.dispatch.attachment.remove")
-        }
-        .padding(.leading, 6)
-        .padding(.trailing, 3)
-        .help(attachment.path)
     }
 
     private var glyph: VaporGlyph {

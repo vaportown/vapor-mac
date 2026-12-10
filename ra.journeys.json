@@ -38,6 +38,7 @@
     },
     "compose-prompt-history": {
       "title": "Find an earlier prompt while writing",
+      "start": "The offscreen Mac composer opens with two fixture prompts and an empty search field.",
       "steps": [
         {
           "action": "Open recent prompts from the composer.",
@@ -51,6 +52,24 @@
         "Sources/VaporApp/PoolView.swift",
         "ios/UITests/ComposerHistoryTests.swift"
       ]
+    },
+    "selected-attachment-preview": {
+      "title": "Preview an attached file",
+      "start": "The offscreen Mac composer uses a temporary Swift file selected through its attachment store.",
+      "steps": [
+        {
+          "action": "Open the preview for a selected Swift file.",
+          "expect": "The sheet shows the filename and read-only source. Close and Remove attachment are separate actions.",
+          "image": "attachment-code-preview.png"
+        },
+        {
+          "action": "Replace the selected file on disk and reopen its preview.",
+          "expect": "The sheet asks you to choose the file again.",
+          "image": "attachment-replaced.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": ["Sources/VaporApp/SelectedAttachmentPreview.swift", "Tests/VaporAppTests/SelectedAttachmentPreviewTests.swift"]
     },
     "home-daemon-recovery": {
       "title": "Recover when the local daemon is unavailable",

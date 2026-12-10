@@ -411,6 +411,21 @@ enum SnapshotRenderer {
             writtenPaths.append(fileURL.path)
         }
         #if DEBUG
+        let previewFolder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: previewFolder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: previewFolder) }
+        let selectedFile = previewFolder.appendingPathComponent("Palette.swift")
+        try Data("enum Palette {\n    case violet\n    case rose\n    case gold\n}\n".utf8).write(to: selectedFile)
+        guard let attachment = ComposerAttachmentStore.importFileURLs([selectedFile]).first else {
+            throw CocoaError(.fileReadUnknown)
+        }
+        for file in ["attachment-code-preview.png", "attachment-replaced.png"] {
+            if file == "attachment-replaced.png" { try Data("changed".utf8).write(to: selectedFile, options: .atomic) }
+            let url = dirURL.appendingPathComponent(file)
+            try renderPNG(view: SelectedAttachmentSheet(attachment: attachment, remove: {}, close: {}).preferredColorScheme(.dark),
+                          to: url, size: NSSize(width: 460, height: 280))
+            writtenPaths.append(url.path)
+        }
         let missionScenes: [(String, MissionJourneyView.Scene)] = [
             ("50-mission-detail.png", .detail), ("51-mission-retry.png", .recovery), ("53-mission-pool-update.png", .poolUpdate),
             ("55-mission-answer-received.png", .answerReceived), ("56-mission-pass-fuel.png", .passFuel),
