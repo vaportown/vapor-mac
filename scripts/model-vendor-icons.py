@@ -61,9 +61,9 @@ def sync(check):
             "properties": properties,
         }
 
-    # The dictation model has its own manifest outside the native model catalog.
+    # Both speech models have separate, individually pinned manifests.
     inventory = json.loads((ROOT / "Sources/VaporML/Resources/model-catalog.json").read_bytes())
-    difference = (set(inventory) | {"parakeet-ultra"}) ^ models
+    difference = (set(inventory) | {"parakeet-ultra", "silero-vad"}) ^ models
     if difference:
         raise ValueError(f"Model IDs differ between Settings and the vendor registry: {sorted(difference)}")
     extra = {p for p in CATALOG.rglob("*") if p.is_file()} - files.keys() - images.keys()

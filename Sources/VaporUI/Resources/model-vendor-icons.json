@@ -75,6 +75,19 @@
       "sha256": "ef907e01669290064ce1db3d7902203fb2786dc110d2c496a8a02ad912d32e7e",
       "file": "thinking-machines.png",
       "appearance": "original"
+    },
+    {
+      "id": "silero",
+      "name": "Silero Team",
+      "models": [
+        "silero-vad"
+      ],
+      "evidence": [
+        "https://github.com/snakers4/silero-vad/tree/7e30209a3e901f9842f81b225f3e93d8199902b1",
+        "https://huggingface.co/FluidInference/silero-vad-coreml/blob/b419383c55c110e2c9271fa6ee0ea83d03c70d96/README.md"
+      ],
+      "fallbackReason": "The attribution credits the Silero Team and the FluidAudio conversion. The label uses the original publisher’s initials.",
+      "initials": "ST"
     }
   ]
 }

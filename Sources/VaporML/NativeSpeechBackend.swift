@@ -11,12 +11,13 @@ public enum NativeSpeechBackend {
     }
 
     public static func current(in store: ModelArtifactStore = .shared) -> any TranscriberBackend {
-        if !store.isParakeetInstalled(), BundledWhistle.isAvailable { return WhistleBackend() }
+        if !store.isParakeetInstalled(), BundledWhistle.isAvailable { return WhistleBackend(activity: store.speechActivity) }
         return store === ModelArtifactStore.shared ? CoreMLParakeetBackend.shared : CoreMLParakeetBackend(store: store)
     }
 }
 
 private struct WhistleBackend: TranscriberBackend {
+    let activity: SpeechActivityDetector
     let modelId = "Cactus-Compute/whistle"
     let attribution: String? = "Whistle by Cactus Compute (Apache-2.0)"
 
@@ -25,11 +26,12 @@ private struct WhistleBackend: TranscriberBackend {
     }
 
     func transcribe(segment: [Float]) async throws -> SpeechSegmentTranscript {
-        guard SpeechEvidenceGuard.analyze(samples16kHz: segment).hasSpeechEvidence else {
+        let evidence = try await activity.evidence(for: segment)
+        guard evidence.hasSpeechEvidence else {
             return SpeechSegmentTranscript(text: "", words: [])
         }
         let result = try await BundledWhistle.shared.transcribe(segment: segment)
-        let text = SpeechEvidenceGuard.filter(transcript: result.text, samples16kHz: segment)
+        let text = SpeechEvidenceGuard.filter(transcript: result.text, evidence: evidence)
         return SpeechSegmentTranscript(text: text, words: text.isEmpty ? [] : result.words)
     }
 

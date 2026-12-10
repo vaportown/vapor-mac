@@ -89,9 +89,12 @@ public enum SpeechEvidenceGuard {
 
     /// Returns sanitized text, or `""` when silence / phantom hallucinations are detected.
     public static func filter(transcript: String, samples16kHz: [Float]) -> String {
+        filter(transcript: transcript, evidence: analyze(samples16kHz: samples16kHz))
+    }
+
+    static func filter(transcript: String, evidence: Evidence) -> String {
         let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return "" }
-        let evidence = analyze(samples16kHz: samples16kHz)
         guard evidence.hasSpeechEvidence else { return "" }
 
         let lowered = trimmed.lowercased()
@@ -141,7 +144,8 @@ public actor CoreMLParakeetBackend: TranscriberBackend {
     }
 
     private func recognize(_ samples16kHz: [Float], wordTimings: Bool) async throws -> SpeechSegmentTranscript {
-        guard SpeechEvidenceGuard.analyze(samples16kHz: samples16kHz).hasSpeechEvidence else {
+        let evidence = wordTimings ? try await store.speechActivity.evidence(for: samples16kHz) : SpeechEvidenceGuard.analyze(samples16kHz: samples16kHz)
+        guard evidence.hasSpeechEvidence else {
             return SpeechSegmentTranscript(text: "", words: wordTimings ? [] : nil)
         }
         idleEviction?.cancel()
@@ -160,7 +164,7 @@ public actor CoreMLParakeetBackend: TranscriberBackend {
         var state = TdtDecoderState.make(decoderLayers: await recognizer.decoderLayerCount)
         let padded = samples16kHz + Array(repeating: Float.zero, count: max(0, 16_000 - samples16kHz.count))
         let result = try await recognizer.transcribe(padded, decoderState: &state)
-        let text = SpeechEvidenceGuard.filter(transcript: result.text, samples16kHz: samples16kHz)
+        let text = SpeechEvidenceGuard.filter(transcript: result.text, evidence: evidence)
         guard wordTimings, !text.isEmpty else {
             return SpeechSegmentTranscript(text: text, words: wordTimings ? [] : nil)
         }

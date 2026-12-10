@@ -78,7 +78,7 @@ targets.append(
             .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
             .product(name: "Tokenizers", package: "swift-transformers"),
             .product(name: "FluidAudio", package: "FluidAudio")],
-        resources:[.copy("Resources/model-catalog.json"), .copy("Resources/inkling-dspark.json"), .copy("Resources/cerebellum-heads.json")]
+        resources:[.copy("Resources/model-catalog.json"), .copy("Resources/silero-vad.json"), .copy("Resources/inkling-dspark.json"), .copy("Resources/cerebellum-heads.json")]
     )
 )
 targets.append(
