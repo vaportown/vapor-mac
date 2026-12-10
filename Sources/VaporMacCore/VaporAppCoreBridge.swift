@@ -136,6 +136,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     let surfaceLock = NSLock()
     private var sessionCache: (tasks: [TaskRecord], query: String, width: Float, groups: TaskGroups)?
     private var customLenses: [VaporSlotLens] = []
+    private var projectLabelCache: [VaporViewportClass: (Set<String>, [String: String])] = [:]
 
     public init(explicitLibraryPath: String? = nil) {
         #if canImport(VaporCoreBindings)
@@ -161,6 +162,18 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
 
     public func viewportClass(widthPoints: Double) -> VaporViewportClass {
         return VaporViewportClass.resolve(widthPoints: widthPoints)
+    }
+
+    /// The Rust project label depends on its sibling names and compact/regular presentation.
+    /// Grid and detail can use different widths without reprojecting on every redraw.
+    public func labels(for tasks: [TaskRecord], width: Float) -> [String: String] {
+        let viewport = viewportClass(widthPoints: Double(width))
+        let names = Set(tasks.map(\.project))
+        guard !names.isEmpty else { return [:] }
+        if let cached = lock.withLock({ projectLabelCache[viewport] }), cached.0 == names { return cached.1 }
+        let labels = sessionGroups(tasks, query: "", width: width).projectLabels
+        lock.withLock { projectLabelCache[viewport] = (names, labels) }
+        return labels
     }
 
     /// Keeps relay host identity and forward-compatible task fields when projecting the Rust row order.
@@ -193,6 +206,10 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
         #else
         wire = nativeSymbols.flatMap { core in core.read { core.project(json, query, width) } }
         #endif
+        return Self.groups(from: wire, tasks: tasks)
+    }
+
+    static func groups(from wire: JSONValue?, tasks: [TaskRecord]) -> TaskGroups? {
         guard let sections = wire?["sections"]?.arrayValue else { return nil }
         var originals: [String: TaskRecord] = [:]
         for task in tasks { originals[task.hostIdentity] = task }
@@ -203,6 +220,9 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
             for row in rows {
                 guard let task = row["task"], let id = task["id"]?.stringValue,
                       let original = originals[task["host_id"]?.stringValue.map { "\($0):\(id)" } ?? id] else { return nil }
+                if !original.project.isEmpty, let label = row["project_label"]?.stringValue, !label.isEmpty {
+                    groups.projectLabels[original.project] = label
+                }
                 projected.append(original)
             }
             switch section["bucket"]?.stringValue {

@@ -211,6 +211,8 @@ public struct VaporTaskRowContent: View {
     public var hideTimestamp: Bool
     public var compact: Bool
     public var modelDescriptor: TaskModelDescriptor?
+    public var showProject: Bool
+    public var projectSlot: Int?
     public var onAction: (@MainActor (String) -> Void)?
 
     public init(
@@ -220,6 +222,8 @@ public struct VaporTaskRowContent: View {
         hideTimestamp: Bool = false,
         compact: Bool = false,
         modelDescriptor: TaskModelDescriptor? = nil,
+        showProject: Bool = false,
+        projectSlot: Int? = nil,
         onAction: (@MainActor (String) -> Void)? = nil
     ) {
         self.task = task
@@ -228,6 +232,8 @@ public struct VaporTaskRowContent: View {
         self.hideTimestamp = hideTimestamp
         self.compact = compact
         self.modelDescriptor = modelDescriptor
+        self.showProject = showProject
+        self.projectSlot = projectSlot
         self.onAction = onAction
     }
 
@@ -252,11 +258,16 @@ public struct VaporTaskRowContent: View {
                             if let modelDescriptor {
                                 VaporModelTierBadge(descriptor: modelDescriptor, provider: task.provider)
                             }
-                            Text(rexLocationSubtitle)
-                                .font(VaporFont.regular(compact ? 11 : 12))
-                                .foregroundStyle(VaporTheme.inkMuted)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                            if showProject, !task.project.isEmpty {
+                                VaporProjectChip(name: task.project, slot: projectSlot)
+                            }
+                            if !showProject || task.project.isEmpty || !task.rexSession.hasPrefix("session:") {
+                                Text(rexLocationSubtitle)
+                                    .font(VaporFont.regular(compact ? 11 : 12))
+                                    .foregroundStyle(VaporTheme.inkMuted)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
 
                             if let hostName, !hostName.isEmpty {
                                 VaporHostBadge(name: hostName)

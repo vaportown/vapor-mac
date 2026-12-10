@@ -35,6 +35,16 @@ public struct CompanionArchivedSession: Codable, Equatable, Identifiable, Sendab
         archivedAt = date
     }
 
+    /// Only exact archived records on the selected hosts can supply live row details.
+    public static func records(for entries: [Self], among tasks: [TaskRecord]) -> [String: TaskRecord] {
+        let marks = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var records: [String: TaskRecord] = [:]
+        for task in tasks {
+            if let mark = marks[task.hostIdentity], mark.matches(task) { records[mark.id] = task }
+        }
+        return records
+    }
+
     public func matches(_ task: TaskRecord) -> Bool {
         host == task.hostId && taskId == task.id && createdAtSecs == task.createdAtSecs &&
         task.sessionId == sessionId && task.pid == pid && task.rexSession == rexSession &&

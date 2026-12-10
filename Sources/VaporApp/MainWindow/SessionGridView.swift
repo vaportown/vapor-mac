@@ -28,9 +28,13 @@ struct SessionGridView: View {
             let density = model.compactLayout ? GridDensity.list : model.density.effective(width: Double(width))
             let columns = model.compactLayout ? 1 : model.density.columns(width: Double(width))
             let layout = model.layout(store)
+            let siblings = store.state.filteredTasks.filter {
+                (store.marks.lookup.mark(for: $0)?.archivedAtMs != nil) == model.showsArchive
+            }
             VStack(spacing: 0) {
                 if let path = store.marks.setAsidePath { setAsideNotice(path) }
                 content(layout: layout, density: density, columns: columns, width: width)
+                    .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: siblings, width: Float(width)))
             }
                 .onAppear { model.gridColumns = columns }
                 .onChange(of: columns) { _, value in model.gridColumns = value }
@@ -603,7 +607,7 @@ struct SessionCell: View {
     @ViewBuilder
     private var chip: some View {
         if !task.project.isEmpty {
-            ProjectChip(name: task.project, slot: store.marks.slot(for: task.project))
+            VaporProjectChip(name: task.project, slot: store.marks.slot(for: task.project))
         }
     }
 
@@ -799,53 +803,5 @@ enum GridMenu {
                                        action: { SessionActions.copy(task.prompt) }))
         }
         return items
-    }
-}
-
-// MARK: - Project chip
-
-/// A project's name in a capsule with a swatch of its colour. The name is always written,
-/// so the colour never identifies a project alone.
-/// spec[impl ui.chip.not-colour-alone]
-struct ProjectChip: View {
-    let name: String
-    let slot: Int?
-    var maxWidth: CGFloat = 150
-
-    var body: some View {
-        HStack(spacing: 5) {
-            if let slot {
-                Circle().fill(ProjectChipPalette.color(slot: slot)).frame(width: 6, height: 6)
-            }
-            Text(name)
-                .font(VaporFont.regular(10.5))
-                .foregroundStyle(VaporTheme.ink)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .padding(.horizontal, 6)
-        .frame(height: 18)
-        .frame(maxWidth: maxWidth, alignment: .leading)
-        .background(Capsule().fill(VaporTheme.fieldBg))
-        .overlay(Capsule().strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5))
-        .fixedSize(horizontal: true, vertical: false)
-        .help(name)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Project \(name)")
-    }
-}
-
-/// Eight chip colours, most distinct first, chosen for the app's dark surfaces and checked
-/// pairwise under normal vision and protan and deutan simulation. The light steps are
-/// kept for a light appearance.
-enum ProjectChipPalette {
-    static let dark: [UInt32] = [0x715CE6, 0x2BBA40, 0xE262CB, 0x12A3FC, 0xD12C5C, 0xBB6802, 0x985F9B, 0x3EB197]
-    static let light: [UInt32] = [0x5C42CA, 0x33A340, 0xC748B2, 0x2C90D7, 0xB12B4F, 0x9C5D21, 0x824585, 0x249E85]
-
-    static func color(slot: Int, light: Bool = false) -> Color {
-        let table = light ? Self.light : dark
-        let rgb = table[(min(max(slot, 1), table.count)) - 1]
-        return Color(.sRGB, red: Double((rgb >> 16) & 255) / 255, green: Double((rgb >> 8) & 255) / 255,
-                     blue: Double(rgb & 255) / 255)
     }
 }

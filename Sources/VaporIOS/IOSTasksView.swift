@@ -10,6 +10,22 @@ import VaporUI
 
 struct IOSTasksView: View {
     let store: IOSPoolStore
+    @State private var colours: (mode: RelayConnectionMode, slots: [String: Int])?
+    private struct ColourScope: Equatable {
+        let mode: RelayConnectionMode
+        let readable: Bool
+        let sightings: [ProjectPalette.Sighting]
+    }
+    private var colourScope: ColourScope {
+        let readable = store.isSignedIn && !store.state.subscriptionRequired
+        return .init(mode: store.client.mode, readable: readable,
+                     sightings: readable ? ProjectPalette.sightings(store.state.tasks).sorted { $0.project < $1.project } : [])
+    }
+    private func projectSlot(_ project: String) -> Int? {
+        guard store.isSignedIn, !store.state.subscriptionRequired, colours?.mode == store.client.mode else { return nil }
+        return colours?.slots[project]
+    }
+
     @State private var fieldVisible = false
     @State private var rowMenu: SessionRowMenuTarget?
     @State private var showHistory = false
@@ -75,18 +91,21 @@ struct IOSTasksView: View {
     // spec[impl session.archive.list]
     private func archivedSessions(width: CGFloat) -> some View {
         let columns = Self.gridColumns(width: width)
+        let entries = filteredArchive
+        let records = CompanionArchivedSession.records(for: entries, among: store.state.filteredTasks)
         return VStack(spacing: 0) {
             IOSSheetHeader(title: "Archived sessions", cancelTitle: "Back", onCancel: { showArchive = false }) { EmptyView() }
-            if filteredArchive.isEmpty {
+            if entries.isEmpty {
                 Text("No archived sessions.").font(IOSType.body).padding()
             } else {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         sessionCells(columns: columns) {
-                            ForEach(filteredArchive) { entry in
+                            ForEach(entries) { entry in
                                 Button { restoreMenu = entry } label: {
-                                    if let row = store.state.filteredTasks.first(where: { entry.matches($0) }) {
-                                        VaporTaskRowContent(task: row, nowSecs: store.nowSecs, hostName: store.state.hostName(for: entry.host))
+                                    if let row = records[entry.id] {
+                                        VaporTaskRowContent(task: row, nowSecs: store.nowSecs, hostName: store.state.hostName(for: entry.host),
+                                                            showProject: true, projectSlot: projectSlot(row.project))
                                     } else {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(entry.title.isEmpty ? entry.taskId : entry.title).font(IOSType.bodyBold)
@@ -105,6 +124,7 @@ struct IOSTasksView: View {
             }
             Spacer(minLength: 0)
         }
+        .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: Array(records.values), width: Float(width)))
     }
 
     var body: some View {
@@ -155,6 +175,22 @@ struct IOSTasksView: View {
         }
         .onChange(of: store.selectedTab) { _, _ in rowMenu = nil }
         .coordinateSpace(name: "vaporPanel")
+        .task(id: colourScope) {
+            let scope = colourScope
+            guard scope.readable else { colours = nil; return }
+            let nowMs = Int64(Date.now.timeIntervalSince1970 * 1000)
+            let slots: [String: Int]
+            if store.isPreview {
+                var fixture: [String: ProjectColour] = [:]
+                ProjectPalette.assign(&fixture, sightings: scope.sightings, nowMs: nowMs)
+                slots = fixture.mapValues(\.slot)
+            } else {
+                guard let loaded = try? await CompanionProjectPalette.shared.slots(scope.sightings, nowMs: nowMs, mode: scope.mode) else { return }
+                slots = loaded
+            }
+            guard !Task.isCancelled, colourScope == scope else { return }
+            colours = (scope.mode, slots)
+        }
         .task(id: IOSArchiveScope(mode: store.client.mode, readable: store.canReadArchive)) {
             restoreMenu = nil
             await archive.load(store)
@@ -289,12 +325,15 @@ struct IOSTasksView: View {
         let mode = store.client.mode
         return VaporFieldDetail(subject: FieldSubject(task, mode: mode, hosts: store.state.hosts), client: !store.isPreview && missionsOnline ? store.client : nil,
                                 projects: store.state.projects) {
-            IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
-                               nowSecs: store.nowSecs, closeTitle: closeTitle,
-                               archiveBusy: archive.busy,
-                               onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
-                               onMission: { missionSeed = task; showMissions = true },
-                               onClose: { store.inspectedTaskIdentity = nil })
+            GeometryReader { pane in
+                IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
+                                   nowSecs: store.nowSecs, closeTitle: closeTitle, projectSlot: projectSlot(task.project),
+                                   archiveBusy: archive.busy,
+                                   onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
+                                   onMission: { missionSeed = task; showMissions = true },
+                                   onClose: { store.inspectedTaskIdentity = nil })
+                    .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: visibleTasks, width: Float(pane.size.width)))
+            }
         }
     }
 
@@ -366,6 +405,7 @@ struct IOSTasksView: View {
                                 Button("Clear search") { query = "" }.buttonStyle(.ios(.secondary))
                             }
                         }.padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                            .environment(\.vaporProjectLabels, groups.projectLabels)
                             .coordinateSpace(name: "iosSessionsDocument")
                             .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
                                 guard !frame.isEmpty, revealKeyboardSelection else { return }
@@ -507,6 +547,7 @@ struct IOSTasksView: View {
                 task: task,
                 nowSecs: store.nowSecs,
                 hostName: store.state.hostName(for: task.hostId),
+                showProject: true, projectSlot: projectSlot(task.project),
                 onAction: { perform($0, task: task) }
             )
             .padding(.vertical, 4)
@@ -844,6 +885,7 @@ private struct IOSTaskDetailSheet: View {
     let hostName: String?
     let nowSecs: UInt64
     var closeTitle = "Back"
+    var projectSlot: Int?
     let archiveBusy: Bool
     let onArchive: () -> Void
     let onMission: () -> Void
@@ -872,6 +914,7 @@ private struct IOSTaskDetailSheet: View {
                                 .font(IOSType.headline)
                                 .foregroundStyle(VaporTheme.ink)
                             HStack(spacing: 6) {
+                                if !task.project.isEmpty { VaporProjectChip(name: task.project, slot: projectSlot) }
                                 VaporMonoChip(text: task.state.displayLabel)
                                 if let hostName {
                                     VaporHostBadge(name: hostName)

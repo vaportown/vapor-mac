@@ -1,0 +1,70 @@
+{
+  "400": {
+    "viewport": "compact",
+    "sections": [
+      {
+        "bucket": "working",
+        "rows": [
+          {
+            "task": {
+              "id": "0",
+              "host_id": "studio",
+              "project": "Client-North-Workspace"
+            },
+            "project_label": "north"
+          },
+          {
+            "task": {
+              "id": "1",
+              "host_id": "studio",
+              "project": "Client-South-Workspace"
+            },
+            "project_label": "south"
+          },
+          {
+            "task": {
+              "id": "2",
+              "host_id": "studio",
+              "project": "Portable-Services"
+            },
+            "project_label": "portab…vices"
+          }
+        ]
+      }
+    ]
+  },
+  "800": {
+    "viewport": "regular",
+    "sections": [
+      {
+        "bucket": "working",
+        "rows": [
+          {
+            "task": {
+              "id": "0",
+              "host_id": "studio",
+              "project": "Client-North-Workspace"
+            },
+            "project_label": "north"
+          },
+          {
+            "task": {
+              "id": "1",
+              "host_id": "studio",
+              "project": "Client-South-Workspace"
+            },
+            "project_label": "south"
+          },
+          {
+            "task": {
+              "id": "2",
+              "host_id": "studio",
+              "project": "Portable-Services"
+            },
+            "project_label": "portable-services"
+          }
+        ]
+      }
+    ]
+  }
+}
