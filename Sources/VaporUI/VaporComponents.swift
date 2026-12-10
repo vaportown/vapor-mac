@@ -377,9 +377,9 @@ public struct VaporUpgradeBanner: View {
     public var onUpgrade: (() -> Void)?
 
     public init(
-        message: String = "Vapor Pro unlocks Cloud Relay & iOS push alerts.",
+        message: String = CloudBillingStatus.upgradePitch,
         upgradeURL: URL = RelayConnectionMode.defaultPricingURL,
-        actionTitle: String = "Upgrade",
+        actionTitle: String = CloudBillingStatus.fallbackUpgradeTitle,
         onUpgrade: (() -> Void)? = nil
     ) {
         self.message = message

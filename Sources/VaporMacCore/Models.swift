@@ -1870,12 +1870,44 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
         plan == "pro" && active && !subscriptionRequired
     }
 
-    /// The upgrade button: the trial when one is available, else the monthly price
+    /// The upgrade button: the trial when one is available, else the lowest-interval price
     /// vapor.town reports, else no amount. Prices are never written into the app.
     public var upgradeTitle: String {
         if trialEligible { return "Start 30-day free trial" }
-        if let price = plans.first(where: { $0.interval == "month" })?.formatted { return "Upgrade (\(price))" }
-        return "Upgrade"
+        if let price = priceList.first { return "Upgrade for \(price)" }
+        return Self.fallbackUpgradeTitle
+    }
+
+    /// Every price vapor.town reports, monthly first: `$10/mo or $100/yr`. Nil without prices.
+    public var priceSummary: String? {
+        let prices = priceList
+        return prices.isEmpty ? nil : prices.joined(separator: " or ")
+    }
+
+    private var priceList: [String] {
+        var seen = Set<String>()
+        return ["month", "year"].compactMap { interval in
+            plans.first(where: { $0.interval == interval })?.formatted
+        }.filter { seen.insert($0).inserted }
+    }
+
+    /// The upgrade button before billing status loads, or when vapor.town cannot be reached.
+    public static let fallbackUpgradeTitle = "Upgrade to Vapor Pro"
+    public static let upgradePitch = "Vapor Pro unlocks Cloud Relay & iOS push alerts."
+
+    public static func upgradeTitle(for status: CloudBillingStatus?) -> String {
+        status?.upgradeTitle ?? fallbackUpgradeTitle
+    }
+
+    /// The upgrade pitch with the prices and trial vapor.town reports, and no amount without them.
+    public static func upgradeMessage(for status: CloudBillingStatus?) -> String {
+        guard let status else { return upgradePitch }
+        switch (status.trialEligible, status.priceSummary) {
+        case let (true, price?): return "\(upgradePitch) Free for 30 days, then \(price)."
+        case (true, nil): return "\(upgradePitch) Free for 30 days."
+        case let (false, price?): return "\(upgradePitch) \(price)."
+        case (false, nil): return upgradePitch
+        }
     }
 }
 

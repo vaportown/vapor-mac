@@ -332,11 +332,18 @@ struct SettingsView: View {
                             .foregroundStyle(VaporTheme.ink)
                     }
 
+                    if store.cloudBilling?.isPro != true {
+                        Text(CloudBillingStatus.upgradeMessage(for: store.cloudBilling))
+                            .font(VaporFont.regular(12))
+                            .foregroundStyle(VaporTheme.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
                     HStack(spacing: 8) {
                         if store.cloudBilling?.isPro != true {
                             let upgradeURL = store.cloudBilling?.upgradeUrl.flatMap(URL.init(string:))
                                 ?? RelayConnectionMode.defaultPricingURL
-                            Button(store.cloudBilling?.upgradeTitle ?? "Upgrade") {
+                            Button(CloudBillingStatus.upgradeTitle(for: store.cloudBilling)) {
                                 NSWorkspace.shared.open(upgradeURL)
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
