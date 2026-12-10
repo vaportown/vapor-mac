@@ -58,9 +58,15 @@ final class SealSourceTests: XCTestCase {
         for (path, text) in sources {
             XCTAssertFalse(text.contains("InMemoryAudioKeyStore"), path)
         }
-        // Nothing in the product conforms to the key store's interface.
-        for (path, text) in sources where text.contains(": AudioKeyStore") || text.contains(", AudioKeyStore") {
-            XCTFail("\(path) implements AudioKeyStore")
+        // The shared custody implementation can run against fixture items. No product
+        // constructs it or supplies item storage until the provisioned store qualifies.
+        let custody = "Sources/VaporMacCore/Speech/Seal/DeviceAudioKeyStore.swift"
+        for (path, text) in sources {
+            if text.contains(": AudioKeyStore") || text.contains(", AudioKeyStore") {
+                XCTAssertEqual(path, custody)
+            }
+            XCTAssertFalse(text.contains("DeviceAudioKeyStore("), path)
+            XCTAssertFalse(text.contains(": DeviceAudioKeyItems") || text.contains(", DeviceAudioKeyItems"), path)
         }
         let tests = try Self.swiftFiles(under: "Tests")
         XCTAssertTrue(tests.contains { $0.value.contains("final class InMemoryAudioKeyStore: AudioKeyStore") })
