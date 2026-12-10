@@ -43,6 +43,11 @@ struct SessionDetailView: View {
                         accountLabel: { store.state.accountLabel(for: $0, hostId: task.hostId) }
                     )
                 }
+                if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures,
+                        local: store.allowConnections && store.connectionMode == .local(.defaultLocal)) {
+                    SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs)
+                        .id(scope)
+                }
                 if !trimmedPrompt.isEmpty {
                     promptBlock
                 }

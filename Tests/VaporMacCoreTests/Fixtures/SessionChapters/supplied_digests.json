@@ -1,0 +1,38 @@
+{
+  "source": "supplied_digests",
+  "chapters": [
+    {
+      "first_turn": 1,
+      "last_turn": 2,
+      "summary": "Both baseline samples passed.",
+      "turns": [
+        {
+          "exchange_id": "e_b3e58b53c0652853a625491f",
+          "turn": 1,
+          "summary": "Checked the baseline."
+        },
+        {
+          "exchange_id": "e_af40f316015ab7c1e421d686",
+          "turn": 2,
+          "summary": "Compared the second sample."
+        }
+      ]
+    },
+    {
+      "first_turn": 3,
+      "last_turn": 3,
+      "summary": "Release verification began."
+    }
+  ],
+  "latest_turn": {
+    "exchange_id": "e_e2f104b2e0f893e0d92ee327",
+    "turn": 3,
+    "summary": "Validated the release."
+  },
+  "pending_from": 4,
+  "state": "ready",
+  "host_id": "fixture-host",
+  "task_id": "fixture-task",
+  "session_id": "fixture-wrapper",
+  "trail_session_id": "claude:b56b0b4ca77374b4dfe30975"
+}

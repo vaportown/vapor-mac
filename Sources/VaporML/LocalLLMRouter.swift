@@ -243,7 +243,9 @@ public final class LocalLLMRouter: @unchecked Sendable {
     else {
       throw URLError(.cannotParseResponse)
     }
-    return result
+    // A loopback override has no access to the native loader's verified artifact receipt.
+    return MLEmbedResponse(modelId: result.modelId, dimensions: result.dimensions, embeddings: result.embeddings,
+                           embeddedAttachmentIndices: result.embeddedAttachmentIndices)
   }
 
   private func infer<Input: Encodable, Output: Decodable>(_ operation: String, _ input: Input)

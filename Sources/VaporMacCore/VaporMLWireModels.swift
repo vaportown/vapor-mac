@@ -122,19 +122,26 @@ public struct MLEmbeddingItem: Codable, Equatable, Hashable, Sendable {
 public struct MLEmbedResponse: Codable, Equatable, Hashable, Sendable {
     public let modelId: String
     public let dimensions: Int
+    /// Identifies the exact installed artifacts, retrieval formatting and vector encoding.
+    /// Older workers and operator-provided loopback workers may omit provenance.
+    public let generation: String?
+    public let purpose: MLEmbedRequest.Purpose?
     public let embeddings: [MLEmbeddingItem]
     public let embeddedAttachmentIndices: [Int]?
 
     enum CodingKeys: String, CodingKey {
         case modelId = "model_id"
-        case dimensions
+        case dimensions, generation, purpose
         case embeddings
         case embeddedAttachmentIndices = "embedded_attachment_indices"
     }
 
-    public init(modelId: String, dimensions: Int = 256, embeddings: [MLEmbeddingItem], embeddedAttachmentIndices: [Int]? = nil) {
+    public init(modelId: String, dimensions: Int = 256, embeddings: [MLEmbeddingItem], embeddedAttachmentIndices: [Int]? = nil,
+                generation: String? = nil, purpose: MLEmbedRequest.Purpose? = nil) {
         self.modelId = modelId
         self.dimensions = dimensions
+        self.generation = generation
+        self.purpose = purpose
         self.embeddings = embeddings
         self.embeddedAttachmentIndices = embeddedAttachmentIndices
     }

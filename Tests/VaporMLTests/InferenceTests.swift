@@ -20,6 +20,53 @@ final class InferenceTests: XCTestCase, @unchecked Sendable {
     XCTAssertThrowsError(try NativeInference.quantize([Float.nan]))
   }
 
+  func testEmbeddingGenerationTracksVerifiedArtifactsAndDependency() throws {
+    let manifest = try NativeModelCatalog.manifest("embeddinggemma-2")
+    let actual = try NativeInference.embeddingGeneration(for: manifest)
+    XCTAssertEqual(actual,
+      "mlx-community/embeddinggemma-2-4bit@8ab839e127cb8cb305edd71fb7a02c82f2d49ab3"
+      + "/tokenizer-4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4"
+      + "/mlx-swift-lm-d8d2de27f4d5e8b90e28e1759af4489021f4154f/search-query+untitled-document/256-peak-int8-sign-lsb-v1")
+    let lockfile = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+      .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Package.resolved")
+    struct Lockfile: Decodable {
+      struct Pin: Decodable {
+        struct State: Decodable { let revision: String }
+        let identity: String
+        let state: State
+      }
+      let pins: [Pin]
+    }
+    let lock = try JSONDecoder().decode(Lockfile.self, from: Data(contentsOf: lockfile))
+    XCTAssertEqual(lock.pins.first { $0.identity == "mlx-swift-lm" }?.state.revision, NativeInference.embeddingLibraryRevision)
+    let other = try ModelManifest(repository: manifest.repository, revision: String(repeating: "a", count: 40), files: manifest.files)
+    XCTAssertNotEqual(try NativeInference.embeddingGeneration(for: other), actual)
+    let incomplete = try ModelManifest(repository: manifest.repository, revision: manifest.revision,
+                                       files: manifest.files.filter { $0.path != "tokenizer.json" })
+    XCTAssertThrowsError(try NativeInference.embeddingGeneration(for: incomplete))
+    for purpose in [MLEmbedRequest.Purpose.query, .document] {
+      let response = MLEmbedResponse(modelId: "embeddinggemma-2", embeddings: [], generation: actual, purpose: purpose)
+      let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(response)) as? [String: Any])
+      XCTAssertEqual(json["generation"] as? String, actual)
+      XCTAssertEqual(json["purpose"] as? String, purpose.rawValue)
+    }
+    let old = try JSONDecoder().decode(MLEmbedResponse.self, from: Data(#"{"model_id":"older","dimensions":256,"embeddings":[]}"#.utf8))
+    XCTAssertNil(old.generation)
+    XCTAssertNil(old.purpose)
+  }
+
+  func testLoopbackWorkerCannotAttributeItsVectorsToTheInstalledModel() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [OverrideEmbeddingResponse.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    let router = LocalLLMRouter(endpointURL: URL(string: "http://127.0.0.1:18765"), session: session)
+    let result = try await router.embed(.init(inputs: ["synthetic query"], purpose: .query))
+    XCTAssertNil(result.generation)
+    XCTAssertNil(result.purpose)
+    XCTAssertEqual(result.embeddings.first?.vecInt8.first, 1)
+  }
+
   func testDecisionRejectsDuplicateCandidatesBeforeLoading() async {
     let router = LocalLLMRouter()
     do {
@@ -165,4 +212,25 @@ final class InferenceTests: XCTestCase, @unchecked Sendable {
     default: XCTFail("Unknown qualification model: \(id)")
     }
   }
+}
+
+private final class OverrideEmbeddingResponse: URLProtocol, @unchecked Sendable {
+  override class func canInit(with request: URLRequest) -> Bool { true }
+  override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+  override func startLoading() {
+    guard let url = request.url, url.path == "/v1/ml/embed",
+          let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)
+    else { client?.urlProtocol(self, didFailWithError: URLError(.badURL)); return }
+    let forged = MLEmbedResponse(modelId: "embeddinggemma-2", embeddings: [
+      MLEmbeddingItem(vecInt8: [Int8](repeating: 1, count: 256), vecBitsHex: String(repeating: "ff", count: 32))
+    ], generation: "unverified", purpose: .query)
+    do {
+      let data = try JSONEncoder().encode(forged)
+      client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+      client?.urlProtocol(self, didLoad: data)
+      client?.urlProtocolDidFinishLoading(self)
+    } catch { client?.urlProtocol(self, didFailWithError: error) }
+  }
+
+  override func stopLoading() {}
 }

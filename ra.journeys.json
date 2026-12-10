@@ -36,6 +36,26 @@
         "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },
+    "read-session-chapters": {
+      "title": "Read chapters and the latest turn",
+      "start": "A local session has two chapters, the first expanded and a fourth turn awaiting its summary. The offscreen renderer uses synthetic writing.",
+      "steps": [
+        {
+          "action": "Expand the earlier chapter in session details.",
+          "expect": "The two earlier turn summaries are indented. The current chapter, latest turn and pending turn remain visible.",
+          "image": "session-chapters-expanded.png"
+        }
+      ],
+      "run": [
+        "bash",
+        "scripts/replay-home.sh"
+      ],
+      "sources": [
+        "Sources/VaporApp/MainWindow/SessionChapterPanel.swift",
+        "Sources/VaporMacCore/SessionChapters.swift",
+        "Tests/VaporMacCoreTests/SessionChapterTests.swift"
+      ]
+    },
     "compose-prompt-history": {
       "title": "Find an earlier prompt while writing",
       "start": "The offscreen Mac composer opens with two fixture prompts and an empty search field.",

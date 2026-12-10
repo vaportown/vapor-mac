@@ -40,6 +40,7 @@ public struct ComposerHistoryPage: Decodable, Sendable {
 
 public struct ComposerHistoryFilter: Equatable, Sendable {
     public var query = ""
+    public var similarMeaning = false
     public var project: String?
     public var after: UInt64?
     public var before: UInt64?
@@ -124,12 +125,14 @@ public struct ComposerHistoryRequest: Encodable, Sendable {
     public let after: UInt64?
     public let before: UInt64?
     public let cursor: String?
+    public let hybrid: Bool?
     public let limit = 25
 
     public init(filter: ComposerHistoryFilter, cursor: String?) throws {
         guard filter.query.utf8.count <= 256, (filter.project?.utf8.count ?? 0) <= 256,
               (cursor?.utf8.count ?? 0) <= 4096,
               filter.after.flatMap({ a in filter.before.map { a < $0 } }) ?? true else { throw VaporClientError.invalidURL }
+        hybrid = filter.similarMeaning && !filter.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? true : nil
         self.q = filter.query
         self.project = filter.project
         self.after = filter.after
@@ -140,7 +143,7 @@ public struct ComposerHistoryRequest: Encodable, Sendable {
     public func decodePage(_ data: Data) throws -> ComposerHistoryPage {
         guard data.count <= 512 * 1024 else { throw VaporClientError.invalidResponse }
         let page = try JSONDecoder().decode(ComposerHistoryPage.self, from: data)
-        guard page.items.count <= limit, Set(page.items.map(\.id)).count == page.items.count,
+        guard !page.usedVectors || hybrid == true, page.items.count <= limit, Set(page.items.map(\.id)).count == page.items.count,
               page.items.allSatisfy({ !$0.id.isEmpty && !$0.sessionID.isEmpty && $0.excerpt.utf8.count <= 16384 }),
               page.nextCursor.map({ !$0.isEmpty && $0.utf8.count <= 4096 && $0 != cursor }) ?? true
         else { throw VaporClientError.invalidResponse }

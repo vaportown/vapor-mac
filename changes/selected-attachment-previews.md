@@ -1,1 +1,0 @@
-- Click a code, text, or image attachment in the Mac prompt to preview it. The file stays in place. Removing the attachment is a separate control.

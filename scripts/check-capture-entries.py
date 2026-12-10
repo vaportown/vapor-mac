@@ -150,7 +150,8 @@ FAMILIES = {
          # Composer model and Ultra are device preferences only.
          "Sources/VaporMacCore/SessionModelChoice.swift",
          # The appearance: a palette and a light/dark mode.
-         "Sources/VaporMacCore/VaporAppearance.swift", "Sources/VaporUI/VaporAppearanceModel.swift"},
+         "Sources/VaporMacCore/VaporAppearance.swift", "Sources/VaporUI/VaporAppearanceModel.swift",
+         "Sources/VaporUI/VaporComposerHistory.swift"},
     ),
     # The `vapor:` URL handler: it opens a workspace page and nothing else.
     "URL handler": (
@@ -348,6 +349,8 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/PoolStore.swift": {"PoolStore.setupHiddenKey", "Self.cloudRelayURLKey", "Self.daemonURLKey", "Self.setupHiddenKey",
                                          "Self.useCloudRelayKey", "discoveryDefaultsKey"},
     "Sources/VaporUI/LocalModelSettings.swift": {"internalFlag"},
+    # Personal ranking preference. Preparing the local index requires a separate button press.
+    "Sources/VaporUI/VaporComposerHistory.swift": {'"vapor.composer.search.similar-meaning"'},
     # The cached vapor.town update policy: minSupported.
     "Sources/VaporIOS/IOSPoolStore.swift": {"IOSPoolStore.minSupportedKey", "Self.minSupportedKey"},
     "Sources/VaporApp/UpdaterDelegate.swift": {"Self.betaChannelKey"},
