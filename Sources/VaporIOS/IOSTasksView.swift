@@ -142,7 +142,7 @@ struct IOSTasksView: View {
                 } else if regular {
                     regularLayout(width: width)
                 } else if showNewTaskSheet {
-                    IOSNewTaskSheet(store: store) { showNewTaskSheet = false }
+                    IOSNewTaskSheet(store: store, projectSlot: projectSlot) { showNewTaskSheet = false }
                 } else if let task = inspectedTask {
                     detailPane(task, closeTitle: "Back")
                         .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
@@ -278,7 +278,7 @@ struct IOSTasksView: View {
                 Group {
                     switch panel {
                     case .none: EmptyView()
-                    case .newSession: IOSNewTaskSheet(store: store) { showNewTaskSheet = false }
+                    case .newSession: IOSNewTaskSheet(store: store, projectSlot: projectSlot) { showNewTaskSheet = false }
                     case .session:
                         if let task = inspectedTask { detailPane(task, closeTitle: "Close") }
                     case .pane(let tab): otherPane(tab)
@@ -647,6 +647,7 @@ struct IOSTasksView: View {
 private struct IOSNewTaskSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     let store: IOSPoolStore
+    let projectSlot: (String) -> Int?
     let onClose: () -> Void
     @State private var prompt = ""
     @State private var dictation = RealtimeDictationEngine()
@@ -747,6 +748,13 @@ private struct IOSNewTaskSheet: View {
                         .buttonStyle(.plain)
                         .keyboardShortcut("/", modifiers: .command)
                         .accessibilityIdentifier("vapor.dispatch.model")
+                    }
+                    if store.isSignedIn && !store.state.subscriptionRequired {
+                        let origin = selectedHostId ?? store.state.selectedHostId ??
+                            (store.state.hosts.count == 1 ? store.state.hosts[0].hostId : nil)
+                        let records = origin.map { host in store.state.tasks.filter { $0.hostId == host } } ?? []
+                        VaporComposerHistory(records: records, menus: menus, slot: projectSlot)
+                            .id(SessionHistoryScope(client: store.client, hostID: origin, hosts: store.state.hosts))
                     }
                 }.padding(IOSMetric.gutter)
             }

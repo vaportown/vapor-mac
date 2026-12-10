@@ -172,7 +172,7 @@ URL_OPEN_FILES = {DELEGATE}
 # The app's launch flags: every string literal starting with `-` in a file that reads the
 # launch arguments. Such a file may not join a string literal with `+`, so a flag cannot be
 # built from pieces there.
-LAUNCH_FLAGS = {"--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots"}
+LAUNCH_FLAGS = {"--install-search-model", "--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots"}
 JOINED_LITERAL = re.compile(rb'"(?:[^"\\\n]|\\.)*"\s*\+|\+\s*"(?:[^"\\\n]|\\.)*"')
 # Nor may it spell a character of a literal as a Unicode escape, or start a literal with an
 # interpolated literal, so a flag cannot be hidden from LAUNCH_FLAGS that way.

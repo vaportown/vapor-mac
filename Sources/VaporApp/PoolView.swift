@@ -9,6 +9,7 @@ import VaporUI
 struct PoolView: View {
     @Bindable var store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
+    @State private var browsingHistory = false
     @State private var homeScrollController = VaporScrollController()
     /// The first-run telemetry notice, once counted as seen, stays until the person closes it.
     @State private var keepsTelemetryNotice = false
@@ -18,7 +19,8 @@ struct PoolView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            DispatchBar(store: store, overlayCoordinator: overlayCoordinator)
+            DispatchBar(store: store, overlayCoordinator: overlayCoordinator,
+                        onCompose: { browsingHistory = true })
 
             if LocalDaemonDiscovery.isTranslocatedOrDMG(bundlePath: Bundle.main.bundlePath) {
                 banner(
@@ -96,6 +98,17 @@ struct PoolView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(VaporTheme.panelBg)
+        .onChange(of: store.dispatchPrompt) { _, text in
+            if !text.isEmpty { browsingHistory = true }
+        }
+        .onChange(of: store.visiblePendingDispatches.map(\.id)) { prior, current in
+            if store.dispatchPrompt.isEmpty, current.contains(where: { !prior.contains($0) }) {
+                browsingHistory = false
+            }
+        }
+        .onChange(of: store.isPopoverOpen) { _, open in
+            if !open { browsingHistory = false }
+        }
         .onChange(of: store.shouldFocusPrompt) { _, _ in
             focusPromptIfNeeded()
         }
@@ -185,6 +198,11 @@ struct PoolView: View {
     private var content: some View {
         if !isConnected {
             DaemonRecoveryView(store: store)
+        } else if browsingHistory {
+            VaporSmoothScrollView {
+                ComposerHistoryHostView(store: store, menus: overlayCoordinator, close: { browsingHistory = false })
+                    .padding(.horizontal, VaporTheme.horizontalMargin).padding(.vertical, 10)
+            }
         } else {
             homeContent
         }

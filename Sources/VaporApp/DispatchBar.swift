@@ -27,6 +27,7 @@ struct DispatchBar: View {
     let overlayCoordinator: VaporOverlayCoordinator
     var placeholder: String = "Dispatch a session..."
     var style: Style = .flush
+    var onCompose: (() -> Void)?
     @State private var isPromptFocused = false
     /// This bar's composer, so the speech control acts on the prompt beside it.
     @State private var composerID = UUID()
@@ -53,6 +54,7 @@ struct DispatchBar: View {
     private var surface: some View {
         let box = VStack(alignment: .leading, spacing: 8) {
             promptRow
+                .simultaneousGesture(TapGesture().onEnded { onCompose?() })
             controlRow
         }
         .padding(.horizontal, VaporTheme.horizontalMargin)

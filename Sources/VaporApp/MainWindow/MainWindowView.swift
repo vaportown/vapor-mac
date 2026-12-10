@@ -623,6 +623,8 @@ struct NewSessionView: View {
                     placeholder: "What should the agent do?",
                     style: .field
                 )
+                ComposerHistoryHostView(store: store, menus: overlayCoordinator)
+                    .padding(.horizontal, VaporTheme.horizontalMargin)
             }
             .padding(.horizontal, MainWindowMetrics.detailPadding - VaporTheme.horizontalMargin)
             .padding(.top, 18)

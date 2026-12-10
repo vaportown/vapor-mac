@@ -762,6 +762,20 @@ enum SnapshotRenderer {
                 return AnyView(VaporSessionHistoryView(hosts: [], hostID: nil, requiresHost: false, load: { _, _, _ in page }, close: {})
                     .preferredColorScheme(.dark))
             }),
+            ("composer-prompt-history.png", NSSize(width: 410, height: 470), {
+                let records = [
+                    ("mix", "studio", "Find the room microphone track from the rehearsal and compare its timing with the close microphone."),
+                    ("guide", "manual", "Update the installation guide for the new release and check the first example on a clean machine.")
+                ].enumerated().map { index, input in
+                    TaskRecord(id: input.0, prompt: input.2, title: input.0, provider: .codex,
+                        cwd: "", project: input.1, rexSession: "", state: .exited, headline: "",
+                        createdAtSecs: baseNow - UInt64(index * 7200), updatedAtSecs: baseNow)
+                }
+                return AnyView(VaporComposerHistory(records: records, menus: VaporOverlayCoordinator(),
+                    slot: { $0 == "studio" ? 0 : 1 }, close: {})
+                    .padding(14).frame(maxHeight: .infinity, alignment: .top)
+                    .background(VaporTheme.panelBg).preferredColorScheme(.dark))
+            }),
             ("49-session-history-retry.png", MainWindowMetrics.compactPreviewSize, {
                 AnyView(VaporSessionHistoryView(hosts: [], hostID: nil, requiresHost: false, load: { _, _, _ in throw VaporClientError.transportUnavailable(.localDaemon) }, close: {})
                     .preferredColorScheme(.dark))

@@ -1,0 +1,239 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import SwiftUI
+import VaporMacCore
+
+/// Browsing keeps its own search field and has no binding to the unsent writing.
+public struct VaporComposerHistory: View {
+    public typealias Loader = @MainActor (ComposerHistoryFilter, String?) async throws -> ComposerHistoryPage
+    private let records: [TaskRecord]
+    private let load: Loader?
+    private let menus: VaporOverlayCoordinator
+    private let slot: (String) -> Int?
+    private let close: (() -> Void)?
+    @State private var filter = ComposerHistoryFilter()
+    @State private var time = HistoryDays.any
+    @State private var firstDate = Date()
+    @State private var lastDate = Date()
+    @State private var items: [ComposerHistoryItem] = []
+    @State private var projects: [String] = []
+    @State private var cursor: String?
+    @State private var requestedCursor: String?
+    @State private var readyFor: ComposerHistoryFilter?
+    @State private var failed = false
+    @State private var loading = false
+    @State private var retry = 0
+    @State private var deviceOnly = false
+    @State private var expanded: String?
+    @State private var visibleCount = 25
+    @State private var devicePage: ComposerHistoryPage?
+    @State private var deviceRequest: DeviceRequest?
+
+    public init(records: [TaskRecord], menus: VaporOverlayCoordinator, slot: @escaping (String) -> Int?,
+                close: (() -> Void)? = nil, load: Loader? = nil) {
+        self.records = records
+        self.menus = menus
+        self.slot = slot
+        self.close = close
+        self.load = load
+    }
+
+    private enum HistoryDays: String, CaseIterable {
+        case any = "Any time", today = "Today", yesterday = "Yesterday", week = "Last 7 days",
+             month = "Last 30 days", custom = "Date range"
+    }
+
+    private struct Request: Equatable {
+        let filter: ComposerHistoryFilter
+        let cursor: String?
+        let retry: Int
+    }
+
+    private struct DeviceRequest: Equatable, Sendable {
+        let filter: ComposerHistoryFilter
+        let records: [TaskRecord]
+        let limit: Int
+    }
+
+    public var body: some View {
+        let local = load == nil || deviceOnly
+        let deviceSearch = local && filter.query.utf8.count <= 256
+            ? DeviceRequest(filter: filter, records: records, limit: visibleCount + 1) : nil
+        let device = deviceRequest == deviceSearch && deviceSearch != nil ? devicePage : nil
+        let shown = device.map { Array($0.items.prefix(visibleCount)) } ?? (readyFor == filter ? items : [])
+        let availableProjects = device?.projects ?? projects
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(filter.query.isEmpty ? "Recent prompts" : "Search results")
+                    .font(VaporFont.regular(15))
+                Spacer()
+                if let close {
+                    Button(action: close) {
+                        HStack(spacing: 3) {
+                            VaporGlyphIcon(glyph: .chevronLeft, size: 11)
+                            Text("Back")
+                        }
+                    }
+                        .accessibilityLabel("Back to sessions")
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                }
+            }
+            TextField("Search prompts and summaries", text: $filter.query)
+                .textFieldStyle(.plain)
+                .padding(8)
+                .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityLabel("Search prompts and summaries")
+                .accessibilityIdentifier("vapor.composer.history.search")
+            HStack(spacing: 12) {
+                VaporMenuTrigger(id: "composer-history-project", coordinator: menus, items: {
+                    [VaporMenuItem(id: "all", title: "All projects", isSelected: filter.project == nil) { filter.project = nil }]
+                    + availableProjects.map { project in
+                        VaporMenuItem(id: "project/" + project, title: project, isSelected: filter.project == project) { filter.project = project }
+                    }
+                }) { _, _ in filterLabel(filter.project ?? "All projects") }
+                VaporMenuTrigger(id: "composer-history-days", coordinator: menus, items: {
+                    HistoryDays.allCases.map { days in
+                        VaporMenuItem(id: days.rawValue, title: days.rawValue, isSelected: time == days) {
+                            time = days
+                            updateRange()
+                        }
+                    }
+                }) { _, _ in filterLabel(time.rawValue) }
+                Spacer(minLength: 0)
+            }
+            if time == .custom {
+                DatePicker("From", selection: $firstDate, displayedComponents: .date)
+                    .onChange(of: firstDate) { _, new in
+                        if lastDate < new { lastDate = new }
+                        updateRange()
+                    }
+                DatePicker("Through", selection: $lastDate, in: firstDate..., displayedComponents: .date)
+                    .onChange(of: lastDate) { _, _ in updateRange() }
+            }
+            if filter.query.utf8.count > 256 {
+                hint("Shorten your search to 256 bytes.")
+            } else if !local, failed {
+                hint("The host’s prompt history is unavailable.")
+                HStack {
+                    Button("Retry") { retry += 1 }.buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    if !records.isEmpty {
+                        Button("Search available sessions") { deviceOnly = true }
+                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    }
+                }
+            } else if shown.isEmpty {
+                hint((local && device == nil) || (!local && (loading || readyFor != filter)) ? "Loading history…" :
+                        (filter.query.isEmpty && filter.project == nil && time == .any ? "No previous prompts here yet." : "No matches for these filters."))
+            }
+            if local, !shown.isEmpty { hint("From sessions available on this device") }
+            ForEach(shown) { row in
+                VStack(alignment: .leading, spacing: 5) {
+                    Button {
+                        expanded = expanded == row.id ? nil : row.id
+                    } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack {
+                                if let project = row.project, !project.isEmpty { VaporProjectChip(name: project, slot: slot(project)) }
+                                if row.kind != .prompt { Text(row.kind.label) }
+                                Spacer()
+                                Text(Date(timeIntervalSince1970: Double(row.startedAtSecs)), format: .dateTime.month(.abbreviated).day().year())
+                            }.font(VaporFont.regular(10.5)).foregroundStyle(VaporTheme.inkMuted)
+                            Text(row.excerpt).font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
+                                .multilineTextAlignment(.leading).lineLimit(expanded == row.id ? nil : 4)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                     .accessibilityHint(expanded == row.id ? "Collapse excerpt" : "Read the available excerpt")
+                    VaporHairline(subtle: true)
+                }
+            }
+            if local, let device, device.items.count > visibleCount {
+                Button("Show more") { visibleCount += 25 }.buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            } else if !local, let cursor, readyFor == filter, !failed {
+                Button("Show more") { requestedCursor = cursor }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true)).disabled(loading)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("vapor.composer.history")
+        .onChange(of: filter) { _, _ in
+            requestedCursor = nil
+            expanded = nil
+            visibleCount = 25
+            failed = false
+        }
+        .task(id: deviceSearch) {
+            guard let deviceSearch else {
+                deviceRequest = nil
+                devicePage = nil
+                return
+            }
+            if !deviceSearch.filter.query.isEmpty {
+                do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+            }
+            let work = Task.detached(priority: .userInitiated) {
+                deviceSearch.filter.available(on: deviceSearch.records, limit: deviceSearch.limit)
+            }
+            let page = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+            guard !Task.isCancelled else { return }
+            devicePage = page
+            deviceRequest = deviceSearch
+        }
+        .task(id: Request(filter: filter, cursor: requestedCursor, retry: retry)) {
+            guard !local, let load else { return }
+            let wanted = filter, after = requestedCursor
+            guard wanted.query.utf8.count <= 256 else { return }
+            loading = true
+            failed = false
+            do {
+                if after == nil && !wanted.query.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
+                try Task.checkCancellation()
+                let page = try await load(wanted, after)
+                try Task.checkCancellation()
+                guard filter == wanted, requestedCursor == after else { return }
+                if after == nil {
+                    items = page.items
+                } else {
+                    let existing = Set(items.map(\.id))
+                    items += page.items.filter { !existing.contains($0.id) }
+                }
+                projects = page.projects
+                cursor = page.nextCursor
+                readyFor = wanted
+            } catch {
+                guard !Task.isCancelled, filter == wanted, requestedCursor == after else { return }
+                failed = true
+            }
+            loading = false
+        }
+    }
+
+    private func filterLabel(_ text: String) -> some View {
+        HStack(spacing: 5) {
+            Text(text).lineLimit(1)
+            VaporGlyphIcon(glyph: .chevronDown, size: 11)
+        }.font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)
+         .padding(.vertical, 5).contentShape(Rectangle())
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+    }
+
+    private func updateRange() {
+        let calendar = Calendar.current, today = calendar.startOfDay(for: Date())
+        switch time {
+        case .any: filter.after = nil; filter.before = nil
+        case .custom: filter.setDays(from: firstDate, through: lastDate)
+        case .today: filter.setDays(from: today, through: today)
+        case .yesterday:
+            if let day = calendar.date(byAdding: .day, value: -1, to: today) { filter.setDays(from: day, through: day) }
+        case .week, .month:
+            if let first = calendar.date(byAdding: .day, value: time == .week ? -6 : -29, to: today) {
+                filter.setDays(from: first, through: today)
+            }
+        }
+    }
+}
