@@ -134,7 +134,7 @@ final class SealedCaptureTests: XCTestCase {
         // A pending key wraps new recordings.
         let pending = AudioKeyId([7, 7, 7, 7, 7, 7, 7, 7])!
         store.setItem(pending.hex, [UInt8](repeating: 3, count: 32))
-        store.setItem(InMemoryAudioKeyStore.indexAccount, InMemoryAudioKeyStore.indexBytes(.init(current: first, pending: pending, retiring: [])))
+        store.setItem(InMemoryAudioKeyStore.indexAccount, try DeviceAudioKeyIndex(current: first).beginningRotation { pending }.bytes)
         XCTAssertEqual(try store.wrappingKey(create: false), pending)
         // The race: another creator adds its index between our two adds.
         let race = InMemoryAudioKeyStore()

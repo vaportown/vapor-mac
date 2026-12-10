@@ -46,27 +46,10 @@ final class InMemoryAudioKeyStore: AudioKeyStore, @unchecked Sendable {
         }
     }
 
-    struct Index: Equatable {
-        var current: AudioKeyId
-        var pending: AudioKeyId?
-        var retiring: [AudioKeyId]
-    }
-
-    /// The index, `missing` when there is none, `denied` when it is malformed.
-    func index() throws(AudioKeyStoreError) -> Index {
+    /// A missing item can start a store. A malformed item is an explicit refusal.
+    func index() throws(AudioKeyStoreError) -> DeviceAudioKeyIndex {
         guard let data = item(Self.indexAccount) else { throw .missing }
-        guard data.count >= 18, data[0] == 1 else { throw .denied }
-        let n = Int(data[17])
-        guard n <= 8, data.count == 18 + 8 * n, let current = AudioKeyId(Array(data[1..<9])) else { throw .denied }
-        let pendingBytes = Array(data[9..<17])
-        let pending = pendingBytes == [UInt8](repeating: 0, count: 8) ? nil : AudioKeyId(pendingBytes)
-        let retiring = (0..<n).compactMap { AudioKeyId(Array(data[(18 + 8 * $0)..<(26 + 8 * $0)])) }
-        return Index(current: current, pending: pending, retiring: retiring)
-    }
-
-    static func indexBytes(_ index: Index) -> [UInt8] {
-        [1] + index.current.bytes + (index.pending?.bytes ?? [UInt8](repeating: 0, count: 8)) + [UInt8(index.retiring.count)]
-            + index.retiring.flatMap(\.bytes)
+        return try DeviceAudioKeyIndex(bytes: data)
     }
 
     private func deviceKey(_ id: AudioKeyId) throws(AudioKeyStoreError) -> SymmetricKey {
@@ -77,7 +60,7 @@ final class InMemoryAudioKeyStore: AudioKeyStore, @unchecked Sendable {
     /// Puts a device key with known bytes as the current one, for the vectors.
     func install(_ key: [UInt8], id: AudioKeyId) {
         setItem(id.hex, key)
-        setItem(Self.indexAccount, Self.indexBytes(Index(current: id, pending: nil, retiring: [])))
+        setItem(Self.indexAccount, DeviceAudioKeyIndex(current: id).bytes)
     }
 
     // MARK: AudioKeyStore
@@ -85,7 +68,7 @@ final class InMemoryAudioKeyStore: AudioKeyStore, @unchecked Sendable {
     func wrappingKey(create: Bool) throws(AudioKeyStoreError) -> AudioKeyId {
         lock.withLock { calls += 1 }
         if let failWrappingKey { throw failWrappingKey }
-        let found: Index
+        let found: DeviceAudioKeyIndex
         do {
             found = try index()
         } catch .missing where create {
@@ -96,14 +79,14 @@ final class InMemoryAudioKeyStore: AudioKeyStore, @unchecked Sendable {
             guard add(id.hex, key) else { throw .denied }
             lock.withLock { keysMade += 1 }
             betweenFirstAdds?()
-            if add(Self.indexAccount, Self.indexBytes(Index(current: id, pending: nil, retiring: []))) {
+            if add(Self.indexAccount, DeviceAudioKeyIndex(current: id).bytes) {
                 return id
             }
             // Another creator won: delete the key just added and read its index.
             setItem(id.hex, nil)
             found = try index()
         }
-        let wrapping = found.pending ?? found.current
+        let wrapping = found.wrappingID
         guard item(wrapping.hex) != nil else { throw .missing }
         return wrapping
     }
