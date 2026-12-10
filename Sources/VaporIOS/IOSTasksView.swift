@@ -695,7 +695,7 @@ private struct IOSNewTaskSheet: View {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     #if DEBUG && targetEnvironment(simulator)
-                    if store.isPreview, let id = IOSPreviewScenario.shareTestID {
+                    if store.isPreview, !store.currentDraft.hadSavedState, let id = IOSPreviewScenario.shareTestID {
                         ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString)!)
                             .accessibilityIdentifier("vapor.fixture.share-link")
                         ShareLink("Share sample text", item: "A note from the share sheet.")

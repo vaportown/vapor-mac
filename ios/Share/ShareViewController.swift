@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
+        preferredContentSize = CGSize(width: 400, height: 320)
         let model = ShareSelection()
         let host = UIHostingController(rootView: ShareReview(model: model, cancel: { [weak self] in
             self?.extensionContext?.cancelRequest(withError: CocoaError(.userCancelled))
@@ -101,18 +102,26 @@ private struct ShareReview: View {
     let save: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Share to Vapor").font(.title2)
-            if let excerpt = model.excerpt {
-                Text(verbatim: excerpt).lineLimit(8).frame(maxWidth: .infinity, alignment: .leading)
-                Text("Open a prompt in Vapor to review and add this selection.").font(.footnote).foregroundStyle(.secondary)
-            } else if model.error == nil { ProgressView() }
-            if let error = model.error { Text(error).accessibilityAddTraits(.isStaticText) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Share to Vapor").font(.title2)
+                    if let excerpt = model.excerpt {
+                        Text(verbatim: excerpt).frame(maxWidth: .infinity, alignment: .leading)
+                        Text("Open a prompt in Vapor to review and add this selection.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if model.error == nil { ProgressView() }
+                    if let error = model.error { Text(error).accessibilityAddTraits(.isStaticText) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
             HStack {
-                Button("Cancel", action: cancel).frame(minHeight: 44)
+                Button(action: cancel) {
+                    Text("Cancel").frame(minWidth: 52, minHeight: 44).contentShape(Rectangle())
+                }
                     .accessibilityIdentifier("vapor.share.cancel")
                 Spacer()
-                Button("Save to Vapor", action: save).buttonStyle(.borderedProminent)
-                    .frame(minHeight: 44).disabled(model.excerpt == nil || model.saved)
+                Button(action: save) { Text("Save to Vapor").frame(minHeight: 44) }
+                    .buttonStyle(.borderedProminent).disabled(model.excerpt == nil || model.saved)
                     .accessibilityIdentifier("vapor.share.save")
             }
         }
