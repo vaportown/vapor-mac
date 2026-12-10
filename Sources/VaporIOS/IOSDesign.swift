@@ -124,6 +124,8 @@ struct IOSHeader<Leading: View, Trailing: View>: View {
                     .font(IOSType.title)
                     .foregroundStyle(VaporTheme.ink)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .layoutPriority(1)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 trailing()
