@@ -1,1 +1,0 @@
-- On iPad and other wide windows, Vapor for iOS uses the Mac window's layout: sessions fill the width as cards, an open session sits beside them in equal halves, and Pool, Forum and Settings open beside the session list. Narrow windows (Split View, Slide Over, iPhone) keep the one-column layout.

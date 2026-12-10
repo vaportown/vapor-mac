@@ -2,6 +2,18 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.7
+
+- Vapor for Mac and Vapor for iOS offer vapor.town's palettes (Catppuccin, Gruvbox, Rosé Pine, Tokyo Night and Paper) in Light, Dark or System mode. Pick one under Appearance in Settings (General on the Mac). The choice is saved on each device. The default is Paper, following the system's light or dark setting.
+- On iPad and other wide windows, Vapor for iOS uses the Mac window's layout: sessions fill the width as cards, an open session sits beside them in equal halves, and Pool, Forum and Settings open beside the session list. Narrow windows (Split View, Slide Over, iPhone) keep the one-column layout.
+- Update vapord runs `vapor update --yes` when the CLI has it, falling back to the pinned installer if that fails, and the harness list shows a staged vapord release that restarts when its sessions and jobs finish.
+- Vapor for Mac reads the features a daemon serves from `/v2/meta`, and uses its version only for daemons too old to list them.
+- Scheduled app updates appear as a reminder in the panel instead of a window. `defaults write town.vapor.mac vapor.updates.beta -bool true` adds the beta channel.
+- `install.sh --with-vapor` installs the vapor release this app pins (or `--vapor-version latest`) instead of the main branch.
+- Vapor for Mac and Vapor for iOS send usage counts and crash reports to vapor.town (linked to the vapor.town account id while signed in), after a first-run notice on the Mac and a first-launch choice on iPhone. Turn it off with "Share usage counts and crash reports" in Settings, `VAPOR_TELEMETRY_DISABLED=1`, `DO_NOT_TRACK=1`, or the managed `town.vapor` `DisableTelemetry` key. The Mac app shares its choice with the `vapor` CLI through `~/.config/vapor/telemetry.json`.
+- Vapor for Mac shows both Vapor Pro prices vapor.town reports from Stripe (monthly and annual) beside the upgrade button, mentions the 30-day free trial only to vapor.town sign-ins that can still start one, and reads "Upgrade to Vapor Pro" with no amount until billing status loads.
+- Vapor for Mac can read speech recording manifests that identify an interrupted session or a change of audio input. Chunked recording stays off in this release.
+
 ## 0.14.6
 
 - Vapor for iOS can delete your vapor.town account from Settings after you type its email.
