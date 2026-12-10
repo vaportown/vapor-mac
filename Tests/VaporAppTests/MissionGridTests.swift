@@ -9,16 +9,20 @@ import XCTest
 @testable import VaporApp
 
 private func missionPage(_ host: String, id: String, next: String? = nil) throws -> MissionPage {
-    let row: [String: Any] = [
+    try missionPage(host, ids: [id], next: next)
+}
+
+private func missionPage(_ host: String, ids: [String], next: String? = nil) throws -> MissionPage {
+    let rows: [[String: Any]] = ids.map { id in [
         "id": id, "host": host, "revision": 1, "status": "active", "balance_microfuel": 12,
         "pending_wake": false, "goals": [], "brief": [
             "title": "Review " + id, "project": "fixture", "cwd": "/fixture", "instructions": "Review",
             "work_class": "routine", "daily_microfuel": 20, "capacity_microfuel": 30,
             "estimate_microfuel": 1, "wake": ["kind": "manual"]
         ]
-    ]
+    ] }
     return try MissionWire.decode(MissionPage.self, from: JSONSerialization.data(withJSONObject: [
-        "host": host, "missions": [row], "next_cursor": next as Any
+        "host": host, "missions": rows, "next_cursor": next as Any
     ]))
 }
 
@@ -121,6 +125,8 @@ private actor DeferredMissionPage {
         let grid = MissionGrid(marksDirectory: root)
         await grid.load(source, read: read)
         let a = grid.rows[0].gridKey, b = grid.rows[1].gridKey
+        XCTAssertEqual(a.subject, "mission/shared@a")
+        XCTAssertEqual(b.subject, "mission/shared@b")
         grid.step(b, by: -1, scope: grid.dragScope)
         XCTAssertEqual(grid.rows.map(\.host), ["b", "a"])
         grid.togglePin(a, scope: grid.dragScope)
@@ -154,6 +160,24 @@ private actor DeferredMissionPage {
         let bytes = try Data(contentsOf: file)
         XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("fixture"))
         XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    }
+
+    func testNewFirstPageRowsEnterBeforeUnpinnedWhileLaterPagesAndOtherAccountsKeepTheirPlace() async throws {
+        let grid = MissionGrid()
+        let source = scope(host: "a")
+        await grid.load(source) { _, _ in try missionPage("a", id: "a") }
+        await grid.load(source) { _, _ in try missionPage("a", ids: ["a", "z"], next: "z") }
+        XCTAssertEqual(grid.rows.map(\.id), ["z", "a"])
+        await grid.load(source, nextPage: true) { _, _ in try missionPage("a", id: "zz") }
+        XCTAssertEqual(grid.rows.map(\.id), ["z", "a", "zz"])
+        await grid.load(source) { _, _ in try missionPage("a", ids: ["a", "z", "zz"]) }
+        XCTAssertEqual(grid.rows.map(\.id), ["z", "a", "zz"])
+        let key = try XCTUnwrap(grid.rows.last).gridKey
+        grid.togglePin(key, scope: grid.dragScope)
+        await grid.load(source) { _, _ in try missionPage("a", ids: ["a", "new", "z", "zz"]) }
+        XCTAssertEqual(grid.rows.map(\.id), ["zz", "new", "z", "a"])
+        await grid.load(scope(token: "other", host: "a")) { _, _ in try missionPage("a", ids: ["a", "z", "zz"]) }
+        XCTAssertEqual(grid.rows.map(\.id), ["a", "z", "zz"])
     }
 
     func testFutureMissionPlacementIsPreservedWhenThePersonTriesToPin() async throws {

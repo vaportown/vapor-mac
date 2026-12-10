@@ -24,16 +24,16 @@ struct MissionGridMarks: Codable {
     func pinned(_ subject: String) -> Bool { marks[subject]?.pinned == true }
 
     func arrange(_ rows: [VaporMission]) -> [VaporMission] {
-        rows.sorted { left, right in
-            let l = marks[left.gridKey.subject], r = marks[right.gridKey.subject]
+        rows.enumerated().sorted { left, right in
+            let l = marks[left.element.gridKey.subject], r = marks[right.element.gridKey.subject]
             if (l?.pinned == true) != (r?.pinned == true) { return l?.pinned == true }
             if l?.gridKey != r?.gridKey {
                 guard let l else { return true }
                 guard let r else { return false }
                 return FractionalKey.precedes(l.gridKey, r.gridKey)
             }
-            return (left.host, left.id) < (right.host, right.id)
-        }
+            return left.offset < right.offset
+        }.map(\.element)
     }
 
     mutating func move(_ subject: String, onto target: String?, rows: [VaporMission]) -> Bool {

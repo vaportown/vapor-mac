@@ -11,7 +11,7 @@ struct MissionGridKey: Hashable {
     let host: String
     let id: String
 
-    var subject: String { "mission/" + host + "/" + id }
+    var subject: String { "mission/" + id + "@" + host }
 
     init(_ mission: VaporMission) {
         host = mission.host
@@ -75,6 +75,8 @@ final class MissionGrid {
     private(set) var busy = false
     private var request = UUID()
     private var marks = MissionGridMarks()
+    private var firstPages: Set<String> = []
+    private var observed: [MissionGridKey: Int] = [:]
     private let marksDirectory: URL?
     private var marksFile: URL?
     private(set) var placementError: String?
@@ -125,6 +127,8 @@ final class MissionGrid {
         let id = UUID()
         request = id
         if source.mode != scope?.mode {
+            firstPages = []
+            observed = [:]
             dragScope = UUID()
             marksFile = marksDirectory.map { MissionGridMarks.file(in: $0, mode: source.mode) }
             do {
@@ -147,6 +151,7 @@ final class MissionGrid {
         busy = true
         defer { if request == id { busy = false } }
         var combined = nextPage ? rows : []
+        var readHosts = Set<String>()
         var pending = nextPage ? more : [:]
         // Each host owns its cursor. A failed host leaves its peers' results usable.
         for start in stride(from: 0, to: queries.count, by: 4) {
@@ -160,12 +165,23 @@ final class MissionGrid {
             guard !Task.isCancelled, request == id else { return }
             for page in pages {
                 guard let page else { hadFailure = true; continue }
+                readHosts.insert(page.host)
                 combined += page.missions
                 pending[page.host] = page.nextCursor
             }
         }
         guard !Task.isCancelled, request == id else { return }
-        rows = marks.arrange(combined)
+        // v1 pages sort by id. A refreshed first page can introduce a new Mission.
+        // Rows first seen during pagination or on a newly reachable host form the baseline.
+        let unseen = combined.map(\.gridKey).filter { observed[$0] == nil }.sorted { ($0.host, $0.id) < ($1.host, $1.id) }
+        let newest = unseen.filter { !nextPage && firstPages.contains($0.host) }
+        let later = unseen.filter { nextPage || !firstPages.contains($0.host) }
+        let front = (observed.values.min() ?? 0) - newest.count
+        let back = (observed.values.max() ?? -1) + 1
+        for (index, key) in newest.enumerated() { observed[key] = front + index }
+        for (index, key) in later.enumerated() { observed[key] = back + index }
+        if !nextPage { firstPages.formUnion(readHosts) }
+        rows = marks.arrange(combined.sorted { observed[$0.gridKey, default: 0] < observed[$1.gridKey, default: 0] })
         more = pending
         failed = hadFailure
     }
