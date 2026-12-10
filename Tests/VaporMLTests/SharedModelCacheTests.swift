@@ -67,6 +67,30 @@ final class SharedModelCacheTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testSpeechFilesDownloadFromThePinnedReleaseWithTheOriginalReceipt() async throws {
+        let speech = ParakeetArtifacts.manifest
+        let expected = "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-ultra-" + speech.revision + "/"
+        XCTAssertEqual(speech.files.count, 19)
+        for file in speech.files {
+            XCTAssertEqual(ParakeetArtifacts.downloadURL(file).absoluteString, expected + file.path.replacingOccurrences(of: "/", with: "--"))
+            XCTAssertEqual(file.url.absoluteString, "https://huggingface.co/" + speech.repository + "/resolve/" + speech.revision + "/" + file.path)
+        }
+        try await withStore { store in
+            let saved = try receipt()
+            let manifest = try JSONDecoder().decode(ModelManifest.self, from: saved)
+            let entries = try store.directory([".entries"], create: true)
+            let receiptURL = entries.appendingPathComponent(manifest.name + ".json")
+            try saved.write(to: receiptURL)
+            let folder = try store.directory([manifest.name, "weights"], create: true)
+            try data.write(to: folder.appendingPathComponent("index"))
+            _ = try await ModelInstaller(store: store, manifest: manifest).install { file in
+                XCTFail("An existing verified model must not trigger a network request")
+                return file.url
+            }
+            XCTAssertEqual(try Data(contentsOf: receiptURL), saved)
+        }
+    }
+
     func testRejectsPathsOutsideManifestAndUnexpectedLinks() async throws {
         XCTAssertThrowsError(try JSONDecoder().decode(ModelManifest.self, from: receipt(path: "../weights")))
         try await withStore { store in
