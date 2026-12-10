@@ -88,7 +88,7 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
         next.flush()
     }
 
-    func testOversizedCurrentDraftStaysEditableAndReportsTheFailure() async {
+    func testOversizedDraftAndItsMostRecentDestructiveEditSurviveRelaunch() async {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         let draft = CurrentPromptDraft(file: file, writeLimit: 1024)
@@ -96,14 +96,17 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(draft.flush())
         let large = String(repeating: "a", count: 1025)
         draft.edit(text: large)
-        XCTAssertFalse(draft.flush())
-        XCTAssertTrue(draft.storageUnavailable)
-        XCTAssertEqual(draft.body.text, large)
-        XCTAssertEqual(CurrentPromptDraft(file: file, writeLimit: 1024).body.text, "saved")
-        draft.edit(text: "small")
         XCTAssertTrue(draft.flush())
-        XCTAssertFalse(draft.storageUnavailable)
-        XCTAssertEqual(CurrentPromptDraft(file: file, writeLimit: 1024).body.text, "small")
+        let reopened = CurrentPromptDraft(file: file, writeLimit: 1024)
+        XCTAssertEqual(reopened.body.text, large)
+        reopened.edit(text: "")
+        reopened.edit(text: "small")
+        XCTAssertTrue(reopened.flush())
+        let afterClear = CurrentPromptDraft(file: file, writeLimit: 1024)
+        XCTAssertEqual(afterClear.body.text, "small")
+        afterClear.recoverClearedDraft()
+        XCTAssertEqual(afterClear.body.text, large)
+        XCTAssertTrue(afterClear.flush())
     }
 
     func testAnUnreadableDraftIsLeftInPlaceAndEditingStillWorks() async throws {
@@ -117,6 +120,65 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(draft.flush())
         XCTAssertEqual(draft.body.text, "fresh fixture")
         XCTAssertEqual(try Data(contentsOf: file), unreadable)
+    }
+
+    func testChunkedDraftChecksLengthsAndKeepsTheLegacyReadBound() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let data = Data(repeating: 0x7a, count: 560_000)
+        let archive = DraftArchive.encode(data, legacyLimit: 1024)
+        try SessionMarksFile.writePrivately(archive, to: file)
+        XCTAssertTrue(try DraftArchive.read(file, legacyLimit: 1024) == data)
+        try SessionMarksFile.writePrivately(archive.dropLast(), to: file)
+        XCTAssertThrowsError(try DraftArchive.read(file, legacyLimit: 1024))
+        try SessionMarksFile.writePrivately(data, to: file)
+        XCTAssertThrowsError(try DraftArchive.read(file, legacyLimit: 1024))
+    }
+
+    func testRecoveringOlderDraftsKeepsTheWritingItDisplaced() async {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let draft = CurrentPromptDraft(file: file, writeLimit: 300)
+        for text in ["first", "second", "third"] {
+            draft.edit(text: text)
+            draft.edit(text: "")
+        }
+        let original = String(repeating: "large draft ", count: 90)
+        draft.edit(text: original)
+        draft.recoverClearedDraft()
+        XCTAssertEqual(draft.body.text, "third")
+        XCTAssertTrue(draft.flush())
+        let next = CurrentPromptDraft(file: file, writeLimit: 300)
+        for _ in 0..<4 where next.body.text != original {
+            next.recoverClearedDraft()
+            XCTAssertTrue(next.flush())
+        }
+        XCTAssertEqual(next.body.text, original)
+    }
+
+    func testEditingAfterRecoveryLetsTheOriginalCheckpointAgeOut() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let draft = CurrentPromptDraft(file: file, writeLimit: 450)
+        draft.edit(text: "earlier")
+        draft.edit(text: "")
+        draft.edit(text: String(repeating: "large discarded original ", count: 200))
+        draft.recoverClearedDraft()
+        XCTAssertEqual(draft.body.text, "earlier")
+        XCTAssertTrue(draft.flush())
+        for text in ["first smaller edit", "second smaller edit"] {
+            draft.edit(text: text)
+            draft.edit(text: "")
+        }
+        draft.edit(text: "new work")
+        XCTAssertTrue(draft.flush())
+        XCTAssertLessThan(try Data(contentsOf: file).count, 450)
+        let next = CurrentPromptDraft(file: file, writeLimit: 450)
+        next.recoverClearedDraft()
+        XCTAssertEqual(next.body.text, "second smaller edit")
+        next.recoverClearedDraft()
+        XCTAssertEqual(next.body.text, "first smaller edit")
+        XCTAssertTrue(next.flush())
     }
 
     func testReplacingSelectedTextKeepsThePriorBodyAcrossRelaunch() async {
@@ -168,6 +230,43 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
 
 #if canImport(CryptoKit)
 extension CurrentPromptDraftTests {
+    func testMultiMegabyteDraftReopensLocallyAndOnlyForItsPairing() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = try XCTUnwrap(URL(string: "https://example.test"))
+        let owner = RelayConnectionMode.cloudRelay(baseURL: url, token: "own-test-pairing")
+        let other = RelayConnectionMode.cloudRelay(baseURL: url, token: "other-test-pairing")
+        let line = "A watercolor sketch of a railway bridge.\n"
+        let text = String(repeating: line, count: 110_000)
+        XCTAssertGreaterThan(text.utf8.count, 4 * 1024 * 1024)
+
+        let localFile = root.appendingPathComponent("local/active")
+        let local = CurrentPromptDraft(file: localFile)
+        local.edit(text: text)
+        XCTAssertTrue(local.flush())
+        XCTAssertTrue(CurrentPromptDraft(file: localFile).body.text == text)
+        let pairedRoot = root.appendingPathComponent("paired")
+        let paired = CurrentPromptDraft(paired: owner, root: pairedRoot)
+        paired.edit(text: text)
+        XCTAssertTrue(paired.flush())
+        let recovered = CurrentPromptDraft(paired: owner, root: pairedRoot)
+        XCTAssertTrue(recovered.body.text == text)
+        XCTAssertTrue(CurrentPromptDraft(paired: other, root: pairedRoot).body.isEmpty)
+
+        let files = try FileManager.default.subpathsOfDirectory(atPath: pairedRoot.path)
+        var records = 0
+        for path in files {
+            let file = pairedRoot.appendingPathComponent(path)
+            guard try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else { continue }
+            records += 1
+            XCTAssertNil(try Data(contentsOf: file).range(of: Data(line.utf8)))
+        }
+        XCTAssertEqual(records, 1)
+        XCTAssertTrue(recovered.consume(revision: recovered.revision))
+        XCTAssertTrue(recovered.flush())
+        XCTAssertTrue(CurrentPromptDraft(paired: owner, root: pairedRoot).body.isEmpty)
+    }
+
     func testPairedDraftsOnlyReopenWithTheirOwnPairing() async throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: base) }
