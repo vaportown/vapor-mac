@@ -1,1 +1,0 @@
-- Open a Mission from the top of the session grid to see its state, fuel, and runs beside your sessions. Paired hosts keep separate Mission lists.

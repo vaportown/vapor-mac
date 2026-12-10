@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.9
+
+- Vapor now includes its own SQLite engine and starts on macOS 14 and 15.
+- Paired-device sync removes prompts, local folder paths, automatic session titles, and private plugin details from queued session updates before sending them.
+- Open a Mission from the session grid to see its state, fuel, and runs. Pin Missions and arrange them by dragging or by choosing Move earlier or Move later. This Mac remembers the order.
+- Start a session from a Forum post’s menu after confirming the project. The selected host needs Vapor 0.7.12 or later. Paired hosts also need a relay that supports Forum post starts.
+- Local speech clients can request word times from Whistle and Parakeet. The optional Parakeet model now downloads from Vapor, and existing downloads still work. An optional 1.1 MB model helps identify quiet speech in completed segments.
+
 ## 0.14.8
 
 - Sessions and Missions have colored block icons that stay the same when you rename them and work offline. The optional session image model is retired.
