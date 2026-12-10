@@ -46,6 +46,17 @@ final class IOSPoolStore {
     // Auth & Billing
     @ObservationIgnored private let draftScopes = ActiveDraftScopes()
     private(set) var currentDraft = CurrentPromptDraft()
+    var promptShareInbox: PromptShareInbox? {
+        guard isSignedIn, currentDraft.shareDestination != nil else { return nil }
+        if isPreview {
+            #if DEBUG && targetEnvironment(simulator)
+            guard IOSPreviewScenario.shareTestID != nil else { return nil }
+            #else
+            return nil
+            #endif
+        }
+        return PromptShareInbox.device
+    }
     var cloudToken: String? {
         didSet {
             guard oldValue != cloudToken else { return }

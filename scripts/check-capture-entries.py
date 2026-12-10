@@ -362,6 +362,8 @@ DEFAULTS_KEYS = {
 # Every environment name the readers above name.
 ENVIRONMENT_NAMES = {
     "VAPOR_BLOBS_DIR", "VAPOR_BROWSER_URL", "VAPOR_DAEMON_URL", "VAPOR_DRIVE_DIR", "VAPOR_IOS_DRAFT_TEST_ID", "VAPOR_IOS_PREVIEW_SCENARIO",
+    # The disposable iPhone journey enables a synthetic link in its own composer.
+    "VAPOR_IOS_SAMPLE_SHARE",
     "VAPOR_LOCAL_MLX_URL", "VAPOR_MAC_LOG_PATH", "VAPOR_MAC_MAIN_WINDOW", "VAPOR_MAC_MAIN_WINDOW_SCRIPT", "VAPOR_MAC_MAIN_WINDOW_SHOT",
     "VAPOR_MAC_MARKS_PATH", "VAPOR_MAC_MENU_BAR_JOURNEY", "VAPOR_MAC_PENDING_DISPATCHES_PATH", "VAPOR_MAC_SPEECH_SERVICE_JOURNEY", "VAPOR_MAC_STATE_PATH", "VAPOR_MAC_WINDOW_MODE", "VAPOR_MODELS_DIR", "VAPOR_SNAPSHOT_APPEARANCE",
     "DO_NOT_TRACK", "VAPOR_TELEMETRY_DEBUG", "VAPOR_TELEMETRY_DISABLED", "XDG_CONFIG_HOME",
@@ -589,6 +591,17 @@ def scan_plists(root=ROOT):
 
     walk(phone)
     compare(problems, "phone Info.plist keys", keys, PHONE_PLIST_KEYS)
+    share = plistlib.loads((root / "ios/Share/Info.plist").read_bytes())
+    expected = {"NSExtensionPointIdentifier": "com.apple.share-services",
+                "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).ShareViewController",
+                "NSExtensionAttributes": {"NSExtensionActivationRule": {"NSExtensionActivationSupportsText": True,
+                                                                       "NSExtensionActivationSupportsWebURLWithMaxCount": 16}}}
+    compare(problems, "share extension Info.plist keys", set(share),
+            {"CFBundleDevelopmentRegion", "CFBundleDisplayName", "CFBundleExecutable", "CFBundleIdentifier",
+             "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType",
+             "CFBundleShortVersionString", "CFBundleVersion", "NSExtension"})
+    if share.get("NSExtension") != expected:
+        problems.append("share extension: expected the explicit text and web link share rules")
     service, keys = plistlib.loads((root / SERVICE_PLIST).read_bytes()), set()
     walk(service)
     compare(problems, "speech service Info.plist keys", keys, SERVICE_PLIST_KEYS)

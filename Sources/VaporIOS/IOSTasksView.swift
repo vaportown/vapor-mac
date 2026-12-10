@@ -40,6 +40,8 @@ struct IOSTasksView: View {
         return false
     }
     @State private var showNewTaskSheet = false
+    @State private var pendingShareScope: String?
+    @Environment(\.scenePhase) private var scenePhase
     private var inspectedTask: TaskRecord? {
         visibleTasks.first { $0.hostIdentity == store.inspectedTaskIdentity }
     }
@@ -228,6 +230,9 @@ struct IOSTasksView: View {
             openPushedTaskIfReady()
         }
         .onChange(of: store.pushTaskId) { _, _ in openPushedTaskIfReady() }
+        .task(id: store.currentDraft.shareDestination) { refreshSharedItems() }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { refreshSharedItems() } }
+        .onChange(of: showNewTaskSheet) { _, visible in if !visible { refreshSharedItems() } }
         .onAppear {
             openPushedTaskIfReady()
             #if DEBUG
@@ -349,6 +354,12 @@ struct IOSTasksView: View {
         showNewTaskSheet = true
     }
 
+    private func refreshSharedItems() {
+        pendingShareScope = nil
+        guard let inbox = store.promptShareInbox, let scope = store.currentDraft.shareDestination else { return }
+        if (try? inbox.next(for: scope)) != nil { pendingShareScope = scope }
+    }
+
     private func sessionList(width: CGFloat) -> some View {
         VStack(spacing: 0) {
             IOSHeader("Sessions") {
@@ -361,6 +372,9 @@ struct IOSTasksView: View {
                 IOSIconButton(glyph: .add, label: "New session", tint: VaporTheme.accent) { startNewSession() }
             }
             IOSSearchField(prompt: "Find sessions", text: $query, focus: $searching)
+            if let pendingShareScope, pendingShareScope == store.currentDraft.shareDestination {
+                Button("Review shared item", action: startNewSession).buttonStyle(.ios(.secondary))
+            }
             VStack(spacing: 0) {
                 if let confirmed = store.cachedSessionsAt {
                     Text("Last saved " + Date(timeIntervalSince1970: TimeInterval(confirmed)).formatted(date: .abbreviated, time: .shortened))
@@ -680,6 +694,18 @@ private struct IOSNewTaskSheet: View {
             }
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    #if DEBUG && targetEnvironment(simulator)
+                    if store.isPreview, let id = IOSPreviewScenario.shareTestID {
+                        ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString)!)
+                            .accessibilityIdentifier("vapor.fixture.share-link")
+                        ShareLink("Share sample text", item: "A note from the share sheet.")
+                            .accessibilityIdentifier("vapor.fixture.share-text")
+                    }
+                    #endif
+                    if let inbox = store.promptShareInbox {
+                        IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)
+                            .id(ObjectIdentifier(store.currentDraft))
+                    }
                     VaporSessionSlot(.composerChips, task: nil)
                     VaporSessionSlot(.composerTools, task: nil)
                     VaporSessionSlot(.composerTextTransforms, onAction: { action in

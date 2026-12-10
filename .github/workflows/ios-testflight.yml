@@ -97,6 +97,7 @@ jobs:
           # The source file carries $(APNS_ENVIRONMENT); the Release build is production.
           # shellcheck disable=SC2016
           sed 's/\$(APNS_ENVIRONMENT)/production/' ios/VaporIOS.entitlements > "$RUNNER_TEMP/Vapor.entitlements"
+          codesign --force --sign - --entitlements ios/Share.entitlements "$app/PlugIns/Share.appex"
           codesign --force --sign - --entitlements "$RUNNER_TEMP/Vapor.entitlements" "$app"
           python3 scripts/ios-testflight.py entitlements "$app"
       - name: Upload to TestFlight

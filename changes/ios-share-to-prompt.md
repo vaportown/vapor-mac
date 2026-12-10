@@ -1,0 +1,1 @@
+- Choose Vapor in the iPhone or iPad share sheet to save text or a web link. Open a prompt to review the item and add it to your draft.
