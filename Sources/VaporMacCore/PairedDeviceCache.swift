@@ -37,13 +37,19 @@ public struct PairedDeviceCache: Sendable {
         Self.io.async { try? write(value, name: name) }
     }
 
-    func write<Value: Encodable>(_ value: Value, name: String) throws {
+    func write<Value: Encodable>(_ value: Value, name: String, excludeFromBackup: Bool = false) throws {
         let data = try JSONEncoder().encode(value)
         guard data.count <= Self.limit else { throw CocoaError(.fileWriteOutOfSpace) }
         guard let bytes = try AES.GCM.seal(data, using: key, authenticating: Data(name.utf8)).combined else {
             throw CocoaError(.fileWriteUnknown)
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        if excludeFromBackup {
+            var folder = directory
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try folder.setResourceValues(values)
+        }
         #if os(iOS)
         try bytes.write(to: url(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else

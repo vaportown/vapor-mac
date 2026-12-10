@@ -703,7 +703,7 @@
         },
         {
           "action": "Focus the empty prompt on an iPhone.",
-          "expect": "The live keyboard accessory offers Esc, vertical caret movement, Voice and Dispatch. Dispatch remains disabled until text is entered.",
+          "expect": "The live keyboard accessory offers Esc, Undo, Redo, vertical caret movement, Voice and Dispatch. Dispatch remains disabled until text is entered.",
           "image": "09-ios-composer-keyboard.png"
         },
         {

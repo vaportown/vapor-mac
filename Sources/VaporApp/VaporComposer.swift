@@ -292,6 +292,7 @@ enum VaporComposerMetrics {
 /// What a composer needs from the speech control: its state, the text waiting to be
 /// inserted, and where to report presses, typing, and insertions.
 struct ComposerSpeech {
+    var draftDictation: UUID?
     /// Identifies the composer to the store. The coordinator reads it once, when the view is made.
     var composerID = UUID()
     var control = SpeechControl()
@@ -1042,6 +1043,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
     var onWidthChange: (CGFloat) -> Void
     var onDropTargetChange: (Bool) -> Void
     var onRightOptionHoldChange: (DictationHoldEvent) -> Void = { _ in }
+    var beforeReplacingDraft: () -> Void = {}
     var speech = ComposerSpeech()
 
     func makeCoordinator() -> Coordinator {
@@ -1142,6 +1144,8 @@ struct VaporComposerTextArea: NSViewRepresentable {
         weak var scrollView: VaporComposerScrollView?
         /// The composer's own undo stack, so ⌘Z never reaches into the rest of the panel.
         private let composerUndoManager = UndoManager()
+        private let promptUndo = PromptEditorUndo()
+        private var initialTextInstalled = false
         private var handledFocusRequest = 0
         private var wantsFocus = false
         private var hadFocusWhenDisabled = false
@@ -1186,13 +1190,29 @@ struct VaporComposerTextArea: NSViewRepresentable {
             // Only a genuinely different string replaces the text: an echo of what was just typed must not
             // move the selection, and an input method's marked text is never replaced under it.
             if !textView.hasMarkedText(), textView.string != parent.text {
-                textView.string = parent.text
-                textView.setSelectedRange(NSRange(location: (parent.text as NSString).length, length: 0))
-                composerUndoManager.removeAllActions()
+                textView.breakUndoCoalescing()
+                let before = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
+                textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (textView.string as NSString).length),
+                                                        with: parent.text)
+                textView.setSelectedRange(before.selection(afterApplying: parent.text))
+                if initialTextInstalled {
+                    textView.breakUndoCoalescing()
+                    promptUndo.record(before, dictation: parent.speech.draftDictation, manager: composerUndoManager) { [weak self, weak textView] saved in
+                        guard let self, let textView else { return nil }
+                        let inverse = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
+                        textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (inverse.text as NSString).length), with: saved.text)
+                        textView.setSelectedRange(saved.selection)
+                        self.parent.text = saved.text
+                        self.inserter.textReplaced(newLength: (saved.text as NSString).length)
+                        self.scrollView?.settleScrollPosition()
+                        return inverse
+                    }
+                }
                 textView.needsDisplay = true
                 scrollView.settleScrollPosition()
                 inserter.textReplaced(newLength: (parent.text as NSString).length)
             }
+            initialTextInstalled = true
             updateSpeech(textView)
 
             if parent.focusRequest != handledFocusRequest {
@@ -1213,6 +1233,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
+            promptUndo.separateTyping()
             guard let textView = notification.object as? NSTextView else { return }
             if parent.text != textView.string {
                 parent.text = textView.string
@@ -1226,6 +1247,8 @@ struct VaporComposerTextArea: NSViewRepresentable {
 
         func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
             if let replacementString {
+                if !textView.string.isEmpty, affectedCharRange == NSRange(location: 0, length: (textView.string as NSString).length),
+                   replacementString != textView.string { parent.beforeReplacingDraft() }
                 inserter.follow(edit: affectedCharRange, replacement: replacementString)
             }
             return true
@@ -1457,6 +1480,7 @@ struct VaporComposer: View {
     var showsDropHighlight: Bool
     /// The speech control's state and callbacks. The caption shows the newest words while listening.
     var speech: ComposerSpeech
+    var beforeReplacingDraft: () -> Void
 
     @State private var textWidth: CGFloat = 0
     @State private var isTextDropTargeted = false
@@ -1473,6 +1497,7 @@ struct VaporComposer: View {
         onNotice: @escaping (String) -> Void,
         onDropTargetChange: @escaping (Bool) -> Void = { _ in },
         showsDropHighlight: Bool = true,
+        beforeReplacingDraft: @escaping () -> Void = {},
         speech: ComposerSpeech = ComposerSpeech()
     ) {
         _text = text
@@ -1486,6 +1511,7 @@ struct VaporComposer: View {
         self.onDropTargetChange = onDropTargetChange
         self.showsDropHighlight = showsDropHighlight
         self.speech = speech
+        self.beforeReplacingDraft = beforeReplacingDraft
     }
 
     private var isDropTargeted: Bool {
@@ -1513,6 +1539,7 @@ struct VaporComposer: View {
                     if textWidth != width { textWidth = width }
                 },
                 onDropTargetChange: { isTextDropTargeted = $0 },
+                beforeReplacingDraft: beforeReplacingDraft,
                 speech: speech
             )
             .frame(height: VaporComposerMetrics.height(for: text, width: textWidth))
@@ -1536,7 +1563,8 @@ struct VaporComposer: View {
 
             VaporSessionSlot(.composerTextTransforms, onAction: { action in
                 guard isEnabled, let transform = ComposerTextTransform(rawValue: action) else { return }
-                text = transform.apply(to: text)
+                let replacement = transform.apply(to: text)
+                if replacement != text { beforeReplacingDraft(); text = replacement }
             })
             VaporSessionSlot(.composerTools, task: nil)
             if isEnabled || !attachments.isEmpty {

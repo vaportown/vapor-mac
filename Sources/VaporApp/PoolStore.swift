@@ -102,9 +102,19 @@ final class PoolStore {
     @ObservationIgnored private var keptDispatches: [PendingDispatch] = []
     var page: PopoverPage = .pool
     var workspacePageHandoff: WorkspacePageHandoff?
-    var dispatchPrompt = ""
+    private(set) var currentDraft = CurrentPromptDraft()
+    @ObservationIgnored private let draftScopes = ActiveDraftScopes()
+    @ObservationIgnored private let currentDraftURL: URL?
+    @ObservationIgnored private var currentDraftMode: RelayConnectionMode?
+    var dispatchPrompt: String {
+        get { currentDraft.body.text }
+        set { currentDraft.edit(text: newValue) }
+    }
     /// Files, images and long pasted text attached to the prompt being written.
-    var composerAttachments: [ComposerAttachment] = []
+    var composerAttachments: [ComposerAttachment] {
+        get { currentDraft.body.attachments }
+        set { currentDraft.edit(attachments: newValue) }
+    }
     /// Bumped to ask the prompt field to take keyboard focus.
     var promptFocusRequest = 0
     /// A system file chooser is open: the panel must stay up while the person uses it.
@@ -184,14 +194,16 @@ final class PoolStore {
             if !hasDaemonURLEnvOverride {
                 UserDefaults.standard.set(useCloudRelay, forKey: Self.useCloudRelayKey)
             }
+            refreshDraftScope()
         }
     }
     var cloudRelayURLString: String {
         didSet {
             UserDefaults.standard.set(cloudRelayURLString, forKey: Self.cloudRelayURLKey)
+            refreshDraftScope()
         }
     }
-    var cloudToken: String?
+    var cloudToken: String? { didSet { refreshDraftScope() } }
     var cloudBilling: CloudBillingStatus?
     var cloudAuthSession: DeviceAuthStartResponse?
     var isSigningInToCloud = false
@@ -262,8 +274,9 @@ final class PoolStore {
     @ObservationIgnored private var speechResumeIn: UUID?
     @ObservationIgnored private var speechCapture: SpeechCapture?
     @ObservationIgnored private var speechCaptureID: UUID?
+    @ObservationIgnored private var speechCaptureOwner: CurrentPromptDraft?
     @ObservationIgnored private var speechCaptureTarget: (mode: RelayConnectionMode, host: String?)?
-    @ObservationIgnored private var speechHoldPrefix = ""
+    @ObservationIgnored private var heldSpeech = ConfirmedSpeechDraft()
     /// Insertions a composer has put in the text and not yet reported, so a removal or a
     /// new transcript in between never puts the same words in twice.
     @ObservationIgnored private var appliedSpeechInsertions: Set<UUID> = []
@@ -348,7 +361,7 @@ final class PoolStore {
     private let installBrowser: () throws -> Void
     /// A fixed connection for a test, which can change it to stand for the person switching.
     @ObservationIgnored var archivingSessions = Set<String>()
-    @ObservationIgnored var connectionModeOverride: RelayConnectionMode?
+    @ObservationIgnored var connectionModeOverride: RelayConnectionMode? { didSet { refreshDraftScope() } }
     private let localResetActions: LocalResetActions?
     private let keychain = KeychainTokenStore()
     private var wsLoopTask: Task<Void, Never>?
@@ -413,7 +426,7 @@ final class PoolStore {
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
          localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil,
-         pendingDispatchesURL: URL? = nil, relaunchDraftURL: URL? = nil,
+         pendingDispatchesURL: URL? = nil, relaunchDraftURL: URL? = nil, currentDraftURL: URL? = nil,
          appBuild: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
          launchedAt: Date = Date(), notificationDefaults: UserDefaults = .standard,
          modelDefaults: UserDefaults? = nil, rexPresenter: RexPresenter = .live) {
@@ -460,6 +473,7 @@ final class PoolStore {
         self.marks = SessionMarksStore(url: marksURL, recorder: self.recorder)
         // Like the marks, only the app as a person runs it is given a file for its unsettled prompts.
         self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder)
+        self.currentDraftURL = currentDraftURL
         self.relaunchDraftURL = relaunchDraftURL
         self.appBuild = appBuild
 
@@ -533,8 +547,9 @@ final class PoolStore {
             pendingDispatches = ledger
             recorder.record(level: .info, event: "dispatch_rows_restored", detail: "rows=\(ledger.pending.count)")
         }
-        if let relaunchDraftURL {
-            switch RelaunchDraft.take(from: relaunchDraftURL, build: appBuild, now: launchedAt) {
+        refreshDraftScope()
+        if let relaunchDraftURL, !connectionMode.isCloudRelay {
+            switch RelaunchDraft.take(from: relaunchDraftURL, build: appBuild, now: launchedAt, currentText: currentDraft.hadSavedState ? currentDraft.body.text : nil) {
             case .missing: break
             case .restored(let draft, let buildChanged):
                 dispatchPrompt = draft
@@ -554,12 +569,28 @@ final class PoolStore {
         if let pending = speechInsertion, !appliedSpeechInsertions.contains(pending.id) {
             draft = SpeechInsertion.appended(pending.text, to: draft)
         }
-        dispatchFile.flush()
+        if connectionMode.isCloudRelay {
+            currentDraft.edit(text: draft)
+            flushPendingDispatches()
+            return
+        }
+        flushPendingDispatches()
         guard let relaunchDraftURL else { return }
         do {
-            try RelaunchDraft.save(draft, build: appBuild, now: now, to: relaunchDraftURL)
+            try RelaunchDraft.save(draft, build: appBuild, now: now, to: relaunchDraftURL, sourceText: dispatchPrompt)
         } catch {
             recorder.record(level: .error, event: "relaunch_draft_write_failed", detail: error.localizedDescription)
+        }
+    }
+
+    private func refreshDraftScope() {
+        guard let currentDraftURL, currentDraftMode != connectionMode else { return }
+        currentDraft.flush()
+        let mode = connectionMode
+        currentDraftMode = mode
+        currentDraft = draftScopes.draft(for: mode) {
+            mode.isCloudRelay ? CurrentPromptDraft(paired: mode, root: currentDraftURL.deletingLastPathComponent())
+                : CurrentPromptDraft(file: currentDraftURL)
         }
     }
 
@@ -573,6 +604,7 @@ final class PoolStore {
 
     /// Waits for the last write of the unsettled prompts, before the app quits.
     func flushPendingDispatches() {
+        currentDraft.flush()
         dispatchFile.flush()
     }
 
@@ -1296,15 +1328,22 @@ final class PoolStore {
     }
 
     /// Sends the composer's prompt. The prompt is listed as "Queued" and the composer is
-    /// cleared before anything goes over the network, so dispatch feels instant; the queued
+    /// cleared once its queued row is saved and before anything goes over the network. The queued
     /// row then turns into the daemon's session in place (see `PendingDispatchLedger`).
     /// Dispatch does not hold `isBusy`: the composer stays free for the next prompt.
+    @ObservationIgnored private var submittingDraftRevisions = Set<UInt64>()
+
     func dispatchTask() async {
         // The composer empties on the first ⌘↩, so a second one finds nothing to send.
         guard ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
         TelemetryController.shared.record(.featureUsed(.dispatch))
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
         if explainMissingRexIfNeeded() { return }
+        let draftOwner = currentDraft
+        let originalMode = connectionMode
+        let revision = draftOwner.revision
+        guard submittingDraftRevisions.insert(revision).inserted else { return }
+        defer { submittingDraftRevisions.remove(revision) }
         let prompt = ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments)
         let pending = PendingDispatch(
             prompt: prompt,
@@ -1320,9 +1359,16 @@ final class PoolStore {
             createdAtSecs: UInt64(Date().timeIntervalSince1970)
         )
         pendingDispatches.enqueue(pending)
-        selectedProvider = nil
-        dispatchPrompt = ""
-        composerAttachments = []
+        guard await dispatchFile.containsSavedRow(pending.id) else {
+            pendingDispatches.remove(pending.id)
+            errorMessage = "Your prompt is still in the composer. Vapor could not save it for dispatch."
+            return
+        }
+        if draftOwner.consume(revision: revision), currentDraft === draftOwner { selectedProvider = nil }
+        guard connectionMode == originalMode else {
+            pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
+            return
+        }
         recorder.record(level: .info, event: "dispatch_queued", detail: "row=\(pending.id)")
         await send(pending)
     }
@@ -1346,9 +1392,11 @@ final class PoolStore {
     /// With a draft in the composer nothing changes and the row stays.
     @discardableResult
     func editFailedDispatch(_ id: String) -> Bool {
-        guard canEditFailedDispatch, let pending = pendingDispatches.remove(id) else { return false }
+        guard canEditFailedDispatch, let pending = pendingDispatches.pending.first(where: { $0.id == id }),
+              pending.connection == nil || pending.connection == connectionMode.connectionKey else { return false }
         dispatchPrompt = pending.composerText
         composerAttachments = pending.attachments
+        if currentDraft.flush() { pendingDispatches.remove(id) }
         if let route = pending.route { modelPreference = route }
         selectedProvider = pending.provider
         promptFocusRequest &+= 1
@@ -3190,7 +3238,7 @@ final class PoolStore {
     private func insert(_ text: String) {
         if speech.isHold {
             // Hold to talk puts words in as they are recognised, as it always has.
-            dispatchPrompt = SpeechInsertion.appended(text, to: speechHoldPrefix)
+            currentDraft.edit(text: heldSpeech.receiving(text, in: dispatchPrompt), dictation: heldSpeech.id)
             afterInsertion()
             return
         }
@@ -3400,14 +3448,18 @@ final class PoolStore {
         let id = UUID()
         speechCapture = capture
         speechCaptureID = id
+        let draftOwner = currentDraft
+        speechCaptureOwner = draftOwner
         speechCaptureTarget = (connectionMode, state.selectedHostId)
-        speechHoldPrefix = speech.isHold ? dispatchPrompt.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        heldSpeech = ConfirmedSpeechDraft()
         dictationPreviewText = ""
         capture.onTranscript = { [weak self] committed, preview in
             guard let self, self.speechCaptureID == id else { return }
             if self.speech.isHold {
-                if !committed.isEmpty { self.dispatchPrompt = SpeechInsertion.appended(committed, to: self.speechHoldPrefix) }
-                self.dictationPreviewText = preview
+                if !committed.isEmpty {
+                    draftOwner.edit(text: self.heldSpeech.receiving(committed, in: draftOwner.body.text), dictation: self.heldSpeech.id)
+                }
+                if self.currentDraft === draftOwner { self.dictationPreviewText = preview }
             } else {
                 // The caption shows the words; they go into the text at the pause.
                 self.dictationPreviewText = SpeechInsertion.merged(committed, preview)
@@ -3451,6 +3503,7 @@ final class PoolStore {
         capture.stop()
         refreshMicrophoneMark()
         let target = speechCaptureTarget
+        let draftOwner = speechCaptureOwner
         let sameTarget = target?.mode == connectionMode && target?.host == state.selectedHostId
         let lost = speech.lastPauseReason == .captureLost
         Task {
@@ -3458,6 +3511,7 @@ final class PoolStore {
             let result = await capture.finish(keepRecoveryFile: !sameTarget)
             if speechCapture === capture { speechCapture = nil }
             speechCaptureTarget = nil
+            speechCaptureOwner = nil
             dictationPreviewText = ""
             refreshMicrophoneMark()
             var error = result.error
@@ -3469,6 +3523,14 @@ final class PoolStore {
                     message: "The host changed while you spoke. The text is in the prompt, and the recording is kept on this Mac."))
             }
             recorder.record(level: .info, event: "dictation_finished", detail: "chars=\(result.text.count) capture=\(id.uuidString.prefix(8))")
+            if let draftOwner, draftOwner !== currentDraft {
+                let text = speech.isHold ? heldSpeech.receiving(result.text, in: draftOwner.body.text)
+                    : SpeechInsertion.appended(result.text, to: draftOwner.body.text)
+                draftOwner.edit(text: text, dictation: heldSpeech.id)
+                draftOwner.flush()
+                updateSpeech { $0.transcribed("", error: error) }
+                return
+            }
             updateSpeech { $0.transcribed(result.text, error: error) }
             // A pause that inserted nothing still sends, or says why not, and resumes as asked.
             if result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { afterInsertion() }

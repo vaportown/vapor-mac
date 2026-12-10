@@ -33,7 +33,21 @@ struct DispatchBar: View {
     @State private var composerID = UUID()
 
     var body: some View {
-        surface
+        VStack(alignment: .leading, spacing: 4) {
+            surface
+            if store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
+                Button("Restore submitted prompt") { store.currentDraft.restoreSubmittedDraft() }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary))
+                    .help("Put the last submitted prompt back in the editor.")
+            }
+            if store.currentDraft.hasClearedDraft {
+                Button("Recover previous draft") { store.currentDraft.recoverClearedDraft() }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary))
+            }
+            if store.currentDraft.storageUnavailable {
+                Text("Draft recovery is unavailable. Copy your prompt before leaving.").foregroundStyle(VaporTheme.inkMuted)
+            }
+        }
             // A short panel shrinks the list below, never this. Squeezed, the attachments
             // draw over the controls.
             .fixedSize(horizontal: false, vertical: true)
@@ -100,13 +114,15 @@ struct DispatchBar: View {
                 text: $store.dispatchPrompt,
                 attachments: composerAttachments,
                 placeholder: placeholder,
-                isEnabled: isConnected,
+                isEnabled: true,
                 focusRequest: store.promptFocusRequest,
                 onFocusChange: { isPromptFocused = $0 },
                 onSubmit: { submitDispatch() },
                 onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
+                beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement,
                 speech: composerSpeech
             )
+            .id(ObjectIdentifier(store.currentDraft))
         }
         .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
     }
@@ -276,6 +292,7 @@ struct DispatchBar: View {
 
     private var composerSpeech: ComposerSpeech {
         ComposerSpeech(
+            draftDictation: store.currentDraft.lastDictation,
             composerID: composerID,
             control: store.speech,
             insertion: store.speechInsertion,

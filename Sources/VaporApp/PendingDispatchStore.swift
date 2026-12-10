@@ -9,8 +9,11 @@ import VaporMacCore
 /// render, a journey, a test, and a diagnostics run keep their rows in memory.
 ///
 /// The file is read once, when the store is made. Writes run off the main thread, in
-/// order, so dispatching never waits on the disk; `flush` waits for the last one.
-final class PendingDispatchStore: Sendable {
+/// order. Dispatch waits for its queue receipt before clearing the composer.
+final class PendingDispatchStore: @unchecked Sendable {
+    // Accessed only on queue. Tracking row identities keeps save receipts free of prompt text.
+    private var savedIDs = Set<String>()
+    private let needsDurability: Bool
     /// The rows the last run left behind, as they were written.
     let restored: [PendingDispatch]
 
@@ -22,6 +25,7 @@ final class PendingDispatchStore: Sendable {
 
     /// `url == nil` keeps everything in memory.
     init(url: URL?, recorder: FlightRecorder? = nil) {
+        self.needsDurability = url != nil
         self.recorder = recorder
         self.aside = url.map(PendingDispatchFile.asideURL(for:))
         guard let url else {
@@ -31,6 +35,7 @@ final class PendingDispatchStore: Sendable {
         }
         let (rows, outcome) = PendingDispatchFile.load(from: url)
         self.restored = rows
+        self.savedIDs = Set(rows.map(\.id))
         // Only a file that could be neither read nor moved aside is left alone.
         self.url = outcome == .unusable ? nil : url
         switch outcome {
@@ -59,13 +64,22 @@ final class PendingDispatchStore: Sendable {
 
     func save(_ rows: [PendingDispatch]) {
         guard let url else { return }
-        queue.async { [recorder] in
+        queue.async { [self] in
             do {
                 try PendingDispatchFile.save(rows, to: url)
+                savedIDs = Set(rows.map(\.id))
             } catch {
                 // The rows hold for this run; the next change writes again.
                 recorder?.record(level: .error, event: "pending_dispatches_write_failed", detail: error.localizedDescription)
             }
+        }
+    }
+
+    /// Join the queued write before handing an editable draft over to its dispatch row.
+    func containsSavedRow(_ id: String) async -> Bool {
+        guard needsDurability else { return true }
+        return await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: savedIDs.contains(id)) }
         }
     }
 

@@ -60,10 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested && !SpeechServiceJourney.isRequested, marksURL: SessionMarksStore.appURL(),
                                   pendingDispatchesURL: PendingDispatchStore.appURL(),
                                   relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()),
+                                  currentDraftURL: PendingDispatchStore.appURL()?.deletingLastPathComponent().appendingPathComponent("current-prompt.json"),
                                   modelDefaults: MenuBarJourney.isRequested || SpeechServiceJourney.isRequested ? nil : .standard)
     #else
     private let store = PoolStore(marksURL: SessionMarksStore.appURL(), pendingDispatchesURL: PendingDispatchStore.appURL(),
-                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()), modelDefaults: .standard)
+                                  relaunchDraftURL: RelaunchDraft.url(besidePendingDispatches: PendingDispatchStore.appURL()),
+                                  currentDraftURL: PendingDispatchStore.appURL()?.deletingLastPathComponent().appendingPathComponent("current-prompt.json"), modelDefaults: .standard)
     #endif
     private let overlayCoordinator = VaporOverlayCoordinator()
     private var statusItem: NSStatusItem?
