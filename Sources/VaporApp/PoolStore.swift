@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import AVFoundation
 import AppKit
 import SystemConfiguration
@@ -5,6 +8,7 @@ import Foundation
 import Observation
 import VaporMacCore
 import VaporML
+import VaporUI
 
 enum PopoverPage: Equatable {
     case pool
@@ -12,10 +16,10 @@ enum PopoverPage: Equatable {
 }
 
 enum VaporNoticeTone: String, Equatable {
-    case error
-    case warning
     case info
+    case error
     case success
+    case warning
 }
 
 struct VaporNoticeAction: Identifiable {
@@ -140,7 +144,12 @@ final class PoolStore {
     var localDaemonPath: String?
     var localBrowserPath: String?
     var localClaudeResetPath: String?
-    var daemonVersion: String?
+    var daemonVersion: String? {
+        didSet { if daemonVersion != oldValue { refreshDaemonFeatures() } }
+    }
+    /// The local daemon's `/v2/meta` features, nil for a daemon too old to serve it.
+    var daemonFeatures: DaemonFeatures?
+    private var daemonFeaturesTask: Task<Void, Never>?
     var browserStatus: BrowserStatus = .notInstalled
     var connectedClaudeProfiles: Set<String> {
         guard case .running(_, _, let profiles) = browserStatus else { return [] }
@@ -277,6 +286,7 @@ final class PoolStore {
                 maybeAutoSyncUsage(maxAgeSecs: 45)
             }
             refreshBrowserStatus()
+            refreshDaemonFeatures()
         } else if !isPopoverOpen && !isMainWindowOpen {
             stopTickTimer()
         }
@@ -890,6 +900,7 @@ final class PoolStore {
             let billing = try await client.fetchBillingStatus(token: token)
             guard cloudToken == token, !Task.isCancelled else { return }
             cloudBilling = billing
+            TelemetryController.shared.learnUserId(client: client, token: token)
             if billing.subscriptionRequired && useCloudRelay {
                 let url = billing.upgradeUrl.flatMap(URL.init(string:)) ?? RelayConnectionMode.defaultPricingURL
                 PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
@@ -963,6 +974,7 @@ final class PoolStore {
         removeRelayDispatches()
         PoolReducer.clearSubscriptionRequired(state: &state)
         recorder.record(level: .warn, event: "cloud_session_expired")
+        TelemetryController.shared.signedOut()
         reconnect()
         showNotice(VaporNotice(tone: .error, message: "Your vapor.town sign-in expired. Sign in again in Settings to reconnect this Mac."))
     }
@@ -1012,6 +1024,7 @@ final class PoolStore {
         removeRelayDispatches()
         PoolReducer.clearSubscriptionRequired(state: &state)
         recorder.record(level: .info, event: "cloud_signed_out")
+        TelemetryController.shared.signedOut()
         reconnect()
     }
 
@@ -1032,6 +1045,7 @@ final class PoolStore {
                         cloudAuthSession = nil
                         useCloudRelay = true
                         recorder.record(level: .info, event: "cloud_auth_approved")
+                        if let userId = poll.userId { TelemetryController.shared.signedIn(userId: userId, freshSignIn: true) }
                         if pendingCloudHostId != nil {
                             do { try await performCloudHostLink(token: token, generation: generation) }
                             catch {
@@ -1280,6 +1294,7 @@ final class PoolStore {
     func dispatchTask() async {
         // The composer empties on the first ⌘↩, so a second one finds nothing to send.
         guard ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
+        TelemetryController.shared.record(.featureUsed(.dispatch))
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
         if explainMissingRexIfNeeded() { return }
         let prompt = ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments)
@@ -1604,7 +1619,7 @@ final class PoolStore {
         } catch VaporClientError.httpError(let statusCode, _) where statusCode == 404 || statusCode == 405 {
             // A daemon that can rename answers 404 only for a session it no longer has;
             // an older one has no such route at all.
-            if DaemonCapabilities.supportsRename(version: daemonVersion) {
+            if daemonCapabilities.supports(.rename) {
                 showNotice(VaporNotice(tone: .warning, message: "That session is gone, so it cannot be renamed."))
                 recorder.record(level: .warn, event: "rename_task_gone", detail: "id=\(task.id)")
             } else {
@@ -2102,7 +2117,7 @@ final class PoolStore {
             recorder.record(level: .info, event: "import_local_accounts",
                             detail: "imported=\(response.imported.count) skipped=\(response.skipped.count)",
                             ms: Int(Date().timeIntervalSince(start) * 1000))
-            if LocalDaemonDiscovery.supportsAccountDiscovery(daemonVersion) != true { await syncUsage() }
+            if !daemonCapabilities.supports(.accountDiscovery) { await syncUsage() }
             return response
         } catch {
             guard accountSyncOperation == operation, connectionMode == targetClient.mode else { return nil }
@@ -2140,7 +2155,7 @@ final class PoolStore {
     }
 
     func canQualifyAccount(_ account: AccountRecord) -> Bool {
-        guard LocalDaemonDiscovery.supportsAccountDiscovery(daemonVersion) == true,
+        guard daemonCapabilities.supports(.accountDiscovery),
               canManageLocalAccount(hostId: account.hostId ?? account.pinnedHost), account.provider == .codex,
               account.id.hasPrefix("codex:managed:") else { return false }
         if let reason = AccountAvailability.managedReason(for: account) { return reason == "qualification_expired" }
@@ -2244,14 +2259,46 @@ final class PoolStore {
     var daemonUpdateMessage: String? {
         // Relay health reports the Worker's protocol version. A paired host reports capability errors on its own requests.
         guard !connectionMode.isCloudRelay else { return nil }
-        return LocalDaemonDiscovery.updateMessage(for: daemonVersion)
+        return daemonCapabilities.updateMessage
+    }
+
+    /// What the connected daemon can do: its feature list, or its version when it has none.
+    var daemonCapabilities: DaemonCapabilitySet {
+        DaemonCapabilitySet(healthVersion: daemonVersion, features: connectionMode.isLocalLoopback ? daemonFeatures : nil)
+    }
+
+    /// Reads `/v2/meta` from the local daemon: when its version changes, when the panel opens,
+    /// and after an update starts. Also polled while an update is pending, so the note clears
+    /// once vapord has restarted into it. `followUps` keeps polling every 15 s, that many times,
+    /// until the update shows up as staged or no longer needed.
+    func refreshDaemonFeatures(followUps: Int = 0) {
+        daemonFeaturesTask?.cancel()
+        guard connectionMode.isLocalLoopback, daemonVersion != nil else {
+            daemonFeatures = nil
+            return
+        }
+        let activeClient = client
+        let version = daemonVersion
+        daemonFeaturesTask = Task { [weak self] in
+            let result: DaemonFeatures??
+            do { result = .some(try await activeClient.fetchFeatures()) } catch { result = .none }
+            guard let self, !Task.isCancelled, self.client.mode == activeClient.mode, self.daemonVersion == version else { return }
+            // A failed request keeps what was known; a daemon without the route has no list.
+            if let result { self.daemonFeatures = result }
+            if self.daemonFeatures?.updatePending != nil {
+                try? await Task.sleep(for: .seconds(60))
+                if !Task.isCancelled { self.refreshDaemonFeatures() }
+            } else if followUps > 0, self.daemonCapabilities.needsUpdate {
+                try? await Task.sleep(for: .seconds(15))
+                if !Task.isCancelled { self.refreshDaemonFeatures(followUps: followUps - 1) }
+            }
+        }
     }
 
     func installLocalDaemon(updating expectedVersion: String? = nil) {
         guard connectionMode.isLocalLoopback else { return }
         if let expectedVersion {
-            guard daemonVersion == expectedVersion,
-                  LocalDaemonDiscovery.needsAccountDiscoveryUpdate(expectedVersion) else { return }
+            guard daemonVersion == expectedVersion, daemonCapabilities.needsUpdate else { return }
         }
         do {
             try TerminalLauncher.launchScript(
@@ -2259,6 +2306,9 @@ final class PoolStore {
                 prefix: "vapor-daemon-install"
             )
             recorder.record(level: .info, event: "install_local_daemon", detail: "launched_terminal_script")
+            // The Terminal script stages the update; follow it for up to five minutes.
+            if expectedVersion != nil { refreshDaemonFeatures(followUps: 20) }
+            if expectedVersion != nil { TelemetryController.shared.record(.featureUsed(.daemonUpdate)) }
         } catch {
             showNotice(
                 VaporNotice(

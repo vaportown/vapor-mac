@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 # One-time connection of this repository to App Store Connect, run on the Mac that holds Apple's downloaded team key.
 # The key needs the Admin role: the upload signs with a cloud-managed distribution certificate.
 # The key's contents never leave this script: they go straight into the main-only `ios-testflight` environment.

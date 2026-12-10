@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 #if canImport(VaporCoreBindings)
 import VaporCoreBindings
@@ -7,11 +10,11 @@ import VaporCoreBindings
 /// tested: which keys belong to a text field, which to the list, and which work anywhere.
 public enum MainWindowKeys {
     public enum Pane: Sendable, Equatable {
-        case sessions
-        case newSession
+        case settings
         case pool
         case forum
-        case settings
+        case sessions
+        case newSession
     }
 
     public struct Context: Sendable, Equatable {

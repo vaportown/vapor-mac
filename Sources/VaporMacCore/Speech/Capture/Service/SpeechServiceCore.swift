@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // The speech service's rules, apart from any transport: who becomes the app, what the app may
 // ask, and what happens when the app goes away. Every input is a call with the time read
 // from an injected clock, and every output is a list of things to send, connections to close,

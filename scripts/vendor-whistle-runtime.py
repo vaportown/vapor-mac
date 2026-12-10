@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Rebuild the vendored Whistle CPU runtime on Apple silicon from hash-pinned inputs."""
 import argparse
 import hashlib

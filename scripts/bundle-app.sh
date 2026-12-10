@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -243,6 +246,13 @@ if [[ "$SKIP_BUILTINS" -eq 0 ]]; then
   fi
 fi
 
+# Only the hosted release marks the bundle official; with the Developer ID signature check
+# this is what lets the app send telemetry (debug, local, and fork builds never do).
+OFFICIAL_BUILD_KEY=""
+if [[ "${VAPOR_OFFICIAL_BUILD:-0}" == "1" ]]; then
+  OFFICIAL_BUILD_KEY="<key>VaporOfficialBuild</key><true/>"
+fi
+
 cat > "$OUT_PATH/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -288,12 +298,15 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <true/>
   <key>NSHighResolutionCapable</key>
   <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © 2026 XTE Industries LLC. All rights reserved.</string>
   <key>SUEnableAutomaticChecks</key>
   <true/>
   <key>SUFeedURL</key>
   <string>https://github.com/vaportown/vapor-mac/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key>
   <string>${SPARKLE_PUBLIC_KEY}</string>
+  ${OFFICIAL_BUILD_KEY}
 </dict>
 </plist>
 EOF

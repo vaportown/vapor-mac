@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import SwiftUI
 import UIKit
 import AVFoundation
@@ -27,6 +30,14 @@ struct IOSTasksView: View {
     @FocusState private var listFocused: Bool
     @State private var menus = VaporOverlayCoordinator()
     @Environment(\.vaporSessionSlotProjection) private var slots
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Pool, Forum and Settings, shown beside the session list when the window is wide.
+    let otherPane: (IOSTab) -> AnyView
+
+    init(store: IOSPoolStore, otherPane: @escaping (IOSTab) -> AnyView = { _ in AnyView(EmptyView()) }) {
+        self.store = store
+        self.otherPane = otherPane
+    }
 
     private var visibleTasks: [TaskRecord] {
         store.state.filteredTasks
@@ -34,56 +45,26 @@ struct IOSTasksView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let regular = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(geometry.size.width)) == .regular
-            HStack(spacing: 0) {
-                if !showMissions && !showHistory && (regular || (!showNewTaskSheet && inspectedTask == nil)) {
-                    sessionList(width: regular ? CGFloat(VaporSurfaceTokens.sidebarPoints) : geometry.size.width)
-                        .frame(width: regular ? CGFloat(VaporSurfaceTokens.sidebarPoints) : geometry.size.width)
-                }
-                if !showMissions && !showHistory && regular { Rectangle().fill(VaporTheme.rule).frame(width: 1) }
+            let width = geometry.size.width
+            let regular = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(width)) == .regular
+            Group {
                 if showMissions {
-                  VStack(spacing: 0) {
-                    IOSHeader(title: "Missions", leading: {
-                        IOSIconButton(glyph: .chevronLeft, label: "Back to sessions") { showMissions = false; missionSeed = nil }
-                            .padding(.leading, -10)
-                    }, trailing: {
-                        if let name = store.state.hostName(for: store.state.selectedHostId) {
-                            Text(name).font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
-                                .padding(.trailing, 10)
-                        }
-                    })
-                    VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
-                                          projects: store.state.projects, online: missionsOnline,
-                                          seed: missionSeed, close: { showMissions = false; missionSeed = nil }) { task in
-                        Task {
-                            do {
-                                _ = try await store.client.focusTask(id: task.id, hostId: task.hostId)
-                            } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
-                                // The host skipped this request for a later one. The session still opens here.
-                            } catch {
-                                store.errorMessage = error.localizedDescription
-                                return
-                            }
-                            store.inspectedTaskIdentity = task.hostIdentity
-                            showMissions = false
-                        }
-                    }.id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
-                  }
+                    missionsPane
                 } else if showHistory {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) { showHistory = false }
                         .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
+                } else if regular {
+                    regularLayout(width: width)
                 } else if showNewTaskSheet {
                     IOSNewTaskSheet(store: store) { showNewTaskSheet = false }
                 } else if let task = inspectedTask {
-                    IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
-                                       nowSecs: store.nowSecs, onDismissTask: { Task { await store.dismissTask(task) } },
-                                       onMission: { missionSeed = task; showMissions = true },
-                                       onClose: { store.inspectedTaskIdentity = nil })
-                } else if regular {
-                    Text("Select a session").font(VaporFont.regular(13)).foregroundStyle(VaporTheme.inkMuted)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    detailPane(task, closeTitle: "Back")
+                } else {
+                    sessionList(width: width)
                 }
-            }.background(VaporTheme.panelBg)
+            }
+            .frame(width: width, height: geometry.size.height, alignment: .topLeading)
+            .background(VaporTheme.panelBg)
         }
         .environment(\.vaporBlobSource, store.isPreview ? nil : VaporBlobSource(client: store.client, hostId: store.state.selectedHostId))
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
@@ -103,13 +84,114 @@ struct IOSTasksView: View {
         }
     }
 
+    // MARK: - Regular width (iPad, a wide window): the Mac window's layout
+
+    /// What the right side shows. With nothing open the session grid fills the width.
+    private enum RegularPanel: Equatable {
+        case pane(IOSTab)
+        case newSession
+        case session(String)
+        case none
+    }
+
+    private var regularPanel: RegularPanel {
+        if store.selectedTab != .tasks { return .pane(store.selectedTab) }
+        if showNewTaskSheet { return .newSession }
+        if let task = inspectedTask { return .session(task.hostIdentity) }
+        return .none
+    }
+
+    /// As on the Mac: a session opens beside the grid in equal halves, other panes keep the
+    /// list to one sidebar column, and with nothing open the grid takes the whole width.
+    private func listWidth(_ panel: RegularPanel, in width: CGFloat) -> CGFloat {
+        let sidebar = CGFloat(VaporSurfaceTokens.sidebarPoints)
+        switch panel {
+        case .none: return width
+        case .session: return max(sidebar, (width / 2).rounded(.down))
+        case .newSession, .pane: return sidebar
+        }
+    }
+
+    private func regularLayout(width: CGFloat) -> some View {
+        let panel = regularPanel
+        let list = listWidth(panel, in: width)
+        return HStack(spacing: 0) {
+            sessionList(width: list).frame(width: list)
+            if panel != .none {
+                Rectangle().fill(VaporTheme.rule).frame(width: 1)
+                Group {
+                    switch panel {
+                    case .none: EmptyView()
+                    case .newSession: IOSNewTaskSheet(store: store) { showNewTaskSheet = false }
+                    case .session:
+                        if let task = inspectedTask { detailPane(task, closeTitle: "Close") }
+                    case .pane(let tab): otherPane(tab)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.28), value: panel)
+    }
+
+    private var missionsPane: some View {
+        VStack(spacing: 0) {
+            IOSHeader(title: "Missions", leading: {
+                IOSIconButton(glyph: .chevronLeft, label: "Back to sessions") { showMissions = false; missionSeed = nil }
+                    .padding(.leading, -10)
+            }, trailing: {
+                if let name = store.state.hostName(for: store.state.selectedHostId) {
+                    Text(name).font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
+                        .padding(.trailing, 10)
+                }
+            })
+            VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
+                                  projects: store.state.projects, online: missionsOnline,
+                                  seed: missionSeed, close: { showMissions = false; missionSeed = nil }) { task in
+                Task {
+                    do {
+                        _ = try await store.client.focusTask(id: task.id, hostId: task.hostId)
+                    } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
+                        // The host skipped this request for a later one. The session still opens here.
+                    } catch {
+                        store.errorMessage = error.companionDescription
+                        return
+                    }
+                    open(task)
+                    showMissions = false
+                }
+            }.id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
+        }
+    }
+
+    private func detailPane(_ task: TaskRecord, closeTitle: String) -> some View {
+        IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
+                           nowSecs: store.nowSecs, closeTitle: closeTitle,
+                           onDismissTask: { Task { await store.dismissTask(task) } },
+                           onMission: { missionSeed = task; showMissions = true },
+                           onClose: { store.inspectedTaskIdentity = nil })
+    }
+
+    /// Opens a session in the panel, leaving any other pane.
+    private func open(_ task: TaskRecord) {
+        showNewTaskSheet = false
+        store.selectedTab = .tasks
+        store.inspectedTaskIdentity = task.hostIdentity
+    }
+
+    private func startNewSession() {
+        store.selectedTab = .tasks
+        showNewTaskSheet = true
+    }
+
     private func sessionList(width: CGFloat) -> some View {
         VStack(spacing: 0) {
             IOSHeader("Sessions") {
                 connectionPill.padding(.trailing, 2)
                 IOSIconButton(glyph: .sparkle, label: "Missions") { missionSeed = nil; showMissions = true }
                 IOSIconButton(glyph: .history, label: "Session history") { showHistory = true }
-                IOSIconButton(glyph: .add, label: "New session", tint: VaporTheme.accent) { showNewTaskSheet = true }
+                IOSIconButton(glyph: .add, label: "New session", tint: VaporTheme.accent) { startNewSession() }
             }
             IOSSearchField(prompt: "Find sessions", text: $query, focus: $searching)
             VStack(spacing: 0) {
@@ -120,9 +202,7 @@ struct IOSTasksView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if store.state.subscriptionRequired {
-                    VaporUpgradeBanner(
-                        upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
-                    )
+                    IOSAccessBanner()
                     .padding(.horizontal, IOSMetric.gutter)
                     .padding(.vertical, 8)
                 }
@@ -141,13 +221,22 @@ struct IOSTasksView: View {
                     emptyState
                 } else {
                     let groups = VaporAppCoreBridge.shared.sessionGroups(visibleTasks, query: query, width: Float(width))
+                    let columns = Self.gridColumns(width: width)
                     VaporSmoothScrollView(controller: scrollController) {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(TaskSection.allCases, id: \.self) { section in
                                 let rows = groups.tasks(in: section)
                                 if !rows.isEmpty {
                                     VaporSectionHeader(TaskPresentation.header(for: section, count: rows.count))
-                                    ForEach(rows, id: \.hostIdentity) { task in taskRow(task) }
+                                    if columns > 1 {
+                                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(GridDensity.gap), alignment: .top),
+                                                                 count: columns),
+                                                  alignment: .leading, spacing: CGFloat(GridDensity.gap)) {
+                                            ForEach(rows, id: \.hostIdentity) { task in taskRow(task, card: true) }
+                                        }
+                                    } else {
+                                        ForEach(rows, id: \.hostIdentity) { task in taskRow(task) }
+                                    }
                                 }
                             }
                             if SessionBrowser.ordered(groups).isEmpty {
@@ -172,6 +261,12 @@ struct IOSTasksView: View {
             .onKeyPress { key in handleListKey(key, width: width) }
     }
 
+    /// Cards across the width once the list is wider than a phone, sized like the Mac grid's.
+    static func gridColumns(width: CGFloat) -> Int {
+        guard VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(width)) == .regular else { return 1 }
+        return GridDensity.standard.columns(width: Double(width - 2 * IOSMetric.gutter))
+    }
+
     private func handleListKey(_ key: KeyPress, width: CGFloat) -> KeyPress.Result {
         if menus.isMenuOpen { return menus.handleHardwareKey(key.key) ? .handled : .ignored }
         let code: UInt16
@@ -194,10 +289,10 @@ struct IOSTasksView: View {
             let next = SessionBrowser.move(selection: keyboardSelection, by: delta, in: rows)
             revealKeyboardSelection = next != keyboardSelection
             keyboardSelection = next
-        case .openSelected: store.inspectedTaskIdentity = selected?.hostIdentity
+        case .openSelected: if let selected { open(selected) }
         case .openSessionMenu: menus.keyboardContextMenuID = selected?.hostIdentity
         case .focusFilter: searching = true
-        case .newSession: showNewTaskSheet = true
+        case .newSession: startNewSession()
         case .showSessions: store.inspectedTaskIdentity = nil
         case .showPool: store.selectedTab = .pool
         case .showForum: store.selectedTab = .forum
@@ -212,25 +307,24 @@ struct IOSTasksView: View {
         guard let id = store.pushTaskId else { return }
         let matches = visibleTasks.filter { $0.id == id }
         guard matches.count == 1, let task = matches.first else { return }
-        showNewTaskSheet = false
-        store.inspectedTaskIdentity = task.hostIdentity
+        open(task)
         store.pushTaskId = nil
     }
 
     private func perform(_ id: String, task: TaskRecord) {
         switch id {
         case "session.open":
-            showNewTaskSheet = false
-            store.inspectedTaskIdentity = task.hostIdentity
+            open(task)
         case "session.copy_prompt" where !task.prompt.isEmpty: UIPasteboard.general.string = task.prompt
         default: break
         }
     }
 
-    private func taskRow(_ task: TaskRecord) -> some View {
-        Button {
-            showNewTaskSheet = false
-            store.inspectedTaskIdentity = task.hostIdentity
+    private func taskRow(_ task: TaskRecord, card: Bool = false) -> some View {
+        let open = store.inspectedTaskIdentity == task.hostIdentity && store.selectedTab == .tasks
+        let highlighted = keyboardSelection == task.hostIdentity || (card && open)
+        return Button {
+            self.open(task)
         } label: {
             VaporTaskRowContent(
                 task: task,
@@ -239,9 +333,21 @@ struct IOSTasksView: View {
                 onAction: { perform($0, task: task) }
             )
             .padding(.vertical, 4)
+            .padding(.horizontal, card ? 10 : 0)
+            .frame(maxWidth: .infinity, minHeight: card ? 88 : nil, alignment: .topLeading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(keyboardSelection == task.hostIdentity ? VaporTheme.fieldBg : Color.clear)
+        .background {
+            if card {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(highlighted ? VaporTheme.fieldBg : VaporTheme.fieldBg.opacity(0.45))
+                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(open ? VaporTheme.accent.opacity(0.7) : VaporTheme.ruleSubtle, lineWidth: open ? 1 : 0.5))
+            } else if keyboardSelection == task.hostIdentity {
+                VaporTheme.fieldBg
+            }
+        }
         .background {
             if keyboardSelection == task.hostIdentity {
                 GeometryReader { bounds in
@@ -270,15 +376,24 @@ struct IOSTasksView: View {
     private var emptyState: some View {
         VaporSmoothScrollView {
             VStack(spacing: 16) {
-                VaporStatusCard(
-                    title: "No active sessions",
-                    message: "Dispatch a prompt to any online Mac running vapord and Rex.",
-                    dotColor: VaporTheme.inkSubtle
-                ) {
-                    Button("New session") {
-                        showNewTaskSheet = true
+                if store.state.hosts.isEmpty {
+                    VaporStatusCard(
+                        title: CompanionStorePolicy.noMacsTitle,
+                        message: CompanionStorePolicy.noMacsMessage,
+                        dotColor: VaporTheme.inkSubtle
+                    )
+                    .accessibilityIdentifier("ios.sessions.noMacs")
+                } else {
+                    VaporStatusCard(
+                        title: "No active sessions",
+                        message: "Start a session on any of your Macs that are online.",
+                        dotColor: VaporTheme.inkSubtle
+                    ) {
+                        Button("New session") {
+                            startNewSession()
+                        }
+                        .buttonStyle(.ios(.primary))
                     }
-                    .buttonStyle(.ios(.primary))
                 }
             }
             .padding(IOSMetric.gutter)
@@ -473,7 +588,7 @@ private struct IOSNewTaskSheet: View {
             try await ModelArtifactStore.shared.installDictationModel()
             modelAvailable = true
             speechStatus = "Dictation is ready."
-        } catch { speechStatus = error.localizedDescription }
+        } catch { speechStatus = error.companionDescription }
     }
 
     private var canDispatch: Bool {
@@ -523,7 +638,7 @@ private struct IOSNewTaskSheet: View {
                 if !committed.isEmpty { prompt = prefix.isEmpty ? committed : prefix + " " + committed }
             }
             do { try dictation.startMicrophoneCapture() }
-            catch { speechHold = nil; speechStatus = error.localizedDescription }
+            catch { speechHold = nil; speechStatus = error.companionDescription }
         }
     }
 
@@ -535,6 +650,7 @@ private struct IOSTaskDetailSheet: View {
     let task: TaskRecord
     let hostName: String?
     let nowSecs: UInt64
+    var closeTitle = "Back"
     let onDismissTask: () -> Void
     let onMission: () -> Void
 
@@ -550,7 +666,7 @@ private struct IOSTaskDetailSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "Session", cancelTitle: "Back", onCancel: onClose) { EmptyView() }
+            IOSSheetHeader(title: "Session", cancelTitle: closeTitle, onCancel: onClose) { EmptyView() }
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 12) {

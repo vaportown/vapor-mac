@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 
 /// Safe, deterministic account slug generator (`[a-z0-9-]`, max 32 chars, collision-deduped).
@@ -288,9 +291,29 @@ public enum LocalDaemonDiscovery {
     public static let pinnedRelease = "v0.7.8"
     public static let installCommand = "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/\(pinnedRelease)/scripts/install.sh | VAPOR_VERSION=\(pinnedRelease) sh"
 
+    /// Updates with the command-line tool's own `vapor update`, which verifies a signed
+    /// release and stages it; vapord restarts into it when its sessions finish. A tool too
+    /// old to have `update`, or an update that fails, falls back to the pinned installer
+    /// (`legacyUpdateCommand`).
+    public static var updateCommand: String {
+        #"""
+        (
+          set -eu
+          cli="${VAPOR_INSTALL_DIR:-$HOME/.local/bin}/vapor"
+          updated=false
+          if [ -x "$cli" ] && "$cli" update --help >/dev/null 2>&1; then
+            if "$cli" update --yes; then updated=true; else echo "vapor update failed; installing the pinned release"; fi
+          fi
+          if [ "$updated" = false ]; then
+        """# + "\n" + legacyUpdateCommand + "\n" + #"""
+          fi
+        )
+        """#
+    }
+
     /// Run the same destination check in Terminal and when the user copies the update
     /// command. The running daemon keeps its old version until its sessions finish.
-    public static var updateCommand: String {
+    public static var legacyUpdateCommand: String {
         #"""
         (
           set -eu
@@ -382,6 +405,12 @@ public enum LocalDaemonDiscovery {
         }
         if current?.supportsPairedFuel == true { return nil }
         return "Managing shared fuel from a paired device requires a stable Vapor host 0.7.2 or later. Use vapor mission pool and vapor mission share directly on this host."
+    }
+
+    /// For daemons that publish no feature list: the version is at least `minimum`.
+    static func legacyMeets(_ version: String?, _ minimum: (Int, Int, Int), stableOnly: Bool = false) -> Bool {
+        guard let current = HostVersion(version), !(stableOnly && current.isPrerelease) else { return false }
+        return current.meets(minimum)
     }
 
     public static func supportsAccountDiscovery(_ version: String?) -> Bool? {
@@ -542,10 +571,10 @@ public enum LocalPluginDiscovery {
 
     /// Health state of a `plugin.toml` manifest on disk.
     public enum ManifestHealth: Equatable, Sendable {
-        case missing
         case ok(executablePath: String)
-        case stale(executablePath: String)
         case translocated(executablePath: String)
+        case stale(executablePath: String)
+        case missing
 
         public var summaryLabel: String {
             switch self {

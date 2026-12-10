@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import AppKit
 import Darwin
 import Sparkle
@@ -83,7 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var updaterController: SPUStandardUpdaterController?
     /// Holds an update's relaunch while a recording is open.
     private let updateGate = UpdateRecordingGate()
-    private lazy var updaterDelegate = RecordingAwareUpdaterDelegate(gate: updateGate)
+    private var updaterDelegate: UpdaterDelegate?
     private let panelShortcut = PanelShortcutController.shared
     private var escapeKeyMonitor: Any?
     private var clickOutsideMonitor: Any?
@@ -200,12 +203,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             readyForPageLinks = true
             if let link = pendingPageLink { pendingPageLink = nil; openPage(link) }
         }
+        NSApp.appearance = VaporAppearanceModel.shared.appearance
         if NotificationManager.isBundledApp {
+            let delegate = UpdaterDelegate(store: store, gate: updateGate)
+            delegate.onInstall = { [weak self] in
+                NSApplication.shared.activate(ignoringOtherApps: true)
+                self?.updaterController?.checkForUpdates(nil)
+            }
+            updaterDelegate = delegate
             updaterController = SPUStandardUpdaterController(
                 startingUpdater: true,
-                updaterDelegate: updaterDelegate,
-                userDriverDelegate: nil
+                updaterDelegate: delegate,
+                userDriverDelegate: delegate
             )
+            // Usage data and crash reports: nothing is sent until the panel's first-run
+            // notice has been shown, and only from the release-signed app.
+            TelemetryController.shared.configure(
+                app: .vaporMac, installMethod: .dmg, updateMethod: .sparkle,
+                consentStore: TelemetryConsentFile(url: TelemetryConsentFile.defaultURL()),
+                cachesFolder: "town.vapor.mac")
             NotificationManager.shared.registerDelegateIfBundled()
         }
 
@@ -660,8 +676,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             defer: false
         )
         window.title = "Vapor Dogfood"
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(red: 0.118, green: 0.122, blue: 0.133, alpha: 1.0)
+        window.backgroundColor = VaporTheme.panelNSColor
         window.contentViewController = hostingController
         window.setContentSize(size)
         window.center()
@@ -743,6 +758,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func showPanel(source: String, focusPrompt: Bool = false, anchor suppliedAnchor: PanelAnchor? = nil) {
+        // A menu bar app runs for days; the daily count is taken when the panel opens.
+        TelemetryController.shared.becameActive()
         panelPresentation?.cancel()
         guard let panel, let anchor = suppliedAnchor ?? panelAnchor() else {
             showMainWindow(pane: focusPrompt ? .newSession : nil)
@@ -990,6 +1007,5 @@ struct RootPopoverView: View {
         .onChange(of: store.page) { _, _ in
             overlayCoordinator.dismiss()
         }
-        .preferredColorScheme(.dark)
     }
 }

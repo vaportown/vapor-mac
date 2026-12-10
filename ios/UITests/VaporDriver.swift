@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import XCTest
 
 /// An interactive UI driver for design iteration. It is not a regression test: it idles until told to quit.

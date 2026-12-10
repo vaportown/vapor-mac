@@ -1,3 +1,6 @@
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Regression checks for the return and AST counts in a finalized Swift database."""
 import io
 from pathlib import Path

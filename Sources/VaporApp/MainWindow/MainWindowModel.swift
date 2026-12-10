@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import AppKit
 import Observation
 import SwiftUI
@@ -6,11 +9,11 @@ import VaporUI
 
 /// What the right-hand side (or active compact mode) of the main window shows.
 enum MainPane: Equatable {
-    case sessions
-    case newSession
+    case settings
     case pool
     case forum
-    case settings
+    case sessions
+    case newSession
 }
 
 enum MainSettingsSection: String, CaseIterable, Identifiable {

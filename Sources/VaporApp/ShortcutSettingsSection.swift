@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import AppKit
 import SwiftUI
 import VaporMacCore
@@ -293,7 +296,7 @@ final class ShortcutRecorderSession {
 }
 
 /// Reports the window that hosts a SwiftUI view.
-private struct HostWindowReader: NSViewRepresentable {
+struct HostWindowReader: NSViewRepresentable {
     let onWindow: (NSWindow?) -> Void
 
     func makeNSView(context: Context) -> NSView {

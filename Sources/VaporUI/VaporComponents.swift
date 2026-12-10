@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import SwiftUI
 import VaporMacCore
 
@@ -346,6 +349,8 @@ public struct VaporTaskRowContent: View {
     }
 
     private var calloutStatusColor: Color {
+        // A pull request reads the same whatever the session is doing now.
+        if landingText != nil { return VaporTheme.accent }
         switch task.state {
         case .waiting: return VaporTheme.warn
         case .failed: return VaporTheme.err
@@ -362,18 +367,24 @@ public struct VaporTaskRowContent: View {
 
 // MARK: - Shared Pro Upgrade Banner & Empty / Offline Cards
 
+#if os(macOS)
+// Names a price and links to purchase, so the App Store build never compiles it.
 public struct VaporUpgradeBanner: View {
     public let message: String
     public let upgradeURL: URL
+    /// From `CloudBillingStatus.upgradeTitle`: the trial, the price vapor.town reports, or neither.
+    public let actionTitle: String
     public var onUpgrade: (() -> Void)?
 
     public init(
-        message: String = "Vapor Pro ($10/mo) unlocks Cloud Relay & iOS push alerts.",
+        message: String = "Vapor Pro unlocks Cloud Relay & iOS push alerts.",
         upgradeURL: URL = RelayConnectionMode.defaultPricingURL,
+        actionTitle: String = "Upgrade",
         onUpgrade: (() -> Void)? = nil
     ) {
         self.message = message
         self.upgradeURL = upgradeURL
+        self.actionTitle = actionTitle
         self.onUpgrade = onUpgrade
     }
 
@@ -390,10 +401,10 @@ public struct VaporUpgradeBanner: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             if let onUpgrade {
-                Button("Upgrade ($10/mo)", action: onUpgrade)
+                Button(actionTitle, action: onUpgrade)
                     .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
             } else {
-                Link("Upgrade ($10/mo)", destination: upgradeURL)
+                Link(actionTitle, destination: upgradeURL)
                     .font(VaporFont.bold(11.5))
                     .foregroundStyle(VaporTheme.ink)
                     .padding(.horizontal, 10)
@@ -415,6 +426,7 @@ public struct VaporUpgradeBanner: View {
         )
     }
 }
+#endif
 
 public struct VaporStatusCard<Actions: View>: View {
     public let title: String

@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Known-answer vectors for sealed audio files and the wrapped recording key, format 1.
 
 Computed with Python's `cryptography` package (AESGCM, HKDF), independently of the Swift

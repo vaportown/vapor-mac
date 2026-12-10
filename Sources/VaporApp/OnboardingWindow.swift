@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import AppKit
 import SwiftUI
 import VaporMacCore
@@ -45,8 +48,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         window.title = "Welcome to Vapor"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.appearance = NSAppearance(named: .darkAqua)
-        window.backgroundColor = NSColor(red: 0.078, green: 0.078, blue: 0.078, alpha: 1)
+        window.backgroundColor = VaporTheme.panelNSColor
         window.isReleasedWhenClosed = false
         window.isMovableByWindowBackground = true
         window.tabbingMode = .disallowed

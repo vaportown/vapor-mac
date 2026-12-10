@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import SwiftUI
 import UIKit
 import VaporMacCore
@@ -22,6 +25,7 @@ struct VaporIOSApp: App {
         #else
         _store = State(initialValue: IOSPoolStore())
         #endif
+        if ProcessInfo.processInfo.environment["VAPOR_IOS_PREVIEW_SCENARIO"] == nil { IOSTelemetry.configure() }
         VaporFontRegistry.setAvailable(
             regular: UIFont(name: VaporFontRegistry.regularPostScriptName, size: 12) != nil,
             bold: UIFont(name: VaporFontRegistry.boldPostScriptName, size: 12) != nil
@@ -31,17 +35,20 @@ struct VaporIOSApp: App {
     var body: some Scene {
         WindowGroup {
             Group {
-                if !store.isSignedIn {
+                if store.updateRequired {
+                    IOSUpdateRequiredView()
+                } else if !store.isSignedIn {
                     OnboardingSignInView(store: store)
                 } else {
                     mainTabView
                 }
             }
+            .overlay { IOSTelemetryPrompt() }
             .onOpenURL { store.openWorkspaceURL($0) }
             .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceSuspended).receive(on: RunLoop.main)) {
                 store.handleReplicaSuspension($0)
             }
-            .preferredColorScheme(.dark)
+            .vaporAppearance()
             .tint(VaporTheme.accent)
             .allowsHitTesting(!store.isPreview)
             .onAppear {
@@ -64,6 +71,7 @@ struct VaporIOSApp: App {
                 switch newPhase {
                 case .active:
                     store.handleSceneBecameActive()
+                    TelemetryController.shared.becameActive()
                 case .background:
                     store.handleSceneDidEnterBackground()
                 default:
@@ -81,27 +89,25 @@ struct VaporIOSApp: App {
         case .settings, .hosts: .settings
         }
         return VStack(spacing: 0) {
-            Group {
-                switch store.selectedTab {
-                case .tasks:
-                    #if DEBUG
-                    if store.isPreview, let scene = IOSPreviewScenario.current?.missionScene {
-                        MissionJourneyView(scene) { valid in IOSPreview.writeCheckpoint(store, missionReady: valid) }
-                    } else { IOSTasksView(store: store) }
-                    #else
-                    IOSTasksView(store: store)
-                    #endif
-                case .pool: IOSPoolView(store: store)
-                case .hosts: IOSHostsView(store: store)
-                case .forum: IOSForumPage(store: store).id(store.state.selectedHostId)
-                case .settings:
-                    IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister)
+            GeometryReader { geometry in
+                // Wide (iPad, a wide window): the Mac window's layout, the session list with
+                // Pool, Forum or Settings beside it. Narrow: one tab at a time.
+                if VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(geometry.size.width)) == .regular {
+                    tasksView
+                } else {
+                    switch store.selectedTab {
+                    case .tasks: tasksView
+                    default: pane(store.selectedTab)
+                    }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             IOSTabBar(selected: selected, sessions: store.state.filteredTasks.filter { $0.state.isActive }.count,
                        needsYou: store.state.filteredTasks.filter(\.needsYou).count) { tab in
                 switch tab {
-                case .sessions: store.selectedTab = .tasks
+                case .sessions:
+                    // Sessions again closes the open session, as on the Mac.
+                    if store.selectedTab == .tasks { store.inspectedTaskIdentity = nil }
+                    store.selectedTab = .tasks
                 case .pool: store.selectedTab = .pool
                 case .forum: store.selectedTab = .forum
                 case .settings: store.selectedTab = .settings
@@ -110,5 +116,28 @@ struct VaporIOSApp: App {
         }
         .background(VaporTheme.panelBg)
         .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.isPreview ? nil : store.client, hostId: store.state.selectedHostId)
+    }
+
+    @ViewBuilder
+    private var tasksView: some View {
+        #if DEBUG
+        if store.isPreview, let scene = IOSPreviewScenario.current?.missionScene {
+            MissionJourneyView(scene) { valid in IOSPreview.writeCheckpoint(store, missionReady: valid) }
+        } else { IOSTasksView(store: store, otherPane: { AnyView(pane($0)) }) }
+        #else
+        IOSTasksView(store: store, otherPane: { AnyView(pane($0)) })
+        #endif
+    }
+
+    @ViewBuilder
+    private func pane(_ tab: IOSTab) -> some View {
+        switch tab {
+        case .tasks: EmptyView()
+        case .pool: IOSPoolView(store: store)
+        case .hosts: IOSHostsView(store: store)
+        case .forum: IOSForumPage(store: store).id(store.state.selectedHostId)
+        case .settings:
+            IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister)
+        }
     }
 }

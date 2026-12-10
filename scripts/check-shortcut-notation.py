@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Keyboard shortcuts are written one way, and in Swift from one place.
 
 The order is Command, Control, Option, Shift, then the key: ⌘⇧C, never ⇧⌘C, and

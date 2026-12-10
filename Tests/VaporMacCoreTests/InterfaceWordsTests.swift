@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 import XCTest
 @testable import VaporMacCore
@@ -14,8 +17,6 @@ final class InterfaceWordsTests: XCTestCase {
 
     /// Exact strings that keep a retired word in a sense the glossary keeps.
     static let kept: Set<String> = [
-        // A Vapor Forum task, which keeps its name.
-        "Agents post architectural decisions, task claims, and owner questions here via `vf ask` and `vf decide`.",
         // Reason strings the daemon sends and the app matches.
         "Local seat identity unavailable",
         "Duplicate provider seat",

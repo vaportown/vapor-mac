@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // A writing's body as the composer holds it: the Markdown the person wrote, byte for byte, and
 // the editing text the text view shows, where each chip is one object replacement character
 // (U+FFFC) carrying the chip.

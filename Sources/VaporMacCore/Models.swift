@@ -1,9 +1,12 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 
 /// Build and distribution metadata for Vapor for macOS.
 public enum VaporMacVersion {
-    public static let current = "0.14.5"
-    public static let buildNumber = "48"
+    public static let current = "0.14.6"
+    public static let buildNumber = "49"
     public static let sparklePublicKey = "q3Sn8WkrC5wZWxnaTYiCt/EMw2ioJXjHJ+vm21jgf2Q="
 }
 
@@ -20,8 +23,8 @@ public struct HealthResponse: Codable, Equatable, Hashable, Sendable {
 
 /// Supported AI coding agent providers, with forward-compatible decoding for unknown values.
 public enum ProviderKind: Equatable, Hashable, Sendable {
-    case claude
     case codex
+    case claude
     case antigravity
     case unknown(String)
 
@@ -113,10 +116,10 @@ public enum ProviderPaletteSlot: Int, CaseIterable, Equatable, Hashable, Sendabl
 
 /// Logical model tier used for fallback decisions, with forward-compatible decoding.
 public enum ModelTier: Equatable, Hashable, Sendable {
-    case frontier
     case standard
-    case hydrogen
     case unknown(String)
+    case frontier
+    case hydrogen
 
     public var rawValue: String {
         switch self {
@@ -729,13 +732,13 @@ public struct HoldAccountRequest: Codable, Equatable, Hashable, Sendable {
 
 /// Lifecycle state of a dispatched Rex task, with forward-compatible decoding.
 public enum TaskState: Equatable, Hashable, Sendable {
-    case launching
-    case working
-    case waiting
-    case idle
     case exited
+    case idle
+    case launching
     case failed
     case unknown(String)
+    case waiting
+    case working
 
     public var rawValue: String {
         switch self {
@@ -1818,6 +1821,10 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
     public let subscriptionRequired: Bool
     public let upgradeUrl: String?
     public let manageUrl: String?
+    /// This vapor.town sign-in has never had a trial, so checkout starts a 30-day free trial (C7).
+    public var trialEligible: Bool = false
+    /// Prices read from Stripe by vapor.town. Empty from older servers: show no amount.
+    public var plans: [CloudPlan] = []
 
     enum CodingKeys: String, CodingKey {
         case email
@@ -1826,6 +1833,8 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
         case subscriptionRequired = "subscription_required"
         case upgradeUrl = "upgrade_url"
         case manageUrl = "manage_url"
+        case trialEligible
+        case plans
     }
 
     public init(
@@ -1853,10 +1862,52 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
             ?? (self.plan != "pro" || !self.active)
         self.upgradeUrl = try container.decodeIfPresent(String.self, forKey: .upgradeUrl)
         self.manageUrl = try container.decodeIfPresent(String.self, forKey: .manageUrl)
+        self.trialEligible = (try? container.decodeIfPresent(Bool.self, forKey: .trialEligible)) ?? false
+        self.plans = (try? container.decodeIfPresent([CloudPlan].self, forKey: .plans)) ?? []
     }
 
     public var isPro: Bool {
         plan == "pro" && active && !subscriptionRequired
+    }
+
+    /// The upgrade button: the trial when one is available, else the monthly price
+    /// vapor.town reports, else no amount. Prices are never written into the app.
+    public var upgradeTitle: String {
+        if trialEligible { return "Start 30-day free trial" }
+        if let price = plans.first(where: { $0.interval == "month" })?.formatted { return "Upgrade (\(price))" }
+        return "Upgrade"
+    }
+}
+
+/// One Vapor Pro price from `GET /api/billing/status` `plans`.
+public struct CloudPlan: Codable, Equatable, Hashable, Sendable {
+    public let id: String
+    public let interval: String
+    public let amountCents: Int
+    public let currency: String
+
+    public init(id: String, interval: String, amountCents: Int, currency: String) {
+        self.id = id
+        self.interval = interval
+        self.amountCents = amountCents
+        self.currency = currency
+    }
+
+    /// `$10/mo` or `$100/yr`, in the plan's currency.
+    public var formatted: String? {
+        guard amountCents >= 0, currency.count == 3 else { return nil }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.locale = Locale(identifier: "en_US")
+        formatter.currencyCode = currency.uppercased()
+        formatter.maximumFractionDigits = amountCents % 100 == 0 ? 0 : 2
+        formatter.minimumFractionDigits = formatter.maximumFractionDigits
+        guard let amount = formatter.string(from: NSNumber(value: Double(amountCents) / 100)) else { return nil }
+        switch interval {
+        case "month": return amount + "/mo"
+        case "year": return amount + "/yr"
+        default: return nil
+        }
     }
 }
 
@@ -1907,6 +1958,8 @@ public struct DeviceAuthPollResponse: Codable, Equatable, Hashable, Sendable {
     public let status: String
     public let accessToken: String?
     public let email: String?
+    /// The opaque vapor.town account id (`user.id`), used to identify telemetry.
+    public let userId: String?
     public let plan: String?
     public let error: String?
 
@@ -1922,34 +1975,38 @@ public struct DeviceAuthPollResponse: Codable, Equatable, Hashable, Sendable {
         status: String,
         accessToken: String? = nil,
         email: String? = nil,
+        userId: String? = nil,
         plan: String? = nil,
         error: String? = nil
     ) {
         self.status = status
         self.accessToken = accessToken
         self.email = email
+        self.userId = userId
         self.plan = plan
         self.error = error
     }
 
     public init(from decoder: any Decoder) throws {
-        struct User: Decodable { let email: String }
+        struct User: Decodable { let email: String; let id: String? }
         struct Subscription: Decodable { let plan: String }
         let container = try decoder.container(keyedBy: CodingKeys.self)
         status = try container.decode(String.self, forKey: .status)
         accessToken = try container.decodeIfPresent(String.self, forKey: .accessToken)
-        email = try container.decodeIfPresent(User.self, forKey: .user)?.email
+        let user = try container.decodeIfPresent(User.self, forKey: .user)
+        email = user?.email
+        userId = user?.id
         plan = try container.decodeIfPresent(Subscription.self, forKey: .subscription)?.plan
         error = try container.decodeIfPresent(String.self, forKey: .error)
     }
 
     public func encode(to encoder: any Encoder) throws {
-        struct User: Encodable { let email: String }
+        struct User: Encodable { let email: String; let id: String? }
         struct Subscription: Encodable { let plan: String }
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(status, forKey: .status)
         try container.encodeIfPresent(accessToken, forKey: .accessToken)
-        if let email { try container.encode(User(email: email), forKey: .user) }
+        if let email { try container.encode(User(email: email, id: userId), forKey: .user) }
         if let plan { try container.encode(Subscription(plan: plan), forKey: .subscription) }
         try container.encodeIfPresent(error, forKey: .error)
     }

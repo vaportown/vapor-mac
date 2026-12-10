@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """The ways into a recording listed below, pinned: a tripwire for review, not a proof.
 
 Run with no arguments, it reads every .swift, .m, .mm, .c, and .h file under Sources, Vendor,
@@ -109,7 +112,9 @@ FAMILIES = {
     "names built at run time": (
         ["NSClassFromString", "NSSelectorFromString", "objc_getClass", "objc_lookUpClass", "objc_getRequiredClass", "objc_msgSend",
          "dlsym", "dlopen", "classNamed", "principalClass", "CFBundleGetFunctionPointerForName", "CFBundleGetDataPointerForName"],
-        {"Sources/VaporApp/LaunchCheck.swift", MARKS, DISPATCH, "Sources/VaporMacCore/VaporAppCoreBridge.swift"},
+        {"Sources/VaporApp/LaunchCheck.swift", MARKS, DISPATCH, "Sources/VaporMacCore/VaporAppCoreBridge.swift",
+         # Telemetry's official-build check looks for XCTest, so tests never send.
+         "Sources/VaporMacCore/Telemetry/OfficialBuild.swift"},
     ),
     # Launch arguments. The app's four flags are read in the delegate; two stores read the
     # arguments for a render or journey's file location.
@@ -125,7 +130,10 @@ FAMILIES = {
         {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH,
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/RexInstaller.swift", "Sources/VaporApp/SnapshotRenderer.swift",
          "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
-         "Sources/VaporML/ModelArtifactStore.swift", "Vendor/BonsaiEngine/VAE.swift"},
+         "Sources/VaporML/ModelArtifactStore.swift", "Vendor/BonsaiEngine/VAE.swift",
+         # Telemetry opt-outs (C1) and the consent file's folder: each can only turn sending off.
+         "Sources/VaporMacCore/Telemetry/OfficialBuild.swift", "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift",
+         "Sources/VaporUI/TelemetryController.swift"},
     ),
     # Defaults, which a `-key value` launch argument sets for one run. No reader starts a
     # recording: they hold window, onboarding, shortcut, permission, and model settings.
@@ -134,7 +142,13 @@ FAMILIES = {
         {DELEGATE, "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
-         "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift"},
+         "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
+         "Sources/VaporIOS/IOSPoolStore.swift",
+         # The update channel, telemetry bookkeeping, iOS consent, and the managed opt-out.
+         "Sources/VaporApp/UpdaterDelegate.swift", "Sources/VaporMacCore/Telemetry/TelemetryClient.swift",
+         "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift", "Sources/VaporUI/TelemetryController.swift",
+         # The appearance: a palette and a light/dark mode.
+         "Sources/VaporMacCore/VaporAppearance.swift", "Sources/VaporUI/VaporAppearanceModel.swift"},
     ),
     # The `vapor:` URL handler: it opens a workspace page and nothing else.
     "URL handler": (
@@ -332,6 +346,14 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/PoolStore.swift": {"PoolStore.setupHiddenKey", "Self.cloudRelayURLKey", "Self.daemonURLKey", "Self.setupHiddenKey",
                                          "Self.useCloudRelayKey", "discoveryDefaultsKey"},
     "Sources/VaporUI/LocalModelSettings.swift": {"internalFlag"},
+    # The cached vapor.town update policy: minSupported.
+    "Sources/VaporIOS/IOSPoolStore.swift": {"IOSPoolStore.minSupportedKey", "Self.minSupportedKey"},
+    "Sources/VaporApp/UpdaterDelegate.swift": {"Self.betaChannelKey"},
+    "Sources/VaporMacCore/Telemetry/TelemetryClient.swift": {"stateKey"},
+    "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift": {"Self.key"},
+    "Sources/VaporUI/TelemetryController.swift": {'"DisableTelemetry"'},
+    # The palette and light/dark mode, which only change colors.
+    "Sources/VaporMacCore/VaporAppearance.swift": {"defaultsKey", "Self.defaultsKey"},
 }
 
 # Every environment name the readers above name.
@@ -339,6 +361,7 @@ ENVIRONMENT_NAMES = {
     "BONSAI_GEMM_CONV", "VAPOR_BLOBS_DIR", "VAPOR_BROWSER_URL", "VAPOR_DAEMON_URL", "VAPOR_DRIVE_DIR", "VAPOR_IOS_PREVIEW_SCENARIO",
     "VAPOR_LOCAL_MLX_URL", "VAPOR_MAC_LOG_PATH", "VAPOR_MAC_MAIN_WINDOW", "VAPOR_MAC_MAIN_WINDOW_SCRIPT", "VAPOR_MAC_MAIN_WINDOW_SHOT",
     "VAPOR_MAC_MARKS_PATH", "VAPOR_MAC_MENU_BAR_JOURNEY", "VAPOR_MAC_PENDING_DISPATCHES_PATH", "VAPOR_MAC_SPEECH_SERVICE_JOURNEY", "VAPOR_MAC_STATE_PATH", "VAPOR_MAC_WINDOW_MODE", "VAPOR_MODELS_DIR", "VAPOR_SNAPSHOT_APPEARANCE",
+    "DO_NOT_TRACK", "VAPOR_TELEMETRY_DEBUG", "VAPOR_TELEMETRY_DISABLED", "XDG_CONFIG_HOME",
 }
 
 # Info.plist keys of the Mac app (written by scripts/bundle-app.sh) and the phone app. A key
@@ -348,14 +371,16 @@ MAC_PLIST_KEYS = {
     "ATSApplicationFontsPath", "CFBundleDevelopmentRegion", "CFBundleDisplayName", "CFBundleExecutable", "CFBundleIconFile",
     "CFBundleIdentifier", "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString",
     "CFBundleTypeRole", "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "LSMinimumSystemVersion",
-    "LSUIElement", "NSAppleEventsUsageDescription", "NSHighResolutionCapable", "NSMicrophoneUsageDescription",
-    "SUEnableAutomaticChecks", "SUFeedURL", "SUPublicEDKey", "VaporTerminalDictationProtocol",
+    "LSUIElement", "NSAppleEventsUsageDescription", "NSHighResolutionCapable", "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
+    "SUEnableAutomaticChecks", "SUFeedURL", "SUPublicEDKey", "VaporOfficialBuild", "VaporTerminalDictationProtocol",
 }
 PHONE_PLIST_KEYS = {
     "BGTaskSchedulerPermittedIdentifiers", "CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIdentifier",
     "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleTypeRole",
-    "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption", "NSMicrophoneUsageDescription",
+    "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption",
+    "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
     "UIAppFonts", "UIBackgroundModes", "UILaunchScreen", "UISupportedInterfaceOrientations~ipad", "VaporAPNSEnvironment",
+    "VaporOfficialBuild",
 }
 # The speech service's Info.plist: no URL types, no document types, nothing but what launchd and
 # the microphone prompt read.

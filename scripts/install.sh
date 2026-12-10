@@ -1,4 +1,7 @@
 #!/bin/sh
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 set -eu
 
 REPO="vaportown/vapor-mac"
@@ -6,6 +9,10 @@ APP_NAME="Vapor.app"
 APP_DIR="/Applications"
 VERSION=""
 WITH_VAPOR=0
+# The vapor + vapord release this version of Vapor for Mac installs; equal to
+# LocalDaemonDiscovery.pinnedRelease (checked by scripts/verify-repo.sh).
+VAPOR_PINNED_RELEASE="v0.7.8"
+VAPOR_RELEASE=""
 
 usage() {
   cat <<'EOF'
@@ -19,6 +26,8 @@ Options:
   --app-dir <dir>   Install destination (default: /Applications, e.g. ~/Applications)
   --version <ver>   Install a specific version without leading 'v' (default: latest)
   --with-vapor      Also install the vapor + vapord CLI/daemon via vaportown/vapor
+  --vapor-version <ver|latest>
+                    The vapor release for --with-vapor (default: the release this app pins)
   -h, --help        Show this help
 EOF
 }
@@ -36,6 +45,10 @@ while [ "$#" -gt 0 ]; do
     --with-vapor)
       WITH_VAPOR=1
       shift
+      ;;
+    --vapor-version)
+      VAPOR_RELEASE="$2"
+      shift 2
       ;;
     -h|--help)
       usage
@@ -108,6 +121,18 @@ ditto "${TMP_DIR}/extracted/${APP_NAME}" "$DEST"
 printf 'Installed %s to %s\n' "$APP_NAME" "$DEST"
 
 if [ "$WITH_VAPOR" -eq 1 ]; then
-  printf 'Installing vapor + vapord...\n'
-  curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/main/scripts/install.sh | sh
+  case "$VAPOR_RELEASE" in
+    "") VAPOR_TAG="$VAPOR_PINNED_RELEASE" ;;
+    latest)
+      VAPOR_TAG="$(curl -fsSL "https://api.github.com/repos/vaportown/vapor/releases/latest" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+      if [ -z "$VAPOR_TAG" ]; then
+        printf 'error: could not determine the latest vapor release\n' >&2
+        exit 1
+      fi
+      ;;
+    *) VAPOR_TAG="v${VAPOR_RELEASE#v}" ;;
+  esac
+  printf 'Installing vapor + vapord %s...\n' "$VAPOR_TAG"
+  # The installer and the archive it verifies both come from the same immutable tag.
+  curl -fsSL "https://raw.githubusercontent.com/vaportown/vapor/${VAPOR_TAG}/scripts/install.sh" | VAPOR_VERSION="$VAPOR_TAG" sh
 fi

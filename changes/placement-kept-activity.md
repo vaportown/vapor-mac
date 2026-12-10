@@ -1,1 +1,0 @@
-- A session's activity shows when Vapor left the session's history it had placed on a harness, because it could not show the history was unused.

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 set -euo pipefail
 binary=${1:?Expected an Apple executable}
 platform=${2:?Expected the Apple platform}

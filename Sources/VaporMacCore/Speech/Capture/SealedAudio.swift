@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // How the capture code reaches sealing: a recording's key in memory, and the sealed files of
 // a folder read back with it. The key store and the sealer need CryptoKit; the capture code
 // builds on every platform, so it holds them behind the two small protocols below.

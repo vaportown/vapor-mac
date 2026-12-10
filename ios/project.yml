@@ -16,6 +16,8 @@ targets:
     deploymentTarget: "17.0"
     sources:
       - path: ../Sources/VaporIOS
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
       - path: ../Resources/Builtins/VaporSwift-NOTICES.txt
         buildPhase: resources
       - path: ../Resources/Builtins/VaporAppCore-NOTICES.txt
@@ -46,6 +48,9 @@ targets:
             CFBundleTypeRole: Viewer
             CFBundleURLSchemes: [vapor]
         VaporAPNSEnvironment: $(APNS_ENVIRONMENT)
+        VaporOfficialBuild: $(VAPOR_OFFICIAL_BUILD)
+        # Only standard TLS (URLSession and rustls) and CryptoKit for data on the device.
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         ITSAppUsesNonExemptEncryption: false
         UISupportedInterfaceOrientations~ipad:
@@ -65,14 +70,16 @@ targets:
         PRODUCT_NAME: Vapor
         DEVELOPMENT_TEAM: 8AAP53VTW3
         SWIFT_VERSION: "6.0"
-        MARKETING_VERSION: "0.14.5"
-        CURRENT_PROJECT_VERSION: "48"
+        MARKETING_VERSION: "0.14.6"
+        CURRENT_PROJECT_VERSION: "49"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_TREAT_WARNINGS_AS_ERRORS: YES
         TARGETED_DEVICE_FAMILY: "1,2"
         SUPPORTS_MACCATALYST: NO
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_STYLE: Automatic
+        # YES only in the TestFlight workflow's archive (telemetry's official-build gate, C1).
+        VAPOR_OFFICIAL_BUILD: "NO"
       configs:
         Debug:
           APNS_ENVIRONMENT: development

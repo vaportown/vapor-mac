@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Check the speech service's place in Vapor.app, and its committed sources.
 
   repo        The committed files: Resources/SpeechService/ (Info.plist, entitlements, launch

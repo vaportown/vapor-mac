@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -54,6 +57,7 @@ final class CloudRelayAndMultiHostTests: XCTestCase {
         XCTAssertEqual(start.expiresAtMs, 1_765_000_720_000)
         let poll = try decode(DeviceAuthPollResponse.self, "devicePoll")
         XCTAssertEqual(poll.email, "fixture@example.test")
+        XCTAssertEqual(poll.userId, "acct_fixture")
         XCTAssertNotNil(poll.accessToken)
         XCTAssertEqual(try decode(RegisteredDevice.self, "pushResponse").environment, "sandbox")
         XCTAssertTrue(try decode(CloudBillingStatus.self, "billingStatus").isPro)
@@ -172,6 +176,7 @@ final class CloudRelayAndMultiHostTests: XCTestCase {
         XCTAssertEqual(poll.status, "approved")
         XCTAssertEqual(poll.accessToken, "vpt_fixture")
         XCTAssertEqual(poll.email, "dev@vapor.town")
+        XCTAssertEqual(poll.userId, "user-1")
         XCTAssertEqual(poll.plan, "pro")
 
         let billingJSON = """

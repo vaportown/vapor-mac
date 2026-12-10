@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 #if os(macOS)
 import AppKit
 #elseif os(iOS)
@@ -100,7 +103,7 @@ public final class VaporOverlayScroller: NSScroller {
             height: max(knobRect.height - 4, 16)
         )
         let path = NSBezierPath(roundedRect: insetRect, xRadius: 2, yRadius: 2)
-        NSColor(red: 0.949, green: 0.949, blue: 0.941, alpha: 0.24).setFill()
+        VaporTheme.inkNSColor.withAlphaComponent(0.24).setFill()
         path.fill()
     }
 }

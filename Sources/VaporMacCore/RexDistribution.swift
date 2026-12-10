@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 #if canImport(FoundationXML)
 import FoundationXML
@@ -73,14 +76,14 @@ public struct RexRelease: Equatable, Sendable {
 }
 
 public enum RexInstallError: Error, Equatable, LocalizedError {
+    case untrustedLocation
     case feedUnreadable
     case noCompatibleRelease
-    case untrustedLocation
-    case lengthMismatch
-    case badSignature
     case appSignatureInvalid
-    case applicationsNotWritable
+    case badSignature
     case failed(String)
+    case applicationsNotWritable
+    case lengthMismatch
 
     public var errorDescription: String? {
         switch self {

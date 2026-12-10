@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Tests for check-capture-entries.py: the repository passes, and planted ways in fail."""
 
 import importlib.util

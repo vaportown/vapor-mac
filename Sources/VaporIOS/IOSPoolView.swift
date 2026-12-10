@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import SwiftUI
 import UIKit
 import VaporMacCore
@@ -19,9 +22,7 @@ struct IOSPoolView: View {
                     }
                 }
                 if store.state.subscriptionRequired {
-                    VaporUpgradeBanner(
-                        upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
-                    )
+                    IOSAccessBanner()
                     .padding(.horizontal, IOSMetric.gutter)
                     .padding(.vertical, 8)
                 }
@@ -101,7 +102,7 @@ struct IOSPoolView: View {
                         }
                     }
                 }
-                .buttonStyle(IOSButtonStyle(variant: .secondary, compact: true))
+                .buttonStyle(.ios(.ghost, compact: true))
                 .disabled(store.isBusy)
             }
 

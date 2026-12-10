@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import AppKit
 import ServiceManagement
 import SwiftUI
@@ -42,6 +45,16 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("APPEARANCE")
+                            .font(VaporFont.regular(10))
+                            .tracking(0.8)
+                            .foregroundStyle(VaporTheme.inkSubtle)
+                        VaporAppearancePicker()
+                    }
+
+                    VaporHairline()
+
                     // Vapor Cloud Relay (`vapor.town`)
                     cloudRelaySection
 
@@ -68,7 +81,7 @@ struct SettingsView: View {
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .strokeBorder(
-                                        isURLFocused ? VaporTheme.focusRing : Color.white.opacity(0.06),
+                                        isURLFocused ? VaporTheme.focusRing : VaporTheme.ruleSubtle,
                                         lineWidth: isURLFocused ? 1 : 0.5
                                     )
                             )
@@ -137,6 +150,8 @@ struct SettingsView: View {
                                 .accessibilityIdentifier("vapor.settings.notificationAlerts")
                             }
                         }
+
+                        TelemetrySettingRow()
                     }
                     .task(id: notificationsToggle) {
                         notificationDelivery = await NotificationManager.shared.delivery()
@@ -321,7 +336,7 @@ struct SettingsView: View {
                         if store.cloudBilling?.isPro != true {
                             let upgradeURL = store.cloudBilling?.upgradeUrl.flatMap(URL.init(string:))
                                 ?? RelayConnectionMode.defaultPricingURL
-                            Button("Upgrade ($10/mo)") {
+                            Button(store.cloudBilling?.upgradeTitle ?? "Upgrade") {
                                 NSWorkspace.shared.open(upgradeURL)
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
@@ -433,5 +448,33 @@ struct SettingsView: View {
         guard enabled else { return }
         await NotificationLaunch.prepare(enabled: true, welcomeShown: false, center: NotificationManager.shared)
         notificationDelivery = await NotificationManager.shared.delivery()
+    }
+}
+
+/// "Share usage counts and crash reports" (contract C1). Writes the shared consent
+/// record, so `vapor telemetry` in the CLI shows the same choice.
+struct TelemetrySettingRow: View {
+    private var telemetry: TelemetryController { .shared }
+
+    var body: some View {
+        let status = telemetry.status
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle(isOn: Binding(
+                get: { status.map { $0.enabled && $0.override == nil } ?? false },
+                set: { telemetry.setEnabled($0) }
+            )) {
+                Text(TelemetryNoticeCopy.toggle)
+                    .font(VaporFont.regular(13))
+                    .foregroundStyle(VaporTheme.ink)
+            }
+            .toggleStyle(VaporToggleStyle())
+            .disabled(status == nil || status?.override != nil)
+            .accessibilityIdentifier("vapor.settings.telemetry")
+
+            Text(status?.override != nil ? TelemetryNoticeCopy.overridden : TelemetryNoticeCopy.detail)
+                .font(VaporFont.regular(11.5))
+                .foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

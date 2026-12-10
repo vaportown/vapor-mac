@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 # Code-enforced repo hygiene, supply-chain pinning, and VaporMacCore purity gate.
 set -euo pipefail
 
@@ -73,6 +76,12 @@ pin = json.loads((root / "Resources" / "Builtins" / "browser-release.json").read
 browser_installer = re.search(r'pinnedVersion = "([^"]+)"', helpers)
 if not browser_installer or browser_installer[1] != pin["version"]:
     errors.append(f"LocalBrowserDiscovery.pinnedVersion must equal browser-release.json version {pin['version']}")
+daemon_pin = re.search(r'pinnedRelease = "([^"]+)"', helpers)
+script_pin = re.search(r'VAPOR_PINNED_RELEASE="([^"]+)"', (root / "scripts" / "install.sh").read_text(encoding="utf-8"))
+if not daemon_pin or not script_pin or daemon_pin[1] != script_pin[1]:
+    errors.append("scripts/install.sh VAPOR_PINNED_RELEASE must equal LocalDaemonDiscovery.pinnedRelease")
+if "vaportown/vapor/main/scripts" in (root / "scripts" / "install.sh").read_text(encoding="utf-8"):
+    errors.append("scripts/install.sh installs vapor from the mutable main branch; use a release tag")
 for swift_file in sorted((root / "Sources").rglob("*.swift")):
     if "raw.githubusercontent.com/vaportown/" in swift_file.read_text(encoding="utf-8") and "/main/scripts/" in swift_file.read_text(encoding="utf-8"):
         errors.append(f"{swift_file}: installs from the mutable main branch; use a release tag")

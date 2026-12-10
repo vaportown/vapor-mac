@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // The id of a sealed recording's key, as a format 2 manifest's `key` line names it. Kept
 // beside the manifest, outside the capture and sealing code, because the manifest uses it.
 

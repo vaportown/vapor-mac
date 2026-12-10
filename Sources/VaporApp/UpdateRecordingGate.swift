@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 import Sparkle
 
@@ -102,22 +105,6 @@ final class UpdateRecordingGate {
         let item = DispatchWorkItem { MainActor.assumeIsolated { body() } }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
         return { item.cancel() }
-    }
-}
-
-/// The updater's delegate: it only asks the gate.
-@MainActor
-final class RecordingAwareUpdaterDelegate: NSObject, SPUUpdaterDelegate {
-    let gate: UpdateRecordingGate
-
-    init(gate: UpdateRecordingGate) {
-        self.gate = gate
-    }
-
-    nonisolated func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,
-                             untilInvokingBlock installHandler: @escaping () -> Void) -> Bool {
-        nonisolated(unsafe) let relaunch = installHandler
-        return MainActor.assumeIsolated { gate.shouldPostpone(relaunch: relaunch) }
     }
 }
 

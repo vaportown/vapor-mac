@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // Sealing and opening audio files and wrapped recording keys, with CryptoKit (HKDF-SHA-256
 // and AES-256-GCM). No primitive is written here; the layouts are in `AudioSealFormat.swift`.
 //

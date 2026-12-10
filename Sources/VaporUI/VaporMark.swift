@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import SwiftUI
 
 /// The Vapor mark, drawn from `Sources/VaporApp/Resources/vapor-mark.svg` so it takes the

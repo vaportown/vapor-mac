@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 
 /// Decides when a click outside the menu bar panel should close it.
@@ -9,9 +12,9 @@ import Foundation
 public struct OutsidePressTracker: Sendable {
     public enum Event: Sendable {
         case leftDown(CGPoint)
+        case rightDown(CGPoint)
         case leftDragged
         case leftUp(CGPoint)
-        case rightDown(CGPoint)
     }
 
     public enum Decision: Sendable, Equatable {

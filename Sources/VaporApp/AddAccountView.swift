@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import AppKit
 import SwiftUI
 import VaporMacCore
@@ -110,7 +113,7 @@ struct AddAccountView: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .strokeBorder(
-                                isLabelFocused ? VaporTheme.focusRing : Color.white.opacity(0.06),
+                                isLabelFocused ? VaporTheme.focusRing : VaporTheme.ruleSubtle,
                                 lineWidth: isLabelFocused ? 1 : 0.5
                             )
                     )

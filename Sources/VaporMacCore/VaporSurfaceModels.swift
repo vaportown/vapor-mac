@@ -1,16 +1,19 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 
 // MARK: - Canonical Arbitrary JSON Value (100% Foundation-only, Linux + macOS + iOS)
 
 /// Forward-compatible, Sendable JSON value used by open entity `facets` bags and declarative plugin slots.
 public enum JSONValue: Codable, Equatable, Hashable, Sendable {
-    case null
-    case bool(Bool)
-    case int(Int64)
     case double(Double)
+    case bool(Bool)
     case string(String)
-    case array([JSONValue])
     case object([String: JSONValue])
+    case array([JSONValue])
+    case int(Int64)
+    case null
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -155,12 +158,12 @@ public enum VaporSlotAdviceKind: String, Codable, Equatable, Hashable, Sendable 
 }
 
 public enum VaporBadgeTone: String, Codable, Equatable, Hashable, Sendable {
-    case neutral
+    case rexBlue = "rex_blue"
     case accent
+    case neutral
+    case err
     case ok
     case warn
-    case err
-    case rexBlue = "rex_blue"
 }
 
 public enum VaporStackAxis: String, Codable, Equatable, Hashable, Sendable {
