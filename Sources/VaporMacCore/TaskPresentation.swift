@@ -40,6 +40,8 @@ public struct TaskGroups: Equatable, Sendable {
     public var working: [TaskRecord] = []
     public var ready: [TaskRecord] = []
     public var done: [TaskRecord] = []
+    /// Short display names supplied by the SDK for this viewport and its sibling projects.
+    public var projectLabels: [String: String] = [:]
 
     public init() {}
 

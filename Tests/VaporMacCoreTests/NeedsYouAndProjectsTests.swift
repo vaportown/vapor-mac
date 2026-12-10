@@ -34,6 +34,66 @@ final class NeedsYouAndProjectsTests: XCTestCase {
         )
     }
 
+    func testProjectedLabelsKeepTheOriginalTaskForSearchAndActions() throws {
+        var original = task("receipt", state: .working, project: "Client-North-Workspace")
+        original.hostId = "studio"
+        let identity = JSONValue.object(["id": .string("receipt"), "host_id": .string("studio")])
+        func wire(_ label: String?) -> JSONValue {
+            var row: [String: JSONValue] = ["task": identity]
+            if let label { row["project_label"] = .string(label) }
+            return .object(["sections": .array([.object(["bucket": .string("working"), "rows": .array([.object(row)])])])])
+        }
+        let projected = try XCTUnwrap(VaporAppCoreBridge.groups(from: wire("north"), tasks: [original]))
+        XCTAssertEqual(projected.working, [original])
+        XCTAssertEqual(projected.projectLabels, [original.project: "north"])
+        XCTAssertEqual(SessionBrowser.filter(projected.working, query: "North-Workspace"), [original])
+        let legacy = try XCTUnwrap(VaporAppCoreBridge.groups(from: wire(nil), tasks: [original]))
+        XCTAssertEqual(legacy.working, [original])
+        XCTAssertTrue(legacy.projectLabels.isEmpty)
+        let oldSource = task("receipt", state: .working, project: "Other")
+        XCTAssertNil(VaporAppCoreBridge.groups(from: wire("north"), tasks: [oldSource]))
+    }
+
+    /// Wire subset from the shared SDK's C projection of the same three projects at both widths.
+    func testSplitPaneAndWideProjectLabelsFromTheSharedSDK() throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "project-labels", withExtension: "json", subdirectory: "Fixtures"))
+        let fixture = try JSONDecoder().decode([String: JSONValue].self, from: Data(contentsOf: url))
+        let names = ["Client-North-Workspace", "Client-South-Workspace", "Portable-Services"]
+        let rows = names.enumerated().map { index, name in
+            var row = task(String(index), state: .working, project: name)
+            row.hostId = "studio"
+            return row
+        }
+        for (width, portable) in [("400", "portab…vices"), ("800", "portable-services")] {
+            let groups = try XCTUnwrap(VaporAppCoreBridge.groups(from: fixture[width], tasks: rows))
+            XCTAssertEqual(groups.projectLabels, [names[0]: "north", names[1]: "south", names[2]: portable])
+            XCTAssertEqual(Set(groups.working.map(\.hostIdentity)), Set(rows.map(\.hostIdentity)))
+        }
+    }
+
+    #if canImport(CryptoKit)
+    func testArchivedProjectSiblingsExcludeOpenAndReusedRows() throws {
+        var first = task("north", state: .exited, project: "Client-North-Workspace")
+        first.hostId = "studio"
+        var second = task("south", state: .exited, project: "Client-South-Workspace")
+        second.hostId = "studio"
+        var reused = first
+        reused.hostId = "another-host"
+        let open = task("today", state: .working, project: "Current-Workspace")
+        let marks = try [first, second].map { try XCTUnwrap(CompanionArchivedSession(task: $0)) }
+        let found = CompanionArchivedSession.records(for: marks, among: [open, reused, second, first])
+        XCTAssertEqual(Set(found.values.map(\.project)), [first.project, second.project])
+        XCTAssertEqual(found[first.hostIdentity], first)
+        XCTAssertEqual(found[second.hostIdentity], second)
+    }
+    #endif
+
+    func testExtremeSessionTimestampStillAllowsProjectAssignment() {
+        let row = task("receipt", state: .working, project: "Studio", updatedAt: .max)
+        let sighting = ProjectPalette.sightings([row]).first
+        XCTAssertEqual(sighting?.lastActiveAtMs, Int64.max / 1000 * 1000)
+    }
+
     private func connectedState(tasks: [TaskRecord] = []) -> PoolState {
         var state = PoolState()
         _ = PoolReducer.reduce(

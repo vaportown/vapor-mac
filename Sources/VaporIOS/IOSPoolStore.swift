@@ -418,7 +418,7 @@ final class IOSPoolStore {
     }
 
     /// Removes what this iPhone kept for the deleted account: confirmed views, the paired
-    /// replica, archive marks and device extensions. The Keychain token is gone already.
+    /// replica, archive marks, project colors and device extensions. The Keychain token is gone already.
     private func eraseLocalData(for mode: RelayConnectionMode) {
         PairedDeviceCache(mode: mode)?.clear()
         let suspension = replicaSuspension
@@ -427,6 +427,8 @@ final class IOSPoolStore {
             await suspension?.value
             do { try await CompanionSessionArchive.shared.eraseLocalData(for: mode) }
             catch { recorder.record(level: .warn, event: "ios_archive_erase_failed") }
+            do { try await CompanionProjectPalette.shared.eraseLocalData(for: mode) }
+            catch { recorder.record(level: .warn, event: "ios_project_colours_erase_failed") }
             do { try PairedOfflineWorkspace.eraseLocalData(for: mode) }
             catch { recorder.record(level: .warn, event: "ios_local_data_erase_failed") }
         }

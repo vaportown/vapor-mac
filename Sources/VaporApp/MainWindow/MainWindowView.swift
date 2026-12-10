@@ -42,6 +42,7 @@ struct MainWindowView: View {
                         .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
                 } else if viewport == .compact {
                     compactLayout
+                        .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: store.state.filteredTasks, width: Float(geo.size.width)))
                 } else {
                     regularLayout(width: geo.size.width)
                 }
@@ -142,6 +143,7 @@ struct MainWindowView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     hintBar
                 }
+                .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: store.state.filteredTasks, width: Float(width - grid)))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(VaporTheme.panelBg)
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
@@ -230,6 +232,9 @@ struct MainWindowView: View {
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
+                    if !task.project.isEmpty {
+                        VaporProjectChip(name: task.project, slot: store.marks.slot(for: task.project), maxWidth: 100)
+                    }
                 } else {
                     stripTitle(showsComposerInSessions ? "New session" : "Sessions")
                 }

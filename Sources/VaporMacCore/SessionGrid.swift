@@ -617,9 +617,10 @@ public enum ProjectPalette {
     /// the latest change.
     public static func sightings(_ tasks: [TaskRecord]) -> [Sighting] {
         var seen: [String: (Int64, Int64)] = [:]
+        let maxSeconds = UInt64(Int64.max / 1000)
         for task in tasks where !task.project.isEmpty {
-            let first = Int64(task.createdAtSecs) * 1000
-            let last = Int64(max(task.updatedAtSecs, task.createdAtSecs)) * 1000
+            let first = Int64(min(task.createdAtSecs, maxSeconds)) * 1000
+            let last = Int64(min(max(task.updatedAtSecs, task.createdAtSecs), maxSeconds)) * 1000
             if let (f, l) = seen[task.project] {
                 seen[task.project] = (min(f, first), max(l, last))
             } else {

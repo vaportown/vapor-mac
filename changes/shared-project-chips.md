@@ -1,0 +1,1 @@
+- Project chips on Mac, iPhone, and iPad use your appearance and keep each project’s assigned color. Accessibility and search retain the full project name.

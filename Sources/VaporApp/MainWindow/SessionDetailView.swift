@@ -374,7 +374,7 @@ struct SessionHeaderView: View {
             Spacer(minLength: 8)
 
             if !task.project.isEmpty {
-                ProjectChip(name: task.project, slot: store.marks.slot(for: task.project), maxWidth: 180)
+                VaporProjectChip(name: task.project, slot: store.marks.slot(for: task.project), maxWidth: 180)
             }
 
             VaporMenuTrigger(
