@@ -7,8 +7,8 @@ import Foundation
 
 /// A file the user attached to a prompt. User files are referenced in place by absolute path;
 /// only pasted screenshots and collapsed pasted text live in the app's own attachments directory.
-public struct ComposerAttachment: Identifiable, Equatable, Hashable, Sendable {
-    public enum Kind: String, Sendable {
+public struct ComposerAttachment: Identifiable, Equatable, Hashable, Sendable, Codable {
+    public enum Kind: String, Sendable, Codable {
         case folder
         case text
         case image

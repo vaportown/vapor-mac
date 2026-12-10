@@ -44,7 +44,16 @@ final class IOSPoolStore {
     var errorMessage: String?
 
     // Auth & Billing
-    var cloudToken: String?
+    @ObservationIgnored private let draftScopes = ActiveDraftScopes()
+    private(set) var currentDraft = CurrentPromptDraft()
+    var cloudToken: String? {
+        didSet {
+            guard oldValue != cloudToken else { return }
+            currentDraft.flush()
+            let mode = client.mode
+            currentDraft = isPreview ? CurrentPromptDraft() : draftScopes.draft(for: mode) { CurrentPromptDraft(paired: mode) }
+        }
+    }
     var billing: CloudBillingStatus?
     /// The signed-in vapor.town account's email, from `/api/device/current`.
     var accountEmail: String?
@@ -113,6 +122,8 @@ final class IOSPoolStore {
         self.session = URLSession(configuration: VaporClient.makeRelaySessionConfiguration())
         self.recorder = FlightRecorder(logFileURL: FlightRecorder.defaultLogFileURL())
         self.cloudToken = KeychainTokenStore().load()
+        let draftMode = client.mode
+        self.currentDraft = draftScopes.draft(for: draftMode) { CurrentPromptDraft(paired: draftMode) }
         let expectedToken = self.cloudToken
         if let cache = self.confirmedCache {
             Task { [weak self] in
@@ -141,6 +152,10 @@ final class IOSPoolStore {
         self.recorder = FlightRecorder()
         self.cloudToken = nil
         IOSPreview.configure(self, scenario: scenario)
+        if scenario == .composerKeyboard, let id = IOSPreviewScenario.draftTestID {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
+            currentDraft = CurrentPromptDraft(paired: client.mode, root: root)
+        }
     }
     #endif
 

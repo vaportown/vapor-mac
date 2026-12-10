@@ -648,7 +648,10 @@ private struct IOSNewTaskSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     let store: IOSPoolStore
     let onClose: () -> Void
-    @State private var prompt = ""
+    private var prompt: String {
+        get { store.currentDraft.body.text }
+        nonmutating set { store.currentDraft.edit(text: newValue) }
+    }
     @State private var dictation = RealtimeDictationEngine()
     @State private var speechStatus = ""
     @State private var installingSpeech = false
@@ -679,11 +682,16 @@ private struct IOSNewTaskSheet: View {
                     VaporSessionSlot(.composerChips, task: nil)
                     VaporSessionSlot(.composerTools, task: nil)
                     VaporSessionSlot(.composerTextTransforms, onAction: { action in
-                        if let transform = ComposerTextTransform(rawValue: action) { prompt = transform.apply(to: prompt) }
+                        if let transform = ComposerTextTransform(rawValue: action) {
+                            let replacement = transform.apply(to: prompt)
+                            if replacement != prompt { store.currentDraft.checkpointBeforeReplacement(); prompt = replacement }
+                        }
                     })
                     VaporFormGroup("Prompt") {
-                        IOSPromptEditor(text: $prompt, canDispatch: canDispatch, voiceAvailable: modelAvailable,
+                        IOSPromptEditor(text: Binding(get: { prompt }, set: { prompt = $0 }), dictation: store.currentDraft.lastDictation,
+                                        beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, canDispatch: canDispatch, voiceAvailable: modelAvailable,
                                         onVoice: holdMicrophone, onDispatch: dispatch)
+                            .id(ObjectIdentifier(store.currentDraft))
                             .frame(height: 110)
                         if !dictation.uncommittedPreview.isEmpty { Text(dictation.uncommittedPreview).foregroundStyle(VaporTheme.inkMuted) }
                         if modelAvailable {
@@ -708,6 +716,15 @@ private struct IOSNewTaskSheet: View {
                         if !speechStatus.isEmpty { Text(speechStatus).font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted) }
                     }
 
+                    if store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
+                        Button("Restore submitted prompt") { store.currentDraft.restoreSubmittedDraft() }
+                            .buttonStyle(.ios(.secondary))
+                    }
+                    if store.currentDraft.hasClearedDraft {
+                        Button("Recover previous draft") { store.currentDraft.recoverClearedDraft() }
+                            .buttonStyle(.ios(.secondary))
+                    }
+                    if store.currentDraft.storageUnavailable { Text("Draft recovery is unavailable on this device. Copy your prompt before leaving.").font(IOSType.meta) }
                     if let dispatchError { Text(dispatchError).font(IOSType.body).foregroundStyle(VaporTheme.ink) }
                     VaporFormGroup("Target") {
                         if !store.state.hosts.isEmpty {
@@ -756,11 +773,12 @@ private struct IOSNewTaskSheet: View {
                 if let selectedProject, !availableProjects.contains(where: { $0.name == selectedProject }) { self.selectedProject = nil }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background { holdMicrophone(false) }
+                if phase == .background { holdMicrophone(false); store.currentDraft.flush() }
             }
             .onDisappear {
                 sheetActive = false
                 holdMicrophone(false)
+                store.currentDraft.flush()
             }
             .onAppear {
                 sheetActive = true
@@ -827,14 +845,16 @@ private struct IOSNewTaskSheet: View {
         guard canDispatch else { return }
         sending = true
         dispatchError = nil
+        let owner = store.currentDraft
         let draft = prompt
+        let revision = owner.revision
         let host = selectedHostId
         let project = selectedProject
         let route = store.modelPreference
         Task {
             defer { sending = false }
             if await store.dispatchTask(prompt: draft, project: project, hostId: host, route: route) {
-                onClose()
+                if store.currentDraft === owner, owner.consume(revision: revision) { onClose() }
             } else {
                 dispatchError = store.errorMessage
             }
@@ -866,10 +886,11 @@ private struct IOSNewTaskSheet: View {
                 speechStatus = "Allow microphone access to dictate a prompt."
                 return
             }
-            let prefix = prompt
+            let owner = store.currentDraft
+            var progress = ConfirmedSpeechDraft()
             dictation = RealtimeDictationEngine(backend: NativeSpeechBackend.current())
             dictation.onTranscriptUpdate = { committed, _ in
-                if !committed.isEmpty { prompt = prefix.isEmpty ? committed : prefix + " " + committed }
+                owner.edit(text: progress.receiving(committed, in: owner.body.text), dictation: progress.id)
             }
             do { try dictation.startMicrophoneCapture() }
             catch { speechHold = nil; speechStatus = error.companionDescription }

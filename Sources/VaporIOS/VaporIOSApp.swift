@@ -34,6 +34,7 @@ struct VaporIOSApp: App {
 
     private var acceptsInput: Bool {
         #if DEBUG && targetEnvironment(simulator)
+        if store.isPreview, IOSPreviewScenario.current == .composerKeyboard, IOSPreviewScenario.draftTestID != nil { return true }
         if store.isPreview, let scenario = IOSPreviewScenario.current, [.sessionRowActions, .sessionArchive, .missionPassFuel].contains(scenario) { return true }
         #endif
         return !store.isPreview

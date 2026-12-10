@@ -133,6 +133,16 @@ final class UpdateRecordingGateTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
+    func testAnOlderUpdateSnapshotCannotReplaceNewerWritingOrAConfirmedClear() throws {
+        let url = draftFolder().appendingPathComponent(RelaunchDraft.fileName)
+        for current in ["", "newer writing"] {
+            try RelaunchDraft.save("old writing", build: "7", now: written, to: url)
+            XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written, currentText: current), .discarded)
+            try RelaunchDraft.save("old writing", build: "7", now: written, to: url, sourceText: "old source")
+            XCTAssertEqual(RelaunchDraft.take(from: url, build: "8", now: written, currentText: current), .discarded)
+        }
+    }
+
     /// The install failed and the same build came back: the words still do.
     func testADraftFromTheSameBuildWithinTenMinutesIsRestored() throws {
         let url = draftFolder().appendingPathComponent(RelaunchDraft.fileName)

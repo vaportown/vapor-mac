@@ -107,14 +107,28 @@ final class QueuedDispatchTests: XCTestCase {
     }
 
     @MainActor
-    private func makeStore(succeeds: Bool) -> (PoolStore, URLSession) {
+    func testFailedQueueWriteLeavesTheEditablePromptAndSendsNothing() async throws {
+        let obstruction = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("fixture".utf8).write(to: obstruction)
+        defer { try? FileManager.default.removeItem(at: obstruction) }
+        let (store, session) = makeStore(succeeds: true, file: obstruction.appendingPathComponent("queue"))
+        defer { session.invalidateAndCancel() }
+        await store.dispatchTask()
+        XCTAssertEqual(store.dispatchPrompt, "fix the flaky test")
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
+        XCTAssertTrue(store.errorMessage?.contains("could not save") == true)
+    }
+
+    @MainActor
+    private func makeStore(succeeds: Bool, file: URL? = nil) -> (PoolStore, URLSession) {
         QueuedDispatchProtocol.fixture.reset(succeeds: succeeds)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [QueuedDispatchProtocol.self]
         let session = URLSession(configuration: configuration)
         let mode = RelayConnectionMode.cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture-token")
         let store = PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845",
-            "VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false, connectionModeOverride: mode)
+            "VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false, connectionModeOverride: mode, pendingDispatchesURL: file)
         store.state.hosts = [HostSummary(hostId: "host_this_mac", name: "This Mac", online: true,
                                          lastSeenSecs: 1, projectCount: 0, activeTasks: 0)]
         store.dispatchPrompt = "fix the flaky test"

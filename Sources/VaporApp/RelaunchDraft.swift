@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import CryptoKit
 import Foundation
 import VaporMacCore
 
@@ -23,6 +24,7 @@ enum RelaunchDraft {
         var build: String
         var savedAt: Double
         var text: String
+        var sourceDigest: Data?
     }
 
     /// Beside the unsettled prompts' file, so a render, a journey, or a test, which get none,
@@ -32,12 +34,12 @@ enum RelaunchDraft {
     }
 
     /// Writes the draft with the build writing it and the time; an empty one removes the file.
-    static func save(_ text: String, build: String, now: Date, to url: URL, fileManager: FileManager = .default) throws {
+    static func save(_ text: String, build: String, now: Date, to url: URL, sourceText: String? = nil, fileManager: FileManager = .default) throws {
         guard !text.isEmpty else {
             if fileManager.fileExists(atPath: url.path) { try fileManager.removeItem(at: url) }
             return
         }
-        let data = try JSONEncoder().encode(Document(build: build, savedAt: now.timeIntervalSince1970, text: text))
+        let data = try JSONEncoder().encode(Document(build: build, savedAt: now.timeIntervalSince1970, text: text, sourceDigest: sourceText.map { Data(SHA256.hash(data: Data($0.utf8))) }))
         try SessionMarksFile.writePrivately(data, to: url, fileManager: fileManager)
     }
 
@@ -53,7 +55,7 @@ enum RelaunchDraft {
     }
 
     /// Reads and removes the kept draft. It comes back within `maxAge`, from any build.
-    static func take(from url: URL, build: String, now: Date, fileManager: FileManager = .default) -> Outcome {
+    static func take(from url: URL, build: String, now: Date, currentText: String? = nil, fileManager: FileManager = .default) -> Outcome {
         var info = stat()
         guard lstat(url.path, &info) == 0 else { return .missing }
         // Removed in every case: a link itself, never what it points at; an empty folder too.
@@ -71,6 +73,12 @@ enum RelaunchDraft {
         }
         let age = now.timeIntervalSince1970 - document.savedAt
         guard age >= 0, age <= maxAge, !document.text.isEmpty else { return .discarded }
+        if let currentText {
+            // Pre-checkpoint builds never recorded the source revision. A saved newer draft wins.
+            let matches = document.sourceDigest.map { Data(SHA256.hash(data: Data(currentText.utf8))) == $0 }
+                ?? (currentText == document.text)
+            guard matches else { return .discarded }
+        }
         return .restored(document.text, buildChanged: document.build != build)
     }
 }

@@ -188,8 +188,9 @@ public enum SpeechInsertion {
     public static func appended(_ transcript: String, to text: String) -> String {
         let words = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return text }
-        let kept = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return merged(kept, words)
+        guard let left = text.unicodeScalars.last, let right = words.unicodeScalars.first else { return text + words }
+        let needsSpace = !isSpace(left) && !isOpening(left) && !isClosing(right) && !isSpaceless(left) && !isSpaceless(right)
+        return text + (needsSpace ? " " : "") + words
     }
 
     // MARK: Characters
@@ -263,5 +264,20 @@ public enum SpeechInsertion {
     private static func capitalizingFirst(_ words: String) -> String {
         guard let first = words.first else { return words }
         return first.uppercased() + words.dropFirst()
+    }
+}
+
+/// The recognizer emits cumulative confirmed segments. Each delivery adds only the
+/// previously unseen text to the draft as it is at delivery, including any edits.
+public struct ConfirmedSpeechDraft: Sendable {
+    public let id = UUID()
+    private var committed = ""
+    public init() {}
+
+    public mutating func receiving(_ cumulative: String, in draft: String) -> String {
+        guard !cumulative.isEmpty, cumulative != committed, cumulative.hasPrefix(committed) else { return draft }
+        let extra = String(cumulative.dropFirst(committed.count))
+        committed = cumulative
+        return SpeechInsertion.appended(extra, to: draft)
     }
 }

@@ -9,6 +9,8 @@ import VaporUI
 /// Gives the software keyboard the same draft and dispatch actions as the composer.
 struct IOSPromptEditor: UIViewRepresentable {
     @Binding var text: String
+    var dictation: UUID?
+    var beforeReplacingDraft: () -> Void = {}
     let canDispatch: Bool
     let voiceAvailable: Bool
     let onVoice: (Bool) -> Void
@@ -18,12 +20,42 @@ struct IOSPromptEditor: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: IOSPromptEditor
         weak var editor: UITextView?
+        let promptUndo = PromptEditorUndo()
+        var initialTextInstalled = false
         let dispatch = UIButton(type: .system)
         let voice = UIButton(type: .system)
 
         init(_ parent: IOSPromptEditor) { self.parent = parent }
 
-        func textViewDidChange(_ textView: UITextView) { parent.text = textView.text }
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            if textView.textStorage.length > 0, range == NSRange(location: 0, length: textView.textStorage.length),
+               text != textView.text { parent.beforeReplacingDraft() }
+            return true
+        }
+
+        func textViewDidChange(_ textView: UITextView) {
+            promptUndo.separateTyping()
+            parent.text = textView.text
+        }
+        @objc func undoEdit() { editor?.undoManager?.undo() }
+        @objc func redoEdit() { editor?.undoManager?.redo() }
+        func updateText(in editor: UITextView) {
+            guard editor.markedTextRange == nil else { return }
+            defer { initialTextInstalled = true }
+            guard editor.text != parent.text else { return }
+            let before = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
+            editor.textStorage.replaceCharacters(in: NSRange(location: 0, length: editor.textStorage.length), with: parent.text)
+            editor.selectedRange = before.selection(afterApplying: parent.text)
+            guard initialTextInstalled else { return }
+            promptUndo.record(before, dictation: parent.dictation, manager: editor.undoManager) { [weak self, weak editor] saved in
+                guard let self, let editor else { return nil }
+                let inverse = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
+                editor.textStorage.replaceCharacters(in: NSRange(location: 0, length: editor.textStorage.length), with: saved.text)
+                editor.selectedRange = saved.selection
+                self.parent.text = saved.text
+                return inverse
+            }
+        }
         @objc func dismissKeyboard() { editor?.resignFirstResponder() }
         @objc func up() { move(.up) }
         @objc func down() { move(.down) }
@@ -48,12 +80,18 @@ struct IOSPromptEditor: UIViewRepresentable {
             row.distribution = .fillEqually
             for (button, title, label, handler) in [
                 (UIButton(type: .system), "Esc", "Hide keyboard", #selector(dismissKeyboard)),
+                (UIButton(type: .system), "Undo", "Undo edit", #selector(undoEdit)),
+                (UIButton(type: .system), "Redo", "Redo edit", #selector(redoEdit)),
                 (UIButton(type: .system), "↑", "Move up one line", #selector(up)),
                 (UIButton(type: .system), "↓", "Move down one line", #selector(down)),
                 (voice, "Voice", "Hold to dictate", #selector(beginVoice)),
                 (dispatch, VaporShortcut.dispatch.symbols, "Dispatch session", #selector(send)),
             ] {
-                button.setTitle(title, for: .normal)
+                if title == "Undo" || title == "Redo" {
+                    button.setImage(UIImage(systemName: title == "Undo" ? "arrow.uturn.backward" : "arrow.uturn.forward"), for: .normal)
+                } else {
+                    button.setTitle(title, for: .normal)
+                }
                 button.accessibilityLabel = label
                 button.tintColor = UIColor(VaporTheme.ink)
                 button.titleLabel?.font = UIFont(name: VaporFontRegistry.regularPostScriptName, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular)
@@ -102,6 +140,6 @@ struct IOSPromptEditor: UIViewRepresentable {
         context.coordinator.parent = self
         context.coordinator.dispatch.isEnabled = canDispatch
         context.coordinator.voice.isEnabled = voiceAvailable
-        if editor.text != text && editor.markedTextRange == nil { editor.text = text }
+        context.coordinator.updateText(in: editor)
     }
 }

@@ -370,7 +370,11 @@ enum SessionActions {
     /// Nothing is dispatched until the person sends it.
     static func dispatchAgain(_ task: TaskRecord, store: PoolStore, model: MainWindowModel) {
         let known = store.state.filteredProjects.contains(where: { $0.name == task.project })
-        store.dispatchPrompt = ComposerPrompt.aimed(task.prompt, at: known ? task.project : nil)
+        let replacement = ComposerPrompt.aimed(task.prompt, at: known ? task.project : nil)
+        if store.dispatchPrompt != replacement {
+            store.currentDraft.checkpointBeforeReplacement()
+            store.dispatchPrompt = replacement
+        }
         store.composerAttachments = []
         if task.provider == .claude || task.provider == .codex {
             store.selectedProvider = task.provider

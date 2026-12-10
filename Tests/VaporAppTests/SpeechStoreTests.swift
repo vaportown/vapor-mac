@@ -563,6 +563,19 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(captures.count, 2)
     }
 
+    func testHoldKeepsEditsBetweenConfirmedSpeechSegmentsAndAtRelease() async {
+        store.dispatchPrompt = "  Draft\n"
+        store.speechHoldBegan(from: first)
+        capture?.say("spoken")
+        store.dispatchPrompt += " (my edit)"
+        capture?.say("later")
+        XCTAssertEqual(store.dispatchPrompt, "  Draft\nspoken (my edit) later")
+        store.dispatchPrompt += "!"
+        store.speechHoldEnded(send: false)
+        await settle()
+        XCTAssertEqual(store.dispatchPrompt, "  Draft\nspoken (my edit) later!")
+    }
+
     func testHoldToTalkInsertsWordsLive() async {
         store.dispatchPrompt = "Draft"
         store.speechHoldBegan(from: first)

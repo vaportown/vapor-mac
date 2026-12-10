@@ -27,6 +27,10 @@ enum IOSPreviewScenario: String, CaseIterable {
     case authExpired = "auth-expired"
     case deviceApproval = "device-approval"
 
+    static var draftTestID: UUID? {
+        ProcessInfo.processInfo.environment["VAPOR_IOS_DRAFT_TEST_ID"].flatMap(UUID.init(uuidString:))
+    }
+
     static var current: IOSPreviewScenario? {
         ProcessInfo.processInfo.environment["VAPOR_IOS_PREVIEW_SCENARIO"].flatMap(Self.init(rawValue:))
     }
@@ -51,8 +55,9 @@ enum IOSPreview {
         guard let editor = focusedEditor, editor.isFirstResponder,
               let row = editor.inputAccessoryView as? UIStackView, row.window != nil else { return false }
         let tools = row.arrangedSubviews.compactMap { $0 as? UIButton }
-        return tools.compactMap(\.currentTitle) == ["Esc", "↑", "↓", "Voice", VaporShortcut.dispatch.symbols]
-            && tools[3].isEnabled && !tools[4].isEnabled
+        let labels = tools.compactMap(\.accessibilityLabel)
+        return labels == ["Hide keyboard", "Undo edit", "Redo edit", "Move up one line", "Move down one line", "Hold to dictate", "Dispatch session"]
+            && tools[5].isEnabled && !tools[6].isEnabled
     }
 
     static let now: UInt64 = 1_765_000_600
