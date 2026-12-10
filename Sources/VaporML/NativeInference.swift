@@ -13,6 +13,7 @@ public enum NativeModelCatalog {
   public static func manifests() throws -> [String: ModelManifest] {
     var models = try readCatalog("model-catalog")
     models[SpeechActivityDetector.modelID] = try SpeechActivityDetector.manifest.get()
+    models[SpeechKeywordScorer.modelID] = try SpeechKeywordScorer.manifest.get()
     return models
   }
 

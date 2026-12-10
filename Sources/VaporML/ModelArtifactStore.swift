@@ -40,6 +40,7 @@ public final class ModelArtifactStore: @unchecked Sendable {
     }
 
     private let lock = NSLock()
+    let speechKeywords: SpeechKeywordScorer
     let speechActivity: SpeechActivityDetector
     public let modelsRootURL: URL
     public let blobsRootURL: URL
@@ -53,6 +54,7 @@ public final class ModelArtifactStore: @unchecked Sendable {
     ) {
         let resolvedModels = modelsRootURL ?? Self.resolveDefaultModelsRootURL()
         self.modelsRootURL = resolvedModels
+        speechKeywords = SpeechKeywordScorer(root: resolvedModels, idleSeconds: idleEvictionSeconds)
         speechActivity = SpeechActivityDetector(root: resolvedModels, idleEvictionSeconds: idleEvictionSeconds)
         self.blobsRootURL = blobsRootURL ?? Self.resolveDefaultBlobsRootURL()
         self.idleEvictionSeconds = idleEvictionSeconds

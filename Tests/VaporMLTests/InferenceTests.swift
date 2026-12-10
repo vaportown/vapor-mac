@@ -60,7 +60,7 @@ final class InferenceTests: XCTestCase, @unchecked Sendable {
       Set(catalog.keys),
       [
         "embeddinggemma-2", "inkling-2-mini", "gemma-4-e4b",
-        "gemma-4-e2b", "gemma-4-26b-a4b", "cerebellum-2b", "clef-flash-9b", "silero-vad",
+        "gemma-4-e2b", "gemma-4-26b-a4b", "cerebellum-2b", "clef-flash-9b", "silero-vad", "parakeet-keywords",
       ])
     let decision = try XCTUnwrap(catalog["cerebellum-2b"])
     XCTAssertTrue(decision.files.contains { $0.path == "heads.pt" })
