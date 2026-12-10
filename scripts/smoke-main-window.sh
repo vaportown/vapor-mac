@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 # Opens the real main window against the mock daemon for a few seconds, has the app draw
 # itself to a file, then quits it. Shows a window: run it in CI, never on the owner's active screen.
 #   bash scripts/smoke-main-window.sh

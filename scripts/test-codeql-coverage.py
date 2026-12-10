@@ -1,3 +1,6 @@
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Exercise admission of typed Swift files and rejection of ambiguous extraction results."""
 import contextlib
 import io

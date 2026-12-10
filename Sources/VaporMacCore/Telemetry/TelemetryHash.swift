@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import Foundation
 
 /// SHA-256 in plain Swift, so telemetry hashing gives the same answer on Linux CI, macOS,

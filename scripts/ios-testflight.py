@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """App Store Connect checks for the TestFlight workflow, using only the standard library and `openssl`.
 
   ios-testflight.py preflight --version V --build N      the app record exists and build N is unused

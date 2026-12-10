@@ -1,3 +1,6 @@
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Render the existing canonical Vapor vector mark into the iOS icon asset."""
 from pathlib import Path
 import json

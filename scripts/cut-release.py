@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Set the next app version and move changes/*.md into CHANGELOG.md.
 
 Run on a branch from current main: scripts/cut-release.py [patch|minor|major|X.Y.Z]

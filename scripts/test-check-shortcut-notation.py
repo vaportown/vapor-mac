@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Tests for check-shortcut-notation.py: the repository passes, and planted shortcuts fail."""
 
 import importlib.util

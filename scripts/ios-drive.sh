@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 # Drive the iPhone app on a dedicated, persistent simulator so UI changes can be iterated on from a terminal.
 #   scripts/ios-drive.sh start            create the simulator if needed, build, and start the driver (background)
 #   scripts/ios-drive.sh send '<json>'    run one command (see ios/UITests/VaporDriver.swift) and print the reply

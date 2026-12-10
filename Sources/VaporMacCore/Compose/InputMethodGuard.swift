@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // While an input method is composing (the text view has marked text), the keys and the text
 // belong to it: a Return chooses a candidate, a Tab moves between candidates. The composer's
 // own handling waits until the composition is committed or cancelled: what a key would do is

@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // The Mac's side of chunked capture: the microphone, system sleep, and the idle-sleep
 // assertion, behind the protocols the pipeline in VaporMacCore takes.
 //

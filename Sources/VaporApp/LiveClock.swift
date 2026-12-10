@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import SwiftUI
 
 /// Reads the store's one-second clock in its own body, so a tick re-renders only this leaf.

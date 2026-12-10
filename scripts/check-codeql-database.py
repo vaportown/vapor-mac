@@ -1,3 +1,6 @@
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Verify the producer identity embedded by CodeQL before publishing a database."""
 from pathlib import Path
 import re

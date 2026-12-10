@@ -1,4 +1,8 @@
 // swift-tools-version: 6.0
+
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 import PackageDescription
 
 // The Foundation-only client and wire tests also build on the supported Swift 6.0 Linux image.

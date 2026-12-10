@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // The lifecycle of one long recording, as a reducer over events. The composer's control
 // (`SpeechControl`) says what the person sees in one composer; this says what happens to the
 // recording itself across pauses, interruptions, a crash, and recovery. The same events are

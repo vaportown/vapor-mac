@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 # Code-enforced repo hygiene, supply-chain pinning, and VaporMacCore purity gate.
 set -euo pipefail
 

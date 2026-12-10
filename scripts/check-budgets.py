@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Time one Linux test target and check the budgets in budgets.json that belong to it.
 
 Usage: check-budgets.py BUDGETS_JSON TEST_BINARY [SUITE BUDGET_KEY]

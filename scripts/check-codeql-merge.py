@@ -1,3 +1,6 @@
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
 """Check that GitHub's CodeQL merger preserves the verified Swift reports."""
 from __future__ import annotations
 

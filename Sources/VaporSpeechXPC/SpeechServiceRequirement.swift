@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // The code-signing requirements each end of the speech service's connection sets on the other.
 // The system checks them for the sender of every message (`xpc_connection_set_peer_code_signing_requirement`,
 // macOS 12, at the app's macOS 14 floor); no code here reads a peer's process id or audit token.

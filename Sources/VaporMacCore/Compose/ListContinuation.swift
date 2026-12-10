@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 // What Return, Tab, and Shift-Tab do in a list or a block quote, as pure edits of the text.
 //
 // - Return in an item with text continues the list: a new item with the same bullet, the next

@@ -1,3 +1,6 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
 /// Words for the telemetry notice and setting, shared by Vapor for Mac and Vapor for iOS.
 /// Not called anonymous: while signed in, reports carry the vapor.town account id.
 public enum TelemetryNoticeCopy {
