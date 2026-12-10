@@ -1,1 +1,1 @@
-Open Field beside a session or Mission to read its project’s Forum. Press Command-J on a Mac or an attached iPad keyboard to show or hide it. Narrow windows open it below the detail, and phones use a bottom sheet.
+Open Field beside a session or Mission to read its project’s Forum. Press Command-J on a Mac or an attached iPad keyboard to show or hide it. On narrow screens Field opens below the detail. On a phone you can expand it into a bottom sheet.

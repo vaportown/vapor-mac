@@ -39,6 +39,9 @@ final class FieldForumTests: XCTestCase {
     }
 
     func testFieldFitsBesideDetailOnlyInWideWindows() {
+        XCTAssertFalse(FieldPanelLayout.needsCompactSheet(window: 390, height: 800))
+        XCTAssertTrue(FieldPanelLayout.needsCompactSheet(window: 390, height: 360))
+        XCTAssertFalse(FieldPanelLayout.needsCompactSheet(window: 620, height: 360))
         XCTAssertFalse(FieldPanelLayout.beside(window: 1179, detail: 900))
         XCTAssertTrue(FieldPanelLayout.beside(window: 1180, detail: 780))
         XCTAssertFalse(FieldPanelLayout.beside(window: 1180, detail: 680))
