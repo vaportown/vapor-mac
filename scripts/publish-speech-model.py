@@ -17,8 +17,8 @@ TAG = MODEL["TAG"]
 API = f"repos/{REPO}"
 
 
-def gh(*args):
-    return subprocess.check_output(["gh", *args], text=True)
+def gh(*args, input_text=None):
+    return subprocess.check_output(["gh", *args], input=input_text, text=True)
 
 
 def api(path):
@@ -81,9 +81,13 @@ def publish(directory, sha):
     if refs and item is None:
         raise ValueError("An existing tag without its model release requires reconciliation")
     if item is None:
-        gh("release", "create", TAG, "--repo", REPO, "--target", sha, "--draft", "--latest=false",
-           "--title", "Parakeet Ultra speech model", "--notes-file", str(directory / "NOTICE.md"))
-        item = release()
+        # The release list can lag a successful creation. Use GitHub's response,
+        # which names the exact draft and source that subsequent checks validate.
+        payload = {"tag_name": TAG, "target_commitish": sha, "draft": True, "prerelease": False,
+                   "make_latest": "false", "name": "Parakeet Ultra speech model",
+                   "body": (directory / "NOTICE.md").read_text(encoding="utf-8")}
+        item = json.loads(gh("api", "--method", "POST", f"{API}/releases", "--input", "-",
+                             input_text=json.dumps(payload)))
     if item is None or item["tag_name"] != TAG:
         raise ValueError("Could not identify the model release")
     if item["draft"]:
