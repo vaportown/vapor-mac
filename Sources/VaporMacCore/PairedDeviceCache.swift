@@ -40,9 +40,18 @@ public struct PairedDeviceCache: Sendable {
     func write<Value: Encodable>(_ value: Value, name: String, excludeFromBackup: Bool = false) throws {
         let data = try JSONEncoder().encode(value)
         guard data.count <= Self.limit else { throw CocoaError(.fileWriteOutOfSpace) }
-        guard let bytes = try AES.GCM.seal(data, using: key, authenticating: Data(name.utf8)).combined else {
+        try storeSealed(data, name: name, excludeFromBackup: excludeFromBackup, draft: false)
+    }
+
+    func writeDraft(_ data: Data, name: String) throws {
+        try storeSealed(data, name: name, excludeFromBackup: true, draft: true)
+    }
+
+    private func storeSealed(_ data: Data, name: String, excludeFromBackup: Bool, draft: Bool) throws {
+        guard let sealed = try AES.GCM.seal(data, using: key, authenticating: Data(name.utf8)).combined else {
             throw CocoaError(.fileWriteUnknown)
         }
+        let bytes = draft ? DraftArchive.encode(sealed, legacyLimit: Self.limit + 64) : sealed
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if excludeFromBackup {
             var folder = directory
@@ -55,6 +64,12 @@ public struct PairedDeviceCache: Sendable {
         #else
         try bytes.write(to: url(name), options: .atomic)
         #endif
+    }
+
+    func readDraft(name: String) throws -> Data? {
+        guard let bytes = try DraftArchive.read(url(name), legacyLimit: Self.limit + 64, sealed: true) else { return nil }
+        let box = try AES.GCM.SealedBox(combined: bytes)
+        return try AES.GCM.open(box, using: key, authenticating: Data(name.utf8))
     }
 
     public func load<Value: Decodable & Sendable>(_ type: Value.Type, name: String) async -> Value? {

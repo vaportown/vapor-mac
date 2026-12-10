@@ -3,11 +3,6 @@
 
 import Foundation
 import Observation
-#if canImport(Glibc)
-import Glibc
-#elseif canImport(Darwin)
-import Darwin
-#endif
 
 /// The editable prompt on this device. Attachments are references to files the person chose.
 public struct PromptDraftBody: Codable, Equatable, Sendable {
@@ -20,37 +15,46 @@ public struct PromptDraftBody: Codable, Equatable, Sendable {
 private struct DraftEntries: Codable, Sendable {
     var body = PromptDraftBody()
     var cleared: [PromptDraftBody] = []
+    // The original writing displaced when the person started browsing older drafts.
+    var recoveryStart: Int?
     // The first body in a backspace run, including a run interrupted by a relaunch.
     var beforeDeletion: PromptDraftBody?
     static let byteLimit = 4 * 1024 * 1024
 
-    /// Reserve the current writing, then retain complete checkpoints newest first.
+    /// Keep the current writing, the last cleared writing and the start of a
+    /// backspace run. Older undo entries share the remaining history budget.
     func fittingStorage(limit: Int) throws -> (entries: Self, data: Data, pruned: Bool) {
         let encoder = JSONEncoder()
-        var result = Self(body: body)
-        var used = try encoder.encode(result).count
-        guard used <= limit else { throw CocoaError(.fileWriteOutOfSpace) }
-        var retained: [PromptDraftBody] = []
-        for item in cleared.reversed() {
+        let anchor = recoveryStart.flatMap { cleared.indices.contains($0) ? $0 : nil }
+        var kept = Set(cleared.indices.suffix(1))
+        if let anchor {
+            kept.insert(anchor)
+            kept.insert(0) // The writing displaced by the most recent Recover.
+        }
+        func snapshot() -> Self {
+            let order = kept.sorted()
+            return Self(body: body, cleared: order.map { cleared[$0] },
+                        recoveryStart: anchor.flatMap { order.firstIndex(of: $0) }, beforeDeletion: beforeDeletion)
+        }
+        let result = snapshot()
+        let required = try encoder.encode(result)
+        // Adding older entries may shift the stored anchor to an index with more digits.
+        var used = required.count + (anchor == nil ? 0 : String(cleared.count).utf8.count)
+        let requiredCount = kept.count
+        guard cleared.count > requiredCount, used < limit else { return (result, required, cleared.count > requiredCount) }
+        for index in cleared.indices.reversed() where !kept.contains(index) {
+            let item = cleared[index]
             // A JSON string occupies at least its unescaped UTF-8 length.
             guard item.text.utf8.count <= limit - used else { continue }
-            let addition = try encoder.encode(item).count + (retained.isEmpty ? 0 : 1)
+            let addition = try encoder.encode(item).count + 1
             if addition <= limit - used {
                 used += addition
-                retained.append(item)
+                kept.insert(index)
             }
         }
-        result.cleared = retained.reversed()
-        if let beforeDeletion, beforeDeletion != body, !retained.contains(beforeDeletion),
-           beforeDeletion.text.utf8.count <= limit - used {
-            result.beforeDeletion = beforeDeletion
-            let data = try encoder.encode(result)
-            if data.count <= limit {
-                return (result, data, retained.count != cleared.count)
-            }
-            result.beforeDeletion = nil
-        }
-        return (result, try encoder.encode(result), retained.count != cleared.count || beforeDeletion != nil)
+        guard kept.count > requiredCount else { return (result, required, true) }
+        let final = snapshot()
+        return (final, try encoder.encode(final), kept.count != cleared.count)
     }
 }
 
@@ -61,34 +65,24 @@ private enum DraftLocation: Sendable {
     #endif
 
     func read() throws -> DraftEntries? {
+        let data: Data?
         switch self {
         case let .local(url):
-            let fd = open(url.path, O_RDONLY | O_NOFOLLOW)
-            guard fd >= 0 else {
-                if errno == ENOENT { return nil }
-                throw CocoaError(.fileReadNoPermission)
-            }
-            let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-            var info = stat()
-            let limit = DraftEntries.byteLimit
-            guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
-                  info.st_mode & 0o077 == 0, info.st_size <= off_t(limit),
-                  let data = try handle.read(upToCount: limit + 1), data.count <= limit else {
-                throw CocoaError(.fileReadCorruptFile)
-            }
-            return try JSONDecoder().decode(DraftEntries.self, from: data)
+            data = try DraftArchive.read(url, legacyLimit: DraftEntries.byteLimit)
         #if canImport(CryptoKit)
-        case let .paired(cache): return try cache.read(DraftEntries.self, name: "active")
+        case let .paired(cache): data = try cache.readDraft(name: "active")
         #endif
         }
+        return try data.map { try JSONDecoder().decode(DraftEntries.self, from: $0) }
     }
 
     func save(_ entries: DraftEntries, limit: Int) throws -> DraftEntries? {
         let fitting = try entries.fittingStorage(limit: limit)
         switch self {
-        case let .local(url): try SessionMarksFile.writePrivately(fitting.data, to: url)
+        case let .local(url):
+            try SessionMarksFile.writePrivately(DraftArchive.encode(fitting.data, legacyLimit: DraftEntries.byteLimit), to: url)
         #if canImport(CryptoKit)
-        case let .paired(cache): try cache.write(fitting.entries, name: "active", excludeFromBackup: true)
+        case let .paired(cache): try cache.writeDraft(fitting.data, name: "active")
         #endif
         }
         return fitting.pruned ? fitting.entries : nil
@@ -210,6 +204,7 @@ public final class CurrentPromptDraft {
 
     private func edit(_ next: PromptDraftBody) {
         guard body != next else { return }
+        entries.recoveryStart = nil
         if (next.isEmpty || (next.text.isEmpty && !body.text.isEmpty)), !body.isEmpty {
             if entries.cleared.last != body { entries.cleared.append(body) }
             if let first = entries.beforeDeletion, first != body, entries.cleared.last != first {
@@ -226,6 +221,7 @@ public final class CurrentPromptDraft {
     public func consume(revision sent: UInt64) -> Bool {
         guard revision == sent, !body.isEmpty else { return false }
         submitted = body
+        entries.recoveryStart = nil
         entries.beforeDeletion = nil
         lastDictation = nil
         entries.body = PromptDraftBody()
@@ -237,6 +233,7 @@ public final class CurrentPromptDraft {
         guard let submitted else { return }
         if !body.isEmpty, entries.cleared.last != body { entries.cleared.append(body) }
         self.submitted = nil
+        entries.recoveryStart = nil
         entries.beforeDeletion = nil
         entries.body = submitted
         lastDictation = nil
@@ -247,7 +244,12 @@ public final class CurrentPromptDraft {
     public func recoverClearedDraft() {
         guard let cleared = entries.cleared.popLast() else { return }
         lastDictation = nil
-        if !body.isEmpty { entries.cleared.insert(body, at: 0) }
+        let anchor = entries.recoveryStart.flatMap { entries.cleared.indices.contains($0) ? $0 : nil }
+        entries.recoveryStart = anchor
+        if !body.isEmpty {
+            entries.cleared.insert(body, at: 0)
+            entries.recoveryStart = anchor.map { $0 + 1 } ?? 0
+        }
         entries.beforeDeletion = nil
         entries.body = cleared
         persist()
