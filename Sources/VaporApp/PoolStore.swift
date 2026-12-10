@@ -1390,9 +1390,7 @@ final class PoolStore {
             // Link first, then insert: the session is drawn under the queued row's key from
             // its first frame, so the list morphs the row instead of swapping it.
             pendingDispatches.resolve(pending.id, with: task)
-            recordTaskMutation()
-            let now = UInt64(Date().timeIntervalSince1970)
-            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(task), nowSecs: now, hostId: target)
+            acceptDispatchedTask(task, hostId: target)
             recorder.record(
                 level: .info,
                 event: "dispatch_task",
@@ -1449,6 +1447,12 @@ final class PoolStore {
             // The daemon may have taken the prompt after all: look for its session.
             if cause.mayStillStart { refreshTasksAndProjects() }
         }
+    }
+
+    func acceptDispatchedTask(_ task: TaskRecord, hostId: String?) {
+        recordTaskMutation()
+        let now = UInt64(Date().timeIntervalSince1970)
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(task), nowSecs: now, hostId: hostId)
     }
 
     /// The request never reached the daemon, so the shown error clears once it connects.
@@ -2816,12 +2820,15 @@ final class PoolStore {
 
     // MARK: - Forum & Hold-to-Speak Live Dictation Actions
 
-    private var forumConnection: ForumConnection?
+    var forumConnection: ForumConnection?
+    var forumSessionConfirmation: ForumSessionConfirmation?
+    var startingForumSession = false
 
     func openForum() async {
         guard allowConnections else { return }
         let target = ForumConnection(mode: connectionMode, hostId: state.selectedHostId)
         if target != forumConnection {
+            forumSessionConfirmation = nil
             forumConnection = target
             forumSnapshot = ForumSnapshot()
             selectedForumThreadId = nil

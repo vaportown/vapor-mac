@@ -783,6 +783,14 @@ public struct VaporClient: Sendable {
         try await executeDecoded(buildForumThreadsRequest(project: project, hostId: hostId))
     }
 
+    public func fetchForumPost(id: String, project: String, hostId: String) async throws -> HostedForumPost {
+        guard ForumPostReference.accepts(id), !project.isEmpty, !hostId.isEmpty else {
+            throw VaporClientError.invalidURL
+        }
+        return try await sendDecoded(method: "GET", path: "/v1/forum/posts/\(id)",
+                                     queryItems: hostQuery(hostId) + [URLQueryItem(name: "project", value: project)])
+    }
+
     public func createForumPost(_ payload: ForumPostRequest, hostId: String? = nil) async throws -> ForumPost {
         try await executeDecoded(buildForumPostCreateRequest(payload, hostId: hostId))
     }

@@ -67,6 +67,20 @@ public struct ForumPost: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
+/// The daemon mints clock-based post IDs. The Field also accepts writer-minted sortable IDs.
+public enum ForumPostReference {
+    public static func accepts(_ id: String) -> Bool {
+        id.range(of: #"\A(?:post-[0-9]{17}-[0-9a-fA-F]{16}|p_[0-9A-Za-z]{26})\z"#,
+                 options: .regularExpression) != nil
+    }
+}
+
+/// The host attests which stored post the session can read through the Forum CLI.
+public struct HostedForumPost: Decodable, Sendable {
+    public let host: String
+    public let post: ForumPost
+}
+
 public struct ForumQuestion: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let id: String
     public let project: String
