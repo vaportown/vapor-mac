@@ -65,6 +65,45 @@ final class CurrentPromptDraftTests: XCTestCase {
         XCTAssertEqual(pending.body.text, "newer writing")
     }
 
+    @MainActor func testLatestSmallDraftAndNewestFittingCheckpointSurviveAFullHistory() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let draft = CurrentPromptDraft(file: file, writeLimit: 1024)
+        // JSON escaping rather than the unescaped character count decides what fits.
+        let padding = String(repeating: "\n", count: 200)
+        for n in 1...4 {
+            draft.edit(text: "\(n)" + padding)
+            draft.edit(text: "")
+        }
+        draft.edit(text: "current")
+        XCTAssertTrue(draft.flush())
+        let next = CurrentPromptDraft(file: file, writeLimit: 1024)
+        XCTAssertEqual(next.body.text, "current")
+        next.recoverClearedDraft()
+        XCTAssertEqual(next.body.text, "4" + padding)
+        next.recoverClearedDraft()
+        XCTAssertEqual(next.body.text, "3" + padding)
+        next.flush()
+    }
+
+    @MainActor func testOversizedCurrentDraftStaysEditableAndReportsTheFailure() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let draft = CurrentPromptDraft(file: file, writeLimit: 1024)
+        draft.edit(text: "saved")
+        XCTAssertTrue(draft.flush())
+        let large = String(repeating: "a", count: 1025)
+        draft.edit(text: large)
+        XCTAssertFalse(draft.flush())
+        XCTAssertTrue(draft.storageUnavailable)
+        XCTAssertEqual(draft.body.text, large)
+        XCTAssertEqual(CurrentPromptDraft(file: file, writeLimit: 1024).body.text, "saved")
+        draft.edit(text: "small")
+        XCTAssertTrue(draft.flush())
+        XCTAssertFalse(draft.storageUnavailable)
+        XCTAssertEqual(CurrentPromptDraft(file: file, writeLimit: 1024).body.text, "small")
+    }
+
     @MainActor func testAnUnreadableDraftIsLeftInPlaceAndEditingStillWorks() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }

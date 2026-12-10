@@ -22,6 +22,36 @@ private struct DraftEntries: Codable, Sendable {
     var cleared: [PromptDraftBody] = []
     // The first body in a backspace run, including a run interrupted by a relaunch.
     var beforeDeletion: PromptDraftBody?
+    static let byteLimit = 4 * 1024 * 1024
+
+    /// Reserve the current writing, then retain complete checkpoints newest first.
+    func fittingStorage(limit: Int) throws -> (entries: Self, data: Data, pruned: Bool) {
+        let encoder = JSONEncoder()
+        var result = Self(body: body)
+        var used = try encoder.encode(result).count
+        guard used <= limit else { throw CocoaError(.fileWriteOutOfSpace) }
+        var retained: [PromptDraftBody] = []
+        for item in cleared.reversed() {
+            // A JSON string occupies at least its unescaped UTF-8 length.
+            guard item.text.utf8.count <= limit - used else { continue }
+            let addition = try encoder.encode(item).count + (retained.isEmpty ? 0 : 1)
+            if addition <= limit - used {
+                used += addition
+                retained.append(item)
+            }
+        }
+        result.cleared = retained.reversed()
+        if let beforeDeletion, beforeDeletion != body, !retained.contains(beforeDeletion),
+           beforeDeletion.text.utf8.count <= limit - used {
+            result.beforeDeletion = beforeDeletion
+            let data = try encoder.encode(result)
+            if data.count <= limit {
+                return (result, data, retained.count != cleared.count)
+            }
+            result.beforeDeletion = nil
+        }
+        return (result, try encoder.encode(result), retained.count != cleared.count || beforeDeletion != nil)
+    }
 }
 
 private enum DraftLocation: Sendable {
@@ -40,7 +70,7 @@ private enum DraftLocation: Sendable {
             }
             let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
             var info = stat()
-            let limit = 4 * 1024 * 1024
+            let limit = DraftEntries.byteLimit
             guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid(),
                   info.st_mode & 0o077 == 0, info.st_size <= off_t(limit),
                   let data = try handle.read(upToCount: limit + 1), data.count <= limit else {
@@ -53,16 +83,15 @@ private enum DraftLocation: Sendable {
         }
     }
 
-    func save(_ entries: DraftEntries) throws {
+    func save(_ entries: DraftEntries, limit: Int) throws -> DraftEntries? {
+        let fitting = try entries.fittingStorage(limit: limit)
         switch self {
-        case let .local(url):
-            let bytes = try JSONEncoder().encode(entries)
-            guard bytes.count <= 4 * 1024 * 1024 else { throw CocoaError(.fileWriteOutOfSpace) }
-            try SessionMarksFile.writePrivately(bytes, to: url)
+        case let .local(url): try SessionMarksFile.writePrivately(fitting.data, to: url)
         #if canImport(CryptoKit)
-        case let .paired(cache): try cache.write(entries, name: "active", excludeFromBackup: true)
+        case let .paired(cache): try cache.write(fitting.entries, name: "active", excludeFromBackup: true)
         #endif
         }
+        return fitting.pruned ? fitting.entries : nil
     }
 }
 
@@ -71,22 +100,26 @@ private final class DraftWriter: @unchecked Sendable {
     private let queue = DispatchQueue(label: "town.vapor.prompt-draft", qos: .userInitiated)
     private let lock = NSLock()
     private var latest: UInt64 = 0
-    private var saved = true // Used only on queue.
+    private var receipt: (saved: Bool, retained: DraftEntries?) = (true, nil) // Used only on queue.
     let location: DraftLocation
+    let limit: Int
 
-    init(_ location: DraftLocation) { self.location = location }
+    init(_ location: DraftLocation, limit: Int) {
+        self.location = location
+        self.limit = limit
+    }
 
-    func save(_ entries: DraftEntries, completion: @escaping @Sendable (Bool) -> Void) {
+    func save(_ entries: DraftEntries, completion: @escaping @Sendable (Bool, DraftEntries?) -> Void) {
         let revision = lock.withLock { latest &+= 1; return latest }
         queue.async { [self] in
             guard lock.withLock({ latest == revision }) else { return }
-            do { try location.save(entries); saved = true }
-            catch { saved = false }
-            completion(saved)
+            do { receipt = (true, try location.save(entries, limit: limit)) }
+            catch { receipt = (false, nil) }
+            completion(receipt.saved, receipt.retained)
         }
     }
 
-    func flush() -> Bool { queue.sync { saved } }
+    func flush() -> (saved: Bool, retained: DraftEntries?) { queue.sync { receipt } }
 }
 
 /// The same connection can return while its submission or dictation still owns the editor.
@@ -125,6 +158,10 @@ public final class CurrentPromptDraft {
         if let file { open(.local(file)) }
     }
 
+    init(file: URL, writeLimit: Int) {
+        open(.local(file), limit: min(DraftEntries.byteLimit, writeLimit))
+    }
+
     #if canImport(CryptoKit)
     public init(paired mode: RelayConnectionMode, root: URL? = nil) {
         let base = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -136,10 +173,10 @@ public final class CurrentPromptDraft {
     }
     #endif
 
-    private func open(_ location: DraftLocation) {
+    private func open(_ location: DraftLocation, limit: Int = DraftEntries.byteLimit) {
         do {
             if let saved = try location.read() { entries = saved; hadSavedState = true }
-            writer = DraftWriter(location)
+            writer = DraftWriter(location, limit: limit)
         } catch {
             // Keep unreadable bytes in place. The composer can still hold edits in memory.
             storageUnavailable = true
@@ -219,9 +256,10 @@ public final class CurrentPromptDraft {
     private func persist() {
         revision &+= 1
         let edited = revision
-        writer?.save(entries) { [weak self] saved in
+        writer?.save(entries) { [weak self] saved, retained in
             Task { @MainActor in
                 guard let self, self.revision == edited else { return }
+                if let retained { self.entries = retained }
                 self.storageUnavailable = !saved
             }
         }
@@ -230,8 +268,9 @@ public final class CurrentPromptDraft {
     @discardableResult
     public func flush() -> Bool {
         guard let writer else { return !storageUnavailable }
-        let saved = writer.flush()
-        storageUnavailable = !saved
-        return saved
+        let receipt = writer.flush()
+        if let retained = receipt.retained { entries = retained }
+        storageUnavailable = !receipt.saved
+        return receipt.saved
     }
 }
