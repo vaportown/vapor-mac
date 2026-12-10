@@ -1,1 +1,0 @@
-- Sessions and Missions have colored block icons that stay the same when you rename them and work offline. The optional session image model is retired.

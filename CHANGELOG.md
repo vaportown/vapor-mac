@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.8
+
+- Sessions and Missions have colored block icons that stay the same when you rename them and work offline. The optional session image model is retired.
+
 ## 0.14.7
 
 - Vapor for Mac and Vapor for iOS offer vapor.town's palettes (Catppuccin, Gruvbox, Rosé Pine, Tokyo Night and Paper) in Light, Dark or System mode. Pick one under Appearance in Settings (General on the Mac). The choice is saved on each device. The default is Paper, following the system's light or dark setting.
