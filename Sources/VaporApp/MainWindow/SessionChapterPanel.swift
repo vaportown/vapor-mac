@@ -24,7 +24,7 @@ struct SessionChapterPanel: View {
 
     private static func read(_ request: SessionChapterRequest) async throws -> SessionChapters? {
         let bytes = try await CloudHostLinker.runInstalledCLI(arguments: ["history", "chapters", "--query-stdin"],
-            input: try JSONEncoder().encode(request), endpoint: .defaultLocal)
+            input: try JSONEncoder().encode(request), endpoint: .defaultLocal, timeout: .seconds(45))
         return try request.read(bytes)
     }
 
