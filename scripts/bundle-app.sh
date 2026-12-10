@@ -284,6 +284,12 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <string>Vapor</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
+  <key>UTExportedTypeDeclarations</key>
+  <array><dict>
+    <key>UTTypeIdentifier</key><string>town.vapor.mission-grid-placement</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array>
+    <key>UTTypeDescription</key><string>Vapor Mission grid placement</string>
+  </dict></array>
   <key>CFBundleShortVersionString</key>
   <string>${VERSION}</string>
   <key>CFBundleVersion</key>

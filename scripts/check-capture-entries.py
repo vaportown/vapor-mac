@@ -373,6 +373,7 @@ MAC_PLIST_KEYS = {
     "CFBundleTypeRole", "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "LSMinimumSystemVersion",
     "LSUIElement", "NSAppleEventsUsageDescription", "NSHighResolutionCapable", "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
     "SUEnableAutomaticChecks", "SUFeedURL", "SUPublicEDKey", "VaporOfficialBuild", "VaporTerminalDictationProtocol",
+    "UTExportedTypeDeclarations", "UTTypeIdentifier", "UTTypeConformsTo", "UTTypeDescription",
 }
 PHONE_PLIST_KEYS = {
     "BGTaskSchedulerPermittedIdentifiers", "CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIdentifier",
@@ -560,6 +561,15 @@ def scan_plists(root=ROOT):
     problems = []
     bundle = (root / "scripts/bundle-app.sh").read_text(encoding="utf-8")
     compare(problems, "Mac Info.plist keys", set(re.findall(r"<key>(\w+)</key>", bundle)), MAC_PLIST_KEYS)
+    # A private in-app drag value, with no extension, file role, or capture handler.
+    template = bundle[bundle.index("<plist "):bundle.index("</plist>") + len("</plist>")]
+    mac = plistlib.loads(template.replace("${OFFICIAL_BUILD_KEY}", "").encode())
+    if mac.get("UTExportedTypeDeclarations") != [{
+        "UTTypeIdentifier": "town.vapor.mission-grid-placement",
+        "UTTypeConformsTo": ["public.data"],
+        "UTTypeDescription": "Vapor Mission grid placement",
+    }]:
+        problems.append("Mac exported types: expected only the Mission grid drag value")
     phone = plistlib.loads((root / "ios/Info.plist").read_bytes())
     keys, schemes = set(), set()
 

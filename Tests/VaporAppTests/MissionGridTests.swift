@@ -9,16 +9,20 @@ import XCTest
 @testable import VaporApp
 
 private func missionPage(_ host: String, id: String, next: String? = nil) throws -> MissionPage {
-    let row: [String: Any] = [
+    try missionPage(host, ids: [id], next: next)
+}
+
+private func missionPage(_ host: String, ids: [String], next: String? = nil) throws -> MissionPage {
+    let rows: [[String: Any]] = ids.map { id in [
         "id": id, "host": host, "revision": 1, "status": "active", "balance_microfuel": 12,
         "pending_wake": false, "goals": [], "brief": [
             "title": "Review " + id, "project": "fixture", "cwd": "/fixture", "instructions": "Review",
             "work_class": "routine", "daily_microfuel": 20, "capacity_microfuel": 30,
             "estimate_microfuel": 1, "wake": ["kind": "manual"]
         ]
-    ]
+    ] }
     return try MissionWire.decode(MissionPage.self, from: JSONSerialization.data(withJSONObject: [
-        "host": host, "missions": [row], "next_cursor": next as Any
+        "host": host, "missions": rows, "next_cursor": next as Any
     ]))
 }
 
@@ -111,6 +115,85 @@ private actor DeferredMissionPage {
         XCTAssertEqual(window.missionGrid.rows.map(\.id), ["created"])
         window.refreshMissions()
         XCTAssertNotEqual(returned, window.missionGridRead(on: source))
+    }
+
+    func testMissionPinsAndMovesSurviveRelaunchAndStayOnTheirAccountAndHost() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = scope()
+        let read: MissionGrid.Read = { host, _ in try missionPage(XCTUnwrap(host), id: "shared") }
+        let grid = MissionGrid(marksDirectory: root)
+        await grid.load(source, read: read)
+        let a = grid.rows[0].gridKey, b = grid.rows[1].gridKey
+        XCTAssertEqual(a.subject, "mission/shared@a")
+        XCTAssertEqual(b.subject, "mission/shared@b")
+        grid.step(b, by: -1, scope: grid.dragScope)
+        XCTAssertEqual(grid.rows.map(\.host), ["b", "a"])
+        grid.togglePin(a, scope: grid.dragScope)
+        XCTAssertTrue(grid.isPinned(a))
+        XCTAssertFalse(grid.isPinned(b))
+        XCTAssertEqual(grid.rows.map(\.host), ["a", "b"])
+        let drag = MissionGridDrag(window: grid.dragScope, subject: a.subject)
+        XCTAssertFalse(grid.drop(drag, on: b))
+        grid.togglePin(b, scope: grid.dragScope)
+        XCTAssertTrue(grid.drop(drag, on: b))
+        XCTAssertEqual(grid.rows.map(\.host), ["b", "a"])
+        let restarted = MissionGrid(marksDirectory: root)
+        await restarted.load(source, read: read)
+        XCTAssertTrue(restarted.isPinned(a) && restarted.isPinned(b))
+        XCTAssertEqual(restarted.rows.map(\.host), ["b", "a"])
+        XCTAssertFalse(restarted.drop(drag, on: b))
+        // A peer window writes after this one's last read. The next edit merges the latest file.
+        restarted.togglePin(a, scope: restarted.dragScope)
+        grid.togglePin(b, scope: grid.dragScope)
+        let after = MissionGrid(marksDirectory: root)
+        await after.load(source, read: read)
+        XCTAssertFalse(after.isPinned(a) || after.isPinned(b))
+        await grid.load(scope(token: "another-fixture"), read: read)
+        XCTAssertEqual(grid.rows.map(\.host), ["a", "b"])
+        XCTAssertFalse(grid.drop(drag, on: b))
+        grid.togglePin(b, scope: drag.window)
+        grid.step(b, by: -1, scope: drag.window)
+        XCTAssertFalse(grid.isPinned(b))
+        XCTAssertEqual(grid.rows.map(\.host), ["a", "b"])
+        let file = MissionGridMarks.file(in: root, mode: source.mode)
+        let bytes = try Data(contentsOf: file)
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains("fixture"))
+        XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+    }
+
+    func testNewFirstPageRowsEnterBeforeUnpinnedWhileLaterPagesAndOtherAccountsKeepTheirPlace() async throws {
+        let grid = MissionGrid()
+        let source = scope(host: "a")
+        await grid.load(source) { _, _ in try missionPage("a", id: "a") }
+        await grid.load(source) { _, _ in try missionPage("a", ids: ["a", "z"], next: "z") }
+        XCTAssertEqual(grid.rows.map(\.id), ["z", "a"])
+        await grid.load(source, nextPage: true) { _, _ in try missionPage("a", id: "zz") }
+        XCTAssertEqual(grid.rows.map(\.id), ["z", "a", "zz"])
+        await grid.load(source) { _, _ in try missionPage("a", ids: ["a", "z", "zz"]) }
+        XCTAssertEqual(grid.rows.map(\.id), ["z", "a", "zz"])
+        let key = try XCTUnwrap(grid.rows.last).gridKey
+        grid.togglePin(key, scope: grid.dragScope)
+        await grid.load(source) { _, _ in try missionPage("a", ids: ["a", "new", "z", "zz"]) }
+        XCTAssertEqual(grid.rows.map(\.id), ["zz", "new", "z", "a"])
+        await grid.load(scope(token: "other", host: "a")) { _, _ in try missionPage("a", ids: ["a", "z", "zz"]) }
+        XCTAssertEqual(grid.rows.map(\.id), ["a", "z", "zz"])
+    }
+
+    func testFutureMissionPlacementIsPreservedWhenThePersonTriesToPin() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = scope(host: "a")
+        let file = MissionGridMarks.file(in: root, mode: source.mode)
+        let future = Data(#"{"version":2,"marks":{},"newer":"preserve"}"#.utf8)
+        try SessionMarksFile.writePrivately(future, to: file)
+        let grid = MissionGrid(marksDirectory: root)
+        await grid.load(source) { _, _ in try missionPage("a", id: "first") }
+        let key = try XCTUnwrap(grid.rows.first).gridKey
+        grid.togglePin(key, scope: grid.dragScope)
+        XCTAssertNotNil(grid.placementError)
+        XCTAssertFalse(grid.isPinned(key))
+        XCTAssertEqual(try Data(contentsOf: file), future)
     }
 
     func testPartialFailurePagingAndAccountChange() async throws {

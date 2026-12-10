@@ -9,15 +9,17 @@ public struct VaporMissionCell: View {
     let host: String?
     let density: GridDensity
     let selected: Bool
+    let pinned: Bool
     let managerModel: String?
     let needsYou: Bool
     let open: () -> Void
 
     public init(_ mission: VaporMission, host: String?, density: GridDensity,
-                selected: Bool, managerModel: String? = nil, needsYou: Bool, open: @escaping () -> Void) {
+                selected: Bool, pinned: Bool = false, managerModel: String? = nil, needsYou: Bool, open: @escaping () -> Void) {
         self.mission = mission
         self.host = host
         self.density = density
+        self.pinned = pinned
         self.selected = selected
         self.managerModel = managerModel
         self.needsYou = needsYou
@@ -30,6 +32,9 @@ public struct VaporMissionCell: View {
                 HStack(spacing: 6) {
                     VaporEntityAvatar(.mission, id: mission.id, size: 18)
                     Text(mission.brief.title).font(VaporFont.bold(13)).lineLimit(1)
+                    if pinned {
+                        VaporGlyphIcon(glyph: .pin, size: 10).foregroundStyle(VaporTheme.inkSubtle).accessibilityLabel("Pinned")
+                    }
                     Spacer(minLength: 0)
                 }
                 Text([mission.brief.project, host, MissionWorkspaceModel.state(mission), needsYou ? "Needs you" : nil]

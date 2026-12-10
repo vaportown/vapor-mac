@@ -54,7 +54,7 @@ enum MainWindowMetrics {
 @MainActor
 @Observable
 final class MainWindowModel {
-    let missionGrid = MissionGrid()
+    let missionGrid: MissionGrid
     private var selectedMissionMode: RelayConnectionMode?
     private var missionRefresh: UInt = 0
     var showsMissions = false
@@ -131,6 +131,8 @@ final class MainWindowModel {
 
     /// `defaults == nil` (journeys) starts at the standard size and remembers nothing.
     init(defaults: UserDefaults? = .standard) {
+        let directory = defaults.flatMap { _ in SessionMarksStore.appURL()?.deletingLastPathComponent().appendingPathComponent("MissionMarks", isDirectory: true) }
+        missionGrid = MissionGrid(marksDirectory: directory)
         densityDefaults = defaults
         density = defaults?.string(forKey: Self.densityKey).flatMap(GridDensity.init(rawValue:)) ?? .standard
         chosenGridWidth = (defaults?.object(forKey: Self.gridWidthKey) as? NSNumber)?.doubleValue

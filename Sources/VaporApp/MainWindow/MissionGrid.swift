@@ -1,7 +1,9 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import CoreTransferable
 import Foundation
+import UniformTypeIdentifiers
 import Observation
 import VaporMacCore
 
@@ -9,9 +11,20 @@ struct MissionGridKey: Hashable {
     let host: String
     let id: String
 
+    var subject: String { "mission/" + id + "@" + host }
+
     init(_ mission: VaporMission) {
         host = mission.host
         id = mission.id
+    }
+}
+
+struct MissionGridDrag: Codable, Transferable {
+    let window: UUID
+    let subject: String
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: UTType(exportedAs: "town.vapor.mission-grid-placement")).visibility(.ownProcess)
     }
 }
 
@@ -61,11 +74,71 @@ final class MissionGrid {
     private(set) var failed = false
     private(set) var busy = false
     private var request = UUID()
+    private var marks = MissionGridMarks()
+    private var firstPages: Set<String> = []
+    private var observed: [MissionGridKey: Int] = [:]
+    private let marksDirectory: URL?
+    private var marksFile: URL?
+    private(set) var placementError: String?
+    private(set) var dragScope = UUID()
+
+    init(marksDirectory: URL? = nil) { self.marksDirectory = marksDirectory }
+
+    func isPinned(_ key: MissionGridKey) -> Bool { marks.pinned(key.subject) }
+
+    func togglePin(_ key: MissionGridKey, scope: UUID) {
+        guard scope == dragScope else { return }
+        _ = move(key.subject, onto: nil)
+    }
+
+    func drop(_ dragged: MissionGridDrag, on target: MissionGridKey) -> Bool {
+        guard dragged.window == dragScope else { return false }
+        return move(dragged.subject, onto: target.subject)
+    }
+
+    func step(_ key: MissionGridKey, by delta: Int, scope: UUID) {
+        guard scope == dragScope else { return }
+        let group = rows.map(\.gridKey).filter { isPinned($0) == isPinned(key) }
+        guard let index = group.firstIndex(of: key), group.indices.contains(index + delta) else { return }
+        _ = move(key.subject, onto: group[index + delta].subject)
+    }
+
+    private func move(_ subject: String, onto target: String?) -> Bool {
+        let visible = rows
+        var moved = false
+        do {
+            if let marksFile {
+                marks = try MissionGridMarks.update(marksFile) { current in
+                    moved = current.move(subject, onto: target, rows: visible)
+                    return moved
+                }
+            } else { moved = marks.move(subject, onto: target, rows: visible) }
+            placementError = nil
+            rows = marks.arrange(visible)
+            return moved
+        } catch {
+            placementError = "Mission order could not be saved on this Mac. Try again."
+            return false
+        }
+    }
 
     func load(_ source: MissionGridScope, nextPage: Bool = false, read: @escaping Read) async {
         if nextPage && (busy || source != scope || more.isEmpty) { return }
         let id = UUID()
         request = id
+        if source.mode != scope?.mode {
+            firstPages = []
+            observed = [:]
+            dragScope = UUID()
+            marksFile = marksDirectory.map { MissionGridMarks.file(in: $0, mode: source.mode) }
+            do {
+                marks = try marksFile.map(MissionGridMarks.load) ?? MissionGridMarks()
+                placementError = nil
+            } catch {
+                marks = MissionGridMarks()
+                placementError = "Mission order could not be read on this Mac."
+            }
+        }
         if source != scope {
             rows = []
             more = [:]
@@ -78,6 +151,7 @@ final class MissionGrid {
         busy = true
         defer { if request == id { busy = false } }
         var combined = nextPage ? rows : []
+        var readHosts = Set<String>()
         var pending = nextPage ? more : [:]
         // Each host owns its cursor. A failed host leaves its peers' results usable.
         for start in stride(from: 0, to: queries.count, by: 4) {
@@ -91,12 +165,23 @@ final class MissionGrid {
             guard !Task.isCancelled, request == id else { return }
             for page in pages {
                 guard let page else { hadFailure = true; continue }
+                readHosts.insert(page.host)
                 combined += page.missions
                 pending[page.host] = page.nextCursor
             }
         }
         guard !Task.isCancelled, request == id else { return }
-        rows = combined.sorted { ($0.host, $0.id) < ($1.host, $1.id) }
+        // v1 pages sort by id. A refreshed first page can introduce a new Mission.
+        // Rows first seen during pagination or on a newly reachable host form the baseline.
+        let unseen = combined.map(\.gridKey).filter { observed[$0] == nil }.sorted { ($0.host, $0.id) < ($1.host, $1.id) }
+        let newest = unseen.filter { !nextPage && firstPages.contains($0.host) }
+        let later = unseen.filter { nextPage || !firstPages.contains($0.host) }
+        let front = (observed.values.min() ?? 0) - newest.count
+        let back = (observed.values.max() ?? -1) + 1
+        for (index, key) in newest.enumerated() { observed[key] = front + index }
+        for (index, key) in later.enumerated() { observed[key] = back + index }
+        if !nextPage { firstPages.formUnion(readHosts) }
+        rows = marks.arrange(combined.sorted { observed[$0.gridKey, default: 0] < observed[$1.gridKey, default: 0] })
         more = pending
         failed = hadFailure
     }

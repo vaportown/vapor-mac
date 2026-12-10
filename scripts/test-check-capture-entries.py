@@ -328,6 +328,11 @@ class CaptureEntryTests(unittest.TestCase):
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_bytes((ROOT / name).read_bytes())
             self.assertEqual(entries.scan_plists(root), [])
+            bundle = root / "scripts/bundle-app.sh"
+            source = bundle.read_text()
+            bundle.write_text(source.replace("<string>public.data</string>", "<string>public.audio</string>"))
+            self.assertIn("Mac exported types: expected only the Mission grid drag value", entries.scan_plists(root))
+            bundle.write_text(source)
             service = entries.plistlib.loads((root / entries.SERVICE_PLIST).read_bytes())
             service["CFBundleURLTypes"] = [{"CFBundleURLSchemes": ["vapor-speech"]}]
             (root / entries.SERVICE_PLIST).write_bytes(entries.plistlib.dumps(service))
