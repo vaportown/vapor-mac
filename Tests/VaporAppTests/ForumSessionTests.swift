@@ -4,10 +4,11 @@
 import Foundation
 import XCTest
 import VaporMacCore
+import VaporUI
 @testable import VaporApp
 
 private final class ForumFixture: URLProtocol, @unchecked Sendable {
-    static let postID = "post-17650000410000000-abcdef0123456789"
+    static let postID = "imported_7"
     static let host = "fixture-host"
     static let project = ProjectInfo(name: "demo", path: "/fixture/demo", activeRexSession: false, hostId: host)
     static var storedPost: [String: Any] {
@@ -128,14 +129,16 @@ final class ForumSessionTests: XCTestCase {
         let (store, session, post) = try await open()
         defer { session.invalidateAndCancel() }
         store.dispatchPrompt = "Unrelated composer draft"
-        store.requestForumSession(from: post)
+        let item = ForumPostSessionActions(post: post, store: store, menus: VaporOverlayCoordinator()).startMenuItem
+        XCTAssertEqual(item.title, "Start a session from this post")
+        item.action()
         let cancelled = try XCTUnwrap(store.forumSessionConfirmation)
         store.cancelForumSession(cancelled)
         await store.confirmForumSession(cancelled)
         XCTAssertEqual(ForumFixture.daemon.evidence().1, 0)
         XCTAssertTrue(ForumFixture.daemon.evidence().0.isEmpty)
 
-        store.requestForumSession(from: post)
+        item.action()
         let confirmed = try XCTUnwrap(store.forumSessionConfirmation)
         async let first: Void = store.confirmForumSession(confirmed)
         async let second: Void = store.confirmForumSession(confirmed)
@@ -207,10 +210,11 @@ final class ForumSessionTests: XCTestCase {
         }
     }
 
-    func testOnlyWriterIDsCanEnterTheFixedPrompt() {
+    func testAnImportedIDIsOneSafeSegmentInTheFixedPrompt() {
         XCTAssertTrue(ForumPostReference.accepts(ForumFixture.postID))
+        XCTAssertTrue(ForumPostReference.accepts("post-17650000410000000-abcdef0123456789"))
         XCTAssertTrue(ForumPostReference.accepts("p_01JE0000000000000000000000"))
-        for id in ["", "../g", ForumFixture.postID + "\n", ForumFixture.postID + "`", "p_" + String(repeating: "x", count: 25) + ";"] {
+        for id in ["", "../g", String(repeating: "a", count: 129), "é", "post/again", "a b", "a$b", ForumFixture.postID + "\n", ForumFixture.postID + "`", "p_" + String(repeating: "x", count: 25) + ";"] {
             XCTAssertFalse(ForumPostReference.accepts(id))
         }
     }

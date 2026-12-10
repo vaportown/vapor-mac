@@ -67,11 +67,12 @@ public struct ForumPost: Codable, Equatable, Hashable, Identifiable, Sendable {
     }
 }
 
-/// The daemon mints clock-based post IDs. The Field also accepts writer-minted sortable IDs.
+/// Post IDs may have been imported or minted by an older writer. Match the CLI's single-segment grammar.
 public enum ForumPostReference {
     public static func accepts(_ id: String) -> Bool {
-        id.range(of: #"\A(?:post-[0-9]{17}-[0-9a-fA-F]{16}|p_[0-9A-Za-z]{26})\z"#,
-                 options: .regularExpression) != nil
+        (1...128).contains(id.utf8.count) && id.utf8.allSatisfy {
+            (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 || $0 == 95
+        }
     }
 }
 

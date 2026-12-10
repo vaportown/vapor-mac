@@ -53,9 +53,14 @@ extension PoolStore {
         guard let host = state.selectedHostId ?? (local && state.hosts.count == 1 ? state.hosts[0].hostId : nil),
               !host.isEmpty, state.hosts.contains(where: { $0.hostId == host && $0.online }) else { return nil }
         let candidates = projects.filter {
-            $0.name == post.project && ($0.hostId == host || (local && state.hosts.count == 1 && $0.hostId == nil))
+            $0.name.caseInsensitiveCompare(post.project) == .orderedSame
+                && ($0.hostId == host || (local && state.hosts.count == 1 && $0.hostId == nil))
         }
-        guard candidates.count == 1, let cwd = candidates.first?.path, cwd.hasPrefix("/") else { return nil }
+        guard candidates.count == 1, let candidate = candidates.first, candidate.name == post.project,
+              !post.project.hasPrefix("@"), post.project == post.project.trimmingCharacters(in: .whitespacesAndNewlines),
+              candidate.path.hasPrefix("/"), candidate.path == candidate.path.trimmingCharacters(in: .whitespacesAndNewlines)
+        else { return nil }
+        let cwd = candidate.path
         return ForumSessionTarget(connection: currentForumConnection, host: host, postID: postID, threadID: post.threadId,
                                   project: post.project, cwd: cwd)
     }
@@ -113,8 +118,9 @@ extension PoolStore {
         do {
             var task = try await destination.dispatchTask(target.request).task
             guard target.connection == currentForumConnection else { return }
-            guard task.hostId == nil || task.hostId == target.host else {
-                showNotice(VaporNotice(tone: .warning, message: "Vapor could not confirm the session on this host. Check Sessions before starting another."))
+            guard (task.hostId == nil || task.hostId == target.host), task.project == target.project, task.cwd == target.cwd else {
+                refreshTasksAndProjects()
+                showNotice(VaporNotice(tone: .warning, message: "Vapor could not confirm the session in this project. Check Sessions before starting another."))
                 return
             }
             task.hostId = target.host

@@ -16,6 +16,12 @@ struct ForumPostSessionActions: View {
         return confirmation
     }
 
+    var startMenuItem: VaporMenuItem {
+        VaporMenuItem(id: "start", title: "Start a session from this post", accessibilityId: "vapor.forum.start") {
+            store.requestForumSession(from: post)
+        }
+    }
+
     var body: some View {
         if let confirmation {
             VStack(alignment: .leading, spacing: 8) {
@@ -41,9 +47,7 @@ struct ForumPostSessionActions: View {
                 Spacer()
                 VaporMenuTrigger(id: "forum-post-\(post.id)", coordinator: menus, minWidth: 220, alignment: .trailing,
                                  accessibilityId: "vapor.forum.post.menu", items: {
-                    [VaporMenuItem(id: "start", title: "Start a session from this post", accessibilityId: "vapor.forum.start") {
-                        store.requestForumSession(from: post)
-                    }]
+                    [startMenuItem]
                 }) { _, _ in
                     VaporGlyphIcon(glyph: .ellipsis, size: 16)
                         .frame(width: 28, height: 24)

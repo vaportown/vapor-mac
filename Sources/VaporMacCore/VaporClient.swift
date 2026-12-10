@@ -787,8 +787,9 @@ public struct VaporClient: Sendable {
         guard mode.isCloudRelay, ForumPostReference.accepts(id), !project.isEmpty, !hostId.isEmpty else {
             throw VaporClientError.invalidURL
         }
-        return try await sendDecoded(method: "GET", path: "/v1/forum/posts/\(id)",
-                                     queryItems: hostQuery(hostId) + [URLQueryItem(name: "project", value: project)])
+        let request = try buildRequest(method: "GET", path: "/v1/forum/posts/\(id)",
+                                       queryItems: hostQuery(hostId) + [URLQueryItem(name: "project", value: project)])
+        return try JSONDecoder().decode(ForumPostLocation.self, from: await executeRaw(request, responseLimit: 4 * 1024 * 1024))
     }
 
     public func createForumPost(_ payload: ForumPostRequest, hostId: String? = nil) async throws -> ForumPost {
