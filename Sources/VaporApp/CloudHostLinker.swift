@@ -14,8 +14,8 @@ enum CloudHostLinker {
         try await sequence(token: token, endpoint: endpoint, unlink: true)
     }
 
-    static func runInstalledCLI(arguments: [String], endpoint: DaemonEndpoint) async throws -> Data {
-        try await run(executable: installedCLI(), arguments: arguments, endpoint: endpoint)
+    static func runInstalledCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint) async throws -> Data {
+        try await run(executable: installedCLI(), arguments: arguments, input: input, endpoint: endpoint)
     }
 
     private static func installedCLI() throws -> String {

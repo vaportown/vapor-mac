@@ -20,10 +20,10 @@ private final class ForumFixture: URLProtocol, @unchecked Sendable {
         enum Response { case normal, older, foreignHost, wrongPost, otherThread, otherProject, duplicateProject, movedProject, dropped }
         let lock = NSLock()
         private var reply = Response.normal
-        private var starts: [DispatchRequest] = []
+        private var starts: [ForumPostDispatchRequest] = []
         private var reads = 0
         func reset(_ response: Response = .normal) { lock.withLock { reply = response; starts = []; reads = 0 } }
-        func evidence() -> ([DispatchRequest], Int) { lock.withLock { (starts, reads) } }
+        func evidence() -> ([ForumPostDispatchRequest], Int) { lock.withLock { (starts, reads) } }
 
         private func body(_ request: URLRequest) throws -> Data {
             if let body = request.httpBody { return body }
@@ -71,11 +71,14 @@ private final class ForumFixture: URLProtocol, @unchecked Sendable {
                     let other = ProjectInfo(name: project.name, path: "/moved/demo", activeRexSession: false, hostId: project.hostId)
                     let rows = reply == .duplicateProject ? [project, other] : (reply == .movedProject ? [other] : [project])
                     return (200, try encoder.encode(rows))
-                case "/v1/dispatch":
-                    let start = try JSONDecoder().decode(DispatchRequest.self, from: body(request))
+                case "/v1/forum/posts/\(ForumFixture.postID)/dispatch":
+                    let data = try body(request)
+                    let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: String])
+                    guard Set(fields.keys) == ["host_id", "thread_id", "project", "cwd"] else { return (400, Data()) }
+                    let start = try JSONDecoder().decode(ForumPostDispatchRequest.self, from: data)
                     starts.append(start)
                     if reply == .dropped { return (504, Data()) }
-                    let task = TaskRecord(id: "fixture-session", prompt: start.prompt, title: "Forum work", provider: .codex, cwd: "/fixture/demo",
+                    let task = TaskRecord(id: "fixture-session", prompt: "The person asked for this in Forum: run `vapor forum show post/\(ForumFixture.postID)`", title: "Forum work", provider: .codex, cwd: "/fixture/demo",
                                           project: "demo", rexSession: "demo", state: .working, headline: "", createdAtSecs: 2, updatedAtSecs: 2)
                     return (200, try encoder.encode(DispatchResponse(task: task)))
                 case "/v1/health": return (200, Data(#"{"status":"ok","version":"fixture"}"#.utf8))
@@ -146,8 +149,8 @@ final class ForumSessionTests: XCTestCase {
         await store.refreshTasksTask?.value
         let (sent, reads) = ForumFixture.daemon.evidence()
         XCTAssertEqual(reads, 1)
-        XCTAssertEqual(sent, [DispatchRequest(prompt: "The person asked for this in Forum: run `vapor forum show post/\(ForumFixture.postID)`",
-                                              project: "demo", cwd: "/fixture/demo", hostId: ForumFixture.host)])
+        XCTAssertEqual(sent, [ForumPostDispatchRequest(hostId: ForumFixture.host, threadId: post.threadId,
+                                                      project: "demo", cwd: "/fixture/demo")])
         XCTAssertEqual(store.dispatchPrompt, "Unrelated composer draft")
         XCTAssertEqual(store.notice?.tone, .success)
     }
@@ -196,14 +199,25 @@ final class ForumSessionTests: XCTestCase {
                                             postID: post, threadID: "thread-fixture", project: "demo", cwd: "/fixture/demo")
             var ran = false
             do {
-                let location = try await target.readLocation(using: VaporClient(mode: mode)) { arguments, actualEndpoint in
+                let location = try await target.readLocation(using: VaporClient(mode: mode)) { arguments, input, actualEndpoint in
                     ran = true
+                    XCTAssertTrue(input.isEmpty)
                     XCTAssertEqual(arguments, ["forum", "show", "post/" + post, "--location-json"])
                     XCTAssertEqual(actualEndpoint, .defaultLocal)
                     return try JSONSerialization.data(withJSONObject: ["host": ForumFixture.host,
                         "post": ["id": post, "thread_id": "thread-fixture", "project": "demo"]])
                 }
                 XCTAssertEqual(location.post.id, post)
+                let response = try await target.dispatch(using: VaporClient(mode: mode)) { arguments, input, actualEndpoint in
+                    XCTAssertEqual(arguments, ["forum", "start", "post/" + post, "--json-stdin"])
+                    XCTAssertEqual(actualEndpoint, .defaultLocal)
+                    let confirmed = try JSONDecoder().decode(ForumPostDispatchRequest.self, from: input)
+                    XCTAssertEqual(confirmed, ForumPostDispatchRequest(hostId: target.host, threadId: target.threadID, project: target.project, cwd: target.cwd))
+                    let task = TaskRecord(id: "fixture", prompt: "Fixture", title: "Fixture", provider: .codex, cwd: target.cwd,
+                                          project: target.project, rexSession: "fixture", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 1)
+                    return try JSONEncoder().encode(DispatchResponse(task: task))
+                }
+                XCTAssertEqual(response.task.project, target.project)
                 XCTAssertEqual(endpoint, .defaultLocal)
             } catch VaporClientError.invalidURL { XCTAssertNotEqual(endpoint, .defaultLocal) }
             XCTAssertEqual(ran, endpoint == .defaultLocal)

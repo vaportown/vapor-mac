@@ -792,6 +792,12 @@ public struct VaporClient: Sendable {
         return try JSONDecoder().decode(ForumPostLocation.self, from: await executeRaw(request, responseLimit: 4 * 1024 * 1024))
     }
 
+    public func dispatchPairedForumPost(id: String, confirmed: ForumPostDispatchRequest) async throws -> DispatchResponse {
+        guard mode.isCloudRelay, ForumPostReference.accepts(id), !confirmed.hostId.isEmpty else { throw VaporClientError.invalidURL }
+        return try await sendDecoded(method: "POST", path: "/v1/forum/posts/\(id)/dispatch", queryItems: hostQuery(confirmed.hostId),
+                                     body: JSONEncoder().encode(confirmed))
+    }
+
     public func createForumPost(_ payload: ForumPostRequest, hostId: String? = nil) async throws -> ForumPost {
         try await executeDecoded(buildForumPostCreateRequest(payload, hostId: hostId))
     }

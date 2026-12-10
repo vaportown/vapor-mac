@@ -89,6 +89,23 @@ public struct ForumPostLocation: Decodable, Sendable {
     public let post: Post
 }
 
+/// Coordinates the person confirmed. The host constructs the fixed prompt from the post ID.
+public struct ForumPostDispatchRequest: Codable, Equatable, Sendable {
+    public let hostId: String
+    public let threadId: String
+    public let project: String
+    public let cwd: String
+
+    enum CodingKeys: String, CodingKey { case hostId = "host_id", threadId = "thread_id", project, cwd }
+
+    public init(hostId: String, threadId: String, project: String, cwd: String) {
+        self.hostId = hostId
+        self.threadId = threadId
+        self.project = project
+        self.cwd = cwd
+    }
+}
+
 public struct ForumQuestion: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let id: String
     public let project: String

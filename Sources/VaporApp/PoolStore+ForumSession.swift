@@ -12,23 +12,35 @@ struct ForumSessionTarget: Equatable {
     let project: String
     let cwd: String
 
+    typealias CLIRunner = @MainActor ([String], Data, DaemonEndpoint) async throws -> Data
+
     @MainActor
-    func readLocation(using client: VaporClient, runCLI: @MainActor ([String], DaemonEndpoint) async throws -> Data = CloudHostLinker.runInstalledCLI) async throws -> ForumPostLocation {
-        guard client.mode == connection.mode, ForumPostReference.accepts(postID) else { throw VaporClientError.invalidURL }
-        switch client.mode {
-        case .cloudRelay:
-            return try await client.fetchPairedForumPostLocation(id: postID, project: project, hostId: host)
-        case .local(let endpoint):
-            // The CLI owns local authorization. Never direct its credential at a custom endpoint.
-            guard endpoint == .defaultLocal else { throw VaporClientError.invalidURL }
-            let data = try await runCLI(["forum", "show", "post/" + postID, "--location-json"], endpoint)
-            return try JSONDecoder().decode(ForumPostLocation.self, from: data)
-        }
+    private func localCommand(_ arguments: [String], input: Data = Data(), runCLI: CLIRunner) async throws -> Data {
+        // The CLI owns local authorization. Never direct its credential at a custom endpoint.
+        guard case .local(let endpoint) = connection.mode, endpoint == .defaultLocal else { throw VaporClientError.invalidURL }
+        return try await runCLI(arguments, input, endpoint)
     }
 
-    var request: DispatchRequest {
-        DispatchRequest(prompt: "The person asked for this in Forum: run `vapor forum show post/\(postID)`",
-                        project: project, cwd: cwd, hostId: host)
+    @MainActor
+    func readLocation(using client: VaporClient, runCLI: CLIRunner = CloudHostLinker.runInstalledCLI) async throws -> ForumPostLocation {
+        guard client.mode == connection.mode, ForumPostReference.accepts(postID) else { throw VaporClientError.invalidURL }
+        if client.mode.isCloudRelay {
+            return try await client.fetchPairedForumPostLocation(id: postID, project: project, hostId: host)
+        }
+        let data = try await localCommand(["forum", "show", "post/" + postID, "--location-json"], runCLI: runCLI)
+        return try JSONDecoder().decode(ForumPostLocation.self, from: data)
+    }
+
+    @MainActor
+    func dispatch(using client: VaporClient, runCLI: CLIRunner = CloudHostLinker.runInstalledCLI) async throws -> DispatchResponse {
+        guard client.mode == connection.mode, ForumPostReference.accepts(postID) else { throw VaporClientError.invalidURL }
+        let confirmed = ForumPostDispatchRequest(hostId: host, threadId: threadID, project: project, cwd: cwd)
+        if client.mode.isCloudRelay {
+            return try await client.dispatchPairedForumPost(id: postID, confirmed: confirmed)
+        }
+        let data = try await localCommand(["forum", "start", "post/" + postID, "--json-stdin"],
+                                          input: JSONEncoder().encode(confirmed), runCLI: runCLI)
+        return try JSONDecoder().decode(DispatchResponse.self, from: data)
     }
 }
 
@@ -116,7 +128,7 @@ extension PoolStore {
         // Consume the gesture before POST. An unanswered start must never resend itself.
         cancelForumSession(confirmation)
         do {
-            var task = try await destination.dispatchTask(target.request).task
+            var task = try await target.dispatch(using: destination).task
             guard target.connection == currentForumConnection else { return }
             guard (task.hostId == nil || task.hostId == target.host), task.project == target.project, task.cwd == target.cwd else {
                 refreshTasksAndProjects()
@@ -129,11 +141,14 @@ extension PoolStore {
             showNotice(VaporNotice(tone: .success, message: "Started a session in \(target.project)."))
         } catch {
             guard target.connection == currentForumConnection else { return }
-            if Self.dispatchFailureCause(error).mayStillStart {
+            switch error {
+            case VaporClientError.httpError(let status, _) where (400..<500).contains(status) && status != 408:
+                showNotice(VaporNotice(tone: .warning, message: "The host refused the start. Refresh Forum and check the project before trying again."))
+            case VaporClientError.unauthorized, VaporClientError.subscriptionRequired:
+                showNotice(VaporNotice(tone: .warning, message: error.localizedDescription))
+            default:
                 refreshTasksAndProjects()
                 showNotice(VaporNotice(tone: .warning, message: "The host has not confirmed the start. Check Sessions before starting another."))
-            } else {
-                showNotice(VaporNotice(tone: .warning, message: "The session could not start. " + error.localizedDescription))
             }
         }
     }
