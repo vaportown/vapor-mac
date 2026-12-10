@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.11
+
+- Hold a toolbar icon on iPhone or iPad to see its label. In a compact session detail, swipe from the leading edge or use Back to return to the list.
+- A gauge beside each Mission pass shows how its measured Fuel compares with recent passes on the same price basis. Tap the gauge on iPhone or iPad, hover on Mac, or use a screen reader for the amount and comparison.
+- Project chips on Mac, iPhone, and iPad use your appearance and keep each project’s assigned color. Accessibility and search retain the full project name.
+
 ## 0.14.10
 
 - Choose Auto, a routing tier, or a model when starting a session on Mac, iPhone, or iPad. Vapor remembers the choice and Ultra setting on each device. Explicit model selection and Ultra need a host that supports them.
