@@ -40,6 +40,17 @@ final class SpeechActivityTests: XCTestCase, @unchecked Sendable {
             throw XCTSkip("Requires a disposable verified model store and the quiet English FLEURS fixture")
         }
         let store = ModelArtifactStore(modelsRootURL: URL(fileURLWithPath: root))
+        if environment["VAPOR_VAD_EVAL_DOWNLOAD"] == "1" {
+            guard environment["VAPOR_MODELS_DIR"] == root,
+                  ModelArtifactStore.shared.modelsRootURL.standardizedFileURL == store.modelsRootURL.standardizedFileURL else {
+                throw ModelStoreError.unavailable("Fresh qualification requires an explicitly selected disposable shared store")
+            }
+            let optional = try XCTUnwrap(LocalModelDownload.inventory().first { $0.id == SpeechActivityDetector.modelID })
+            XCTAssertEqual(optional.bytes, 1_066_972)
+            XCTAssertFalse(optional.installed)
+            try await optional.install()
+            XCTAssertEqual(try LocalModelDownload.inventory().first { $0.id == optional.id }?.installed, true)
+        }
         let detector = store.speechActivity
         let recording = try AVAudioFile(forReading: URL(fileURLWithPath: file), commonFormat: .pcmFormatFloat32, interleaved: false)
         XCTAssertEqual(recording.processingFormat.sampleRate, 16_000)
