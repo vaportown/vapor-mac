@@ -35,6 +35,10 @@ struct IOSSettingsView: View {
                         }
                     }
 
+                    IOSGroup(title: "Appearance") {
+                        VaporAppearancePicker().padding(14)
+                    }
+
                     IOSGroup(title: "Push notifications") {
                         if let device = store.registeredDevice {
                             IOSValueRow(label: "Status", value: "Registered (\(device.environment))", tint: VaporTheme.ok)

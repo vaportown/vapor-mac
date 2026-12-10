@@ -45,6 +45,16 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("APPEARANCE")
+                            .font(VaporFont.regular(10))
+                            .tracking(0.8)
+                            .foregroundStyle(VaporTheme.inkSubtle)
+                        VaporAppearancePicker()
+                    }
+
+                    VaporHairline()
+
                     // Vapor Cloud Relay (`vapor.town`)
                     cloudRelaySection
 
@@ -71,7 +81,7 @@ struct SettingsView: View {
                             .overlay(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .strokeBorder(
-                                        isURLFocused ? VaporTheme.focusRing : Color.white.opacity(0.06),
+                                        isURLFocused ? VaporTheme.focusRing : VaporTheme.ruleSubtle,
                                         lineWidth: isURLFocused ? 1 : 0.5
                                     )
                             )
