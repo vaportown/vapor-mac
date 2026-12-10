@@ -51,6 +51,22 @@ class SpeechModelReleaseTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         STAGE["copy_verified"](io.BytesIO(source), destination, len(data), digest)
 
+    def test_keyword_model_keeps_two_license_texts_and_both_source_cards(self):
+        model = STAGE["KEYWORDS"]
+        files = STAGE["inventory"](model)
+        by_path = {file["path"]: file for file in files}
+        self.assertEqual(sum(file["bytes"] for file in files), 102_850_009)
+        self.assertEqual({path for path in by_path if ".mlmodelc/" not in path},
+                         {"README.md", "NVIDIA.md", "Apache-2.0.txt", "CC-BY-4.0.txt", "tokenizer.json", "vocab.json"})
+        self.assertEqual({path.split("/")[0] for path in by_path if ".mlmodelc/" in path},
+                         {"MelSpectrogram.mlmodelc", "AudioEncoder.mlmodelc"})
+        self.assertEqual(by_path["AudioEncoder.mlmodelc/weights/weight.bin"]["sha256"],
+                         "af0734b4a5d7465ad9e8bb170f0c53c5e6b91ebb75a9bdf88d3f59ae4ad6aebd")
+        self.assertEqual(model.license, "CC-BY-4.0 AND Apache-2.0")
+        silero = STAGE["SILERO"]
+        self.assertEqual(hashlib.sha256(STAGE["manifest_bytes"](STAGE["inventory"](silero), silero)).hexdigest(),
+                         "fba6172fa8dcd8b75cebbc3d179e5e7e5905b3ad25cdedeecebf65341fb934e7")
+
     def test_retry_resumes_only_a_matching_draft_and_verifies_before_publication(self):
         source = "a" * 40
         expected = {"one": (1, "1"), "two": (2, "2")}

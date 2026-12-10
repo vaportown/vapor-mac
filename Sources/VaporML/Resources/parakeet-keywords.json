@@ -1,0 +1,102 @@
+{
+  "repository": "FluidInference/parakeet-ctc-110m-coreml",
+  "revision": "accdafd8cf8a2ff1cabe3c11e54416b405d409aa",
+  "files": [
+    {
+      "path": "AudioEncoder.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "8906c823e9bb3bf6b16d9f0308f98cd70573526333ad85dd767dc3f9ae6b25fa",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/AudioEncoder.mlmodelc--analytics--coremldata.bin"
+    },
+    {
+      "path": "AudioEncoder.mlmodelc/coremldata.bin",
+      "bytes": 505,
+      "sha256": "a88b002b58193b4c31211754cdfdf220a85f9651dc61caf336ab84400cbc191a",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/AudioEncoder.mlmodelc--coremldata.bin"
+    },
+    {
+      "path": "AudioEncoder.mlmodelc/metadata.json",
+      "bytes": 3456,
+      "sha256": "4f288bfe5cbe867ef1e592cdae33578b2fe59ada69182fc12209879558f985c2",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/AudioEncoder.mlmodelc--metadata.json"
+    },
+    {
+      "path": "AudioEncoder.mlmodelc/model.mil",
+      "bytes": 1060924,
+      "sha256": "2f84ef93a69115e55f3b5d8ce695b3c937de1833d4d229620634fae967cd587e",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/AudioEncoder.mlmodelc--model.mil"
+    },
+    {
+      "path": "AudioEncoder.mlmodelc/weights/weight.bin",
+      "bytes": 100778304,
+      "sha256": "af0734b4a5d7465ad9e8bb170f0c53c5e6b91ebb75a9bdf88d3f59ae4ad6aebd",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/AudioEncoder.mlmodelc--weights--weight.bin"
+    },
+    {
+      "path": "MelSpectrogram.mlmodelc/analytics/coremldata.bin",
+      "bytes": 243,
+      "sha256": "22f2a8cba1de25c984050566b534a1d8caf22a82f9fe6c1c6f3149a0dd7e8ae3",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/MelSpectrogram.mlmodelc--analytics--coremldata.bin"
+    },
+    {
+      "path": "MelSpectrogram.mlmodelc/coremldata.bin",
+      "bytes": 330,
+      "sha256": "3a32ec67c76aa0aa2faef518413c311493e89aeb7fa11289fa4b8653ab8a160c",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/MelSpectrogram.mlmodelc--coremldata.bin"
+    },
+    {
+      "path": "MelSpectrogram.mlmodelc/metadata.json",
+      "bytes": 1962,
+      "sha256": "5e11d21a65c02bcfc37db43e941978e5d60d59e0efeadfda08e41f33b4f835d3",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/MelSpectrogram.mlmodelc--metadata.json"
+    },
+    {
+      "path": "MelSpectrogram.mlmodelc/model.mil",
+      "bytes": 12584,
+      "sha256": "0a7cb5693b39667295218bac5c7c09053f6bcd4b32699a83d06ac35d14ac6b79",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/MelSpectrogram.mlmodelc--model.mil"
+    },
+    {
+      "path": "MelSpectrogram.mlmodelc/weights/weight.bin",
+      "bytes": 567712,
+      "sha256": "0a89c055bfde9022029d3cc59a23e949385e063974460d8eaec3a7614c3eaaa8",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/MelSpectrogram.mlmodelc--weights--weight.bin"
+    },
+    {
+      "path": "README.md",
+      "bytes": 7419,
+      "sha256": "1aa99e33e37d4d36f01f15b7d81f878a43a85210c184aebebf1f27d5a4c3b189",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/README.md"
+    },
+    {
+      "path": "tokenizer.json",
+      "bytes": 360106,
+      "sha256": "9f7c517c0bf644b1b690ab037bab4d4c53aecd38e047e7154d011013ab9160db",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/tokenizer.json"
+    },
+    {
+      "path": "vocab.json",
+      "bytes": 16086,
+      "sha256": "319d386eead79aadc80df9c3ecc8340d1a727efb7c02a8847eb940380dd61e1f",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/vocab.json"
+    },
+    {
+      "path": "NVIDIA.md",
+      "bytes": 10120,
+      "sha256": "b3b64ddb87cc162ebba6f1cbdc5770d036615c845703622a12a2eb1c6792114a",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/NVIDIA.md"
+    },
+    {
+      "path": "CC-BY-4.0.txt",
+      "bytes": 18657,
+      "sha256": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/CC-BY-4.0.txt"
+    },
+    {
+      "path": "Apache-2.0.txt",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "url": "https://github.com/vaportown/vapor-mac/releases/download/speech-parakeet-keywords-accdafd8cf8a2ff1cabe3c11e54416b405d409aa/Apache-2.0.txt"
+    }
+  ]
+}

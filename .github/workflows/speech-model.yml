@@ -7,7 +7,7 @@ on:
         description: Speech model to verify and publish
         type: choice
         default: parakeet-ultra
-        options: [parakeet-ultra, silero-vad]
+        options: [parakeet-ultra, silero-vad, parakeet-keywords]
 
 permissions:
   contents: read
