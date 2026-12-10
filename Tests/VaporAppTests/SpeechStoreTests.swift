@@ -3,6 +3,7 @@
 
 import AppKit
 import XCTest
+import VaporML
 import VaporMacCore
 @testable import VaporSpeechCore
 @testable import VaporApp
@@ -12,6 +13,7 @@ import VaporMacCore
 @MainActor
 final class SpeechStoreTests: XCTestCase {
     private var store: PoolStore!
+    private var capturedVocabulary: SpeechKeywordVocabulary?
     private var captures: [FakeSpeechCapture] = []
     private var authorized = true
     private var accessRequest: CheckedContinuation<Bool, Never>?
@@ -25,13 +27,16 @@ final class SpeechStoreTests: XCTestCase {
     private var clock: ManualSpeechClock!
 
     override func setUp() async throws {
+        // Speech accessibility announcements need an application, including in a focused headless run.
+        _ = NSApplication.shared
         let marks = FileManager.default.temporaryDirectory
             .appendingPathComponent("speech-store-\(UUID().uuidString).json")
         store = PoolStore(environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_MAC_LOG_PATH": "/dev/null"],
                           allowConnections: false, marksURL: marks)
         store.state.connection = .connected(hasInitialSnapshot: true)
         store.speechServices = SpeechServices(
-            makeCapture: { [unowned self] in
+            makeCapture: { [unowned self] vocabulary in
+                self.capturedVocabulary = vocabulary
                 let capture = FakeSpeechCapture()
                 self.captures.append(capture)
                 return capture
@@ -74,6 +79,21 @@ final class SpeechStoreTests: XCTestCase {
         store.toggleSpeech(from: composer ?? first)
         XCTAssertEqual(store.speech.phase, .listening)
         XCTAssertTrue(capture?.isCapturing == true)
+    }
+
+    func testDictationUsesOnlyRegisteredNamesFromItsOwnLocalHost() async {
+        store.state.hosts = [HostSummary(hostId: "this-mac", name: "This Mac", online: true, lastSeenSecs: 1, projectCount: 2, activeTasks: 0)]
+        store.state.projects = [
+            ProjectInfo(name: "Mercury", path: "/private/unrelated", activeRexSession: false, worktreeOf: "Atlas", hostId: "this-mac"),
+            ProjectInfo(name: "Hidden", path: "/other/private", activeRexSession: false, hostId: "other-mac"),
+        ]
+        startListening()
+        XCTAssertEqual(capturedVocabulary, .init(projectNames: ["Mercury", "Atlas"], speakerNames: []))
+        XCTAssertTrue(store.speechEscape())
+        await settle()
+        store.connectionModeOverride = .cloudRelay(baseURL: URL(string: "https://example.invalid")!, token: "fixture-only")
+        startListening()
+        XCTAssertEqual(capturedVocabulary, .init(projectNames: [], speakerNames: []))
     }
 
     // MARK: B1: the owner goes away while listening
@@ -438,7 +458,7 @@ final class SpeechStoreTests: XCTestCase {
         store = PoolStore(environment: environment, allowConnections: false, relaunchDraftURL: draftURL, appBuild: "7")
         store.state.connection = .connected(hasInitialSnapshot: true)
         store.speechServices = SpeechServices(
-            makeCapture: { [unowned self] in
+            makeCapture: { [unowned self] _ in
                 let capture = FakeSpeechCapture()
                 self.captures.append(capture)
                 return capture

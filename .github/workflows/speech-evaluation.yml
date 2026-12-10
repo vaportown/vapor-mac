@@ -9,6 +9,8 @@ on:
       - 'Sources/VaporML/NativeSpeechBackend.swift'
       - 'Sources/VaporML/RealtimeDictationEngine.swift'
       - 'Sources/VaporML/SpeechActivityDetector.swift'
+      - 'Sources/VaporML/SpeechKeywords.swift'
+      - 'Sources/VaporML/Resources/parakeet-keywords.json'
       - 'Sources/VaporML/Resources/silero-vad.json'
       - 'Sources/VaporML/Speech/**'
       - 'Sources/VaporML/ModelArtifactStore.swift'
@@ -18,6 +20,7 @@ on:
       - 'Tests/SpeechEval/**'
       - 'Tests/VaporMLTests/FleursSpeechTests.swift'
       - 'Tests/VaporMLTests/SpeechActivityTests.swift'
+      - 'Tests/VaporMLTests/SpeechKeywordTests.swift'
       - 'Vendor/WhistleEngine/**'
       - 'Vendor/WhistleRuntime/**'
   workflow_dispatch:
@@ -62,6 +65,13 @@ jobs:
           export VAPOR_VAD_EVAL_FILE="$GITHUB_WORKSPACE/Tests/SpeechEval/FLEURS/en_us.wav"
           export VAPOR_VAD_EVAL_DOWNLOAD=1
           bash scripts/check-apple.sh debug VaporMLTests.SpeechActivityTests
+      - name: Verify the optional keyword model against recorded speech and silence
+        run: |
+          export VAPOR_MODELS_DIR="$RUNNER_TEMP/vapor-keyword-models"
+          export VAPOR_KEYWORD_EVAL_STORE="$VAPOR_MODELS_DIR"
+          export VAPOR_KEYWORD_EVAL_FILE="$GITHUB_WORKSPACE/Tests/SpeechEval/FLEURS/en_us.wav"
+          export VAPOR_KEYWORD_EVAL_DOWNLOAD=1
+          bash scripts/check-apple.sh debug VaporMLTests.SpeechKeywordTests
       - name: Save the score report
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

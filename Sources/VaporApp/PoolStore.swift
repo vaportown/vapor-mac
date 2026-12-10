@@ -3287,6 +3287,22 @@ final class PoolStore {
         }
     }
 
+    private func localSpeechVocabulary() -> SpeechKeywordVocabulary {
+        // A recording takes names only from its own connected Mac. Never consult the relay or file paths.
+        guard connectionMode.isLocalLoopback, isConnected, state.hosts.count == 1,
+              let host = state.hosts.first, host.online, !host.hostId.isEmpty,
+              state.selectedHostId == nil || state.selectedHostId == host.hostId else {
+            return .init(projectNames: [], speakerNames: [])
+        }
+        var names: [String] = []
+        for project in state.projects where project.hostId == nil || project.hostId == host.hostId {
+            names.append(project.name)
+            if let repository = project.worktreeOf { names.append(repository) }
+            if names.count >= 300 { break }
+        }
+        return .init(projectNames: names, speakerNames: [])
+    }
+
     /// The only place the audio input opens. It requires the owning composer on screen with
     /// its window key, checked at the moment before the input opens.
     private func openMicrophone() {
@@ -3308,7 +3324,7 @@ final class PoolStore {
         }
         // Never both, and no fallback: a service capture that cannot start fails visibly.
         let capture: SpeechCapture = switch speechServiceLink.route {
-        case .inApp: speechServices.makeCapture()
+        case .inApp: speechServices.makeCapture(localSpeechVocabulary())
         case .service: ServiceSpeechCapture(link: speechServiceLink)
         }
         let id = UUID()

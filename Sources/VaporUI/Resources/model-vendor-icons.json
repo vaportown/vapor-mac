@@ -88,6 +88,19 @@
       ],
       "fallbackReason": "The attribution credits the Silero Team and the FluidAudio conversion. The label uses the original publisher’s initials.",
       "initials": "ST"
+    },
+    {
+      "id": "nvidia",
+      "name": "NVIDIA",
+      "models": [
+        "parakeet-keywords"
+      ],
+      "evidence": [
+        "https://huggingface.co/nvidia/parakeet-tdt_ctc-110m/blob/431a349f3051ab85c22b9b7a2741b5fe77065665/README.md",
+        "https://huggingface.co/FluidInference/parakeet-ctc-110m-coreml/blob/accdafd8cf8a2ff1cabe3c11e54416b405d409aa/README.md"
+      ],
+      "fallbackReason": "The label attributes the original model to NVIDIA. The model card also credits the FluidInference conversion.",
+      "initials": "NV"
     }
   ]
 }

@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import FluidAudio
 import Foundation
 import WhistleEngine
 import VaporMacCore
@@ -10,9 +11,38 @@ public enum NativeSpeechBackend {
         store.isParakeetInstalled() || BundledWhistle.isAvailable
     }
 
-    public static func current(in store: ModelArtifactStore = .shared) -> any TranscriberBackend {
+    public static func current(in store: ModelArtifactStore = .shared,
+                               vocabulary: SpeechKeywordVocabulary = .init(projectNames: [], speakerNames: [])) -> any TranscriberBackend {
         if !store.isParakeetInstalled(), BundledWhistle.isAvailable { return WhistleBackend(activity: store.speechActivity) }
-        return store === ModelArtifactStore.shared ? CoreMLParakeetBackend.shared : CoreMLParakeetBackend(store: store)
+        let base = store === ModelArtifactStore.shared ? CoreMLParakeetBackend.shared : CoreMLParakeetBackend(store: store)
+        guard !vocabulary.terms.isEmpty, let manifest = try? SpeechKeywordScorer.manifest.get(),
+              ModelStore(root: store.modelsRootURL).installedEntry(for: manifest) != nil else { return base }
+        // Configure before the base recognizer also sees this recording.
+        AppLogger.minimumLevel = max(.warning, AppLogger.minimumLevel)
+        return ContextualParakeet(base: base, scorer: store.speechKeywords, vocabulary: vocabulary)
+    }
+}
+
+/// Previews keep their low-latency path. A final result with acoustic name evidence requires its own decode.
+private struct ContextualParakeet: TranscriberBackend {
+    let base: CoreMLParakeetBackend
+    let scorer: SpeechKeywordScorer
+    let vocabulary: SpeechKeywordVocabulary
+    var modelId: String { base.modelId }
+    var attribution: String? { base.attribution }
+
+    func preview(samples16kHz: [Float]) async throws -> (text: String, isFinalQuality: Bool) {
+        (try await base.preview(samples16kHz: samples16kHz).text, false)
+    }
+
+    func transcribe(samples16kHz: [Float], isPartial: Bool) async throws -> String {
+        if isPartial { return try await preview(samples16kHz: samples16kHz).text }
+        return try await transcribe(segment: samples16kHz).text
+    }
+
+    func transcribe(segment: [Float]) async throws -> SpeechSegmentTranscript {
+        let decoded = try await base.transcribe(segment: segment)
+        return try await scorer.refine(decoded, audio: segment, vocabulary: vocabulary)
     }
 }
 

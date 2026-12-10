@@ -30,7 +30,7 @@ protocol SpeechCapture: AnyObject {
 /// What the store needs from the system to start dictation.
 @MainActor
 struct SpeechServices {
-    var makeCapture: @MainActor () -> SpeechCapture
+    var makeCapture: @MainActor (SpeechKeywordVocabulary) -> SpeechCapture
     var modelAvailable: @MainActor () -> Bool
     var isAuthorized: @MainActor () -> Bool
     var requestAccess: @MainActor () async -> Bool
@@ -47,7 +47,7 @@ struct SpeechServices {
     var clock = SpeechClock.live
 
     static let live = SpeechServices(
-        makeCapture: { EngineSpeechCapture() },
+        makeCapture: { EngineSpeechCapture(vocabulary: $0) },
         modelAvailable: { NativeSpeechBackend.isAvailable() },
         isAuthorized: { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized },
         requestAccess: { await AVCaptureDevice.requestAccess(for: .audio) },
@@ -98,7 +98,7 @@ final class StartCuePlayer: NSObject, NSSoundDelegate {
 /// The on-device engine as a `SpeechCapture`.
 @MainActor
 final class EngineSpeechCapture: SpeechCapture {
-    private let engine = RealtimeDictationEngine(backend: NativeSpeechBackend.current())
+    private let engine: RealtimeDictationEngine
 
     var onTranscript: ((String, String) -> Void)? {
         didSet {
@@ -119,7 +119,8 @@ final class EngineSpeechCapture: SpeechCapture {
     var isCapturing: Bool { engine.isCapturingAudio }
     var levels: [Float] { engine.waveformLevels }
 
-    init() {
+    init(vocabulary: SpeechKeywordVocabulary) {
+        engine = RealtimeDictationEngine(backend: NativeSpeechBackend.current(vocabulary: vocabulary))
         track()
     }
 
