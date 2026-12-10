@@ -4,6 +4,7 @@
 import Foundation
 import XCTest
 import VaporMacCore
+@testable import VaporUI
 
 private final class FieldForumReader: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -31,6 +32,27 @@ private final class FieldForumReader: URLProtocol, @unchecked Sendable {
 }
 
 final class FieldForumTransportTests: XCTestCase {
+    @MainActor func testSameReaderKeepsItsPageAcrossACompactSheetRoundTrip() {
+        let subject = FieldSubject(kind: .mission, id: "m", host: "east", project: "paper")
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://scoped.example")!, token: "demo")
+        let reading = FieldForumReading(subject, mode: mode)
+        reading.thread = "thread"
+        reading.question = "question"
+        reading.filter = "draft"
+        reading.snapshot = ForumSnapshot()
+        for sheet in [true, false] {
+            reading.expandedSheet = sheet
+            XCTAssertTrue(reading.matches(subject, mode: mode))
+            XCTAssertEqual(reading.thread, "thread")
+            XCTAssertEqual(reading.question, "question")
+            XCTAssertEqual(reading.filter, "draft")
+            XCTAssertEqual(reading.snapshot, ForumSnapshot())
+            XCTAssertEqual(reading.refresh, 0)
+        }
+        XCTAssertFalse(reading.matches(subject, mode: nil))
+        XCTAssertFalse(reading.matches(.init(kind: .session, id: "m", host: "east", project: "paper"), mode: mode))
+    }
+
     @MainActor func testPairedReaderBindsAccountHostAndProjectAndRejectsUnscopedReply() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [FieldForumReader.self]
