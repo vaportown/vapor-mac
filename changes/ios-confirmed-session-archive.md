@@ -1,0 +1,1 @@
+On iPhone and iPad, Archive asks the selected Mac to close the session’s Rex pane. A working session offers Stop first. Confirmed archives can be undone on this device. Older hosts keep the session open and show an update message.

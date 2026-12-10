@@ -13,6 +13,10 @@ struct IOSTasksView: View {
     @State private var fieldVisible = false
     @State private var rowMenu: SessionRowMenuTarget?
     @State private var showHistory = false
+    @State private var showArchive = false
+    @State private var restoreMenu: CompanionArchivedSession?
+    @State private var archiveAfterMenu: (TaskRecord, RelayConnectionMode)?
+    @State private var archive: CompanionArchiveController
     @State private var showMissions = false
     @State private var missionSeed: TaskRecord?
     private var missionsOnline: Bool {
@@ -38,11 +42,68 @@ struct IOSTasksView: View {
 
     init(store: IOSPoolStore, otherPane: @escaping (IOSTab) -> AnyView = { _ in AnyView(EmptyView()) }) {
         self.store = store
+        #if DEBUG && targetEnvironment(simulator)
+        if store.isPreview {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("archive-journey", isDirectory: true)
+            _archive = State(initialValue: CompanionArchiveController(storage: CompanionSessionArchive(directory: directory)))
+        } else { _archive = State(initialValue: CompanionArchiveController()) }
+        #else
+        _archive = State(initialValue: CompanionArchiveController())
+        #endif
         self.otherPane = otherPane
     }
 
     private var visibleTasks: [TaskRecord] {
-        store.state.filteredTasks
+        let marks = archive.entries(in: store)
+        return store.state.filteredTasks.filter { marks[$0.hostIdentity]?.matches($0) != true }
+    }
+
+    private var filteredArchive: [CompanionArchivedSession] {
+        archive.entries(in: store).values.filter { store.state.selectedHostId == nil || $0.host == store.state.selectedHostId }
+            .sorted { $0.archivedAt == $1.archivedAt ? $0.id < $1.id : $0.archivedAt > $1.archivedAt }
+    }
+
+    @ViewBuilder
+    private func sessionCells<Cells: View>(columns: Int, @ViewBuilder content: () -> Cells) -> some View {
+        if columns > 1 {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(GridDensity.gap), alignment: .top), count: columns),
+                      alignment: .leading, spacing: CGFloat(GridDensity.gap), content: content)
+        } else { content() }
+    }
+
+    // spec[impl session.archive.list]
+    private func archivedSessions(width: CGFloat) -> some View {
+        let columns = Self.gridColumns(width: width)
+        return VStack(spacing: 0) {
+            IOSSheetHeader(title: "Archived sessions", cancelTitle: "Back", onCancel: { showArchive = false }) { EmptyView() }
+            if filteredArchive.isEmpty {
+                Text("No archived sessions.").font(IOSType.body).padding()
+            } else {
+                VaporSmoothScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        sessionCells(columns: columns) {
+                            ForEach(filteredArchive) { entry in
+                                Button { restoreMenu = entry } label: {
+                                    if let row = store.state.filteredTasks.first(where: { entry.matches($0) }) {
+                                        VaporTaskRowContent(task: row, nowSecs: store.nowSecs, hostName: store.state.hostName(for: entry.host))
+                                    } else {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(entry.title.isEmpty ? entry.taskId : entry.title).font(IOSType.bodyBold)
+                                            Text(store.state.hostName(for: entry.host) ?? entry.host).font(IOSType.meta)
+                                        }
+                                    }
+                                }.buttonStyle(.plain).frame(minHeight: IOSMetric.touch)
+                                .vaporContextMenu(id: "archived." + entry.id, coordinator: menus, touchActions: { restoreMenu = entry }) {
+                                    [VaporMenuItem(id: "session.unarchive", title: "Unarchive") { Task { await archive.restore(entry, in: store) } }]
+                                }
+                                .accessibilityIdentifier("vapor.sessions.archived." + entry.id)
+                            }
+                        }
+                    }.padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            Spacer(minLength: 0)
+        }
     }
 
     var body: some View {
@@ -50,7 +111,9 @@ struct IOSTasksView: View {
             let width = geometry.size.width
             let regular = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(width)) == .regular
             Group {
-                if showMissions {
+                if showArchive {
+                    archivedSessions(width: width)
+                } else if showMissions {
                     missionsPane
                 } else if showHistory {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) { showHistory = false }
@@ -72,7 +135,7 @@ struct IOSTasksView: View {
         }
         .environment(\.vaporBlobSource, store.isPreview ? nil : VaporBlobSource(client: store.client, hostId: store.state.selectedHostId))
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
-        .sheet(item: $rowMenu) { target in
+        .sheet(item: $rowMenu, onDismiss: performArchiveAfterMenu) { target in
             rowActionSheet(target)
                 .presentationDetents([.height(240), .medium])
                 .presentationDragIndicator(.visible)
@@ -82,6 +145,38 @@ struct IOSTasksView: View {
         }
         .onChange(of: store.selectedTab) { _, _ in rowMenu = nil }
         .coordinateSpace(name: "vaporPanel")
+        .task(id: IOSArchiveScope(mode: store.client.mode, readable: store.canReadArchive)) {
+            restoreMenu = nil
+            await archive.load(store)
+            await archive.reconcile(in: store)
+        }
+        .onChange(of: store.state.tasks) { _, _ in Task { await archive.reconcile(in: store) } }
+        .sheet(item: $restoreMenu) { entry in
+            VStack(spacing: 0) {
+                IOSSheetHeader(title: "Session actions", cancelTitle: "Close", onCancel: { restoreMenu = nil }) { EmptyView() }
+                if archive.entries(in: store)[entry.id] == entry {
+                    IOSActionRow(title: "Unarchive") {
+                        restoreMenu = nil
+                        Task { await archive.restore(entry, in: store) }
+                    }
+                }
+                Spacer()
+            }.presentationDetents([.height(180)]).presentationDragIndicator(.visible)
+        }
+        .sheet(item: Binding(get: { archive.stopOffer(in: store) }, set: { archive.stop = $0 })) { offer in
+            VStack(spacing: 16) {
+                IOSSheetHeader(title: "Stop before archiving", cancelTitle: "Cancel", onCancel: { archive.stop = nil }) { EmptyView() }
+                Text("Stop this session, then archive it after it stops.").font(IOSType.body)
+                Button("Stop session") {
+                    archive.stop = nil
+                    Task { await archive.perform(offer.task, action: .stop, in: store, mode: offer.mode) }
+                }.buttonStyle(.ios(.destructive, fill: true)).padding(.horizontal, IOSMetric.gutter)
+                Spacer()
+            }.presentationDetents([.height(220)]).presentationDragIndicator(.visible)
+        }
+        .alert("Session archive", isPresented: Binding(get: { archive.message != nil }, set: { if !$0 { archive.message = nil } })) {
+            Button("OK") { archive.message = nil }
+        } message: { Text(archive.message ?? "") }
         .onChange(of: visibleTasks) { _, rows in
             if let selected = store.inspectedTaskIdentity, !rows.contains(where: { $0.hostIdentity == selected }) { store.inspectedTaskIdentity = nil }
             openPushedTaskIfReady()
@@ -181,11 +276,13 @@ struct IOSTasksView: View {
     }
 
     private func detailPane(_ task: TaskRecord, closeTitle: String) -> some View {
-        VaporFieldDetail(subject: FieldSubject(task, mode: store.client.mode, hosts: store.state.hosts), client: !store.isPreview && missionsOnline ? store.client : nil,
-                         projects: store.state.projects) {
+        let mode = store.client.mode
+        return VaporFieldDetail(subject: FieldSubject(task, mode: mode, hosts: store.state.hosts), client: !store.isPreview && missionsOnline ? store.client : nil,
+                                projects: store.state.projects) {
             IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
                                nowSecs: store.nowSecs, closeTitle: closeTitle,
-                               onDismissTask: { Task { await store.dismissTask(task) } },
+                               archiveBusy: archive.busy,
+                               onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
                                onMission: { missionSeed = task; showMissions = true },
                                onClose: { store.inspectedTaskIdentity = nil })
         }
@@ -206,6 +303,9 @@ struct IOSTasksView: View {
     private func sessionList(width: CGFloat) -> some View {
         VStack(spacing: 0) {
             IOSHeader("Sessions") {
+                if !filteredArchive.isEmpty {
+                    IOSIconButton(glyph: .archive, label: "Archived sessions") { showArchive = true }
+                }
                 connectionPill.padding(.trailing, 2)
                 IOSIconButton(glyph: .sparkle, label: "Missions") { missionSeed = nil; showMissions = true }
                 IOSIconButton(glyph: .history, label: "Session history") { showHistory = true }
@@ -246,14 +346,8 @@ struct IOSTasksView: View {
                                 let rows = groups.tasks(in: section)
                                 if !rows.isEmpty {
                                     VaporSectionHeader(TaskPresentation.header(for: section, count: rows.count))
-                                    if columns > 1 {
-                                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: CGFloat(GridDensity.gap), alignment: .top),
-                                                                 count: columns),
-                                                  alignment: .leading, spacing: CGFloat(GridDensity.gap)) {
-                                            ForEach(rows, id: \.hostIdentity) { task in taskRow(task, card: true) }
-                                        }
-                                    } else {
-                                        ForEach(rows, id: \.hostIdentity) { task in taskRow(task) }
+                                    sessionCells(columns: columns) {
+                                        ForEach(rows, id: \.hostIdentity) { task in taskRow(task, card: columns > 1) }
                                     }
                                 }
                             }
@@ -338,6 +432,15 @@ struct IOSTasksView: View {
         }
     }
 
+    private func performArchiveAfterMenu() {
+        guard let (task, mode) = archiveAfterMenu else { return }
+        archiveAfterMenu = nil
+        guard store.client.mode == mode, store.selectedTab == .tasks,
+              visibleTasks.contains(where: { $0.hasSameArchiveBinding(as: task) }) else { return }
+        open(task)
+        Task { await archive.perform(task, action: .archive, in: store, mode: mode) }
+    }
+
     private func menuItems(_ task: TaskRecord, target: SessionRowMenuTarget) -> [VaporMenuItem] {
         func choose(_ action: String) {
             guard let current = target.record(in: visibleTasks, mode: store.client.mode) else { return }
@@ -347,6 +450,13 @@ struct IOSTasksView: View {
         var defaults = [VaporMenuItem(id: "session.open", title: "Open session") { choose("session.open") }]
         if !task.prompt.isEmpty {
             defaults.append(VaporMenuItem(id: "session.copy_prompt", title: "Copy prompt") { choose("session.copy_prompt") })
+        }
+        if store.canControlArchive {
+            defaults.append(VaporMenuItem(id: "session.archive", title: "Archive session") {
+                guard let current = target.record(in: visibleTasks, mode: store.client.mode), current.hasSameArchiveBinding(as: task) else { return }
+                archiveAfterMenu = (current, store.client.mode)
+                rowMenu = nil
+            })
         }
         return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: defaults,
                                       hasPrompt: !task.prompt.isEmpty, onAction: choose)
@@ -724,7 +834,8 @@ private struct IOSTaskDetailSheet: View {
     let hostName: String?
     let nowSecs: UInt64
     var closeTitle = "Back"
-    let onDismissTask: () -> Void
+    let archiveBusy: Bool
+    let onArchive: () -> Void
     let onMission: () -> Void
 
     let onClose: () -> Void
@@ -812,11 +923,9 @@ private struct IOSTaskDetailSheet: View {
                     })
                     VStack(spacing: 10) {
                         Button("Make this a Mission", action: onMission).buttonStyle(.ios(.secondary, fill: true))
-                        Button("Dismiss session") {
-                            onDismissTask()
-                            onClose()
-                        }
+                        Button("Archive session", action: onArchive)
                         .buttonStyle(.ios(.destructive, fill: true))
+                        .disabled(archiveBusy)
                     }
                 }
                 .padding(IOSMetric.gutter)

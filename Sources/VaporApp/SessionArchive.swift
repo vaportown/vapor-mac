@@ -39,9 +39,7 @@ extension PoolStore {
     func currentArchiveSelection(_ task: TaskRecord, origin: RelayConnectionMode) -> TaskRecord? {
         guard connectionMode == origin,
               let now = state.tasks.first(where: { $0.hostIdentity == task.hostIdentity }),
-              now.createdAtSecs == task.createdAtSecs, now.sessionId == task.sessionId,
-              now.rexBlock == task.rexBlock, now.rexSession == task.rexSession,
-              now.rexWindow == task.rexWindow, now.pid == task.pid else { return nil }
+              now.hasSameArchiveBinding(as: task) else { return nil }
         return now
     }
 
