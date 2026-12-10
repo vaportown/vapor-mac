@@ -15,6 +15,30 @@ final class MissionWireTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testRelativeFuelComparesOtherMeasuredPassesInTheRecentWindow() {
+        func pass(_ id: String, _ amount: Int64?, estimated: Bool = false, basis: String? = "fixture-v1") -> MissionPass {
+            MissionPass(id: id, missionId: "one", project: nil, workClass: nil, startedAtSecs: 1,
+                        state: nil, retryAtSecs: nil, reservedMicrofuel: 900, launchClaimed: true,
+                        estimatedSettlement: estimated, actualMicrofuel: amount, priceBasis: basis, checkpoint: nil, routes: [])
+        }
+        let target = pass("target", 10)
+        let recent = [pass("a", 0), pass("b", 10), pass("c", 10), pass("d", 20), pass("e", .max)]
+        let window = RecentPassFuel(recent + [target, target, pass("pending", nil), pass("estimate", 90, estimated: true),
+                                             pass("old-price", 2, basis: "fixture-v0"), pass("legacy", 1, basis: nil)])
+        let comparison = window.comparison(for: target)
+        XCTAssertEqual(comparison.count, 5)
+        XCTAssertEqual(comparison.percentile, 0.4)
+        XCTAssertEqual(window.comparison(for: pass("older", 0)).percentile ?? -1, 0.5 / 6, accuracy: 0.0001)
+        XCTAssertNil(window.comparison(for: pass("pending", nil)).percentile)
+        XCTAssertNil(window.comparison(for: pass("bad", -1)).percentile)
+        XCTAssertNil(pass("estimated", 12, estimated: true).measuredMicrofuel)
+        XCTAssertNil(window.comparison(for: pass("no-snapshot", 10, basis: nil)).percentile)
+        XCTAssertEqual(window.comparison(for: pass("old", 10, basis: "fixture-v0")).count, 1)
+        XCTAssertNil(window.comparison(for: pass("old", 10, basis: "fixture-v0")).percentile)
+        XCTAssertNil(RecentPassFuel(Array(recent.prefix(4))).comparison(for: target).percentile)
+        XCTAssertEqual(RecentPassFuel(recent.map { pass($0.id, 0) }).comparison(for: pass("older", 0)).percentile, 0.5)
+    }
+
     func testRetryKeepsRequestIdentityAndExpectedRevision() throws {
         let command = MissionCommand(missionId: "onboarding", host: "studio", expectedRevision: 4, action: .init(.grant, microfuel: 12))
         let bytes = try MissionWire.encode(command)

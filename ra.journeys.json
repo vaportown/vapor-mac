@@ -739,6 +739,11 @@
           "action": "Reopen the synth guide Mission after answering its Forum question on another device.",
           "expect": "The phone shows Forum answer received, the preset Lantern and the negative fuel balance returned by the older host.",
           "image": "15-ios-mission-answer-received.png"
+        },
+        {
+          "action": "Read the Fuel gauges beside the six Mission passes.",
+          "expect": "The high, tied, and low measurements draw different arcs. The legacy measurement retains its amount. A dash marks missing comparisons for that measurement, the estimate, and the reservation.",
+          "image": "19-ios-mission-pass-fuel.png"
         }
       ],
       "run": [
@@ -783,6 +788,11 @@
           "action": "Reopen the synth guide Mission after answering its Forum question on another device.",
           "expect": "The Mac shows Forum answer received, the preset Lantern and the negative fuel balance returned by the older host.",
           "image": "55-mission-answer-received.png"
+        },
+        {
+          "action": "Read the Fuel gauges beside the six Mission passes.",
+          "expect": "The high, tied, and low measurements draw different arcs. The legacy measurement retains its amount. A dash marks missing comparisons for that measurement, the estimate, and the reservation.",
+          "image": "56-mission-pass-fuel.png"
         }
       ],
       "run": [

@@ -182,8 +182,40 @@ public struct MissionPass: Decodable, Identifiable, Sendable {
     public let launchClaimed: Bool
     public let estimatedSettlement: Bool
     public let actualMicrofuel: Int64?
+    public let priceBasis: String?
+    public var measuredMicrofuel: Int64? {
+        guard let actualMicrofuel, actualMicrofuel >= 0, !estimatedSettlement else { return nil }
+        return actualMicrofuel
+    }
     public let checkpoint: Checkpoint?
     public let routes: [Route]
+}
+
+/// The measured passes on the most recent history page. An older page is compared
+/// with the same recent observations, so browsing does not change the reference group.
+public struct RecentPassFuel: Sendable {
+    private let measuredByBasis: [String: [String: Int64]]
+
+    public init(_ recentPasses: [MissionPass] = []) {
+        var amounts: [String: [String: Int64]] = [:]
+        for pass in recentPasses {
+            if let amount = pass.measuredMicrofuel, let basis = pass.priceBasis, !basis.isEmpty {
+                amounts[basis, default: [:]][pass.id] = amount
+            }
+        }
+        measuredByBasis = amounts
+    }
+
+    public func comparison(for pass: MissionPass) -> (percentile: Double?, count: Int) {
+        guard let basis = pass.priceBasis, let measured = measuredByBasis[basis] else { return (nil, 0) }
+        let peers = measured.filter { $0.key != pass.id }.values
+        guard let amount = pass.measuredMicrofuel, peers.count >= 5 else {
+            return (nil, peers.count)
+        }
+        let lower = peers.count { $0 < amount }
+        let equal = peers.count { $0 == amount }
+        return ((Double(lower) + Double(equal) / 2) / Double(peers.count), peers.count)
+    }
 }
 
 private struct MissionContinuation: Decodable, Sendable {
