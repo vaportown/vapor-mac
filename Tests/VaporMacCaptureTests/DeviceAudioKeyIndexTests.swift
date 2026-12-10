@@ -22,13 +22,23 @@ final class DeviceAudioKeyIndexTests: XCTestCase {
                 XCTAssertEqual(error as? AudioKeyStoreError, .denied)
             }
         }
-        for damaged in [
-            [2] + golden.dropFirst(), golden + [0], [1] + id(1).bytes + id(1).bytes + [0],
-            [1] + id(1).bytes + id(2).bytes + [1] + id(2).bytes,
-            [1] + id(1).bytes + id(0).bytes + [2] + id(2).bytes + id(2).bytes,
-            [1] + id(1).bytes + id(0).bytes + [9] + [UInt8](repeating: 3, count: 72),
-        ] {
-            XCTAssertThrowsError(try DeviceAudioKeyIndex(bytes: Array(damaged))) { error in
+        func record(pending: UInt8, retiring: [UInt8]) -> [UInt8] {
+            var bytes: [UInt8] = [1]
+            bytes += id(1).bytes
+            bytes += id(pending).bytes
+            bytes.append(UInt8(retiring.count))
+            for byte in retiring { bytes += id(byte).bytes }
+            return bytes
+        }
+        var newerFormat = golden
+        newerFormat[0] = 2
+        let damagedRecords: [[UInt8]] = [
+            newerFormat, golden + [0], record(pending: 1, retiring: []),
+            record(pending: 2, retiring: [2]), record(pending: 0, retiring: [2, 2]),
+            record(pending: 0, retiring: Array(repeating: 3, count: 9)),
+        ]
+        for damaged in damagedRecords {
+            XCTAssertThrowsError(try DeviceAudioKeyIndex(bytes: damaged)) { error in
                 XCTAssertEqual(error as? AudioKeyStoreError, .denied)
             }
         }
