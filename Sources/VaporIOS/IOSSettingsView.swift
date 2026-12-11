@@ -10,6 +10,7 @@ struct IOSSettingsView: View {
     let store: IOSPoolStore
     let onRequestPushRegister: () -> Void
     let openReviewedSessions: () -> Void
+    let openReviewedNotification: () -> Void
     @State private var advancedExpanded = false
     @State private var copiedDiagnostics = false
 
@@ -22,6 +23,8 @@ struct IOSSettingsView: View {
                         IOSActionRow(title: "Connected Macs", chevron: true) { store.selectedTab = .hosts }
                         IOSRowDivider()
                         IOSActionRow(title: "Open reviewed Sessions view", chevron: true, action: openReviewedSessions)
+                        IOSRowDivider()
+                        IOSActionRow(title: "Open reviewed Needs You request", chevron: true, action: openReviewedNotification)
                     }
                     IOSGroup(title: "vapor.town account") {
                         IOSValueRow(label: "Email", value: store.accountEmail ?? store.billing?.email ?? "Signed in")

@@ -9,13 +9,13 @@ import VaporUI
 @main
 struct VaporIOSApp: App {
     @UIApplicationDelegateAdaptor(PushNotificationDelegate.self) private var pushDelegate
-    @State private var readerMode: Bool
+    @State private var readerMode: RestrictedSurface?
     @State private var owner: IOSPoolStore?
 
     init() {
-        let restricted = IOSReviewedSessions.isSelected
-        _readerMode = State(initialValue: restricted)
-        _owner = State(initialValue: restricted ? nil : Self.makeOwner())
+        let selected = RestrictedSurface.selected
+        _readerMode = State(initialValue: selected)
+        _owner = State(initialValue: selected == nil ? Self.makeOwner() : nil)
         VaporFontRegistry.setAvailable(
             regular: UIFont(name: VaporFontRegistry.regularPostScriptName, size: 12) != nil,
             bold: UIFont(name: VaporFontRegistry.boldPostScriptName, size: 12) != nil
@@ -37,21 +37,42 @@ struct VaporIOSApp: App {
 
     var body: some Scene {
         WindowGroup {
-            if readerMode {
-                IOSReviewedSessions {
-                    IOSReviewedSessions.isSelected = false
-                    owner = Self.makeOwner()
-                    readerMode = false
+            if let readerMode {
+                switch readerMode {
+                case .sessions: IOSReviewedSessions(returnToWorkspace: returnToWorkspace)
+                case .notification: IOSReviewedNotification(returnToWorkspace: returnToWorkspace)
                 }
             } else if let owner {
-                IOSOwnerWindow(store: owner, pushDelegate: pushDelegate) {
-                    IOSReviewedSessions.isSelected = true
+                IOSOwnerWindow(store: owner, pushDelegate: pushDelegate, openReader: { surface in
+                    RestrictedSurface.selected = surface
                     pushDelegate.leaveWorkspace()
                     owner.handleSceneDidEnterBackground()
                     self.owner = nil
-                    readerMode = true
-                }
+                    readerMode = surface
+                })
             }
+        }
+    }
+
+    private func returnToWorkspace() {
+        RestrictedSurface.selected = nil
+        owner = Self.makeOwner()
+        readerMode = nil
+    }
+}
+
+private enum RestrictedSurface {
+    case sessions, notification
+    private static let notificationKey = "vapor.notification.reviewed-mode"
+
+    static var selected: Self? {
+        get {
+            if UserDefaults.standard.bool(forKey: Self.notificationKey) { return .notification }
+            return IOSReviewedSessions.isSelected ? .sessions : nil
+        }
+        set {
+            IOSReviewedSessions.isSelected = newValue == .sessions
+            UserDefaults.standard.set(newValue == .notification, forKey: Self.notificationKey)
         }
     }
 }
@@ -59,7 +80,7 @@ struct VaporIOSApp: App {
 private struct IOSOwnerWindow: View {
     let store: IOSPoolStore
     let pushDelegate: PushNotificationDelegate
-    let openReviewedSessions: () -> Void
+    let openReader: (RestrictedSurface) -> Void
     @Environment(\.scenePhase) private var scenePhase
 
     private var acceptsInput: Bool {
@@ -173,7 +194,8 @@ private struct IOSOwnerWindow: View {
         case .hosts: IOSHostsView(store: store)
         case .forum: IOSForumPage(store: store).id(store.state.selectedHostId)
         case .settings:
-            IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister, openReviewedSessions: openReviewedSessions)
+            IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister, openReviewedSessions: { openReader(.sessions) },
+                            openReviewedNotification: { openReader(.notification) })
         }
     }
 }

@@ -41,7 +41,7 @@ private struct NotificationFormContent: View {
                             .font(VaporFont.bold(14)).accessibilityIdentifier("notification-form-disposition")
                         if let answer = resolution.text ?? resolution.value?.display ?? resolution.action { Text(answer) }
                     } else if display.phase == .current {
-                        NotificationAnswerControls(access: access, record: record) { input in
+                        NotificationAnswerControls(subject: access.subject, deviceID: nil, record: record) { input in
                             answerTask = Task { await display.submit(input, id: id, access: access) }
                         }.id(record.updated)
                     }
@@ -80,8 +80,9 @@ private struct NotificationFormContent: View {
 }
 
 @MainActor
-private struct NotificationAnswerControls: View {
-    let access: NotificationFormAccess
+struct NotificationAnswerControls: View {
+    let subject: NotificationAnswerSubject
+    let deviceID: String?
     let record: NotificationFormRecord
     let submit: (NotificationFormSubmission) -> Void
     @State private var selected = Set<Data>()
@@ -89,12 +90,13 @@ private struct NotificationAnswerControls: View {
     @State private var review: NotificationFormSubmission?
 
     var body: some View {
-        let actions = record.actions(for: access.surface)
+        let actions = record.actions(for: subject.surface)
         let options = record.request?.answer?.options ?? []
         VStack(alignment: .leading, spacing: 8) {
             if let review {
                 Text("Review answer").font(VaporFont.bold(14))
-                Text(access.host + " · " + record.id + " · " + record.updated).font(VaporFont.regular(12))
+                Text(subject.host + " · " + record.id + " · " + record.updated).font(VaporFont.regular(12))
+                if let deviceID { Text("Device " + deviceID).accessibilityIdentifier("notification-form-device") }
                 if let mission = record.mission_id { Text("Answer to Mission " + mission).accessibilityIdentifier("notification-form-recipient") }
                 else if let session = record.session_id { Text("Answer to session " + session).accessibilityIdentifier("notification-form-recipient") }
                 Text(actions.first(where: { $0.id == review.action })?.label ?? review.action)
@@ -141,6 +143,6 @@ private struct NotificationAnswerControls: View {
         case "choose_many": .multiple(chosen)
         default: nil
         }
-        return NotificationFormSubmission(record: record, access: access, action: action, value: value, text: action == "reply" ? reply : nil)
+        return NotificationFormSubmission(record: record, subject: subject, action: action, value: value, text: action == "reply" ? reply : nil)
     }
 }

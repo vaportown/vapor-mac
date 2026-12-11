@@ -1,0 +1,1 @@
+- On a paired iPhone, open a request file approved for that phone, review who will receive the answer and confirm it. Reopen the request after a disconnect to check the receipt.
