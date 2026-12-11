@@ -27,6 +27,25 @@ private final class RecordingProtocol: URLProtocol, @unchecked Sendable {
 
 final class RexSetupTests: XCTestCase {
     @MainActor
+    private func element(_ root: NSObject, _ id: String) -> AnyObject? {
+        var seen = Set<ObjectIdentifier>()
+        func visit(_ item: NSObject) -> NSObject? {
+            guard seen.count < 1024, seen.insert(ObjectIdentifier(item)).inserted else { return nil }
+            if (item as AnyObject).accessibilityIdentifier?() == id { return item }
+            for name in ["accessibilityChildrenInNavigationOrder", "accessibilityChildren"] {
+                let selector = NSSelectorFromString(name)
+                guard item.responds(to: selector),
+                      let children = item.perform(selector)?.takeUnretainedValue() as? NSArray else { continue }
+                for case let child as NSObject in children {
+                    if let found = visit(child) { return found }
+                }
+            }
+            return nil
+        }
+        return visit(root)
+    }
+
+    @MainActor
     private func makeStore(rex: URL?) -> (PoolStore, URLSession) {
         RecordingProtocol.reset()
         let configuration = URLSessionConfiguration.ephemeral
@@ -90,13 +109,6 @@ final class RexSetupTests: XCTestCase {
         host.frame = frame
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        func element(_ node: AnyObject, _ id: String) -> AnyObject? {
-            if node.accessibilityIdentifier?() == id { return node }
-            for child in node.accessibilityChildrenInNavigationOrder?() ?? node.accessibilityChildren?() ?? [] {
-                if let found = element(child as AnyObject, id) { return found }
-            }
-            return nil
-        }
         let button = try XCTUnwrap(element(host, "vapor.setup.reviewHarnesses"))
         XCTAssertEqual(button.accessibilityPerformPress?(), true)
         XCTAssertEqual(destination, .pool)
@@ -110,6 +122,42 @@ final class RexSetupTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertNotNil(element(list, "vapor.account.row.example"))
         XCTAssertNotNil(element(list, "vapor.account.menu.:example"))
+    }
+
+    @MainActor
+    func testGeneralSettingsKeepsCompletedSetupAndOpensHarnessesAfterSignOut() throws {
+        let (store, session) = makeStore(rex: URL(fileURLWithPath: "/fixture/Rex.app"))
+        defer { session.invalidateAndCancel() }
+        store.refreshRexInstalled()
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "fixture", label: "Fixture", provider: .claude, readiness: .ready)]
+        XCTAssertFalse(store.showsSetup)
+        let model = MainWindowModel(defaults: nil)
+        model.showSettings(.general)
+        let view = MainSettingsView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator(),
+                                    canCheckForUpdates: false, onCheckForUpdates: {}, onQuit: {})
+        let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+        let frame = NSRect(x: 0, y: 0, width: 540, height: 640)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = frame
+        func layout() {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        layout()
+        for step in SetupStep.allCases {
+            XCTAssertNotNil(element(host, "vapor.setup.\(step.rawValue)"), step.rawValue)
+        }
+        XCTAssertNil(element(host, "vapor.setup.hide"))
+        store.state.accounts[0].readiness = .signedOut
+        layout()
+        let review = try XCTUnwrap(element(host, "vapor.setup.reviewHarnesses"))
+        XCTAssertEqual(review.accessibilityPerformPress?(), true)
+        XCTAssertEqual(model.settingsSection, .accounts)
+        layout()
+        XCTAssertNotNil(element(host, "vapor.account.row.fixture"))
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
     }
 
     @MainActor
