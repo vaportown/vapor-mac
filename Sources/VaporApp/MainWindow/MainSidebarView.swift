@@ -19,13 +19,23 @@ struct MainSidebarView: View {
     var body: some View {
         VStack(spacing: 0) {
             titleStrip
-            Button {
-                model.missionSeed = nil
-                model.showsMissions = true
-            } label: {
-                HStack { VaporGlyphIcon(glyph: .pin, size: 13); Text("Missions"); Spacer() }
-                    .font(VaporFont.regular(12)).padding(.horizontal, 12).padding(.vertical, 5)
-            }.buttonStyle(.plain).accessibilityIdentifier("vapor.main.missions")
+            HStack(spacing: 16) {
+                Button {
+                    model.missionSeed = nil
+                    model.showsMissions = true
+                } label: {
+                    HStack(spacing: 5) { VaporGlyphIcon(glyph: .pin, size: 13); Text("Missions") }
+                }
+                .accessibilityIdentifier("vapor.main.missions")
+
+                Button("Session table") { model.showsSessionTable = true }
+                    .accessibilityIdentifier("vapor.main.sessionTable")
+                Spacer()
+            }
+            .buttonStyle(.plain)
+            .font(VaporFont.regular(12))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
             filterField
                 .padding(.horizontal, 10)
                 .padding(.bottom, 8)

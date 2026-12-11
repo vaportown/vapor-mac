@@ -1,0 +1,1 @@
+- Open Session table from Sessions to follow session names, statuses, and projects. Choose Columns to rename the headings or hide the project column on this Mac.
