@@ -71,6 +71,8 @@ public struct SurfaceUpdate: Sendable {
     public var confirmedTasks = false
     /// A whole session list was applied, not one session's change.
     public var loadedSessionList = false
+    /// The full list and any later socket changes, including sessions outside the display cap.
+    public var listedNeedsYou: NeedsYouNotificationSnapshot?
     public var confirmedCatalog = false
     public var daemonVersion: String?
     public var accessError: VaporClientError?
@@ -162,6 +164,9 @@ public struct SurfaceFeed: Sendable {
                     state.tasks = merged.tasks
                     update.confirmedTasks = true
                     update.loadedSessionList = true
+                    var listed = NeedsYouNotificationSnapshot(tasks)
+                    for entry in taskEvents.entries { listed.apply(entry.event, host: entry.host) }
+                    update.listedNeedsYou = listed
                     if dropOpenApprovalsOnTasks {
                         dropOpenApprovalsOnTasks = false
                         state.dropOpenApprovals()

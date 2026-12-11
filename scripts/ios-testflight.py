@@ -11,7 +11,7 @@
 Needs ASC_KEY_ID, ASC_ISSUER_ID, and the key as ASC_KEY_P8_BASE64 (CI) or ASC_KEY_PATH (a local file) for the App Store
 Connect commands. A key given in base64 lives in a private temporary file for this process only. Nothing here prints it.
 """
-import argparse, atexit, base64, json, os, plistlib, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, atexit, base64, datetime, json, os, plistlib, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 BUNDLE_ID = "town.vapor.ios"
@@ -92,11 +92,57 @@ def find_app() -> str:
     return apps[0]["id"]
 
 
+def embedded_signer_serial(attributes):
+    # The source is Apple's authenticated, bundle-scoped response. Verify the CMS
+    # content signature; host TLS supplies provenance, so no local Apple CA store is needed.
+    content = attributes["profileContent"]
+    if not isinstance(content, str) or len(content) > 2_000_000:
+        raise ValueError("invalid embedded profile")
+    cms = base64.b64decode(content, validate=True)
+    decoded = subprocess.run(["openssl", "cms", "-verify", "-binary", "-inform", "DER", "-noverify"],
+                             input=cms, capture_output=True, check=True, timeout=10).stdout
+    profile = plistlib.loads(decoded)
+    expected_uuid = attributes.get("uuid")
+    ent = profile.get("Entitlements", {})
+    team = "8AAP53VTW3"
+    expires = profile.get("ExpirationDate")
+    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+    if (not isinstance(expected_uuid, str) or not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", expected_uuid)
+            or profile.get("UUID", "").upper() != expected_uuid.upper() or profile.get("TeamIdentifier") != [team]
+            or not isinstance(expires, datetime.datetime) or expires <= now
+            or "ProvisionedDevices" in profile or profile.get("ProvisionsAllDevices", False) is not False
+            or ent.get("application-identifier") != team + "." + BUNDLE_ID
+            or ent.get("com.apple.developer.team-identifier") != team or ent.get("get-task-allow", False) is not False
+            or ent.get("beta-reports-active") is not True):
+        raise ValueError("unexpected distribution profile")
+    leaves = profile.get("DeveloperCertificates")
+    if not isinstance(leaves, list) or len(leaves) != 1 or not isinstance(leaves[0], bytes) or not leaves[0]:
+        raise ValueError("expected a single public distribution certificate")
+    value = subprocess.run(["openssl", "x509", "-inform", "DER", "-noout", "-serial"],
+                           input=leaves[0], capture_output=True, check=True, timeout=10).stdout.strip()
+    match = re.fullmatch(rb"serial=([0-9a-fA-F]{1,40})", value)
+    if not match:
+        raise ValueError("invalid certificate serial")
+    return match[1].decode("ascii").upper()
+
+
 def report_main_profile_signer(active_profiles, more_profiles):
     if more_profiles or len(active_profiles) != 1:
         print(f"{BUNDLE_ID}: signer not identified; expected one active App Store profile in a complete list.")
         return
     profile_id = active_profiles[0]["id"]
+    attrs = active_profiles[0].get("attributes", {})
+    if "profileContent" in attrs and attrs["profileContent"] is not None:
+        try:
+            serial = embedded_signer_serial(attrs)
+        except (ValueError, TypeError, AttributeError, plistlib.InvalidFileException, subprocess.SubprocessError):
+            print(f"{BUNDLE_ID}: signer not identified; the bundle's embedded distribution profile did not verify.")
+            return
+        print(f"{BUNDLE_ID}: active App Store profile ID={profile_id}; embedded certificate serial={serial}.")
+        return
+    uuid = attrs.get("uuid")
+    if isinstance(uuid, str) and re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", uuid):
+        print(f"{BUNDLE_ID}: active App Store profile ID={profile_id}; UUID={uuid}.")
     path = "/v1/profiles/" + urllib.parse.quote(profile_id, safe="") + "/relationships/certificates?limit=200"
     certificates = api(path)
     linkage = certificates["data"]
@@ -132,7 +178,10 @@ def share_inventory(_args):
         capabilities = api(base + "/bundleIdCapabilities?" + query)
         caps = {row["attributes"]["capabilityType"] for row in capabilities["data"]}
         missing = "unknown (additional pages)" if capabilities.get("links", {}).get("next") else "False"
-        query = urllib.parse.urlencode({"fields[profiles]": "profileState,profileType", "limit": 200})
+        fields = "profileState,profileType"
+        if bundle == BUNDLE_ID:
+            fields += ",uuid,profileContent"
+        query = urllib.parse.urlencode({"fields[profiles]": fields, "limit": 200})
         profiles = api(base + "/profiles?" + query)
         active = [row for row in profiles["data"] if row["attributes"].get("profileType") == "IOS_APP_STORE"
                   and row["attributes"].get("profileState") == "ACTIVE"]

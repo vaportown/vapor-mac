@@ -16,9 +16,16 @@ enum NotificationDelivery: Equatable {
     case blocked
 }
 
+@MainActor
+protocol SessionNotificationDelivering: AnyObject {
+    func post(_ intent: NotificationIntent)
+    func withdraw(_ identifiers: [String])
+    func readIdentifiers(_ receive: @escaping @MainActor (Set<String>) -> Void)
+}
+
 /// Bundle-guarded wrapper around `UNUserNotificationCenter`.
 @MainActor
-final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, NotificationAuthorizing {
+final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, NotificationAuthorizing, SessionNotificationDelivering {
     static let shared = NotificationManager()
 
     var isPopoverOpen = false
@@ -79,16 +86,13 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, Not
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 
-    /// Withdraws every delivered needs-you notification except `keep`: on launch, the ones
-    /// an earlier run left for sessions that no longer need the person.
-    func withdrawNeedsYou(except keep: Set<String>) {
-        guard Self.isBundledApp else { return }
+    func readIdentifiers(_ receive: @escaping @MainActor (Set<String>) -> Void) {
+        guard Self.isBundledApp else { receive([]); return }
         Task {
             let center = UNUserNotificationCenter.current()
-            let stale = await center.deliveredNotifications().map(\.request.identifier).filter {
-                $0.hasPrefix("needs_you:") && !keep.contains($0)
-            }
-            if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
+            let pending = await center.pendingNotificationRequests().map(\.identifier)
+            let delivered = await center.deliveredNotifications().map(\.request.identifier)
+            receive(Set(pending).union(delivered))
         }
     }
 

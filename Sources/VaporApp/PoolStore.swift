@@ -91,7 +91,11 @@ final class PoolStore {
     /// about which sessions exist: a prompt records no listed sessions, no session is
     /// taken for an unanswered prompt, and no row says that no session opened.
     var sessionsLoaded = false {
-        didSet { if sessionsLoaded != oldValue { reconcileDispatches() } }
+        didSet {
+            guard sessionsLoaded != oldValue else { return }
+            if !sessionsLoaded { retainedNeedsYou = nil }
+            reconcileDispatches()
+        }
     }
     /// Prompts sent but not yet answered, listed as "Queued" the moment they are sent.
     var pendingDispatches = PendingDispatchLedger() {
@@ -132,11 +136,12 @@ final class PoolStore {
     var shouldFocusPrompt = false
     var isInlineAddExpanded = false
     var nowSecs: UInt64 = UInt64(Date().timeIntervalSince1970)
+    @ObservationIgnored private let notificationDelivery: any SessionNotificationDelivering
     @ObservationIgnored private var reminders = NeedsYouReminders()
     @ObservationIgnored private var reminderTask: Task<Void, Never>?
-    /// Needs-you notifications left in Notification Center by an earlier run are cleared once,
-    /// when the first session list arrives.
-    @ObservationIgnored private var clearedEarlierNotifications = false
+    /// A full listing establishes which older notifications this connection can reconcile.
+    @ObservationIgnored private var retainedNeedsYou: NeedsYouNotificationSnapshot?
+    @ObservationIgnored private var readingNotificationInventory = false
     var isBusy = false
     var isSyncingUsage = false
     var errorMessage: String? {
@@ -430,7 +435,9 @@ final class PoolStore {
          pendingDispatchesURL: URL? = nil, relaunchDraftURL: URL? = nil, currentDraftURL: URL? = nil,
          appBuild: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
          launchedAt: Date = Date(), notificationDefaults: UserDefaults = .standard,
+         notificationDelivery: any SessionNotificationDelivering = NotificationManager.shared,
          modelDefaults: UserDefaults? = nil, rexPresenter: RexPresenter = .live) {
+        self.notificationDelivery = notificationDelivery
         self.modelDefaults = modelDefaults
         self.modelPreference = modelDefaults.map(SessionModelPreference.init(defaults:)) ?? .init()
         let env = environment ?? ProcessInfo.processInfo.environment
@@ -1259,13 +1266,8 @@ final class PoolStore {
                 UserDefaults.standard.set(true, forKey: discoveryDefaultsKey)
             }
         }
-        deliver(result.intents)
-        if result.confirmedTasks, state.hasInitialSnapshot, !clearedEarlierNotifications {
-            clearedEarlierNotifications = true
-            NotificationManager.shared.withdrawNeedsYou(
-                except: Set(state.needsYouTasks.map(NeedsYouReminders.identifier(for:)))
-            )
-        }
+        deliver(result.intents, confirmedSessions: result.confirmedTasks && sessionsLoaded,
+                listedNeedsYou: result.listedNeedsYou, change: frame.change)
         notifyBadgeIfNeeded()
     }
 
@@ -1310,7 +1312,10 @@ final class PoolStore {
 
             if case .success(let tasks) = tasksRes, self.taskMutationGeneration == startGeneration {
                 PoolReducer.setTasks(state: &self.state, tasks: tasks)
-                if activeClient.mode == self.connectionMode { self.sessionsLoaded = true }
+                if activeClient.mode == self.connectionMode {
+                    self.sessionsLoaded = true
+                    self.deliver([], confirmedSessions: true, listedNeedsYou: NeedsYouNotificationSnapshot(tasks))
+                }
                 // The menu bar count comes from the task list, which only this request
                 // carries in full: sessions already waiting when the app starts or
                 // reconnects must show at once.
@@ -2881,15 +2886,23 @@ final class PoolStore {
 
     /// Posts the reducer's notifications, then withdraws the ones whose request was
     /// answered on any path and keeps the reminder clock running while any are open.
-    private func deliver(_ intents: [NotificationIntent]) {
+    private func deliver(_ intents: [NotificationIntent], confirmedSessions: Bool, listedNeedsYou: NeedsYouNotificationSnapshot?,
+                         change: SurfaceFrame.Change? = nil) {
         let needsYou = state.needsYouTasks
         let changes = reminders.reconcile(needsYou: needsYou)
-        NotificationManager.shared.withdraw(changes.withdraw)
+        var withdrawals = Set(changes.withdraw)
+        if confirmedSessions {
+            if !withdrawals.isEmpty, let known = listedNeedsYou ?? retainedNeedsYou {
+                withdrawals.subtract(known.openIdentifiers)
+            }
+            withdrawals.formUnion(resolvedRetainedNotifications(listed: listedNeedsYou, change: change))
+        }
+        if !withdrawals.isEmpty { notificationDelivery.withdraw(withdrawals.sorted()) }
         guard notificationsEnabled else { return }
         let now = UInt64(Date().timeIntervalSince1970)
         var posted = Set<String>()
         for intent in intents {
-            NotificationManager.shared.post(intent)
+            notificationDelivery.post(intent)
             posted.insert(intent.identifier)
             if intent.category == NotificationPolicy.needsYouCategory,
                let task = needsYou.first(where: { NeedsYouReminders.identifier(for: $0) == intent.identifier }) {
@@ -2901,7 +2914,7 @@ final class PoolStore {
         for task in changes.refresh {
             let intent = NotificationPolicy.needsYouIntent(task: task, approval: state.escalatedApproval(for: task))
             guard !posted.contains(intent.identifier) else { continue }
-            NotificationManager.shared.post(intent)
+            notificationDelivery.post(intent)
             reminders.posted(intent, sinceSecs: task.attention?.sinceSecs ?? 0, nowSecs: now)
         }
         // macOS shows no banner while the panel is open, and the person is looking at it.
@@ -2920,12 +2933,48 @@ final class PoolStore {
         }
     }
 
+    // spec[impl notification.needs-you.withdrawn]
+    private func resolvedRetainedNotifications(listed: NeedsYouNotificationSnapshot?,
+                                                change: SurfaceFrame.Change?) -> Set<String> {
+        guard var listed else {
+            if case .event(let event, let host) = change,
+               let resolved = retainedNeedsYou?.apply(event, host: host, onlyTracked: !readingNotificationInventory) {
+                return [resolved]
+            }
+            return []
+        }
+
+        if let retainedNeedsYou {
+            let previous = retainedNeedsYou.openIdentifiers
+            let resolved = previous.subtracting(listed.openIdentifiers)
+            if !readingNotificationInventory { listed.retainOpen(among: previous) }
+            self.retainedNeedsYou = listed
+            return resolved
+        }
+
+        retainedNeedsYou = listed
+        if !readingNotificationInventory {
+            readingNotificationInventory = true
+            notificationDelivery.readIdentifiers { [weak self] identifiers in
+                guard let self else { return }
+                self.readingNotificationInventory = false
+                // The session list can change or disconnect during the system read.
+                guard let current = self.retainedNeedsYou else { return }
+                let existing = identifiers.filter { $0.hasPrefix("needs_you:") }
+                let stale = existing.subtracting(current.openIdentifiers)
+                self.retainedNeedsYou?.retainOpen(among: existing)
+                if !stale.isEmpty { self.notificationDelivery.withdraw(stale.sorted()) }
+            }
+        }
+        return []
+    }
+
     private func remindIfDue() {
         guard notificationsEnabled else { return }
         let now = UInt64(Date().timeIntervalSince1970)
         let state = self.state
         for intent in reminders.due(needsYou: state.needsYouTasks, nowSecs: now, approval: { state.escalatedApproval(for: $0) }) {
-            NotificationManager.shared.post(intent)
+            notificationDelivery.post(intent)
         }
     }
 

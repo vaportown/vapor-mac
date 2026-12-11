@@ -59,6 +59,9 @@ final class MainWindowModel {
     private var missionRefresh: UInt = 0
     var showsMissions = false
     var missionSeed: TaskRecord?
+    var showsSessionTable = false
+    private(set) var sessionTableLayout: SessionTableLayout
+    private(set) var canEditSessionTable: Bool
     var showsSessionHistory = false
     var pane: MainPane = .sessions {
         didSet {
@@ -115,7 +118,7 @@ final class MainWindowModel {
     var archiveShown = SessionGrid.recentPage
     /// Cell size, kept on this Mac.
     var density: GridDensity {
-        didSet { densityDefaults?.set(density.rawValue, forKey: Self.densityKey) }
+        didSet { layoutDefaults?.set(density.rawValue, forKey: Self.densityKey) }
     }
     /// Columns the grid drew last, so up and down move a row.
     var gridColumns = 1
@@ -125,17 +128,32 @@ final class MainWindowModel {
     /// and a session pushes over it.
     var compactLayout = false
 
-    @ObservationIgnored private let densityDefaults: UserDefaults?
+    @ObservationIgnored private let layoutDefaults: UserDefaults?
     private static let densityKey = "vapor.grid.density"
+    private static let tableColumnsKey = "vapor.sessions.table.columns"
     private static let gridWidthKey = "vapor.main.gridWidth"
 
     /// `defaults == nil` (journeys) starts at the standard size and remembers nothing.
     init(defaults: UserDefaults? = .standard) {
         let directory = defaults.flatMap { _ in SessionMarksStore.appURL()?.deletingLastPathComponent().appendingPathComponent("MissionMarks", isDirectory: true) }
         missionGrid = MissionGrid(marksDirectory: directory)
-        densityDefaults = defaults
+        let layout = SessionTableLayout.load(defaults?.object(forKey: Self.tableColumnsKey))
+        sessionTableLayout = layout ?? SessionTableLayout()
+        canEditSessionTable = layout != nil
+        layoutDefaults = defaults
         density = defaults?.string(forKey: Self.densityKey).flatMap(GridDensity.init(rawValue:)) ?? .standard
         chosenGridWidth = (defaults?.object(forKey: Self.gridWidthKey) as? NSNumber)?.doubleValue
+    }
+
+    func saveSessionTableLayout(_ layout: SessionTableLayout) {
+        guard canEditSessionTable, let valid = layout.validated else { return }
+        guard SessionTableLayout.load(layoutDefaults?.object(forKey: Self.tableColumnsKey)) != nil else {
+            canEditSessionTable = false
+            return
+        }
+        sessionTableLayout = valid
+        if let saved = valid.savedPreference { layoutDefaults?.set(saved, forKey: Self.tableColumnsKey) }
+        else { layoutDefaults?.removeObject(forKey: Self.tableColumnsKey) }
     }
 
     /// Set by a keyboard move so the grid scrolls the new selection into view once.
@@ -185,9 +203,9 @@ final class MainWindowModel {
     /// Stores the divider's place on this Mac, when a drag ends or a double click resets it.
     func keepGridWidth() {
         if let chosenGridWidth {
-            densityDefaults?.set(chosenGridWidth, forKey: Self.gridWidthKey)
+            layoutDefaults?.set(chosenGridWidth, forKey: Self.gridWidthKey)
         } else {
-            densityDefaults?.removeObject(forKey: Self.gridWidthKey)
+            layoutDefaults?.removeObject(forKey: Self.gridWidthKey)
         }
     }
 
@@ -443,6 +461,7 @@ final class MainWindowModel {
     /// The filter belongs to the session list, so asking for it from another pane goes
     /// back to the list, where its arrows and Return work.
     func focusFilter() {
+        showsSessionTable = false
         cancelRename()
         compactShowsDetail = false
         pane = .sessions
