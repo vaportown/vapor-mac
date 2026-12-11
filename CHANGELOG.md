@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.22
+
+- Vapor keeps your Mac awake by default while it runs. You can turn off Keep awake in the menu bar panel. Your display can still sleep.
+- Welcome shows how many harnesses on this Mac are ready to use and opens Harnesses when one needs attention.
+
 ## 0.14.21
 
 - Open a reviewed Sessions view in a separate Mac window with `Vapor --sessions-view [PROFILE [--layout DOCUMENT]]`. It uses your existing table headings and hidden columns. Managed setup installs host 0.7.21 for these views. Open a portable layout or restore the shipped table. Save a row reference and reopen the same revision after it moves to another page, while access is current. On a signed-in paired iPhone, open the reviewed Sessions view, import a portable layout through Files, and reconnect after going offline.
