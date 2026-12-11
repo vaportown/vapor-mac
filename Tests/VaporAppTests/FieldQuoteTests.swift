@@ -82,6 +82,7 @@ final class FieldQuoteTests: XCTestCase {
         var selection: FieldQuoteSelection?
         var scopedSession: String?
         var scopedBefore: Int64?
+        var searches: [(Data, Int64?)] = []
         func run(_ operation: FieldQuoteAccess.Operation, _ data: Data) throws -> Data {
             operations.append(operation)
             switch operation {
@@ -94,6 +95,7 @@ final class FieldQuoteTests: XCTestCase {
                 return Data(#"{"saved":true}"#.utf8)
             case .search:
                 let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                if let term = request["q"] as? String { searches.append((Data(term.utf8), request["before"] as? Int64)) }
                 if let origin = request["origin_session_id"] as? String {
                     scopedSession = origin
                     scopedBefore = request["before"] as? Int64
@@ -179,6 +181,29 @@ final class FieldQuoteTests: XCTestCase {
                                                                 fromSession: $reading.passagesFromSession, open: { opened = $0 }).frame(width: 550, height: 320).environment(\.accessibilityEnabled, true))
         window.contentView = reader
         reader.frame = rect
+        func searchField(_ view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            return view.subviews.lazy.compactMap { searchField($0) }.first
+        }
+        func replaceSearch(_ term: String) throws {
+            let field = try XCTUnwrap(searchField(reader))
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            editor.insertText(term, replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
+        }
+        try await wait("Mount the native search field") { searchField(reader) != nil }
+        try replaceSearch("café")
+        try await press(reader, "Older passages")
+        try await wait("Read older page") { element(reader, "Previous") != nil }
+        try replaceSearch("cafe\u{301}")
+        try await wait("An exact new search starts on its first page") {
+            element(reader, "Older passages") != nil && element(reader, "Previous") == nil
+        }
+        let requests = await calls.searches
+        XCTAssertTrue(requests.contains { $0.0 == Data("café".utf8) && $0.1 != nil })
+        XCTAssertTrue(requests.contains { $0.0 == Data("cafe\u{301}".utf8) && $0.1 == nil })
+        try replaceSearch("")
+        try await wait("Read project-wide results") { element(reader, "vapor.field.quote.open") != nil }
         try await press(reader, "Older passages")
         try await wait("Read older page") { element(reader, "Previous") != nil }
         try await press(reader, "vapor.field.quote.fromSession")

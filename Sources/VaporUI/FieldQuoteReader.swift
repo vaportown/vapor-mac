@@ -198,6 +198,47 @@ struct FieldPassageContext: View {
     }
 }
 
+/// SwiftUI's String binding can keep the old spelling when a paste changes only Unicode normalization.
+private struct FieldPassageSearch: NSViewRepresentable {
+    let text: String
+    let change: (String) -> Void
+
+    final class Coordinator: NSObject, NSTextFieldDelegate {
+        var change: (String) -> Void
+        init(_ change: @escaping (String) -> Void) { self.change = change }
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            change(field.currentEditor()?.string ?? field.stringValue)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(change) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NSTextField(string: text)
+        field.placeholderString = "Search passages and comments"
+        field.setAccessibilityLabel(field.placeholderString)
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.lineBreakMode = .byClipping
+        field.cell?.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.delegate = context.coordinator
+        return field
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.change = change
+        if field.currentEditor() == nil, !field.stringValue.utf8.elementsEqual(text.utf8) { field.stringValue = text }
+        let name = VaporAppearanceModel.shared.typography.ui.registeredPostScriptName ?? VaporFontRegistry.regularPostScriptName
+        let font = NSFont(name: name, size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
+        if field.font != font { field.font = font }
+        field.textColor = NSColor(VaporTheme.ink)
+    }
+}
+
 struct FieldSavedPassages: View {
     private struct Query: Encodable, Equatable {
         let host_id: String
@@ -224,7 +265,7 @@ struct FieldSavedPassages: View {
     @Binding var fromSession: Bool
     let open: (SavedForumQuote) -> Void
     @Environment(\.fieldQuoteReadEpoch) private var epoch
-    @State private var term = ""
+    @State private var searchBytes = Data()
     @State private var cursors: [Int64] = []
     @State private var page: FieldQuotePage?
     @State private var displayed: Query?
@@ -235,13 +276,20 @@ struct FieldSavedPassages: View {
     @State private var removalError = false
 
     var body: some View {
+        let term = String(decoding: searchBytes, as: UTF8.self)
         let origin = fromSession && subject.kind == .session ? subject.id : nil
         let query = Query(host_id: access.host, project: subject.project, q: term, before: cursors.last,
                           origin_session_id: origin, supported: origin == nil || access.supportsOriginSession,
                           refresh: refresh, epoch: epoch)
         VStack(alignment: .leading, spacing: 7) {
-            TextField("Search passages and comments", text: $term).textFieldStyle(.plain)
-                .font(VaporFont.regular(13)).accessibilityLabel("Search passages and comments")
+            FieldPassageSearch(text: term) { text in
+                let bytes = Data(text.utf8)
+                if bytes != searchBytes {
+                    searchBytes = bytes
+                    cursors = []
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
             if subject.kind == .session, access.supportsOriginSession || fromSession {
                 Toggle("Saved from this session’s Field", isOn: Binding(get: { fromSession }, set: {
                     cursors = []
@@ -294,7 +342,6 @@ struct FieldSavedPassages: View {
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .foregroundStyle(VaporTheme.ink)
-        .onChange(of: term) { _, _ in cursors = [] }
         .task(id: query) {
             page = nil; displayed = nil; failed = false; confirming = nil
             guard query.supported, query.epoch != nil, query.q.utf8.count <= 256 else { return }
