@@ -92,7 +92,7 @@ def find_app() -> str:
 
 def share_inventory(_args):
     """Read only the release app and its share extension. Signed grants are checked separately at export."""
-    for bundle in (BUNDLE_ID, BUNDLE_ID + ".share"):
+    for bundle in (BUNDLE_ID + ".share", BUNDLE_ID):
         query = urllib.parse.urlencode({"filter[identifier]": bundle, "fields[bundleIds]": "identifier,platform"})
         records = api("/v1/bundleIds?" + query)["data"]
         matches = [row for row in records if row["attributes"]["identifier"] == bundle]
@@ -103,15 +103,18 @@ def share_inventory(_args):
             sys.exit(f"::error::Ambiguous Apple bundle registration for {bundle}.")
         identity = urllib.parse.quote(matches[0]["id"], safe="")
         base = "/v1/bundleIds/" + identity
-        query = urllib.parse.urlencode({"fields[bundleIdCapabilities]": "capabilityType", "limit": 200})
-        caps = {row["attributes"]["capabilityType"] for row in api(base + "/bundleIdCapabilities?" + query)["data"]}
-        query = urllib.parse.urlencode({"fields[profiles]": "profileState,profileType", "limit": 200})
+        query = urllib.parse.urlencode({"fields[bundleIdCapabilities]": "capabilityType"})
+        capabilities = api(base + "/bundleIdCapabilities?" + query)
+        caps = {row["attributes"]["capabilityType"] for row in capabilities["data"]}
+        missing = "unknown (additional pages)" if capabilities.get("links", {}).get("next") else "False"
+        query = urllib.parse.urlencode({"fields[profiles]": "profileState,profileType"})
         profiles = api(base + "/profiles?" + query)
         active = sum(row["attributes"].get("profileType") == "IOS_APP_STORE"
                      and row["attributes"].get("profileState") == "ACTIVE" for row in profiles["data"])
         suffix = " on the first page" if profiles.get("links", {}).get("next") else ""
-        print(f"{bundle}: registered; App Groups enabled={ 'APP_GROUPS' in caps }; "
-              f"Push Notifications enabled={ 'PUSH_NOTIFICATIONS' in caps }; active App Store profiles={active}{suffix}.")
+        print(f"{bundle}: registered; App Groups enabled={'True' if 'APP_GROUPS' in caps else missing}; "
+              f"Push Notifications enabled={'True' if 'PUSH_NOTIFICATIONS' in caps else missing}; "
+              f"active App Store profiles={active}{suffix}.")
 
 
 def builds(app: str, version: str, build: str):
