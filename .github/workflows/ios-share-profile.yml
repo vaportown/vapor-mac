@@ -7,7 +7,7 @@ on:
         required: false
         type: string
       inventory_only:
-        description: Read the two bundle registrations and distribution profile counts without building or exporting
+        description: Inspect both registrations, profile counts and the main app's active signing certificate ID and serial
         type: boolean
         default: false
 permissions:
