@@ -11,7 +11,7 @@
 Needs ASC_KEY_ID, ASC_ISSUER_ID, and the key as ASC_KEY_P8_BASE64 (CI) or ASC_KEY_PATH (a local file) for the App Store
 Connect commands. A key given in base64 lives in a private temporary file for this process only. Nothing here prints it.
 """
-import argparse, atexit, base64, json, os, plistlib, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, atexit, base64, json, os, plistlib, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 BUNDLE_ID = "town.vapor.ios"
 APP_GROUP = "group.com.hraness.models"
@@ -102,7 +102,15 @@ def report_main_profile_signer(active_profiles, more_profiles):
             or linkage[0].get("type") != "certificates" or not linkage[0].get("id")):
         print(f"{BUNDLE_ID}: signer not identified; expected one certificate in the complete profile relationship.")
         return
-    print(f"{BUNDLE_ID}: active App Store profile ID={profile_id}; certificate ID={linkage[0]['id']}.")
+    certificate_id = linkage[0]["id"]
+    query = urllib.parse.urlencode({"fields[certificates]": "serialNumber"})
+    certificate = api("/v1/certificates/" + urllib.parse.quote(certificate_id, safe="") + "?" + query)["data"]
+    serial = certificate.get("attributes", {}).get("serialNumber")
+    if (certificate.get("type") != "certificates" or certificate.get("id") != certificate_id
+            or not isinstance(serial, str) or not re.fullmatch(r"[0-9a-fA-F]{1,40}", serial)):
+        print(f"{BUNDLE_ID}: signer not identified; expected the linked certificate's public serial number.")
+        return
+    print(f"{BUNDLE_ID}: active App Store profile ID={profile_id}; certificate ID={certificate_id}; serial={serial.upper()}.")
 
 
 def share_inventory(_args):

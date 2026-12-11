@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       inventory_only:
-        description: Inspect both registrations, profile counts and the main app's active signing certificate ID
+        description: Inspect both registrations, profile counts and the main app's active signing certificate ID and serial
         type: boolean
         default: false
 permissions:

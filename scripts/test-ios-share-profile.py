@@ -33,6 +33,10 @@ class DistributionProfileTests(unittest.TestCase):
             if url.path == "/v1/profiles/current/relationships/certificates":
                 self.assertEqual(query, {"limit": ["200"]})
                 return {"data": [{"type": "certificates", "id": "existing-cert"}]}
+            if url.path == "/v1/certificates/existing-cert":
+                self.assertEqual(query, {"fields[certificates]": ["serialNumber"]})
+                return {"data": {"type": "certificates", "id": "existing-cert",
+                                 "attributes": {"serialNumber": "71a0b4"}}}
             self.assertEqual(url.path, "/v1/bundleIds/fixture/profiles")
             self.assertEqual(query, {"fields[profiles]": ["profileState,profileType"], "limit": ["200"]})
             return {"data": [
@@ -44,8 +48,8 @@ class DistributionProfileTests(unittest.TestCase):
         output = io.StringIO()
         with patch.dict(inspect.__globals__, {"api": read}), redirect_stdout(output):
             inspect(None)
-        self.assertEqual(len(visited), 5)
-        self.assertIn("profile ID=current; certificate ID=existing-cert", output.getvalue())
+        self.assertEqual(len(visited), 6)
+        self.assertIn("profile ID=current; certificate ID=existing-cert; serial=71A0B4", output.getvalue())
         self.assertIn("App Groups enabled=True", output.getvalue())
         self.assertIn("Push Notifications enabled=unknown (additional pages)", output.getvalue())
         self.assertIn("active App Store profiles=1", output.getvalue())
@@ -82,6 +86,24 @@ class DistributionProfileTests(unittest.TestCase):
             output = io.StringIO()
             with self.subTest(profiles=profiles, certificates=certificates), patch.dict(inspect.__globals__, {"api": read}), redirect_stdout(output):
                 inspect(None)
+                self.assertIn("signer not identified", output.getvalue())
+                self.assertNotIn("certificate ID=", output.getvalue())
+
+    def test_certificate_serial_must_belong_to_the_linked_identity(self):
+        report = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))["report_main_profile_signer"]
+        certificate = {"type": "certificates", "id": "selected", "attributes": {"serialNumber": "ab"}}
+        for record in [dict(certificate, id="other"), dict(certificate, type="profiles"),
+                       dict(certificate, attributes={}), dict(certificate, attributes={"serialNumber": "non-hex"})]:
+            def read(path):
+                if path == "/v1/profiles/current/relationships/certificates?limit=200":
+                    return {"data": [{"type": "certificates", "id": "selected"}]}
+                self.assertEqual(urlsplit(path).path, "/v1/certificates/selected")
+                self.assertEqual(parse_qs(urlsplit(path).query), {"fields[certificates]": ["serialNumber"]})
+                return {"data": record}
+
+            output = io.StringIO()
+            with self.subTest(record=record), patch.dict(report.__globals__, {"api": read}), redirect_stdout(output):
+                report([{"id": "current"}], False)
                 self.assertIn("signer not identified", output.getvalue())
                 self.assertNotIn("certificate ID=", output.getvalue())
 
