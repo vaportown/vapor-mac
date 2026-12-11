@@ -6,6 +6,7 @@ from contextlib import redirect_stdout
 import io
 from pathlib import Path
 import runpy
+import sys
 import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
@@ -43,6 +44,26 @@ class DistributionProfileTests(unittest.TestCase):
         self.assertIn("Push Notifications enabled=unknown (additional pages)", output.getvalue())
         self.assertIn("active App Store profiles=1", output.getvalue())
         self.assertIn(share["SHARE"] + ": Apple has no matching registration.", output.getvalue())
+
+    @unittest.skipUnless(sys.platform == "darwin", "uses the Apple signing tool and its own public signature")
+    def test_extracts_a_signing_leaf_from_real_signed_code(self):
+        leaf, serial = share["signed_leaf"]("/usr/bin/codesign")
+        self.assertTrue(leaf)
+        self.assertGreater(share["serial_number"](serial), 0)
+
+    def test_distribution_pin_checks_both_the_signer_and_profile(self):
+        check = share["check_signer"]
+        leaf = b"fixture signed leaf"
+        profile = {"DeveloperCertificates": [leaf]}
+        check(profile, leaf, "0A17", "a17")
+        check(profile, leaf, "0A17", "")
+        for certificates, serial, expected in [
+            ([], "0A17", ""), ([b"other"], "0A17", ""), ([leaf], "FF", "0A17"),
+            ([leaf, b"other"], "0A17", "0A17"), ([leaf], "0A17", "   "),
+            ([leaf], "0A17", "00:no-serial"), ([leaf], "0A17", "0"*65),
+        ]:
+            with self.subTest(certificates=certificates, serial=serial, expected=expected), self.assertRaises(ValueError):
+                check({"DeveloperCertificates": certificates}, leaf, serial, expected)
 
     def test_store_profiles_and_signed_roles(self):
         for extension, identifier in [(False, share["APP"]), (True, share["SHARE"])]:
