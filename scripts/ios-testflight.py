@@ -63,7 +63,7 @@ def token() -> str:
     return f"{header}.{claims}.{b64(der_to_raw(der))}"
 
 
-def api(path: str, method: str = "GET", body=None, *, missing_ok=False):
+def api(path: str, method: str = "GET", body=None, *, missing_ok=False, retry=True):
     request = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body else None,
                                      headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
     for attempt in range(4):
@@ -74,14 +74,14 @@ def api(path: str, method: str = "GET", body=None, *, missing_ok=False):
         except urllib.error.HTTPError as error:
             if missing_ok and method == "GET" and error.code == 404:
                 return None
-            if error.code >= 500 and attempt < 3:
+            if retry and error.code >= 500 and attempt < 3:
                 time.sleep(15 * (attempt + 1))
                 continue
             detail = error.read().decode(errors="replace")[:400]
             hint = " The team key needs the Admin role (cloud signing)." if error.code in (401, 403) else ""
             sys.exit(f"::error::App Store Connect {method} {path.split('?')[0]} failed: {error.code} {detail}{hint}")
         except (urllib.error.URLError, TimeoutError) as error:
-            if attempt < 3:
+            if retry and attempt < 3:
                 time.sleep(15 * (attempt + 1))
                 continue
             sys.exit(f"::error::App Store Connect {method} {path.split('?')[0]} unreachable: {error}")
@@ -103,7 +103,7 @@ class ProfileEnvelopeError(ValueError):
     """The CMS envelope could not be read. Only static diagnostics go to the inventory."""
 
 
-def embedded_signer_serials(attributes):
+def verified_store_profile(attributes, bundle):
     # Authenticated Apple TLS supplies provenance. OpenSSL verifies each CMS signature,
     # including Apple's BER-encoded, encapsulated content, without a local Apple trust store.
     content = attributes.get("profileContent")
@@ -136,7 +136,7 @@ def embedded_signer_serials(attributes):
     ent = profile["Entitlements"]
     if profile.get("TeamIdentifier") != [team] or ent.get("com.apple.developer.team-identifier") != team:
         raise ValueError("unexpected signing team")
-    if ent.get("application-identifier") != team + "." + BUNDLE_ID:
+    if ent.get("application-identifier") != team + "." + bundle:
         raise ValueError("unexpected application identifier")
     expires = profile.get("ExpirationDate")
     if not isinstance(expires, datetime.datetime) or expires.replace(tzinfo=datetime.timezone.utc) <= datetime.datetime.now(datetime.timezone.utc):
@@ -144,6 +144,10 @@ def embedded_signer_serials(attributes):
     if ("ProvisionedDevices" in profile or profile.get("ProvisionsAllDevices", False) is not False
             or ent.get("get-task-allow", False) is not False or ent.get("beta-reports-active") is not True):
         raise ValueError("profile lacks App Store distribution grants")
+    return profile
+
+
+def profile_certificate_serials(profile):
     leaves = profile.get("DeveloperCertificates")
     if not isinstance(leaves, list) or not 1 <= len(leaves) <= 50:
         raise ValueError("missing or excessive number of developer certificates")
@@ -163,6 +167,10 @@ def embedded_signer_serials(attributes):
     if len(set(serials)) != len(serials):
         raise ValueError("duplicate developer certificate serial")
     return serials
+
+
+def embedded_signer_serials(attributes):
+    return profile_certificate_serials(verified_store_profile(attributes, BUNDLE_ID))
 
 
 def report_linked_signer(profile_id, linkage, certificates):

@@ -230,6 +230,83 @@ class DistributionProfileTests(unittest.TestCase):
             with self.subTest(certificates=certificates, serial=serial, expected=expected), self.assertRaises(ValueError):
                 check({"DeveloperCertificates": certificates}, leaf, serial, expected)
 
+    def test_original_allowed_serials_pin_the_actual_leaf_and_both_profile_candidates(self):
+        check = share["check_signer"]
+        def serial(der):
+            return {b"used": "A1", b"old": "B2", b"new": "C3"}[der]
+        with patch.dict(check.__globals__, {"certificate_serial": serial}):
+            check({"DeveloperCertificates": [b"used", b"old"]}, b"used", "A1", "a1", "00a1,b2")
+            for certs, expected, allowed in [([b"used", b"new"], "A1", "A1,B2"), ([b"used"], "B2", "A1,B2"),
+                                            ([b"used"], "", "A1,B2"), ([b"used"], "A1", "B2"),
+                                            ([b"used"], "A1", "A1,"), ([b"used"], "A1", "GG")]:
+                with self.subTest(certs=certs, expected=expected, allowed=allowed), self.assertRaises(ValueError):
+                    check({"DeveloperCertificates": certs}, b"used", "A1", expected, allowed)
+
+    def test_explicit_profile_issue_only_posts_once_and_verifies_exact_bundle_and_certificate(self):
+        module = runpy.run_path(str(Path(__file__).with_name("ios-profile-issuance.py")))
+        issue = module["issue"]
+        cert_id, bundle_id = "APPLESIGN1", "APPLEBUND1"
+        uuid = "11111111-1111-4111-a111-111111111111"
+        name = f"Vapor {share['SHARE']} App Store {cert_id}"
+        record = {"type": "profiles", "id": "profile", "attributes": {"profileContent": "fixture", "uuid": uuid,
+                  "name": name, "profileState": "ACTIVE", "profileType": "IOS_APP_STORE"}}
+        saved = []
+        writes = []
+
+        def provider(path, method="GET", body=None, **kwargs):
+            url = urlsplit(path)
+            if method == "POST":
+                self.assertEqual(path, "/v1/profiles")
+                self.assertIs(kwargs.get("retry"), False)
+                self.assertEqual(body["data"]["relationships"], {"bundleId": {"data": {"type": "bundleIds", "id": bundle_id}},
+                                 "certificates": {"data": [{"type": "certificates", "id": cert_id}]}})
+                self.assertEqual(body["data"]["attributes"], {"name": name, "profileType": "IOS_APP_STORE"})
+                writes.append(path)
+                saved.append(record)
+                return {"data": {"id": "profile"}}
+            self.assertEqual(method, "GET")
+            if url.path == "/v1/certificates/" + cert_id:
+                self.assertTrue(kwargs.get("missing_ok"))
+                return None
+            if url.path == "/v1/bundleIds":
+                self.assertEqual(parse_qs(url.query)["filter[identifier]"], [share["SHARE"]])
+                return {"data": [{"id": bundle_id, "type": "bundleIds", "attributes": {"identifier": share["SHARE"]}}]}
+            self.assertEqual(url.path, "/v1/bundleIds/" + bundle_id + "/profiles")
+            return {"data": saved}
+
+        grants = share["entitlements"](True) | {"application-identifier": team + "." + share["SHARE"],
+                                                 "com.apple.developer.team-identifier": team, "beta-reports-active": True}
+        receipt = {"TeamIdentifier": [team], "Entitlements": grants, "DeveloperCertificates": [b"fixture"]}
+        def verified(attrs, identifier):
+            self.assertEqual(attrs, record["attributes"])
+            self.assertEqual(identifier, share["SHARE"])
+            return receipt
+
+        with patch.dict(issue.__globals__, {"api": provider}), patch.dict(module["apple"], {
+            "verified_store_profile": verified, "profile_certificate_serials": lambda _p: ["A1"]
+        }), redirect_stdout(io.StringIO()):
+            issue("share", cert_id, "A1", "A1,B2")
+            issue("share", cert_id, "A1", "A1,B2")
+            with self.assertRaisesRegex(ValueError, "not bound"):
+                issue("share", cert_id, "B2", "A1,B2")
+            grants[share["GROUPS"]] = ["unrelated"]
+            with self.assertRaisesRegex(ValueError, "entitlement"):
+                issue("share", cert_id, "A1", "A1,B2")
+        self.assertEqual(writes, ["/v1/profiles"])
+
+    def test_nested_code_and_its_app_share_the_same_leaf_even_without_an_explicit_pin(self):
+        import plistlib
+
+        verify = share["verify"]
+        sample = plistlib.dumps({"DeveloperCertificates": [b"extension", b"app"]})
+        common = {"validate": lambda *args: None, "validate_profile": lambda *args: None}
+        with patch.dict(verify.__globals__, common), patch("subprocess.run"), patch("subprocess.check_output", return_value=sample):
+            with patch.dict(verify.__globals__, {"signed_leaf": lambda p: (b"app", "FA")}), redirect_stdout(io.StringIO()):
+                verify(Path("/fixture/Vapor.app"))
+            distinct = lambda path: (b"extension", "EA") if path.suffix == ".appex" else (b"app", "FA")
+            with patch.dict(verify.__globals__, {"signed_leaf": distinct}), redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
+                verify(Path("/fixture/Vapor.app"))
+
     def test_store_profiles_and_signed_roles(self):
         for extension, identifier in [(False, share["APP"]), (True, share["SHARE"])]:
             ent = dict(share["entitlements"](extension), **{"application-identifier": team + "." + identifier,

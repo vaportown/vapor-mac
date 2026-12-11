@@ -6,6 +6,19 @@ on:
         description: Existing distribution certificate serial in hexadecimal to require for the exported signatures and profiles
         required: false
         type: string
+      allowed_certificate_serials:
+        description: Comma-separated public certificate serials from the verified pre-change app profile
+        required: false
+        type: string
+      profile_target:
+        description: Issue a named App Store profile for this target using the selected existing certificate
+        type: choice
+        default: none
+        options: [none, share, app]
+      existing_certificate_id:
+        description: Apple resource ID of the selected existing distribution certificate, for profile issuance
+        required: false
+        type: string
       inventory_only:
         description: Inspect both registrations, profile counts and the main app's active signing certificate ID and serial
         type: boolean
@@ -31,8 +44,29 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
         run: python3 scripts/ios-testflight.py share-inventory
+  issue:
+    if: github.ref == 'refs/heads/main' && !inputs.inventory_only && (inputs.profile_target == 'share' || inputs.profile_target == 'app')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: ios-testflight
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          persist-credentials: false
+      - name: Issue and verify a profile bound to an existing certificate
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          TARGET: ${{ inputs.profile_target }}
+          CERT_ID: ${{ inputs.existing_certificate_id }}
+          EXPECTED_SERIAL: ${{ inputs.expected_certificate_serial }}
+          ALLOWED_SERIALS: ${{ inputs.allowed_certificate_serials }}
+        run: |
+          python3 scripts/ios-profile-issuance.py --target "$TARGET" --certificate-id "$CERT_ID" \
+            --expected-serial "$EXPECTED_SERIAL" --allowed-serials "$ALLOWED_SERIALS"
   qualify:
-    if: github.ref == 'refs/heads/main' && !inputs.inventory_only
+    if: github.ref == 'refs/heads/main' && !inputs.inventory_only && (inputs.profile_target == 'none' || !inputs.profile_target)
     # cost-lint: native-surface — Xcode exports and verifies both iOS distribution bundles.
     runs-on: macos-26
     timeout-minutes: 20
@@ -77,7 +111,9 @@ jobs:
       - name: Verify both distribution profile grants and signing certificates
         env:
           EXPECTED_SERIAL: ${{ inputs.expected_certificate_serial }}
+          ALLOWED_SERIALS: ${{ inputs.allowed_certificate_serials }}
         run: |
           set -euo pipefail
           ditto -x -k "$RUNNER_TEMP/share-export/Vapor.ipa" "$RUNNER_TEMP/share-unpacked"
-          python3 scripts/ios-share-profile.py verify "$RUNNER_TEMP/share-unpacked/Payload/Vapor.app" --expected-serial "$EXPECTED_SERIAL"
+          python3 scripts/ios-share-profile.py verify "$RUNNER_TEMP/share-unpacked/Payload/Vapor.app" \
+            --expected-serial "$EXPECTED_SERIAL" --allowed-serials "$ALLOWED_SERIALS"
