@@ -4,6 +4,7 @@
 import AppKit
 import SwiftUI
 import XCTest
+@testable import VaporApp
 @testable import VaporMacCore
 @testable import VaporUI
 
@@ -44,7 +45,7 @@ private actor FormFixtureHost {
         return record
     }
     nonisolated func access(surface: String = "mac") -> NotificationFormAccess {
-        NotificationFormAccess(host: "fixture", mountID: "device-" + surface, surface: surface,
+        NotificationFormAccess(host: "fixture", mountID: "device-" + surface, surface: surface, receiptKey: { _ in String(repeating: "c", count: 32) },
                                show: { try await self.show($0) }, answer: { try await self.answer($0, $1) })
     }
 }
@@ -74,16 +75,7 @@ final class NotificationFormTests: XCTestCase {
         XCTAssertEqual((persisted.values.first as? Data)?.count, 32)
     }
 
-    func testMountedMacFormReviewsExactMissionThenConfirmsOneAnswer() async throws {
-        let fixture = try FormFixtureHost(FormFixture.record())
-        let root = NotificationFormView(access: fixture.access(), notificationID: requestID)
-            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
-        let rect = NSRect(x: 0, y: 0, width: 395, height: 570)
-        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
-        let hosting = NSHostingView(rootView: root)
-        window.contentView = hosting
-        hosting.frame = rect
-        defer { window.contentView = nil }
+    private func control(_ identifier: String, in hosting: NSView) async throws -> NSObject {
         func find(_ identifier: String) -> NSObject? {
             var seen = Set<ObjectIdentifier>()
             func visit(_ item: NSObject) -> NSObject? {
@@ -98,20 +90,52 @@ final class NotificationFormTests: XCTestCase {
             }
             return visit(hosting)
         }
-        func wait(_ identifier: String) async throws -> NSObject {
-            let until = ContinuousClock.now + .seconds(4)
-            while ContinuousClock.now < until {
-                hosting.layoutSubtreeIfNeeded()
-                if let node = find(identifier) { return node }
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            return try XCTUnwrap(find(identifier), identifier)
+        let until = ContinuousClock.now + .seconds(4)
+        while ContinuousClock.now < until {
+            hosting.layoutSubtreeIfNeeded()
+            if let node = find(identifier) { return node }
+            try await Task.sleep(for: .milliseconds(20))
         }
+        return try XCTUnwrap(find(identifier), identifier)
+    }
+
+    func testMountedListOpensOlderHostPageWithItsStableCursor() async throws {
+        let access = NotificationFormAccess(host: "fixture", mountID: "mac", surface: "mac",
+            receiptKey: { _ in String(repeating: "d", count: 32) }, list: { before in
+                let id = before == nil ? "ntf_newest" : "ntf_oldest"
+                guard before == nil || before == "ntf_newest" else { throw CocoaError(.fileReadCorruptFile) }
+                var page: [String: Any] = ["needs_you": 2, "items": [["id": id, "title": "Synthetic question", "updated": "2026-12-11T00:00:00.000Z"]]]
+                if before == nil { page["next_before"] = id }
+                return try JSONDecoder().decode(NotificationFormList.self, from: JSONSerialization.data(withJSONObject: page))
+            }, show: { try FormFixture.record(id: $0) }, answer: { _, _ in throw CocoaError(.userCancelled) })
+        let root = NeedsYouForms(access: access).environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
+        let rect = NSRect(x: 0, y: 0, width: 440, height: 430)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        let hosted = NSHostingView(rootView: root)
+        window.contentView = hosted
+        hosted.frame = rect
+        defer { window.contentView = nil }
+        _ = try await control("notification-row-ntf_newest", in: hosted)
+        let older = try await control("notification-forms-older", in: hosted)
+        XCTAssertTrue((older as AnyObject).accessibilityPerformPress?() == true)
+        _ = try await control("notification-row-ntf_oldest", in: hosted)
+    }
+
+    func testMountedMacFormReviewsExactMissionThenConfirmsOneAnswer() async throws {
+        let fixture = try FormFixtureHost(FormFixture.record())
+        let root = NotificationFormView(access: fixture.access(), notificationID: requestID)
+            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
+        let rect = NSRect(x: 0, y: 0, width: 395, height: 570)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        let hosting = NSHostingView(rootView: root)
+        window.contentView = hosting
+        hosting.frame = rect
+        defer { window.contentView = nil }
         for id in ["notification-form-option-0", "notification-form-choose"] {
-            let control = try await wait(id)
+            let control = try await control(id, in: hosting)
             XCTAssertTrue((control as AnyObject).accessibilityPerformPress?() == true)
         }
-        let recipient = try await wait("notification-form-recipient")
+        let recipient = try await control("notification-form-recipient", in: hosting)
         let witness = ["accessibilityLabel", "accessibilityValue"].compactMap { name -> String? in
             let selector = NSSelectorFromString(name)
             guard recipient.responds(to: selector) else { return nil }
@@ -120,9 +144,9 @@ final class NotificationFormTests: XCTestCase {
         XCTAssertTrue(witness.contains("fixture-mission"))
         let before = await fixture.writes
         XCTAssertEqual(before, [])
-        let confirm = try await wait("notification-form-confirm")
+        let confirm = try await control("notification-form-confirm", in: hosting)
         XCTAssertTrue((confirm as AnyObject).accessibilityPerformPress?() == true)
-        _ = try await wait("notification-form-disposition")
+        _ = try await control("notification-form-disposition", in: hosting)
         let after = await fixture.writes
         XCTAssertEqual(after.count, 1)
     }

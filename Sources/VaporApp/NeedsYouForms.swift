@@ -17,17 +17,23 @@ extension PoolStore {
         return Self.localNotificationForms(host: host)
     }
 
-    static func localNotificationForms(host: String) -> NotificationFormAccess {
-        struct Host: Encodable { let host_id: String }
+    static func localNotificationForms(
+        host: String,
+        receiptKey: @escaping @Sendable (Data) -> String = { NotificationFormAccess.deviceReceiptKey(defaults: .standard)($0) },
+        run: @escaping @Sendable ([String], Data) async throws -> Data = { arguments, body in
+            try await CloudHostLinker.runInstalledCLI(arguments: arguments, input: body, endpoint: .defaultLocal)
+        }
+    ) -> NotificationFormAccess {
+        struct Host: Encodable { let host_id: String; var before: String? }
         let binding = Host(host_id: host)
         @Sendable func read<T: Decodable & Sendable>(_ args: [String], _ body: Data, as type: T.Type) async throws -> T {
-            let bytes = try await CloudHostLinker.runInstalledCLI(arguments: ["notification", "form"] + args + ["--stdin"],
-                                                                   input: body, endpoint: .defaultLocal)
+            let bytes = try await run(["notification", "form"] + args + ["--stdin"], body)
             guard bytes.count <= 96 * 1024 else { throw CocoaError(.fileReadCorruptFile) }
             return try JSONDecoder().decode(type, from: bytes)
         }
-        return NotificationFormAccess(host: host, mountID: host, surface: "mac", receiptKey: { bytes in NotificationFormAccess.deviceReceiptKey(defaults: .standard)(bytes) }, list: {
-            try await read(["list"], JSONEncoder().encode(binding), as: NotificationFormList.self)
+        return NotificationFormAccess(host: host, mountID: host, surface: "mac", receiptKey: receiptKey, list: { before in
+            guard before.map(NotificationFormRecord.validID) ?? true else { throw CocoaError(.fileReadCorruptFile) }
+            return try await read(["list"], JSONEncoder().encode(Host(host_id: host, before: before)), as: NotificationFormList.self)
         }, show: { id in
             guard NotificationFormRecord.validID(id) else { throw CocoaError(.fileReadCorruptFile) }
             return try await read(["show", id], JSONEncoder().encode(binding), as: NotificationFormRecord.self)
@@ -50,6 +56,7 @@ struct NeedsYouForms: View {
     @State private var listed: NotificationFormList?
     @State private var unavailable = false
     @State private var selected: String?
+    @State private var before: String?
     @State private var refresh = UUID()
     @State private var scroll = VaporScrollController()
 
@@ -64,8 +71,7 @@ struct NeedsYouForms: View {
                 Button("All requests") { self.selected = nil; clear() }
                 NotificationFormView(access: access, notificationID: selected)
             } else if let listed {
-                if listed.items.isEmpty { Text("No requests in the latest host records.") }
-                if listed.limited { Text("Showing requests from the latest 32 records.").foregroundStyle(VaporTheme.inkMuted) }
+                if listed.items.isEmpty { Text("No open requests on this page.") }
                 VaporSmoothScrollView(controller: scroll) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(listed.items) { item in
@@ -80,7 +86,16 @@ struct NeedsYouForms: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else { Text(unavailable ? "Requests unavailable." : "Checking the host…") }
-            if selected == nil { Button("Refresh") { clear() } }
+            if selected == nil {
+                HStack {
+                    Button("Refresh") { clear() }
+                    if before != nil { Button("Newest requests") { before = nil; clear() } }
+                    if let next = listed?.next_before, NotificationFormRecord.validID(next) {
+                        Button("Older requests") { before = next; clear() }
+                            .accessibilityIdentifier("notification-forms-older")
+                    }
+                }
+            }
         }.padding(12).frame(minWidth: 280, idealWidth: 440, minHeight: 220, idealHeight: 430)
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
         .task(id: refresh) {
@@ -88,7 +103,7 @@ struct NeedsYouForms: View {
             let key = refresh
             while !Task.isCancelled {
                 do {
-                    let current = try await list()
+                    let current = try await list(before)
                     guard key == refresh, !Task.isCancelled else { return }
                     listed = current
                     unavailable = false

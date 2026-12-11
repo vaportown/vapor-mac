@@ -14,13 +14,13 @@ public struct NotificationFormAccess: Sendable {
     /// Stable for one authenticated connection or exact paired grant generation.
     public let mountID: String
     public let surface: String
-    public let list: (@Sendable () async throws -> NotificationFormList)?
+    public let list: (@Sendable (String?) async throws -> NotificationFormList)?
     public let show: @Sendable (String) async throws -> NotificationFormRecord
     public let answer: @Sendable (String, NotificationFormSubmission) async throws -> NotificationFormRecord
 
     public init(host: String, mountID: String, surface: String,
-                receiptKey: @escaping @Sendable (Data) -> String = { _ in UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "") },
-                list: (@Sendable () async throws -> NotificationFormList)? = nil,
+                receiptKey: @escaping @Sendable (Data) -> String,
+                list: (@Sendable (String?) async throws -> NotificationFormList)? = nil,
                 show: @escaping @Sendable (String) async throws -> NotificationFormRecord,
                 answer: @escaping @Sendable (String, NotificationFormSubmission) async throws -> NotificationFormRecord) {
         self.host = host
@@ -79,7 +79,7 @@ public struct NotificationFormList: Decodable, Sendable {
     }
     public let items: [Item]
     public let needs_you: Int
-    public let limited: Bool
+    public let next_before: String?
 }
 
 public struct NotificationFormRecord: Decodable, Sendable {
