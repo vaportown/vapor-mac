@@ -57,6 +57,8 @@ final class PluginPanelPaletteTests: XCTestCase {
             XCTAssertEqual(last, expected)
         }
         try await observe("document.querySelector('#caption')?.tagName", expected: "INPUT")
+        let viewport = try await web.evaluateJavaScript("document.head.querySelector('meta[name=viewport]')?.content ?? ''")
+        XCTAssertEqual(viewport as? String, "width=device-width, initial-scale=1")
         let page = try XCTUnwrap(web.url)
         let palette = VaporAppearanceModel.shared.preference.palette
         let ink = "getComputedStyle(document.documentElement).getPropertyValue('--vapor-ink-primary').trim()"
