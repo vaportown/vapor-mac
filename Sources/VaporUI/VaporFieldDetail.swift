@@ -25,6 +25,7 @@ final class FieldForumReading {
     var thread: String?
     var question: String?
     var filter = ""
+    var passagesFromSession = false
 
     init(_ subject: FieldSubject, mode: RelayConnectionMode?) {
         self.subject = subject
@@ -32,7 +33,10 @@ final class FieldForumReading {
     }
 
     func matches(_ record: FieldSubject?, mode: RelayConnectionMode?) -> Bool {
-        record == subject && mode == self.mode
+        guard let record, mode == self.mode, record.kind == subject.kind else { return false }
+        return record.id.utf8.elementsEqual(subject.id.utf8)
+            && record.project.utf8.elementsEqual(subject.project.utf8)
+            && record.host.map { Data($0.utf8) } == subject.host.map { Data($0.utf8) }
     }
 }
 
@@ -157,7 +161,7 @@ private struct ProjectForumPanel: View {
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
                 #if os(macOS)
-                if let quoteAccess, quoteAccess.host == reading.subject.host, reading.snapshot != nil {
+                if let quoteAccess, quoteAccess.matches(reading.subject), reading.snapshot != nil {
                     Button(showPassages ? "Read Forum" : "Saved passages") { opened = nil; showPassages.toggle() }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
@@ -168,9 +172,10 @@ private struct ProjectForumPanel: View {
             VaporHairline(subtle: true)
             if let snapshot = reading.snapshot {
                 #if os(macOS)
-                if let quoteAccess, quoteAccess.host == reading.subject.host {
+                if let quoteAccess, quoteAccess.matches(reading.subject) {
                     if showPassages, let opened, let post = snapshot.posts.first(where: { $0.id == opened.selection.postId && $0.threadId == opened.selection.threadId }) {
                         FieldPassageContext(subject: reading.subject, post: post, quote: opened, access: quoteAccess,
+                                            fromThisSession: reading.passagesFromSession,
                                             back: { self.opened = nil }, thread: {
                             reading.filter = ""
                             reading.thread = post.threadId
@@ -179,6 +184,7 @@ private struct ProjectForumPanel: View {
                         }).modifier(FieldQuoteVisibility()).padding(.horizontal, 12).id(opened.id)
                     } else if showPassages {
                         FieldSavedPassages(subject: reading.subject, access: quoteAccess, snapshot: snapshot,
+                                           fromSession: $reading.passagesFromSession,
                                            open: { opened = $0 }).modifier(FieldQuoteVisibility()).padding(.horizontal, 12)
                     } else {
                         VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $reading.thread, filter: $reading.filter,

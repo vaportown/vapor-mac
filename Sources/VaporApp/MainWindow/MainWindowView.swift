@@ -28,8 +28,8 @@ struct MainWindowView: View {
               !store.state.subscriptionRequired, let features = store.daemonFeatures,
               features.features.contains("local-forum-quotes-v1"), let host = features.host,
               store.state.hosts.count == 1, store.state.hosts[0].online,
-              store.state.hosts[0].hostId == host else { return nil }
-        return FieldQuoteAccess(host: host) { operation, payload in
+              store.state.hosts[0].hostId.utf8.elementsEqual(host.utf8) else { return nil }
+        return FieldQuoteAccess(host: host, supportsOriginSession: features.features.contains("local-forum-quotes-origin-session-v1")) { operation, payload in
             try await CloudHostLinker.runInstalledCLI(arguments: ["field", "quotes", operation.rawValue, "--stdin"],
                                                       input: payload, endpoint: .defaultLocal)
         }
