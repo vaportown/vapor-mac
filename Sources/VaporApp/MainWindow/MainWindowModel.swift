@@ -145,6 +145,31 @@ final class MainWindowModel {
         chosenGridWidth = (defaults?.object(forKey: Self.gridWidthKey) as? NSNumber)?.doubleValue
     }
 
+    struct TableEditReview: Equatable {
+        let before: SessionTableLayout
+        let after: SessionTableLayout
+    }
+
+    func reviewTableEdit(_ proposal: SessionTableLayout.Proposal) -> TableEditReview? {
+        // Separate windows can have different cached models but share the same defaults.
+        if let defaults = layoutDefaults {
+            guard let current = SessionTableLayout.load(defaults.object(forKey: Self.tableColumnsKey)) else {
+                canEditSessionTable = false
+                return nil
+            }
+            sessionTableLayout = current
+            canEditSessionTable = true
+        }
+        guard canEditSessionTable else { return nil }
+        return .init(before: sessionTableLayout, after: proposal.applying(to: sessionTableLayout))
+    }
+
+    func applyTableEdit(_ proposal: SessionTableLayout.Proposal, reviewed: TableEditReview) -> Bool {
+        guard let current = reviewTableEdit(proposal), current == reviewed, current.before != current.after else { return false }
+        saveSessionTableLayout(current.after)
+        return canEditSessionTable && sessionTableLayout == current.after
+    }
+
     func saveSessionTableLayout(_ layout: SessionTableLayout) {
         guard canEditSessionTable, let valid = layout.validated else { return }
         guard SessionTableLayout.load(layoutDefaults?.object(forKey: Self.tableColumnsKey)) != nil else {

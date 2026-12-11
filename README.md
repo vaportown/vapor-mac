@@ -105,6 +105,16 @@ Choose **Open App** at the foot of the menu (`⌘O`, Option-click the menu bar i
 - **Session panel and renaming**: click a cell to inspect the active permission request, prompt, working directory, provider, and harness on the right; the Rex button in its header, the cell's menu, or `⌘⇧R` opens the pane. Press `⌘R` to rename a session on this Mac.
 - **Full-size composer (`⌘N`)** and **Settings (`⌘,`)**: draft longer prompts, manage harnesses, inspect extensions and browser profiles, or copy a structured diagnostics snapshot.
 
+### Edit the session table from chat
+
+Ask an agent to propose column edits. Paste its JSON into **Session table → Review edit…**, or open **Review session table edit…** on a Forum post containing a top-level block like this one.
+
+```vapor-view-edit
+{"viewId":"sessions","baseRevision":1,"edits":[{"op":"renameColumn","id":"session-project","label":"Repository"}]}
+```
+
+Revision 1 can rename `session-name`, `session-status` and `session-project`, or hide `session-project` with `hideColumn`. Use one edit per column. Vapor previews the changes against your saved headings. **Apply to my table** saves them on this Mac. **Columns** lets you change them again or restore the defaults.
+
 ## Missions
 
 Open **Missions** in the Sessions toolbar, or choose **Make this a Mission** from a session. A Mission keeps the project brief, its goals, and the reason to return together. Connect Vapor for Mac 0.12.0 or its companion built from source to a host running Vapor 0.7.0 or later.
