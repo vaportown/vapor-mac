@@ -24,7 +24,7 @@ public enum PairedNotificationDevice {
         @Sendable func current() throws -> String {
             try Task.checkCancellation()
             guard let now = try tokens.loadIfAvailable(), SHA256.hash(data: Data(now.utf8)) == witness else {
-                throw PairedNotificationError.unavailable
+                throw PairedNotificationError.principalChanged
             }
             return now
         }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import CryptoKit
 import XCTest
 @testable import VaporMacCore
 @testable import VaporUI
@@ -19,6 +20,7 @@ private func locator(device: String = "fixture-iphone") throws -> PairedNotifica
 }
 
 private actor DeviceFixture {
+    var label = "Choose"
     var formID = requestID
     var disposition = "not_applied"
     var loseReply = true
@@ -30,7 +32,7 @@ private actor DeviceFixture {
         let form: [String: Any] = [
             "id": formID, "title": "Choose a synthetic target", "session_id": "existing-fixture",
             "mission_id": "fixture-mission", "updated": stamp, "state": "open",
-            "request": ["answer_path": "mailbox", "actions": [["id":"choose", "label":"Choose", "surfaces":["ios"]]],
+            "request": ["answer_path": "mailbox", "actions": [["id":"choose", "label":label, "surfaces":["ios"]]],
                         "answer": ["kind":"choice", "options":["Storage","Renderer"]]]
         ]
         return try JSONSerialization.data(withJSONObject: form, options: [.sortedKeys])
@@ -50,6 +52,7 @@ private actor DeviceFixture {
         disposition = result
         loseReply = lose
     }
+    func changeLabel() { label = "An edited action" }
     func replaceSource() { formID = "ntf_another" }
 }
 
@@ -58,9 +61,7 @@ private final class StoredReceipt {
     var id: String?
     func access(_ host: DeviceFixture, principal: String = "device-signin") throws -> PairedNotificationAccess {
         try PairedNotificationAccess(locator: locator(), principalWitness: principal, receiptKey: { bytes in
-            // This fixture needs two deterministic, distinct valid receipt IDs.
-            let input = String(decoding: bytes, as: UTF8.self)
-            return String(repeating: input.contains("Renderer") ? "e" : "d", count: 32)
+            SHA256.hash(data: bytes).prefix(16).map { String(format: "%02x", $0) }.joined()
         }, readForm: { try await host.show() }, sendAnswer: { try await host.reply($0) },
            readStatus: { try await host.status($0) }, remembered: { self.id }, remember: { self.id = $0 })
     }
@@ -102,6 +103,54 @@ final class PairedNotificationFormTests: XCTestCase {
         XCTAssertNil(relaunched.form)
         let settled = await host.sent
         XCTAssertEqual(settled, [first.request_id, first.request_id])
+    }
+
+    func testIdentityWithdrawalDuringReceiptLeavesNoPreviousDeviceData() async throws {
+        let id = String(repeating: "a", count: 32)
+        let (entered, entrance) = AsyncStream.makeStream(of: Void.self)
+        let (release, completion) = AsyncStream.makeStream(of: Void.self)
+        defer { entrance.finish(); completion.finish() }
+        let access = try PairedNotificationAccess(
+            locator: locator(), principalWitness: "previous", receiptKey: { _ in id },
+            readForm: { XCTFail("A saved receipt must only read status"); throw PairedNotificationError.unavailable },
+            sendAnswer: { _ in XCTFail("Status must never submit"); throw PairedNotificationError.unavailable },
+            readStatus: { _ in
+                entrance.yield()
+                var resumed = release.makeAsyncIterator()
+                _ = await resumed.next()
+                throw PairedNotificationError.principalChanged
+            }, remembered: { id }, remember: { _ in XCTFail("No write on receipt lookup") }
+        )
+        let screen = PairedNotificationDisplay()
+        let read = Task { await screen.open(access) }
+        var waiting = entered.makeAsyncIterator()
+        _ = await waiting.next()
+        XCTAssertNil(screen.receiptID)
+        XCTAssertNil(screen.shown)
+        completion.yield()
+        await read.value
+        XCTAssertEqual(screen.phase, .unavailable)
+        XCTAssertNil(screen.receiptID)
+        XCTAssertNil(screen.shown)
+    }
+
+    func testRevalidationRetiresChangedInstructionsAtTheSameGeneration() async throws {
+        let host = DeviceFixture()
+        let access = try StoredReceipt().access(host)
+        let display = PairedNotificationDisplay()
+        await display.open(access)
+        let original = try XCTUnwrap(display.form)
+        let pending = try XCTUnwrap(NotificationFormSubmission(record: original, subject: access.subject,
+                                                               action: "choose", value: .single("Storage")))
+        await host.changeLabel()
+        await display.revalidate(access)
+        XCTAssertNil(display.form)
+        XCTAssertEqual(display.phase, .unavailable)
+        await display.submit(pending, access: access)
+        await display.open(access)
+        XCTAssertNil(display.form)
+        let writes = await host.sent
+        XCTAssertTrue(writes.isEmpty)
     }
 
     func testAnotherAnswerAndScopeWithdrawalOnlyReturnAContentFreeDisposition() async throws {

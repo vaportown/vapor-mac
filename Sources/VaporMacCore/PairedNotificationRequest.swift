@@ -55,7 +55,7 @@ public struct PairedNotificationLocator: Decodable, Sendable {
     }
 }
 
-public enum PairedNotificationError: Error { case unavailable }
+public enum PairedNotificationError: Error { case unavailable, principalChanged }
 
 public enum PairedNotificationDisposition: String, Decodable, Sendable {
     case applied, alreadyResolvedElsewhere = "already_resolved_elsewhere", notApplied = "not_applied"
@@ -65,6 +65,7 @@ public enum PairedNotificationDisposition: String, Decodable, Sendable {
 public struct PairedNotificationAccess: Sendable {
     public let locator: PairedNotificationLocator
     public let subject: NotificationAnswerSubject
+    private let formFingerprint: @Sendable (Data) -> String
     private let readForm: @Sendable () async throws -> Data
     private let sendAnswer: @Sendable (Data) async throws -> Data
     private let readStatus: @Sendable (String) async throws -> Data
@@ -79,6 +80,7 @@ public struct PairedNotificationAccess: Sendable {
                 remembered: @escaping @MainActor @Sendable () throws -> String?,
                 remember: @escaping @MainActor @Sendable (String) throws -> Void) {
         self.locator = locator
+        self.formFingerprint = receiptKey
         subject = NotificationAnswerSubject(host: locator.host_id, mountID: locator.scope + "|" + principalWitness, surface: "ios", receiptKey: receiptKey)
         self.readForm = readForm
         self.sendAnswer = sendAnswer
@@ -89,17 +91,24 @@ public struct PairedNotificationAccess: Sendable {
 
     public struct Shown: Sendable {
         public let form: NotificationFormRecord
-        public let wire: Data
+        public let fingerprint: String
     }
     public func show() async throws -> Shown {
         let data = try await readForm()
         guard data.count <= 96 * 1024 else { throw PairedNotificationError.unavailable }
         let form = try JSONDecoder().decode(NotificationFormRecord.self, from: data)
         guard form.id == locator.notification_id, form.updated == locator.seen_updated,
-              form.resolution == nil, form.state != .resolved, !form.actions(for: "ios").isEmpty else {
+              form.resolution == nil, form.state != .resolved, !form.actions(for: "ios").isEmpty,
+              (form.request?.answer?.options?.count ?? 0) <= 8 else {
             throw PairedNotificationError.unavailable
         }
-        return Shown(form: form, wire: data)
+        // Only admitted display fields participate. Reserializing identical fields in another
+        // key order preserves the review; an edited option under the same timestamp retires it.
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        var identity = Data("vapor.paired-notification-form.v1\u{0}".utf8)
+        identity.append(try encoder.encode(form))
+        return Shown(form: form, fingerprint: formFingerprint(identity))
     }
 
     public func admits(_ submission: NotificationFormSubmission, reviewed: NotificationFormRecord) -> Bool {

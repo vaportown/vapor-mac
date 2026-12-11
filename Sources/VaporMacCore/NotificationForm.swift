@@ -94,21 +94,21 @@ public struct NotificationFormList: Decodable, Sendable {
     public let next_before: String?
 }
 
-public struct NotificationFormRecord: Decodable, Sendable {
-    public enum State: String, Decodable, Sendable { case open, acknowledged, resolved }
-    public struct Request: Decodable, Sendable {
-        public struct Action: Decodable, Sendable {
+public struct NotificationFormRecord: Codable, Sendable {
+    public enum State: String, Codable, Sendable { case open, acknowledged, resolved }
+    public struct Request: Codable, Sendable {
+        public struct Action: Codable, Sendable {
             public let id: String
             public let label: String
             public let surfaces: [String]?
         }
-        public struct Answer: Decodable, Sendable { public let kind: String; public let options: [String]? }
+        public struct Answer: Codable, Sendable { public let kind: String; public let options: [String]? }
         public let answer: Answer?
         public let actions: [Action]
         public let answer_path: String
         public let expires: String?
     }
-    public struct Resolution: Decodable, Sendable {
+    public struct Resolution: Codable, Sendable {
         public let reason: String
         public let action: String?
         public let text: String?

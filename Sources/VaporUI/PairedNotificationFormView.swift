@@ -16,14 +16,35 @@ final class PairedNotificationDisplay {
     private(set) var differentAnswer = false
     private var epoch = UUID()
     private var scope: String?
+    private var originalFingerprint: String?
+    private var formWithdrawn = false
 
     func clear() {
         epoch = UUID()
         scope = nil
+        originalFingerprint = nil
+        formWithdrawn = false
         shown = nil
         receiptID = nil
         differentAnswer = false
         phase = .checking
+    }
+
+    private func present(_ latest: PairedNotificationAccess.Shown) {
+        guard !formWithdrawn, originalFingerprint == nil || originalFingerprint == latest.fingerprint else {
+            formWithdrawn = true
+            shown = nil
+            phase = .unavailable
+            return
+        }
+        originalFingerprint = latest.fingerprint
+        shown = latest
+        phase = .ready
+    }
+
+    private func retirePrincipal() {
+        clear()
+        phase = .unavailable
     }
 
     /// Opening or refreshing consults the current record or prior receipt. It performs no write.
@@ -46,9 +67,10 @@ final class PairedNotificationDisplay {
                 receiptID = nil
                 let latest = try await access.show()
                 guard current == epoch, !Task.isCancelled else { return }
-                shown = latest
-                phase = .ready
+                present(latest)
             }
+        } catch PairedNotificationError.principalChanged {
+            if current == epoch { retirePrincipal() }
         } catch {
             guard current == epoch, !Task.isCancelled else { return }
             shown = nil
@@ -62,7 +84,9 @@ final class PairedNotificationDisplay {
         do {
             let fresh = try await access.show()
             guard current == epoch, !Task.isCancelled, phase == .ready else { return }
-            shown = fresh
+            present(fresh)
+        } catch PairedNotificationError.principalChanged {
+            if current == epoch { retirePrincipal() }
         } catch {
             guard current == epoch, !Task.isCancelled, phase == .ready else { return }
             shown = nil
@@ -78,9 +102,10 @@ final class PairedNotificationDisplay {
         do {
             let fresh = try await access.show()
             guard current == epoch, !Task.isCancelled else { return }
-            shown = fresh
             differentAnswer = false
-            phase = .ready
+            present(fresh)
+        } catch PairedNotificationError.principalChanged {
+            if current == epoch { retirePrincipal() }
         } catch {
             guard current == epoch, !Task.isCancelled else { return }
             shown = nil
@@ -96,6 +121,9 @@ final class PairedNotificationDisplay {
         do {
             // A locked or full store blocks the attempt. Recovery needs only this opaque ID.
             try access.remember(input.request_id)
+        } catch PairedNotificationError.principalChanged {
+            retirePrincipal()
+            return
         } catch {
             phase = .unavailable
             shown = nil
@@ -110,6 +138,8 @@ final class PairedNotificationDisplay {
             guard current == epoch, !Task.isCancelled else { return }
             if reply == .unavailable { receiptID = nil }
             phase = .receipt(reply)
+        } catch PairedNotificationError.principalChanged {
+            if current == epoch { retirePrincipal() }
         } catch {
             guard current == epoch, !Task.isCancelled else { return }
             phase = .receipt(.outcomeUnknown)
@@ -147,7 +177,7 @@ private struct PairedNotificationContent: View {
                     if display.differentAnswer { Text("Re-enter the original answer to retry this receipt.") }
                     NotificationAnswerControls(subject: access.subject, deviceID: access.locator.device_id, record: form) { input in
                         work = Task { await display.submit(input, access: access) }
-                    }.id(display.shown?.wire)
+                    }.id(display.shown?.fingerprint)
                 } else {
                     Text(status).accessibilityIdentifier("paired-notification-status")
                     if let id = display.receiptID { Text("Receipt " + id).font(VaporFont.regular(11)) }
