@@ -1,0 +1,1 @@
+- Open a reviewed Sessions view in a separate Mac window with `Vapor --sessions-view [PROFILE]`. Save a row reference and reopen its current, authorized revision, including after it moves to another page.

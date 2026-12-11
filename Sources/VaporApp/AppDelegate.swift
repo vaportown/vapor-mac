@@ -132,6 +132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     static func main() {
+        if let launch = ScopedSessionsLaunch(arguments: CommandLine.arguments) {
+            ScopedSessionsWindow.run(launch)
+            return
+        }
         if CommandLine.arguments.dropFirst().first == SelectedPDFPreview.launchFlag {
             guard CommandLine.arguments.count == 3, let size = SelectedPDFPreview.Size(rawValue: CommandLine.arguments[2]) else { exit(2) }
             exit(SelectedPDFPreview.drawFirstPage(size: size) ? 0 : 1)
