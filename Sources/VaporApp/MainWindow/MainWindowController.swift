@@ -59,7 +59,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     /// equivalents are tried before a text field sees the key, so a command that is not
     /// valid must say so or it would take Command-Delete and Command-R from the field.
     func canPerform(_ command: SessionCommand) -> Bool {
-        guard isKey, model.pane == .sessions, let task = model.selectedTask(store) else { return false }
+        guard isKey, !model.showsSessionTable, model.pane == .sessions, let task = model.selectedTask(store) else { return false }
         switch command {
         case .open: return SessionActions.canOpenInRex(task)
         case .rename: return model.renamingTaskId == nil
@@ -71,7 +71,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     enum SessionCommand { case open, rename, archive, pin }
 
     /// Cell size and the archive switch act on the grid, not on a field being typed in.
-    var canChangeGrid: Bool { isKey && !isEditingText }
+    var canChangeGrid: Bool { isKey && !model.showsSessionTable && !isEditingText }
 
     var isVisible: Bool { window?.isVisible == true }
     var isKey: Bool { window?.isKeyWindow == true }
@@ -82,6 +82,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     func show(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
         let window = self.window ?? makeWindow()
         self.window = window
+        if pane != nil || taskId != nil { model.showsSessionTable = false }
 
         if let taskId, store.visiblePendingDispatches.contains(where: { $0.id == taskId }) {
             // A queued or failed prompt from the menu bar list opens on its own panel.
@@ -365,6 +366,13 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         }
         // The Mission workspace owns its menus and text editing while it covers Sessions.
         if model.showsMissions { return event }
+        if model.showsSessionTable {
+            if event.keyCode == MainWindowKeys.escapeKey && textView?.isEditable != true {
+                model.showsSessionTable = false
+                return nil
+            }
+            return event
+        }
         if model.showsSessionHistory {
             if event.keyCode == MainWindowKeys.escapeKey && textView?.isEditable != true { model.showsSessionHistory = false; return nil }
             return event

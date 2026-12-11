@@ -35,6 +35,12 @@ struct MainWindowView: View {
                         Task { await store.focusTask(task) }
                     }.padding(.top, model.titlebarHeight)
                         .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
+                } else if model.showsSessionTable {
+                    SessionTableView(rows: SessionTableRow.visible(in: store, model: model),
+                                     layout: model.sessionTableLayout, canEdit: model.canEditSessionTable,
+                                     save: model.saveSessionTableLayout,
+                                     close: { model.showsSessionTable = false })
+                        .padding(.top, model.titlebarHeight)
                 } else if model.showsSessionHistory {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) {
                         model.showsSessionHistory = false

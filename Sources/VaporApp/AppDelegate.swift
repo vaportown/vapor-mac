@@ -626,7 +626,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private var selectedSessionInMainWindow: TaskRecord? {
-        guard let controller = mainWindowController, controller.isKey, controller.model.pane == .sessions else {
+        guard let controller = mainWindowController, controller.isKey, !controller.model.showsSessionTable,
+              controller.model.pane == .sessions else {
             return nil
         }
         return controller.model.selectedTask(store)
