@@ -135,7 +135,7 @@ struct IOSReviewedSessions: View {
             do {
                 switch selected.document {
                 case .locator:
-                    let data = try await Task.detached { try Self.read(file) }.value
+                    let data = try await Task.detached { try Self.readLocator(file, admit: Self.admitted) }.value
                     guard !Task.isCancelled, stillCurrent(selected, locator: expected) else { return }
                     try Self.saved.save(token: String(decoding: data, as: UTF8.self))
                     layout = .shipped
@@ -171,7 +171,7 @@ struct IOSReviewedSessions: View {
 
     private enum ReaderError: Error { case unavailable }
 
-    nonisolated private static func read(_ file: URL) throws -> Data {
+    nonisolated static func readLocator(_ file: URL, admit: (Data) -> Data?) throws -> Data {
         let scoped = file.startAccessingSecurityScopedResource()
         defer { if scoped { file.stopAccessingSecurityScopedResource() } }
         guard file.isFileURL else { throw ReaderError.unavailable }
@@ -184,7 +184,12 @@ struct IOSReviewedSessions: View {
         var info = stat()
         guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
               info.st_size > 0, info.st_size <= 4096,
-              let input = try handle.read(upToCount: 4097), let data = admitted(input) else { throw ReaderError.unavailable }
+              let input = try handle.read(upToCount: 4097), input.count == info.st_size,
+              let data = admit(input) else { throw ReaderError.unavailable }
+        var after = stat()
+        guard fstat(fd, &after) == 0, info.st_dev == after.st_dev, info.st_ino == after.st_ino,
+              info.st_size == after.st_size, info.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
+              info.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec else { throw ReaderError.unavailable }
         return data
     }
 

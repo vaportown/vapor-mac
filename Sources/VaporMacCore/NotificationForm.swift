@@ -9,11 +9,10 @@ import CryptoKit
 /// A local person can read the host's bounded list. A paired phone receives one
 /// previously approved notification and has no list operation.
 public struct NotificationFormAccess: Sendable {
-    private let receiptKey: @Sendable (Data) -> String
-    public let host: String
-    /// Stable for one authenticated connection or exact paired grant generation.
-    public let mountID: String
-    public let surface: String
+    public let subject: NotificationAnswerSubject
+    public var host: String { subject.host }
+    public var mountID: String { subject.mountID }
+    public var surface: String { subject.surface }
     public let list: (@Sendable (String?) async throws -> NotificationFormList)?
     public let show: @Sendable (String) async throws -> NotificationFormRecord
     public let answer: @Sendable (String, NotificationFormSubmission) async throws -> NotificationFormRecord
@@ -23,32 +22,11 @@ public struct NotificationFormAccess: Sendable {
                 list: (@Sendable (String?) async throws -> NotificationFormList)? = nil,
                 show: @escaping @Sendable (String) async throws -> NotificationFormRecord,
                 answer: @escaping @Sendable (String, NotificationFormSubmission) async throws -> NotificationFormRecord) {
-        self.host = host
-        self.mountID = mountID
-        self.receiptKey = receiptKey
-        self.surface = surface
+        subject = NotificationAnswerSubject(host: host, mountID: mountID, surface: surface, receiptKey: receiptKey)
         self.list = list
         self.show = show
         self.answer = answer
     }
-    fileprivate func requestID(record: NotificationFormRecord, action: String, value: NotificationChoiceValue?, text: String?) -> String {
-        // The host and device receive the same opaque ID when the person explicitly
-        // re-enters an identical answer to a still-current generation after relaunch.
-        var parts = ["notification.answer.v1", host, mountID, record.id, record.updated, action]
-        switch value {
-        case .single(let option): parts += ["one", option]
-        case .multiple(let options): parts += ["many"] + options
-        case nil: parts += text.map { ["text", $0] } ?? ["action"]
-        }
-        var bytes = Data()
-        for part in parts {
-            var length = UInt64(part.utf8.count).bigEndian
-            withUnsafeBytes(of: &length) { bytes.append(contentsOf: $0) }
-            bytes.append(contentsOf: part.utf8)
-        }
-        return receiptKey(bytes)
-    }
-
     #if canImport(CryptoKit)
     private static let receiptSaltKey = "notificationForm.receiptSalt.v1"
 
@@ -66,6 +44,40 @@ public struct NotificationFormAccess: Sendable {
         return { bytes in HMAC<SHA256>.authenticationCode(for: bytes, using: key).prefix(16).map { String(format: "%02x", $0) }.joined() }
     }
     #endif
+
+}
+
+/// The display identity and receipt-key function carry no read or submit authority.
+public struct NotificationAnswerSubject: Sendable {
+    public let host: String
+    public let mountID: String
+    public let surface: String
+    private let receiptKey: @Sendable (Data) -> String
+
+    public init(host: String, mountID: String, surface: String, receiptKey: @escaping @Sendable (Data) -> String) {
+        self.host = host
+        self.mountID = mountID
+        self.surface = surface
+        self.receiptKey = receiptKey
+    }
+
+    fileprivate func requestID(record: NotificationFormRecord, action: String, value: NotificationChoiceValue?, text: String?) -> String {
+        // The host and device receive the same opaque ID when the person explicitly
+        // re-enters an identical answer to a still-current generation after relaunch.
+        var parts = ["notification.answer.v1", host, mountID, record.id, record.updated, action]
+        switch value {
+        case .single(let option): parts += ["one", option]
+        case .multiple(let options): parts += ["many"] + options
+        case nil: parts += text.map { ["text", $0] } ?? ["action"]
+        }
+        var bytes = Data()
+        for part in parts {
+            var length = UInt64(part.utf8.count).bigEndian
+            withUnsafeBytes(of: &length) { bytes.append(contentsOf: $0) }
+            bytes.append(contentsOf: part.utf8)
+        }
+        return receiptKey(bytes)
+    }
 
 }
 
@@ -168,8 +180,13 @@ public struct NotificationFormSubmission: Encodable, Sendable {
 
     public init?(record: NotificationFormRecord, access: NotificationFormAccess, action: String,
                  value: NotificationChoiceValue? = nil, text: String? = nil, now: Date = Date()) {
-        guard record.actions(for: access.surface, now: now).contains(where: { $0.id == action }),
-              !access.host.isEmpty, access.host.utf8.count <= 256, NotificationFormRecord.validID(record.id) else { return nil }
+        self.init(record: record, subject: access.subject, action: action, value: value, text: text, now: now)
+    }
+
+    public init?(record: NotificationFormRecord, subject: NotificationAnswerSubject, action: String,
+                 value: NotificationChoiceValue? = nil, text: String? = nil, now: Date = Date()) {
+        guard record.actions(for: subject.surface, now: now).contains(where: { $0.id == action }),
+              !subject.host.isEmpty, subject.host.utf8.count <= 256, NotificationFormRecord.validID(record.id) else { return nil }
         let options = Set((record.request?.answer?.options ?? []).map { Data($0.utf8) })
         switch (action, value, text) {
         case ("choose", .single(let selected), nil): guard options.contains(Data(selected.utf8)) else { return nil }
@@ -181,8 +198,8 @@ public struct NotificationFormSubmission: Encodable, Sendable {
         case (_, nil, nil): break
         default: return nil
         }
-        host_id = access.host
-        let key = access.requestID(record: record, action: action, value: value, text: text)
+        host_id = subject.host
+        let key = subject.requestID(record: record, action: action, value: value, text: text)
         guard key.utf8.count == 32, key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
         request_id = key
         seen_updated = record.updated
