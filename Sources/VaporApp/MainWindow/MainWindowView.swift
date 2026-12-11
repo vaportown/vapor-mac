@@ -48,8 +48,7 @@ struct MainWindowView: View {
                         .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
                 } else if model.showsSessionTable {
                     SessionTableView(rows: SessionTableRow.visible(in: store, model: model),
-                                     layout: model.sessionTableLayout, canEdit: model.canEditSessionTable,
-                                     save: model.saveSessionTableLayout,
+                                     model: model,
                                      close: { model.showsSessionTable = false })
                         .padding(.top, model.titlebarHeight)
                 } else if model.showsSessionHistory {
@@ -444,7 +443,12 @@ struct MainWindowView: View {
                     await store.postForumReply(thread: thread, bodyMd: body)
                 },
                 postActions: { post in
-                    AnyView(ForumPostSessionActions(post: post, store: store, menus: overlayCoordinator))
+                    AnyView(VStack(alignment: .leading) {
+                        if let edit = SessionTableLayout.Proposal.inPost(post.bodyMd) {
+                            ForumSessionTableProposal(model: model, proposal: edit).id(post)
+                        }
+                        ForumPostSessionActions(post: post, store: store, menus: overlayCoordinator)
+                    })
                 }
             )
             .id(ForumConnection(mode: store.connectionMode, hostId: store.state.selectedHostId))

@@ -112,28 +112,88 @@ struct SessionTableLayout: Equatable {
         return saved
     }
 
+    struct Proposal: Equatable {
+        private enum Edit: Equatable {
+            case rename(Column, String)
+            case hideProject
+        }
+        private let edits: [Edit]
+
+        fileprivate init?(batch: Any?) {
+            guard let batch = batch as? [String: Any], Set(batch.keys) == ["viewId", "baseRevision", "edits"],
+                  batch["viewId"] as? String == viewID, let number = batch["baseRevision"] as? NSNumber,
+                  CFGetTypeID(number) != CFBooleanGetTypeID(), number == NSNumber(value: revision),
+                  let entries = batch["edits"] as? [[String: String]], entries.count <= Column.allCases.count else { return nil }
+            var parsed: [Edit] = []
+            var seen = Set<Column>()
+            for entry in entries {
+                guard let id = entry["id"], let column = Column(rawValue: id), seen.insert(column).inserted else { return nil }
+                switch entry["op"] {
+                case "renameColumn":
+                    guard Set(entry.keys) == ["op", "id", "label"], let text = entry["label"].flatMap(label) else { return nil }
+                    parsed.append(.rename(column, text))
+                case "hideColumn":
+                    guard Set(entry.keys) == ["op", "id"], column == .project else { return nil }
+                    parsed.append(.hideProject)
+                default: return nil
+                }
+            }
+            edits = parsed
+        }
+
+        init?(json: String) {
+            guard json.utf8.prefix(4097).count <= 4096 else { return nil }
+            let bytes = Data(json.utf8)
+            guard PortableViewJSON.accepts(bytes), let batch = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
+                  let entries = batch["edits"] as? [[String: String]],
+                  entries.allSatisfy({ entry in
+                      guard let original = entry["label"] else { return true }
+                      return label(original)?.utf8.elementsEqual(original.utf8) == true
+                  }) else { return nil }
+            self.init(batch: batch)
+            guard !edits.isEmpty else { return nil }
+        }
+
+        /// Recognize one explicit top-level code block. Quoted examples and nested fences stay prose.
+        static func inPost(_ body: String) -> Self? {
+            guard body.utf8.prefix(16385).count <= 16384, body.contains("```vapor-view-edit") else { return nil }
+            let lines = body.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+            var state = MarkdownLineState.start
+            var start: Int?
+            var found: Self?
+            for (index, line) in lines.enumerated() {
+                let (style, next) = MarkdownLineStyler.style(line, state: state)
+                state = next
+                if style.block == .fenceOpen, style.quoteDepth == 0, line == "```vapor-view-edit" {
+                    guard found == nil else { return nil }
+                    start = index + 1
+                } else if style.block == .fenceClose, let first = start {
+                    guard let proposal = Self(json: lines[first..<index].joined(separator: "\n")) else { return nil }
+                    found = proposal
+                    start = nil
+                }
+            }
+            return start == nil ? found : nil
+        }
+
+        func applying(to current: SessionTableLayout) -> SessionTableLayout {
+            var copy = current
+            for edit in edits {
+                switch edit {
+                case .rename(let column, let text): copy[keyPath: column.heading] = text
+                case .hideProject: copy.showsProject = false
+                }
+            }
+            return copy
+        }
+    }
+
     /// Preserve edits that a newer app wrote. An unreadable preference disables this editor.
     static func load(_ object: Any?) -> Self? {
         guard let object else { return Self() }
         guard let saved = object as? [String: Any], Set(saved.keys).isSubset(of: ["batch", "hiddenProjectHeading"]),
-              let batch = saved["batch"] as? [String: Any], Set(batch.keys) == ["viewId", "baseRevision", "edits"],
-              batch["viewId"] as? String == viewID, let number = batch["baseRevision"] as? NSNumber,
-              CFGetTypeID(number) != CFBooleanGetTypeID(), number == NSNumber(value: revision),
-              let edits = batch["edits"] as? [[String: String]], edits.count <= Column.allCases.count else { return nil }
-        var layout = Self()
-        var seen = Set<Column>()
-        for edit in edits {
-            guard let id = edit["id"], let column = Column(rawValue: id), seen.insert(column).inserted else { return nil }
-            switch edit["op"] {
-            case "renameColumn":
-                guard Set(edit.keys) == ["op", "id", "label"], let value = edit["label"].flatMap(label) else { return nil }
-                layout[keyPath: column.heading] = value
-            case "hideColumn":
-                guard Set(edit.keys) == ["op", "id"], column == .project else { return nil }
-                layout.showsProject = false
-            default: return nil
-            }
-        }
+              let proposal = Proposal(batch: saved["batch"]) else { return nil }
+        var layout = proposal.applying(to: Self())
         if let value = saved["hiddenProjectHeading"] {
             guard !layout.showsProject, let heading = (value as? String).flatMap(label) else { return nil }
             layout.project = heading
@@ -144,10 +204,11 @@ struct SessionTableLayout: Equatable {
 
 struct SessionTableView: View {
     let rows: [SessionTableRow]?
-    let layout: SessionTableLayout
-    let canEdit: Bool
-    let save: (SessionTableLayout) -> Void
+    let model: MainWindowModel
+    private var layout: SessionTableLayout { model.sessionTableLayout }
+    private var canEdit: Bool { model.canEditSessionTable }
     let close: () -> Void
+    @State private var importing = false
     @State private var editing = false
     @State private var draft = SessionTableLayout()
 
@@ -156,7 +217,11 @@ struct SessionTableView: View {
             HStack {
                 Text("Session table").font(VaporFont.bold(15))
                 Spacer()
+                Button("Review edit…") { editing = false; importing.toggle() }
+                    .disabled(!canEdit)
+                    .accessibilityIdentifier("vapor.sessionTable.import")
                 Button("Columns") {
+                    importing = false
                     draft = layout
                     editing.toggle()
                 }
@@ -170,6 +235,8 @@ struct SessionTableView: View {
             .padding(12)
             if !canEdit {
                 Text("This version of Vapor cannot edit your saved columns.").padding(.horizontal, 12)
+            } else if importing {
+                SessionTableProposalReview(model: model, proposal: nil, close: { importing = false })
             } else if editing { editor }
             VaporHairline(subtle: true)
             if let rows, !rows.isEmpty {
@@ -226,7 +293,7 @@ struct SessionTableView: View {
                 Button("Restore defaults") { draft = SessionTableLayout() }
                 Spacer()
                 Button("Cancel") { editing = false }
-                Button("Save") { save(draft); editing = false }
+                Button("Save") { model.saveSessionTableLayout(draft); editing = false }
                     .disabled(draft.validated == nil)
             }
             .buttonStyle(VaporActionButtonStyle(compact: true))
