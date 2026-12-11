@@ -21,6 +21,7 @@ enum IOSPreviewScenario: String, CaseIterable {
     case voiceComposer = "voice-composer"
     case composerKeyboard = "composer-keyboard"
     case pool
+    case forumInlinePanel = "forum-inline-panel"
     case offlineForumEdit = "offline-forum-edit"
     case offlineForumReopened = "offline-forum-reopened"
     case subscriptionExpired = "subscription-expired"
@@ -104,7 +105,7 @@ enum IOSPreview {
         switch scenario {
         case .sessionDetail:
             store.pushTaskId = "studio-review"
-        case .offlineForumEdit, .offlineForumReopened:
+        case .forumInlinePanel, .offlineForumEdit, .offlineForumReopened:
             store.state.selectedHostId = nil
             store.selectedTab = .forum
         case .pool:
@@ -127,7 +128,7 @@ enum IOSPreview {
         case .missionDetail, .missionRecovery, .missionPoolUpdate, .missionAnswerReceived, .missionPassFuel:
             guard let missionReady else { return }
             valid = missionReady && store.selectedTab == .tasks && store.state.selectedHostId == "studio"
-        case .offlineForumEdit, .offlineForumReopened:
+        case .forumInlinePanel, .offlineForumEdit, .offlineForumReopened:
             guard let forumReady else { return }
             valid = forumReady && store.selectedTab == .forum && store.isSignedIn
         case .composerKeyboard:

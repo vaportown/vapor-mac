@@ -39,8 +39,16 @@ private struct VaporScrollDocument<Content: View>: View {
     let relay: VaporScrollHeightRelay
     let environment: EnvironmentValues
 
+    #if os(iOS)
+    // The child UIHostingController owns the accessibility state of its document.
+    @Environment(\.accessibilityEnabled) private var documentAccessibilityEnabled
+    #endif
+
     var body: some View {
         content
+            #if os(iOS)
+            .environment(\.accessibilityEnabled, documentAccessibilityEnabled)
+            #endif
             .environment(\.self, environment)
             .background(
                 GeometryReader { proxy in
