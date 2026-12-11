@@ -90,13 +90,13 @@ public enum ApprovalState: Equatable, Hashable, Sendable, Codable {
         }
     }
 
-    /// How far along a request is: reviewing, then escalated, then answered one way or
-    /// another. A copy that ranks lower than the one held arrived out of order.
+    /// A wrapper's confirmed answer also settles a request previously withdrawn at session close.
     var rank: Int {
         switch self {
         case .reviewing, .other: return 0
         case .escalated: return 1
-        case .approved, .answered, .withdrawn: return 2
+        case .withdrawn: return 2
+        case .approved, .answered: return 3
         }
     }
 
@@ -286,8 +286,10 @@ public struct SessionActivityLog: Equatable, Sendable {
         let key = SessionKey(hostId: hostId, sessionId: record.sessionId)
         var rows = approvals[key] ?? [:]
         if let existing = rows[record.approvalId] {
+            if existing.state == .approved || existing.state == .answered { return }
             if record.state.rank < existing.state.rank { return }
-            if let old = existing.decidedAtSecs, let new = record.decidedAtSecs, new < old { return }
+            if record.state.rank == existing.state.rank,
+               let old = existing.decidedAtSecs, let new = record.decidedAtSecs, new < old { return }
         }
         rows[record.approvalId] = record
         if rows.count > Self.perSessionLimit {

@@ -113,6 +113,28 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertTrue(rows[0].byVapor)
     }
 
+    func testReplayPreservesTheFirstAnswerEvenWhenItArrivedAfterWithdrawal() {
+        for (first, competing) in [(ApprovalState.answered, ApprovalState.approved), (.approved, .answered)] {
+            var state = connected()
+            func report(_ receipt: ApprovalRecord, on host: String = "a") {
+                _ = PoolReducer.reduce(state: &state, event: .approvalUpdated(receipt), nowSecs: 2_000, hostId: host)
+            }
+            let answer = record(state: first, decidedAt: 1_010, rationale: "First confirmation")
+            report(record(state: .withdrawn, decidedAt: 1_020))
+            report(answer)
+            let key = SessionKey(hostId: "a", sessionId: "wrap-1")
+            XCTAssertEqual(state.activity.approvals[key]?["wrap-1/1"], answer)
+            for replayed in [first, competing, .withdrawn, .escalated, .reviewing] {
+                report(record(state: replayed, decidedAt: 1_050))
+                XCTAssertEqual(state.activity.approvals[key]?["wrap-1/1"], answer)
+            }
+            report(record("wrap-1/2", state: .escalated))
+            report(record(state: .escalated), on: "b")
+            XCTAssertEqual(state.activity.escalated(for: key)?.approvalId, "wrap-1/2")
+            XCTAssertEqual(state.activity.escalated(for: SessionKey(hostId: "b", sessionId: "wrap-1"))?.approvalId, "wrap-1/1")
+        }
+    }
+
     func testApprovalsAndSwitchesShareOneTimelineNewestFirst() {
         var state = connected()
         _ = PoolReducer.reduce(state: &state, event: .approvalUpdated(record("wrap-1/1", state: .approved, requestedAt: 1_000, decidedAt: 1_002)), nowSecs: 1_002)
