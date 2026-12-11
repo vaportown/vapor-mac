@@ -13,15 +13,25 @@ final class DaemonFeaturesTests: XCTestCase {
 
     func testNewDaemonIsGatedOnItsMetaFeatureList() throws {
         let features = try meta("""
-        {"host":"mac","features":[{"name":"events","levels":[]},{"name":"rename","levels":[]}],
+        {"host":"mac","features":[{"name":"events","levels":[]},{"name":"rename","levels":[]},{"name":"history-turn-completion-v1","levels":[]}],
          "log":{"id":"l","head":3,"lost":0},"version":"0.8.0","daemonProtocol":{"min":1,"max":1},
          "updatePending":null,"liveSessions":2}
         """)
-        XCTAssertEqual(features.features, ["events", "rename"])
+        XCTAssertEqual(features.features, ["events", "rename", "history-turn-completion-v1"])
         let set = DaemonCapabilitySet(healthVersion: "0.8.0", features: features)
         for feature in DaemonFeature.allCases { XCTAssertTrue(set.supports(feature), feature.rawValue) }
         XCTAssertFalse(set.needsUpdate)
         XCTAssertNil(set.updateMessage)
+    }
+
+    func testTurnCompletionUsesTheAdvertisedCapabilityForUpdateAdvice() throws {
+        // A host may backport the reader, or omit it from a newer build.
+        for version in ["0.7.14", "0.7.18"] {
+            let missing = DaemonFeatures(version: version, features: ["history-chapters-v1"])
+            let present = DaemonFeatures(version: version, features: ["history-turn-completion-v1"])
+            XCTAssertTrue(DaemonCapabilitySet(healthVersion: version, features: missing).needsUpdate)
+            XCTAssertFalse(DaemonCapabilitySet(healthVersion: version, features: present).needsUpdate)
+        }
     }
 
     func testPendingUpdateWaitsForSessions() throws {

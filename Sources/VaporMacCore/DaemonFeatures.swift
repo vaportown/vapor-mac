@@ -117,7 +117,7 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
     public static let supportedProtocol = 1...1
     /// Features added after versioned `/v2/meta` that this app needs. A daemon that lists all of
     /// them and shares a protocol version needs no update.
-    public static let requiredFeatures: Set<String> = []
+    public static let requiredFeatures: Set<String> = ["history-turn-completion-v1"]
 
     public let healthVersion: String?
     public let features: DaemonFeatures?
@@ -169,7 +169,7 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
             return "vapord \(pending) is installed and restarts when its \(busy.joined(separator: " and ")) \(finish)."
         }
         if needsUpdate {
-            return "Update vapord to use every feature of this app. vapord restarts when its sessions finish."
+            return "Update vapord to use every feature of this app. Finish active sessions and jobs, then stop your local host before updating."
         }
         return nil
     }

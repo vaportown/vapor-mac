@@ -288,7 +288,7 @@ public enum AccountDisplayFormatter {
 public enum LocalDaemonDiscovery {
     /// The `vapor`/`vapord` release this app installs. Its tag is immutable, so the
     /// installer script and the checksummed archive it fetches can't change under users.
-    public static let pinnedRelease = "v0.7.14"
+    public static let pinnedRelease = "v0.7.18"
 
     /// The packaged app and the public installer use the same host checks. An unbundled
     /// development executable can retrieve its own released installer before running it.
@@ -342,7 +342,9 @@ public enum LocalDaemonDiscovery {
         let current = HostVersion(version)
         if needsAccountDiscoveryUpdate(version) {
             let feature: String
-            if current?.meets((0, 7, 8)) == true {
+            if current?.meets((0, 7, 14)) == true {
+                feature = "get an alert when a session’s turn finishes"
+            } else if current?.meets((0, 7, 8)) == true {
                 feature = "search saved prompts and read session chapters"
             } else if current?.meets((0, 7, 7)) == true {
                 feature = "keep dispatching while this Mac is busy"
@@ -353,7 +355,7 @@ public enum LocalDaemonDiscovery {
             } else {
                 feature = "run Missions on this host"
             }
-            return "Update to vapord \(pinnedRelease) to \(feature). Finish active sessions and jobs before restarting a host you manage yourself."
+            return "Update to vapord \(pinnedRelease) to \(feature). Finish active sessions and jobs, then stop your local host before updating."
         }
         if current?.supportsPairedFuel == true { return nil }
         return "Managing shared fuel from a paired device requires a stable Vapor host 0.7.2 or later. Use vapor mission pool and vapor mission share directly on this host."
@@ -372,11 +374,14 @@ public enum LocalDaemonDiscovery {
     /// Self-deleting zsh script launched in Terminal.app to install `vapor` & `vapord`.
     public static func installScript(updating: Bool = false) -> String {
         let command = hostInstallCommand(resourceDirectory: Bundle.main.resourceURL, startNewHost: !updating)
+        let heading = updating
+            ? "printf '%s\\n' 'After stopping the local host, you can rerun this command in Terminal:' \(ProfileLoginPlan.shellSingleQuote(command))"
+            : "echo 'Installing Vapor daemon (vapord)...'"
         return """
         #!/bin/zsh -l
         trap 'rm -f "$0"' EXIT
         set -euo pipefail
-        echo "Installing Vapor daemon (vapord)..."
+        \(heading)
         \(command)
         """ + "\n"
     }
