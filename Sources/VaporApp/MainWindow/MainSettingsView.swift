@@ -90,6 +90,7 @@ struct MainSettingsView: View {
             SettingsView(
                 store: store,
                 canCheckForUpdates: canCheckForUpdates,
+                onShowHarnesses: { model.showSettings(.accounts) },
                 onCheckForUpdates: onCheckForUpdates,
                 onQuit: onQuit
             )

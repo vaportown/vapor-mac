@@ -228,19 +228,7 @@ struct OnboardingView: View {
             VStack(spacing: 8) {
                 card(done: checklist.serviceReady, title: checklist.serviceReady ? "Vapor service running" : "Vapor service",
                      detail: "vapord picks a harness for each prompt and watches every session.") {
-                    if !store.usesManagedHostEndpoint {
-                        Button("Reconnect") { store.reconnect() }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    } else if store.localDaemonPath != nil {
-                        Button("Start Service") { Task { await store.startLocalDaemon() } }
-                            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                            .disabled(store.isBusy)
-                    } else {
-                        Button("Install in Terminal") { store.installLocalDaemon() }
-                            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                        Button("Recheck") { store.reconnect() }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    }
+                    SetupServiceActions(store: store)
                 }
                 card(done: checklist.rexInstalled, title: rexTitle(installed: checklist.rexInstalled),
                      detail: rexDetail) {
