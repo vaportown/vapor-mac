@@ -122,6 +122,8 @@ struct SettingsView: View {
 
                     VaporHairline()
 
+                    PromptHistoryImportSettings(store: store)
+
                     // Permissions: what Vapor may do, live, with the way to change each.
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {

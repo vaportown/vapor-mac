@@ -39,7 +39,7 @@ struct ComposerSearchPreparationView: View {
                     case .current: status = "Local search is up to date."
                     case .modelUnavailable: status = "The local search model is unavailable."
                     case .deferredPower: status = "Preparation needs external power with Low Power Mode off."
-                    case .noIndex: status = "Import prompt history on this Mac first."
+                    case .noIndex: status = "To add past prompts, open Prompt history on this Mac in General settings."
                     case .changed: status = "History changed while preparing. You can continue."
                     }
                     running = false

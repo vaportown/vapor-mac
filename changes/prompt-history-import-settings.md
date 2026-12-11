@@ -1,0 +1,1 @@
+On a Mac with a compatible local host, Settings can preview and import past prompts for a chosen date range. The preview shows proposed changes and unavailable entries. Reopening Settings shows the result of an import already underway.

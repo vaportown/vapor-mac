@@ -26,6 +26,15 @@ enum CloudHostLinker {
         return try request.decodePage(response)
     }
 
+    // The importer bounds every child read. Let its authorized batches settle when Settings closes.
+    static func importPromptHistory(_ window: PromptHistoryImport.Window, apply: Bool, client: VaporClient) async throws -> Data {
+        guard client.mode == .local(.defaultLocal) else { throw failure("Choose this Mac to import prompt history.") }
+        let hosts = try await client.fetchHosts()
+        guard hosts.count == 1, hosts.first?.hostId == window.host else { throw failure("The selected Mac changed.") }
+        return try await run(executable: installedCLI(), arguments: window.arguments(apply: apply),
+                      endpoint: .defaultLocal, timeout: nil)
+    }
+
     /// Loading the local model can take longer than an ordinary CLI lookup.
     static func prepareHistoryBatch() async throws -> ComposerSearchPreparation {
         let response = try await run(executable: installedCLI(), arguments: ["history", "embed", "--next-batch"],
@@ -67,7 +76,7 @@ enum CloudHostLinker {
         }
     }
 
-    static func run(executable: String, arguments: [String], input: Data = Data(), endpoint: DaemonEndpoint, timeout: Duration = .seconds(20), modelDispatch: Bool = false, onLaunch: ((Int32) -> Void)? = nil) async throws -> Data {
+    static func run(executable: String, arguments: [String], input: Data = Data(), endpoint: DaemonEndpoint, timeout: Duration? = .seconds(20), modelDispatch: Bool = false, onLaunch: ((Int32) -> Void)? = nil) async throws -> Data {
         let command = CloudHostCommand(executable: executable, arguments: arguments, input: input, endpoint: endpoint, modelDispatch: modelDispatch, onLaunch: onLaunch)
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
@@ -113,7 +122,7 @@ private final class CloudHostCommand {
         self.onLaunch = onLaunch
     }
 
-    func run(timeout: Duration) async throws -> Data {
+    func run(timeout: Duration?) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             self.continuation = continuation
             if let stopped { finish(.failure(stopped)); return }
@@ -130,6 +139,7 @@ private final class CloudHostCommand {
                 }
                 onLaunch?(process.processIdentifier)
                 writer = Self.writeInput(input, to: stdin.fileHandleForWriting)
+                guard let timeout else { return }
                 timer = Task { [weak self] in
                     do { try await Task.sleep(for: timeout) } catch { return }
                     guard let self else { return }

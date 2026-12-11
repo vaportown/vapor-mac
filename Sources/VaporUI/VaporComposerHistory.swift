@@ -144,8 +144,15 @@ public struct VaporComposerHistory: View {
                     }
                 }
             } else if shown.isEmpty {
-                hint((local && device == nil) || (!local && (loading || readyFor != filter)) ? "Loading history…" :
-                        (filter.query.isEmpty && filter.project == nil && time == .any ? "No previous prompts here yet." : "No matches for these filters."))
+                if (local && device == nil) || (!local && (loading || readyFor != filter)) {
+                    hint("Loading history…")
+                } else if !filter.query.isEmpty || filter.project != nil || time != .any {
+                    hint("No matches for these filters.")
+                } else if !local && prepare != nil {
+                    hint("To add past prompts, open Prompt history on this Mac in General settings.")
+                } else {
+                    hint("No previous prompts here yet.")
+                }
             }
             if local, !shown.isEmpty { hint("From sessions available on this device") }
             ForEach(shown) { row in
