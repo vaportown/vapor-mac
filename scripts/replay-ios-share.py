@@ -15,12 +15,21 @@ phone, output = sys.argv[1], Path(sys.argv[2])
 with tempfile.TemporaryDirectory() as temp:
     result = Path(temp, "share.xcresult")
     images = Path(temp, "attachments")
-    subprocess.run(["xcodebuild", "-quiet", "-onlyUsePackageVersionsFromResolvedFile",
+    attempt = subprocess.run(["xcodebuild", "-quiet", "-onlyUsePackageVersionsFromResolvedFile",
                     "-project", "ios/VaporIOS.xcodeproj", "-scheme", "VaporIOS",
                     "-destination", "id=" + phone, "-derivedDataPath", "dist/ios-Debug",
                     "-resultBundlePath", result, "-parallel-testing-enabled", "NO",
                     "-only-testing:VaporIOSUITests/PromptShareTests", "ARCHS=arm64",
-                    "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=NO", "test"], cwd=root, check=True)
+                    "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=NO", "test"], cwd=root)
+    if attempt.returncode:
+        if result.exists():
+            summary = subprocess.run(["xcrun", "xcresulttool", "get", "test-results", "summary",
+                                      "--path", result], capture_output=True, text=True)
+            if summary.returncode == 0:
+                for failure in json.loads(summary.stdout).get("testFailures", []):
+                    print(failure.get("testName"), failure.get("failureText"), file=sys.stderr)
+            shutil.move(result, output / "failed-share.xcresult")
+        sys.exit(attempt.returncode)
     subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", result,
                     "--output-path", images], check=True)
     records = [a for test in json.loads((images / "manifest.json").read_text()) for a in test["attachments"]]

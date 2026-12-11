@@ -28,10 +28,12 @@ final class PromptShareTests: XCTestCase {
     }
 
     private func chooseVapor(in app: XCUIApplication) {
-        let activity = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Vapor")).firstMatch
-        if !activity.waitForExistence(timeout: 3) {
-            let more = app.buttons["More"].firstMatch
-            XCTAssertTrue(more.waitForExistence(timeout: 5), app.debugDescription)
+        let choices = app.collectionViews["activityCollectionView"]
+        XCTAssertTrue(choices.waitForExistence(timeout: 20), app.debugDescription)
+        let activity = app.cells.matching(NSPredicate(format: "label == %@", "Vapor")).firstMatch
+        if !activity.waitForExistence(timeout: 6) || !activity.isHittable {
+            let more = choices.cells.matching(NSPredicate(format: "label == %@", "More")).firstMatch
+            XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
             more.tap()
         }
         XCTAssertTrue(activity.waitForExistence(timeout: 8), app.debugDescription)
@@ -55,9 +57,9 @@ final class PromptShareTests: XCTestCase {
         chooseVapor(in: app)
         let save = app.buttons["vapor.share.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10), app.debugDescription)
-        XCTAssertGreaterThanOrEqual(save.frame.height, 44)
-        XCTAssertGreaterThan(save.frame.midY, app.frame.midY)
         capture("ios-share-extension")
+        XCTAssertGreaterThanOrEqual(save.frame.height, 44)
+        XCTAssertGreaterThan(save.frame.midY, app.frame.midY, "Save \(save.frame), screen \(app.frame)")
         save.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, "original writing")
