@@ -116,7 +116,9 @@ struct SelectedAttachmentSheet: View {
             switch preview {
             case .text(let content, let truncated):
                 VaporSmoothScrollView {
-                    Text(verbatim: content).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                    Text(verbatim: content)
+                        .font(VaporFont.code(NSFont.systemFontSize, inheriting: .system(.body, design: .monospaced)))
+                        .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if truncated { Text("Showing the first 256 KiB.").font(VaporFont.regular(12)) }

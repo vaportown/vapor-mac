@@ -67,7 +67,6 @@ private struct SelectablePostText: NSViewRepresentable {
         text.drawsBackground = false
         scroll.drawsBackground = false
         text.textColor = NSColor(VaporTheme.ink)
-        text.font = NSFont(name: VaporFontRegistry.regularPostScriptName, size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
         text.textContainerInset = NSSize(width: 4, height: 4)
         text.setAccessibilityLabel("Forum post passage")
         text.string = bodyText
@@ -79,7 +78,11 @@ private struct SelectablePostText: NSViewRepresentable {
         return scroll
     }
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        (scroll.documentView as? NSTextView)?.textColor = NSColor(VaporTheme.ink)
+        guard let text = scroll.documentView as? NSTextView else { return }
+        let name = VaporAppearanceModel.shared.typography.reading.registeredPostScriptName ?? VaporFontRegistry.regularPostScriptName
+        let font = NSFont(name: name, size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
+        if text.font != font { text.font = font }
+        text.textColor = NSColor(VaporTheme.ink)
     }
 }
 
@@ -267,8 +270,8 @@ struct FieldSavedPassages: View {
                     VStack(alignment: .leading, spacing: 9) {
                         ForEach(page.items) { quote in
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: quote.text).font(VaporFont.regular(13)).textSelection(.enabled)
-                                if !quote.selection.comment.isEmpty { Text(verbatim: quote.selection.comment).font(VaporFont.regular(12)) }
+                                Text(verbatim: quote.text).font(VaporFont.reading(13)).textSelection(.enabled)
+                                if !quote.selection.comment.isEmpty { Text(verbatim: quote.selection.comment).font(VaporFont.reading(12)) }
                                 if let field = quote.selection.surface.field {
                                     Text(verbatim: "\(field.kind.capitalized) · \(field.id)").font(VaporFont.regular(11))
                                 }

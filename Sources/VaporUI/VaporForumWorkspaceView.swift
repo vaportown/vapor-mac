@@ -231,7 +231,7 @@ public struct VaporForumWorkspaceView: View {
                         Spacer()
                     }
                     Text(post.bodyMd)
-                        .font(VaporFont.regular(12))
+                        .font(VaporFont.reading(12))
                         .foregroundStyle(VaporTheme.ink.opacity(0.92))
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)

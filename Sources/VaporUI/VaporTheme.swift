@@ -7,6 +7,7 @@ import SwiftUI
 import AppKit
 #endif
 import VaporMacCore
+import enum VaporUITokens.VaporTypeface
 
 // MARK: - Cross-Platform Monospace Font Registry (Zero AppKit/UIKit Imports)
 
@@ -39,6 +40,19 @@ public enum VaporFontRegistry {
 
 public enum VaporFont {
     public static func regular(_ size: CGFloat) -> Font {
+        VaporAppearanceModel.shared.typography.ui.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
+    }
+
+    public static func reading(_ size: CGFloat) -> Font {
+        VaporAppearanceModel.shared.typography.reading.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
+    }
+
+    public static func code(_ size: CGFloat, inheriting host: Font) -> Font {
+        VaporAppearanceModel.shared.typography.code.font(size: size, relativeTo: .body, inheriting: host)
+    }
+
+    // The bundled face is also the source of private-use icons.
+    static func hostRegular(_ size: CGFloat) -> Font {
         if VaporFontRegistry.isRegularAvailable {
             return .custom(VaporFontRegistry.regularPostScriptName, size: size)
         }
@@ -46,6 +60,9 @@ public enum VaporFont {
     }
 
     public static func bold(_ size: CGFloat) -> Font {
+        if let name = VaporAppearanceModel.shared.typography.ui.registeredPostScriptName {
+            return .custom(name, size: size, relativeTo: .body).weight(.semibold)
+        }
         if VaporFontRegistry.isBoldAvailable {
             return .custom(VaporFontRegistry.boldPostScriptName, size: size)
         }
@@ -116,7 +133,7 @@ public struct VaporGlyphIcon: View {
 
     public var body: some View {
         Text(glyph.rawValue)
-            .font(VaporFont.regular(size))
+            .font(VaporFont.hostRegular(size))
             .lineLimit(1)
     }
 }
@@ -826,6 +843,7 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
                 .contentShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
             }
             .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
             .modifier(OptionalAccessibilityIdentifier(id: option.accessibilityId))
             .onHover { hovering in
                 isHovered = hovering

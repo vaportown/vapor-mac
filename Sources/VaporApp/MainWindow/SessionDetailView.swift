@@ -197,7 +197,7 @@ struct SessionDetailView: View {
             }
             if let report = TaskPresentation.statusText(task) {
                 Text(report)
-                    .font(VaporFont.regular(12))
+                    .font(VaporFont.reading(12))
                     .foregroundStyle(mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted)
                     .lineSpacing(2)
                     .textSelection(.enabled)
@@ -263,7 +263,7 @@ struct SessionDetailView: View {
             }
 
             Text(trimmedPrompt)
-                .font(VaporFont.regular(12))
+                .font(VaporFont.reading(12))
                 .foregroundStyle(VaporTheme.ink.opacity(0.92))
                 .lineSpacing(3)
                 .lineLimit(promptIsLong && !showsWholePrompt ? Self.foldedPromptLines : nil)

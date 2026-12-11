@@ -5,6 +5,8 @@ import Foundation
 import Observation
 import SwiftUI
 import VaporMacCore
+import struct VaporUITokens.VaporTypography
+import enum VaporUITokens.VaporTypeface
 #if os(iOS)
 import UIKit
 #else
@@ -22,12 +24,20 @@ public final class VaporAppearanceModel: Observable, @unchecked Sendable {
     private let defaults: UserDefaults
     private var stored: VaporAppearancePreference
     private var resolved: VaporThemeColors
+    private var storedTypography: VaporTypography
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let preference = VaporAppearancePreference.load(from: defaults)
         stored = preference
         resolved = VaporThemeColors(preference.palette)
+        var typography = VaporTypography()
+        for role in VaporTextRole.allCases {
+            if let raw = defaults.string(forKey: role.defaultsKey), let face = VaporTypeface(rawValue: raw) {
+                typography[keyPath: role.keyPath] = face
+            }
+        }
+        storedTypography = typography
     }
 
     public var preference: VaporAppearancePreference {
@@ -45,6 +55,22 @@ public final class VaporAppearanceModel: Observable, @unchecked Sendable {
             }
             newValue.save(to: defaults)
             applyToApplication()
+        }
+    }
+
+    var typography: VaporTypography {
+        registrar.access(self, keyPath: \.typography)
+        return lock.withLock { storedTypography }
+    }
+
+    func setTypeface(_ face: VaporTypeface, for role: VaporTextRole) {
+        guard typography[keyPath: role.keyPath] != face else { return }
+        registrar.withMutation(of: self, keyPath: \.typography) {
+            lock.withLock {
+                storedTypography[keyPath: role.keyPath] = face
+                if face == .host { defaults.removeObject(forKey: role.defaultsKey) }
+                else { defaults.set(face.rawValue, forKey: role.defaultsKey) }
+            }
         }
     }
 
@@ -79,6 +105,20 @@ public final class VaporAppearanceModel: Observable, @unchecked Sendable {
         let appearance = appearance
         DispatchQueue.main.async { NSApplication.shared.appearance = appearance }
         #endif
+    }
+}
+
+enum VaporTextRole: String, CaseIterable {
+    case ui, reading, code
+
+    var defaultsKey: String { "vapor.typography.v1.\(rawValue)" }
+
+    var keyPath: WritableKeyPath<VaporTypography, VaporTypeface> {
+        switch self {
+        case .ui: \.ui
+        case .reading: \.reading
+        case .code: \.code
+        }
     }
 }
 

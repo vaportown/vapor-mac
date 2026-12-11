@@ -555,7 +555,9 @@ private enum VaporMenuTypography {
     static func measureWidth(_ text: String, size: CGFloat) -> CGFloat {
         guard !text.isEmpty else { return 0 }
         let ctFont: CTFont
-        if VaporFontRegistry.isRegularAvailable {
+        if let name = VaporAppearanceModel.shared.typography.ui.registeredPostScriptName {
+            ctFont = CTFontCreateWithName(name as CFString, size, nil)
+        } else if VaporFontRegistry.isRegularAvailable {
             ctFont = CTFontCreateWithName(VaporFontRegistry.regularPostScriptName as CFString, size, nil)
         } else {
             ctFont = CTFontCreateUIFontForLanguage(.userFixedPitch, size, nil)

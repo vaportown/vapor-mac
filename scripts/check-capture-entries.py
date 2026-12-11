@@ -149,7 +149,7 @@ FAMILIES = {
          "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift", "Sources/VaporUI/TelemetryController.swift",
          # Composer model and Ultra are device preferences only.
          "Sources/VaporMacCore/SessionModelChoice.swift",
-         # The appearance: a palette and a light/dark mode.
+         # Device-local appearance and typography.
          "Sources/VaporMacCore/VaporAppearance.swift", "Sources/VaporUI/VaporAppearanceModel.swift",
          "Sources/VaporUI/VaporComposerHistory.swift"},
     ),
@@ -360,6 +360,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporMacCore/SessionModelChoice.swift": {"Self.deviceKey"},
     # The palette and light/dark mode, which only change colors.
     "Sources/VaporMacCore/VaporAppearance.swift": {"defaultsKey", "Self.defaultsKey"},
+    "Sources/VaporUI/VaporAppearanceModel.swift": {"role.defaultsKey"},
 }
 
 # Every environment name the readers above name.

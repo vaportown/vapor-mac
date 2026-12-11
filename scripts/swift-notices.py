@@ -25,6 +25,8 @@ def collect():
         dirs = [checkout]
         if pin["identity"] == "mlx-swift":
             dirs += [checkout / "Source/Cmlx" / name for name in ("fmt", "json", "metal-cpp", "mlx", "mlx-c")]
+        if pin["identity"] == "vapor-ui":
+            dirs.append(checkout / "Sources/VaporUITokens/Resources/Plex")
         for directory in dirs:
             licenses = sorted(path for path in directory.iterdir() if path.is_file()
                               and path.name.upper().split(".")[0] in ("COPYING", "LICENCE", "LICENSE", "NOTICE"))
