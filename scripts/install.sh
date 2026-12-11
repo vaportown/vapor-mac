@@ -9,9 +9,11 @@ APP_NAME="Vapor.app"
 APP_DIR="/Applications"
 VERSION=""
 WITH_VAPOR=0
+HOST_ONLY=0
+START_NEW_HOST=0
 # The vapor + vapord release this version of Vapor for Mac installs; equal to
 # LocalDaemonDiscovery.pinnedRelease (checked by scripts/verify-repo.sh).
-VAPOR_PINNED_RELEASE="v0.7.8"
+VAPOR_PINNED_RELEASE="v0.7.14"
 VAPOR_RELEASE=""
 
 usage() {
@@ -25,6 +27,8 @@ Usage:
 Options:
   --app-dir <dir>   Install destination (default: /Applications, e.g. ~/Applications)
   --version <ver>   Install a specific version without leading 'v' (default: latest)
+  --host-only       Install or update just the local Vapor host
+  --start-new-host  Start the service only after installing a new host
   --with-vapor      Also install the vapor + vapord CLI/daemon via vaportown/vapor
   --vapor-version <ver|latest>
                     The vapor release for --with-vapor (default: the release this app pins)
@@ -41,6 +45,14 @@ while [ "$#" -gt 0 ]; do
     --version)
       VERSION="$2"
       shift 2
+      ;;
+    --start-new-host)
+      START_NEW_HOST=1
+      shift
+      ;;
+    --host-only)
+      HOST_ONLY=1
+      shift
       ;;
     --with-vapor)
       WITH_VAPOR=1
@@ -72,6 +84,126 @@ cleanup() {
   rm -rf "$TMP_DIR"
 }
 trap cleanup EXIT INT TERM
+
+require_unowned_host() {
+  # A different installation can own the listener, a launch agent, or a process.
+  # Even an HTTP error establishes that something already owns the address.
+  if [ -e "$HOME/Library/LaunchAgents/town.vapor.vapord.plist" ] ||
+     launchctl print "gui/$(id -u)/town.vapor.vapord" >/dev/null 2>&1; then
+    echo "A Vapor service already manages this Mac. Update it through its installation method." >&2
+    return 1
+  fi
+  result=0
+  pgrep -u "$(id -u)" -x vapord >/dev/null 2>&1 || result=$?
+  if [ "$result" -ne 1 ]; then
+    echo "Could not confirm that vapord is stopped. Check its sessions and jobs before installing a host." >&2
+    return 1
+  fi
+  result=0
+  curl --noproxy '*' --silent --max-time 2 --output /dev/null http://127.0.0.1:7845/v1/health || result=$?
+  if [ "$result" -ne 7 ]; then
+    echo "Could not confirm that the local host port is free. Check its sessions and jobs before installing a host." >&2
+    return 1
+  fi
+}
+
+host_version_pair() {
+  for name in vapor vapord; do
+    if [ ! -x "$dir/$name" ]; then
+      echo "The local Vapor installation is incomplete. Restore its matching binaries before updating." >&2
+      return 1
+    fi
+    output=$("$dir/$name" --version) || return 1
+    version=$(printf '%s\n' "$output" | awk -v name="$name" -v pattern="$valid_version" '
+      NF == 2 && $1 == name && $2 ~ pattern { version=$2 }
+      END { if (version && NR==1) print version; else exit 1 }') || return 1
+    if [ "$name" = vapor ]; then installed="$version"; fi
+  done
+  if [ "${installed%%+*}" != "${version%%+*}" ]; then
+    echo "The CLI and daemon versions differ. Restore matching binaries through your installation method before updating." >&2
+    return 1
+  fi
+  printf '%s\n' "$installed"
+}
+
+meets_host_target() {
+  # Keep an equal or newer install. The updater decides precedence between
+  # two different prereleases of the same version and refuses downgrades.
+  awk -v actual="${installed%%+*}" -v target="${target%%+*}" 'BEGIN {
+    split(actual, a, /[.-]/); split(target, t, /[.-]/)
+    for (i=1;i<=3;i++) if (a[i]+0 != t[i]+0) exit !(a[i]+0 > t[i]+0)
+    exit !(actual == target || actual !~ /-/)
+  }'
+}
+
+require_empty_installation() {
+  # Include the same fixed locations as the app's daemon discovery, even if
+  # Terminal starts with a smaller PATH than the user's interactive shell.
+  for name in vapor vapord; do
+    for candidate in "$dir/$name" "$(command -v "$name" || true)" "$HOME/.local/bin/$name" "/opt/homebrew/bin/$name" "/usr/local/bin/$name"; do
+      if [ -n "$candidate" ] && { [ -e "$candidate" ] || [ -L "$candidate" ]; }; then
+        echo "Found $candidate before installing a new host. Update that host through its installation method." >&2
+        return 1
+      fi
+    done
+  done
+}
+
+install_host() {
+  case "$VAPOR_RELEASE" in
+    "") VAPOR_TAG="$VAPOR_PINNED_RELEASE" ;;
+    latest)
+      VAPOR_TAG="$(curl -fsSL "https://api.github.com/repos/vaportown/vapor/releases/latest" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
+      if [ -z "$VAPOR_TAG" ]; then
+        printf 'error: could not determine the latest vapor release\n' >&2
+        exit 1
+      fi
+      ;;
+    *) VAPOR_TAG="v${VAPOR_RELEASE#v}" ;;
+  esac
+  target=${VAPOR_TAG#v}
+  valid_version='^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*)?([+][A-Za-z0-9-]+([.][A-Za-z0-9-]+)*)?$'
+  if ! printf '%s\n' "$target" | awk -v pattern="$valid_version" 'NR == 1 && $0 ~ pattern { ok=1 } END { exit !(ok && NR == 1) }'; then
+    echo "Invalid Vapor release version." >&2
+    return 1
+  fi
+  dir="${VAPOR_INSTALL_DIR:-$HOME/.local/bin}"
+  if [ -e "$dir/vapor" ] || [ -L "$dir/vapor" ] || [ -e "$dir/vapord" ] || [ -L "$dir/vapord" ]; then
+    installed=$(host_version_pair) || return 1
+    if meets_host_target; then
+      echo "Vapor $installed is installed."
+      return 0
+    fi
+    if "$dir/vapor" update --help >/dev/null 2>&1; then
+      "$dir/vapor" update --version "$target" --yes || return $?
+      installed=$(host_version_pair) || return 1
+      if meets_host_target; then
+        echo "Vapor $installed is staged."
+        return 0
+      fi
+      echo "Vapor $installed is installed. Use its installation method to update to $target." >&2
+      return 1
+    fi
+    echo "This host predates managed updates. Finish its sessions and jobs, stop it through the service that started it, then update it through its installation method." >&2
+    return 1
+  fi
+  require_empty_installation
+  require_unowned_host
+  # Fetch fully before executing: a failed or partial download cannot run.
+  curl -fsSL "https://raw.githubusercontent.com/vaportown/vapor/${VAPOR_TAG}/scripts/install.sh" -o "$TMP_DIR/install-host.sh"
+  require_empty_installation
+  require_unowned_host
+  VAPOR_VERSION="$VAPOR_TAG" /bin/sh "$TMP_DIR/install-host.sh"
+  if [ "$START_NEW_HOST" -eq 1 ]; then
+    require_unowned_host
+    "$dir/vapor" daemon install
+  fi
+}
+
+if [ "$HOST_ONLY" -eq 1 ]; then
+  install_host
+  exit
+fi
 
 if [ -z "$VERSION" ]; then
   TAG="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
@@ -121,18 +253,5 @@ ditto "${TMP_DIR}/extracted/${APP_NAME}" "$DEST"
 printf 'Installed %s to %s\n' "$APP_NAME" "$DEST"
 
 if [ "$WITH_VAPOR" -eq 1 ]; then
-  case "$VAPOR_RELEASE" in
-    "") VAPOR_TAG="$VAPOR_PINNED_RELEASE" ;;
-    latest)
-      VAPOR_TAG="$(curl -fsSL "https://api.github.com/repos/vaportown/vapor/releases/latest" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
-      if [ -z "$VAPOR_TAG" ]; then
-        printf 'error: could not determine the latest vapor release\n' >&2
-        exit 1
-      fi
-      ;;
-    *) VAPOR_TAG="v${VAPOR_RELEASE#v}" ;;
-  esac
-  printf 'Installing vapor + vapord %s...\n' "$VAPOR_TAG"
-  # The installer and the archive it verifies both come from the same immutable tag.
-  curl -fsSL "https://raw.githubusercontent.com/vaportown/vapor/${VAPOR_TAG}/scripts/install.sh" | VAPOR_VERSION="$VAPOR_TAG" sh
+  install_host
 fi

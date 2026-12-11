@@ -111,7 +111,11 @@ final class AccountOnboardingTests: XCTestCase {
             XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("while this Mac is busy") == true, version)
         }
-        for version in ["0.7.8", "0.7.8+build.1", "0.7.12"] {
+        for version in ["0.7.8", "0.7.8+build.1", "0.7.10", "0.7.12", "0.7.14-rc.1"] {
+            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
+            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("session chapters") == true, version)
+        }
+        for version in ["0.7.14", "0.7.14+build.1", "0.7.15"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: version), version)
         }
@@ -119,61 +123,30 @@ final class AccountOnboardingTests: XCTestCase {
         XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: "0.6.7")?.contains("run Missions on this host") == true)
         XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: "0.7.0")?.contains("view shared fuel from a paired device") == true)
         XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: nil))
-        XCTAssertEqual(LocalDaemonDiscovery.installCommand, "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/v0.7.8/scripts/install.sh | VAPOR_VERSION=v0.7.8 sh")
         let script = LocalDaemonDiscovery.installScript()
-        XCTAssertTrue(script.contains("launchctl print"))
+        XCTAssertTrue(script.contains("--start-new-host"))
         XCTAssertFalse(script.contains("daemon restart"))
     }
-    func testUpdateCommandPreservesCurrentAndNewerStagedBinaries() throws {
+    func testInstallerUsesItsBundledGuardAndPinsTheHostInBothLaunchModes() throws {
         let files = FileManager.default
-        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let destination = root.appendingPathComponent("custom destination")
-        let commands = root.appendingPathComponent("test commands")
-        try files.createDirectory(at: destination, withIntermediateDirectories: true)
-        try files.createDirectory(at: commands, withIntermediateDirectories: true)
-        defer { try? files.removeItem(at: root) }
-
-        func executable(_ path: URL, _ script: String) throws {
-            try Data(("#!/bin/sh\n" + script + "\n").utf8).write(to: path)
-            try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path.path)
-        }
-        let download = root.appendingPathComponent("downloaded")
-        try executable(commands.appendingPathComponent("curl"), #"touch "$HOME/downloaded""#)
-        func run(_ cli: String?, _ daemon: String?) throws -> (Int32, Bool) {
-            for (name, version) in [("vapor", cli), ("vapord", daemon)] {
-                let path = destination.appendingPathComponent(name)
-                if let version {
-                    try executable(path, #"test "$1" = --version && echo "\#(name) \#(version)""#)
-                } else if files.fileExists(atPath: path.path) {
-                    try files.removeItem(at: path)
-                }
-            }
-            if files.fileExists(atPath: download.path) { try files.removeItem(at: download) }
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/bin/sh")
-            process.arguments = ["-ec", LocalDaemonDiscovery.updateCommand]
-            process.environment = ["HOME": root.path, "PATH": commands.path + ":/usr/bin:/bin",
-                                   "VAPOR_INSTALL_DIR": destination.path]
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-            return (try runToExit(process), files.fileExists(atPath: download.path))
-        }
-        let pin = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
-        for (cli, daemon, fetch) in [(nil, nil, true), ("0.7.5", "0.7.5", true),
-                                     (pin + "-rc.1", pin, true), (pin, pin + "+build.1", false),
-                                     ("0.8.0-rc.1", "0.8.0-rc.1", false)] {
-            let result = try run(cli, daemon)
-            XCTAssertEqual(result.0, 0)
-            XCTAssertEqual(result.1, fetch)
-        }
-        for (cli, daemon) in [("unrecognized", nil), ("0.8.0-rc.1", "0.7.5"), (nil, "0.8.0"),
-                              ("0.8.0", pin), ("0.8.0", "0.9.0")] {
-            let result = try run(cli, daemon)
-            XCTAssertNotEqual(result.0, 0)
-            XCTAssertFalse(result.1)
-        }
+        let directory = files.temporaryDirectory.appendingPathComponent("Vapor's bundle " + UUID().uuidString)
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: directory) }
+        let helper = directory.appendingPathComponent("install-vapor.sh")
+        try Data(#"printf '%s\n' "$@" "#.utf8).write(to: helper)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-ec", LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: directory)]
+        let output = Pipe()
+        process.standardOutput = output
+        XCTAssertEqual(try runToExit(process), 0)
+        XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
+                       "--host-only\n--vapor-version\nv0.7.14\n")
+        let fallback = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: nil)
+        XCTAssertTrue(fallback.contains("vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"))
+        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.14"))
         let update = LocalDaemonDiscovery.installScript(updating: true)
-        XCTAssertTrue(update.contains(LocalDaemonDiscovery.updateCommand))
+        XCTAssertTrue(update.contains(LocalDaemonDiscovery.installCommand))
         XCTAssertFalse(update.contains("daemon install"))
     }
 

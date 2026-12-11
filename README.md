@@ -42,7 +42,9 @@
 curl -fsSL https://raw.githubusercontent.com/vaportown/vapor-mac/main/scripts/install.sh | sh -s -- --with-vapor
 ```
 
-This installs `Vapor.app`, embeds [Vapor Browser](https://github.com/vaportown/vapor-browser), and installs the [`vapor`](https://github.com/vaportown/vapor) CLI and `vapord` service. Omit `-s -- --with-vapor` to install `Vapor.app` alone, or download the `.dmg` or `.zip` from [Releases](https://github.com/vaportown/vapor-mac/releases/latest) and drag `Vapor.app` into `/Applications`. Updates ship automatically via Sparkle 2.
+This installs `Vapor.app` with Vapor Browser, plus the `vapor` and `vapord` binaries. Add `--start-new-host` to start the daemon after a fresh host installation. If a package manager owns your host, use that package manager to update it. Finish active sessions and jobs before restarting a host you manage yourself.
+
+To install the Mac app alone, omit `-s -- --with-vapor`. You can also open the disk image or ZIP archive from [Releases](https://github.com/vaportown/vapor-mac/releases/latest) and drag `Vapor.app` into `/Applications`. Mac app updates use Sparkle.
 
 ### Local search model
 
@@ -119,7 +121,7 @@ The workspace shows the latest result and fuel balance. If the agent needs your 
 | --- | --- |
 | **Apple silicon Mac, macOS 14+** | Native AppKit and SwiftUI dark-mode interface (120 Hz layer-backed scrolling). |
 | **Claude Code, Codex, or Antigravity** | At least one CLI installed and signed in locally. |
-| **[`vapor`](https://github.com/vaportown/vapor)** | Local `vapord` service and CLI wrapper (installed automatically with `--with-vapor`). |
+| **[`vapor`](https://github.com/vaportown/vapor)** | Local daemon and CLI. Use `--with-vapor` to install both binaries. |
 | **[Rex](https://www.superlogical.com/rex)** (for session dispatch) | Programmable terminal for 2×2 session panes, installed from Vapor's setup checklist (Rex needs macOS 15+); quota monitoring and `vapor claude` work without it. |
 
 ## Rotation at a quota limit

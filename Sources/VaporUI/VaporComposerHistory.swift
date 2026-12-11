@@ -13,6 +13,8 @@ public struct VaporComposerHistory: View {
     private let prepare: Prepare?
     @AppStorage("vapor.composer.search.similar-meaning") private var includeSimilarMeaning = false
     @State private var usedVectors = false
+    @State private var refiningMeaning = false
+    @State private var cursorRequestedMeaning = false
     private let menus: VaporOverlayCoordinator
     private let slot: (String) -> Int?
     private let close: (() -> Void)?
@@ -120,7 +122,8 @@ public struct VaporComposerHistory: View {
                     }
                 }
                 if filter.similarMeaning && !filter.query.isEmpty && readyFor == filter && !failed {
-                    hint(usedVectors ? "Matched by text and meaning on this Mac." : "This search used text matching.")
+                    if refiningMeaning { hint("Searching for similar wording…") }
+                    else { hint(usedVectors ? "Matched by text and meaning on this Mac." : "This search used text matching.") }
                 }
             }
             if time == .custom {
@@ -137,15 +140,22 @@ public struct VaporComposerHistory: View {
             } else if !local, failed {
                 hint("The host’s prompt history is unavailable.")
                 HStack {
-                    Button("Retry") { retry += 1 }.buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    Button("Retry") { requestedCursor = nil; retry += 1 }.buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     if !records.isEmpty {
                         Button("Search available sessions") { deviceOnly = true }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     }
                 }
             } else if shown.isEmpty {
-                hint((local && device == nil) || (!local && (loading || readyFor != filter)) ? "Loading history…" :
-                        (filter.query.isEmpty && filter.project == nil && time == .any ? "No previous prompts here yet." : "No matches for these filters."))
+                if (local && device == nil) || (!local && (loading || readyFor != filter)) {
+                    hint("Loading history…")
+                } else if !filter.query.isEmpty || filter.project != nil || time != .any {
+                    hint("No matches for these filters.")
+                } else if !local && prepare != nil {
+                    hint("To add past prompts, open Prompt history on this Mac in General settings.")
+                } else {
+                    hint("No previous prompts here yet.")
+                }
             }
             if local, !shown.isEmpty { hint("From sessions available on this device") }
             ForEach(shown) { row in
@@ -207,15 +217,28 @@ public struct VaporComposerHistory: View {
         .task(id: Request(filter: filter, cursor: requestedCursor, retry: retry)) {
             guard !local, let load else { return }
             let wanted = filter, after = requestedCursor
+            var lookup = wanted
+            if after != nil { lookup.similarMeaning = cursorRequestedMeaning }
             guard wanted.query.utf8.count <= 256 else { return }
             loading = true
+            refiningMeaning = false
             failed = false
             do {
                 if after == nil && !wanted.query.isEmpty { try await Task.sleep(for: .milliseconds(160)) }
                 try Task.checkCancellation()
-                let page = try await load(wanted, after)
+                let result = try await ComposerHistoryLookup.read(lookup, cursor: after, load: load) { preliminary in
+                    guard filter == wanted, requestedCursor == after else { return }
+                    items = preliminary.items
+                    projects = preliminary.projects
+                    usedVectors = false
+                    cursor = nil
+                    refiningMeaning = true
+                    readyFor = wanted
+                }
                 try Task.checkCancellation()
                 guard filter == wanted, requestedCursor == after else { return }
+                let page = result.page
+                cursorRequestedMeaning = result.requestedMeaning
                 if after == nil {
                     items = page.items
                 } else {
@@ -228,8 +251,13 @@ public struct VaporComposerHistory: View {
                 readyFor = wanted
             } catch {
                 guard !Task.isCancelled, filter == wanted, requestedCursor == after else { return }
+                items = []
+                projects = []
+                cursor = nil
+                readyFor = nil
                 failed = true
             }
+            refiningMeaning = false
             loading = false
         }
     }

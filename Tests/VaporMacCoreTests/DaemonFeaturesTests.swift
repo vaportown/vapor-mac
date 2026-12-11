@@ -71,42 +71,4 @@ final class DaemonFeaturesTests: XCTestCase {
         XCTAssertNil(mixed.pendingVersion)
     }
 
-    func testUpdateCommandUsesTheCLISelfUpdateWhenAvailable() throws {
-        let files = FileManager.default
-        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? files.removeItem(at: root) }
-        let bin = root.appendingPathComponent("bin")
-        try files.createDirectory(at: bin, withIntermediateDirectories: true)
-        let cli = bin.appendingPathComponent("vapor")
-        try Data(#"""
-        #!/bin/sh
-        case "$1 $2" in
-          "update --help") exit 0 ;;
-          "update --yes") touch "$HOME/updated" ;;
-          *) exit 2 ;;
-        esac
-        """#.utf8).write(to: cli)
-        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cli.path)
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-ec", LocalDaemonDiscovery.updateCommand]
-        process.environment = ["HOME": root.path, "PATH": "/usr/bin:/bin", "VAPOR_INSTALL_DIR": bin.path]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        XCTAssertEqual(process.terminationStatus, 0)
-        XCTAssertTrue(files.fileExists(atPath: root.appendingPathComponent("updated").path))
-        XCTAssertTrue(LocalDaemonDiscovery.updateCommand.contains(LocalDaemonDiscovery.legacyUpdateCommand))
-    }
-
-    func testFailedCLIUpdateFallsBackToThePinnedInstaller() throws {
-        let command = LocalDaemonDiscovery.updateCommand
-        let update = try XCTUnwrap(command.range(of: #""$cli" update --yes"#))
-        let fallback = try XCTUnwrap(command.range(of: "vapor update failed; installing the pinned release"))
-        let legacy = try XCTUnwrap(command.range(of: LocalDaemonDiscovery.legacyUpdateCommand))
-        XCTAssertLessThan(update.lowerBound, fallback.lowerBound)
-        XCTAssertLessThan(fallback.lowerBound, legacy.lowerBound)
-        XCTAssertTrue(command.contains(#"if [ "$updated" = false ]; then"#))
-    }
 }

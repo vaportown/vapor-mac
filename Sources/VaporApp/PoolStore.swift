@@ -166,6 +166,7 @@ final class PoolStore {
         didSet { if daemonVersion != oldValue { refreshDaemonFeatures() } }
     }
     /// The local daemon's `/v2/meta` features, nil for a daemon too old to serve it.
+    let promptHistoryImport = PromptHistoryImport()
     var daemonFeatures: DaemonFeatures?
     private var daemonFeaturesTask: Task<Void, Never>?
     var browserStatus: BrowserStatus = .notInstalled

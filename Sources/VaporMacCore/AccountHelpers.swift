@@ -288,76 +288,26 @@ public enum AccountDisplayFormatter {
 public enum LocalDaemonDiscovery {
     /// The `vapor`/`vapord` release this app installs. Its tag is immutable, so the
     /// installer script and the checksummed archive it fetches can't change under users.
-    public static let pinnedRelease = "v0.7.8"
-    public static let installCommand = "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor/\(pinnedRelease)/scripts/install.sh | VAPOR_VERSION=\(pinnedRelease) sh"
+    public static let pinnedRelease = "v0.7.14"
 
-    /// Updates with the command-line tool's own `vapor update`, which verifies a signed
-    /// release and stages it; vapord restarts into it when its sessions finish. A tool too
-    /// old to have `update`, or an update that fails, falls back to the pinned installer
-    /// (`legacyUpdateCommand`).
-    public static var updateCommand: String {
-        #"""
-        (
-          set -eu
-          cli="${VAPOR_INSTALL_DIR:-$HOME/.local/bin}/vapor"
-          updated=false
-          if [ -x "$cli" ] && "$cli" update --help >/dev/null 2>&1; then
-            if "$cli" update --yes; then updated=true; else echo "vapor update failed; installing the pinned release"; fi
-          fi
-          if [ "$updated" = false ]; then
-        """# + "\n" + legacyUpdateCommand + "\n" + #"""
-          fi
-        )
-        """#
+    /// The packaged app and the public installer use the same host checks. An unbundled
+    /// development executable can retrieve its own released installer before running it.
+    public static var installCommand: String {
+        hostInstallCommand(resourceDirectory: Bundle.main.resourceURL)
     }
 
-    /// Run the same destination check in Terminal and when the user copies the update
-    /// command. The running daemon keeps its old version until its sessions finish.
-    public static var legacyUpdateCommand: String {
-        #"""
-        (
-          set -eu
-          dir="${VAPOR_INSTALL_DIR:-$HOME/.local/bin}"
-          ready=0
-          newer=false
-          cli=missing
-          daemon=missing
-          for name in vapor vapord; do
-            bin="$dir/$name"
-            if [ ! -e "$bin" ] && [ ! -L "$bin" ]; then continue; fi
-            version=$("$bin" --version) || { echo "Cannot verify $bin. Check the staged installation." >&2; exit 1; }
-            relation=$(printf '%s\n' "$version" | awk -v name="$name" -v target="\#(pinnedRelease.dropFirst())" '
-              NF == 2 && $1 == name && $2 ~ /^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)(-[A-Za-z0-9-]+([.][A-Za-z0-9-]+)*)?([+][A-Za-z0-9-]+([.][A-Za-z0-9-]+)*)?$/ {
-                core=$2; sub(/[-+].*/, "", core)
-                split(core, actual, "[.]"); split(target, pin, "[.]")
-                for (i=1; i<=3; i++) {
-                  if (actual[i]+0 > pin[i]+0) { print "newer"; next }
-                  if (actual[i]+0 < pin[i]+0) { print "older"; next }
-                }
-                print (substr($2, length(core)+1, 1) == "-" ? "older" : "current")
-              }')
-            case "$relation" in
-              newer) newer=true ;;
-              current) ready=$((ready+1)) ;;
-              older) ;;
-              *) echo "Cannot verify the version of $bin. Check the staged installation." >&2; exit 1 ;;
-            esac
-            if [ "$name" = vapor ]; then cli=${version#* }; else daemon=${version#* }; fi
-          done
-          if [ "$newer" = true ]; then
-            if [ "$cli" != "$daemon" ]; then
-              echo "Staged versions differ (vapor $cli, vapord $daemon). Install matching binaries from the newer release before restarting vapord." >&2
-              exit 1
-            fi
-            echo "Vapor $daemon is installed. Restart vapord after active sessions finish."
-          elif [ "$ready" -eq 2 ]; then
-            echo "Vapor \#(pinnedRelease) is installed. Restart vapord after active sessions finish."
-          else
-            \#(installCommand)
-          fi
-        )
-        """#
+    static func hostInstallCommand(resourceDirectory: URL?, startNewHost: Bool = false) -> String {
+        let arguments = "--host-only --vapor-version \(pinnedRelease)" + (startNewHost ? " --start-new-host" : "")
+        if let script = resourceDirectory?.appendingPathComponent("install-vapor.sh"),
+           FileManager.default.isReadableFile(atPath: script.path) {
+            return "/bin/sh \(ProfileLoginPlan.shellSingleQuote(script.path)) \(arguments)"
+        }
+        let url = "https://raw.githubusercontent.com/vaportown/vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"
+        return #"(set -e; stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT; curl -fsSL \#(url) -o "$stage/install.sh"; /bin/sh "$stage/install.sh" \#(arguments))"#
     }
+
+    public static var updateCommand: String { installCommand }
+    public static var legacyUpdateCommand: String { installCommand }
 
     private struct HostVersion: Sendable {
         let number: (Int, Int, Int)
@@ -392,7 +342,9 @@ public enum LocalDaemonDiscovery {
         let current = HostVersion(version)
         if needsAccountDiscoveryUpdate(version) {
             let feature: String
-            if current?.meets((0, 7, 7)) == true {
+            if current?.meets((0, 7, 8)) == true {
+                feature = "search saved prompts and read session chapters"
+            } else if current?.meets((0, 7, 7)) == true {
                 feature = "keep dispatching while this Mac is busy"
             } else if current?.meets((0, 7, 2)) == true {
                 feature = "recover a dispatch when the selected harness reaches its limit"
@@ -401,7 +353,7 @@ public enum LocalDaemonDiscovery {
             } else {
                 feature = "run Missions on this host"
             }
-            return "Update to vapord \(pinnedRelease) to \(feature). Restart vapord after active sessions finish."
+            return "Update to vapord \(pinnedRelease) to \(feature). Finish active sessions and jobs before restarting a host you manage yourself."
         }
         if current?.supportsPairedFuel == true { return nil }
         return "Managing shared fuel from a paired device requires a stable Vapor host 0.7.2 or later. Use vapor mission pool and vapor mission share directly on this host."
@@ -419,14 +371,7 @@ public enum LocalDaemonDiscovery {
 
     /// Self-deleting zsh script launched in Terminal.app to install `vapor` & `vapord`.
     public static func installScript(updating: Bool = false) -> String {
-        let command = updating ? updateCommand : """
-        \(installCommand)
-        if [[ ! -e "$HOME/Library/LaunchAgents/town.vapor.vapord.plist" ]] &&
-           ! launchctl print "gui/$(id -u)/town.vapor.vapord" >/dev/null 2>&1 &&
-           ! curl --fail --silent --max-time 2 http://127.0.0.1:7845/v1/health >/dev/null; then
-            "${VAPOR_INSTALL_DIR:-$HOME/.local/bin}/vapor" daemon install
-        fi
-        """
+        let command = hostInstallCommand(resourceDirectory: Bundle.main.resourceURL, startNewHost: !updating)
         return """
         #!/bin/zsh -l
         trap 'rm -f "$0"' EXIT
