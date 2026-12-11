@@ -47,7 +47,7 @@ final class LocalHostIdentityTests: XCTestCase {
         configuration.protocolClasses = [LocalHostsProtocol.self]
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
-        let actions = PoolStore.LocalResetActions(configure: { _ in false }, restart: { 1 }, signIn: { _ in })
+        let actions = PoolStore.LocalResetActions(configure: { false }, restart: { 1 }, signIn: { _ in })
         let store = PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845",
             "VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false,
             connectionModeOverride: .local(.defaultLocal), localResetActions: actions)

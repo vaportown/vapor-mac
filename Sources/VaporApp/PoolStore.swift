@@ -60,7 +60,7 @@ struct VaporNotice {
 @Observable
 final class PoolStore {
     struct LocalResetActions {
-        let configure: (Bool) -> Bool
+        let configure: () -> Bool
         let restart: () async -> Int32
         let signIn: (String) -> Void
     }
@@ -773,7 +773,7 @@ final class PoolStore {
         guard wsLoopTask == nil else { return }
         previousPoolMode = connectionMode
         if connectionMode.isLocalLoopback {
-            ensureBuiltInPluginsConfigured(restartDaemonIfInstalled: true)
+            ensureBuiltInPluginsConfigured()
         }
         do { try VaporMLServer.shared.startUnixSocket() }
         catch { recorder.record(level: .warn, event: "ml_socket_unavailable", detail: error.localizedDescription) }
@@ -1983,11 +1983,10 @@ final class PoolStore {
     }
 
     @discardableResult
-    func ensureBuiltInPluginsConfigured(restartDaemonIfInstalled: Bool) -> Bool {
+    func ensureBuiltInPluginsConfigured(homeDir: String = NSHomeDirectory(),
+                                       bundlePath: String = Bundle.main.bundlePath) -> Bool {
         guard connectionMode.isLocalLoopback else { return false }
-        if let localResetActions { return localResetActions.configure(restartDaemonIfInstalled) }
-        let homeDir = NSHomeDirectory()
-        let bundlePath = Bundle.main.bundlePath
+        if let localResetActions { return localResetActions.configure() }
         localBrowserPath = LocalBrowserDiscovery.findExecutable(homeDir: homeDir, bundlePath: bundlePath)
         localClaudeResetPath = LocalPluginDiscovery.findClaudeResetExecutable(homeDir: homeDir, bundlePath: bundlePath)
 
@@ -2047,11 +2046,7 @@ final class PoolStore {
             }
         }
 
-        if changedAny && restartDaemonIfInstalled {
-            Task.detached {
-                _ = Self.restartLocalVaporDaemon()
-            }
-        }
+        // The daemon watches this directory and reloads repaired manifests in place.
         return changedAny
     }
 
@@ -2158,7 +2153,7 @@ final class PoolStore {
                (LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason)
                 || (resp.status == "unavailable" && LocalPluginDiscovery.inspectManifest(
                     atPath: LocalPluginDiscovery.claudeResetManifestPath(homeDir: NSHomeDirectory())).needsRepair)) {
-                _ = self.ensureBuiltInPluginsConfigured(restartDaemonIfInstalled: false)
+                _ = self.ensureBuiltInPluginsConfigured()
                 let status = await self.restartResetDaemon()
                 if status == 0 {
                     try? await Task.sleep(for: .milliseconds(1200))

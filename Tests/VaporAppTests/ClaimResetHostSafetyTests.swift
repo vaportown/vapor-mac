@@ -42,7 +42,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
     @MainActor
     func testCloudAccountSetupCannotImportOrRegisterLocalCredentials() async {
         ClaimResetProtocol.fixture.reset([])
-        let actions = PoolStore.LocalResetActions(configure: { _ in XCTFail("Remote repair"); return false },
+        let actions = PoolStore.LocalResetActions(configure: { XCTFail("Remote repair"); return false },
             restart: { XCTFail("Remote restart"); return 1 }, signIn: { _ in XCTFail("Remote sign-in") })
         let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://vapor.town/api/relay")!, token: "fixture-token")
         let (store, session) = makeStore(mode: mode, actions: actions)
@@ -73,7 +73,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
     @MainActor
     func testRemoteRetryNoticeRetainsHostAfterSelectionChanges() async throws {
         ClaimResetProtocol.fixture.reset([("unavailable", "No claim_reset handler loaded"), ("unavailable", "No claim_reset handler loaded")])
-        let actions = PoolStore.LocalResetActions(configure: { _ in XCTFail("Remote repair"); return false },
+        let actions = PoolStore.LocalResetActions(configure: { XCTFail("Remote repair"); return false },
             restart: { XCTFail("Remote restart"); return 1 }, signIn: { _ in XCTFail("Remote sign-in") })
         let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://vapor.town/api/relay")!, token: "fixture-token")
         let (store, session) = makeStore(mode: mode, actions: actions)
@@ -98,7 +98,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
     func testLocalSignInNoticeRevalidatesAccountHostBeforeLaunch() async throws {
         ClaimResetProtocol.fixture.reset([("not_claimed", "Claude sign-in required")])
         var signs = 0
-        let actions = PoolStore.LocalResetActions(configure: { _ in true }, restart: { 0 }, signIn: { _ in signs += 1 })
+        let actions = PoolStore.LocalResetActions(configure: { true }, restart: { 0 }, signIn: { _ in signs += 1 })
         let (store, session) = makeStore(mode: .local(.defaultLocal), actions: actions)
         defer { session.invalidateAndCancel() }
         store.localClaudeResetPath = "/fixture/helper"
@@ -116,7 +116,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
     private func assertRemoteResponseHasNoLocalEffects(status: String, reason: String) async {
         ClaimResetProtocol.fixture.reset([(status, reason)])
         var localEffects: [String] = []
-        let actions = PoolStore.LocalResetActions(configure: { _ in localEffects.append("configure"); return true },
+        let actions = PoolStore.LocalResetActions(configure: { localEffects.append("configure"); return true },
             restart: { localEffects.append("restart"); return 0 }, signIn: { _ in localEffects.append("signIn") })
         let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://vapor.town/api/relay")!, token: "fixture-token")
         let (store, session) = makeStore(mode: mode, actions: actions)
@@ -126,7 +126,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         XCTAssertTrue(store.endpoint.isLocalLoopback, "The saved local endpoint is the regression trigger.")
         await store.claimReset(accountId: "claude:fixture", hostId: "remote-host")
         store.launchClaudeResetLogin(accountId: "claude:fixture", hostId: "remote-host")
-        XCTAssertFalse(store.ensureBuiltInPluginsConfigured(restartDaemonIfInstalled: true))
+        XCTAssertFalse(store.ensureBuiltInPluginsConfigured())
         XCTAssertTrue(localEffects.isEmpty)
         let requests = ClaimResetProtocol.fixture.recordedRequests()
         XCTAssertEqual(requests.count, 1)
@@ -138,7 +138,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
     func testLocalRecoveryRetainsTargetHostOnRetry() async {
         ClaimResetProtocol.fixture.reset([("unavailable", "No claim_reset handler loaded"), ("restored", nil)])
         var localEffects: [String] = []
-        let actions = PoolStore.LocalResetActions(configure: { _ in localEffects.append("configure"); return true },
+        let actions = PoolStore.LocalResetActions(configure: { localEffects.append("configure"); return true },
             restart: { localEffects.append("restart"); return 0 }, signIn: { _ in localEffects.append("signIn") })
         let (store, session) = makeStore(mode: .local(.defaultLocal), actions: actions)
         defer { session.invalidateAndCancel() }
@@ -158,7 +158,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
     func testLocalEndpointStillRejectsAnotherHostTarget() async {
         ClaimResetProtocol.fixture.reset([("unavailable", "No claim_reset handler loaded")])
         var localEffects: [String] = []
-        let actions = PoolStore.LocalResetActions(configure: { _ in localEffects.append("configure"); return true },
+        let actions = PoolStore.LocalResetActions(configure: { localEffects.append("configure"); return true },
             restart: { localEffects.append("restart"); return 0 }, signIn: { _ in localEffects.append("signIn") })
         let (store, session) = makeStore(mode: .local(.defaultLocal), actions: actions)
         defer { session.invalidateAndCancel() }
