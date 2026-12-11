@@ -154,7 +154,8 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
         guard let features = current else { return LocalDaemonDiscovery.needsAccountDiscoveryUpdate(healthVersion) }
         if pendingVersion != nil { return false }
         if let range = features.daemonProtocol, !range.overlaps(Self.supportedProtocol) { return true }
-        return !Self.requiredFeatures.isSubset(of: Set(features.features))
+        return LocalDaemonDiscovery.needsAccountDiscoveryUpdate(features.version)
+            && !Self.requiredFeatures.isSubset(of: Set(features.features))
     }
 
     /// The line shown above the harness list, if any.
@@ -170,6 +171,9 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
         }
         if needsUpdate {
             return "Update vapord to use every feature of this app. Finish active sessions and jobs, then stop your local host before updating."
+        }
+        if !Self.requiredFeatures.isSubset(of: Set(features.features)) {
+            return "Turn-completion alerts are unavailable on this host."
         }
         return nil
     }

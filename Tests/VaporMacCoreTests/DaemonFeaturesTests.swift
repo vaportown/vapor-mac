@@ -25,12 +25,18 @@ final class DaemonFeaturesTests: XCTestCase {
     }
 
     func testTurnCompletionUsesTheAdvertisedCapabilityForUpdateAdvice() throws {
-        // A host may backport the reader, or omit it from a newer build.
-        for version in ["0.7.14", "0.7.18"] {
+        // A backport does not need replacement, and installing our pin can only
+        // help a host that is older than that release.
+        for (version, canUpgrade) in [("0.7.14", true), ("0.7.18-rc.1", true),
+                                     ("0.7.18", false), ("0.7.19", false)] {
             let missing = DaemonFeatures(version: version, features: ["history-chapters-v1"])
             let present = DaemonFeatures(version: version, features: ["history-turn-completion-v1"])
-            XCTAssertTrue(DaemonCapabilitySet(healthVersion: version, features: missing).needsUpdate)
-            XCTAssertFalse(DaemonCapabilitySet(healthVersion: version, features: present).needsUpdate)
+            let set = DaemonCapabilitySet(healthVersion: version, features: missing)
+            XCTAssertEqual(set.needsUpdate, canUpgrade, version)
+            XCTAssertTrue(set.updateMessage?.contains(canUpgrade ? "Update vapord" : "unavailable") == true, version)
+            let backport = DaemonCapabilitySet(healthVersion: version, features: present)
+            XCTAssertFalse(backport.needsUpdate, version)
+            XCTAssertNil(backport.updateMessage, version)
         }
     }
 
