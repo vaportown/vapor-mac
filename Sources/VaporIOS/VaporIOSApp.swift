@@ -9,28 +9,58 @@ import VaporUI
 @main
 struct VaporIOSApp: App {
     @UIApplicationDelegateAdaptor(PushNotificationDelegate.self) private var pushDelegate
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var store: IOSPoolStore
+    @State private var readerMode: Bool
+    @State private var owner: IOSPoolStore?
 
     init() {
-        #if DEBUG
-        if let raw = ProcessInfo.processInfo.environment["VAPOR_IOS_PREVIEW_SCENARIO"] {
-            guard let scenario = IOSPreviewScenario(rawValue: raw) else {
-                preconditionFailure("Unknown iOS preview scenario")
-            }
-            _store = State(initialValue: IOSPoolStore(preview: scenario))
-        } else {
-            _store = State(initialValue: IOSPoolStore())
-        }
-        #else
-        _store = State(initialValue: IOSPoolStore())
-        #endif
-        if ProcessInfo.processInfo.environment["VAPOR_IOS_PREVIEW_SCENARIO"] == nil { IOSTelemetry.configure() }
+        let restricted = IOSReviewedSessions.isSelected
+        _readerMode = State(initialValue: restricted)
+        _owner = State(initialValue: restricted ? nil : Self.makeOwner())
         VaporFontRegistry.setAvailable(
             regular: UIFont(name: VaporFontRegistry.regularPostScriptName, size: 12) != nil,
             bold: UIFont(name: VaporFontRegistry.boldPostScriptName, size: 12) != nil
         )
     }
+
+    private static func makeOwner() -> IOSPoolStore {
+        #if DEBUG
+        if let raw = ProcessInfo.processInfo.environment["VAPOR_IOS_PREVIEW_SCENARIO"] {
+            guard let scenario = IOSPreviewScenario(rawValue: raw) else {
+                preconditionFailure("Unknown iOS preview scenario")
+            }
+            return IOSPoolStore(preview: scenario)
+        }
+        #endif
+        IOSTelemetry.configure()
+        return IOSPoolStore()
+    }
+
+    var body: some Scene {
+        WindowGroup {
+            if readerMode {
+                IOSReviewedSessions {
+                    IOSReviewedSessions.isSelected = false
+                    owner = Self.makeOwner()
+                    readerMode = false
+                }
+            } else if let owner {
+                IOSOwnerWindow(store: owner, pushDelegate: pushDelegate) {
+                    IOSReviewedSessions.isSelected = true
+                    pushDelegate.leaveWorkspace()
+                    owner.handleSceneDidEnterBackground()
+                    self.owner = nil
+                    readerMode = true
+                }
+            }
+        }
+    }
+}
+
+private struct IOSOwnerWindow: View {
+    let store: IOSPoolStore
+    let pushDelegate: PushNotificationDelegate
+    let openReviewedSessions: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
 
     private var acceptsInput: Bool {
         #if DEBUG && targetEnvironment(simulator)
@@ -39,52 +69,50 @@ struct VaporIOSApp: App {
         return !store.isPreview
     }
 
-    var body: some Scene {
-        WindowGroup {
-            Group {
-                if store.updateRequired {
-                    IOSUpdateRequiredView()
-                } else if !store.isSignedIn {
-                    OnboardingSignInView(store: store)
-                } else {
-                    mainTabView
-                }
+    var body: some View {
+        Group {
+            if store.updateRequired {
+                IOSUpdateRequiredView()
+            } else if !store.isSignedIn {
+                OnboardingSignInView(store: store)
+            } else {
+                mainTabView
             }
-            .modifier(IOSWindowTooltips())
-            .overlay { IOSTelemetryPrompt() }
-            .onOpenURL { store.openWorkspaceURL($0) }
-            .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceSuspended).receive(on: RunLoop.main)) {
-                store.handleReplicaSuspension($0)
+        }
+        .modifier(IOSWindowTooltips())
+        .overlay { IOSTelemetryPrompt() }
+        .onOpenURL { store.openWorkspaceURL($0) }
+        .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceSuspended).receive(on: RunLoop.main)) {
+            store.handleReplicaSuspension($0)
+        }
+        .vaporAppearance()
+        .tint(VaporTheme.accent)
+        .allowsHitTesting(acceptsInput)
+        .onAppear {
+            pushDelegate.store = store
+            store.handleSceneBecameActive()
+            if store.isSignedIn && !store.isPreview { pushDelegate.requestAuthorizationAndRegister() }
+        }
+        .onChange(of: store.isSignedIn) { _, signedIn in
+            if signedIn && !store.isPreview { pushDelegate.requestAuthorizationAndRegister() }
+        }
+        .task {
+            #if DEBUG
+            if store.isPreview {
+                try? await Task.sleep(for: .milliseconds(400))
+                IOSPreview.writeCheckpoint(store)
             }
-            .vaporAppearance()
-            .tint(VaporTheme.accent)
-            .allowsHitTesting(acceptsInput)
-            .onAppear {
-                pushDelegate.store = store
+            #endif
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            switch newPhase {
+            case .active:
                 store.handleSceneBecameActive()
-                if store.isSignedIn && !store.isPreview { pushDelegate.requestAuthorizationAndRegister() }
-            }
-            .onChange(of: store.isSignedIn) { _, signedIn in
-                if signedIn && !store.isPreview { pushDelegate.requestAuthorizationAndRegister() }
-            }
-            .task {
-                #if DEBUG
-                if store.isPreview {
-                    try? await Task.sleep(for: .milliseconds(400))
-                    IOSPreview.writeCheckpoint(store)
-                }
-                #endif
-            }
-            .onChange(of: scenePhase) { _, newPhase in
-                switch newPhase {
-                case .active:
-                    store.handleSceneBecameActive()
-                    TelemetryController.shared.becameActive()
-                case .background:
-                    store.handleSceneDidEnterBackground()
-                default:
-                    break
-                }
+                TelemetryController.shared.becameActive()
+            case .background:
+                store.handleSceneDidEnterBackground()
+            default:
+                break
             }
         }
     }
@@ -145,7 +173,7 @@ struct VaporIOSApp: App {
         case .hosts: IOSHostsView(store: store)
         case .forum: IOSForumPage(store: store).id(store.state.selectedHostId)
         case .settings:
-            IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister)
+            IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister, openReviewedSessions: openReviewedSessions)
         }
     }
 }
