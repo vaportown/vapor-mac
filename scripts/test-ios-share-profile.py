@@ -128,6 +128,19 @@ class DistributionProfileTests(unittest.TestCase):
             with self.subTest(certificates=certificates, serial=serial, expected=expected), self.assertRaises(ValueError):
                 check({"DeveloperCertificates": certificates}, leaf, serial, expected)
 
+    def test_nested_code_and_its_app_share_the_same_leaf_even_without_an_explicit_pin(self):
+        import plistlib
+
+        verify = share["verify"]
+        sample = plistlib.dumps({"DeveloperCertificates": [b"extension", b"app"]})
+        common = {"validate": lambda *args: None, "validate_profile": lambda *args: None}
+        with patch.dict(verify.__globals__, common), patch("subprocess.run"), patch("subprocess.check_output", return_value=sample):
+            with patch.dict(verify.__globals__, {"signed_leaf": lambda p: (b"app", "FA")}), redirect_stdout(io.StringIO()):
+                verify(Path("/fixture/Vapor.app"))
+            distinct = lambda path: (b"extension", "EA") if path.suffix == ".appex" else (b"app", "FA")
+            with patch.dict(verify.__globals__, {"signed_leaf": distinct}), redirect_stdout(io.StringIO()), self.assertRaises(ValueError):
+                verify(Path("/fixture/Vapor.app"))
+
     def test_store_profiles_and_signed_roles(self):
         for extension, identifier in [(False, share["APP"]), (True, share["SHARE"])]:
             ent = dict(share["entitlements"](extension), **{"application-identifier": team + "." + identifier,

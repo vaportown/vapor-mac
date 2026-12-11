@@ -116,6 +116,7 @@ def signed_leaf(bundle):
 
 
 def verify(app, expected_serial=""):
+    first_leaf = None
     for extension, bundle, identifier in bundles(app):
         subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
         signed = subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", bundle],
@@ -126,6 +127,9 @@ def verify(app, expected_serial=""):
         validate_profile(profile, extension, identifier)
         leaf, serial = signed_leaf(bundle)
         check_signer(profile, leaf, serial, expected_serial)
+        if first_leaf is not None and leaf != first_leaf:
+            raise ValueError("App and extension use different distribution certificates")
+        first_leaf = leaf
         print(f"Verified {identifier} distribution profile, signed entitlements and signer serial {serial}")
 
 

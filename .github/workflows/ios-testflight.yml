@@ -11,6 +11,10 @@ on:
         description: Release tag to upload, such as v0.14.3
         required: true
         type: string
+      expected_certificate_serial:
+        description: Optional hexadecimal App Store certificate serial for a share-enabled release
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -20,7 +24,7 @@ jobs:
   upload:
     name: Archive and upload
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: macos-26 # cost-lint: native-surface
     timeout-minutes: 60
     environment: ios-testflight
     outputs:
@@ -97,10 +101,14 @@ jobs:
           # The source file carries $(APNS_ENVIRONMENT); the Release build is production.
           # shellcheck disable=SC2016
           sed 's/\$(APNS_ENVIRONMENT)/production/' ios/VaporIOS.entitlements > "$RUNNER_TEMP/Vapor.entitlements"
-          codesign --force --sign - --entitlements ios/Share.entitlements "$app/PlugIns/Share.appex"
+          if [[ -f ios/Share.entitlements ]]; then
+            codesign --force --sign - --entitlements ios/Share.entitlements "$app/PlugIns/Share.appex"
+          else
+            test ! -e "$app/PlugIns/Share.appex"
+          fi
           codesign --force --sign - --entitlements "$RUNNER_TEMP/Vapor.entitlements" "$app"
           python3 scripts/ios-testflight.py entitlements "$app"
-      - name: Upload to TestFlight
+      - name: Export the distribution-signed IPA
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -114,7 +122,7 @@ jobs:
           options="$RUNNER_TEMP/ExportOptions.plist"
           plutil -create xml1 "$options"
           plutil -insert method -string app-store-connect "$options"
-          plutil -insert destination -string upload "$options"
+          plutil -insert destination -string export "$options"
           plutil -insert teamID -string "$APPLE_TEAM_ID" "$options"
           plutil -insert signingStyle -string automatic "$options"
           plutil -insert manageAppVersionAndBuildNumber -bool NO "$options"
@@ -122,6 +130,51 @@ jobs:
             -exportPath "$RUNNER_TEMP/export" -allowProvisioningUpdates \
             -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+      - name: Verify the signed IPA
+        id: package
+        env:
+          EXPECTED_SERIAL: ${{ inputs.expected_certificate_serial }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packages=("$RUNNER_TEMP"/export/*.ipa)
+          [[ ${#packages[@]} == 1 ]] || { echo "::error::Expected one exported IPA."; exit 1; }
+          ipa="${packages[0]}"
+          unpacked=$(mktemp -d "$RUNNER_TEMP/verified-ipa.XXXXXX")
+          trap 'rm -rf "$unpacked"' EXIT
+          ditto -x -k "$ipa" "$unpacked"
+          app="$unpacked/Payload/Vapor.app"
+          if [[ -f ios/Share.entitlements ]]; then
+            python3 scripts/ios-share-profile.py verify "$app" --expected-serial "$EXPECTED_SERIAL"
+          else
+            if [[ -n "$EXPECTED_SERIAL" || -e "$app/PlugIns/Share.appex" ]]; then
+              echo "::error::Unexpected share extension or certificate pin for this release."
+              exit 1
+            fi
+            codesign --verify --strict "$app"
+          fi
+          echo "sha256=$(shasum -a 256 "$ipa" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          echo "ipa=$ipa" >> "$GITHUB_OUTPUT"
+      - name: Upload the verified IPA to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          IPA: ${{ steps.package.outputs.ipa }}
+          SHA256: ${{ steps.package.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          actual=$(shasum -a 256 "$IPA" | cut -d ' ' -f 1)
+          if [[ -z "$SHA256" || "$actual" != "$SHA256" ]]; then
+            echo "::error::Exported IPA changed after verification."
+            exit 1
+          fi
+          umask 077
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$ASC_KEY_P8_BASE64" | base64 --decode > "$key"
+          API_PRIVATE_KEYS_DIR="$RUNNER_TEMP" xcrun altool --upload-package "$IPA" \
+            --api-key "$ASC_KEY_ID" --api-issuer "$ASC_ISSUER_ID"
   # Apple takes minutes to process an upload: Linux waits, not the Mac.
   processed:
     name: Wait for Apple to process the build
