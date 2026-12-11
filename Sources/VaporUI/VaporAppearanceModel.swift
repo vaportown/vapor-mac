@@ -84,6 +84,7 @@ public final class VaporAppearanceModel: Observable, @unchecked Sendable {
 
 /// One palette's colors. Each resolves to the palette's light or dark tokens when it is drawn.
 struct VaporThemeColors: Sendable {
+    let secondaryInk: Color
     let panel, footer, field, callout, rowHover, selection, keycap, menu: Color
     let ink, accent, accentInk, ok, warn, err: Color
     #if os(macOS)
@@ -102,6 +103,7 @@ struct VaporThemeColors: Sendable {
         selection = Color(platform: role { $0.light })
         keycap = Color(platform: role { $0.dark })
         menu = Color(platform: role { $0.paper })
+        secondaryInk = Color(platform: role { $0.inkMuted })
         ink = Color(platform: role { $0.ink })
         accent = Color(platform: role { $0.accent })
         accentInk = Color(platform: role { $0.accentInk })

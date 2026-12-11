@@ -172,6 +172,8 @@ public enum VaporTheme {
 
     /// Primary ink
     public static var ink: Color { current.ink }
+    /// Opaque secondary text, paired with the authored palette surfaces.
+    static var secondaryInk: Color { current.secondaryInk }
     /// Calm secondary ink (ink @ 66%)
     public static var inkMuted: Color { ink.opacity(0.66) }
     /// Placeholder / micro-label ink (ink @ 40%)

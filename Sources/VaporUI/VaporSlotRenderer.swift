@@ -215,6 +215,7 @@ public struct VaporIconTileView: View {
 // MARK: - Declarative `VaporSlotRenderer` (Native + Tier-3 Isolated `vapor-plugin://` WKWebView)
 
 public struct VaporSlotRenderer<DefaultContent: View>: View {
+    @Environment(\.colorSchemeContrast) private var contrast
     public let node: VaporViewNode
     public var fallbackSeed: String?
     public var providerSlot: Int
@@ -338,14 +339,14 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
                     Text(title.uppercased())
                         .font(VaporFont.regular(10))
                         .tracking(0.8)
-                        .foregroundStyle(VaporTheme.inkSubtle)
+                        .foregroundStyle(contrast == .increased ? VaporTheme.ink : VaporTheme.secondaryInk)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(rows) { row in
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text(row.label)
                                 .font(VaporFont.regular(11))
-                                .foregroundStyle(VaporTheme.inkSubtle)
+                                .foregroundStyle(contrast == .increased ? VaporTheme.ink : VaporTheme.secondaryInk)
                                 .frame(width: 84, alignment: .leading)
                             Text(row.value)
                                 .font(VaporFont.regular(11.5))

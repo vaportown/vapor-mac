@@ -54,6 +54,106 @@ final class SelectedAttachmentPreviewTests: XCTestCase {
         }
     }
 
+    func testUnknownFileShowsMetadataAndKnownTextKeepsItsContentPreview() throws {
+        try withFile("readings.vaporfixture", data: Data([1, 2, 3])) { _, selected in
+            guard case .metadata(.keyValueCard(let title, let rows)) = SelectedAttachmentPreview.read(selected) else {
+                return XCTFail("Unknown files open as a details card")
+            }
+            XCTAssertEqual(title, "File details")
+            XCTAssertEqual(rows.map(\.label), ["File type", "Size", "Modified"])
+            XCTAssertEqual(rows[1].value, "3 bytes")
+        }
+        try withFile("mystery", data: Data([0xff, 0xfe, 0x80])) { _, selected in
+            guard case .metadata = SelectedAttachmentPreview.read(selected) else { return XCTFail("Unnamed binary format lost its details") }
+        }
+        try withFile("invalid.txt", data: Data([0xff, 0xfe, 0x80])) { _, selected in
+            guard case .unavailable = SelectedAttachmentPreview.read(selected),
+                  case .metadata = SelectedAttachmentPreview.read(selected, details: true) else { return XCTFail("Invalid text still has file details") }
+        }
+        try withFile("notes.txt", data: Data("notes".utf8)) { url, selected in
+            guard case .text("notes", false) = SelectedAttachmentPreview.read(selected),
+                  case .metadata(.keyValueCard(_, let rows)) = SelectedAttachmentPreview.read(selected, details: true)
+            else { return XCTFail("The selected text supports its content and metadata views") }
+            XCTAssertEqual(rows.first { $0.label == "Size" }?.value, "5 bytes")
+            try Data("replacement".utf8).write(to: url, options: .atomic)
+            guard case .unavailable = SelectedAttachmentPreview.read(selected, details: true) else {
+                return XCTFail("A different revision supplied metadata")
+            }
+        }
+    }
+
+    func testSQLiteHeaderNeedsValidPageGeometryAndOnlyExposesRecordedFacts() throws {
+        // Includes SQLite's 64 KiB sentinel and an unknown encoding in a future producer.
+        var bytes = Data(repeating: 0, count: 65_536)
+        bytes.replaceSubrange(0..<16, with: "SQLite format 3\0".utf8)
+        bytes[17] = 1
+        bytes[18] = 2
+        bytes[19] = 2
+        bytes.replaceSubrange(21..<24, with: [64, 32, 32])
+        bytes[59] = 3
+        func check(_ bytes: Data, fields: [String]) throws {
+            try withFile("store", data: bytes) { url, selected in
+                guard case .metadata(.keyValueCard(_, let rows)) = SelectedAttachmentPreview.read(selected) else {
+                    return XCTFail("Expected a binary details card")
+                }
+                XCTAssertEqual(rows.dropFirst(3).map(\.value), fields)
+                XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path), ["store"])
+            }
+        }
+        let size = "\(65_536.formatted()) bytes"
+        try check(bytes, fields: ["SQLite 3", size, "UTF-16BE"])
+        bytes[59] = 7
+        try check(bytes, fields: ["SQLite 3", size])
+        bytes[17] = 3
+        try check(bytes, fields: [])
+        try check(Data(bytes.prefix(99)), fields: [])
+    }
+
+    @MainActor
+    func testFileSheetSwitchesToTheSharedMetadataCardAndBackAtCompactWidth() throws {
+        try withFile("sample.txt", data: Data("selected passage".utf8)) { _, selected in
+            let rect = NSRect(x: -4000, y: -4000, width: 310, height: 320)
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = NSHostingView(rootView: SelectedAttachmentSheet(attachment: selected, close: {})
+                .environment(\.accessibilityEnabled, true))
+            window.contentView = host
+            func find(_ node: AnyObject, _ predicate: (AnyObject) -> Bool) -> AnyObject? {
+                if predicate(node) { return node }
+                for child in node.accessibilityChildrenInNavigationOrder?() ?? node.accessibilityChildren?() ?? [] {
+                    if let match = find(child as AnyObject, predicate) { return match }
+                }
+                return nil
+            }
+            func wait(_ predicate: (AnyObject) -> Bool) throws -> AnyObject {
+                let end = Date().addingTimeInterval(2)
+                repeat {
+                    host.layoutSubtreeIfNeeded()
+                    if let match = find(host, predicate) { return match }
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                } while Date() < end
+                return try XCTUnwrap(find(host, predicate))
+            }
+            func press(_ id: String) throws {
+                let button = try wait { $0.accessibilityIdentifier?() == "vapor.attachment.preview." + id }
+                XCTAssertEqual(button.accessibilityPerformPress?(), true)
+            }
+            func text(_ value: String) throws {
+                _ = try wait { element in
+                    if element.accessibilityLabel?() == value { return true }
+                    guard let object = element as? NSObject, object.responds(to: NSSelectorFromString("accessibilityValue")) else { return false }
+                    return object.value(forKey: "accessibilityValue") as? String == value
+                }
+            }
+            try text("selected passage")
+            try press("details")
+            try text("16 bytes")
+            try press("content")
+            try text("selected passage")
+        }
+    }
+
     func testOnlyImageBytesOpenAsAnImageAndMarkupRemainsText() throws {
         let png = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVhcAAAAASUVORK5CYII="))
         try withFile("sample.png", data: png) { _, selected in
