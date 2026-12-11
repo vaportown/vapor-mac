@@ -3,7 +3,12 @@
 # SPDX-License-Identifier: FSL-1.1-MIT
 
 from contextlib import redirect_stdout
+import base64
+import datetime
 import io
+import plistlib
+import subprocess
+import tempfile
 from pathlib import Path
 import runpy
 import sys
@@ -39,7 +44,7 @@ class DistributionProfileTests(unittest.TestCase):
                 return {"data": {"type": "certificates", "id": "existing-cert",
                                  "attributes": {"serialNumber": "71a0b4"}}}
             self.assertEqual(url.path, "/v1/bundleIds/fixture/profiles")
-            self.assertEqual(query, {"fields[profiles]": ["profileState,profileType"], "limit": ["200"]})
+            self.assertEqual(query, {"fields[profiles]": ["profileState,profileType,uuid,profileContent"], "limit": ["200"]})
             return {"data": [
                 {"id": identifier, "attributes": {"profileState": state, "profileType": kind}}
                 for identifier, state, kind in [("dev", "ACTIVE", "IOS_APP_DEVELOPMENT"),
@@ -55,6 +60,38 @@ class DistributionProfileTests(unittest.TestCase):
         self.assertIn("Push Notifications enabled=unknown (additional pages)", output.getvalue())
         self.assertIn("active App Store profiles=1", output.getvalue())
         self.assertIn(share["SHARE"] + ": Apple has no matching registration.", output.getvalue())
+
+    def test_bundle_scoped_managed_profile_supplies_its_only_public_signer(self):
+        report = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))["report_main_profile_signer"]
+        uuid = "11111111-1111-4111-a111-111111111111"
+        with tempfile.TemporaryDirectory() as directory:
+            key, cert = (str(Path(directory, n)) for n in ("fixture.key", "fixture.pem"))
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=Fixture",
+                            "-days", "1", "-set_serial", "0xAB1234", "-keyout", key, "-out", cert],
+                           check=True, capture_output=True)
+            der = subprocess.check_output(["openssl", "x509", "-in", cert, "-outform", "DER"])
+            profile = {"UUID": uuid, "TeamIdentifier": [team], "DeveloperCertificates": [der],
+                       "ExpirationDate": datetime.datetime(2050, 1, 1),
+                       "Entitlements": {"application-identifier": team + "." + share["APP"],
+                                        "com.apple.developer.team-identifier": team, "beta-reports-active": True,
+                                        "get-task-allow": False}}
+            for override in ({}, {"TeamIdentifier": ["wrong"]}, {"UUID": "different"},
+                             {"DeveloperCertificates": [der, der]}, {"ProvisionedDevices": []},
+                             {"ExpirationDate": datetime.datetime(2000, 1, 1)},
+                             {"Entitlements": profile["Entitlements"] | {"get-task-allow": True}},
+                             {"Entitlements": profile["Entitlements"] | {"application-identifier": team + ".other"}}):
+                with self.subTest(override=list(override)):
+                    encoded = subprocess.run(["openssl", "cms", "-sign", "-nodetach", "-binary", "-outform", "DER",
+                                              "-signer", cert, "-inkey", key], input=plistlib.dumps(profile | override),
+                                             check=True, capture_output=True).stdout
+                    content = base64.b64encode(encoded).decode()
+                    row = {"id": "managed", "attributes": {"uuid": uuid, "profileContent": content}}
+                    out = io.StringIO()
+                    with patch.dict(report.__globals__, {"api": self.fail}), redirect_stdout(out):
+                        report([row], False)
+                    self.assertNotIn(content, out.getvalue())
+                    self.assertEqual("embedded certificate serial=AB1234" in out.getvalue(), not override)
+                    self.assertEqual("signer not identified" in out.getvalue(), bool(override))
 
     def test_incomplete_or_ambiguous_profile_and_certificate_lists_do_not_identify_a_signer(self):
         inspect = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))["share_inventory"]
