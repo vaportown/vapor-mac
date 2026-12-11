@@ -12,11 +12,13 @@ Needs ASC_KEY_ID, ASC_ISSUER_ID, and the key as ASC_KEY_P8_BASE64 (CI) or ASC_KE
 Connect commands. A key given in base64 lives in a private temporary file for this process only. Nothing here prints it.
 """
 import argparse, atexit, base64, datetime, json, os, plistlib, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+from pathlib import Path
 
 from xml.parsers.expat import ExpatError
 
 BUNDLE_ID = "town.vapor.ios"
 APP_GROUP = "group.com.hraness.models"
+SHARE_GROUP = "group.town.vapor.prompt-share"
 API = "https://api.appstoreconnect.apple.com"
 
 
@@ -63,7 +65,7 @@ def token() -> str:
     return f"{header}.{claims}.{b64(der_to_raw(der))}"
 
 
-def api(path: str, method: str = "GET", body=None, *, missing_ok=False):
+def api(path: str, method: str = "GET", body=None, *, missing_ok=False, retry=True):
     request = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body else None,
                                      headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
     for attempt in range(4):
@@ -74,14 +76,14 @@ def api(path: str, method: str = "GET", body=None, *, missing_ok=False):
         except urllib.error.HTTPError as error:
             if missing_ok and method == "GET" and error.code == 404:
                 return None
-            if error.code >= 500 and attempt < 3:
+            if retry and error.code >= 500 and attempt < 3:
                 time.sleep(15 * (attempt + 1))
                 continue
             detail = error.read().decode(errors="replace")[:400]
             hint = " The team key needs the Admin role (cloud signing)." if error.code in (401, 403) else ""
             sys.exit(f"::error::App Store Connect {method} {path.split('?')[0]} failed: {error.code} {detail}{hint}")
         except (urllib.error.URLError, TimeoutError) as error:
-            if attempt < 3:
+            if retry and attempt < 3:
                 time.sleep(15 * (attempt + 1))
                 continue
             sys.exit(f"::error::App Store Connect {method} {path.split('?')[0]} unreachable: {error}")
@@ -103,7 +105,7 @@ class ProfileEnvelopeError(ValueError):
     """The CMS envelope could not be read. Only static diagnostics go to the inventory."""
 
 
-def embedded_signer_serials(attributes):
+def verified_store_profile(attributes, bundle):
     # Authenticated Apple TLS supplies provenance. OpenSSL verifies each CMS signature,
     # including Apple's BER-encoded, encapsulated content, without a local Apple trust store.
     content = attributes.get("profileContent")
@@ -136,7 +138,7 @@ def embedded_signer_serials(attributes):
     ent = profile["Entitlements"]
     if profile.get("TeamIdentifier") != [team] or ent.get("com.apple.developer.team-identifier") != team:
         raise ValueError("unexpected signing team")
-    if ent.get("application-identifier") != team + "." + BUNDLE_ID:
+    if ent.get("application-identifier") != team + "." + bundle:
         raise ValueError("unexpected application identifier")
     expires = profile.get("ExpirationDate")
     if not isinstance(expires, datetime.datetime) or expires.replace(tzinfo=datetime.timezone.utc) <= datetime.datetime.now(datetime.timezone.utc):
@@ -144,6 +146,10 @@ def embedded_signer_serials(attributes):
     if ("ProvisionedDevices" in profile or profile.get("ProvisionsAllDevices", False) is not False
             or ent.get("get-task-allow", False) is not False or ent.get("beta-reports-active") is not True):
         raise ValueError("profile lacks App Store distribution grants")
+    return profile
+
+
+def profile_certificate_serials(profile):
     leaves = profile.get("DeveloperCertificates")
     if not isinstance(leaves, list) or not 1 <= len(leaves) <= 50:
         raise ValueError("missing or excessive number of developer certificates")
@@ -163,6 +169,10 @@ def embedded_signer_serials(attributes):
     if len(set(serials)) != len(serials):
         raise ValueError("duplicate developer certificate serial")
     return serials
+
+
+def embedded_signer_serials(attributes):
+    return profile_certificate_serials(verified_store_profile(attributes, BUNDLE_ID))
 
 
 def report_linked_signer(profile_id, linkage, certificates):
@@ -313,14 +323,18 @@ def preflight(args):
 
 
 def entitlements(args):
-    out = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", args.app], capture_output=True, check=True).stdout
-    signed = plistlib.loads(out[out.index(b"<?xml"):])
-    if signed.get("aps-environment") != "production":
-        sys.exit(f"::error::aps-environment is {signed.get('aps-environment')!r}, not 'production'.")
-    if signed.get("com.apple.security.application-groups") != [APP_GROUP]:
-        sys.exit(f"::error::The App Group entitlement is {signed.get('com.apple.security.application-groups')!r}.")
-    subprocess.run(["codesign", "--verify", "--strict", args.app], check=True)
-    print("Entitlements recorded: production push and the shared model App Group.")
+    app = Path(args.app)
+    for bundle, expected, identifier in [
+        (app / "PlugIns/Share.appex", {"com.apple.security.application-groups": [SHARE_GROUP]}, BUNDLE_ID + ".share"),
+        (app, {"com.apple.security.application-groups": [APP_GROUP, SHARE_GROUP],
+               "aps-environment": "production"}, BUNDLE_ID),
+    ]:
+        info = plistlib.loads((bundle / "Info.plist").read_bytes())
+        out = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", bundle], capture_output=True, check=True).stdout
+        if info["CFBundleIdentifier"] != identifier or plistlib.loads(out[out.index(b"<?xml"):]) != expected:
+            sys.exit(f"::error::Unexpected archive identity or entitlements for {identifier}.")
+        subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
+        print(f"Verified archived identity and entitlements for {identifier}.")
 
 
 def processed(args):

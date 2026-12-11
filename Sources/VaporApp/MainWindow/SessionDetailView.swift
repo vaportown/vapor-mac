@@ -375,6 +375,7 @@ struct SessionHeaderView: View {
             }
 
             rexButton
+            SessionCompletionBell(task: task, store: store, coordinator: overlayCoordinator)
 
             Spacer(minLength: 8)
 

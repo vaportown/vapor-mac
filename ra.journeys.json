@@ -716,6 +716,17 @@
         "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },
+    "ios-share-to-prompt": {
+      "title": "Share a web link into an existing prompt",
+      "start": "A fresh iPhone simulator opens the real composer with an isolated pairing and an unsent draft.",
+      "steps": [
+        {"action": "Choose Vapor from the system share sheet.", "expect": "The extension shows the link and offers Cancel or Save to Vapor.", "image": "ios-share-extension.png"},
+        {"action": "Open the prompt again.", "expect": "The link awaits Add to draft above the original writing.", "image": "ios-share-review.png"},
+        {"action": "Add the link and relaunch the app.", "expect": "The same prompt contains the original writing followed by one copy of the link.", "image": "ios-share-restored.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "share"],
+      "sources": ["ios/Share/ShareViewController.swift", "Sources/VaporIOS/IOSSharedPromptReview.swift", "Sources/VaporMacCore/PromptShareTransfer.swift", "ios/UITests/PromptShareTests.swift"]
+    },
     "ios-cloud-state-recovery": {
       "title": "Inspect iPhone cloud control and access recovery",
       "start": "Debug-only synthetic state in the real iOS SwiftUI app on a fresh run-owned iPhone simulator. Requires Xcode, XcodeGen, and an installed iOS runtime. No Keychain, network or push registration is used; this previews state and layout rather than replaying real sign-in or APNs delivery.",

@@ -324,10 +324,17 @@ class CaptureEntryTests(unittest.TestCase):
     def test_url_types_in_the_service_info_plist_are_caught(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
-            for name in ["scripts/bundle-app.sh", "ios/Info.plist", entries.SERVICE_PLIST]:
+            for name in ["scripts/bundle-app.sh", "ios/Info.plist", "ios/Share/Info.plist", entries.SERVICE_PLIST]:
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_bytes((ROOT / name).read_bytes())
             self.assertEqual(entries.scan_plists(root), [])
+            share = root / "ios/Share/Info.plist"
+            info = entries.plistlib.loads(share.read_bytes())
+            rules = info["NSExtension"]["NSExtensionAttributes"]
+            rules["NSExtensionActivationRule"] = "TRUEPREDICATE"
+            share.write_bytes(entries.plistlib.dumps(info))
+            self.assertIn("share extension: expected the explicit text and web link share rules", entries.scan_plists(root))
+            share.write_bytes((ROOT / "ios/Share/Info.plist").read_bytes())
             bundle = root / "scripts/bundle-app.sh"
             source = bundle.read_text()
             bundle.write_text(source.replace("<string>public.data</string>", "<string>public.audio</string>"))
