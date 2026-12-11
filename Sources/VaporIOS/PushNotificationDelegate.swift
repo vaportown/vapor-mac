@@ -16,6 +16,11 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
             if let pendingRoute { store?.handlePushRoute(pendingRoute) }
         }
     }
+    func leaveWorkspace() {
+        store = nil
+        pendingRoute = nil
+    }
+
     private var pendingToken: String?
     private var pendingError: String?
     private var pendingRoute: PushRoute?
@@ -69,7 +74,7 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .badge]
+        await MainActor.run { IOSReviewedSessions.isSelected ? [] : [.banner, .sound, .badge] }
     }
 
     nonisolated func userNotificationCenter(
@@ -79,6 +84,7 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         guard let data = try? JSONSerialization.data(withJSONObject: response.notification.request.content.userInfo),
               let route = try? JSONDecoder().decode(PushRoute.self, from: data) else { return }
         await MainActor.run { [weak self] in
+            guard !IOSReviewedSessions.isSelected else { return }
             self?.pendingRoute = route
             self?.store?.handlePushRoute(route)
         }

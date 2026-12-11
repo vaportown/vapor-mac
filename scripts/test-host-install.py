@@ -53,7 +53,7 @@ class Installation(unittest.TestCase):
         self.program(self.cmd / "curl", """
 case "$*" in
   *127.0.0.1*) exit "${PROBE:-7}" ;;
-  *v0.7.20/scripts/install.sh*) ;;
+  *v0.7.21/scripts/install.sh*) ;;
   *) exit 3 ;;
 esac
 printf '%s\\n' 'echo "$VAPOR_VERSION" > "$HOME/downloaded"' > "$4"
@@ -93,7 +93,7 @@ esac""")
         self.install(False, DOWNLOAD_STATUS="9")
         self.assertFalse((self.root / "downloaded").exists())
         self.install(True)
-        self.assertEqual((self.root / "downloaded").read_text(), "v0.7.20\n")
+        self.assertEqual((self.root / "downloaded").read_text(), "v0.7.21\n")
 
     def test_unmanaged_0710_with_active_work_stays_intact(self):
         self.binaries("0.7.10", "0.7.10")
@@ -114,7 +114,7 @@ esac""")
         self.install(False, UPDATE_STATUS="27")
         self.assertFalse((self.root / "downloaded").exists())
         self.install(True)
-        self.assertEqual((self.root / "updated").read_text(), "update --version 0.7.20 --yes\n")
+        self.assertEqual((self.root / "updated").read_text(), "update --version 0.7.21 --yes\n")
 
     def test_managed_upgrade_waits_for_a_stopped_host_before_staging(self):
         self.binaries("0.7.14", "0.7.14", update=True)
@@ -128,11 +128,11 @@ esac""")
         plist = self.root / "Library/LaunchAgents/town.vapor.vapord.plist"
         plist.parent.mkdir(parents=True)
         plist.touch()
-        for version in ["0.7.14", "0.7.17", "0.7.18", "0.7.19", "0.7.20-rc.1"]:
+        for version in ["0.7.14", "0.7.17", "0.7.18", "0.7.19", "0.7.20", "0.7.21-rc.1"]:
             with self.subTest(version=version):
                 self.binaries(version, version, update=True)
                 self.install(True, SERVICE_STATUS="112" if version == "0.7.17" else "113")
-                self.assertEqual((self.root / "staged").read_text(), "0.7.20\n")
+                self.assertEqual((self.root / "staged").read_text(), "0.7.21\n")
                 (self.root / "staged").unlink()
 
     def test_package_manager_success_without_a_staged_update_requires_action(self):
@@ -161,7 +161,7 @@ esac""")
         self.assertIn(str(default / "vapord"), self.install(False))
 
     def test_matching_current_and_newer_pairs_are_preserved(self):
-        for version in ["0.7.20", "0.7.20+build.1", "0.7.21", "0.8.0-rc.1"]:
+        for version in ["0.7.21", "0.7.21+build.1", "0.7.22", "0.8.0-rc.1"]:
             self.binaries(version, version, update=True)
             self.install(True, RUNNING="0", SERVICE_STATUS="0", PROBE="0")
         self.assertFalse((self.root / "updated").exists())

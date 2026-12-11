@@ -77,7 +77,9 @@ final class DaemonFeatureRefreshTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         store.connectionModeOverride = .local(.defaultLocal)
         store.daemonVersion = "0.7.19"
-        let incomplete = DaemonFeatures(version: "0.7.19", features: ["history-turn-completion-v1", "local-forum-quotes-v1"])
+        let incomplete = DaemonFeatures(version: "0.7.19", features: [
+            "history-turn-completion-v1", "local-forum-quotes-v1", "sessions-list-read-v1", "view-subscriptions-v1"
+        ])
         store.daemonFeatures = incomplete
         XCTAssertTrue(store.daemonCapabilities.needsUpdate)
         XCTAssertTrue(store.daemonUpdateMessage?.contains("Update vapord") == true)

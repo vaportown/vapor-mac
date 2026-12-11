@@ -136,6 +136,11 @@ final class MainWindowModel {
     private static let tableColumnsKey = "vapor.sessions.table.columns"
     private static let gridWidthKey = "vapor.main.gridWidth"
 
+    /// Read the one existing display preference without constructing the owner window or its store.
+    static func scopedSessionsPresentation(defaults: UserDefaults?) -> ScopedSessionsLayoutSource {
+        SessionTableLayout.scopedPresentation(defaults?.object(forKey: Self.tableColumnsKey))
+    }
+
     /// `defaults == nil` (journeys) starts at the standard size and remembers nothing.
     init(defaults: UserDefaults? = .standard) {
         let directory = defaults.flatMap { _ in SessionMarksStore.appURL()?.deletingLastPathComponent().appendingPathComponent("MissionMarks", isDirectory: true) }
