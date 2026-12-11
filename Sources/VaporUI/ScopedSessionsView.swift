@@ -10,16 +10,21 @@ import VaporMacCore
 public struct ScopedSessionsView: View {
     let scopeID: UUID
     let initialLayout: ScopedSessionsLayoutSource
+    let openFuel: ScopedFuelOpener?
+    let field: ScopedFuelField?
     let open: ScopedSessionsOpener
 
-    public init(scopeID: UUID, initialLayout: ScopedSessionsLayoutSource = .shipped, open: @escaping ScopedSessionsOpener) {
+    public init(scopeID: UUID, initialLayout: ScopedSessionsLayoutSource = .shipped,
+                openFuel: ScopedFuelOpener? = nil, field: ScopedFuelField? = nil, open: @escaping ScopedSessionsOpener) {
         self.scopeID = scopeID
         self.initialLayout = initialLayout
+        self.openFuel = openFuel
+        self.field = field
         self.open = open
     }
 
     public var body: some View {
-        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, open: open).id(scopeID)
+        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, openFuel: openFuel, field: field, open: open).id(scopeID)
     }
 }
 
@@ -35,17 +40,39 @@ private struct ScopedSessionsContent: View {
     @State private var presentation = ScopedSessionsPresentation()
     @State private var layoutRequest: LayoutRequest
     @State private var choosingLayout = false
+    @State private var editing = false
+    @State private var edit = ""
+    @State private var reviewed: ScopedFuelPresentation?
+    @State private var activeFuel = false
+    @State private var invalidEdit = false
+    private let scope: UUID
+    private let openFuel: ScopedFuelOpener?
+    private let field: ScopedFuelField?
     @State private var scroll = VaporScrollController()
     @FocusState private var focused: String?
     let open: ScopedSessionsOpener
 
-    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, open: @escaping ScopedSessionsOpener) {
+    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, openFuel: ScopedFuelOpener?, field: ScopedFuelField?, open: @escaping ScopedSessionsOpener) {
+        self.scope = scope
+        self.openFuel = openFuel
+        self.field = field
         _display = State(initialValue: ScopedSessionsDisplay(scope: scope))
         _layoutRequest = State(initialValue: LayoutRequest(source: initialLayout))
         self.open = open
     }
 
     var body: some View {
+        if activeFuel, let openFuel, let layout = presentation.layout {
+            ScopedFuelView(instance: scope, revision: layout.revision, open: openFuel, field: field) {
+                activeFuel = false
+                request = UUID()
+            }
+        } else {
+            table
+        }
+    }
+
+    private var table: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(presentation.layout?.title ?? "Sessions").font(VaporFont.bold(22)).accessibilityAddTraits(.isHeader)
@@ -86,6 +113,14 @@ private struct ScopedSessionsContent: View {
             HStack(spacing: 8) {
                 Button("Open layout…") { choosingLayout = true }
                     .accessibilityIdentifier("scoped-sessions-open-layout")
+                if openFuel != nil, let layout = presentation.layout {
+                    Button("Review view edit…") {
+                        edit = ScopedFuelPresentation.document(revision: layout.revision)
+                        reviewed = nil
+                        invalidEdit = false
+                        editing = true
+                    }.accessibilityIdentifier("scoped-fuel-edit")
+                }
                 if (presentation.layout != nil && !presentation.isShipped) || presentation.rejected {
                     Button("Restore shipped layout") { layoutRequest = LayoutRequest(source: .shipped) }
                         .accessibilityIdentifier("scoped-sessions-restore-layout")
@@ -97,6 +132,36 @@ private struct ScopedSessionsContent: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(VaporTheme.panelBg)
         .foregroundStyle(VaporTheme.ink)
+        .sheet(isPresented: $editing) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Review Sessions view edit").font(VaporFont.bold(18))
+                if let current = reviewed {
+                    Text("Show a reviewed Fuel chart here. Your personal table can be restored.")
+                    Button("Apply Fuel chart") {
+                        guard current.instance == scope, current.generation == layoutRequest.id,
+                              presentation.layout == current.layout else {
+                            reviewed = nil
+                            invalidEdit = true
+                            return
+                        }
+                        editing = false
+                        display.stop()
+                        request = nil
+                        activeFuel = true
+                    }.accessibilityIdentifier("scoped-fuel-apply")
+                } else {
+                    TextEditor(text: $edit).font(.system(.body, design: .monospaced)).frame(minHeight: 84, maxHeight: 160)
+                        .accessibilityLabel("Proposed edit")
+                    Button("Review proposal") {
+                        guard let layout = presentation.layout else { return }
+                        reviewed = ScopedFuelPresentation(source: edit, layout: layout, instance: scope, generation: layoutRequest.id)
+                        invalidEdit = reviewed == nil
+                    }.accessibilityIdentifier("scoped-fuel-review")
+                    if invalidEdit { Text("This proposal could not be applied to the current table.") }
+                }
+                Button("Cancel") { editing = false }
+            }.padding(16).frame(minWidth: 256).background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
+        }
         .fileImporter(isPresented: $choosingLayout, allowedContentTypes: [.json]) { result in
             if case .success(let url) = result { layoutRequest = LayoutRequest(source: .file(url)) }
         }

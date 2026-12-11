@@ -1,0 +1,150 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import Observation
+import VaporMacCore
+
+@MainActor @Observable
+final class ScopedFuelDisplay {
+    enum Phase: Equatable { case loading, ready, unavailable }
+    enum SaveState: Equatable { case idle, preparing, review, saving, uncertain, checking, saved, unavailable }
+    struct Reference: Equatable { let id: String; let revision: String }
+    private(set) var phase: Phase = .loading
+    private(set) var series: ScopedFuelSeries?
+    private(set) var selection: Reference?
+    private(set) var saveState: SaveState = .idle
+    private(set) var review: ScopedFuelField.Selection?
+    @ObservationIgnored private var source: ScopedFuelSource?
+    @ObservationIgnored private var preview: ScopedFuelField.Preview?
+    @ObservationIgnored private var writeGeneration = UUID()
+    @ObservationIgnored private var readGeneration = UUID()
+
+    var selectedPoint: ScopedFuelSeries.Mark? {
+        series?.marks.first { $0.id == selection?.id && $0.revision == selection?.revision }
+    }
+
+    /// The old frame is hidden until its source is read again. A save initiated with
+    /// an uncertain outcome keeps only its existing request key for explicit status.
+    func read(_ reader: ScopedFuelReader, backgroundRefresh: Bool = false) async {
+        let token = UUID()
+        readGeneration = token
+        if source != reader.source {
+            selection = nil
+            clearPreview()
+            // A receipt from another host cannot be checked through this reader.
+            outstanding = nil
+            saveState = .idle
+            source = reader.source
+            series = nil
+        }
+        if !backgroundRefresh || series == nil {
+            series = nil
+            phase = .loading
+        }
+        do {
+            let bytes = try await reader.read()
+            guard !Task.isCancelled, readGeneration == token else { return }
+            let next = try ScopedFuelSeries(canonical: bytes)
+            series = next
+            phase = .ready
+            if selection != nil && selectedPoint == nil {
+                selection = nil
+                clearPreview()
+            }
+        } catch {
+            if readGeneration == token && !Task.isCancelled {
+                series = nil
+                phase = .unavailable
+                selection = nil
+                clearPreview()
+            }
+        }
+    }
+
+    func stop() {
+        readGeneration = UUID()
+        phase = .unavailable
+        series = nil
+        selection = nil
+        clearPreview()
+    }
+
+    func select(_ point: ScopedFuelSeries.Mark) {
+        guard series?.marks.contains(point) == true else { return }
+        let next = Reference(id: point.id, revision: point.revision)
+        if selection != next {
+            clearPreview()
+            selection = next
+        }
+    }
+
+    func clearPreview() {
+        // A request that already reached the actor may have committed even if its
+        // source disappeared. Preserve just the key, never a stale label or comment.
+        writeGeneration = UUID()
+        review = nil
+        preview = nil
+        saveState = outstanding == nil ? .idle : .uncertain
+    }
+
+    @ObservationIgnored private var outstanding: (host: String, request: String)?
+    func prepare(field: ScopedFuelField, source: ScopedFuelSource, project: String, comment: String,
+                 instance: UUID, layoutRevision: UInt64) async {
+        guard source == self.source, saveState != .preparing, outstanding == nil, let point = selectedPoint,
+              let item = ScopedFuelField.Selection(source: source, point: point, project: project,
+                                                  comment: comment, instance: instance, layoutRevision: layoutRevision)
+        else { return }
+        clearPreview()
+        let token = writeGeneration
+        saveState = .preparing
+        do {
+            let result = try await field.prepare(item)
+            guard token == writeGeneration, !Task.isCancelled else { return }
+            guard selectedPoint == point, result.request_id == item.request_id, result.matches(point) else {
+                clearPreview()
+                saveState = .unavailable
+                return
+            }
+            review = item
+            preview = result
+            saveState = .review
+        } catch {
+            if token == writeGeneration && !Task.isCancelled { saveState = .unavailable }
+        }
+    }
+
+    func save(field: ScopedFuelField) async {
+        guard saveState == .review, let preview, let review, let point = selectedPoint,
+              preview.matches(point) else { return }
+        let token = writeGeneration
+        outstanding = (review.source.host_id, review.request_id)
+        saveState = .saving
+        do {
+            let result = try await field.save(review, preview: preview)
+            guard token == writeGeneration, !Task.isCancelled else { return }
+            finish(result)
+        } catch {
+            if token == writeGeneration { clearPreview() }
+        }
+    }
+
+    func check(field: ScopedFuelField) async {
+        guard saveState == .uncertain, let outstanding else { return }
+        let token = writeGeneration
+        saveState = .checking
+        do {
+            let result = try await field.status(host: outstanding.host, request: outstanding.request)
+            guard token == writeGeneration, !Task.isCancelled else { return }
+            finish(result)
+        } catch {
+            if token == writeGeneration { saveState = .uncertain }
+        }
+    }
+
+    private func finish(_ result: ScopedFuelField.State) {
+        outstanding = nil
+        clearPreview()
+        saveState = result == .saved ? .saved : .unavailable
+    }
+}

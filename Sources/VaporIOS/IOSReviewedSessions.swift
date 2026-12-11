@@ -28,7 +28,11 @@ struct IOSReviewedSessions: View {
         VStack(spacing: 0) {
             Group {
                 if let locator, phase == .active {
-                    ScopedSessionsView(scopeID: scope) { mount in
+                    ScopedSessionsView(scopeID: scope, openFuel: { fuel in
+                        try await Task.detached {
+                            try ScopedFuelReaders.paired(sessions: locator, fuel: fuel) { KeychainTokenStore().load() }
+                        }.value
+                    }) { mount in
                         guard let bearer = KeychainTokenStore().load() else { throw ReaderError.unavailable }
                         return try ScopedSessionsReaders.paired(locatorJSON: locator, deviceBearer: bearer, mount: mount)
                     }
