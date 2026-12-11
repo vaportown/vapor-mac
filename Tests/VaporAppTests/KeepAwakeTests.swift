@@ -76,17 +76,19 @@ final class KeepAwakeTests: XCTestCase {
         func matching(_ item: Any) -> [AnyObject] {
             let node = item as AnyObject
             if node.accessibilityIdentifier?() == identifier { return [node] }
-            let children = node.accessibilityChildrenInNavigationOrder?() ?? node.accessibilityChildren?() ?? []
-            return children.flatMap(matching)
+            // AppKit can return scroller parts alongside accessibility elements.
+            let children = attribute("accessibilityChildrenInNavigationOrder", of: node) as? NSArray
+                ?? attribute("accessibilityChildren", of: node) as? NSArray
+            return children?.flatMap(matching) ?? []
         }
         let elements = matching(host)
         XCTAssertEqual(elements.count, 1, identifier)
         return try XCTUnwrap(elements.first, identifier)
     }
 
-    private func value(_ element: AnyObject, getterName: String = "accessibilityValue") -> AnyObject? {
+    private func attribute(_ name: String, of element: AnyObject) -> AnyObject? {
         let object = element as? NSObject
-        let getter = NSSelectorFromString(getterName)
+        let getter = NSSelectorFromString(name)
         guard object?.responds(to: getter) == true else { return nil }
         return object?.perform(getter)?.takeUnretainedValue()
     }
@@ -100,7 +102,7 @@ final class KeepAwakeTests: XCTestCase {
             let control = try element("vapor.footer.keepAwake", in: window)
             XCTAssertEqual(control.accessibilityRole?(), .checkBox)
             XCTAssertEqual(control.accessibilityLabel?(), "Keep awake")
-            XCTAssertEqual((value(control) as? NSNumber)?.boolValue, expected)
+            XCTAssertEqual((attribute("accessibilityValue", of: control) as? NSNumber)?.boolValue, expected)
             return control
         }
 
@@ -131,12 +133,12 @@ final class KeepAwakeTests: XCTestCase {
         let window = mountFooter(controller)
         let control = try element("vapor.footer.keepAwake", in: window)
         XCTAssertTrue(controller.isUnavailable)
-        XCTAssertEqual((value(control) as? NSNumber)?.boolValue, true)
-        XCTAssertEqual(value(control, getterName: "accessibilityValueDescription") as? String, "On, unavailable")
+        XCTAssertEqual((attribute("accessibilityValue", of: control) as? NSNumber)?.boolValue, true)
+        XCTAssertEqual(attribute("accessibilityValueDescription", of: control) as? String, "On, unavailable")
         XCTAssertEqual(control.accessibilityPerformPress?(), true)
         XCTAssertFalse(controller.isUnavailable)
         let disabled = try element("vapor.footer.keepAwake", in: window)
-        XCTAssertEqual((value(disabled) as? NSNumber)?.boolValue, false)
+        XCTAssertEqual((attribute("accessibilityValue", of: disabled) as? NSNumber)?.boolValue, false)
         XCTAssertEqual(disabled.accessibilityPerformPress?(), true)
         XCTAssertEqual(attempts, 2)
         XCTAssertTrue(controller.isUnavailable)
