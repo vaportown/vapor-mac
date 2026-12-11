@@ -225,6 +225,7 @@ else
   python3 "$ROOT_DIR/scripts/build-mlx-kernels.py" "$OUT_PATH/Contents/Resources/mlx-swift_Cmlx.bundle"
 fi
 # Ship license and notice files alongside the code whose weights remain optional.
+cp "$ROOT_DIR/scripts/install.sh" "$OUT_PATH/Contents/Resources/install-vapor.sh"
 LICENSES="$OUT_PATH/Contents/Resources/ThirdPartyLicenses"
 mkdir -p "$LICENSES"
 cp "$ROOT_DIR/Resources/Builtins/VaporAppCore-NOTICES.txt" "$LICENSES/"

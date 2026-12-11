@@ -1,0 +1,1 @@
+- Install Vapor host 0.7.14 to search saved prompts and read session chapters. Updates use the host’s installation method and preserve running work.
