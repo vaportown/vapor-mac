@@ -26,7 +26,7 @@ class DistributionProfileTests(unittest.TestCase):
         inspect = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))["share_inventory"]
         visited = []
 
-        def read(path):
+        def read(path, **kwargs):
             url = urlsplit(path)
             query = parse_qs(url.query)
             visited.append(url.path)
@@ -70,28 +70,93 @@ class DistributionProfileTests(unittest.TestCase):
                             "-days", "1", "-set_serial", "0xAB1234", "-keyout", key, "-out", cert],
                            check=True, capture_output=True)
             der = subprocess.check_output(["openssl", "x509", "-in", cert, "-outform", "DER"])
+            second = subprocess.check_output(["openssl", "req", "-new", "-x509", "-key", key, "-subj", "/CN=Second fixture",
+                                              "-days", "1", "-set_serial", "0xCD1234", "-outform", "DER"])
             profile = {"UUID": uuid, "TeamIdentifier": [team], "DeveloperCertificates": [der],
                        "ExpirationDate": datetime.datetime(2050, 1, 1),
                        "Entitlements": {"application-identifier": team + "." + share["APP"],
                                         "com.apple.developer.team-identifier": team, "beta-reports-active": True,
                                         "get-task-allow": False}}
-            for override in ({}, {"TeamIdentifier": ["wrong"]}, {"UUID": "different"},
+            for override in ({}, {"DeveloperCertificates": [der, second]}, {"TeamIdentifier": ["wrong"]}, {"UUID": "different"},
                              {"DeveloperCertificates": [der, der]}, {"ProvisionedDevices": []},
                              {"ExpirationDate": datetime.datetime(2000, 1, 1)},
                              {"Entitlements": profile["Entitlements"] | {"get-task-allow": True}},
                              {"Entitlements": profile["Entitlements"] | {"application-identifier": team + ".other"}}):
                 with self.subTest(override=list(override)):
-                    encoded = subprocess.run(["openssl", "cms", "-sign", "-nodetach", "-binary", "-outform", "DER",
+                    encoded = subprocess.run(["openssl", "cms", "-sign", "-stream", "-nodetach", "-binary", "-outform", "DER",
                                               "-signer", cert, "-inkey", key], input=plistlib.dumps(profile | override),
                                              check=True, capture_output=True).stdout
-                    content = base64.b64encode(encoded).decode()
+                    content = base64.encodebytes(encoded).decode().replace("\n", " \t\r\n")
                     row = {"id": "managed", "attributes": {"uuid": uuid, "profileContent": content}}
                     out = io.StringIO()
-                    with patch.dict(report.__globals__, {"api": self.fail}), redirect_stdout(out):
+                    def eligible(path, **kwargs):
+                        self.assertEqual(override.get("DeveloperCertificates"), [der, second])
+                        url = urlsplit(path)
+                        self.assertEqual(url.path, "/v1/certificates")
+                        self.assertEqual(parse_qs(url.query)["filter[serialNumber]"], ["AB1234,CD1234"])
+                        return {"data": [{"type": "certificates", "id": "first", "attributes": {"serialNumber": "ab1234"}},
+                                         {"type": "certificates", "id": "unrelated", "attributes": {"serialNumber": "FE"}}]}
+
+                    with patch.dict(report.__globals__, {"api": eligible}), redirect_stdout(out):
                         report([row], False)
                     self.assertNotIn(content, out.getvalue())
                     self.assertEqual("embedded certificate serial=AB1234" in out.getvalue(), not override)
                     self.assertEqual("signer not identified" in out.getvalue(), bool(override))
+                    if override.get("DeveloperCertificates") == [der, second]:
+                        self.assertIn("eligible public certificate serials=AB1234,CD1234", out.getvalue())
+                        self.assertIn("eligible certificate ID=first; serial=AB1234", out.getvalue())
+                        self.assertNotIn("unrelated", out.getvalue())
+                    if override:
+                        self.assertIn("UUID=" + uuid, out.getvalue())
+
+    def test_real_apple_profile_cms_verifies_before_checking_the_app_identity(self):
+        inventory = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))
+        profile = Path(__file__).resolve().parents[1] / "Resources" / "Vapor.provisionprofile"
+        base64_profile = base64.b64encode(profile.read_bytes()).decode()
+        with self.assertRaisesRegex(ValueError, "profile UUID differs"):
+            inventory["embedded_signer_serials"]({"profileContent": base64_profile, "uuid": "unrelated"})
+
+    def test_invalid_payload_reports_a_safe_stage_and_recovers_from_managed_relationship_404(self):
+        report = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))["report_main_profile_signer"]
+        uuid = "11111111-1111-4111-a111-111111111111"
+        row = {"id": "managed", "attributes": {"uuid": uuid, "profileContent": "private%payload"}}
+
+        def read(path, **kwargs):
+            url = urlsplit(path)
+            if url.path == "/v1/profiles/managed/relationships/certificates":
+                self.assertTrue(kwargs.get("missing_ok"))
+                return None
+            self.assertEqual(url.path, "/v1/profiles")
+            query = parse_qs(url.query)
+            self.assertEqual(query["filter[id]"], ["managed"])
+            self.assertEqual(query["include"], ["bundleId,certificates"])
+            return {"data": [{"type": "profiles", "id": "managed",
+                              "attributes": {"uuid": uuid, "profileType": "IOS_APP_STORE", "profileState": "ACTIVE"},
+                              "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": "app"}},
+                                                "certificates": {"data": [{"type": "certificates", "id": "existing"}],
+                                                                 "meta": {"paging": {"total": 1}}}}}],
+                    "included": [{"type": "bundleIds", "id": "app", "attributes": {"identifier": share["APP"]}},
+                                 {"type": "certificates", "id": "existing", "attributes": {"serialNumber": "00f1"}}]}
+
+        output = io.StringIO()
+        with patch.dict(report.__globals__, {"api": read}), redirect_stdout(output):
+            report([row], False)
+        self.assertIn("UUID=" + uuid, output.getvalue())
+        self.assertIn("invalid base64", output.getvalue())
+        self.assertIn("certificate ID=existing; serial=00F1", output.getvalue())
+        self.assertNotIn("private", output.getvalue())
+
+        def mismatched(path, **kwargs):
+            result = read(path, **kwargs)
+            if result:
+                result["included"][0]["attributes"]["identifier"] = "other.app"
+            return result
+
+        output = io.StringIO()
+        with patch.dict(report.__globals__, {"api": mismatched}), redirect_stdout(output):
+            report([row], False)
+        self.assertIn("signer not identified", output.getvalue())
+        self.assertNotIn("certificate ID=", output.getvalue())
 
     def test_incomplete_or_ambiguous_profile_and_certificate_lists_do_not_identify_a_signer(self):
         inspect = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))["share_inventory"]
@@ -107,7 +172,7 @@ class DistributionProfileTests(unittest.TestCase):
             ({"data": [profile]}, {"data": [{"type": "profiles", "id": "wrong-type"}]}),
             ({"data": [profile]}, {"data": [{"type": "certificates"}]}),
         ]:
-            def read(path):
+            def read(path, **kwargs):
                 url = urlsplit(path)
                 if url.path == "/v1/bundleIds":
                     identifier = parse_qs(url.query)["filter[identifier]"][0]
@@ -132,7 +197,7 @@ class DistributionProfileTests(unittest.TestCase):
         certificate = {"type": "certificates", "id": "selected", "attributes": {"serialNumber": "ab"}}
         for record in [dict(certificate, id="other"), dict(certificate, type="profiles"),
                        dict(certificate, attributes={}), dict(certificate, attributes={"serialNumber": "non-hex"})]:
-            def read(path):
+            def read(path, **kwargs):
                 if path == "/v1/profiles/current/relationships/certificates?limit=200":
                     return {"data": [{"type": "certificates", "id": "selected"}]}
                 self.assertEqual(urlsplit(path).path, "/v1/certificates/selected")
