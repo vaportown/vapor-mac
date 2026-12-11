@@ -5,6 +5,24 @@ import XCTest
 
 @MainActor
 final class ReviewedSessionsTests: XCTestCase {
+    func testCancellingFilesReturnsToTheSameRestrictedSurface() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-vapor.sessions.reviewed-mode", "YES"]
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "owner-store-must-stay-unmounted"
+        app.launch()
+        let choose = app.buttons["Choose view file"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 10))
+        for _ in 0..<2 {
+            choose.tap()
+            let cancel = app.buttons["Cancel"].firstMatch
+            XCTAssertTrue(cancel.waitForExistence(timeout: 10))
+            cancel.tap()
+            XCTAssertTrue(choose.waitForExistence(timeout: 5))
+            XCTAssertTrue(choose.isHittable)
+        }
+    }
+
     func testReaderLaunchAndRelaunchKeepTheWorkspaceUnmounted() {
         continueAfterFailure = false
         let app = XCUIApplication()

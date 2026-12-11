@@ -10,16 +10,30 @@ import VaporMacCore
 public struct ScopedSessionsView: View {
     let scopeID: UUID
     let initialLayout: ScopedSessionsLayoutSource
+    let layoutPicker: ScopedSessionsLayoutPicker?
     let open: ScopedSessionsOpener
 
-    public init(scopeID: UUID, initialLayout: ScopedSessionsLayoutSource = .shipped, open: @escaping ScopedSessionsOpener) {
+    public init(scopeID: UUID, initialLayout: ScopedSessionsLayoutSource = .shipped,
+                layoutPicker: ScopedSessionsLayoutPicker? = nil, open: @escaping ScopedSessionsOpener) {
         self.scopeID = scopeID
         self.initialLayout = initialLayout
+        self.layoutPicker = layoutPicker
         self.open = open
     }
 
     public var body: some View {
-        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, open: open).id(scopeID)
+        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, layoutPicker: layoutPicker, open: open).id(scopeID)
+    }
+}
+
+/// A native window can host its document picker outside the transient authorized reader.
+@MainActor
+public struct ScopedSessionsLayoutPicker {
+    public let choose: () -> Void
+    public let restore: () -> Void
+    public init(choose: @escaping () -> Void, restore: @escaping () -> Void) {
+        self.choose = choose
+        self.restore = restore
     }
 }
 
@@ -38,8 +52,12 @@ private struct ScopedSessionsContent: View {
     @State private var scroll = VaporScrollController()
     @FocusState private var focused: String?
     let open: ScopedSessionsOpener
+    let initialLayout: ScopedSessionsLayoutSource
+    let layoutPicker: ScopedSessionsLayoutPicker?
 
-    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, open: @escaping ScopedSessionsOpener) {
+    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, layoutPicker: ScopedSessionsLayoutPicker?, open: @escaping ScopedSessionsOpener) {
+        self.initialLayout = initialLayout
+        self.layoutPicker = layoutPicker
         _display = State(initialValue: ScopedSessionsDisplay(scope: scope))
         _layoutRequest = State(initialValue: LayoutRequest(source: initialLayout))
         self.open = open
@@ -84,10 +102,15 @@ private struct ScopedSessionsContent: View {
                     .accessibilityIdentifier("scoped-sessions-layout-error")
             }
             HStack(spacing: 8) {
-                Button("Open layout…") { choosingLayout = true }
+                Button("Open layout…") {
+                    if let layoutPicker { layoutPicker.choose() } else { choosingLayout = true }
+                }
                     .accessibilityIdentifier("scoped-sessions-open-layout")
                 if (presentation.layout != nil && !presentation.isShipped) || presentation.rejected {
-                    Button("Restore shipped layout") { layoutRequest = LayoutRequest(source: .shipped) }
+                    Button("Restore shipped layout") {
+                        layoutPicker?.restore()
+                        layoutRequest = LayoutRequest(source: .shipped)
+                    }
                         .accessibilityIdentifier("scoped-sessions-restore-layout")
                 }
             }
@@ -97,9 +120,10 @@ private struct ScopedSessionsContent: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(VaporTheme.panelBg)
         .foregroundStyle(VaporTheme.ink)
-        .fileImporter(isPresented: $choosingLayout, allowedContentTypes: [.json]) { result in
-            if case .success(let url) = result { layoutRequest = LayoutRequest(source: .file(url)) }
-        }
+        .modifier(StandaloneLayoutImporter(enabled: layoutPicker == nil, choosing: $choosingLayout) { url in
+            layoutRequest = LayoutRequest(source: .file(url))
+        })
+        .onChange(of: initialLayout) { _, source in layoutRequest = LayoutRequest(source: source) }
         .task(id: layoutRequest.id) {
             let wasReady = presentation.layout != nil
             await presentation.replace(with: layoutRequest.source)
@@ -223,5 +247,19 @@ private struct ScopedSessionsContent: View {
             }
             .buttonStyle(VaporActionButtonStyle(compact: true))
         }
+    }
+}
+
+private struct StandaloneLayoutImporter: ViewModifier {
+    let enabled: Bool
+    @Binding var choosing: Bool
+    let selected: (URL) -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.fileImporter(isPresented: $choosing, allowedContentTypes: [.json]) { result in
+                if case let .success(url) = result { selected(url) }
+            }
+        } else { content }
     }
 }
