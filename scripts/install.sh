@@ -13,7 +13,7 @@ HOST_ONLY=0
 START_NEW_HOST=0
 # The vapor + vapord release this version of Vapor for Mac installs; equal to
 # LocalDaemonDiscovery.pinnedRelease (checked by scripts/verify-repo.sh).
-VAPOR_PINNED_RELEASE="v0.7.18"
+VAPOR_PINNED_RELEASE="v0.7.20"
 VAPOR_RELEASE=""
 
 usage() {
