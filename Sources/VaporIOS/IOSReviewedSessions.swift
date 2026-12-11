@@ -90,10 +90,7 @@ struct IOSReviewedSessions: View {
         .background(VaporTheme.panelBg)
         .foregroundStyle(VaporTheme.ink)
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
-        .sheet(item: $pick, onDismiss: { if importTask == nil { currentPick = nil } }) { selected in
-            IOSReviewedDocumentPicker { file in finish(selected, file: file) }
-                .ignoresSafeArea()
-        }
+        .reviewedDocumentPicker(selection: $pick, finish: finish)
         .vaporAppearance()
         .tint(VaporTheme.accent)
         .onAppear {

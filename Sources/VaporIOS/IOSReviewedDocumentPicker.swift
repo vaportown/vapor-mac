@@ -32,3 +32,19 @@ struct IOSReviewedDocumentPicker: UIViewControllerRepresentable {
     }
     func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
 }
+
+extension View {
+    /// A system picker grants access to the one document the person selects.
+    func reviewedDocumentPicker<Selection: Identifiable>(
+        selection: Binding<Selection?>,
+        finish: @escaping (Selection, URL?) -> Void
+    ) -> some View {
+        // Files dismisses itself before delivering its selected URL. Only its delegate
+        // consumes the intent. Backgrounding and an explicit replacement can revoke it.
+        sheet(item: selection) { selected in
+            IOSReviewedDocumentPicker { file in finish(selected, file) }
+                .interactiveDismissDisabled()
+                .ignoresSafeArea()
+        }
+    }
+}
