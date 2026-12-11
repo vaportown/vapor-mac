@@ -1,0 +1,1 @@
+- Select a cell or highlight a passage in the local Sessions table. Save it in the window and reopen it while the same host, sessions and layout are available.

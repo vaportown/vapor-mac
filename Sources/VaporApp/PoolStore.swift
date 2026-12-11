@@ -91,10 +91,15 @@ final class PoolStore {
     /// The session list was loaded on the connection in use. Until then nothing is known
     /// about which sessions exist: a prompt records no listed sessions, no session is
     /// taken for an unanswered prompt, and no row says that no session opened.
+    private(set) var sessionListObservation = UUID()
+    private(set) var selectionNeedsSessionList = false
     var sessionsLoaded = false {
         didSet {
             guard sessionsLoaded != oldValue else { return }
-            if !sessionsLoaded { retainedNeedsYou = nil }
+            if !sessionsLoaded {
+                retainedNeedsYou = nil
+                sessionListObservation = UUID()
+            }
             reconcileDispatches()
             reconcileCompletionAlerts()
         }
@@ -1237,7 +1242,11 @@ final class PoolStore {
         case .connecting, .reconnecting, .stopped: sessionsLoaded = false
         default: break
         }
-        if result.loadedSessionList { sessionsLoaded = true }
+        // A new admitted task frame names a new snapshot even if a removed task
+        // reappears with byte-identical values between two UI updates.
+        if result.confirmedTasks || result.needsBaseline { sessionListObservation = UUID() }
+        if result.needsBaseline { selectionNeedsSessionList = true }
+        if result.loadedSessionList { selectionNeedsSessionList = false; sessionsLoaded = true }
         switch frame.change {
         case .connected:
             if let shown = errorMessage, shown == connectionErrorMessage { errorMessage = nil }
@@ -1323,6 +1332,8 @@ final class PoolStore {
             if case .success(let tasks) = tasksRes, self.taskMutationGeneration == startGeneration {
                 PoolReducer.setTasks(state: &self.state, tasks: tasks)
                 if activeClient.mode == self.connectionMode {
+                    self.sessionListObservation = UUID()
+                    self.selectionNeedsSessionList = false
                     self.sessionsLoaded = true
                     self.deliver([], confirmedSessions: true, listedNeedsYou: NeedsYouNotificationSnapshot(tasks))
                 }

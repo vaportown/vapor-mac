@@ -43,49 +43,6 @@ struct FieldQuoteVisibility: ViewModifier {
     }
 }
 
-private struct SelectablePostText: NSViewRepresentable {
-    let bodyText: String
-    var initialRange: NSRange? = nil
-    @Binding var selected: NSRange
-
-    final class Coordinator: NSObject, NSTextViewDelegate {
-        var selected: Binding<NSRange>
-        init(_ selected: Binding<NSRange>) { self.selected = selected }
-        func textViewDidChangeSelection(_ notification: Notification) {
-            guard let text = notification.object as? NSTextView else { return }
-            selected.wrappedValue = text.selectedRange()
-        }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator($selected) }
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        guard let text = scroll.documentView as? NSTextView else { return scroll }
-        text.isEditable = false
-        text.isRichText = false
-        text.allowsUndo = false
-        text.drawsBackground = false
-        scroll.drawsBackground = false
-        text.textColor = NSColor(VaporTheme.ink)
-        text.textContainerInset = NSSize(width: 4, height: 4)
-        text.setAccessibilityLabel("Forum post passage")
-        text.string = bodyText
-        if let initialRange {
-            text.setSelectedRange(initialRange)
-            text.scrollRangeToVisible(initialRange)
-        }
-        text.delegate = context.coordinator
-        return scroll
-    }
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let text = scroll.documentView as? NSTextView else { return }
-        let name = VaporAppearanceModel.shared.typography.reading.registeredPostScriptName ?? VaporFontRegistry.regularPostScriptName
-        let font = NSFont(name: name, size: 13) ?? .monospacedSystemFont(ofSize: 13, weight: .regular)
-        if text.font != font { text.font = font }
-        text.textColor = NSColor(VaporTheme.ink)
-    }
-}
-
 struct FieldQuotePicker: View {
     let access: FieldQuoteAccess
     let subject: FieldSubject
@@ -103,7 +60,7 @@ struct FieldQuotePicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if editing {
-                SelectablePostText(bodyText: post.bodyMd, selected: $selected)
+                VaporSelectablePassage(bodyText: post.bodyMd, label: "Forum post passage", selected: $selected)
                     .frame(height: 115).background(VaporTheme.panelBg)
                 TextField("Comment (optional)", text: $comment, axis: .vertical)
                     .textFieldStyle(.plain).font(VaporFont.regular(12)).lineLimit(1...4)
@@ -207,7 +164,7 @@ struct FieldPassageContext: View {
             }
             if current, let range {
                 Text(verbatim: post.authorLabel).font(VaporFont.bold(12))
-                SelectablePostText(bodyText: post.bodyMd, initialRange: range, selected: .constant(range))
+                VaporSelectablePassage(bodyText: post.bodyMd, label: "Forum post passage", initialRange: range, selected: .constant(range))
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(VaporTheme.panelBg)
             } else if unavailable {
                 Text("The saved passage is unavailable in this revision.").font(VaporFont.regular(12))

@@ -301,6 +301,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     // MARK: - Window delegate
 
     func windowWillClose(_ notification: Notification) {
+        model.forgetWindowTableSelections()
         removeKeyMonitor()
         overlayCoordinator.dismiss()
         model.cancelRename()
