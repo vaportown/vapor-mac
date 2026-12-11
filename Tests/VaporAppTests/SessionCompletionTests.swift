@@ -93,7 +93,7 @@ final class SessionCompletionTests: XCTestCase {
         var report = CompletionSnapshot(trail: trail, latest: nil)
         var observed = 0
         store.completionMonitor.now = { now }
-        store.completionMonitor.read = { _ in observed += 1; return report }
+        store.completionMonitor.readOverride = { _ in observed += 1; return report }
         let selection = try XCTUnwrap(store.completionScope(for: row()))
         XCTAssertEqual(selection, scope)
         XCTAssertEqual(observed, 0)
@@ -116,6 +116,8 @@ final class SessionCompletionTests: XCTestCase {
         XCTAssertEqual(delivery.posted.count, 1)
         XCTAssertEqual(delivery.posted.first?.category, "turn_completed")
         store.state.tasks = [row(.exited, updated: 3)]
+        XCTAssertNil(store.completionMonitor.fallback)
+        XCTAssertNotNil(store.completionMonitor.queue[selection])
         await store.toggleCompletion(selection)
         XCTAssertFalse(store.completionAlerts.tracking)
         XCTAssertNil(store.completionMonitor.fallback)
@@ -124,9 +126,41 @@ final class SessionCompletionTests: XCTestCase {
         XCTAssertNil(store.completionScope(for: row()))
     }
 
+    func testOfflinePreviewCannotArmEvenWithSyntheticHostCapabilities() async {
+        let preview = store()
+        XCTAssertNil(preview.completionScope(for: row()))
+        await preview.toggleCompletion(scope)
+        XCTAssertFalse(preview.completionAlerts.tracking)
+        XCTAssertNil(preview.completionMonitor.fallback)
+    }
+
+    func testLedgerLimitsPreserveSavedSettingsAndTheirReadableVersion() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("settings")
+        let ledger = SessionCompletionAlerts(file: file, maximumWatches: 1)
+        ledger.arm(scope, token: ledger.start(scope), baseline: ready(5), now: 6)
+        let before = try Data(contentsOf: file)
+        let other = CompletionScope(host: "host", task: "second", wrapper: "other")
+        ledger.arm(other, token: ledger.start(other), baseline: ready(5), now: 6)
+        XCTAssertFalse(ledger.enabled(other))
+        XCTAssertTrue(ledger.writeFailed)
+        let limited = SessionCompletionAlerts(file: file, maximumBytes: before.count)
+        limited.arm(other, token: limited.start(other), baseline: ready(5), now: 6)
+        XCTAssertFalse(limited.enabled(other))
+        XCTAssertEqual(try Data(contentsOf: file), before)
+        XCTAssertTrue(SessionCompletionAlerts(file: file).enabled(scope))
+        let future = Data(#"{"version":99,"watches":[]}"#.utf8)
+        try future.write(to: file)
+        let unknown = SessionCompletionAlerts(file: file)
+        unknown.arm(scope, token: unknown.start(scope), baseline: ready(5), now: 6)
+        XCTAssertFalse(unknown.enabled(scope))
+        XCTAssertEqual(try Data(contentsOf: file), future)
+    }
+
     func testBellInSessionHeaderArmsAndDisarmsThroughAccessibility() throws {
         let store = store()
-        store.completionMonitor.read = { _ in .init(trail: self.trail, latest: nil) }
+        store.completionMonitor.readOverride = { _ in .init(trail: self.trail, latest: nil) }
         let frame = NSRect(x: 0, y: 0, width: 600, height: 80)
         let header = SessionHeaderView(task: row(), store: store, model: MainWindowModel(defaults: nil), overlayCoordinator: VaporOverlayCoordinator())
         let hosting = NSHostingView(rootView: header.environment(\.accessibilityEnabled, true))
@@ -164,7 +198,7 @@ final class SessionCompletionTests: XCTestCase {
     func testLateBaselineCannotArmAfterDisconnectOrWrapperReplacement() async throws {
         let store = store()
         var finish: CheckedContinuation<CompletionSnapshot?, Never>?
-        store.completionMonitor.read = { _ in await withCheckedContinuation { finish = $0 } }
+        store.completionMonitor.readOverride = { _ in await withCheckedContinuation { finish = $0 } }
         let begin = Task { await store.toggleCompletion(scope) }
         while finish == nil { await Task.yield() }
         store.sessionsLoaded = false

@@ -30,7 +30,11 @@ final class CompletionMonitor {
     var wakeAt: ContinuousClock.Instant?
 
     var now: () -> UInt64 = { UInt64(max(0, Date().timeIntervalSince1970 * 1000)) }
-    var read: (CompletionScope) async throws -> CompletionSnapshot? = { scope in
+    var readOverride: ((CompletionScope) async throws -> CompletionSnapshot?)?
+
+    func read(_ scope: CompletionScope, allowConnections: Bool) async throws -> CompletionSnapshot? {
+        if let readOverride { return try await readOverride(scope) }
+        guard allowConnections else { return nil }
         let data = try await CloudHostLinker.runInstalledCLI(arguments: ["history", "chapters", "--query-stdin"],
             input: try scope.request(), endpoint: .defaultLocal, timeout: .seconds(20))
         return try scope.receipt(from: data)
@@ -39,7 +43,8 @@ final class CompletionMonitor {
 
 extension PoolStore {
     private var completionHost: String? {
-        guard sessionsCurrent, !state.subscriptionRequired, connectionMode == .local(.defaultLocal),
+        guard allowConnections || completionMonitor.readOverride != nil,
+              sessionsCurrent, !state.subscriptionRequired, connectionMode == .local(.defaultLocal),
               let features = daemonFeatures, features.features.contains("history-turn-completion-v1"),
               let host = features.host, CompletionScope.identifier(host) else { return nil }
         return host
@@ -60,7 +65,7 @@ extension PoolStore {
         }
         guard taskForCompletion(scope) != nil else { return }
         let token = completionAlerts.start(scope)
-        let result = try? await completionMonitor.read(scope)
+        let result = try? await completionMonitor.read(scope, allowConnections: allowConnections)
         guard taskForCompletion(scope) != nil else { completionAlerts.cancel(scope); return }
         completionAlerts.arm(scope, token: token, baseline: result, now: completionMonitor.now())
         reconcileCompletionAlerts()
@@ -92,7 +97,8 @@ extension PoolStore {
                 monitor.queue[scope] = .init(generation: generation, epoch: active.epoch, attempt: 0, due: .now)
             }
         }
-        if monitor.active.isEmpty {
+        let needsQuietChecks = monitor.active.keys.contains { taskForCompletion($0)?.state.isActive == true }
+        if !needsQuietChecks {
             monitor.fallback?.cancel()
             monitor.fallback = nil
         } else if monitor.fallback == nil {
@@ -151,7 +157,7 @@ extension PoolStore {
             monitor.queue.removeValue(forKey: scope)
             guard let active = monitor.active[scope], active.epoch == item.epoch, taskForCompletion(scope) != nil,
                   completionAlerts.generation(scope) == item.generation else { continue }
-            let result = try? await monitor.read(scope)
+            let result = try? await monitor.read(scope, allowConnections: allowConnections)
             guard monitor.active[scope]?.epoch == item.epoch, taskForCompletion(scope) != nil,
                   completionAlerts.generation(scope) == item.generation else { continue }
             if let intent = completionAlerts.observe(result, for: scope, generation: item.generation, now: monitor.now(),

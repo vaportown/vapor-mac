@@ -75,20 +75,27 @@ final class SessionCompletionAlerts {
     }
 
     private let file: URL?
+    private let maximumWatches: Int
+    private let maximumBytes: Int
     private var unreadableFile = false
     private var watches: [CompletionScope: Watch] = [:]
     private(set) var unavailable = Set<CompletionScope>()
     private(set) var arming: [CompletionScope: UUID] = [:]
     private(set) var writeFailed = false
 
-    init(file: URL?) {
+    init(file: URL?, maximumWatches: Int = 1024, maximumBytes: Int = 1_048_576) {
         self.file = file
+        self.maximumWatches = maximumWatches
+        self.maximumBytes = maximumBytes
         guard let file, FileManager.default.fileExists(atPath: file.path) else { return }
         do {
             let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max
-            guard size <= 1_048_576 else { throw CocoaError(.fileReadTooLarge) }
-            let ledger = try JSONDecoder().decode(Ledger.self, from: Data(contentsOf: file))
+            guard size <= maximumBytes else { throw CocoaError(.fileReadTooLarge) }
+            let data = try Data(contentsOf: file)
+            guard data.count <= maximumBytes else { throw CocoaError(.fileReadTooLarge) }
+            let ledger = try JSONDecoder().decode(Ledger.self, from: data)
             guard ledger.version == 1 else { throw CocoaError(.fileReadUnsupportedScheme) }
+            guard ledger.watches.count <= maximumWatches else { throw CocoaError(.fileReadTooLarge) }
             for watch in ledger.watches {
                 guard watches[watch.scope] == nil else { throw CocoaError(.fileReadCorruptFile) }
                 watches[watch.scope] = watch
@@ -104,7 +111,10 @@ final class SessionCompletionAlerts {
     private func save(_ next: [CompletionScope: Watch]) -> Bool {
         guard !unreadableFile else { return false }
         do {
-            if let file { try SessionMarksFile.writePrivately(JSONEncoder().encode(Ledger(version: 1, watches: Array(next.values))), to: file) }
+            guard next.count <= maximumWatches else { throw CocoaError(.fileWriteOutOfSpace) }
+            let data = try JSONEncoder().encode(Ledger(version: 1, watches: Array(next.values)))
+            guard data.count <= maximumBytes else { throw CocoaError(.fileWriteOutOfSpace) }
+            if let file { try SessionMarksFile.writePrivately(data, to: file) }
             watches = next
             writeFailed = false
             return true
