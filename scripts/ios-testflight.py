@@ -79,7 +79,20 @@ def api(path: str, method: str = "GET", body=None, *, missing_ok=False, retry=Tr
             if retry and error.code >= 500 and attempt < 3:
                 time.sleep(15 * (attempt + 1))
                 continue
-            detail = error.read().decode(errors="replace")[:400]
+            body_text = error.read(8192).decode(errors="replace")
+            # Apple's public Certificate type omits the cloud-managed distributor. A lookup
+            # of its portal ID can return this exact response without revoking the identity.
+            if (missing_ok and method == "GET" and error.code == 409
+                    and re.fullmatch(r"/v1/certificates/[A-Z0-9]{10}", path.partition("?")[0])):
+                try:
+                    errors = json.loads(body_text)["errors"]
+                except (ValueError, TypeError, KeyError):
+                    errors = []
+                if (isinstance(errors, list) and len(errors) == 1 and isinstance(errors[0], dict)
+                        and errors[0].get("code") == "ENTITY_ERROR"
+                        and errors[0].get("detail") == "The Certificate type is not valid."):
+                    return None
+            detail = body_text[:400]
             hint = " The team key needs the Admin role (cloud signing)." if error.code in (401, 403) else ""
             sys.exit(f"::error::App Store Connect {method} {path.split('?')[0]} failed: {error.code} {detail}{hint}")
         except (urllib.error.URLError, TimeoutError) as error:
