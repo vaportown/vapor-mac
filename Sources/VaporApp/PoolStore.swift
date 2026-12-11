@@ -85,6 +85,7 @@ final class PoolStore {
             // Free once dispatched sessions are done, and never reads `oldValue`, which
             // would copy the state on every change.
             reconcileDispatches()
+            reconcileCompletionAlerts()
         }
     }
     /// The session list was loaded on the connection in use. Until then nothing is known
@@ -95,6 +96,7 @@ final class PoolStore {
             guard sessionsLoaded != oldValue else { return }
             if !sessionsLoaded { retainedNeedsYou = nil }
             reconcileDispatches()
+            reconcileCompletionAlerts()
         }
     }
     /// Prompts sent but not yet answered, listed as "Queued" the moment they are sent.
@@ -172,7 +174,7 @@ final class PoolStore {
     }
     /// The local daemon's `/v2/meta` features, nil for a daemon too old to serve it.
     let promptHistoryImport = PromptHistoryImport()
-    var daemonFeatures: DaemonFeatures?
+    var daemonFeatures: DaemonFeatures? { didSet { reconcileCompletionAlerts() } }
     private var daemonFeaturesTask: Task<Void, Never>?
     var browserStatus: BrowserStatus = .notInstalled
     var connectedClaudeProfiles: Set<String> {
@@ -321,6 +323,7 @@ final class PoolStore {
 
     var daemonURLString: String {
         didSet {
+            reconcileCompletionAlerts()
             if !hasDaemonURLEnvOverride {
                 UserDefaults.standard.set(daemonURLString, forKey: Self.daemonURLKey)
             }
@@ -330,6 +333,7 @@ final class PoolStore {
     /// Needs-you notifications: on unless the person turned them off in Settings.
     var notificationsEnabled: Bool {
         didSet {
+            if notificationsEnabled && !oldValue { completionMonitor.unmutedAt = completionMonitor.now() }
             NotificationPreference.save(notificationsEnabled, to: notificationDefaults)
         }
     }
@@ -351,6 +355,10 @@ final class PoolStore {
     }
 
     /// Pin, order, archive, the person's titles, and project colours, kept on this Mac.
+    @ObservationIgnored let completionAlerts: SessionCompletionAlerts
+    @ObservationIgnored let completionMonitor = CompletionMonitor()
+    func postCompletion(_ intent: NotificationIntent) { notificationDelivery.post(intent) }
+
     @ObservationIgnored let marks: SessionMarksStore
     /// A rename asked for from the menu bar, started once the main window shows the session.
     @ObservationIgnored var pendingRename: String?
@@ -479,6 +487,7 @@ final class PoolStore {
         // The marks file is given by the one caller that runs the real app; every other
         // store (renders, journeys, tests) keeps its marks in memory.
         self.marks = SessionMarksStore(url: marksURL, recorder: self.recorder)
+        self.completionAlerts = SessionCompletionAlerts(file: marksURL?.deletingLastPathComponent().appendingPathComponent("session-completions.json"))
         // Like the marks, only the app as a person runs it is given a file for its unsettled prompts.
         self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder)
         self.currentDraftURL = currentDraftURL
@@ -592,6 +601,7 @@ final class PoolStore {
     }
 
     private func refreshDraftScope() {
+        reconcileCompletionAlerts()
         guard let currentDraftURL, currentDraftMode != connectionMode else { return }
         currentDraft.flush()
         let mode = connectionMode

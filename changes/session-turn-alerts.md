@@ -1,0 +1,1 @@
+- Turn on the bell in a session to receive notifications on this Mac when its agent finishes a turn. Turn alerts start off and require a local host that supports them.
