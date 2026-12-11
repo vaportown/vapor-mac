@@ -102,6 +102,60 @@ final class SessionTableSelectionTests: XCTestCase {
         XCTAssertNotEqual(instance, model.sessionTableInstance)
     }
 
+    func testRemovedAndReinsertedIdenticalTaskStartsANewSourceObservation() throws {
+        let store = fixture(try temporary()), model = MainWindowModel(defaults: nil)
+        let input = try XCTUnwrap(SessionTableSelectionInput(store: store, model: model))
+        let source = try XCTUnwrap(SessionTableSelectionSource(input)), row = try XCTUnwrap(input.rows.first)
+        let old = try XCTUnwrap(source.resolve(.cell(row.id, try XCTUnwrap(row.selectionIdentity), "session-name", row.name), in: input))
+        let original = task()
+        for (index, event) in [PoolEvent.taskRemoved(taskId: original.id), .taskUpdated(original)].enumerated() {
+            let frame: [String: Any] = ["kind": "event", "sequence": index + 1,
+                "body": try JSONSerialization.jsonObject(with: JSONEncoder().encode(event))]
+            store.receive(try JSONDecoder().decode(SurfaceFrame.self, from: JSONSerialization.data(withJSONObject: frame)))
+        }
+        let next = try XCTUnwrap(SessionTableSelectionInput(store: store, model: model))
+        XCTAssertNotEqual(next.observation, input.observation)
+        XCTAssertNil(SessionTableSelectionSource(next)?.resolve(.saved(old.receipt), in: next))
+    }
+
+    func testRapidInspectionReplacementsRunOnePreparationAndSkipCancelledRequests() async throws {
+        final class Work: @unchecked Sendable {
+            let lock = NSLock()
+            let release = DispatchSemaphore(value: 0)
+            var calls = 0, active = 0, peak = 0
+            func enter() -> Int { lock.withLock { calls += 1; active += 1; peak = max(active, peak); return calls } }
+            func leave() { lock.withLock { active -= 1 } }
+            func counts() -> (Int, Int) { lock.withLock { (calls, peak) } }
+        }
+        let store = fixture(try temporary()), model = MainWindowModel(defaults: nil)
+        let input = try XCTUnwrap(SessionTableSelectionInput(store: store, model: model))
+        let work = Work()
+        let preparer = SessionTableSelectionPreparer { value in
+            let position = work.enter()
+            defer { work.leave() }
+            if position == 1 { _ = work.release.wait(timeout: .now() + 4) }
+            return SessionTableSelectionSource(value)
+        }
+        let first = Task { await preparer.prepare(input) }
+        for _ in 0..<200 {
+            if work.counts().0 > 0 { break }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        XCTAssertEqual(work.counts().0, 1)
+        first.cancel()
+        let replaced = (0..<32).map { _ in Task { await preparer.prepare(input) } }
+        for task in replaced { task.cancel() }
+        let last = Task { await preparer.prepare(input) }
+        work.release.signal()
+        let firstResult = await first.value
+        XCTAssertNil(firstResult)
+        for removed in replaced { let result = await removed.value; XCTAssertNil(result) }
+        let lastResult = await last.value
+        XCTAssertNotNil(lastResult)
+        XCTAssertEqual(work.counts().0, 2)
+        XCTAssertEqual(work.counts().1, 1)
+    }
+
     func testNativeCellSelectPassageSaveCloseAndReopenAtTheCurrentSource() async throws {
         let store = fixture(try temporary()), model = MainWindowModel(defaults: nil)
         let table = SessionTableView(store: store, model: model, close: {})
@@ -149,6 +203,15 @@ final class SessionTableSelectionTests: XCTestCase {
             }
             return try XCTUnwrap(textView(host))
         }
+        store.state.tasks = [task(name: "Review\nthis\ttitle")]
+        for _ in 0..<100 {
+            host.layoutSubtreeIfNeeded()
+            if accessibilityNode("vapor.sessionTable.cell.session-status") != nil { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(accessibilityNode("vapor.sessionTable.cell.session-name"))
+        XCTAssertNotNil(accessibilityNode("vapor.sessionTable.cell.session-status"))
+        store.state.tasks = [task()]
         try await press("cell.session-name")
         let full = try await reader()
         XCTAssertEqual(full.string, "A🪶読B")
@@ -172,6 +235,13 @@ final class SessionTableSelectionTests: XCTestCase {
         }
         XCTAssertNil(textView(host))
         XCTAssertNil(accessibilityNode("vapor.sessionTable.saveSelection"))
+        store.state.tasks = [task()]
+        // An open, withdrawn inspector cannot revive itself when the visible values return.
+        for _ in 0..<5 {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertNil(textView(host))
         try await press("forgetSelection")
         XCTAssertNil(model.savedTableSelection)
         XCTAssertNil(SessionTableInspector.scalars(NSRange(location: 2, length: 1), in: "A🪶読B"))

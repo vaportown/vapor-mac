@@ -60,6 +60,7 @@ final class MainWindowModel {
     var showsMissions = false
     var missionSeed: TaskRecord?
     var showsSessionTable = false
+    let tableSelectionPreparer = SessionTableSelectionPreparer()
     private(set) var sessionTableInstance = UUID()
     var savedTableSelection: Data?
     private(set) var sessionTableLayout: SessionTableLayout

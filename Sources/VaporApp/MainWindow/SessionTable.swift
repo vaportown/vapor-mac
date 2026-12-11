@@ -87,16 +87,21 @@ struct SessionTableLayout: Equatable, Sendable {
         }
     }
 
-    /// The portable document counts UTF-16 units and excludes line and direction controls.
-    private static func label(_ value: String) -> String? {
-        guard value.utf16.count <= 96 else { return nil }
+    static func admitsLiteral(_ value: String) -> Bool {
         for scalar in value.unicodeScalars {
             switch scalar.value {
             case 0...31, 127...159, 0x061C, 0x200E...0x200F, 0x2028...0x202E, 0x2066...0x206F:
-                return nil
+                return false
             default: break
             }
         }
+        return true
+    }
+
+    /// The portable document counts UTF-16 units and excludes line and direction controls.
+    private static func label(_ value: String) -> String? {
+        guard value.utf16.count <= 96 else { return nil }
+        guard admitsLiteral(value) else { return nil }
         let text = value.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}")))
         return text.isEmpty ? nil : text
     }
@@ -236,7 +241,9 @@ struct SessionTableView: View {
                 Spacer()
                 if model.savedTableSelection != nil {
                     Button {
-                        inspecting = model.savedTableSelection.map { .init(request: .saved($0), captured: nil) }
+                        inspecting = model.savedTableSelection.map {
+                            .init(request: .saved($0), captured: SessionTableSelectionInput(store: store, model: model))
+                        }
                     } label: { Image(systemName: "bookmark").accessibilityLabel("Saved selection") }
                     .help("Reopen saved selection")
                     .accessibilityIdentifier("vapor.sessionTable.reopen")
@@ -313,7 +320,8 @@ struct SessionTableView: View {
 
     @ViewBuilder
     private func cell(_ text: String, _ column: String, _ row: SessionTableRow?) -> some View {
-        if let row, let witness = row.selectionIdentity, witness.wrapper?.isEmpty == false {
+        if let row, let witness = row.selectionIdentity, witness.wrapper?.isEmpty == false,
+           text.utf16.prefix(513).count <= 512, SessionTableLayout.admitsLiteral(text) {
             let selected = highlighted?.row == row.id && highlighted?.column == column &&
                 SessionTableSelectionInput.sameWitness(highlighted?.witness, witness)
             Button {

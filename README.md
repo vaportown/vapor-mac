@@ -115,7 +115,7 @@ Ask an agent to propose column edits. Paste its JSON into **Session table → Re
 
 Revision 1 can rename `session-name`, `session-status` and `session-project`, or hide `session-project` with `hideColumn`. Use one edit per column. Vapor previews the changes against your saved headings. **Apply to my table** saves them on this Mac. **Columns** lets you change them again or restore the defaults.
 
-On the connected local host, click a cell in a table of up to 256 sessions to inspect it. Highlight part of its text to save a passage, or save the whole cell. **Saved selection** reopens your choice in the same window after Vapor confirms the host, layout and visible session snapshot. Closing the window forgets it.
+On the connected local host, click a cell in a table of up to 256 sessions to inspect it. Highlight part of its text to save a passage, or save the whole cell. **Saved selection** reopens your choice in the same window after Vapor confirms the host, layout and visible session snapshot. A new task-list report expires the old snapshot. Closing the window forgets the saved selection.
 
 ### Display structured results in Forum
 

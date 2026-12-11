@@ -28,7 +28,7 @@ struct SessionTableSelectionInput: Equatable, Sendable {
 
     @MainActor
     static func host(_ store: PoolStore) -> String? {
-        guard store.allowConnections, store.sessionsCurrent, case .connected(hasInitialSnapshot: true) = store.state.connection,
+        guard store.allowConnections, store.sessionsCurrent, !store.selectionNeedsSessionList, case .connected(hasInitialSnapshot: true) = store.state.connection,
               !store.state.subscriptionRequired,
               store.connectionMode == .local(.defaultLocal), let host = store.daemonFeatures?.host,
               !host.isEmpty, host.utf8.prefix(257).count <= 256, store.state.hosts.count == 1,
@@ -97,6 +97,7 @@ struct SessionTableSelectionSource: Sendable {
         var input: [VaporSessionProjection.Row] = []
         var versions: [[String]] = []
         for row in captured.rows {
+            guard !Task.isCancelled else { return nil }
             let id = row.id.session
             guard let witness = row.selectionIdentity, witness.host.utf8.elementsEqual(captured.host.utf8),
                   witness.observation == captured.observation,
@@ -116,7 +117,7 @@ struct SessionTableSelectionSource: Sendable {
         guard let source = Self.digest(["vapor.native-local-host.v1", captured.host]),
               let snapshot = Self.digest(["vapor.native-session-snapshot.v1", captured.observation.uuidString, versions]) else { return nil }
         let scope = VaporSessionProjection.Scope(instanceID: captured.instance.uuidString, sourceID: source, snapshotID: snapshot, frame: 0)
-        guard let prepared = try? VaporSessionProjection(viewID: "sessions", revision: 1, title: "Sessions",
+        guard !Task.isCancelled, let prepared = try? VaporSessionProjection(viewID: "sessions", revision: 1, title: "Sessions",
                                                           columns: columns, rows: input, scope: scope) else { return nil }
         references = refs
         projection = prepared
@@ -148,6 +149,21 @@ struct SessionTableSelectionSource: Sendable {
     }
 }
 
+/// SwiftUI cancels the previous inspection on a new selection. The actor also
+/// serializes the synchronous digest work across replacements of that view.
+actor SessionTableSelectionPreparer {
+    private let build: @Sendable (SessionTableSelectionInput) -> SessionTableSelectionSource?
+
+    init(build: @escaping @Sendable (SessionTableSelectionInput) -> SessionTableSelectionSource? = { SessionTableSelectionSource($0) }) {
+        self.build = build
+    }
+
+    func prepare(_ input: SessionTableSelectionInput) -> SessionTableSelectionSource? {
+        guard !Task.isCancelled else { return nil }
+        return build(input)
+    }
+}
+
 struct SessionTableHighlight: Equatable {
     let row: SessionTableRow.ID
     let witness: SessionTableRow.SelectionIdentity
@@ -163,13 +179,15 @@ struct SessionTableInspector: View {
     let close: () -> Void
     @State private var prepared: (SessionTableSelectionInput, SessionTableSelectionSource?)?
     @State private var selected = NSRange(location: 0, length: 0)
+    @State private var withdrawn = false
 
     var body: some View {
-        let currentInput = SessionTableSelectionInput(store: store, model: model)
-        let input: SessionTableSelectionInput? = switch request {
-        case .saved: currentInput
-        case .cell: currentInput == presentation.captured ? currentInput : nil
-        }
+        let input: SessionTableSelectionInput? = {
+            guard !withdrawn, let captured = presentation.captured,
+                  model.sessionTableInstance == captured.instance, store.sessionListObservation == captured.observation,
+                  SessionTableSelectionInput(store: store, model: model) == captured else { return nil }
+            return captured
+        }()
         let ready = prepared.map { input == $0.0 } ?? false
         let current = ready ? prepared.flatMap { $0.1?.resolve(request, in: $0.0) } : nil
         let savedRequest = model.savedTableSelection.map(SessionTableInspection.saved)
@@ -211,8 +229,12 @@ struct SessionTableInspector: View {
         .background(VaporTheme.fieldBg)
         .task(id: input) {
             highlighted = nil
-            guard let input else { prepared = nil; return }
-            let next = await Task.detached(priority: .userInitiated) { SessionTableSelectionSource(input) }.value
+            guard let input else {
+                prepared = nil
+                withdrawn = true
+                return
+            }
+            let next = await model.tableSelectionPreparer.prepare(input)
             guard !Task.isCancelled else { return }
             prepared = (input, next)
             if let next, let selection = next.resolve(request, in: input) {
