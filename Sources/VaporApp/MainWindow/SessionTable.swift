@@ -6,8 +6,8 @@ import VaporMacCore
 import VaporUI
 
 /// The table follows the current grid's filter, archive, and order.
-struct SessionTableRow: Equatable, Identifiable {
-    struct ID: Hashable {
+struct SessionTableRow: Equatable, Identifiable, Sendable {
+    struct ID: Hashable, Sendable {
         let host: String?
         let session: String
     }
@@ -15,6 +15,14 @@ struct SessionTableRow: Equatable, Identifiable {
     let name: String
     let status: String
     let project: String
+    var selectionIdentity: SelectionIdentity?
+
+    struct SelectionIdentity: Hashable, Sendable {
+        let host: String
+        let observation: UUID
+        let wrapper: String?
+        let created, updated: UInt64
+    }
 
     // spec[impl session.archive.list]
     @MainActor
@@ -26,6 +34,7 @@ struct SessionTableRow: Equatable, Identifiable {
             guard store.isSignedInToCloud, !online.isEmpty else { return nil }
             if let selected = store.state.selectedHostId, !online.contains(selected) { return nil }
         }
+        let selectionHost = SessionTableSelectionInput.host(store)
         let marks = store.marks.lookup
         let localHost = store.marks.localHostId
         return model.drawn(store).compactMap { session in
@@ -44,13 +53,18 @@ struct SessionTableRow: Equatable, Identifiable {
             return Self(id: ID(host: session.hostId, session: session.id),
                         name: title.isEmpty ? "Untitled session" : title,
                         status: TaskPresentation.section(for: session).title,
-                        project: session.project)
+                        project: session.project,
+                        selectionIdentity: selectionHost.flatMap { host in
+                            guard session.hostId == nil || session.hostId?.utf8.elementsEqual(host.utf8) == true else { return nil }
+                            return SelectionIdentity(host: host, observation: store.sessionListObservation, wrapper: session.sessionId,
+                                                     created: session.createdAtSecs, updated: session.updatedAtSecs)
+                        })
         }
     }
 }
 
 /// The shipped Sessions view at revision one. Only its display edits go into the batch.
-struct SessionTableLayout: Equatable {
+struct SessionTableLayout: Equatable, Sendable {
     var name = "Session"
     var status = "Status"
     var project = "Project"
@@ -203,8 +217,11 @@ struct SessionTableLayout: Equatable {
 }
 
 struct SessionTableView: View {
-    let rows: [SessionTableRow]?
+    let store: PoolStore
     let model: MainWindowModel
+    private var rows: [SessionTableRow]? { SessionTableRow.visible(in: store, model: model) }
+    @State private var inspecting: SessionTableInspectorPresentation?
+    @State private var highlighted: SessionTableHighlight?
     private var layout: SessionTableLayout { model.sessionTableLayout }
     private var canEdit: Bool { model.canEditSessionTable }
     let close: () -> Void
@@ -217,6 +234,13 @@ struct SessionTableView: View {
             HStack {
                 Text("Session table").font(VaporFont.bold(15))
                 Spacer()
+                if model.savedTableSelection != nil {
+                    Button {
+                        inspecting = model.savedTableSelection.map { .init(request: .saved($0), captured: nil) }
+                    } label: { Image(systemName: "bookmark").accessibilityLabel("Saved selection") }
+                    .help("Reopen saved selection")
+                    .accessibilityIdentifier("vapor.sessionTable.reopen")
+                }
                 Button("Review edit…") { editing = false; importing.toggle() }
                     .disabled(!canEdit)
                     .accessibilityIdentifier("vapor.sessionTable.import")
@@ -238,6 +262,13 @@ struct SessionTableView: View {
             } else if importing {
                 SessionTableProposalReview(model: model, proposal: nil, close: { importing = false })
             } else if editing { editor }
+            if let inspecting {
+                SessionTableInspector(store: store, model: model, presentation: inspecting, highlighted: $highlighted) {
+                    self.inspecting = nil
+                    highlighted = nil
+                }
+                    .id(inspecting.id)
+            }
             VaporHairline(subtle: true)
             if let rows, !rows.isEmpty {
                 cells(name: layout.name, status: layout.status, project: layout.project)
@@ -247,7 +278,7 @@ struct SessionTableView: View {
                 VaporSmoothScrollView {
                     VStack(spacing: 0) {
                         ForEach(rows) { row in
-                            cells(name: row.name, status: row.status, project: row.project)
+                            cells(name: row.name, status: row.status, project: row.project, row: canEdit && rows.count <= 256 ? row : nil)
                                 .accessibilityElement(children: .contain)
                             VaporHairline(subtle: true)
                         }
@@ -267,17 +298,38 @@ struct SessionTableView: View {
         .accessibilityIdentifier("vapor.sessionTable")
     }
 
-    private func cells(name: String, status: String, project: String) -> some View {
+    private func cells(name: String, status: String, project: String, row: SessionTableRow? = nil) -> some View {
         HStack(spacing: 8) {
-            Text(verbatim: name).frame(maxWidth: .infinity, alignment: .leading)
-            Text(verbatim: status).frame(width: 84, alignment: .leading)
+            cell(name, "session-name", row).frame(maxWidth: .infinity, alignment: .leading)
+            cell(status, "session-status", row).frame(width: 84, alignment: .leading)
             if layout.showsProject {
-                Text(verbatim: project).frame(maxWidth: .infinity, alignment: .leading)
+                cell(project, "session-project", row).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .lineLimit(1)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private func cell(_ text: String, _ column: String, _ row: SessionTableRow?) -> some View {
+        if let row, let witness = row.selectionIdentity, witness.wrapper?.isEmpty == false {
+            let selected = highlighted?.row == row.id && highlighted?.column == column &&
+                SessionTableSelectionInput.sameWitness(highlighted?.witness, witness)
+            Button {
+                inspecting = .init(request: .cell(row.id, witness, column, text),
+                                   captured: SessionTableSelectionInput(store: store, model: model))
+            } label: {
+                Text(verbatim: text)
+                    .padding(.horizontal, 2)
+                    .background(selected ? VaporTheme.tabActiveBg : .clear)
+                    .overlay { if selected { Rectangle().strokeBorder(VaporTheme.focusRing) } }
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            .help("Inspect this table cell")
+            .accessibilityIdentifier("vapor.sessionTable.cell." + column)
+        } else { Text(verbatim: text) }
     }
 
     private var editor: some View {

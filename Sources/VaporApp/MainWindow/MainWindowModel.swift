@@ -60,6 +60,8 @@ final class MainWindowModel {
     var showsMissions = false
     var missionSeed: TaskRecord?
     var showsSessionTable = false
+    private(set) var sessionTableInstance = UUID()
+    var savedTableSelection: Data?
     private(set) var sessionTableLayout: SessionTableLayout
     private(set) var canEditSessionTable: Bool
     var showsSessionHistory = false
@@ -148,6 +150,17 @@ final class MainWindowModel {
     struct TableEditReview: Equatable {
         let before: SessionTableLayout
         let after: SessionTableLayout
+    }
+
+    func forgetWindowTableSelections() {
+        savedTableSelection = nil
+        sessionTableInstance = UUID()
+    }
+
+    var currentTableLayout: SessionTableLayout? {
+        guard canEditSessionTable else { return nil }
+        if let layoutDefaults { return SessionTableLayout.load(layoutDefaults.object(forKey: Self.tableColumnsKey)) }
+        return sessionTableLayout
     }
 
     func reviewTableEdit(_ proposal: SessionTableLayout.Proposal) -> TableEditReview? {

@@ -91,10 +91,14 @@ final class PoolStore {
     /// The session list was loaded on the connection in use. Until then nothing is known
     /// about which sessions exist: a prompt records no listed sessions, no session is
     /// taken for an unanswered prompt, and no row says that no session opened.
+    private(set) var sessionListObservation = UUID()
     var sessionsLoaded = false {
         didSet {
             guard sessionsLoaded != oldValue else { return }
-            if !sessionsLoaded { retainedNeedsYou = nil }
+            if !sessionsLoaded {
+                retainedNeedsYou = nil
+                sessionListObservation = UUID()
+            }
             reconcileDispatches()
             reconcileCompletionAlerts()
         }

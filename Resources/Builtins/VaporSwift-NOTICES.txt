@@ -1411,7 +1411,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-vapor-ui 8cd1933b148f64ca6b0a177616e65011259b5ebc / LICENSE
+vapor-ui e3f704ab59a19bf8ceeb97eb52c6cedbd849ef20 / LICENSE
 
 # Functional Source License, Version 1.1, MIT Future License
 
@@ -1524,7 +1524,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-vapor-ui 8cd1933b148f64ca6b0a177616e65011259b5ebc / Sources/VaporUITokens/Resources/Plex/LICENSE.txt
+vapor-ui e3f704ab59a19bf8ceeb97eb52c6cedbd849ef20 / Sources/VaporUITokens/Resources/Plex/LICENSE.txt
 
 Copyright © 2017 IBM Corp. with Reserved Font Name "Plex"
 

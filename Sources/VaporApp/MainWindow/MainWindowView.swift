@@ -47,9 +47,10 @@ struct MainWindowView: View {
                     }.padding(.top, model.titlebarHeight)
                         .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
                 } else if model.showsSessionTable {
-                    SessionTableView(rows: SessionTableRow.visible(in: store, model: model),
+                    SessionTableView(store: store,
                                      model: model,
                                      close: { model.showsSessionTable = false })
+                        .id(model.sessionTableInstance)
                         .padding(.top, model.titlebarHeight)
                 } else if model.showsSessionHistory {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) {
