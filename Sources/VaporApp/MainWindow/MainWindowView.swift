@@ -24,7 +24,7 @@ struct MainWindowView: View {
     private var hasMissionRows: Bool { model.gridHasMissions(store) }
 
     private var fieldQuoteAccess: FieldQuoteAccess? {
-        guard store.connectionMode == .local(.defaultLocal), store.allowConnections, store.isConnected,
+        guard store.usesManagedHostEndpoint, store.allowConnections, store.isConnected,
               !store.state.subscriptionRequired, let features = store.daemonFeatures,
               features.features.contains("local-forum-quotes-v1"), let host = features.host,
               store.state.hosts.count == 1, store.state.hosts[0].online,
