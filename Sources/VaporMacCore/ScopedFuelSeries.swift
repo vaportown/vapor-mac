@@ -28,6 +28,8 @@ public struct ScopedFuelSource: Equatable, Sendable {
 }
 
 public struct ScopedFuelReader: Sendable {
+    /// A replacement grant or transport may have the same public host and source IDs.
+    public let mountID = UUID()
     public let source: ScopedFuelSource
     public let usesManagedLocalHost: Bool
     public let read: @Sendable () async throws -> Data

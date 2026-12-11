@@ -14,22 +14,16 @@ public struct ScopedFuelView: View {
     let open: ScopedFuelOpener?
     let field: ScopedFuelField?
     let restore: (() -> Void)?
-    private struct SourceFile { let url: URL; let id = UUID() }
-    @State private var file: SourceFile?
-    @State private var reader: ScopedFuelReader?
-    @State private var refresh = UUID()
-    @State private var display = ScopedFuelDisplay()
-    @State private var scroll = VaporScrollController()
-    @State private var choosing = false
-    @State private var sourceError = false
-    @State private var offset = 0
-    @State private var asText = false
-    @State private var project = ""
-    @State private var comment = ""
-    @State private var work: Task<Void, Never>?
-    @Environment(\.scenePhase) private var scene
+    private let initialReader: ScopedFuelReader?
+    private struct Mount: Hashable {
+        let instance: UUID
+        let revision: UInt64
+        let reader: UUID?
+        let field: UUID?
+    }
 
     init(instance: UUID, revision: UInt64, open: @escaping ScopedFuelOpener, field: ScopedFuelField?, restore: @escaping () -> Void) {
+        initialReader = nil
         self.instance = instance
         self.revision = revision
         self.open = open
@@ -45,10 +39,47 @@ public struct ScopedFuelView: View {
         open = nil
         self.field = field
         restore = nil
-        _reader = State(initialValue: approvedReader)
+        initialReader = approvedReader
     }
 
     public var body: some View {
+        ScopedFuelContent(instance: instance, revision: revision, open: open, field: field, restore: restore, reader: initialReader)
+            .id(Mount(instance: instance, revision: revision, reader: initialReader?.mountID, field: field?.mountID))
+    }
+}
+
+@MainActor
+private struct ScopedFuelContent: View {
+    let instance: UUID
+    let revision: UInt64
+    let open: ScopedFuelOpener?
+    let field: ScopedFuelField?
+    let restore: (() -> Void)?
+    private struct SourceFile { let url: URL; let id = UUID() }
+    @State private var file: SourceFile?
+    @State private var reader: ScopedFuelReader?
+    @State private var refresh = UUID()
+    @State private var display = ScopedFuelDisplay()
+    @State private var scroll = VaporScrollController()
+    @State private var choosing = false
+    @State private var sourceError = false
+    @State private var offset = 0
+    @State private var asText = false
+    @State private var project = ""
+    @State private var comment = ""
+    @State private var work: Task<Void, Never>?
+    @Environment(\.scenePhase) private var scene
+
+    init(instance: UUID, revision: UInt64, open: ScopedFuelOpener?, field: ScopedFuelField?, restore: (() -> Void)?, reader: ScopedFuelReader?) {
+        self.instance = instance
+        self.revision = revision
+        self.open = open
+        self.field = field
+        self.restore = restore
+        _reader = State(initialValue: reader)
+    }
+
+    var body: some View {
         VaporSmoothScrollView(controller: scroll) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {

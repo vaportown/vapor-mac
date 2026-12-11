@@ -134,12 +134,41 @@ final class ScopedFuelTests: XCTestCase {
         XCTAssertEqual(calls, ["prepare", "save", "status"])
     }
 
+    func testReviewingRemovalUsesOnlyTheLastAuthorizedPage() throws {
+        let id = String(repeating: "1", count: 32)
+        let item: [String: Any] = ["request_id": id, "source": ["host_id": "studio", "project": "review",
+            "grant_id": FuelFixture.grant, "mark_id": FuelFixture.id(0), "revision": FuelFixture.revision(1)],
+            "comment": "Review sample", "surface": ["view_id": "sessions", "instance_id": "test", "revision": 1,
+            "component_id": "point"], "mark": FuelFixture.mark(0), "end_secs": FuelFixture.start + 100]
+        func result(_ items: [[String: Any]]) throws -> ScopedFuelField.Page {
+            try JSONDecoder().decode(ScopedFuelField.Page.self, from: JSONSerialization.data(withJSONObject: ["items": items]))
+        }
+        var selection = SavedFuelPointSelection()
+        let full = try result([item])
+        for replaced in [try result([]), nil] {
+            selection.replace(with: full)
+            selection.review(id)
+            XCTAssertEqual(selection.selected?.comment, "Review sample")
+            selection.replace(with: replaced)
+            XCTAssertNil(selection.selected)
+            XCTAssertNil(selection.takeRemoval())
+            selection.replace(with: full)
+            XCTAssertNil(selection.selected)
+        }
+        selection.review(id)
+        XCTAssertEqual(selection.takeRemoval(), id)
+        XCTAssertNil(selection.takeRemoval())
+    }
+
     func testRenderedNativeChartSelectsAnExactPointWithoutAnyWriteCapability() async throws {
         let source = try ScopedFuelSource(host: "studio", grant: FuelFixture.grant)
         let reader = ScopedFuelReader(source: source) { try FuelFixture.series() }
-        let root = ScopedFuelView(approvedReader: reader, instance: UUID(), revision: 1)
-            .environment(\.accessibilityEnabled, true)
-            .environment(\.scenePhase, .active)
+        let instance = UUID()
+        func mounted(_ reader: ScopedFuelReader) -> some View {
+            ScopedFuelView(approvedReader: reader, instance: instance, revision: 1)
+                .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
+        }
+        let root = mounted(reader)
         let rect = NSRect(x: 0, y: 0, width: 355, height: 680)
         let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
         let host = NSHostingView(rootView: root)
@@ -180,5 +209,28 @@ final class ScopedFuelTests: XCTestCase {
             try XCTUnwrap(raster.representation(using: .png, properties: [:])).write(
                 to: URL(fileURLWithPath: output).appendingPathComponent("native-reviewed-fuel.png"))
         }
+        // Same host, grant and outer view shape. Only the substituted reader changes.
+        let delayed = DelayedFuelRead()
+        let replacement = DelayedFuelRead()
+        host.rootView = mounted(ScopedFuelReader(source: source) { await delayed.read() })
+        func waitForRead(_ read: DelayedFuelRead) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !(await read.waiting), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let waiting = await read.waiting
+            XCTAssertTrue(waiting, "Replacement reader must mount")
+        }
+        try await waitForRead(delayed)
+        XCTAssertNil(match("scoped-fuel-read-only", host))
+        host.rootView = mounted(ScopedFuelReader(source: source) { await replacement.read() })
+        try await waitForRead(replacement)
+        await delayed.finish(try FuelFixture.series())
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        XCTAssertNil(match("scoped-fuel-total", host))
+        await replacement.finish(try FuelFixture.series(changed: true))
+        _ = try await wait("scoped-fuel-total")
+        XCTAssertNil(match("scoped-fuel-read-only", host))
     }
 }

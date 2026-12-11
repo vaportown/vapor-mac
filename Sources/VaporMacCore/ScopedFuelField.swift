@@ -9,6 +9,7 @@ import VaporCoreBindings
 /// A person-only capability supplied by the Mac's local client. Scoped readers and the
 /// paired device display transport do not implement it.
 public struct ScopedFuelField: Sendable {
+    public let mountID = UUID()
     public enum Operation: String, Sendable { case prepare, save, status, search, forget }
     public enum State: String, Decodable, Sendable { case prepared, saved, unavailable }
     public struct Reference: Codable, Equatable, Sendable {
