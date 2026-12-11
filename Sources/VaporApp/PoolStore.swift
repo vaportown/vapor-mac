@@ -1978,11 +1978,10 @@ final class PoolStore {
     }
 
     @discardableResult
-    func ensureBuiltInPluginsConfigured() -> Bool {
+    func ensureBuiltInPluginsConfigured(homeDir: String = NSHomeDirectory(),
+                                       bundlePath: String = Bundle.main.bundlePath) -> Bool {
         guard connectionMode.isLocalLoopback else { return false }
         if let localResetActions { return localResetActions.configure() }
-        let homeDir = NSHomeDirectory()
-        let bundlePath = Bundle.main.bundlePath
         localBrowserPath = LocalBrowserDiscovery.findExecutable(homeDir: homeDir, bundlePath: bundlePath)
         localClaudeResetPath = LocalPluginDiscovery.findClaudeResetExecutable(homeDir: homeDir, bundlePath: bundlePath)
 

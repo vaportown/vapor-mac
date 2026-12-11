@@ -1,14 +1,39 @@
 # Copyright 2026 XTE Industries LLC
 # SPDX-License-Identifier: FSL-1.1-MIT
 
-"""Run the public installer against synthetic destinations, never a live host."""
+"""Exercise the installer with synthetic destinations and check native host restart entry points."""
 import os
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 import unittest
 
 INSTALL = Path(__file__).with_name("install.sh").resolve()
+
+
+class NativeHostRestarts(unittest.TestCase):
+    def test_only_the_explicit_local_reset_can_request_a_service_restart(self):
+        # An unqualified kickstart on app launch can interrupt a live host. Check
+        # that regression without ever letting a mutated test binary run launchctl.
+        source = INSTALL.parents[1] / "Sources/VaporApp/PoolStore.swift"
+        allowed = {
+            "restartLocalVaporDaemon": "restartResetDaemon",
+            "restartResetDaemon": "claimReset",
+            '"/bin/launchctl"': "restartLocalVaporDaemon",
+            '"kickstart"': "restartLocalVaporDaemon",
+        }
+        current = None
+        for number, line in enumerate(source.read_text().splitlines(), 1):
+            declaration = re.match(r"^    (?:[a-zA-Z]+ )*func (\w+)\(", line)
+            if declaration:
+                current = declaration[1]
+                line = line[declaration.end():]
+            if line.lstrip().startswith("//"):
+                continue
+            for entry, caller in allowed.items():
+                if entry in line:
+                    self.assertEqual(current, caller, f"{source.name}:{number} uses {entry} in {current}")
 
 
 class Installation(unittest.TestCase):
