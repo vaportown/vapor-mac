@@ -7,6 +7,7 @@ import argparse
 import json
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import tempfile
 
@@ -89,20 +90,54 @@ def validate_profile(profile, extension, identifier):
     validate(profile["Entitlements"], extension, identifier)
 
 
-def verify(app):
+def serial_number(value):
+    if not re.fullmatch(r"[0-9A-Fa-f]{1,64}", value):
+        raise ValueError("Expected a hexadecimal distribution certificate serial number")
+    return int(value, 16)
+
+
+def check_signer(profile, leaf, serial, expected):
+    allowed = profile.get("DeveloperCertificates", [])
+    if not leaf or leaf not in allowed:
+        raise ValueError("Signed leaf certificate is absent from the distribution profile")
+    if expected and (serial_number(serial) != serial_number(expected) or allowed != [leaf]):
+        raise ValueError("Distribution signer or profile differs from the requested certificate")
+
+
+def signed_leaf(bundle):
+    with tempfile.TemporaryDirectory() as directory:
+        prefix = Path(directory) / "signer"
+        subprocess.run(["codesign", "-d", f"--extract-certificates={prefix}", bundle], check=True)
+        leaf = (Path(directory) / "signer0").read_bytes()
+    output = subprocess.check_output(["openssl", "x509", "-inform", "DER", "-noout", "-serial"], input=leaf)
+    serial = output.decode("ascii").strip().removeprefix("serial=")
+    serial_number(serial)
+    return leaf, serial
+
+
+def verify(app, expected_serial=""):
     for extension, bundle, identifier in bundles(app):
         subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
         signed = subprocess.check_output(["codesign", "-d", "--entitlements", "-", "--xml", bundle],
                                          stderr=subprocess.PIPE)
         validate(plistlib.loads(signed[signed.index(b"<?xml"):]), extension, identifier)
         profile = subprocess.check_output(["security", "cms", "-D", "-i", bundle / "embedded.mobileprovision"])
-        validate_profile(plistlib.loads(profile), extension, identifier)
-        print("Verified distribution profile and signed entitlements for " + identifier)
+        profile = plistlib.loads(profile)
+        validate_profile(profile, extension, identifier)
+        leaf, serial = signed_leaf(bundle)
+        check_signer(profile, leaf, serial, expected_serial)
+        print(f"Verified {identifier} distribution profile, signed entitlements and signer serial {serial}")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=["prepare", "record", "verify"])
     parser.add_argument("path", type=Path)
+    parser.add_argument("--expected-serial", default="", help="Hexadecimal serial from the existing App Store signing certificate")
     args = parser.parse_args()
-    {"prepare": prepare, "record": record, "verify": verify}[args.operation](args.path)
+    if args.operation == "verify":
+        verify(args.path, args.expected_serial)
+    elif args.expected_serial:
+        parser.error("--expected-serial applies to verify")
+    else:
+        {"prepare": prepare, "record": record}[args.operation](args.path)

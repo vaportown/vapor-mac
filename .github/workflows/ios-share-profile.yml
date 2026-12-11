@@ -2,8 +2,12 @@ name: Qualify iOS share profiles
 on:
   workflow_dispatch:
     inputs:
+      expected_certificate_serial:
+        description: Existing distribution certificate serial in hexadecimal to require for the exported signatures and profiles
+        required: false
+        type: string
       inventory_only:
-        description: Read the two bundle registrations and distribution profile counts without building or exporting
+        description: Inspect both registrations, profile counts and the main app's active signing certificate ID and serial
         type: boolean
         default: false
 permissions:
@@ -70,8 +74,10 @@ jobs:
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/share.xcarchive" -exportOptionsPlist "$options" \
             -exportPath "$RUNNER_TEMP/share-export" -allowProvisioningUpdates -authenticationKeyPath "$key" \
             -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-      - name: Verify both distribution profile grants
+      - name: Verify both distribution profile grants and signing certificates
+        env:
+          EXPECTED_SERIAL: ${{ inputs.expected_certificate_serial }}
         run: |
           set -euo pipefail
           ditto -x -k "$RUNNER_TEMP/share-export/Vapor.ipa" "$RUNNER_TEMP/share-unpacked"
-          python3 scripts/ios-share-profile.py verify "$RUNNER_TEMP/share-unpacked/Payload/Vapor.app"
+          python3 scripts/ios-share-profile.py verify "$RUNNER_TEMP/share-unpacked/Payload/Vapor.app" --expected-serial "$EXPECTED_SERIAL"

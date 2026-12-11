@@ -230,22 +230,9 @@ public final class LocalLLMRouter: @unchecked Sendable {
     return try await infer("complete", request)
   }
 
+  // spec[impl search.vector.local]
   public func embed(_ request: MLEmbedRequest) async throws -> MLEmbedResponse {
-    if endpointURL == nil { return try await NativeInference.shared.embed(request) }
-    let result: MLEmbedResponse = try await infer("embed", request)
-    guard request.dimensions == result.dimensions, result.dimensions == 256,
-      result.embeddings.count == request.inputs.count,
-      (result.embeddedAttachmentIndices ?? []) == (request.attachments ?? []).map(\.inputIndex).sorted(),
-      result.embeddings.allSatisfy({
-        $0.vecInt8.count == 256 && $0.vecBitsHex.utf8.count == 64
-          && $0.vecBitsHex.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
-      })
-    else {
-      throw URLError(.cannotParseResponse)
-    }
-    // A loopback override has no access to the native loader's verified artifact receipt.
-    return MLEmbedResponse(modelId: result.modelId, dimensions: result.dimensions, embeddings: result.embeddings,
-                           embeddedAttachmentIndices: result.embeddedAttachmentIndices)
+    try await NativeInference.shared.embed(request)
   }
 
   private func infer<Input: Encodable, Output: Decodable>(_ operation: String, _ input: Input)

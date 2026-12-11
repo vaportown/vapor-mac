@@ -11,7 +11,7 @@
 Needs ASC_KEY_ID, ASC_ISSUER_ID, and the key as ASC_KEY_P8_BASE64 (CI) or ASC_KEY_PATH (a local file) for the App Store
 Connect commands. A key given in base64 lives in a private temporary file for this process only. Nothing here prints it.
 """
-import argparse, atexit, base64, json, os, plistlib, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, atexit, base64, json, os, plistlib, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
 BUNDLE_ID = "town.vapor.ios"
@@ -92,6 +92,29 @@ def find_app() -> str:
     return apps[0]["id"]
 
 
+def report_main_profile_signer(active_profiles, more_profiles):
+    if more_profiles or len(active_profiles) != 1:
+        print(f"{BUNDLE_ID}: signer not identified; expected one active App Store profile in a complete list.")
+        return
+    profile_id = active_profiles[0]["id"]
+    path = "/v1/profiles/" + urllib.parse.quote(profile_id, safe="") + "/relationships/certificates?limit=200"
+    certificates = api(path)
+    linkage = certificates["data"]
+    if (certificates.get("links", {}).get("next") or len(linkage) != 1
+            or linkage[0].get("type") != "certificates" or not linkage[0].get("id")):
+        print(f"{BUNDLE_ID}: signer not identified; expected one certificate in the complete profile relationship.")
+        return
+    certificate_id = linkage[0]["id"]
+    query = urllib.parse.urlencode({"fields[certificates]": "serialNumber"})
+    certificate = api("/v1/certificates/" + urllib.parse.quote(certificate_id, safe="") + "?" + query)["data"]
+    serial = certificate.get("attributes", {}).get("serialNumber")
+    if (certificate.get("type") != "certificates" or certificate.get("id") != certificate_id
+            or not isinstance(serial, str) or not re.fullmatch(r"[0-9a-fA-F]{1,40}", serial)):
+        print(f"{BUNDLE_ID}: signer not identified; expected the linked certificate's public serial number.")
+        return
+    print(f"{BUNDLE_ID}: active App Store profile ID={profile_id}; certificate ID={certificate_id}; serial={serial.upper()}.")
+
+
 def share_inventory(_args):
     """Read only the release app and its share extension. Signed grants are checked separately at export."""
     for bundle in (BUNDLE_ID + ".share", BUNDLE_ID):
@@ -109,14 +132,17 @@ def share_inventory(_args):
         capabilities = api(base + "/bundleIdCapabilities?" + query)
         caps = {row["attributes"]["capabilityType"] for row in capabilities["data"]}
         missing = "unknown (additional pages)" if capabilities.get("links", {}).get("next") else "False"
-        query = urllib.parse.urlencode({"fields[profiles]": "profileState,profileType"})
+        query = urllib.parse.urlencode({"fields[profiles]": "profileState,profileType", "limit": 200})
         profiles = api(base + "/profiles?" + query)
-        active = sum(row["attributes"].get("profileType") == "IOS_APP_STORE"
-                     and row["attributes"].get("profileState") == "ACTIVE" for row in profiles["data"])
-        suffix = " on the first page" if profiles.get("links", {}).get("next") else ""
+        active = [row for row in profiles["data"] if row["attributes"].get("profileType") == "IOS_APP_STORE"
+                  and row["attributes"].get("profileState") == "ACTIVE"]
+        more_profiles = bool(profiles.get("links", {}).get("next"))
+        suffix = " on the first page" if more_profiles else ""
         print(f"{bundle}: registered; App Groups enabled={'True' if 'APP_GROUPS' in caps else missing}; "
               f"Push Notifications enabled={'True' if 'PUSH_NOTIFICATIONS' in caps else missing}; "
-              f"active App Store profiles={active}{suffix}.")
+              f"active App Store profiles={len(active)}{suffix}.")
+        if bundle == BUNDLE_ID:
+            report_main_profile_signer(active, more_profiles)
 
 
 def builds(app: str, version: str, build: str):
