@@ -14,6 +14,8 @@ Connect commands. A key given in base64 lives in a private temporary file for th
 import argparse, atexit, base64, datetime, json, os, plistlib, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 
+from xml.parsers.expat import ExpatError
+
 BUNDLE_ID = "town.vapor.ios"
 APP_GROUP = "group.com.hraness.models"
 SHARE_GROUP = "group.town.vapor.prompt-share"
@@ -63,7 +65,7 @@ def token() -> str:
     return f"{header}.{claims}.{b64(der_to_raw(der))}"
 
 
-def api(path: str, method: str = "GET", body=None):
+def api(path: str, method: str = "GET", body=None, *, missing_ok=False):
     request = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body else None,
                                      headers={"Authorization": f"Bearer {token()}", "Content-Type": "application/json"})
     for attempt in range(4):
@@ -72,6 +74,8 @@ def api(path: str, method: str = "GET", body=None):
                 raw = response.read()
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as error:
+            if missing_ok and method == "GET" and error.code == 404:
+                return None
             if error.code >= 500 and attempt < 3:
                 time.sleep(15 * (attempt + 1))
                 continue
@@ -92,73 +96,177 @@ def find_app() -> str:
     return apps[0]["id"]
 
 
-def embedded_signer_serial(attributes):
-    # The source is Apple's authenticated, bundle-scoped response. Verify the CMS
-    # content signature; host TLS supplies provenance, so no local Apple CA store is needed.
-    content = attributes["profileContent"]
-    if not isinstance(content, str) or len(content) > 2_000_000:
-        raise ValueError("invalid embedded profile")
-    cms = base64.b64decode(content, validate=True)
-    decoded = subprocess.run(["openssl", "cms", "-verify", "-binary", "-inform", "DER", "-noverify"],
-                             input=cms, capture_output=True, check=True, timeout=10).stdout
-    profile = plistlib.loads(decoded)
-    expected_uuid = attributes.get("uuid")
-    ent = profile.get("Entitlements", {})
+PROFILE_UUID = re.compile(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}")
+RESOURCE_ID = re.compile(r"[a-zA-Z0-9-]{1,80}")
+CERTIFICATE_SERIAL = re.compile(r"[0-9a-fA-F]{1,40}")
+
+
+class ProfileEnvelopeError(ValueError):
+    """The CMS envelope could not be read. Only static diagnostics go to the inventory."""
+
+
+def embedded_signer_serials(attributes):
+    # Authenticated Apple TLS supplies provenance. OpenSSL verifies each CMS signature,
+    # including Apple's BER-encoded, encapsulated content, without a local Apple trust store.
+    content = attributes.get("profileContent")
+    if not isinstance(content, str) or not content:
+        raise ProfileEnvelopeError("missing CMS payload")
+    if len(content) > 2_000_000:
+        raise ProfileEnvelopeError("CMS payload exceeds size limit")
+    try:
+        cms = base64.b64decode(re.sub(r"[ \t\r\n]", "", content), validate=True)
+    except ValueError:
+        raise ProfileEnvelopeError("invalid base64") from None
+    if not cms:
+        raise ProfileEnvelopeError("empty CMS payload")
+    try:
+        decoded = subprocess.run(["openssl", "cms", "-verify", "-binary", "-inform", "DER", "-noverify"],
+                                 input=cms, capture_output=True, check=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        raise ProfileEnvelopeError("CMS signature verification failed") from None
+    try:
+        profile = plistlib.loads(decoded)
+    except (ValueError, TypeError, OverflowError, ExpatError, plistlib.InvalidFileException):
+        raise ProfileEnvelopeError("invalid CMS property list") from None
+    if not isinstance(profile, dict) or not isinstance(profile.get("Entitlements"), dict):
+        raise ValueError("missing profile entitlements")
+    uuid = attributes.get("uuid")
+    if (not isinstance(uuid, str) or not PROFILE_UUID.fullmatch(uuid)
+            or not isinstance(profile.get("UUID"), str) or profile["UUID"].lower() != uuid.lower()):
+        raise ValueError("profile UUID differs from provider metadata")
     team = "8AAP53VTW3"
+    ent = profile["Entitlements"]
+    if profile.get("TeamIdentifier") != [team] or ent.get("com.apple.developer.team-identifier") != team:
+        raise ValueError("unexpected signing team")
+    if ent.get("application-identifier") != team + "." + BUNDLE_ID:
+        raise ValueError("unexpected application identifier")
     expires = profile.get("ExpirationDate")
-    now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
-    if (not isinstance(expected_uuid, str) or not re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", expected_uuid)
-            or profile.get("UUID", "").upper() != expected_uuid.upper() or profile.get("TeamIdentifier") != [team]
-            or not isinstance(expires, datetime.datetime) or expires <= now
-            or "ProvisionedDevices" in profile or profile.get("ProvisionsAllDevices", False) is not False
-            or ent.get("application-identifier") != team + "." + BUNDLE_ID
-            or ent.get("com.apple.developer.team-identifier") != team or ent.get("get-task-allow", False) is not False
-            or ent.get("beta-reports-active") is not True):
-        raise ValueError("unexpected distribution profile")
+    if not isinstance(expires, datetime.datetime) or expires.replace(tzinfo=datetime.timezone.utc) <= datetime.datetime.now(datetime.timezone.utc):
+        raise ValueError("missing or expired profile date")
+    if ("ProvisionedDevices" in profile or profile.get("ProvisionsAllDevices", False) is not False
+            or ent.get("get-task-allow", False) is not False or ent.get("beta-reports-active") is not True):
+        raise ValueError("profile lacks App Store distribution grants")
     leaves = profile.get("DeveloperCertificates")
-    if not isinstance(leaves, list) or len(leaves) != 1 or not isinstance(leaves[0], bytes) or not leaves[0]:
-        raise ValueError("expected a single public distribution certificate")
-    value = subprocess.run(["openssl", "x509", "-inform", "DER", "-noout", "-serial"],
-                           input=leaves[0], capture_output=True, check=True, timeout=10).stdout.strip()
-    match = re.fullmatch(rb"serial=([0-9a-fA-F]{1,40})", value)
-    if not match:
-        raise ValueError("invalid certificate serial")
-    return match[1].decode("ascii").upper()
+    if not isinstance(leaves, list) or not 1 <= len(leaves) <= 50:
+        raise ValueError("missing or excessive number of developer certificates")
+    serials = []
+    for leaf in leaves:
+        if not isinstance(leaf, bytes) or not leaf:
+            raise ValueError("invalid developer certificate")
+        try:
+            result = subprocess.run(["openssl", "x509", "-inform", "DER", "-noout", "-serial"], input=leaf,
+                                    capture_output=True, check=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            raise ValueError("invalid developer certificate") from None
+        match = re.fullmatch(rb"serial=([0-9a-fA-F]{1,40})", result)
+        if not match:
+            raise ValueError("invalid developer certificate serial")
+        serials.append(match[1].decode("ascii").upper())
+    if len(set(serials)) != len(serials):
+        raise ValueError("duplicate developer certificate serial")
+    return serials
+
+
+def report_linked_signer(profile_id, linkage, certificates):
+    if len(linkage) == 1 and linkage[0].get("type") == "certificates":
+        certificate_id = linkage[0].get("id")
+        record = certificates.get(("certificates", certificate_id), {})
+        serial = record.get("attributes", {}).get("serialNumber")
+        if (isinstance(certificate_id, str) and RESOURCE_ID.fullmatch(certificate_id)
+                and isinstance(serial, str) and CERTIFICATE_SERIAL.fullmatch(serial)):
+            print(f"{BUNDLE_ID}: active App Store profile ID={profile_id}; certificate ID={certificate_id}; serial={serial.upper()}.")
+            return
+    print(f"{BUNDLE_ID}: signer not identified; invalid linked certificate metadata.")
+
+
+def read_profile_including_certificate(profile_id, uuid):
+    # Some Xcode-managed profiles resolve only under their bundle. Try the provider's
+    # separate filtered collection with an explicit relationship to the same bundle.
+    query = urllib.parse.urlencode({"filter[id]": profile_id, "include": "bundleId,certificates",
+                                    "fields[profiles]": "uuid,profileType,profileState,bundleId,certificates",
+                                    "fields[bundleIds]": "identifier", "fields[certificates]": "serialNumber",
+                                    "limit": 2, "limit[certificates]": 50})
+    response = api("/v1/profiles?" + query, missing_ok=True) or {}
+    data = response.get("data", [])
+    if len(data) == 1 and not response.get("links", {}).get("next"):
+        profile = data[0]
+        attrs = profile.get("attributes", {})
+        rel = profile.get("relationships", {})
+        bundle = rel.get("bundleId", {}).get("data") or {}
+        included = {(r.get("type"), r.get("id")): r for r in response.get("included", [])}
+        bundle_record = included.get(("bundleIds", bundle.get("id")), {})
+        certs = rel.get("certificates", {})
+        linkage = certs.get("data", [])
+        if (profile.get("type") == "profiles" and profile.get("id") == profile_id
+                and attrs.get("profileType") == "IOS_APP_STORE" and attrs.get("profileState") == "ACTIVE"
+                and (not uuid or attrs.get("uuid") == uuid) and bundle.get("type") == "bundleIds"
+                and bundle_record.get("attributes", {}).get("identifier") == BUNDLE_ID
+                and not certs.get("links", {}).get("next") and len(linkage) == 1
+                and certs.get("meta", {}).get("paging", {}).get("total") == 1):
+            report_linked_signer(profile_id, linkage, included)
+            return
+    print(f"{BUNDLE_ID}: signer not identified; filtered profile collection has no complete matching certificate relationship.")
+
+
+def report_eligible_certificates(serials):
+    # Return only API identities for leaves already verified inside this profile. An
+    # eligible certificate is not evidence of which private key signed an earlier IPA.
+    print(f"{BUNDLE_ID}: signer not identified; eligible public certificate serials={','.join(serials)}.")
+    query = urllib.parse.urlencode({"filter[serialNumber]": ",".join(serials), "fields[certificates]": "serialNumber",
+                                    "limit": 200})
+    response = api("/v1/certificates?" + query, missing_ok=True) or {}
+    eligible = {int(serial, 16) for serial in serials}
+    for record in response.get("data", []):
+        serial = record.get("attributes", {}).get("serialNumber")
+        identifier = record.get("id")
+        if (record.get("type") == "certificates" and isinstance(identifier, str) and RESOURCE_ID.fullmatch(identifier)
+                and isinstance(serial, str) and CERTIFICATE_SERIAL.fullmatch(serial) and int(serial, 16) in eligible):
+            print(f"{BUNDLE_ID}: eligible certificate ID={identifier}; serial={serial.upper()}.")
 
 
 def report_main_profile_signer(active_profiles, more_profiles):
     if more_profiles or len(active_profiles) != 1:
         print(f"{BUNDLE_ID}: signer not identified; expected one active App Store profile in a complete list.")
         return
-    profile_id = active_profiles[0]["id"]
-    attrs = active_profiles[0].get("attributes", {})
-    if "profileContent" in attrs and attrs["profileContent"] is not None:
-        try:
-            serial = embedded_signer_serial(attrs)
-        except (ValueError, TypeError, AttributeError, plistlib.InvalidFileException, subprocess.SubprocessError):
-            print(f"{BUNDLE_ID}: signer not identified; the bundle's embedded distribution profile did not verify.")
-            return
-        print(f"{BUNDLE_ID}: active App Store profile ID={profile_id}; embedded certificate serial={serial}.")
+    profile_id = active_profiles[0].get("id")
+    if not isinstance(profile_id, str) or not RESOURCE_ID.fullmatch(profile_id):
+        print(f"{BUNDLE_ID}: signer not identified; invalid profile resource identifier.")
         return
+    attrs = active_profiles[0].get("attributes", {})
     uuid = attrs.get("uuid")
-    if isinstance(uuid, str) and re.fullmatch(r"[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", uuid):
+    if isinstance(uuid, str) and PROFILE_UUID.fullmatch(uuid):
         print(f"{BUNDLE_ID}: active App Store profile ID={profile_id}; UUID={uuid}.")
-    path = "/v1/profiles/" + urllib.parse.quote(profile_id, safe="") + "/relationships/certificates?limit=200"
-    certificates = api(path)
+    else:
+        uuid = None
+    if attrs.get("profileContent") is not None:
+        try:
+            serials = embedded_signer_serials(attrs)
+        except ProfileEnvelopeError as error:
+            print(f"{BUNDLE_ID}: embedded profile unavailable ({error}); checking read-only provider linkage.")
+        except ValueError as error:
+            print(f"{BUNDLE_ID}: signer not identified; {error}.")
+            return
+        else:
+            if len(serials) == 1:
+                print(f"{BUNDLE_ID}: active App Store profile ID={profile_id}; embedded certificate serial={serials[0]}.")
+            else:
+                report_eligible_certificates(serials)
+            return
+    path = "/v1/profiles/" + profile_id + "/relationships/certificates?limit=200"
+    certificates = api(path, missing_ok=True)
+    if certificates is None:
+        read_profile_including_certificate(profile_id, uuid)
+        return
     linkage = certificates["data"]
     if (certificates.get("links", {}).get("next") or len(linkage) != 1
-            or linkage[0].get("type") != "certificates" or not linkage[0].get("id")):
+            or linkage[0].get("type") != "certificates" or not isinstance(linkage[0].get("id"), str)
+            or not RESOURCE_ID.fullmatch(linkage[0]["id"])):
         print(f"{BUNDLE_ID}: signer not identified; expected one certificate in the complete profile relationship.")
         return
-    certificate_id = linkage[0]["id"]
     query = urllib.parse.urlencode({"fields[certificates]": "serialNumber"})
-    certificate = api("/v1/certificates/" + urllib.parse.quote(certificate_id, safe="") + "?" + query)["data"]
-    serial = certificate.get("attributes", {}).get("serialNumber")
-    if (certificate.get("type") != "certificates" or certificate.get("id") != certificate_id
-            or not isinstance(serial, str) or not re.fullmatch(r"[0-9a-fA-F]{1,40}", serial)):
-        print(f"{BUNDLE_ID}: signer not identified; expected the linked certificate's public serial number.")
-        return
-    print(f"{BUNDLE_ID}: active App Store profile ID={profile_id}; certificate ID={certificate_id}; serial={serial.upper()}.")
+    record = api("/v1/certificates/" + linkage[0]["id"] + "?" + query, missing_ok=True) or {}
+    cert = record.get("data") or {}
+    report_linked_signer(profile_id, linkage, {(cert.get("type"), cert.get("id")): cert})
 
 
 def share_inventory(_args):
