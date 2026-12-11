@@ -140,6 +140,11 @@ public struct VaporFieldDetail<Detail: View>: View {
 private struct ProjectForumPanel: View {
     @Bindable var reading: FieldForumReading
     let expand: (() -> Void)?
+    #if os(macOS)
+    @Environment(\.vaporFieldQuoteAccess) private var quoteAccess
+    @State private var showPassages = false
+    @State private var opened: SavedForumQuote?
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -151,13 +156,40 @@ private struct ProjectForumPanel: View {
                     Button("Expand", action: expand)
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
-                Button("Refresh") { reading.refresh += 1 }
+                #if os(macOS)
+                if let quoteAccess, quoteAccess.host == reading.subject.host, reading.snapshot != nil {
+                    Button(showPassages ? "Read Forum" : "Saved passages") { opened = nil; showPassages.toggle() }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                }
+                #endif
+                Button("Refresh") { reading.snapshot = nil; reading.refresh += 1 }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             }.padding(.horizontal, 12).padding(.vertical, 5)
             VaporHairline(subtle: true)
             if let snapshot = reading.snapshot {
-                VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $reading.thread, filter: $reading.filter,
-                                        selectedQuestion: $reading.question)
+                #if os(macOS)
+                if let quoteAccess, quoteAccess.host == reading.subject.host {
+                    if showPassages, let opened, let post = snapshot.posts.first(where: { $0.id == opened.selection.postId && $0.threadId == opened.selection.threadId }) {
+                        FieldPassageContext(subject: reading.subject, post: post, quote: opened, access: quoteAccess,
+                                            back: { self.opened = nil }, thread: {
+                            reading.filter = ""
+                            reading.thread = post.threadId
+                            self.opened = nil
+                            showPassages = false
+                        }).modifier(FieldQuoteVisibility()).padding(.horizontal, 12).id(opened.id)
+                    } else if showPassages {
+                        FieldSavedPassages(subject: reading.subject, access: quoteAccess, snapshot: snapshot,
+                                           open: { opened = $0 }).modifier(FieldQuoteVisibility()).padding(.horizontal, 12)
+                    } else {
+                        VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $reading.thread, filter: $reading.filter,
+                                                selectedQuestion: $reading.question, postActions: { post in
+                            AnyView(FieldQuotePicker(access: quoteAccess, subject: reading.subject, post: post))
+                        })
+                    }
+                } else { reader(snapshot) }
+                #else
+                reader(snapshot)
+                #endif
             } else if reading.failed {
                 Text("This host could not provide the Forum for this project.").padding()
             } else { ProgressView().padding() }
@@ -165,4 +197,9 @@ private struct ProjectForumPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+    private func reader(_ snapshot: ForumSnapshot) -> some View {
+        VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $reading.thread, filter: $reading.filter,
+                                selectedQuestion: $reading.question)
+    }
+
 }
