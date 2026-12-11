@@ -23,6 +23,17 @@ struct MainWindowView: View {
     private var missionScope: MissionGridScope { MissionGridScope(store) }
     private var hasMissionRows: Bool { model.gridHasMissions(store) }
 
+    private var fieldQuoteAccess: FieldQuoteAccess? {
+        guard store.connectionMode == .local(.defaultLocal), store.allowConnections, store.isConnected,
+              !store.state.subscriptionRequired, let features = store.daemonFeatures,
+              features.features.contains("local-forum-quotes-v1"), let host = features.host,
+              store.state.hosts.count == 1, store.state.hosts[0].online,
+              store.state.hosts[0].hostId == host else { return nil }
+        return FieldQuoteAccess(host: host) { operation, payload in
+            try await CloudHostLinker.runInstalledCLI(arguments: ["field", "quotes", operation.rawValue, "--stdin"],
+                                                      input: payload, endpoint: .defaultLocal)
+        }
+    }
     var body: some View {
         GeometryReader { geo in
             let viewport = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(geo.size.width))
@@ -72,6 +83,7 @@ struct MainWindowView: View {
         )
         .background(VaporTheme.panelBg)
         .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil, hostId: store.state.selectedHostId)
+        .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
         .environment(\.vaporBlobSource, store.allowConnections && store.isConnected ? VaporBlobSource(client: store.client, hostId: store.state.selectedHostId) : nil)
         .ignoresSafeArea()
         .onAppear { model.syncSelection(store) }
