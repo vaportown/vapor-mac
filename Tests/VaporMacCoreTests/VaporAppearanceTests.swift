@@ -5,6 +5,27 @@ import XCTest
 @testable import VaporMacCore
 
 final class VaporAppearanceTests: XCTestCase {
+    func testCardLabelsHaveReadableContrastAcrossEveryPalette() {
+        func luminance(_ rgb: UInt32) -> Double {
+            func channel(_ shift: Int) -> Double {
+                let s = Double((rgb >> shift) & 255) / 255
+                return s <= 0.04045 ? s / 12.92 : pow((s + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
+        }
+        for palette in VaporPalette.allCases {
+            for dark in [false, true] {
+                let p = palette.spec(dark: dark)
+                for surface in [p.black, p.dark, p.paper] {
+                    for (ink, minimum) in [(p.inkMuted, 4.5), (p.ink, 7.0)] {
+                        let a = luminance(ink), b = luminance(surface)
+                        XCTAssertGreaterThanOrEqual((max(a, b) + 0.05) / (min(a, b) + 0.05), minimum, palette.rawValue)
+                    }
+                }
+            }
+        }
+    }
+
     func testPaletteIdsMatchTheSite() {
         XCTAssertEqual(VaporPalette.allCases.map(\.rawValue), ["catppuccin", "gruvbox", "rose-pine", "tokyo-night", "paper"])
         XCTAssertEqual(VaporAppearanceMode.allCases.map(\.rawValue), ["light", "dark", "system"])
