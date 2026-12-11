@@ -4,7 +4,6 @@
 """Issue the two Vapor iOS App Store profiles using an explicitly selected, existing certificate."""
 
 import argparse
-import hashlib
 from pathlib import Path
 import re
 import runpy
@@ -74,10 +73,7 @@ def issue(target, cert_id, expected, allowed):
     serials = [share["serial_number"](serial) for serial in apple["profile_certificate_serials"](profile)]
     if serials != [share["serial_number"](expected)]:
         raise ValueError("Issued profile is not bound to the selected existing certificate")
-    # Xcode's manual export option identifies an existing signing certificate by its SHA-1 fingerprint.
-    fingerprint = hashlib.sha1(profile["DeveloperCertificates"][0], usedforsecurity=False).hexdigest().upper()
-    print(f"{bundle}: verified App Store profile ID={record['id']}; UUID={attrs['uuid']}; "
-          f"signer={expected.upper()}; Xcode fingerprint={fingerprint}.")
+    print(f"{bundle}: verified App Store profile ID={record['id']}; UUID={attrs['uuid']}; signer={expected.upper()}.")
 
 
 if __name__ == "__main__":
