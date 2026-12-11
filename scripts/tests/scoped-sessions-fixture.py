@@ -13,7 +13,6 @@ import socket
 import struct
 import sys
 import threading
-import time
 
 directory, mode = Path(sys.argv[1]), sys.argv[2]
 assert mode in ("live", "old", "denied")
@@ -21,9 +20,9 @@ grant = "g-" + "1" * 32
 
 
 def exit_with_test():
-    parent = int(sys.argv[3])
-    while os.getppid() == parent:
-        time.sleep(0.25)
+    # The owned write end closes when XCTest finishes or dies, including when its
+    # Python launcher inserts an intermediate process.
+    sys.stdin.buffer.read(1)
     os._exit(0)
 
 

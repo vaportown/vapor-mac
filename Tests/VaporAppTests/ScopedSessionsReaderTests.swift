@@ -253,16 +253,24 @@ extension ScopedSessionsReaderTests {
         try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: profile.path)
         let server = Process()
         server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-        server.arguments = ["-I", root.appendingPathComponent("scripts/tests/scoped-sessions-fixture.py").path, directory.path, mode,
-                            String(ProcessInfo.processInfo.processIdentifier)]
+        server.arguments = ["-I", root.appendingPathComponent("scripts/tests/scoped-sessions-fixture.py").path, directory.path, mode]
         server.environment = ["HOME": directory.path, "PATH": "/bin:/usr/bin", "TMPDIR": directory.path]
-        server.standardInput = FileHandle.nullDevice
+        let lifetime = Pipe()
+        server.standardInput = lifetime
         try server.run()
         defer {
+            try? lifetime.fileHandleForWriting.close()
             if server.isRunning { server.terminate() }
             server.waitUntilExit()
         }
-        try await eventually { FileManager.default.fileExists(atPath: socket.path) }
+        let deadline = ContinuousClock.now + .seconds(15)
+        while server.isRunning, !FileManager.default.fileExists(atPath: socket.path), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard server.isRunning, FileManager.default.fileExists(atPath: socket.path) else {
+            let state = server.isRunning ? "readiness timed out" : "exited with status \(server.terminationStatus)"
+            return XCTFail("Private Sessions fixture " + state)
+        }
         try await perform(directory, profile)
     }
 
