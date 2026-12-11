@@ -16,7 +16,7 @@ team = share["TEAM"]
 
 
 class DistributionProfileTests(unittest.TestCase):
-    def test_inventory_reports_only_exact_bundle_capabilities_and_app_store_counts(self):
+    def test_inventory_reports_the_active_main_profile_certificate_from_resource_linkage(self):
         inspect = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))["share_inventory"]
         visited = []
 
@@ -30,19 +30,60 @@ class DistributionProfileTests(unittest.TestCase):
             if url.path == "/v1/bundleIds/fixture/bundleIdCapabilities":
                 self.assertEqual(query, {"fields[bundleIdCapabilities]": ["capabilityType"]})
                 return {"data": [{"attributes": {"capabilityType": "APP_GROUPS"}}], "links": {"next": "next-page"}}
+            if url.path == "/v1/profiles/current/relationships/certificates":
+                self.assertEqual(query, {"limit": ["200"]})
+                return {"data": [{"type": "certificates", "id": "existing-cert"}]}
             self.assertEqual(url.path, "/v1/bundleIds/fixture/profiles")
-            self.assertEqual(query, {"fields[profiles]": ["profileState,profileType"]})
-            return {"data": [{"attributes": {"profileState": "ACTIVE", "profileType": kind}}
-                             for kind in ("IOS_APP_DEVELOPMENT", "IOS_APP_STORE")]}
+            self.assertEqual(query, {"fields[profiles]": ["profileState,profileType"], "limit": ["200"]})
+            return {"data": [
+                {"id": identifier, "attributes": {"profileState": state, "profileType": kind}}
+                for identifier, state, kind in [("dev", "ACTIVE", "IOS_APP_DEVELOPMENT"),
+                                               ("expired", "INVALID", "IOS_APP_STORE"),
+                                               ("current", "ACTIVE", "IOS_APP_STORE")]]}
 
         output = io.StringIO()
         with patch.dict(inspect.__globals__, {"api": read}), redirect_stdout(output):
             inspect(None)
-        self.assertEqual(len(visited), 4)
+        self.assertEqual(len(visited), 5)
+        self.assertIn("profile ID=current; certificate ID=existing-cert", output.getvalue())
         self.assertIn("App Groups enabled=True", output.getvalue())
         self.assertIn("Push Notifications enabled=unknown (additional pages)", output.getvalue())
         self.assertIn("active App Store profiles=1", output.getvalue())
         self.assertIn(share["SHARE"] + ": Apple has no matching registration.", output.getvalue())
+
+    def test_incomplete_or_ambiguous_profile_and_certificate_lists_do_not_identify_a_signer(self):
+        inspect = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))["share_inventory"]
+        profile = {"id": "current", "attributes": {"profileState": "ACTIVE", "profileType": "IOS_APP_STORE"}}
+        certificate = {"type": "certificates", "id": "existing-cert"}
+        for profiles, certificates in [
+            ({"data": [profile], "links": {"next": "another-page"}}, None),
+            ({"data": [profile, dict(profile, id="other")]}, None),
+            ({"data": []}, None),
+            ({"data": [profile]}, {"data": [certificate], "links": {"next": "another-page"}}),
+            ({"data": [profile]}, {"data": [certificate, dict(certificate, id="second-cert")]}),
+            ({"data": [profile]}, {"data": []}),
+            ({"data": [profile]}, {"data": [{"type": "profiles", "id": "wrong-type"}]}),
+            ({"data": [profile]}, {"data": [{"type": "certificates"}]}),
+        ]:
+            def read(path):
+                url = urlsplit(path)
+                if url.path == "/v1/bundleIds":
+                    identifier = parse_qs(url.query)["filter[identifier]"][0]
+                    return {"data": [{"id": "app", "attributes": {"identifier": identifier}}]
+                            if identifier == share["APP"] else []}
+                if url.path == "/v1/bundleIds/app/bundleIdCapabilities":
+                    return {"data": []}
+                if url.path == "/v1/bundleIds/app/profiles":
+                    return profiles
+                self.assertEqual(url.path, "/v1/profiles/current/relationships/certificates")
+                self.assertIsNotNone(certificates)
+                return certificates
+
+            output = io.StringIO()
+            with self.subTest(profiles=profiles, certificates=certificates), patch.dict(inspect.__globals__, {"api": read}), redirect_stdout(output):
+                inspect(None)
+                self.assertIn("signer not identified", output.getvalue())
+                self.assertNotIn("certificate ID=", output.getvalue())
 
     def test_store_profiles_and_signed_roles(self):
         for extension, identifier in [(False, share["APP"]), (True, share["SHARE"])]:
