@@ -725,6 +725,7 @@ public final class VaporPluginSchemeHandler: NSObject, WKURLSchemeHandler, WKNav
         <html>
         <head>
         <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta http-equiv="Content-Security-Policy" content="\(Self.strictCSP)">
         <style data-vapor-theme>\(theme.stylesheet)</style>
         <style>
