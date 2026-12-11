@@ -50,8 +50,12 @@ final class ScopedFuelDisclosureTests: XCTestCase {
         XCTAssertTrue(preview.line.contains("455000 microfuel"))
         var calls = await owner.operations
         XCTAssertEqual(calls, ["prepare"])
-        do { _ = try await actor.confirm(request, preview: preview, now: Date(timeIntervalSince1970: 2_000_000_000)); XCTFail("Expired review") } catch {}
-        do { _ = try await actor.confirm(request, preview: preview, now: Date(timeIntervalSince1970: 1_900_000_000)); XCTFail("Fixture drops its acknowledgement") } catch {}
+        let expired = await actor.confirm(request, preview: preview, now: Date(timeIntervalSince1970: 2_000_000_000))
+        XCTAssertEqual(expired, .expired)
+        calls = await owner.operations
+        XCTAssertEqual(calls, ["prepare"])
+        let dropped = await actor.confirm(request, preview: preview, now: Date(timeIntervalSince1970: 1_900_000_000))
+        XCTAssertEqual(dropped, .unconfirmed)
         let phase = try await actor.status(request)
         XCTAssertEqual(phase, .delivered)
         calls = await owner.operations

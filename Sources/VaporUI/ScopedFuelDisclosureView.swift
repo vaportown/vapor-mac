@@ -16,6 +16,7 @@ struct ScopedFuelDisclosureView: View {
     @State private var preview: ScopedFuelDisclosure.Preview?
     @State private var phase: ScopedFuelDisclosure.Phase?
     @State private var pending = false
+    @State private var expired = false
     @State private var unavailable = false
     @State private var work: Task<Void, Never>?
     @State private var epoch = UUID()
@@ -34,6 +35,16 @@ struct ScopedFuelDisclosureView: View {
                 Text("Payer " + preview.destination.payer)
                 Button("Send this line to the selected session") { send(request, preview: preview) }
                     .disabled(pending).accessibilityIdentifier("scoped-fuel-model-confirm")
+                    .task(id: preview.request_id) {
+                        let remaining = Double(preview.expires_at) - Date().timeIntervalSince1970
+                        if remaining > 0 {
+                            // The host's reviewed receipt is short-lived. Recheck on wake as
+                            // wall clocks may move while the app is suspended.
+                            do { try await Task.sleep(for: .seconds(min(remaining, 600))) } catch { return }
+                        }
+                        if !Task.isCancelled, self.preview?.request_id == preview.request_id,
+                           Double(preview.expires_at) <= Date().timeIntervalSince1970 { expire() }
+                    }
                 Button("Cancel disclosure") { cancel(request) }.disabled(pending)
             } else if let request {
                 if pending { Text("Checking the host…") }
@@ -51,6 +62,7 @@ struct ScopedFuelDisclosureView: View {
                     .accessibilityIdentifier("scoped-fuel-model-recipient")
                 Button("Preview exact line and recipient") { prepare() }
                     .disabled(pending || requestForInput == nil).accessibilityIdentifier("scoped-fuel-model-prepare")
+                if expired { Text("This review expired. Request a new preview to continue.").accessibilityIdentifier("scoped-fuel-model-expired") }
                 if unavailable { Text("Model disclosure unavailable for this point and session.") }
                 Button("Cancel") { retire(); expanded = false }
             }
@@ -76,11 +88,13 @@ struct ScopedFuelDisclosureView: View {
         phase = nil
         pending = false
         unavailable = false
+        expired = false
     }
     private func prepare() {
         guard !pending, let subject = requestForInput else { return }
         let key = epoch
         pending = true
+        expired = false
         unavailable = false
         work = Task {
             do {
@@ -95,8 +109,24 @@ struct ScopedFuelDisclosureView: View {
     }
     private func send(_ subject: ScopedFuelDisclosure.Request, preview: ScopedFuelDisclosure.Preview) {
         guard !pending, request?.id == subject.id else { return }
+        guard Double(preview.expires_at) > Date().timeIntervalSince1970 else { expire(); return }
         self.preview = nil
-        perform { try await access.confirm(subject, preview: preview) }
+        pending = true
+        let key = epoch
+        work = Task {
+            let result = await access.confirm(subject, preview: preview)
+            guard !Task.isCancelled, epoch == key else { return }
+            pending = false
+            switch result {
+            case .received(let verified): phase = verified
+            case .unconfirmed: phase = nil
+            case .expired: expire()
+            }
+        }
+    }
+    private func expire() {
+        retire()
+        expired = true
     }
     private func cancel(_ subject: ScopedFuelDisclosure.Request) {
         guard !pending else { return }

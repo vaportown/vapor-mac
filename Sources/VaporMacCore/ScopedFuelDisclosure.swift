@@ -7,6 +7,7 @@ import Foundation
 /// reader, Field citation or paired display locator cannot construct this transport.
 public struct ScopedFuelDisclosure: Sendable {
     public enum Operation: String, Sendable { case prepare, confirm, status, cancel }
+    public enum Confirmation: Equatable, Sendable { case received(Phase), expired, unconfirmed }
     public enum Phase: String, Decodable, Sendable { case prepared, queued, outcome_unknown, delivered, refused }
     public struct Request: Sendable {
         public let host: String
@@ -67,12 +68,16 @@ public struct ScopedFuelDisclosure: Sendable {
         return preview
     }
 
-    public func confirm(_ request: Request, preview: Preview, now: Date = Date()) async throws -> Phase {
-        guard preview.request_id == request.id, preview.destination.task_id.utf8.elementsEqual(request.recipient.utf8),
-              Double(preview.expires_at) > now.timeIntervalSince1970 else { throw ScopedSessionsReaderError.unavailable }
-        let result: Result = try await call(request.host, .confirm, ["host_id": request.host, "request_id": request.id,
-            "receipt": preview.receipt, "operation": "disclose_to_existing_model"])
-        return try phase(result, request)
+    public func confirm(_ request: Request, preview: Preview, now: Date = Date()) async -> Confirmation {
+        // Expiry is known before attempting the person write. A lost transport reply after
+        // admission is different and can only be settled by looking up the existing receipt.
+        guard Double(preview.expires_at) > now.timeIntervalSince1970 else { return .expired }
+        guard preview.request_id == request.id, preview.destination.task_id.utf8.elementsEqual(request.recipient.utf8) else { return .received(.refused) }
+        do {
+            let result: Result = try await call(request.host, .confirm, ["host_id": request.host, "request_id": request.id,
+                "receipt": preview.receipt, "operation": "disclose_to_existing_model"])
+            return .received(try phase(result, request))
+        } catch { return .unconfirmed }
     }
     public func status(_ request: Request) async throws -> Phase {
         try phase(await call(request.host, .status, ["host_id": request.host, "request_id": request.id]), request)
