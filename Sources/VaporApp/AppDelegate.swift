@@ -132,6 +132,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     static func main() {
+        if CommandLine.arguments.dropFirst().first == SelectedPDFPreview.launchFlag {
+            guard CommandLine.arguments.count == 3, let size = SelectedPDFPreview.Size(rawValue: CommandLine.arguments[2]) else { exit(2) }
+            exit(SelectedPDFPreview.drawFirstPage(size: size) ? 0 : 1)
+        }
         if CommandLine.arguments.dropFirst().elementsEqual(["--launch-check"]) {
             // The bundler runs this before publishing a signed build. The kernel has already
             // accepted the signature, entitlements, and provisioning profile to get here, and

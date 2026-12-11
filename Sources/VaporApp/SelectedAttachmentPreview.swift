@@ -13,6 +13,7 @@ import VaporUI
 enum SelectedAttachmentPreview {
     case text(String, truncated: Bool)
     case image(CGImage)
+    case pdf(CGImage)
     case media(SelectedMediaSource)
     case metadata(VaporViewNode)
     case unavailable(String)
@@ -32,7 +33,8 @@ enum SelectedAttachmentPreview {
                      modifiedSeconds: Int64(info.st_mtimespec.tv_sec), modifiedNanoseconds: Int64(info.st_mtimespec.tv_nsec))
     }
 
-    static func read(_ attachment: ComposerAttachment, details: Bool = false) -> Self {
+    static func read(_ attachment: ComposerAttachment, details: Bool = false, pdfSize: SelectedPDFPreview.Size = .compact,
+                     pdfExecutable: URL? = Bundle.main.executableURL) -> Self {
         if attachment.kind == .folder { return .unavailable("Choose a file inside this folder to preview it.") }
         guard let expected = attachment.fileRevision else { return .unavailable("Choose this file again to preview it.") }
         let descriptor = open(attachment.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
@@ -47,6 +49,23 @@ enum SelectedAttachmentPreview {
         let type = UTType(filenameExtension: ext)
         if details {
             return fileDetails(handle: handle, revision: expected, type: type)
+        }
+        let declaredPDF = type?.conforms(to: .pdf) == true
+        if declaredPDF || ext.isEmpty {
+            var prefix = [UInt8](repeating: 0, count: 5)
+            let hasSignature = pread(descriptor, &prefix, prefix.count, 0) == prefix.count && prefix.elementsEqual("%PDF-".utf8)
+            if declaredPDF || hasSignature {
+                let image = if hasSignature, expected.bytes <= SelectedPDFPreview.byteLimit, let pdfExecutable {
+                    SelectedPDFPreview.read(handle: handle, size: pdfSize, executable: pdfExecutable)
+                } else { nil as CGImage? }
+                guard fstat(descriptor, &info) == 0, revision(info) == expected, revision(at: attachment.path) == expected else {
+                    return .unavailable("The file changed. Choose it again to preview this version.")
+                }
+                if let image { return .pdf(image) }
+                try? handle.seek(toOffset: 0)
+                let note = expected.bytes > SelectedPDFPreview.byteLimit ? "PDF previews support files up to 8 MiB." : "First page unavailable."
+                return fileDetails(handle: handle, revision: expected, type: hasSignature ? .pdf : type, previewNote: note)
+            }
         }
         if let type, type.conforms(to: .movie) || type.conforms(to: .audio) {
             return SelectedMediaSource.open(handle: handle, attachment: attachment, type: type)
@@ -89,17 +108,19 @@ enum SelectedAttachmentPreview {
     }
 
     /// Inspect only the selected descriptor. Database details never require opening SQLite or its sidecars.
-    private static func fileDetails(handle: FileHandle, revision expected: ComposerAttachment.FileRevision, type: UTType?) -> Self {
+    private static func fileDetails(handle: FileHandle, revision expected: ComposerAttachment.FileRevision, type: UTType?,
+                                    previewNote: String? = nil) -> Self {
         let count = Int(min(expected.bytes, 100))
         var info = stat()
         guard let header = try? handle.read(upToCount: count) ?? Data(), header.count == count,
               fstat(handle.fileDescriptor, &info) == 0, revision(info) == expected else {
             return .unavailable("The file changed. Choose it again to see its details.")
         }
-        return .metadata(metadataCard(header: header, revision: expected, type: type))
+        return .metadata(metadataCard(header: header, revision: expected, type: type, previewNote: previewNote))
     }
 
-    private static func metadataCard(header: Data, revision: ComposerAttachment.FileRevision, type: UTType?) -> VaporViewNode {
+    private static func metadataCard(header: Data, revision: ComposerAttachment.FileRevision, type: UTType?,
+                                     previewNote: String? = nil) -> VaporViewNode {
         let declared = type.flatMap { $0.isDynamic ? nil : $0.localizedDescription }
         var rows = [
             VaporKeyValueRow(label: "File type", value: declared ?? "File", monospace: false),
@@ -107,6 +128,9 @@ enum SelectedAttachmentPreview {
             VaporKeyValueRow(label: "Modified", value: Date(timeIntervalSince1970: TimeInterval(revision.modifiedSeconds))
                 .formatted(date: .abbreviated, time: .shortened), monospace: false),
         ]
+        if let previewNote {
+            rows.append(VaporKeyValueRow(label: "Preview", value: previewNote, monospace: false))
+        }
         // SQLite stores multibyte header fields big-endian. A one in the page-size field means 64 KiB.
         if header.count == 100, header.starts(with: "SQLite format 3\0".utf8),
            header[21..<24].elementsEqual([64, 32, 32]) {
@@ -150,13 +174,20 @@ struct SelectedAttachmentSheet: View {
     var back: (() -> Void)? = nil
     var remove: (() -> Void)? = nil
     let close: () -> Void
+    var pdfExecutable: URL? = Bundle.main.executableURL
+    @State private var pdfSize: SelectedPDFPreview.Size = .compact
     private struct Request: Equatable {
         let file: ComposerAttachment
         let details: Bool
+        let pdfSize: SelectedPDFPreview.Size
     }
     @State private var detailsFor: ComposerAttachment?
     @State private var loaded: (request: Request, preview: SelectedAttachmentPreview)?
-    private var request: Request { Request(file: attachment, details: detailsFor == attachment) }
+    private var request: Request {
+        let ext = (attachment.path as NSString).pathExtension.lowercased()
+        return Request(file: attachment, details: detailsFor == attachment,
+                       pdfSize: detailsFor != attachment && (ext.isEmpty || ext == "pdf") ? pdfSize : .compact)
+    }
     private var preview: SelectedAttachmentPreview? { loaded?.request == request ? loaded?.preview : nil }
 
     var body: some View {
@@ -185,6 +216,12 @@ struct SelectedAttachmentSheet: View {
                 if truncated { Text("Showing the first 256 KiB.").font(VaporFont.regular(12)) }
             case .image(let image):
                 Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+            case .pdf(let page):
+                Image(page, scale: 1, label: Text("First page of " + attachment.displayName))
+                    .resizable().scaledToFit()
+                    .accessibilityIdentifier("vapor.attachment.preview.pdf")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                Text("Page 1").font(VaporFont.regular(12))
             case .media(let source):
                 SelectedMediaPlayer(source: source)
             case .metadata(let node):
@@ -216,12 +253,18 @@ struct SelectedAttachmentSheet: View {
         .foregroundStyle(VaporTheme.ink).background(VaporTheme.fieldBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.attachment.preview")
+        .onGeometryChange(for: Bool.self) { $0.size.width >= 440 } action: { wide in
+            pdfSize = wide ? .regular : .compact
+        }
         .task(id: request) {
             let selected = request
             loaded = nil
-            let value = await Task.detached(priority: .userInitiated) {
-                SelectedAttachmentPreview.read(selected.file, details: selected.details)
-            }.value
+            let executable = pdfExecutable
+            let worker = Task.detached(priority: .userInitiated) {
+                SelectedAttachmentPreview.read(selected.file, details: selected.details, pdfSize: selected.pdfSize,
+                                               pdfExecutable: executable)
+            }
+            let value = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
             guard !Task.isCancelled else { return }
             loaded = (selected, value)
         }
