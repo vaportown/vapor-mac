@@ -9,12 +9,16 @@ import VaporMacCore
 private final class MetadataProbe: URLProtocol, @unchecked Sendable {
     static let requested = Notification.Name("DaemonFeatureRefreshTests.requested")
     static let cancelled = Notification.Name("DaemonFeatureRefreshTests.cancelled")
+    static let offlineEndpoint = "http://127.0.0.1:32541"
     static let heldEndpoint = "http://127.0.0.1:32542"
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let url = request.url!
+        if url.absoluteString == Self.offlineEndpoint + "/v2/meta" {
+            XCTFail("Offline store attempted a metadata request")
+        }
         NotificationCenter.default.post(name: Self.requested, object: url)
         if url.absoluteString == Self.heldEndpoint + "/v2/meta" { return }
         let status = request.httpMethod == "GET" ? 200 : 405
@@ -49,21 +53,20 @@ final class DaemonFeatureRefreshTests: XCTestCase {
 
     @MainActor
     func testOfflineVersionAndExplicitRefreshKeepThePreviewFeatures() async {
-        let endpoint = "http://127.0.0.1:32541"
-        let (store, session) = makeStore(allowConnections: false, endpoint: endpoint)
+        let (store, session) = makeStore(allowConnections: false, endpoint: MetadataProbe.offlineEndpoint)
         defer { session.invalidateAndCancel() }
         let fixture = DaemonFeatures(version: "preview", features: ["example"], host: "sample")
         store.daemonFeatures = fixture
 
-        let automatic = metadata(MetadataProbe.requested, at: endpoint)
-        automatic.isInverted = true
         store.daemonVersion = "0.7.18"
-        await fulfillment(of: [automatic], timeout: 0.2)
+        let automatic = store.daemonFeaturesTask
+        XCTAssertNil(automatic)
+        await automatic?.value
 
-        let explicit = metadata(MetadataProbe.requested, at: endpoint)
-        explicit.isInverted = true
-        store.refreshDaemonFeatures(followUps: 1)
-        await fulfillment(of: [explicit], timeout: 0.2)
+        store.refreshDaemonFeatures()
+        let explicit = store.daemonFeaturesTask
+        XCTAssertNil(explicit)
+        await explicit?.value
         XCTAssertEqual(store.daemonFeatures, fixture)
         XCTAssertEqual(store.daemonCapabilities.features, fixture)
     }
@@ -76,17 +79,17 @@ final class DaemonFeatureRefreshTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         let first = metadata(MetadataProbe.requested, at: old)
         store.daemonVersion = "0.7.18"
+        let oldTask = try XCTUnwrap(store.daemonFeaturesTask)
         await fulfillment(of: [first], timeout: 2)
 
         let cancelled = metadata(MetadataProbe.cancelled, at: old)
         let replacement = metadata(MetadataProbe.requested, at: current)
         store.connectionModeOverride = .local(try XCTUnwrap(DaemonEndpoint.parse(current)))
         store.refreshDaemonFeatures()
+        let currentTask = try XCTUnwrap(store.daemonFeaturesTask)
         await fulfillment(of: [cancelled, replacement], timeout: 2)
-        let deadline = ContinuousClock.now + .seconds(2)
-        while store.daemonFeatures == nil && ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(5))
-        }
+        await currentTask.value
+        XCTAssertTrue(oldTask.isCancelled)
         XCTAssertEqual(store.daemonFeatures?.version, "fixture")
         XCTAssertEqual(store.daemonCapabilities.features?.features, ["example"])
     }

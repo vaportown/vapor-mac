@@ -180,7 +180,7 @@ final class PoolStore {
     /// The local daemon's `/v2/meta` features, nil for a daemon too old to serve it.
     let promptHistoryImport = PromptHistoryImport()
     var daemonFeatures: DaemonFeatures? { didSet { reconcileCompletionAlerts() } }
-    private var daemonFeaturesTask: Task<Void, Never>?
+    private(set) var daemonFeaturesTask: Task<Void, Never>?
     var browserStatus: BrowserStatus = .notInstalled
     var connectedClaudeProfiles: Set<String> {
         guard case .running(_, _, let profiles) = browserStatus else { return [] }
