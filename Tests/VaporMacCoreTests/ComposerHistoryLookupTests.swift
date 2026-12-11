@@ -5,7 +5,7 @@ import Foundation
 import XCTest
 @testable import VaporMacCore
 
-@MainActor final class ComposerHistoryLookupTests: XCTestCase {
+@MainActor final class ComposerHistoryLookupTests: XCTestCase, @unchecked Sendable {
     private var filter: ComposerHistoryFilter {
         var filter = ComposerHistoryFilter()
         filter.query = "release history"
