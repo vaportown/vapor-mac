@@ -1,1 +1,0 @@
-- Search queries, prompts, and summaries go directly to the installed embedding model, even when a local worker handles other inference.
