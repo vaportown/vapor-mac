@@ -182,7 +182,7 @@ public struct VaporIconTileView: View {
                     .frame(width: sizePt, height: sizePt)
                     .overlay {
                         Text(fallbackGlyph ?? VaporGlyph.sparkle.rawValue)
-                            .font(VaporFont.regular(sizePt * 0.72))
+                            .font(VaporFont.hostRegular(sizePt * 0.72))
                             .foregroundStyle(tint)
                             .accessibilityHidden(true)
                     }
@@ -513,7 +513,7 @@ private struct VaporForumThreadNodeView: View {
 
             if let latest = posts.last {
                 Text(latest.bodyMd)
-                    .font(VaporFont.regular(11.5))
+                    .font(VaporFont.reading(11.5))
                     .foregroundStyle(VaporTheme.ink.opacity(0.88))
                     .lineSpacing(2)
                     .lineLimit(decisions.isEmpty ? 3 : nil)

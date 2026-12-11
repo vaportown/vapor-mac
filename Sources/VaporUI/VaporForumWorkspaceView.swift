@@ -406,14 +406,14 @@ private struct ForumPostBody: View {
                 showsSource = false
                 presentation = result.map { (source, $0) }
             }
-        } else { sourceText }
+        } else { sourceText(font: VaporFont.reading(12)) }
     }
 
     private var panelOrSource: some View {
         VStack(alignment: .leading, spacing: 6) {
             if let presentation, presentation.source == source {
                 if showsSource {
-                    sourceText.accessibilityIdentifier("vapor.forum.inlinePanel.json")
+                    panelSource.accessibilityIdentifier("vapor.forum.inlinePanel.json")
                 } else {
                     VaporSlotRenderer(node: presentation.node)
                         .accessibilityElement(children: .contain)
@@ -422,13 +422,17 @@ private struct ForumPostBody: View {
                 Button(showsSource ? "Show panel" : "Show source") { showsSource.toggle() }
                     .buttonStyle(VaporActionButtonStyle())
                     .accessibilityIdentifier("vapor.forum.inlinePanel.source")
-            } else { sourceText }
+            } else { panelSource }
         }
     }
 
-    private var sourceText: some View {
+    private var panelSource: some View {
+        sourceText(font: VaporFont.code(12, inheriting: VaporFont.hostRegular(12)))
+    }
+
+    private func sourceText(font: Font) -> some View {
         Text(verbatim: source)
-            .font(VaporFont.regular(12))
+            .font(font)
             .foregroundStyle(VaporTheme.ink.opacity(0.92))
             .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)

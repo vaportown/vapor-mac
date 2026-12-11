@@ -3,6 +3,7 @@
 
 import SwiftUI
 import VaporMacCore
+import enum VaporUITokens.VaporTypeface
 
 /// Palette swatches and a Light / Dark / System switch, as in vapor.town's appearance menu.
 /// The choice is saved on this device.
@@ -35,8 +36,48 @@ public struct VaporAppearancePicker: View {
                     VaporMiniSegmentedOption(id: $0, label: $0.label, accessibilityId: "vapor.appearance.mode.\($0.rawValue)")
                 }
             )
+            #if os(macOS)
+            typefaces
+            #endif
         }
     }
+
+    #if os(macOS)
+    private var typefaces: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Typefaces").font(VaporFont.bold(13))
+            ForEach(VaporTextRole.allCases, id: \.self) { role in
+                let label = switch role {
+                case .ui: "Interface"
+                case .reading: "Reading"
+                case .code: "Code"
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(label)
+                        .font(model.typography[keyPath: role.keyPath].font(size: 11.5, relativeTo: .body,
+                                                                          inheriting: VaporFont.hostRegular(11.5)))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                    VaporMiniSegmented(
+                        selection: Binding(get: { model.typography[keyPath: role.keyPath] },
+                                           set: { model.setTypeface($0, for: role) }),
+                        options: VaporTypeface.allCases.map { face in
+                            let title = switch face {
+                            case .host: "Default"
+                            case .plexSans: "Plex Sans"
+                            case .plexSerif: "Plex Serif"
+                            case .plexMono: "Plex Mono"
+                            }
+                            return VaporMiniSegmentedOption(id: face, label: title,
+                                accessibilityId: "vapor.appearance.type.\(role.rawValue).\(face.rawValue)")
+                        }
+                    )
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("\(label) typeface")
+            }
+        }
+    }
+    #endif
 
     private func swatch(_ palette: VaporPalette) -> some View {
         let spec = palette.spec(dark: scheme == .dark)

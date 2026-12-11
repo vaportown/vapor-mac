@@ -44,6 +44,9 @@ cmp "$ROOT_DIR/Vendor/WhistleEngine/Resources/Whistle-NOTICES.txt" "$PRODUCT/Vap
 test -s "$PRODUCT/mlx-swift_Cmlx.bundle/default.metallib"
 test -s "$PRODUCT/VaporMac_VaporML.bundle/model-catalog.json"
 test -s "$PRODUCT/VaporMac_VaporUI.bundle/Assets.car"
+for resource in IBMPlexSans-Regular.otf IBMPlexSerif-Regular.otf IBMPlexMono-Regular.otf LICENSE.txt; do
+  test -s "$PRODUCT/VaporUITokens_VaporUITokens.bundle/Plex/$resource"
+done
 python3 - "$PRODUCT/Info.plist" "$CONFIGURATION" <<'PY'
 import plistlib, sys
 with open(sys.argv[1], 'rb') as f:

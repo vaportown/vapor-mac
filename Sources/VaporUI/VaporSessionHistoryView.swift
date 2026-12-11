@@ -58,7 +58,7 @@ public struct VaporSessionHistoryView: View {
                         Text(displayed.title).font(VaporFont.bold(16))
                         if let state = displayed.state { Text(state.displayLabel).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted) }
                         if browser.page?.previewIds.contains(displayed.id) == true { Text("Large record · abbreviated preview").font(VaporFont.regular(11)) }
-                        Text(displayed.prompt).font(VaporFont.regular(14)).textSelection(.enabled)
+                        Text(displayed.prompt).font(VaporFont.reading(14)).textSelection(.enabled)
                         if let headline = displayed.headline, !headline.isEmpty { Text(headline).font(VaporFont.regular(12)) }
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
