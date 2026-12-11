@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.16
+
+- Open Session table from Sessions to follow session names, statuses, and projects. Choose Columns to rename the headings or hide the project column on this Mac.
+- Opening Vapor repairs its local plugin manifests without restarting the host or interrupting sessions.
+- After Vapor reopens, answering a session’s question also clears its earlier Mac notification. Other open questions keep their notifications.
+
 ## 0.14.15
 
 - Search queries, prompts, and summaries go directly to the installed embedding model, even when a local worker handles other inference.
