@@ -1,1 +1,0 @@
-- In a session’s Field, filter saved Forum passages to those captured from that session. The project-wide search still includes passages saved from other sessions.
