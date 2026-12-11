@@ -63,15 +63,16 @@ struct VaporIOSApp: App {
 
 private enum RestrictedSurface {
     case sessions, notification
+    private static let notificationKey = "vapor.notification.reviewed-mode"
 
     static var selected: Self? {
         get {
-            if UserDefaults.standard.bool(forKey: "vapor.notification.reviewed-mode") { return .notification }
+            if UserDefaults.standard.bool(forKey: Self.notificationKey) { return .notification }
             return IOSReviewedSessions.isSelected ? .sessions : nil
         }
         set {
             IOSReviewedSessions.isSelected = newValue == .sessions
-            UserDefaults.standard.set(newValue == .notification, forKey: "vapor.notification.reviewed-mode")
+            UserDefaults.standard.set(newValue == .notification, forKey: Self.notificationKey)
         }
     }
 }

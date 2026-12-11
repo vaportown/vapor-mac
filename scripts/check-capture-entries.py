@@ -144,7 +144,7 @@ FAMILIES = {
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
-         "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSReviewedSessions.swift",
+         "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSReviewedSessions.swift", "Sources/VaporIOS/VaporIOSApp.swift",
          # The update channel, telemetry bookkeeping, iOS consent, and the managed opt-out.
          "Sources/VaporApp/UpdaterDelegate.swift", "Sources/VaporMacCore/Telemetry/TelemetryClient.swift",
          "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift", "Sources/VaporUI/TelemetryController.swift",
@@ -356,6 +356,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporIOS/IOSPoolStore.swift": {"IOSPoolStore.minSupportedKey", "Self.minSupportedKey"},
     # Chooses the restricted root before any workspace store starts. It grants no capture or data access.
     "Sources/VaporIOS/IOSReviewedSessions.swift": {"Self.modeKey"},
+    "Sources/VaporIOS/VaporIOSApp.swift": {"Self.notificationKey"},
     "Sources/VaporApp/UpdaterDelegate.swift": {"Self.betaChannelKey"},
     "Sources/VaporMacCore/Telemetry/TelemetryClient.swift": {"stateKey"},
     "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift": {"Self.key"},
