@@ -71,9 +71,8 @@ public struct SurfaceUpdate: Sendable {
     public var confirmedTasks = false
     /// A whole session list was applied, not one session's change.
     public var loadedSessionList = false
-    /// A complete list of open notification IDs, including rows outside the display cap.
-    /// A truncated projection with concurrent deltas cannot prove that an absent row closed.
-    public var listedNeedsYouIDs: Set<String>?
+    /// The full list and any later socket changes, including sessions outside the display cap.
+    public var listedNeedsYou: NeedsYouNotificationSnapshot?
     public var confirmedCatalog = false
     public var daemonVersion: String?
     public var accessError: VaporClientError?
@@ -165,11 +164,9 @@ public struct SurfaceFeed: Sendable {
                     state.tasks = merged.tasks
                     update.confirmedTasks = true
                     update.loadedSessionList = true
-                    if tasks.count + taskEvents.entries.count <= PoolState.maxTrackedTasks {
-                        update.listedNeedsYouIDs = Set(merged.tasks.lazy.filter(\.needsYou).map(NeedsYouReminders.identifier(for:)))
-                    } else if taskEvents.entries.isEmpty {
-                        update.listedNeedsYouIDs = Set(tasks.lazy.filter(\.needsYou).map(NeedsYouReminders.identifier(for:)))
-                    }
+                    var listed = NeedsYouNotificationSnapshot(tasks)
+                    for entry in taskEvents.entries { listed.apply(entry.event, host: entry.host) }
+                    update.listedNeedsYou = listed
                     if dropOpenApprovalsOnTasks {
                         dropOpenApprovalsOnTasks = false
                         state.dropOpenApprovals()

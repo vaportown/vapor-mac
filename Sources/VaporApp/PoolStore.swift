@@ -93,7 +93,7 @@ final class PoolStore {
     var sessionsLoaded = false {
         didSet {
             guard sessionsLoaded != oldValue else { return }
-            if !sessionsLoaded { retainedNeedsYouIDs = nil }
+            if !sessionsLoaded { retainedNeedsYou = nil }
             reconcileDispatches()
         }
     }
@@ -140,7 +140,7 @@ final class PoolStore {
     @ObservationIgnored private var reminders = NeedsYouReminders()
     @ObservationIgnored private var reminderTask: Task<Void, Never>?
     /// A full listing establishes which older notifications this connection can reconcile.
-    @ObservationIgnored private var retainedNeedsYouIDs: Set<String>?
+    @ObservationIgnored private var retainedNeedsYou: NeedsYouNotificationSnapshot?
     @ObservationIgnored private var readingNotificationInventory = false
     var isBusy = false
     var isSyncingUsage = false
@@ -1266,12 +1266,8 @@ final class PoolStore {
                 UserDefaults.standard.set(true, forKey: discoveryDefaultsKey)
             }
         }
-        var removedID: String?
-        if case .event(.taskRemoved(let id), let host) = frame.change {
-            removedID = "needs_you:" + (host.map { $0 + ":" } ?? "") + id
-        }
         deliver(result.intents, confirmedSessions: result.confirmedTasks && sessionsLoaded,
-                listedNeedsYouIDs: result.listedNeedsYouIDs, removedID: removedID)
+                listedNeedsYou: result.listedNeedsYou, change: frame.change)
         notifyBadgeIfNeeded()
     }
 
@@ -1318,8 +1314,7 @@ final class PoolStore {
                 PoolReducer.setTasks(state: &self.state, tasks: tasks)
                 if activeClient.mode == self.connectionMode {
                     self.sessionsLoaded = true
-                    let open = Set(tasks.lazy.filter(\.needsYou).map(NeedsYouReminders.identifier(for:)))
-                    self.deliver([], confirmedSessions: true, listedNeedsYouIDs: open)
+                    self.deliver([], confirmedSessions: true, listedNeedsYou: NeedsYouNotificationSnapshot(tasks))
                 }
                 // The menu bar count comes from the task list, which only this request
                 // carries in full: sessions already waiting when the app starts or
@@ -2891,15 +2886,16 @@ final class PoolStore {
 
     /// Posts the reducer's notifications, then withdraws the ones whose request was
     /// answered on any path and keeps the reminder clock running while any are open.
-    private func deliver(_ intents: [NotificationIntent], confirmedSessions: Bool, listedNeedsYouIDs: Set<String>?,
-                         removedID: String? = nil) {
+    private func deliver(_ intents: [NotificationIntent], confirmedSessions: Bool, listedNeedsYou: NeedsYouNotificationSnapshot?,
+                         change: SurfaceFrame.Change? = nil) {
         let needsYou = state.needsYouTasks
         let changes = reminders.reconcile(needsYou: needsYou)
         var withdrawals = Set(changes.withdraw)
         if confirmedSessions {
-            if let retainedNeedsYouIDs { withdrawals.subtract(retainedNeedsYouIDs) }
-            withdrawals.formUnion(resolvedRetainedNotifications(listed: listedNeedsYouIDs,
-                                                                 removedID: removedID, intents: intents))
+            if !withdrawals.isEmpty, let known = listedNeedsYou ?? retainedNeedsYou {
+                withdrawals.subtract(known.openIdentifiers)
+            }
+            withdrawals.formUnion(resolvedRetainedNotifications(listed: listedNeedsYou, change: change))
         }
         if !withdrawals.isEmpty { notificationDelivery.withdraw(withdrawals.sorted()) }
         guard notificationsEnabled else { return }
@@ -2938,44 +2934,39 @@ final class PoolStore {
     }
 
     // spec[impl notification.needs-you.withdrawn]
-    private func resolvedRetainedNotifications(listed: Set<String>?, removedID: String?,
-                                                intents: [NotificationIntent]) -> Set<String> {
-        guard let retained = retainedNeedsYouIDs else {
-            guard let listed else { return [] }
-            retainedNeedsYouIDs = listed
-            if !readingNotificationInventory {
-                readingNotificationInventory = true
-                notificationDelivery.readIdentifiers { [weak self] identifiers in
-                    guard let self else { return }
-                    self.readingNotificationInventory = false
-                    // The session list can change or disconnect during the system read.
-                    guard let current = self.retainedNeedsYouIDs else { return }
-                    let existing = identifiers.filter { $0.hasPrefix("needs_you:") }
-                    self.retainedNeedsYouIDs = existing.intersection(current)
-                    let stale = existing.subtracting(current)
-                    if !stale.isEmpty { self.notificationDelivery.withdraw(stale.sorted()) }
-                }
+    private func resolvedRetainedNotifications(listed: NeedsYouNotificationSnapshot?,
+                                                change: SurfaceFrame.Change?) -> Set<String> {
+        guard var listed else {
+            if case .event(let event, let host) = change,
+               let resolved = retainedNeedsYou?.apply(event, host: host, onlyTracked: !readingNotificationInventory) {
+                return [resolved]
             }
             return []
         }
 
-        let resolved: Set<String>
-        if let listed {
-            resolved = retained.subtracting(listed)
-            if readingNotificationInventory { retainedNeedsYouIDs = listed }
-        } else {
-            // A new row can evict an unrelated open question from the display's 100 rows.
-            // Only a represented closed row or an explicit removal establishes resolution here.
-            var closed = Set(state.tasks.lazy.filter { !$0.needsYou }.map(NeedsYouReminders.identifier(for:)))
-            if let removedID { closed.insert(removedID) }
-            resolved = retained.intersection(closed)
-            if readingNotificationInventory {
-                retainedNeedsYouIDs?.formUnion(state.tasks.lazy.filter(\.needsYou).map(NeedsYouReminders.identifier(for:)))
-                retainedNeedsYouIDs?.formUnion(intents.lazy.filter { $0.category == NotificationPolicy.needsYouCategory }.map(\.identifier))
+        if let retainedNeedsYou {
+            let previous = retainedNeedsYou.openIdentifiers
+            let resolved = previous.subtracting(listed.openIdentifiers)
+            if !readingNotificationInventory { listed.retainOpen(among: previous) }
+            self.retainedNeedsYou = listed
+            return resolved
+        }
+
+        retainedNeedsYou = listed
+        if !readingNotificationInventory {
+            readingNotificationInventory = true
+            notificationDelivery.readIdentifiers { [weak self] identifiers in
+                guard let self else { return }
+                self.readingNotificationInventory = false
+                // The session list can change or disconnect during the system read.
+                guard let current = self.retainedNeedsYou else { return }
+                let existing = identifiers.filter { $0.hasPrefix("needs_you:") }
+                let stale = existing.subtracting(current.openIdentifiers)
+                self.retainedNeedsYou?.retainOpen(among: existing)
+                if !stale.isEmpty { self.notificationDelivery.withdraw(stale.sorted()) }
             }
         }
-        retainedNeedsYouIDs?.subtract(resolved)
-        return resolved
+        return []
     }
 
     private func remindIfDue() {

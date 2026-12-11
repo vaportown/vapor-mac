@@ -16,7 +16,6 @@ enum NotificationDelivery: Equatable {
     case blocked
 }
 
-/// Bundle-guarded wrapper around `UNUserNotificationCenter`.
 @MainActor
 protocol SessionNotificationDelivering: AnyObject {
     func post(_ intent: NotificationIntent)
@@ -24,6 +23,7 @@ protocol SessionNotificationDelivering: AnyObject {
     func readIdentifiers(_ receive: @escaping @MainActor (Set<String>) -> Void)
 }
 
+/// Bundle-guarded wrapper around `UNUserNotificationCenter`.
 @MainActor
 final class NotificationManager: NSObject, UNUserNotificationCenterDelegate, NotificationAuthorizing, SessionNotificationDelivering {
     static let shared = NotificationManager()

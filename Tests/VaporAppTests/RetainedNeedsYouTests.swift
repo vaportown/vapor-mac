@@ -55,9 +55,9 @@ final class RetainedNeedsYouTests: XCTestCase {
         return row
     }
 
-    private func send(_ kind: String, body: some Encodable, resource: String? = nil) throws {
+    private func send(_ kind: String, body: some Encodable, resource: String? = nil, started: Int? = nil) throws {
         sequence += 1
-        var wire: [String: Any] = ["kind": kind, "sequence": sequence, "started_sequence": sequence - 1,
+        var wire: [String: Any] = ["kind": kind, "sequence": sequence, "started_sequence": started ?? (sequence - 1),
                                    "body": try JSONSerialization.jsonObject(with: JSONEncoder().encode(body))]
         if let resource { wire["resource"] = resource; wire["status"] = 200 }
         let data = try JSONSerialization.data(withJSONObject: wire)
@@ -115,6 +115,29 @@ final class RetainedNeedsYouTests: XCTestCase {
 
         try send("event", body: PoolEvent.taskUpdated(task("z", waiting: false, updated: 4)))
         XCTAssertTrue(center.delivered.isEmpty)
+    }
+
+    func testRacedFullListTracksHiddenQuestionsAndTheirNextAnswerWhileConnected() throws {
+        let answered = "needs_you:a:row", other = "needs_you:b:row", raced = "needs_you:c:row"
+        let earlierAnswer = "needs_you:d:row", absent = "needs_you:gone:row"
+        center.delivered = [answered, other, raced, earlierAnswer, absent]
+        try send("connected", body: [String: String]())
+        try send("event", body: PoolEvent.snapshot(.init(generatedAtSecs: 1)))
+        let started = sequence
+        try send("event", body: PoolEvent.taskUpdated(task("c")))
+        try send("event", body: PoolEvent.taskUpdated(task("d", waiting: false, updated: 3)))
+        let foreground = (0..<PoolState.maxTrackedTasks).map { task("host-" + String($0), waiting: false, updated: 10) }
+        try send("http", body: foreground + [task("a"), task("b"), task("d")], resource: "tasks", started: started)
+        XCTAssertTrue(store.state.tasks.allSatisfy { $0.hostId?.hasPrefix("host-") == true })
+        center.finishRead()
+        XCTAssertEqual(center.delivered, [answered, other, raced])
+
+        try send("event", body: PoolEvent.taskUpdated(task("a", waiting: false, updated: 1)))
+        XCTAssertEqual(center.delivered, [answered, other, raced])
+        try send("event", body: PoolEvent.taskUpdated(task("a", waiting: false, updated: 3)))
+        XCTAssertEqual(center.delivered, [other, raced])
+        XCTAssertTrue(store.state.tasks.allSatisfy { $0.hostId?.hasPrefix("host-") == true })
+        XCTAssertEqual(center.posts, [raced])
     }
 
     func testPartialListCannotClearOtherHostsAndAnInventoryReadUsesCurrentRequests() throws {
