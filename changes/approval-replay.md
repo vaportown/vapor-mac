@@ -1,1 +1,0 @@
-- A session’s activity keeps the first answer to an approval request when an older report arrives after you answered.
