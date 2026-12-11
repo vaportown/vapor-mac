@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.17
+
+- Choose Vapor in the iPhone or iPad share sheet to save text or a web link. Open a prompt to review the item and add it to your draft.
+- Turn on the bell in a session to receive notifications on this Mac when its agent finishes a turn. Turn alerts start off and require a local host that supports them.
+
 ## 0.14.16
 
 - Open Session table from Sessions to follow session names, statuses, and projects. Choose Columns to rename the headings or hide the project column on this Mac.
