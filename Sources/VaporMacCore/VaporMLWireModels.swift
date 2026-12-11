@@ -123,7 +123,7 @@ public struct MLEmbedResponse: Codable, Equatable, Hashable, Sendable {
     public let modelId: String
     public let dimensions: Int
     /// Identifies the exact installed artifacts, retrieval formatting and vector encoding.
-    /// Older workers and operator-provided loopback workers may omit provenance.
+    /// Responses from older app versions may omit provenance.
     public let generation: String?
     public let purpose: MLEmbedRequest.Purpose?
     public let embeddings: [MLEmbeddingItem]

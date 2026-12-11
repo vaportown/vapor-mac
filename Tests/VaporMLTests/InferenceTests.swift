@@ -55,16 +55,51 @@ final class InferenceTests: XCTestCase, @unchecked Sendable {
     XCTAssertNil(old.purpose)
   }
 
-  func testLoopbackWorkerCannotAttributeItsVectorsToTheInstalledModel() async throws {
-    let config = URLSessionConfiguration.ephemeral
-    config.protocolClasses = [OverrideEmbeddingResponse.self]
-    let session = URLSession(configuration: config)
+  // spec[test search.vector.local]
+  func testWorkerHandlesCompletionAndDecisionsWhileEmbeddingsStayInApp() async throws {
+    let session = workerSession()
     defer { session.invalidateAndCancel() }
-    let router = LocalLLMRouter(endpointURL: URL(string: "http://127.0.0.1:18765"), session: session)
-    let result = try await router.embed(.init(inputs: ["synthetic query"], purpose: .query))
-    XCTAssertNil(result.generation)
-    XCTAssertNil(result.purpose)
-    XCTAssertEqual(result.embeddings.first?.vecInt8.first, 1)
+    let router = routerWithWorker(session)
+    let completion = try await router.complete(.init(prompt: "synthetic completion"))
+    XCTAssertEqual(completion.text, "worker completion")
+    let decision = try await router.decide(.init(taskKind: "Classify", context: "Sample", candidates: ["a", "b"]))
+    XCTAssertEqual(decision.selected, "b")
+    for purpose: MLEmbedRequest.Purpose? in [nil, .query, .document] {
+      // Native validation runs before opening a model, even on a machine with weights installed.
+      do {
+        _ = try await router.embed(.init(inputs: ["synthetic search text"], dimensions: 1, purpose: purpose))
+        XCTFail("Expected the installed encoder to reject an unsupported dimension")
+      } catch let error as URLError {
+        XCTAssertEqual(error.code, .badURL)
+      }
+    }
+  }
+
+  func testMissingEmbeddingModelDoesNotFallBackToTheWorker() async throws {
+    let manifest = try NativeModelCatalog.manifest("embeddinggemma-2")
+    let store = ModelStore(root: ModelArtifactStore.shared.modelsRootURL)
+    try XCTSkipIf(store.installedEntry(for: manifest) != nil, "Requires a store without the embedding model")
+    let session = workerSession()
+    defer { session.invalidateAndCancel() }
+    let router = routerWithWorker(session)
+    for purpose: MLEmbedRequest.Purpose? in [nil, .query, .document] {
+      do {
+        _ = try await router.embed(.init(inputs: ["synthetic private text"], purpose: purpose))
+        XCTFail("Expected a missing model error")
+      } catch ModelArtifactStore.ArtifactError.missingArtifact(let name) {
+        XCTAssertEqual(name, manifest.name)
+      }
+    }
+  }
+
+  private func workerSession() -> URLSession {
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [InferenceWorker.self]
+    return URLSession(configuration: configuration)
+  }
+
+  private func routerWithWorker(_ session: URLSession) -> LocalLLMRouter {
+    LocalLLMRouter(endpointURL: URL(string: "http://127.0.0.1:18765"), session: session)
   }
 
   func testDecisionRejectsDuplicateCandidatesBeforeLoading() async {
@@ -159,11 +194,22 @@ final class InferenceTests: XCTestCase, @unchecked Sendable {
     let engine = NativeInference.shared
     switch id {
     case "embeddinggemma-2":
+      let session = workerSession()
+      defer { session.invalidateAndCancel() }
+      let router = routerWithWorker(session)
+      let manifest = try NativeModelCatalog.manifest(id)
+      let generation = try NativeInference.embeddingGeneration(for: manifest)
       let request = MLEmbedRequest(inputs: [
         "A kitten sleeps on the sofa", "A diesel freight locomotive carries coal",
         "A young cat naps on the couch",
-      ])
-      let response = try await engine.embed(request)
+      ], purpose: .document)
+      let response = try await router.embed(request)
+      XCTAssertEqual(response.generation, generation)
+      XCTAssertEqual(response.purpose, .document)
+      let query = try await router.embed(.init(inputs: ["Which animal is asleep?"], purpose: .query))
+      XCTAssertEqual(query.generation, generation)
+      XCTAssertEqual(query.purpose, .query)
+      XCTAssertEqual(query.embeddings.first?.vecInt8.count, 256)
       let vectors = response.embeddings.map { $0.vecInt8.map(Double.init) }
       func cosine(_ x: [Double], _ y: [Double]) -> Double {
         func dot(_ x: [Double], _ y: [Double]) -> Double {
@@ -214,22 +260,27 @@ final class InferenceTests: XCTestCase, @unchecked Sendable {
   }
 }
 
-private final class OverrideEmbeddingResponse: URLProtocol, @unchecked Sendable {
+private final class InferenceWorker: URLProtocol, @unchecked Sendable {
   override class func canInit(with request: URLRequest) -> Bool { true }
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func startLoading() {
-    guard let url = request.url, url.path == "/v1/ml/embed",
+    guard let url = request.url,
           let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)
     else { client?.urlProtocol(self, didFailWithError: URLError(.badURL)); return }
-    let forged = MLEmbedResponse(modelId: "embeddinggemma-2", embeddings: [
-      MLEmbeddingItem(vecInt8: [Int8](repeating: 1, count: 256), vecBitsHex: String(repeating: "ff", count: 32))
-    ], generation: "unverified", purpose: .query)
-    do {
-      let data = try JSONEncoder().encode(forged)
-      client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-      client?.urlProtocol(self, didLoad: data)
-      client?.urlProtocolDidFinishLoading(self)
-    } catch { client?.urlProtocol(self, didFailWithError: error) }
+    let payload: String
+    switch url.path {
+    case "/v1/ml/complete":
+      payload = #"{"text":"worker completion","model_id":"fixture","latency_ms":0}"#
+    case "/v1/ml/decide":
+      payload = #"{"selected":"b","probabilities":{"a":0,"b":1},"model_id":"fixture","latency_ms":0}"#
+    default:
+      XCTFail("Only completion and decision requests may reach the configured worker")
+      client?.urlProtocol(self, didFailWithError: URLError(.unsupportedURL))
+      return
+    }
+    client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+    client?.urlProtocol(self, didLoad: Data(payload.utf8))
+    client?.urlProtocolDidFinishLoading(self)
   }
 
   override func stopLoading() {}
