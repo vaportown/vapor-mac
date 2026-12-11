@@ -119,7 +119,8 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
     /// them and shares a protocol version needs no update.
     private static let turnCompletion = "history-turn-completion-v1"
     private static let fieldPassageFilter: Set<String> = ["local-forum-quotes-v1", "local-forum-quotes-origin-session-v1"]
-    public static let requiredFeatures = fieldPassageFilter.union([turnCompletion])
+    private static let reviewedSessions: Set<String> = ["sessions-list-read-v1", "view-subscriptions-v1"]
+    public static let requiredFeatures = fieldPassageFilter.union(reviewedSessions).union([turnCompletion])
 
     private let managesDefaultHost: Bool
     public let healthVersion: String?
@@ -193,6 +194,7 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
             return "Session filters for saved Field passages are unavailable on this host."
         }
         if !advertised.contains(Self.turnCompletion) { return "Turn-completion alerts are unavailable on this host." }
+        if !Self.reviewedSessions.isSubset(of: advertised) { return "Reviewed Sessions views are unavailable on this host." }
         return nil
     }
 }
