@@ -121,10 +121,12 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
     private static let fieldPassageFilter: Set<String> = ["local-forum-quotes-v1", "local-forum-quotes-origin-session-v1"]
     public static let requiredFeatures = fieldPassageFilter.union([turnCompletion])
 
+    private let managesDefaultHost: Bool
     public let healthVersion: String?
     public let features: DaemonFeatures?
 
-    public init(healthVersion: String?, features: DaemonFeatures?) {
+    public init(healthVersion: String?, features: DaemonFeatures?, managesDefaultHost: Bool = true) {
+        self.managesDefaultHost = managesDefaultHost
         self.healthVersion = healthVersion
         self.features = features
     }
@@ -153,6 +155,7 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
 
     /// The daemon is missing something this app uses, and "Update vapord" helps.
     public var needsUpdate: Bool {
+        guard managesDefaultHost else { return false }
         guard let features = current else { return LocalDaemonDiscovery.needsAccountDiscoveryUpdate(healthVersion) }
         if pendingVersion != nil { return false }
         if let range = features.daemonProtocol, !range.overlaps(Self.supportedProtocol) { return true }
@@ -162,7 +165,9 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
 
     /// The line shown above the harness list, if any.
     public var updateMessage: String? {
-        guard let features = current else { return LocalDaemonDiscovery.updateMessage(for: healthVersion) }
+        guard let features = current else {
+            return managesDefaultHost ? LocalDaemonDiscovery.updateMessage(for: healthVersion) : nil
+        }
         if let pending = pendingVersion {
             var busy: [String] = []
             if let sessions = features.liveSessions, sessions > 0 { busy.append(sessions == 1 ? "session" : "\(sessions) sessions") }
@@ -170,6 +175,12 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
             guard !busy.isEmpty else { return "vapord \(pending) is installed and restarts shortly." }
             let finish = busy.count == 1 && busy[0].first?.isNumber != true ? "finishes" : "finish"
             return "vapord \(pending) is installed and restarts when its \(busy.joined(separator: " and ")) \(finish)."
+        }
+        guard managesDefaultHost else {
+            if let range = features.daemonProtocol, !range.overlaps(Self.supportedProtocol) {
+                return "This host uses a daemon protocol that this version of Vapor cannot read."
+            }
+            return nil
         }
         if needsUpdate {
             return "Update vapord to use every feature of this app. Finish active sessions and jobs, then stop your local host before updating."

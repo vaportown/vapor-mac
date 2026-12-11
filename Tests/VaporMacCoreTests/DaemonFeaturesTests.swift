@@ -67,6 +67,18 @@ final class DaemonFeaturesTests: XCTestCase {
         XCTAssertEqual(try message(#""liveSessions":0,"runningJobs":0"#), "vapord 0.8.1 is installed and restarts shortly.")
     }
 
+    func testOtherEndpointsReportStagedAndIncompatibleHostsWithoutOfferingTheLocalInstaller() {
+        let staged = DaemonFeatures(version: "0.7.19", features: [], updatePending: .init(version: "0.7.20"))
+        let other = DaemonCapabilitySet(healthVersion: "0.7.19", features: staged, managesDefaultHost: false)
+        XCTAssertFalse(other.needsUpdate)
+        XCTAssertEqual(other.updateMessage, "vapord 0.7.20 is installed and restarts shortly.")
+
+        let changed = DaemonFeatures(version: "0.7.19", daemonProtocol: .init(min: 2, max: 2), features: [])
+        let incompatible = DaemonCapabilitySet(healthVersion: "0.7.19", features: changed, managesDefaultHost: false)
+        XCTAssertFalse(incompatible.needsUpdate)
+        XCTAssertTrue(incompatible.updateMessage?.contains("daemon protocol") == true)
+    }
+
     func testUnsupportedProtocolNeedsUpdate() throws {
         let features = try meta(#"{"features":[],"version":"2.0.0","daemonProtocol":{"min":3,"max":4}}"#)
         XCTAssertTrue(DaemonCapabilitySet(healthVersion: nil, features: features).needsUpdate)

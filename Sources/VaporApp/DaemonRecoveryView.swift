@@ -58,7 +58,7 @@ struct DaemonRecoveryView: View {
                         .disabled(store.isSigningInToCloud)
                         .accessibilityIdentifier("vapor.cloud.recoverySignIn")
                     }
-                } else if store.connectionMode.isLocalLoopback {
+                } else if store.usesManagedHostEndpoint {
                     if store.localDaemonPath != nil {
                         Text("Local vapord is installed but not responding at \(store.endpoint.rawString).")
                             .font(VaporFont.regular(12.5))
@@ -110,7 +110,7 @@ struct DaemonRecoveryView: View {
                         }
                     }
                 } else {
-                    Text("Remote daemon: \(store.connectionMode.displayURLString)")
+                    Text("Daemon endpoint: \(store.connectionMode.displayURLString)")
                         .font(VaporFont.regular(12))
                         .foregroundStyle(VaporTheme.inkMuted)
                     HStack(spacing: 8) {

@@ -455,8 +455,7 @@ struct AccountsSection: View {
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 2)
-                if store.connectionMode.isLocalLoopback, let version = store.daemonVersion,
-                   store.daemonCapabilities.needsUpdate {
+                if let version = store.daemonVersion, store.daemonCapabilities.needsUpdate {
                     Button("Update daemon") { store.installLocalDaemon(updating: version) }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }

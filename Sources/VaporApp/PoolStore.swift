@@ -434,6 +434,9 @@ final class PoolStore {
         return .local(endpoint)
     }
 
+    /// The bundled installer and service commands target only this endpoint.
+    var usesManagedHostEndpoint: Bool { connectionMode == .local(.defaultLocal) }
+
     var client: VaporClient {
         VaporClient(mode: connectionMode, session: session, useNativeTransport: useNativeTransport).connected(to: activeConnection)
     }
@@ -2405,7 +2408,8 @@ final class PoolStore {
 
     /// What the connected daemon can do: its feature list, or its version when it has none.
     var daemonCapabilities: DaemonCapabilitySet {
-        DaemonCapabilitySet(healthVersion: daemonVersion, features: connectionMode.isLocalLoopback ? daemonFeatures : nil)
+        DaemonCapabilitySet(healthVersion: daemonVersion, features: connectionMode.isLocalLoopback ? daemonFeatures : nil,
+                            managesDefaultHost: usesManagedHostEndpoint)
     }
 
     /// Reads `/v2/meta` from the local daemon: when its version changes, when the panel opens,
@@ -2437,15 +2441,16 @@ final class PoolStore {
         }
     }
 
-    func installLocalDaemon(updating expectedVersion: String? = nil) {
-        guard connectionMode.isLocalLoopback else { return }
+    func installLocalDaemon(updating expectedVersion: String? = nil,
+                            launchScript: (String, String) throws -> Void = TerminalLauncher.launchScript) {
+        guard usesManagedHostEndpoint else { return }
         if let expectedVersion {
             guard daemonVersion == expectedVersion, daemonCapabilities.needsUpdate else { return }
         }
         do {
-            try TerminalLauncher.launchScript(
+            try launchScript(
                 LocalDaemonDiscovery.installScript(updating: expectedVersion != nil),
-                prefix: "vapor-daemon-install"
+                "vapor-daemon-install"
             )
             recorder.record(level: .info, event: "install_local_daemon", detail: "launched_terminal_script")
             // The Terminal script stages the update; follow it for up to five minutes.
@@ -2456,7 +2461,8 @@ final class PoolStore {
                 VaporNotice(
                     tone: .error,
                     message: error.localizedDescription,
-                    primaryAction: VaporNoticeAction(label: "Copy Command") {
+                    primaryAction: VaporNoticeAction(label: "Copy Command") { [weak self] in
+                        guard self?.usesManagedHostEndpoint == true else { return }
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(expectedVersion == nil ? LocalDaemonDiscovery.installCommand : LocalDaemonDiscovery.updateCommand, forType: .string)
                     }
@@ -2466,7 +2472,7 @@ final class PoolStore {
     }
 
     func startLocalDaemon() async {
-        guard connectionMode.isLocalLoopback else { return }
+        guard usesManagedHostEndpoint else { return }
         refreshLocalDaemonPath()
         guard let vapordPath = localDaemonPath else {
             showNotice(

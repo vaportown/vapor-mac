@@ -1,1 +1,1 @@
-- Install Vapor host 0.7.20 from Mac setup to filter saved Field passages by session. Stop the local host before updating an installer-managed copy.
+- Install Vapor host 0.7.20 from Mac setup to filter saved Field passages by session. Stop the local host before updating an installer-managed copy. Custom connections keep their own installation method.

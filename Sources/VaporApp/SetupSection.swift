@@ -66,7 +66,9 @@ struct SetupSection: View {
 
     private func title(_ step: SetupStep, done: Bool) -> String {
         switch step {
-        case .service: return done ? "Vapor service running" : "Start the Vapor service"
+        case .service:
+            if done { return "Vapor service running" }
+            return store.usesManagedHostEndpoint ? "Start the Vapor service" : "Connect to the Vapor service"
         case .rex:
             if done, let url = store.rexAppURL, let version = RexInstaller.installedVersion(at: url) {
                 return "Rex \(version) installed"
@@ -93,9 +95,14 @@ struct SetupSection: View {
         HStack(spacing: 6) {
             switch step {
             case .service:
-                Button("Start Service") { Task { await store.startLocalDaemon() } }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                    .disabled(store.isBusy)
+                if store.usesManagedHostEndpoint {
+                    Button("Start Service") { Task { await store.startLocalDaemon() } }
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                        .disabled(store.isBusy)
+                } else {
+                    Button("Reconnect") { store.reconnect() }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                }
             case .rex:
                 Button(store.rexInstallPhase.label) { store.installRex() }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
