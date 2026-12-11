@@ -67,16 +67,31 @@ struct PrivateSessionsProfile {
     }
 
     static func read(_ url: URL) throws -> Self {
+        let data = try ScopedSessionsFile.read(url, maximum: 8192, credential: true)
+        guard PortableViewJSON.accepts(data),
+              let shape = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              Set(shape.keys) == ["endpoint", "reader"],
+              let readerShape = shape["reader"] as? [String: Any],
+              Set(readerShape.keys) == ["version", "host_id", "grant_id", "credential"],
+              let envelope = try? JSONDecoder().decode(Envelope.self, from: data),
+              let readerJSON = try? JSONEncoder().encode(envelope.reader), readerJSON.count <= 4096
+        else { throw ScopedSessionsReaderError.unavailable }
+        return Self(endpoint: envelope.endpoint, readerJSON: readerJSON)
+    }
+}
+
+enum ScopedSessionsFile {
+    static func read(_ url: URL, maximum: Int, credential: Bool) throws -> Data {
         guard url.isFileURL else { throw ScopedSessionsReaderError.unavailable }
         let fd = Darwin.open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else { throw ScopedSessionsReaderError.unavailable }
         defer { Darwin.close(fd) }
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
-              info.st_uid == geteuid(), info.st_mode & 0o077 == 0,
-              (1...8192).contains(info.st_size) else { throw ScopedSessionsReaderError.unavailable }
+              !credential || (info.st_uid == geteuid() && info.st_mode & 0o077 == 0),
+              (1...maximum).contains(Int(info.st_size)) else { throw ScopedSessionsReaderError.unavailable }
 
-        var bytes = [UInt8](repeating: 0, count: 8193)
+        var bytes = [UInt8](repeating: 0, count: maximum + 1)
         let count: Int = try bytes.withUnsafeMutableBytes { buffer in
             var used = 0
             while used < buffer.count {
@@ -94,16 +109,7 @@ struct PrivateSessionsProfile {
               after.st_mtimespec.tv_sec == info.st_mtimespec.tv_sec, after.st_mtimespec.tv_nsec == info.st_mtimespec.tv_nsec
         else { throw ScopedSessionsReaderError.unavailable }
 
-        let data = Data(bytes.prefix(count))
-        guard PortableViewJSON.accepts(data),
-              let shape = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Set(shape.keys) == ["endpoint", "reader"],
-              let readerShape = shape["reader"] as? [String: Any],
-              Set(readerShape.keys) == ["version", "host_id", "grant_id", "credential"],
-              let envelope = try? JSONDecoder().decode(Envelope.self, from: data),
-              let readerJSON = try? JSONEncoder().encode(envelope.reader), readerJSON.count <= 4096
-        else { throw ScopedSessionsReaderError.unavailable }
-        return Self(endpoint: envelope.endpoint, readerJSON: readerJSON)
+        return Data(bytes.prefix(count))
     }
 }
 #endif

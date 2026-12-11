@@ -149,6 +149,39 @@ final class ScopedSessionsReaderTests: XCTestCase {
         await newer.value
     }
 
+    func testPreviousPersonalHeadingsAndAtomicPortableLayoutReplacement() async throws {
+        let suite = "test.vapor.layout." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preference: [String: Any] = [
+            "batch": ["viewId": "sessions", "baseRevision": 1,
+                      "edits": [["op": "hideColumn", "id": "session-project"],
+                                ["op": "renameColumn", "id": "session-name", "label": "Conversation"]]]
+        ]
+        defaults.set(preference, forKey: "vapor.sessions.table.columns")
+        let presentation = ScopedSessionsPresentation()
+        await presentation.replace(with: MainWindowModel.scopedSessionsPresentation(defaults: defaults))
+        let personal = try XCTUnwrap(presentation.layout)
+        XCTAssertEqual(personal.columns.map(\.label), ["Conversation", "Status"])
+        let valid = try JSONEncoder().encode(personal)
+        let raw = String(decoding: valid, as: UTF8.self)
+        for bad in [raw.replacingOccurrences(of: "sessions.list", with: "other.list"),
+                    raw.replacingOccurrences(of: "session-status", with: "session-name"),
+                    raw.replacingOccurrences(of: #""field":"name""#, with: #""field":"prompt""#),
+                    raw.replacingOccurrences(of: #""title":"Sessions""#, with: #""title":"Sessions","title":"Changed""#),
+                    String(repeating: "x", count: 16 * 1024 + 1)] {
+            await presentation.replace(with: .document(Data(bad.utf8)))
+            XCTAssertEqual(presentation.layout, personal)
+            XCTAssertTrue(presentation.rejected)
+        }
+        await presentation.replace(with: .shipped)
+        XCTAssertEqual(presentation.layout?.columns.map(\.label), ["Session", "Status", "Project"])
+        XCTAssertTrue(presentation.isShipped)
+        XCTAssertFalse(presentation.rejected)
+        defaults.set(["batch": ["baseRevision": 2]], forKey: "vapor.sessions.table.columns")
+        XCTAssertEqual(MainWindowModel.scopedSessionsPresentation(defaults: defaults), .unavailable)
+    }
+
     func testPrivateHelperFileAndEntrypointFailClosed() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -183,6 +216,26 @@ final class ScopedSessionsReaderTests: XCTestCase {
 }
 
 extension ScopedSessionsReaderTests {
+    private func nativeNode(_ suffix: String, in host: NSView) -> NSObject? {
+        let id = "scoped-sessions-" + suffix
+        var seen = Set<ObjectIdentifier>()
+        @MainActor func visit(_ node: NSObject) -> NSObject? {
+            guard seen.count < 512, seen.insert(ObjectIdentifier(node)).inserted else { return nil }
+            if (node as AnyObject).accessibilityIdentifier?() == id { return node }
+            for name in ["accessibilityChildrenInNavigationOrder", "accessibilityChildren"] {
+                let selector = NSSelectorFromString(name)
+                guard node.responds(to: selector),
+                      let children = node.perform(selector)?.takeUnretainedValue() as? NSArray else { continue }
+                for case let child as NSObject in children {
+                    if let found = visit(child) { return found }
+                }
+            }
+            return nil
+        }
+        host.layoutSubtreeIfNeeded()
+        return visit(host)
+    }
+
     private func withFixture(_ mode: String, perform: @MainActor (URL, URL) async throws -> Void) async throws {
         let directory = URL(fileURLWithPath: "/private/tmp/vsr-" + UUID().uuidString.prefix(12))
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -216,11 +269,14 @@ extension ScopedSessionsReaderTests {
     // spec[verify ui.query.one-socket]
     func testSDKAndNativeWindowSelectPageLocateAndWithdrawThroughOneSocket() async throws {
         try await withFixture("live") { directory, profile in
-            guard case .profile(let url) = ScopedSessionsLaunch(arguments: ["Vapor", "--sessions-view", profile.path]) else {
-                return XCTFail("Expected the restricted launch mode")
-            }
+            let document = directory.appendingPathComponent("personal.json")
+            let layout = try ScopedSessionsLayout.personalHeadings(["session-name": "Conversation"], hidden: ["session-project"])
+            try layout.write(to: document)
+            guard case .layout(let url, let file) = ScopedSessionsLaunch(arguments: [
+                "Vapor", "--sessions-view", profile.path, "--layout", document.path
+            ]) else { return XCTFail("Expected the restricted launch mode and its chosen layout") }
             VaporFonts.register()
-            let view = ScopedSessionsWindowContent(profileURL: url).environment(\.accessibilityEnabled, true)
+            let view = ScopedSessionsWindowContent(profileURL: url, layout: .file(file)).environment(\.accessibilityEnabled, true)
             let host = NSHostingView(rootView: view)
             let frame = CGRect(x: 0, y: 0, width: 550, height: 580)
             let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -228,25 +284,7 @@ extension ScopedSessionsReaderTests {
             window.contentView = host
             host.frame = frame
             defer { window.contentView = nil }
-            @MainActor func find(_ suffix: String) -> NSObject? {
-                let id = "scoped-sessions-" + suffix
-                var seen = Set<ObjectIdentifier>()
-                @MainActor func visit(_ node: NSObject) -> NSObject? {
-                    guard seen.count < 512, seen.insert(ObjectIdentifier(node)).inserted else { return nil }
-                    if (node as AnyObject).accessibilityIdentifier?() == id { return node }
-                    for name in ["accessibilityChildrenInNavigationOrder", "accessibilityChildren"] {
-                        let selector = NSSelectorFromString(name)
-                        guard node.responds(to: selector),
-                              let children = node.perform(selector)?.takeUnretainedValue() as? NSArray else { continue }
-                        for case let child as NSObject in children {
-                            if let found = visit(child) { return found }
-                        }
-                    }
-                    return nil
-                }
-                host.layoutSubtreeIfNeeded()
-                return visit(host)
-            }
+            @MainActor func find(_ suffix: String) -> NSObject? { nativeNode(suffix, in: host) }
             @MainActor func press(_ id: String) async throws {
                 try await eventually { find(id) != nil }
                 let node = try XCTUnwrap(find(id), "Missing control " + id)
@@ -262,6 +300,10 @@ extension ScopedSessionsReaderTests {
             let saved = "row-r-" + String(format: "%032x", 1)
             let other = "row-r-" + String(format: "%032x", 51)
             try await press(saved)
+            let privateProject = "Release review"
+            let spoken = try XCTUnwrap((find(saved) as AnyObject?)?.accessibilityLabel?())
+            XCTAssertTrue(spoken.contains("Conversation, Quarterly estimates"))
+            XCTAssertFalse(spoken.contains(privateProject))
             try await press("save")
             try capture("scoped-sessions-saved")
             try await press("next")
@@ -277,11 +319,59 @@ extension ScopedSessionsReaderTests {
                 return doc.bounds.height > 2000 && scroll.documentVisibleRect.maxY >= doc.bounds.maxY - 1
             }
             try capture("scoped-sessions-reopened")
+            try await press("restore-layout")
+            try await eventually {
+                (find(saved) as AnyObject?)?.accessibilityLabel?()?.contains("Project, " + privateProject) == true
+            }
+            try capture("scoped-sessions-shipped")
             try Data().write(to: directory.appendingPathComponent("withdraw"))
             try await eventually { find("state") != nil && find(saved) == nil && find("reopen") == nil }
             let trace = try String(contentsOf: directory.appendingPathComponent("requests"), encoding: .utf8)
                 .split(separator: "\n").map(String.init)
             XCTAssertEqual(trace, ["GET /v2/subscriptions", "page 0", "unsubscribe", "page 50", "unsubscribe", "locate exact saved row"])
+        }
+    }
+
+    func testNarrowWindowImportsPreviousPortableDocumentAndRejectsBeforeOpeningTheReader() async throws {
+        try await withFixture("live") { directory, profile in
+            let invalid = directory.appendingPathComponent("invalid.json")
+            try Data(#"{"schema":3}"#.utf8).write(to: invalid)
+            let fixture = #"{"schema":1,"id":"sessions","revision":1,"query":"sessions.list","title":"Sessions","columns":[{"id":"session-name","field":"name","label":"Conversation"},{"id":"session-status","field":"status","label":"Status"},{"id":"session-project","field":"project","label":"Project"}]}"#
+            let exported = directory.appendingPathComponent("personal-view.json")
+            if let source = ProcessInfo.processInfo.environment["VAPOR_TEST_SESSION_LAYOUT"] {
+                let bytes = try ScopedSessionsFile.read(URL(fileURLWithPath: source), maximum: 16 * 1024, credential: false)
+                XCTAssertEqual(bytes, Data(fixture.utf8), "Expected the generated previous-version fixture")
+                try bytes.write(to: exported)
+            } else {
+                try Data(fixture.utf8).write(to: exported)
+            }
+            @MainActor func root(_ file: URL) -> some View {
+                ScopedSessionsWindowContent(profileURL: profile, layout: .file(file))
+                    .id(file).environment(\.accessibilityEnabled, true)
+            }
+            let frame = CGRect(x: 0, y: 0, width: 312, height: 610)
+            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let host = NSHostingView(rootView: root(invalid))
+            window.contentView = host
+            host.frame = frame
+            defer { window.contentView = nil }
+            try await eventually { self.nativeNode("layout-error", in: host) != nil }
+            XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("requests").path))
+            host.rootView = root(exported)
+            let firstRow = "row-r-" + String(format: "%032x", 1)
+            try await eventually {
+                let label = (self.nativeNode(firstRow, in: host) as AnyObject?)?.accessibilityLabel?()
+                return label == "Conversation, Quarterly estimates. Status, Working · Saved. Project, Release review"
+            }
+            if let folder = ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] {
+                let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: image)
+                try XCTUnwrap(image.representation(using: .png, properties: [:]))
+                    .write(to: URL(fileURLWithPath: folder).appendingPathComponent("scoped-sessions-narrow.png"))
+            }
+            let trace = try String(contentsOf: directory.appendingPathComponent("requests"), encoding: .utf8)
+            XCTAssertEqual(trace, "GET /v2/subscriptions\npage 0\n")
         }
     }
 

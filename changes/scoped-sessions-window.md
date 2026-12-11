@@ -1,1 +1,1 @@
-- Open a reviewed Sessions view in a separate Mac window with `Vapor --sessions-view [PROFILE]`. Save a row reference and reopen its current, authorized revision, including after it moves to another page.
+- Open a reviewed Sessions view in a separate Mac window with `Vapor --sessions-view [PROFILE [--layout DOCUMENT]]`. It uses your existing table headings and hidden columns. Open a portable layout or restore the shipped table. Save a row reference and reopen its current, authorized revision after it moves to another page.

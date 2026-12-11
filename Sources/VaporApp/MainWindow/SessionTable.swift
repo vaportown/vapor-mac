@@ -70,6 +70,15 @@ struct SessionTableLayout: Equatable, Sendable {
     var project = "Project"
     var showsProject = true
 
+    static func scopedPresentation(_ preference: Any?) -> ScopedSessionsLayoutSource {
+        guard let preference else { return .shipped }
+        guard let personal = load(preference) else { return .unavailable }
+        let labels = Dictionary(uniqueKeysWithValues: Column.allCases.map { ($0.rawValue, personal[keyPath: $0.heading]) })
+        let hidden: Set<String> = personal.showsProject ? [] : [Column.project.rawValue]
+        guard let document = try? ScopedSessionsLayout.personalHeadings(labels, hidden: hidden) else { return .unavailable }
+        return .document(document)
+    }
+
     private static let viewID = "sessions"
     private static let revision = 1
 

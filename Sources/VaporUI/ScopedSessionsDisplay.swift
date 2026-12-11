@@ -176,3 +176,26 @@ final class ScopedSessionsDisplay {
         }
     }
 }
+
+@MainActor @Observable
+final class ScopedSessionsPresentation {
+    private(set) var layout: ScopedSessionsLayout?
+    private(set) var isShipped = false
+    private(set) var rejected = false
+    @ObservationIgnored private var generation = UUID()
+
+    func replace(with source: ScopedSessionsLayoutSource) async {
+        guard !Task.isCancelled else { return }
+        let token = UUID()
+        generation = token
+        do {
+            let candidate = try await source.load()
+            guard generation == token, !Task.isCancelled else { return }
+            layout = candidate
+            isShipped = source == .shipped
+            rejected = false
+        } catch {
+            if generation == token && !Task.isCancelled { rejected = true }
+        }
+    }
+}

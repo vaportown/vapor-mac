@@ -10,6 +10,7 @@ import VaporUI
 enum ScopedSessionsLaunch: Equatable {
     case choose
     case profile(URL)
+    case layout(profile: URL, document: URL)
     case invalid
 
     init?(arguments: [String]) {
@@ -19,8 +20,13 @@ enum ScopedSessionsLaunch: Equatable {
         switch rest.count {
         case 1: self = .choose
         case 2:
-            guard let path = rest.last, !path.isEmpty, path != "--sessions-view" else { self = .invalid; return }
+            guard let path = rest.last, !path.isEmpty, !path.hasPrefix("--") else { self = .invalid; return }
             self = .profile(URL(fileURLWithPath: path))
+        case 4:
+            let values = Array(rest)
+            guard values[2] == "--layout", !values[1].isEmpty, !values[3].isEmpty,
+                  !values[1].hasPrefix("--"), !values[3].hasPrefix("--") else { self = .invalid; return }
+            self = .layout(profile: URL(fileURLWithPath: values[1]), document: URL(fileURLWithPath: values[3]))
         default: self = .invalid
         }
     }
@@ -29,36 +35,48 @@ enum ScopedSessionsLaunch: Equatable {
 @MainActor
 final class ScopedSessionsWindow: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let profileURL: URL?
+    private let layout: ScopedSessionsLayoutSource
     private var window: NSWindow?
 
-    init(profileURL: URL?) { self.profileURL = profileURL }
+    init(profileURL: URL?, layout: ScopedSessionsLayoutSource) {
+        self.profileURL = profileURL
+        self.layout = layout
+    }
 
     static func run(_ launch: ScopedSessionsLaunch) {
         let url: URL?
+        let layout: ScopedSessionsLayoutSource
         switch launch {
-        case .choose: url = nil
-        case .profile(let file): url = file
+        case .choose:
+            url = nil
+            layout = MainWindowModel.scopedSessionsPresentation(defaults: .standard)
+        case .profile(let file):
+            url = file
+            layout = MainWindowModel.scopedSessionsPresentation(defaults: .standard)
+        case .layout(let profile, let document):
+            url = profile
+            layout = .file(document)
         case .invalid:
-            FileHandle.standardError.write(Data("Usage: Vapor --sessions-view [PROFILE]\n".utf8))
+            FileHandle.standardError.write(Data("Usage: Vapor --sessions-view [PROFILE [--layout DOCUMENT]]\n".utf8))
             exit(64)
         }
         VaporFonts.register()
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        let delegate = ScopedSessionsWindow(profileURL: url)
+        let delegate = ScopedSessionsWindow(profileURL: url, layout: layout)
         app.delegate = delegate
         withExtendedLifetime(delegate) { app.run() }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let window = Self.make(profileURL: profileURL)
+        let window = Self.make(profileURL: profileURL, layout: layout)
         window.delegate = self
         self.window = window
         window.center()
         window.makeKeyAndOrderFront(nil)
     }
 
-    static func make(profileURL: URL?) -> NSWindow {
+    static func make(profileURL: URL?, layout: ScopedSessionsLayoutSource) -> NSWindow {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 580, height: 480),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
@@ -66,7 +84,7 @@ final class ScopedSessionsWindow: NSObject, NSApplicationDelegate, NSWindowDeleg
         window.minSize = NSSize(width: 296, height: 230)
         window.isReleasedWhenClosed = false
         window.isRestorable = false
-        window.contentViewController = NSHostingController(rootView: ScopedSessionsWindowContent(profileURL: profileURL))
+        window.contentViewController = NSHostingController(rootView: ScopedSessionsWindowContent(profileURL: profileURL, layout: layout))
         return window
     }
 
@@ -81,8 +99,12 @@ struct ScopedSessionsWindowContent: View {
         let id = UUID()
     }
     @State private var selected: Selection?
+    let layout: ScopedSessionsLayoutSource
 
-    init(profileURL: URL?) { _selected = State(initialValue: profileURL.map { Selection(url: $0) }) }
+    init(profileURL: URL?, layout: ScopedSessionsLayoutSource = .shipped) {
+        _selected = State(initialValue: profileURL.map { Selection(url: $0) })
+        self.layout = layout
+    }
 
     @concurrent private static func openProfile(_ url: URL, mount: String) async throws -> any ScopedSessionsReading {
         try ScopedSessionsReaders.local(profileURL: url, mount: mount)
@@ -91,7 +113,7 @@ struct ScopedSessionsWindowContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let selected {
-                ScopedSessionsView(scopeID: selected.id) { mount in
+                ScopedSessionsView(scopeID: selected.id, initialLayout: layout) { mount in
                     try await Self.openProfile(selected.url, mount: mount)
                 }
             } else {

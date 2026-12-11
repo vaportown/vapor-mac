@@ -2,73 +2,112 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import SwiftUI
+import UniformTypeIdentifiers
 import VaporMacCore
 
 /// Assign a new scope ID whenever the selected profile, device identity, or account changes.
 @MainActor
 public struct ScopedSessionsView: View {
     let scopeID: UUID
+    let initialLayout: ScopedSessionsLayoutSource
     let open: ScopedSessionsOpener
 
-    public init(scopeID: UUID, open: @escaping ScopedSessionsOpener) {
+    public init(scopeID: UUID, initialLayout: ScopedSessionsLayoutSource = .shipped, open: @escaping ScopedSessionsOpener) {
         self.scopeID = scopeID
+        self.initialLayout = initialLayout
         self.open = open
     }
 
     public var body: some View {
-        ScopedSessionsContent(scope: scopeID, open: open).id(scopeID)
+        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, open: open).id(scopeID)
     }
 }
 
 @MainActor
 private struct ScopedSessionsContent: View {
     @State private var display: ScopedSessionsDisplay
-    @State private var request = UUID()
+    private struct LayoutRequest {
+        let source: ScopedSessionsLayoutSource
+        let id = UUID()
+    }
+
+    @State private var request: UUID?
+    @State private var presentation = ScopedSessionsPresentation()
+    @State private var layoutRequest: LayoutRequest
+    @State private var choosingLayout = false
     @State private var scroll = VaporScrollController()
     @FocusState private var focused: String?
     let open: ScopedSessionsOpener
 
-    init(scope: UUID, open: @escaping ScopedSessionsOpener) {
+    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, open: @escaping ScopedSessionsOpener) {
         _display = State(initialValue: ScopedSessionsDisplay(scope: scope))
+        _layoutRequest = State(initialValue: LayoutRequest(source: initialLayout))
         self.open = open
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Sessions").font(VaporFont.bold(22)).accessibilityAddTraits(.isHeader)
+                Text(presentation.layout?.title ?? "Sessions").font(VaporFont.bold(22)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Refresh") {
                     display.stop()
                     request = UUID()
                 }
                 .buttonStyle(VaporActionButtonStyle(compact: true))
+                .disabled(presentation.layout == nil)
                 .accessibilityIdentifier("scoped-sessions-refresh")
             }
-            switch display.state {
-            case .loading: message("Loading sessions…")
-            case .offline: message("Disconnected")
-            case .unavailable: message("Sessions view unavailable")
-            case .page:
-                if display.rows.isEmpty {
-                    message("No sessions in this view")
-                } else {
-                    rows
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) { referenceActions; Spacer(); pageActions }
-                        VStack(alignment: .leading, spacing: 8) { referenceActions; pageActions }
-                    }
-                    if let status = display.statusMessage {
-                        Text(status).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+            if let layout = presentation.layout {
+                switch display.state {
+                case .loading: message("Loading sessions…")
+                case .offline: message("Disconnected")
+                case .unavailable: message("Sessions view unavailable")
+                case .page:
+                    if display.rows.isEmpty {
+                        message("No sessions in this view")
+                    } else {
+                        rows(layout)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 10) { referenceActions; Spacer(); pageActions }
+                            VStack(alignment: .leading, spacing: 8) { referenceActions; pageActions }
+                        }
+                        if let status = display.statusMessage {
+                            Text(status).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                        }
                     }
                 }
             }
+            if presentation.rejected {
+                Text(presentation.layout == nil ? "Layout unavailable." : "Could not apply this layout.")
+                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                    .accessibilityIdentifier("scoped-sessions-layout-error")
+            }
+            HStack(spacing: 8) {
+                Button("Open layout…") { choosingLayout = true }
+                    .accessibilityIdentifier("scoped-sessions-open-layout")
+                if (presentation.layout != nil && !presentation.isShipped) || presentation.rejected {
+                    Button("Restore shipped layout") { layoutRequest = LayoutRequest(source: .shipped) }
+                        .accessibilityIdentifier("scoped-sessions-restore-layout")
+                }
+            }
+            .buttonStyle(VaporActionButtonStyle(compact: true))
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(VaporTheme.panelBg)
         .foregroundStyle(VaporTheme.ink)
-        .task(id: request) { await display.read(using: open) }
+        .fileImporter(isPresented: $choosingLayout, allowedContentTypes: [.json]) { result in
+            if case .success(let url) = result { layoutRequest = LayoutRequest(source: .file(url)) }
+        }
+        .task(id: layoutRequest.id) {
+            let wasReady = presentation.layout != nil
+            await presentation.replace(with: layoutRequest.source)
+            if !Task.isCancelled, !wasReady, presentation.layout != nil { request = UUID() }
+        }
+        .task(id: request) {
+            if request != nil { await display.read(using: open) }
+        }
         .onDisappear { display.stop() }
     }
 
@@ -77,7 +116,34 @@ private struct ScopedSessionsContent: View {
             .accessibilityIdentifier("scoped-sessions-state")
     }
 
-    private var rows: some View {
+    private func rows(_ layout: ScopedSessionsLayout) -> some View {
+        GeometryReader { proxy in
+            let compact = proxy.size.width < CGFloat(layout.columns.count) * 124
+            VStack(alignment: .leading, spacing: 6) {
+                if !compact {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(layout.columns) { column in
+                            Text(column.label).font(VaporFont.bold(12)).foregroundStyle(VaporTheme.secondaryInk)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                }
+                tableBody(layout, compact: compact)
+            }
+        }
+    }
+
+    private func value(_ column: ScopedSessionsLayout.Column, row: ScopedSessionRow) -> String {
+        switch column.field {
+        case .name: return row.name
+        case .status: return row.mode == .saved ? row.status.displayLabel + " · Saved" : row.status.displayLabel
+        case .project: return row.project ?? "—"
+        }
+    }
+
+    private func tableBody(_ layout: ScopedSessionsLayout, compact: Bool) -> some View {
         VaporSmoothScrollView(controller: scroll) {
             VStack(spacing: 3) {
                 ForEach(display.rows) { row in
@@ -85,11 +151,20 @@ private struct ScopedSessionsContent: View {
                         display.select(row.id)
                         focused = row.id
                     } label: {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(row.name).font(VaporFont.bold(15)).fixedSize(horizontal: false, vertical: true)
-                            Text([row.project, row.status.displayLabel, row.mode == .live ? "Live" : "Saved"]
-                                .compactMap { $0 }.joined(separator: " · "))
-                                .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                        let cells = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+                        cells {
+                            ForEach(layout.columns) { column in
+                                VStack(alignment: .leading, spacing: 1) {
+                                    if compact {
+                                        Text(column.label).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.secondaryInk)
+                                    }
+                                    Text(value(column, row: row))
+                                        .font(column.field == .name ? VaporFont.bold(14) : VaporFont.regular(13))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                         .padding(.horizontal, 10).padding(.vertical, 6)
                         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -99,6 +174,8 @@ private struct ScopedSessionsContent: View {
                     }
                     .buttonStyle(.plain)
                     .focused($focused, equals: row.id)
+                    .accessibilityLabel(Text(verbatim: layout.columns.map { $0.label + ", " + value($0, row: row) }
+                        .joined(separator: ". ")))
                     .accessibilityAddTraits(display.selected == row.id ? [.isSelected] : [])
                     .accessibilityIdentifier("scoped-sessions-row-" + row.id)
                     .background {
