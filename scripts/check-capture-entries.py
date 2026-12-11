@@ -148,7 +148,7 @@ FAMILIES = {
          "Sources/VaporApp/UpdaterDelegate.swift", "Sources/VaporMacCore/Telemetry/TelemetryClient.swift",
          "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift", "Sources/VaporUI/TelemetryController.swift",
          # Composer model and Ultra are device preferences only.
-         "Sources/VaporMacCore/SessionModelChoice.swift",
+         "Sources/VaporMacCore/SessionModelChoice.swift", "Sources/VaporMacCore/NotificationForm.swift",
          # Device-local appearance and typography.
          "Sources/VaporMacCore/VaporAppearance.swift", "Sources/VaporUI/VaporAppearanceModel.swift",
          "Sources/VaporUI/VaporComposerHistory.swift"},
@@ -358,6 +358,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift": {"Self.key"},
     "Sources/VaporUI/TelemetryController.swift": {'"DisableTelemetry"'},
     "Sources/VaporMacCore/SessionModelChoice.swift": {"Self.deviceKey"},
+    "Sources/VaporMacCore/NotificationForm.swift": {"Self.receiptSaltKey"},
     # The palette and light/dark mode, which only change colors.
     "Sources/VaporMacCore/VaporAppearance.swift": {"defaultsKey", "Self.defaultsKey"},
     "Sources/VaporUI/VaporAppearanceModel.swift": {"role.defaultsKey"},

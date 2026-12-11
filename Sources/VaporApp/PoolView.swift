@@ -220,6 +220,10 @@ struct PoolView: View {
                 }
                 // A new Mac's first steps: the service, Rex, then a harness.
                 SetupSection(store: store)
+                if let forms = store.notificationForms {
+                    NeedsYouFormsButton(access: forms).id(Data(forms.host.utf8))
+                        .padding(.horizontal, VaporTheme.horizontalMargin)
+                }
                 // Sessions come first: what needs the person, then what is running.
                 TasksView(
                     store: store,

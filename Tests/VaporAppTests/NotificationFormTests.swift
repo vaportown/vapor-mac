@@ -1,0 +1,182 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import SwiftUI
+import XCTest
+@testable import VaporMacCore
+@testable import VaporUI
+
+private let requestID = "ntf_fixture1"
+private struct FormFixture {
+    static func record(id: String = requestID, generation: Int = 0, resolved: String? = nil,
+                       surface: [String] = [], path: String = "mailbox") throws -> NotificationFormRecord {
+        var json: [String: Any] = ["id": id, "title": "Select a synthetic target", "state": resolved == nil ? "open" : "resolved",
+            "updated": "2026-12-11T00:00:0\(generation).000Z", "session_id": "existing-session", "mission_id": "fixture-mission",
+            "request": ["answer_path": path, "actions": [["id": "choose", "label": "Choose target", "surfaces": surface]],
+                        "answer": ["kind": "choice", "options": ["Storage", "Renderer"]]]]
+        if let resolved { json["resolution"] = ["reason": "answered", "action": "choose", "value": resolved] }
+        return try JSONDecoder().decode(NotificationFormRecord.self, from: JSONSerialization.data(withJSONObject: json))
+    }
+}
+
+private actor FormFixtureHost {
+    var record: NotificationFormRecord
+    var writes: [String] = []
+    var reads = 0
+    var loseBefore = false
+    var loseAfter = false
+    init(_ record: NotificationFormRecord) { self.record = record }
+    func update(_ record: NotificationFormRecord) { self.record = record }
+    func fail(before: Bool) { loseBefore = before; loseAfter = !before }
+    func show(_ id: String) throws -> NotificationFormRecord {
+        reads += 1
+        guard id == record.id else { throw CocoaError(.fileNoSuchFile) }
+        return record
+    }
+    func answer(_ id: String, _ answer: NotificationFormSubmission) throws -> NotificationFormRecord {
+        writes.append(answer.request_id)
+        if loseBefore { loseBefore = false; throw URLError(.timedOut) }
+        if record.state != .resolved, record.updated == answer.seen_updated {
+            record = try FormFixture.record(id: id, resolved: answer.value?.display ?? "")
+        }
+        if loseAfter { loseAfter = false; throw URLError(.networkConnectionLost) }
+        return record
+    }
+    nonisolated func access(surface: String = "mac") -> NotificationFormAccess {
+        NotificationFormAccess(host: "fixture", mountID: "device-" + surface, surface: surface,
+                               show: { try await self.show($0) }, answer: { try await self.answer($0, $1) })
+    }
+}
+
+@MainActor
+final class NotificationFormTests: XCTestCase {
+    func testReenteringSameAuthorizedAnswerAfterRelaunchReusesOnlyItsOriginalID() throws {
+        let suite = "town.vapor.tests.notification-form." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let record = try FormFixture.record()
+        XCTAssertEqual(record.mission_id, "fixture-mission")
+        func reopened(_ mount: String = "mac") -> NotificationFormAccess {
+            NotificationFormAccess(host: "studio", mountID: mount, surface: "mac", receiptKey: NotificationFormAccess.deviceReceiptKey(defaults: defaults),
+                                   show: { _ in throw CocoaError(.fileNoSuchFile) }, answer: { _, _ in throw CocoaError(.fileNoSuchFile) })
+        }
+        func id(_ record: NotificationFormRecord, _ access: NotificationFormAccess, _ option: String = "Storage") throws -> String {
+            try XCTUnwrap(NotificationFormSubmission(record: record, access: access, action: "choose", value: .single(option))).request_id
+        }
+        let original = try id(record, reopened())
+        XCTAssertEqual(try id(record, reopened()), original)
+        XCTAssertNotEqual(try id(record, reopened(), "Renderer"), original)
+        XCTAssertNotEqual(try id(record, reopened("other-device")), original)
+        XCTAssertNotEqual(try id(FormFixture.record(generation: 1), reopened()), original)
+        let persisted = try XCTUnwrap(defaults.persistentDomain(forName: suite))
+        XCTAssertEqual(Set(persisted.keys), ["notificationForm.receiptSalt.v1"])
+        XCTAssertEqual((persisted.values.first as? Data)?.count, 32)
+    }
+
+    func testMountedMacFormReviewsExactMissionThenConfirmsOneAnswer() async throws {
+        let fixture = try FormFixtureHost(FormFixture.record())
+        let root = NotificationFormView(access: fixture.access(), notificationID: requestID)
+            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
+        let rect = NSRect(x: 0, y: 0, width: 395, height: 570)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        let hosting = NSHostingView(rootView: root)
+        window.contentView = hosting
+        hosting.frame = rect
+        defer { window.contentView = nil }
+        func find(_ identifier: String) -> NSObject? {
+            var seen = Set<ObjectIdentifier>()
+            func visit(_ item: NSObject) -> NSObject? {
+                guard seen.count < 512, seen.insert(ObjectIdentifier(item)).inserted else { return nil }
+                if (item as AnyObject).accessibilityIdentifier?() == identifier { return item }
+                for name in ["accessibilityChildrenInNavigationOrder", "accessibilityChildren"] {
+                    let selector = NSSelectorFromString(name)
+                    guard item.responds(to: selector), let children = item.perform(selector)?.takeUnretainedValue() as? NSArray else { continue }
+                    for case let child as NSObject in children { if let found = visit(child) { return found } }
+                }
+                return nil
+            }
+            return visit(hosting)
+        }
+        func wait(_ identifier: String) async throws -> NSObject {
+            let until = ContinuousClock.now + .seconds(4)
+            while ContinuousClock.now < until {
+                hosting.layoutSubtreeIfNeeded()
+                if let node = find(identifier) { return node }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            return try XCTUnwrap(find(identifier), identifier)
+        }
+        for id in ["notification-form-option-0", "notification-form-choose"] {
+            let control = try await wait(id)
+            XCTAssertTrue((control as AnyObject).accessibilityPerformPress?() == true)
+        }
+        let recipient = try await wait("notification-form-recipient")
+        let witness = ["accessibilityLabel", "accessibilityValue"].compactMap { name -> String? in
+            let selector = NSSelectorFromString(name)
+            guard recipient.responds(to: selector) else { return nil }
+            return recipient.perform(selector)?.takeUnretainedValue() as? String
+        }.joined(separator: " ")
+        XCTAssertTrue(witness.contains("fixture-mission"))
+        let before = await fixture.writes
+        XCTAssertEqual(before, [])
+        let confirm = try await wait("notification-form-confirm")
+        XCTAssertTrue((confirm as AnyObject).accessibilityPerformPress?() == true)
+        _ = try await wait("notification-form-disposition")
+        let after = await fixture.writes
+        XCTAssertEqual(after.count, 1)
+    }
+
+    func testTwoDevicesRecoverFirstAnswerAcrossLostReplyWithoutAnotherWrite() async throws {
+        let host = try FormFixtureHost(FormFixture.record())
+        let mac = NotificationFormDisplay(), phone = NotificationFormDisplay()
+        let local = host.access(), paired = host.access(surface: "ios")
+        await mac.read(requestID, access: local)
+        await phone.read(requestID, access: paired)
+        let initial = try XCTUnwrap(mac.record)
+        let first = try XCTUnwrap(NotificationFormSubmission(record: initial, access: local, action: "choose", value: .single("Storage")))
+        let second = try XCTUnwrap(NotificationFormSubmission(record: initial, access: paired, action: "choose", value: .single("Renderer")))
+        await host.fail(before: false)
+        await mac.submit(first, id: requestID, access: local)
+        XCTAssertEqual(mac.phase, .unconfirmed)
+        await mac.retry(requestID, access: local)
+        let before = await host.writes
+        XCTAssertEqual(before, [first.request_id])
+        await phone.submit(second, id: requestID, access: paired)
+        XCTAssertEqual(phone.record?.resolution?.value, .single("Storage"))
+        await mac.read(requestID, access: local)
+        XCTAssertEqual(mac.record?.resolution?.value, .single("Storage"))
+        XCTAssertEqual(mac.phase, .current)
+        await mac.retry(requestID, access: local)
+        let after = await host.writes
+        XCTAssertEqual(after, [first.request_id, second.request_id])
+    }
+
+    func testUncertainAnswerNeedsFreshGenerationAndOriginalIDToRetry() async throws {
+        let host = try FormFixtureHost(FormFixture.record())
+        let access = host.access(), model = NotificationFormDisplay()
+        await model.read(requestID, access: access)
+        let initial = try XCTUnwrap(model.record)
+        let answer = try XCTUnwrap(NotificationFormSubmission(record: initial, access: access, action: "choose", value: .single("Renderer")))
+        await host.fail(before: true)
+        await model.submit(answer, id: requestID, access: access)
+        await model.retry(requestID, access: access)
+        var ids = await host.writes
+        XCTAssertEqual(ids, [answer.request_id])
+        await model.read(requestID, access: access)
+        XCTAssertEqual(model.phase, .retryAvailable)
+        await model.retry(requestID, access: access)
+        ids = await host.writes
+        XCTAssertEqual(ids, [answer.request_id, answer.request_id])
+        XCTAssertEqual(model.record?.state, .resolved)
+
+        await host.update(try FormFixture.record(generation: 1))
+        await model.read(requestID, access: access)
+        await model.submit(answer, id: requestID, access: access)
+        ids = await host.writes
+        XCTAssertEqual(ids.count, 2)
+        XCTAssertTrue(try FormFixture.record(surface: ["ios"]).actions(for: "mac").isEmpty)
+        XCTAssertTrue(try FormFixture.record(path: "keys").actions(for: "mac").isEmpty)
+        XCTAssertNil(NotificationFormSubmission(record: initial, access: access, action: "choose", value: .single("Unlisted")))
+    }
+}
