@@ -100,10 +100,9 @@ struct IOSReviewedSessions: View {
         .background(VaporTheme.panelBg)
         .foregroundStyle(VaporTheme.ink)
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
-        .sheet(item: $pick, onDismiss: { if importTask == nil { currentPick = nil } }) { selected in
-            IOSReviewedDocumentPicker(contentTypes: selected.document == .fuel ? [.json, .data] : [.json]) { file in finish(selected, file: file) }
-                .ignoresSafeArea()
-        }
+        .reviewedDocumentPicker(selection: $pick, contentTypes: { selected in
+            selected.document == .fuel ? [.json, .data] : [.json]
+        }, finish: finish)
         .vaporAppearance()
         .tint(VaporTheme.accent)
         .onAppear {

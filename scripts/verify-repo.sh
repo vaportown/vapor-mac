@@ -92,7 +92,8 @@ screens += list((root / "Sources/VaporIOS").glob("*.swift"))
 screens += [root / "Sources/VaporUI" / name for name in ("VaporForumWorkspaceView.swift", "VaporMissionWorkspace.swift")]
 stock_control = re.compile(r"\b(Menu|NSMenu|NSPopover|Picker|NSPopUpButton|TabView|List|Form|ScrollView)\s*[({]|\.contextMenu\b")
 for swift_file in screens:
-    for number, line in enumerate(swift_file.read_text().splitlines(), 1):
+    source = swift_file.read_text().splitlines()
+    for number, line in enumerate(source, 1):
         code = line.split("//", 1)[0]
         if stock_control.search(code):
             errors.append(f"{swift_file}:{number}: use the shared Vapor control or scroller")
@@ -102,7 +103,13 @@ for swift_file in screens:
             ".sheet(item: $rowMenu, onDismiss: performArchiveAfterMenu) { target in",
             ".sheet(item: Binding(get: { archive.stopOffer(in: store) }, set: { archive.stop = $0 })) { offer in",
         }
-        if ".sheet(" in code and swift_file.name != "OnboardingSignInView.swift" and not session_actions:
+        system_document_picker = (
+            swift_file.name == "IOSReviewedDocumentPicker.swift"
+            and code.strip() == "sheet(item: selection) { selected in"
+            and number < len(source) and source[number].lstrip().startswith("IOSReviewedDocumentPicker")
+        )
+        if (re.search(r"\bsheet\s*\(", code) and swift_file.name != "OnboardingSignInView.swift"
+                and not session_actions and not system_document_picker):
             errors.append(f"{swift_file}:{number}: retain navigation in the responsive surface")
 
 # The hardened app needs both to send Apple events; without them Open in Rex cannot pick a session.
