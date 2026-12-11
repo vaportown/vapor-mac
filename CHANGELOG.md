@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.14
+
+- Install Vapor host 0.7.14 to search saved prompts and read session chapters. Updates use the host’s installation method and preserve running work.
+- Prompt history shows text matches while the Mac prepares similar-wording results. A cold model can finish without delaying the first matching prompts.
+- On a Mac with a compatible local host, Settings can preview and import past prompts for a chosen date range. The preview shows proposed changes and unavailable entries. Reopening Settings shows the result of an import already underway.
+
 ## 0.14.13
 
 - On supported local hosts, choose Include similar wording to search prompt history by both text and meaning. The Mac remembers the choice and shows how it found the results.
