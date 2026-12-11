@@ -14,12 +14,12 @@ final class DaemonFeaturesTests: XCTestCase {
     func testNewDaemonIsGatedOnItsMetaFeatureList() throws {
         let features = try meta("""
         {"host":"mac","features":[{"name":"events","levels":[]},{"name":"rename","levels":[]},{"name":"history-turn-completion-v1","levels":[]},
-         {"name":"local-forum-quotes-v1","levels":[]},{"name":"local-forum-quotes-origin-session-v1","levels":[]}],
+         {"name":"local-forum-quotes-v1","levels":[]},{"name":"local-forum-quotes-origin-session-v1","levels":[]},{"name":"sessions-list-read-v1","levels":[]},{"name":"view-subscriptions-v1","levels":[]}],
          "log":{"id":"l","head":3,"lost":0},"version":"0.8.0","daemonProtocol":{"min":1,"max":1},
          "updatePending":null,"liveSessions":2}
         """)
         XCTAssertEqual(features.features, ["events", "rename", "history-turn-completion-v1",
-                                           "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1"])
+                                           "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1", "sessions-list-read-v1", "view-subscriptions-v1"])
         let set = DaemonCapabilitySet(healthVersion: "0.8.0", features: features)
         for feature in DaemonFeature.allCases { XCTAssertTrue(set.supports(feature), feature.rawValue) }
         XCTAssertFalse(set.needsUpdate)
@@ -31,14 +31,14 @@ final class DaemonFeaturesTests: XCTestCase {
         let quotes = "local-forum-quotes-v1"
         let origin = "local-forum-quotes-origin-session-v1"
         for (version, canUpgrade) in [("0.7.14", true), ("0.7.18", true), ("0.7.19", true),
-                                     ("0.7.20-rc.1", true), ("0.7.20", false), ("0.7.21", false)] {
-            for (features, missing) in [([turn, quotes], "Field"), ([turn, origin], "Field"), ([quotes, origin], "Turn-completion")] {
+                                     ("0.7.20", true), ("0.7.21-rc.1", true), ("0.7.21", false), ("0.7.22", false)] {
+            for (features, missing) in [([turn, quotes], "Field"), ([turn, origin], "Field"), ([quotes, origin], "Turn-completion"), ([turn, quotes, origin], "Reviewed Sessions")] {
                 let partial = DaemonFeatures(version: version, features: features)
                 let set = DaemonCapabilitySet(healthVersion: version, features: partial)
                 XCTAssertEqual(set.needsUpdate, canUpgrade, version)
                 XCTAssertTrue(set.updateMessage?.contains(canUpgrade ? "Update vapord" : missing) == true, version)
             }
-            let complete = DaemonFeatures(version: version, features: [turn, quotes, origin])
+            let complete = DaemonFeatures(version: version, features: [turn, quotes, origin, "sessions-list-read-v1", "view-subscriptions-v1"])
             let backport = DaemonCapabilitySet(healthVersion: version, features: complete)
             XCTAssertFalse(backport.needsUpdate, version)
             XCTAssertNil(backport.updateMessage, version)

@@ -9,6 +9,7 @@ import VaporUI
 struct IOSSettingsView: View {
     let store: IOSPoolStore
     let onRequestPushRegister: () -> Void
+    let openReviewedSessions: () -> Void
     @State private var advancedExpanded = false
     @State private var copiedDiagnostics = false
 
@@ -19,6 +20,8 @@ struct IOSSettingsView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     IOSGroup {
                         IOSActionRow(title: "Connected Macs", chevron: true) { store.selectedTab = .hosts }
+                        IOSRowDivider()
+                        IOSActionRow(title: "Open reviewed Sessions view", chevron: true, action: openReviewedSessions)
                     }
                     IOSGroup(title: "vapor.town account") {
                         IOSValueRow(label: "Email", value: store.accountEmail ?? store.billing?.email ?? "Signed in")
