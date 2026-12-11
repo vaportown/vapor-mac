@@ -142,8 +142,14 @@ struct SessionTableLayout: Equatable {
         }
 
         init?(json: String) {
-            guard json.utf8.prefix(4097).count <= 4096,
-                  let batch = try? JSONSerialization.jsonObject(with: Data(json.utf8)) else { return nil }
+            guard json.utf8.prefix(4097).count <= 4096 else { return nil }
+            let bytes = Data(json.utf8)
+            guard PortableViewJSON.accepts(bytes), let batch = (try? JSONSerialization.jsonObject(with: bytes)) as? [String: Any],
+                  let entries = batch["edits"] as? [[String: String]],
+                  entries.allSatisfy({ entry in
+                      guard let original = entry["label"] else { return true }
+                      return label(original)?.utf8.elementsEqual(original.utf8) == true
+                  }) else { return nil }
             self.init(batch: batch)
             guard !edits.isEmpty else { return nil }
         }

@@ -25,7 +25,15 @@ final class SessionTableProposalTests: XCTestCase {
 
     func testUnsupportedAndUnboundedBatchesCannotChangeTheTable() {
         typealias Proposal = SessionTableLayout.Proposal
-        for invalid in [rename.replacingOccurrences(of: "sessions", with: "secrets"),
+        for invalid in [rename.replacingOccurrences(of: ":1,", with: ":1,\"baseRevision\":2,"),
+                        rename.replacingOccurrences(of: ":1,", with: ":1,\"base\\u0052evision\":2,"),
+                        rename.replacingOccurrences(of: "\"op\":", with: "\"op\":\"hideColumn\",\"op\":"),
+                        rename.replacingOccurrences(of: "\"id\":", with: "\"id\":\"session-name\",\"id\":"),
+                        rename.replacingOccurrences(of: "\"label\":", with: "\"label\":\"First\",\"l\\u0061bel\":"),
+                        rename.replacingOccurrences(of: "Repository", with: " Repository "),
+                        rename.replacingOccurrences(of: "}]}", with: "},]}"),
+                        rename.replacingOccurrences(of: "}]}", with: "}],}"),
+                        rename.replacingOccurrences(of: "sessions", with: "secrets"),
                         rename.replacingOccurrences(of: ":1,", with: ":2,"),
                         rename.replacingOccurrences(of: ":1,", with: ":true,"),
                         rename.replacingOccurrences(of: "renameColumn", with: "runCommand"),
