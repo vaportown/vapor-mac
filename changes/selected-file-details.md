@@ -1,1 +1,0 @@
-Open File details on an attached file to see its type, size and modification date. Files without a content viewer open directly as a card. SQLite files can also show the main file's page size and text encoding.

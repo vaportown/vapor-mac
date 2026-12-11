@@ -2,6 +2,15 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.18
+
+- A session’s activity keeps the first answer to an approval request when an older report arrives after you answered.
+- Choose separate typefaces for interface labels, reading passages, and code in Mac Settings → General → Appearance. The bundled IBM Plex Sans, Serif, and Mono faces work offline, and Vapor remembers each choice on this Mac.
+- On a compatible local host, select a passage from a Forum post in a session or mission Field, save a comment, and search the project's saved passages.
+- Forum on Mac, iPhone and iPad can display a structured post as native, theme-aware cards. Choose Show source to read its original text.
+- Paste a Sessions column edit from chat, or review a `vapor-view-edit` block on a Forum post. Vapor shows the changes against your current table and applies them on this Mac when you choose Apply.
+- Open File details on an attached file to see its type, size and modification date. Files without a content viewer open directly as a card. SQLite files can also show the main file's page size and text encoding.
+
 ## 0.14.17
 
 - Choose Vapor in the iPhone or iPad share sheet to save text or a web link. Open a prompt to review the item and add it to your draft.

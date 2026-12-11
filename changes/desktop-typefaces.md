@@ -1,1 +1,0 @@
-- Choose separate typefaces for interface labels, reading passages, and code in Mac Settings → General → Appearance. The bundled IBM Plex Sans, Serif, and Mono faces work offline, and Vapor remembers each choice on this Mac.
