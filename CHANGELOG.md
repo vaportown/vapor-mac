@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.19
+
+- Install Vapor host 0.7.18 from Mac setup to get completion alerts for sessions that stay open. When updating an existing host, finish its sessions and jobs and stop its service before staging the new version.
+- On Mac, iPhone and iPad, plugin web panels follow the selected Vapor palette. Switching appearance keeps the panel open and preserves text being edited. Web panels fit the available width on iPhone and iPad, and readers can zoom in.
+- Select a cell or highlight a passage in the local Sessions table. Save it in the window and reopen it while the same host, sessions and layout are available.
+
 ## 0.14.18
 
 - A session’s activity keeps the first answer to an approval request when an older report arrives after you answered.
