@@ -119,14 +119,14 @@ final class SelectedAttachmentPreviewTests: XCTestCase {
             let host = NSHostingView(rootView: SelectedAttachmentSheet(attachment: selected, close: {})
                 .environment(\.accessibilityEnabled, true))
             window.contentView = host
-            func find(_ node: AnyObject, _ predicate: (AnyObject) -> Bool) -> AnyObject? {
+            @MainActor func find(_ node: AnyObject, _ predicate: (AnyObject) -> Bool) -> AnyObject? {
                 if predicate(node) { return node }
                 for child in node.accessibilityChildrenInNavigationOrder?() ?? node.accessibilityChildren?() ?? [] {
                     if let match = find(child as AnyObject, predicate) { return match }
                 }
                 return nil
             }
-            func wait(_ predicate: (AnyObject) -> Bool) throws -> AnyObject {
+            @MainActor func wait(_ predicate: (AnyObject) -> Bool) throws -> AnyObject {
                 let end = Date().addingTimeInterval(2)
                 repeat {
                     host.layoutSubtreeIfNeeded()
@@ -135,11 +135,11 @@ final class SelectedAttachmentPreviewTests: XCTestCase {
                 } while Date() < end
                 return try XCTUnwrap(find(host, predicate))
             }
-            func press(_ id: String) throws {
+            @MainActor func press(_ id: String) throws {
                 let button = try wait { $0.accessibilityIdentifier?() == "vapor.attachment.preview." + id }
                 XCTAssertEqual(button.accessibilityPerformPress?(), true)
             }
-            func text(_ value: String) throws {
+            @MainActor func text(_ value: String) throws {
                 _ = try wait { element in
                     if element.accessibilityLabel?() == value { return true }
                     guard let object = element as? NSObject, object.responds(to: NSSelectorFromString("accessibilityValue")) else { return false }
