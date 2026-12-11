@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.21
+
+- Open a reviewed Sessions view in a separate Mac window with `Vapor --sessions-view [PROFILE [--layout DOCUMENT]]`. It uses your existing table headings and hidden columns. Managed setup installs host 0.7.21 for these views. Open a portable layout or restore the shipped table. Save a row reference and reopen the same revision after it moves to another page, while access is current. On a signed-in paired iPhone, open the reviewed Sessions view, import a portable layout through Files, and reconnect after going offline.
+
 ## 0.14.20
 
 - In a session’s Field, filter saved Forum passages to those captured from that session. The project-wide search still includes passages saved from other sessions.
