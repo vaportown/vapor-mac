@@ -12,21 +12,24 @@ public struct ScopedSessionsView: View {
     let initialLayout: ScopedSessionsLayoutSource
     let layoutPicker: ScopedSessionsLayoutPicker?
     let openFuel: ScopedFuelOpener?
+    let disclosure: ScopedFuelDisclosure?
     let field: ScopedFuelField?
     let open: ScopedSessionsOpener
 
     public init(scopeID: UUID, initialLayout: ScopedSessionsLayoutSource = .shipped,
-                layoutPicker: ScopedSessionsLayoutPicker? = nil, openFuel: ScopedFuelOpener? = nil, field: ScopedFuelField? = nil, open: @escaping ScopedSessionsOpener) {
+                layoutPicker: ScopedSessionsLayoutPicker? = nil, openFuel: ScopedFuelOpener? = nil, field: ScopedFuelField? = nil, disclosure: ScopedFuelDisclosure? = nil,
+                open: @escaping ScopedSessionsOpener) {
         self.scopeID = scopeID
         self.initialLayout = initialLayout
         self.layoutPicker = layoutPicker
         self.openFuel = openFuel
+        self.disclosure = disclosure
         self.field = field
         self.open = open
     }
 
     public var body: some View {
-        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, layoutPicker: layoutPicker, openFuel: openFuel, field: field, open: open).id(scopeID)
+        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, layoutPicker: layoutPicker, openFuel: openFuel, field: field, disclosure: disclosure, open: open).id(scopeID)
     }
 }
 
@@ -64,16 +67,19 @@ private struct ScopedSessionsContent: View {
     private let initialLayout: ScopedSessionsLayoutSource
     private let layoutPicker: ScopedSessionsLayoutPicker?
     private let openFuel: ScopedFuelOpener?
+    private let disclosure: ScopedFuelDisclosure?
     private let field: ScopedFuelField?
     @State private var scroll = VaporScrollController()
     @FocusState private var focused: String?
     let open: ScopedSessionsOpener
 
-    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, layoutPicker: ScopedSessionsLayoutPicker?, openFuel: ScopedFuelOpener?, field: ScopedFuelField?, open: @escaping ScopedSessionsOpener) {
+    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, layoutPicker: ScopedSessionsLayoutPicker?, openFuel: ScopedFuelOpener?, field: ScopedFuelField?, disclosure: ScopedFuelDisclosure?,
+         open: @escaping ScopedSessionsOpener) {
         self.scope = scope
         self.initialLayout = initialLayout
         self.layoutPicker = layoutPicker
         self.openFuel = openFuel
+        self.disclosure = disclosure
         self.field = field
         _display = State(initialValue: ScopedSessionsDisplay(scope: scope))
         _layoutRequest = State(initialValue: LayoutRequest(source: initialLayout))
@@ -82,7 +88,7 @@ private struct ScopedSessionsContent: View {
 
     var body: some View {
         if activeFuel, let openFuel, let layout = presentation.layout {
-            ScopedFuelView(instance: scope, revision: layout.revision, open: openFuel, field: field) {
+            ScopedFuelView(instance: scope, revision: layout.revision, open: openFuel, field: field, disclosure: disclosure) {
                 activeFuel = false
                 request = UUID()
             }

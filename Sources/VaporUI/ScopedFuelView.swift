@@ -12,6 +12,7 @@ public struct ScopedFuelView: View {
     let instance: UUID
     let revision: UInt64
     let open: ScopedFuelOpener?
+    let disclosure: ScopedFuelDisclosure?
     let field: ScopedFuelField?
     let chooseSource: (() -> Void)?
     let restore: (() -> Void)?
@@ -21,24 +22,27 @@ public struct ScopedFuelView: View {
         let revision: UInt64
         let reader: UUID?
         let field: UUID?
+        let disclosure: UUID?
     }
 
-    init(instance: UUID, revision: UInt64, open: @escaping ScopedFuelOpener, field: ScopedFuelField?, restore: @escaping () -> Void) {
+    init(instance: UUID, revision: UInt64, open: @escaping ScopedFuelOpener, field: ScopedFuelField?, disclosure: ScopedFuelDisclosure?, restore: @escaping () -> Void) {
         chooseSource = nil
         initialReader = nil
         self.instance = instance
         self.revision = revision
         self.open = open
+        self.disclosure = disclosure
         self.field = field
         self.restore = restore
     }
 
     /// Embed a reviewed reader in another native panel. Without an independently supplied
     /// local-person capability, the panel can only select and describe the approved points.
-    public init(approvedReader: ScopedFuelReader, instance: UUID, revision: UInt64, field: ScopedFuelField? = nil) {
+    public init(approvedReader: ScopedFuelReader, instance: UUID, revision: UInt64, field: ScopedFuelField? = nil, disclosure: ScopedFuelDisclosure? = nil) {
         self.instance = instance
         self.revision = revision
         open = nil
+        self.disclosure = disclosure
         self.field = field
         restore = nil
         chooseSource = nil
@@ -55,11 +59,13 @@ public struct ScopedFuelView: View {
         initialReader = approvedReader
         open = nil
         field = nil
+        disclosure = nil
     }
 
     public var body: some View {
-        ScopedFuelContent(instance: instance, revision: revision, open: open, field: field, chooseSource: chooseSource, restore: restore, reader: initialReader)
-            .id(Mount(instance: instance, revision: revision, reader: initialReader?.mountID, field: field?.mountID))
+        ScopedFuelContent(instance: instance, revision: revision, open: open, field: field, disclosure: disclosure, chooseSource: chooseSource,
+                          restore: restore, reader: initialReader)
+            .id(Mount(instance: instance, revision: revision, reader: initialReader?.mountID, field: field?.mountID, disclosure: disclosure?.mountID))
     }
 }
 
@@ -68,6 +74,7 @@ private struct ScopedFuelContent: View {
     let instance: UUID
     let revision: UInt64
     let open: ScopedFuelOpener?
+    let disclosure: ScopedFuelDisclosure?
     let field: ScopedFuelField?
     let restore: (() -> Void)?
     let chooseSource: (() -> Void)?
@@ -86,10 +93,12 @@ private struct ScopedFuelContent: View {
     @State private var work: Task<Void, Never>?
     @Environment(\.scenePhase) private var scene
 
-    init(instance: UUID, revision: UInt64, open: ScopedFuelOpener?, field: ScopedFuelField?, chooseSource: (() -> Void)?, restore: (() -> Void)?, reader: ScopedFuelReader?) {
+    init(instance: UUID, revision: UInt64, open: ScopedFuelOpener?, field: ScopedFuelField?, disclosure: ScopedFuelDisclosure?,
+         chooseSource: (() -> Void)?, restore: (() -> Void)?, reader: ScopedFuelReader?) {
         self.instance = instance
         self.revision = revision
         self.open = open
+        self.disclosure = disclosure
         self.field = field
         self.restore = restore
         self.chooseSource = chooseSource
@@ -128,6 +137,10 @@ private struct ScopedFuelContent: View {
                 }
                 if display.selectedPoint != nil || display.saveState == .uncertain || display.saveState == .checking {
                     fieldActions
+                    if let disclosure, let reader, reader.usesManagedLocalHost, let point = display.selectedPoint {
+                        ScopedFuelDisclosureView(access: disclosure, source: reader.source, mark: point)
+                            .id([point.id, point.revision])
+                    }
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
         }
