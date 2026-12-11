@@ -861,6 +861,7 @@ enum SnapshotRenderer {
     ) -> some View {
         RootPopoverView(
             store: store,
+            keepAwake: KeepAwakeController(defaults: nil),
             overlayCoordinator: overlayCoordinator,
             addAccountInitialLabel: addAccountInitialLabel
         )

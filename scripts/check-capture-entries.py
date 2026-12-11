@@ -150,6 +150,8 @@ FAMILIES = {
          "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift", "Sources/VaporUI/TelemetryController.swift",
          # Composer model and Ultra are device preferences only.
          "Sources/VaporMacCore/SessionModelChoice.swift",
+         # The menu bar switch controls only the Mac idle-system sleep assertion.
+         "Sources/VaporApp/KeepAwakeController.swift",
          # Device-local appearance and typography.
          "Sources/VaporMacCore/VaporAppearance.swift", "Sources/VaporUI/VaporAppearanceModel.swift",
          "Sources/VaporUI/VaporComposerHistory.swift"},
@@ -344,6 +346,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/MainWindow/WindowDragArea.swift": {'"AppleActionOnDoubleClick"'},
     "Sources/VaporApp/NotificationLaunch.swift": {"key"},
     "Sources/VaporApp/OnboardingWindow.swift": {"OnboardingPolicy.completedKey"},
+    "Sources/VaporApp/KeepAwakeController.swift": {"preferenceKey"},
     "Sources/VaporApp/PanelShortcutController.swift": {"PanelShortcutSetting.defaultsKey"},
     PERMISSIONS: {"Self.automationKey"},
     "Sources/VaporApp/PoolStore+Identity.swift": {"Self.rememberedEmailsKey"},

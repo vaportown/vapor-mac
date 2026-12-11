@@ -1,0 +1,1 @@
+- Vapor keeps your Mac awake by default while it runs. You can turn off Keep awake in the menu bar panel. Your display can still sleep.
