@@ -102,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var isClosingPanel = false
     private var mainWindowController: MainWindowController?
     private var mainWindowDriver: MainWindowDriver?
+    private var publicWorkflowWindow: NSWindow?
     private var readyForPageLinks = false
     private var pendingPageLink: WorkspacePageLink?
     private var openPageTask: Task<Void, Never>?
@@ -132,6 +133,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     static func main() {
+        if CommandLine.arguments.dropFirst().first == "--workflow" {
+            guard CommandLine.arguments.count == 3 else {
+                FileHandle.standardError.write(Data("Usage: Vapor --workflow LINK\n".utf8))
+                exit(64)
+            }
+            PublicWorkflowWindow.run(reference: CommandLine.arguments[2])
+            return
+        }
         if let launch = ScopedSessionsLaunch(arguments: CommandLine.arguments) {
             ScopedSessionsWindow.run(launch)
             return
@@ -211,6 +220,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        if let url = urls.last, PublicWorkflowSelection.isReference(url) {
+            publicWorkflowWindow?.close()
+            let window = PublicWorkflowWindow.make(reference: url.absoluteString)
+            publicWorkflowWindow = window
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
         guard let link = urls.last.flatMap(WorkspacePageLink.init) else { return }
         if readyForPageLinks { openPage(link) } else { pendingPageLink = link }
     }

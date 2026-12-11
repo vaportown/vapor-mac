@@ -171,6 +171,7 @@ struct FieldPassageContext: View {
             }
             if current, let range {
                 Text(verbatim: post.authorLabel).font(VaporFont.bold(12))
+                PublicWorkflowLinks(text: quote.text)
                 VaporSelectablePassage(bodyText: post.bodyMd, label: "Forum post passage", initialRange: range, selected: .constant(range))
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(VaporTheme.panelBg)
             } else if unavailable {
