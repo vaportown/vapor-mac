@@ -1,0 +1,1 @@
+- After Vapor reopens, answering a session’s question also clears its earlier Mac notification. Other open questions keep their notifications.
