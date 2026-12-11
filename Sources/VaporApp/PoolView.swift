@@ -130,7 +130,9 @@ struct PoolView: View {
             VaporHairline()
 
             // spec[ref ui.surfaces.shared]
-            let enabled = Binding(get: { keepAwake.isEnabled }, set: keepAwake.setEnabled)
+            let enabled = Binding(
+                get: { keepAwake.isEnabled },
+                set: { keepAwake.setEnabled($0) })
             Toggle(isOn: enabled) {
                 HStack(spacing: 8) {
                     Text("Keep awake")
