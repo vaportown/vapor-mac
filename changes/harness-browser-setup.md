@@ -1,1 +1,1 @@
-Harness settings now open the selected Claude account’s optional browser sign-in. When Vapor Browser needs setup, the same row opens its settings.
+Harness settings now show the optional claude.ai sign-in used for reset checks. When Vapor Browser needs setup, the same row opens its settings.
