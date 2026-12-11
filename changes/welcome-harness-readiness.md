@@ -1,1 +1,0 @@
-- Welcome shows how many harnesses on this Mac are ready to use and opens Harnesses when one needs attention.
