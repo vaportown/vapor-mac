@@ -1,0 +1,1 @@
+- Opening Vapor repairs its local plugin manifests without restarting the host or interrupting sessions.
