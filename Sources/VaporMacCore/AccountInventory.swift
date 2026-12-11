@@ -86,6 +86,11 @@ public enum AccountAvailability {
         }
     }
 
+    /// Host-reported availability after applying the current ordinary usage window.
+    public static func isReady(_ account: AccountRecord, now: UInt64) -> Bool {
+        account.readiness.isReady && !ordinaryQuotaExhausted(account, now: now)
+    }
+
     public static func ordinaryQuotaExhausted(_ account: AccountRecord, now: UInt64) -> Bool {
         guard account.provider == .codex || account.provider == .claude,
               let usage = account.usage, usage.observedAtSecs <= now, now - usage.observedAtSecs <= 900 else { return false }
