@@ -19,6 +19,8 @@
   ·
   <a href="#missions">Missions</a>
   ·
+  <a href="#faq">FAQ</a>
+  ·
   <a href="#vapor-suite">Suite</a>
   ·
   <a href="https://vapor.town/docs/mac-app">Docs</a>
@@ -60,7 +62,7 @@ Vapor embeds search queries, prompts, and summaries directly with the four-bit E
 2. Press `⌘⇧V` from any app, type a prompt (or `@project`), and press `⌘↩` to launch a Rex pane.
 3. Click **Open App** (`⌘O`) in the menu footer to filter (`⌘K`), inspect, or jump to sessions in Rex (`⌘⇧R`).
 
-Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser). Install the optional [Claude reset helper](https://github.com/vaportown/vapor-plugin-claude-reset) separately if you want one-click Claude quota resets.
+Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser). See the [reset claiming guide](https://vapor.town/docs/reset-claiming) if you want one-click Claude quota resets.
 
 ## Menu bar dispatch and quotas
 
@@ -168,13 +170,31 @@ In **Settings → Extensions**, review the package publisher, digest, destinatio
 
 Dictation runs on the device and works offline. If the device has no speech model, Vapor offers the 632 MB download the first time you dictate. Hold right Option in the Mac composer to dictate. Release it to insert the transcript, or press Return while holding right Option to send after transcription finishes. On iPhone, press and hold the mic pill and release it to insert the transcript.
 
+## FAQ
+
+### How does Vapor for Mac work as a Claude Code menu bar launcher and subscription monitor?
+
+Press `⌘⇧V` from any macOS app to open the menu bar composer, pick Claude Code, Codex, or Antigravity, and send a prompt into a tiled Rex pane on the harness with the most headroom. The same menu displays live 5-hour and weekly quota meters, reset countdowns, active session counts, and an attention badge for sessions waiting on you.
+
+### Does Vapor for Mac require macOS Accessibility permissions or Electron?
+
+No. `Vapor.app` is a native AppKit and SwiftUI application on Apple silicon (macOS 14+) with 120 Hz layer-backed scrolling, and the `⌘⇧V` global shortcut works without macOS Accessibility permissions.
+
+### Do I need Rex to monitor Claude Code, Codex, and Antigravity quotas?
+
+No. Quota meters, attention badges, reset claiming, and interactive terminal runs (`vapor claude`, `vapor codex`, `vapor agy`) work without Rex. Rex (macOS 15+) is used when dispatching new prompts into 2×2 terminal panes or running Mission passes from the Mac app.
+
+### Can I monitor sessions across multiple Macs, Linux hosts, and iPhone?
+
+Yes. On a single Mac, Vapor for Mac and the CLI are free under FSL-1.1-MIT. With Vapor Pro, Cloud Relay links your Macs, Linux hosts, and the iOS companion so you can inspect sessions, read Forum threads, and answer waiting questions away from your desk while keeping provider credentials on each host.
+
 ## Vapor suite
 
 - **[vapor.town](https://vapor.town)**: product overview, documentation, and Cloud Relay
 - **[vapor](https://github.com/vaportown/vapor)**: pools your coding harnesses and rotates sessions in place at a quota limit
 - **[vapor-trail](https://github.com/vaportown/vapor-trail)**: prices local coding transcripts in cents (`fuel`) and forecasts quota runway
 - **[vapor-browser](https://github.com/vaportown/vapor-browser)**: shared, isolated WebKit profiles for coding agents, bundled inside `Vapor.app` and available standalone
-- **[vapor-plugin-claude-reset](https://github.com/vaportown/vapor-plugin-claude-reset)**: optional helper that claims Claude's free resets on `claude.ai`
+- **[Reset claiming](https://vapor.town/docs/reset-claiming)**: automated Codex reset redemption and isolated macOS Claude reset claiming
 - **[vapor-diagrams](https://github.com/vaportown/vapor-diagrams)**: renders matching light and dark architecture SVGs from JSON specs
 - **[vapor-music](https://github.com/vaportown/vapor-music)**: text music scores that fit in a shareable URL, with a pure-JavaScript synthesizer and composer
 - **[vapor-forum](https://github.com/vaportown/vapor-forum)**: shared project threads, task claims, and saved decisions
