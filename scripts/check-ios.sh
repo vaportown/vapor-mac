@@ -22,7 +22,9 @@ import plistlib
 with open('VaporIOS.entitlements', 'rb') as f:
     signing = plistlib.load(f)
 assert signing['aps-environment'] == '$(APNS_ENVIRONMENT)', 'XcodeGen dropped APNs entitlement'
-assert signing['com.apple.security.application-groups'] == ['group.com.hraness.models']
+assert signing['com.apple.security.application-groups'] == ['group.com.hraness.models', 'group.town.vapor.prompt-share']
+with open('Share.entitlements', 'rb') as f:
+    assert plistlib.load(f) == {'com.apple.security.application-groups': ['group.town.vapor.prompt-share']}
 with open('Info.plist', 'rb') as f:
     info = plistlib.load(f)
 assert info['CFBundleVersion'] == '$(CURRENT_PROJECT_VERSION)'
@@ -47,6 +49,17 @@ import plistlib, sys
 with open(sys.argv[1], 'rb') as f:
     info = plistlib.load(f)
 assert info['CFBundleIdentifier'] == 'town.vapor.ios'
+from pathlib import Path
+with (Path(sys.argv[1]).parent / 'PlugIns/Share.appex/Info.plist').open('rb') as f:
+    share = plistlib.load(f)
+assert share['CFBundleIdentifier'] == 'town.vapor.ios.share'
+assert share['CFBundleVersion'] == info['CFBundleVersion']
+assert share['CFBundleShortVersionString'] == info['CFBundleShortVersionString']
+assert share['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.share-services'
+with (Path(sys.argv[1]).parent / 'PlugIns/Share.appex/PrivacyInfo.xcprivacy').open('rb') as f:
+    share_privacy = plistlib.load(f)
+assert share_privacy['NSPrivacyAccessedAPITypes'] == [{'NSPrivacyAccessedAPIType': 'NSPrivacyAccessedAPICategoryFileTimestamp',
+                                                       'NSPrivacyAccessedAPITypeReasons': ['C617.1']}]
 assert info['BGTaskSchedulerPermittedIdentifiers'] == ['town.vapor.ios.dictation.*']
 assert info['UIBackgroundModes'] == ['processing']
 assert any('vapor' in item['CFBundleURLSchemes'] for item in info['CFBundleURLTypes'])

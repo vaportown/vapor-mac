@@ -82,6 +82,10 @@ PY
 xcrun simctl boot "$TASK_DEVICE"
 xcrun simctl bootstatus "$TASK_DEVICE" -b
 xcrun simctl status_bar "$TASK_DEVICE" override --time '9:41' --batteryState charged --batteryLevel 100
+if [[ "${1:-}" == "share" ]]; then
+    python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR"
+    exit 0
+fi
 xcrun simctl install "$TASK_DEVICE" "$APP_PATH"
 APP_DATA="$(xcrun simctl get_app_container "$TASK_DEVICE" "$BUNDLE_ID" data)"
 CHECKPOINT="$APP_DATA/Documents/preview-checkpoint.json"

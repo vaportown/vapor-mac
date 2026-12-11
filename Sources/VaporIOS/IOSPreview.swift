@@ -31,6 +31,10 @@ enum IOSPreviewScenario: String, CaseIterable {
         ProcessInfo.processInfo.environment["VAPOR_IOS_DRAFT_TEST_ID"].flatMap(UUID.init(uuidString:))
     }
 
+    static var shareTestID: UUID? {
+        ProcessInfo.processInfo.environment["VAPOR_IOS_SAMPLE_SHARE"] == "1" ? draftTestID : nil
+    }
+
     static var current: IOSPreviewScenario? {
         ProcessInfo.processInfo.environment["VAPOR_IOS_PREVIEW_SCENARIO"].flatMap(Self.init(rawValue:))
     }

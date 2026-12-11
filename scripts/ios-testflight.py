@@ -12,11 +12,13 @@ Needs ASC_KEY_ID, ASC_ISSUER_ID, and the key as ASC_KEY_P8_BASE64 (CI) or ASC_KE
 Connect commands. A key given in base64 lives in a private temporary file for this process only. Nothing here prints it.
 """
 import argparse, atexit, base64, datetime, json, os, plistlib, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+from pathlib import Path
 
 from xml.parsers.expat import ExpatError
 
 BUNDLE_ID = "town.vapor.ios"
 APP_GROUP = "group.com.hraness.models"
+SHARE_GROUP = "group.town.vapor.prompt-share"
 API = "https://api.appstoreconnect.apple.com"
 
 
@@ -321,14 +323,18 @@ def preflight(args):
 
 
 def entitlements(args):
-    out = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", args.app], capture_output=True, check=True).stdout
-    signed = plistlib.loads(out[out.index(b"<?xml"):])
-    if signed.get("aps-environment") != "production":
-        sys.exit(f"::error::aps-environment is {signed.get('aps-environment')!r}, not 'production'.")
-    if signed.get("com.apple.security.application-groups") != [APP_GROUP]:
-        sys.exit(f"::error::The App Group entitlement is {signed.get('com.apple.security.application-groups')!r}.")
-    subprocess.run(["codesign", "--verify", "--strict", args.app], check=True)
-    print("Entitlements recorded: production push and the shared model App Group.")
+    app = Path(args.app)
+    for bundle, expected, identifier in [
+        (app / "PlugIns/Share.appex", {"com.apple.security.application-groups": [SHARE_GROUP]}, BUNDLE_ID + ".share"),
+        (app, {"com.apple.security.application-groups": [APP_GROUP, SHARE_GROUP],
+               "aps-environment": "production"}, BUNDLE_ID),
+    ]:
+        info = plistlib.loads((bundle / "Info.plist").read_bytes())
+        out = subprocess.run(["codesign", "-d", "--entitlements", "-", "--xml", bundle], capture_output=True, check=True).stdout
+        if info["CFBundleIdentifier"] != identifier or plistlib.loads(out[out.index(b"<?xml"):]) != expected:
+            sys.exit(f"::error::Unexpected archive identity or entitlements for {identifier}.")
+        subprocess.run(["codesign", "--verify", "--strict", bundle], check=True)
+        print(f"Verified archived identity and entitlements for {identifier}.")
 
 
 def processed(args):

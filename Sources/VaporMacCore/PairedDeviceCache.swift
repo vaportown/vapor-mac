@@ -33,6 +33,9 @@ public struct PairedDeviceCache: Sendable {
         return directory.appendingPathComponent(digest)
     }
 
+    /// An opaque destination for staged device shares. It grants no access to the draft key.
+    var shareDestination: String { url("inbound-share-destination").lastPathComponent }
+
     public func save<Value: Encodable & Sendable>(_ value: Value, name: String) {
         Self.io.async { try? write(value, name: name) }
     }

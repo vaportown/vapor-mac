@@ -19,6 +19,8 @@ private struct DraftEntries: Codable, Sendable {
     var recoveryStart: Int?
     // The first body in a backspace run, including a run interrupted by a relaunch.
     var beforeDeletion: PromptDraftBody?
+    // Present between the durable append and acknowledgement of the staged item.
+    var appliedShareID: UUID?
     static let byteLimit = 4 * 1024 * 1024
 
     /// Keep the current writing, the last cleared writing and the start of a
@@ -34,7 +36,8 @@ private struct DraftEntries: Codable, Sendable {
         func snapshot() -> Self {
             let order = kept.sorted()
             return Self(body: body, cleared: order.map { cleared[$0] },
-                        recoveryStart: anchor.flatMap { order.firstIndex(of: $0) }, beforeDeletion: beforeDeletion)
+                        recoveryStart: anchor.flatMap { order.firstIndex(of: $0) }, beforeDeletion: beforeDeletion,
+                        appliedShareID: appliedShareID)
         }
         let result = snapshot()
         let required = try encoder.encode(result)
@@ -138,6 +141,8 @@ public final class CurrentPromptDraft {
     private var entries = DraftEntries()
     @ObservationIgnored private var writer: DraftWriter?
     public private(set) var storageUnavailable = false
+    public private(set) var shareDestination: String?
+    public var appliedShareID: UUID? { entries.appliedShareID }
     /// Changes with every edit, including another edit back to identical text.
     public private(set) var revision: UInt64 = 0
     public private(set) var lastDictation: UUID?
@@ -163,6 +168,7 @@ public final class CurrentPromptDraft {
                   directory: base.appendingPathComponent("Vapor/PromptDrafts", isDirectory: true),
                   domain: "town.vapor.prompt-draft.v1") {
             open(.paired(cache))
+            if writer != nil { shareDestination = cache.shareDestination }
         }
     }
     #endif
@@ -237,6 +243,32 @@ public final class CurrentPromptDraft {
         entries.beforeDeletion = nil
         entries.body = submitted
         lastDictation = nil
+        persist()
+    }
+
+    /// The staged item remains available until this exact edit is saved. Repeating an
+    /// interrupted transfer preserves any writing entered after the first append.
+    @discardableResult
+    public func appendSharedText(_ text: String, id: UUID) -> Bool {
+        guard writer != nil, !text.isEmpty else { return false }
+        guard entries.appliedShareID == nil || entries.appliedShareID == id else { return false }
+        if entries.appliedShareID != id {
+            entries.recoveryStart = nil
+            entries.beforeDeletion = nil
+            lastDictation = nil
+            if !body.isEmpty, entries.cleared.last != body { entries.cleared.append(body) }
+            if !entries.body.text.isEmpty { entries.body.text += "\n\n" }
+            entries.body.text += text
+            entries.appliedShareID = id
+        }
+        persist()
+        return flush()
+    }
+
+    /// Call after the staging file has been removed. Its identifier has no further use.
+    public func acknowledgeSharedText(id: UUID) {
+        guard entries.appliedShareID == id else { return }
+        entries.appliedShareID = nil
         persist()
     }
 
