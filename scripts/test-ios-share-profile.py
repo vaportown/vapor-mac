@@ -14,6 +14,7 @@ import runpy
 import sys
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -241,6 +242,24 @@ class DistributionProfileTests(unittest.TestCase):
                                             ([b"used"], "A1", "A1,"), ([b"used"], "A1", "GG")]:
                 with self.subTest(certs=certs, expected=expected, allowed=allowed), self.assertRaises(ValueError):
                     check({"DeveloperCertificates": certs}, b"used", "A1", expected, allowed)
+
+    def test_only_apple_managed_certificate_metadata_type_error_is_optional(self):
+        helper = runpy.run_path(str(Path(__file__).with_name("ios-testflight.py")))["api"]
+        detail = b'{"errors":[{"code":"ENTITY_ERROR","detail":"The Certificate type is not valid."}]}'
+        for path, method, optional, message, ignored in [
+            ("/v1/certificates/APPLESIGN1?fields=test", "GET", True, detail, True),
+            ("/v1/certificates/APPLESIGN1", "GET", False, detail, False),
+            ("/v1/certificates/APPLESIGN1", "GET", True, b'{"errors":[]}', False),
+            ("/v1/certificates/APPLESIGN1", "GET", True, b'{"errors":[{"code":"FORBIDDEN"}]}', False),
+            ("/v1/profiles", "POST", True, detail, False),
+        ]:
+            error = HTTPError("https://api.example.invalid", 409, "Conflict", {}, io.BytesIO(message))
+            with self.subTest(path=path, method=method, optional=optional, message=message), patch.dict(helper.__globals__, {"token": lambda: "fixture"}), patch("urllib.request.urlopen", side_effect=error):
+                if ignored:
+                    self.assertIsNone(helper(path, method, missing_ok=optional))
+                else:
+                    with self.assertRaises(SystemExit):
+                        helper(path, method, missing_ok=optional)
 
     def test_explicit_profile_issue_only_posts_once_and_verifies_exact_bundle_and_certificate(self):
         module = runpy.run_path(str(Path(__file__).with_name("ios-profile-issuance.py")))
