@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.15
+
+- Search queries, prompts, and summaries go directly to the installed embedding model, even when a local worker handles other inference.
+
 ## 0.14.14
 
 - Install Vapor host 0.7.14 to search saved prompts and read session chapters. Updates use the host’s installation method and preserve running work.
