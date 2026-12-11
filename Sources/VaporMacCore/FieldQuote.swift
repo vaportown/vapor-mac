@@ -12,7 +12,7 @@ public struct FieldQuoteSource: Encodable, Equatable, Sendable {
     }
 
     public init?(post: ForumPost, subject: FieldSubject) {
-        guard let host = subject.host, !host.isEmpty, post.project == subject.project,
+        guard let host = subject.host, !host.isEmpty, post.project.utf8.elementsEqual(subject.project.utf8),
               ForumPostReference.accepts(post.id), ForumPostReference.accepts(post.threadId),
               !post.bodyMd.isEmpty, post.bodyMd.utf8.count <= 256 * 1024 else { return nil }
         hostId = host
@@ -106,13 +106,18 @@ public struct FieldQuotePage: Decodable, Sendable {
     public let nextBefore: Int64?
     enum CodingKeys: String, CodingKey { case items, nextBefore = "next_before" }
 
-    public static func read(_ data: Data, subject: FieldSubject, before: Int64?) throws -> Self {
+    public static func read(_ data: Data, subject: FieldSubject, before: Int64?, fromThisSession: Bool = false) throws -> Self {
         let page = try JSONDecoder().decode(Self.self, from: data)
-        guard page.items.count <= 16, Set(page.items.map(\.id)).count == page.items.count,
+        guard (!fromThisSession || subject.kind == .session), page.items.count <= 16, Set(page.items.map(\.id)).count == page.items.count,
               page.nextBefore.map({ $0 > 0 && $0 < (before ?? Int64.max) }) ?? true,
               page.items.allSatisfy({ quote in
                   let item = quote.selection
-                  return item.hostId == subject.host && item.project == subject.project
+                  if fromThisSession {
+                      guard let field = item.surface.field, field.kind == "session",
+                            field.id.utf8.elementsEqual(subject.id.utf8) else { return false }
+                  }
+                  return subject.host.map { item.hostId.utf8.elementsEqual($0.utf8) } == true
+                      && item.project.utf8.elementsEqual(subject.project.utf8)
                       && ForumPostReference.accepts(item.postId) && ForumPostReference.accepts(item.threadId)
                       && item.requestId.utf8.count == 32 && item.requestId.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
                       && (0..<(256 * 1024)).contains(item.startUTF8)

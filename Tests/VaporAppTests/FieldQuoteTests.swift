@@ -49,9 +49,39 @@ final class FieldQuoteTests: XCTestCase {
         XCTAssertThrowsError(try FieldQuotePage.read(data, subject: elsewhere, before: nil))
     }
 
+    func testScopedReadRequiresExactSessionOriginAndHostBytes() throws {
+        let origin = FieldSubject(kind: .session, id: "café", host: "dêsk", project: "books")
+        let source = try XCTUnwrap(FieldQuoteSource(post: post(), subject: origin))
+        let selected = try XCTUnwrap(FieldQuoteSelection.make(post: post(), subject: origin,
+            range: (body as NSString).range(of: "café"), comment: "", requestId: UUID(), source: source, revision: revision))
+        var selection = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(selected)) as? [String: Any])
+        func page() throws -> Data {
+            try JSONSerialization.data(withJSONObject: ["items": [["selection": selection, "text": "café"]]])
+        }
+        XCTAssertEqual(try FieldQuotePage.read(page(), subject: origin, before: nil, fromThisSession: true).items.count, 1)
+        let equivalentID = FieldSubject(kind: .session, id: "cafe\u{301}", host: origin.host, project: origin.project)
+        let otherProject = FieldSubject(kind: .session, id: origin.id, host: origin.host, project: "maps")
+        XCTAssertFalse(FieldForumReading(origin, mode: nil).matches(equivalentID, mode: nil))
+        XCTAssertThrowsError(try FieldQuotePage.read(page(), subject: equivalentID, before: nil, fromThisSession: true))
+        XCTAssertThrowsError(try FieldQuotePage.read(page(), subject: otherProject, before: nil, fromThisSession: true))
+        let otherHost = FieldSubject(kind: .session, id: origin.id, host: "de\u{302}sk", project: origin.project)
+        XCTAssertFalse(FieldQuoteAccess(host: "dêsk") { _, _ in Data() }.matches(otherHost))
+        XCTAssertThrowsError(try FieldQuotePage.read(page(), subject: otherHost, before: nil, fromThisSession: true))
+        var surface = try XCTUnwrap(selection["surface"] as? [String: Any])
+        surface["field"] = ["kind": "mission", "id": origin.id]
+        selection["surface"] = surface
+        XCTAssertThrowsError(try FieldQuotePage.read(page(), subject: origin, before: nil, fromThisSession: true))
+        surface.removeValue(forKey: "field")
+        selection["surface"] = surface
+        XCTAssertThrowsError(try FieldQuotePage.read(page(), subject: origin, before: nil, fromThisSession: true))
+        XCTAssertEqual(try FieldQuotePage.read(page(), subject: origin, before: nil).items.count, 1)
+    }
+
     private actor Calls {
         var operations = [FieldQuoteAccess.Operation]()
         var selection: FieldQuoteSelection?
+        var scopedSession: String?
+        var scopedBefore: Int64?
         func run(_ operation: FieldQuoteAccess.Operation, _ data: Data) throws -> Data {
             operations.append(operation)
             switch operation {
@@ -63,10 +93,16 @@ final class FieldQuoteTests: XCTestCase {
                 selection = try JSONDecoder().decode(FieldQuoteSelection.self, from: data)
                 return Data(#"{"saved":true}"#.utf8)
             case .search:
+                let request = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                if let origin = request["origin_session_id"] as? String {
+                    scopedSession = origin
+                    scopedBefore = request["before"] as? Int64
+                }
+                let more = request["before"] == nil && request["origin_session_id"] == nil && request["request_id"] == nil
                 let items: [[String: Any]] = try selection.map {
                     [["text":"café", "selection":try JSONSerialization.jsonObject(with: JSONEncoder().encode($0))]]
                 } ?? []
-                return try JSONSerialization.data(withJSONObject: ["items":items, "next_before":NSNull()])
+                return try JSONSerialization.data(withJSONObject: ["items":items, "next_before":more ? 9 as Any : NSNull()])
             case .forget:
                 let receipt = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String:String])
                 XCTAssertEqual(receipt["request_id"], selection?.requestId)
@@ -78,7 +114,7 @@ final class FieldQuoteTests: XCTestCase {
 
     func testNativeSelectionSavedSearchAndRemovalThroughFieldControls() async throws {
         let calls = Calls()
-        let access = FieldQuoteAccess(host: "desk") { try await calls.run($0, $1) }
+        let access = FieldQuoteAccess(host: "desk", supportsOriginSession: true) { try await calls.run($0, $1) }
         let root = FieldQuotePicker(access: access, subject: subject, post: post()).environment(\.accessibilityEnabled, true)
         let host = NSHostingView(rootView: root)
         let rect = NSRect(x: 0, y: 0, width: 550, height: 320)
@@ -106,6 +142,7 @@ final class FieldQuoteTests: XCTestCase {
             elements(root).first { item in
                 let value: AnyObject = item
                 return value.accessibilityLabel?() == label || value.accessibilityIdentifier?() == label
+                    || (item.responds(to: NSSelectorFromString("accessibilityValue")) && (item.value(forKey: "accessibilityValue") as? String) == label)
             }
         }
         func textView(_ view: NSView) -> NSTextView? {
@@ -136,15 +173,24 @@ final class FieldQuoteTests: XCTestCase {
         XCTAssertEqual(selection?.sourceRevision, revision)
 
         let snapshot = ForumSnapshot(posts: [post()])
+        @Bindable var reading = FieldForumReading(subject, mode: nil)
         var opened: SavedForumQuote?
         let reader = NSHostingView(rootView: FieldSavedPassages(subject: subject, access: access, snapshot: snapshot,
-                                                                open: { opened = $0 }).frame(width: 550, height: 320).environment(\.accessibilityEnabled, true))
+                                                                fromSession: $reading.passagesFromSession, open: { opened = $0 }).frame(width: 550, height: 320).environment(\.accessibilityEnabled, true))
         window.contentView = reader
         reader.frame = rect
+        try await press(reader, "Older passages")
+        try await wait("Read older page") { element(reader, "Previous") != nil }
+        try await press(reader, "vapor.field.quote.fromSession")
         try await press(reader, "vapor.field.quote.open")
+        let scopedSession = await calls.scopedSession
+        let scopedBefore = await calls.scopedBefore
+        XCTAssertEqual(scopedSession, subject.id)
+        XCTAssertNil(scopedBefore)
+        XCTAssertTrue(reading.passagesFromSession)
         let found = try XCTUnwrap(opened)
         XCTAssertEqual(found.selection.threadId, "t")
-        let context = NSHostingView(rootView: FieldPassageContext(subject: subject, post: post(), quote: found, access: access,
+        let context = NSHostingView(rootView: FieldPassageContext(subject: subject, post: post(), quote: found, access: access, fromThisSession: reading.passagesFromSession,
                                                                   back: {}, thread: {}).modifier(FieldQuoteVisibility())
                                     .frame(width: 550, height: 320))
         window.contentView = context
@@ -160,5 +206,21 @@ final class FieldQuoteTests: XCTestCase {
         try await wait("Remove row after confirmation") { element(reader,"vapor.field.quote.open") == nil }
         let operations = await calls.operations
         XCTAssertTrue(operations.contains(.prepare) && operations.contains(.save) && operations.contains(.search) && operations.contains(.forget))
+
+        let older = FieldQuoteAccess(host: access.host) { operation, payload in
+            XCTAssertEqual(operation, .search)
+            let request = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
+            XCTAssertNil(request["origin_session_id"])
+            return Data(#"{"items":[]}"#.utf8)
+        }
+        let fallback = NSHostingView(rootView: FieldSavedPassages(subject: subject, access: older, snapshot: snapshot,
+            fromSession: $reading.passagesFromSession, open: { _ in }).frame(width: 550, height: 320).environment(\.accessibilityEnabled, true))
+        window.contentView = fallback
+        try await wait("Preserve the selected scope when a capability disappears") {
+            element(fallback, "Session filtering is unavailable on this host.") != nil
+        }
+        try await press(fallback, "vapor.field.quote.fromSession")
+        try await wait("Explicitly return to project-wide search") { element(fallback, "No saved passages match.") != nil }
+        XCTAssertNil(element(fallback, "vapor.field.quote.fromSession"))
     }
 }

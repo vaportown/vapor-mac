@@ -9,10 +9,16 @@ import VaporMacCore
 public struct FieldQuoteAccess: Sendable {
     public enum Operation: String, Sendable { case prepare, save, search, forget }
     public let host: String
+    public let supportsOriginSession: Bool
     public let run: @Sendable (Operation, Data) async throws -> Data
-    public init(host: String, run: @escaping @Sendable (Operation, Data) async throws -> Data) {
+    public init(host: String, supportsOriginSession: Bool = false, run: @escaping @Sendable (Operation, Data) async throws -> Data) {
+        self.supportsOriginSession = supportsOriginSession
         self.host = host
         self.run = run
+    }
+
+    func matches(_ subject: FieldSubject) -> Bool {
+        subject.host?.utf8.elementsEqual(host.utf8) == true
     }
 }
 public extension EnvironmentValues {
@@ -146,6 +152,7 @@ struct FieldPassageContext: View {
     let post: ForumPost
     let quote: SavedForumQuote
     let access: FieldQuoteAccess
+    let fromThisSession: Bool
     let back: () -> Void
     let thread: () -> Void
     @Environment(\.fieldQuoteReadEpoch) private var epoch
@@ -180,7 +187,7 @@ struct FieldPassageContext: View {
                 let lookup = Lookup(host_id: access.host, project: subject.project, request_id: quote.id)
                 let data = try await access.run(.search, JSONEncoder().encode(lookup))
                 try Task.checkCancellation()
-                let page = try FieldQuotePage.read(data, subject: subject, before: nil)
+                let page = try FieldQuotePage.read(data, subject: subject, before: nil, fromThisSession: fromThisSession)
                 if page.items.count == 1, let fresh = page.items.first, fresh == quote {
                     range = fresh.selectedRange(post: post, subject: subject, revision: fresh.selection.sourceRevision)
                 }
@@ -192,19 +199,29 @@ struct FieldPassageContext: View {
 }
 
 struct FieldSavedPassages: View {
-    private struct Query: Encodable, Hashable {
+    private struct Query: Encodable, Equatable {
         let host_id: String
         let project: String
         let q: String
         let before: Int64?
+        let origin_session_id: String?
+        let supported: Bool
         let refresh: Int
         let epoch: Int?
-        enum CodingKeys: String, CodingKey { case host_id, project, q, before }
+        enum CodingKeys: String, CodingKey { case host_id, project, q, before, origin_session_id }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.before == rhs.before && lhs.refresh == rhs.refresh && lhs.epoch == rhs.epoch
+                && lhs.supported == rhs.supported && lhs.host_id.utf8.elementsEqual(rhs.host_id.utf8)
+                && lhs.project.utf8.elementsEqual(rhs.project.utf8) && lhs.q.utf8.elementsEqual(rhs.q.utf8)
+                && lhs.origin_session_id.map { Data($0.utf8) } == rhs.origin_session_id.map { Data($0.utf8) }
+        }
     }
     private struct Removal: Encodable { let host_id, request_id: String }
     let subject: FieldSubject
     let access: FieldQuoteAccess
     let snapshot: ForumSnapshot
+    @Binding var fromSession: Bool
     let open: (SavedForumQuote) -> Void
     @Environment(\.fieldQuoteReadEpoch) private var epoch
     @State private var term = ""
@@ -218,11 +235,24 @@ struct FieldSavedPassages: View {
     @State private var removalError = false
 
     var body: some View {
-        let query = Query(host_id: access.host, project: subject.project, q: term, before: cursors.last, refresh: refresh, epoch: epoch)
+        let origin = fromSession && subject.kind == .session ? subject.id : nil
+        let query = Query(host_id: access.host, project: subject.project, q: term, before: cursors.last,
+                          origin_session_id: origin, supported: origin == nil || access.supportsOriginSession,
+                          refresh: refresh, epoch: epoch)
         VStack(alignment: .leading, spacing: 7) {
             TextField("Search passages and comments", text: $term).textFieldStyle(.plain)
                 .font(VaporFont.regular(13)).accessibilityLabel("Search passages and comments")
-            if query.epoch != nil, query == displayed, let page {
+            if subject.kind == .session, access.supportsOriginSession || fromSession {
+                Toggle("Saved from this session’s Field", isOn: Binding(get: { fromSession }, set: {
+                    cursors = []
+                    fromSession = $0
+                }))
+                .toggleStyle(VaporToggleStyle())
+                .accessibilityIdentifier("vapor.field.quote.fromSession")
+            }
+            if !query.supported {
+                Text("Session filtering is unavailable on this host.")
+            } else if query.epoch != nil, query == displayed, let page {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 9) {
                         ForEach(page.items) { quote in
@@ -267,12 +297,12 @@ struct FieldSavedPassages: View {
         .onChange(of: term) { _, _ in cursors = [] }
         .task(id: query) {
             page = nil; displayed = nil; failed = false; confirming = nil
-            guard query.epoch != nil, query.q.utf8.count <= 256 else { return }
+            guard query.supported, query.epoch != nil, query.q.utf8.count <= 256 else { return }
             do {
                 if !query.q.isEmpty { try await Task.sleep(for: .milliseconds(150)) }
                 let data = try await access.run(.search, JSONEncoder().encode(query))
                 try Task.checkCancellation()
-                page = try FieldQuotePage.read(data, subject: subject, before: query.before)
+                page = try FieldQuotePage.read(data, subject: subject, before: query.before, fromThisSession: query.origin_session_id != nil)
                 displayed = query
             } catch { if !Task.isCancelled { failed = true } }
         }
