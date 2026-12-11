@@ -1,0 +1,1 @@
+- Preview the first page of an attached PDF on Mac. Files that cannot be previewed show their file details.
