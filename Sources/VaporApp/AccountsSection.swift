@@ -30,7 +30,7 @@ struct AccountsSection: View {
         let read: RunwayRead? = if (detailed || accounts.contains(where: { $0.provider == .antigravity || $0.provider == .codex })), case .local(let endpoint) = store.connectionMode, endpoint.isLocalLoopback {
             RunwayRead(endpoint: endpoint, meters: TrailRunways.meters(in: accounts), discovery: store.accountDiscoveryRevision, refresh: refresh)
         } else { nil }
-        let readyCount = accounts.filter { $0.readiness.isReady && !AccountAvailability.ordinaryQuotaExhausted($0, now: store.nowSecs) }.count
+        let readyCount = accounts.filter { AccountAvailability.isReady($0, now: store.nowSecs) }.count
 
         VStack(alignment: .leading, spacing: 0) {
             VaporSectionHeader("Harnesses") {
@@ -395,6 +395,7 @@ struct AccountsSection: View {
         }
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.account.row.\(account.id)")
     }
 

@@ -1,7 +1,8 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-import Foundation
+import AppKit
+import SwiftUI
 import XCTest
 import VaporMacCore
 @testable import VaporApp
@@ -36,6 +37,79 @@ final class RexSetupTests: XCTestCase {
                               connectionModeOverride: .local(.defaultLocal), locateRex: { rex })
         store.dispatchPrompt = "Fix the flaky test"
         return (store, session)
+    }
+
+    @MainActor
+    func testChecklistNeedsAReadyHarnessFromTheCurrentLocalSnapshot() {
+        let (store, session) = makeStore(rex: URL(fileURLWithPath: "/Applications/Rex.app"))
+        defer { session.invalidateAndCancel() }
+        let account = AccountRecord(id: "codex:example", label: "Example", provider: .codex, readiness: .signedOut)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [account]
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), false)
+        store.state.accounts[0].readiness = .ready
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), true)
+        store.state.accounts[0].hostId = "another-host"
+        XCTAssertEqual(store.setupChecklist?.harnesses, .hostUncertain)
+        let desk = HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: 10, projectCount: 0, activeTasks: 0)
+        let other = HostSummary(hostId: "other", name: "Other", online: true, lastSeenSecs: 10, projectCount: 0, activeTasks: 0)
+        store.state.hosts = [desk]
+        store.state.accounts = [
+            AccountRecord(id: "mine", label: "Mine", provider: .codex, hostId: "desk", readiness: .signedOut),
+            AccountRecord(id: "other", label: "Other", provider: .codex, hostId: "other", readiness: .ready),
+        ]
+        XCTAssertEqual(store.setupChecklist?.harnesses, .observed(enrolled: 1, ready: 0))
+        store.state.hosts = [desk, other]
+        XCTAssertEqual(store.setupChecklist?.harnesses, .hostUncertain)
+        store.state.hosts = [desk]
+        store.state.accounts[0].readiness = .ready
+        XCTAssertEqual(store.setupChecklist?.harnesses, .observed(enrolled: 1, ready: 1))
+        store.state.connection = .disconnected
+        XCTAssertEqual(store.setupChecklist?.harnesses, .awaitingSnapshot)
+        store.state.connection = .connected(hasInitialSnapshot: false)
+        XCTAssertEqual(store.setupChecklist?.isDone(.harness), false)
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+    }
+
+    @MainActor
+    func testWelcomeReviewOpensTheExistingHarnessListWithoutStartingAnyWork() throws {
+        let (store, session) = makeStore(rex: URL(fileURLWithPath: "/Applications/Rex.app"))
+        defer { session.invalidateAndCancel() }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "example", label: "Example", provider: .claude, readiness: .signedOut)]
+        let model = OnboardingModel()
+        model.page = .install
+        var destination: MainPane?
+        store.onOpenMainWindow = { pane, _ in destination = pane }
+        let host = NSHostingView(rootView: OnboardingView(store: store, model: model,
+                                                          permissions: .shared, onFinish: {})
+            .environment(\.accessibilityEnabled, true))
+        let frame = NSRect(x: 0, y: 0, width: 640, height: 520)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        func element(_ node: AnyObject, _ id: String) -> AnyObject? {
+            if node.accessibilityIdentifier?() == id { return node }
+            for child in node.accessibilityChildrenInNavigationOrder?() ?? node.accessibilityChildren?() ?? [] {
+                if let found = element(child as AnyObject, id) { return found }
+            }
+            return nil
+        }
+        let button = try XCTUnwrap(element(host, "vapor.setup.reviewHarnesses"))
+        XCTAssertEqual(button.accessibilityPerformPress?(), true)
+        XCTAssertEqual(destination, .pool)
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+        // The main window routes .pool to showPool in both regular and compact layouts.
+        let destinationView = SnapshotRenderer.makeMainWindow(store: store) { model, _ in model.showPool() }
+        let list = NSHostingView(rootView: destinationView.environment(\.accessibilityEnabled, true))
+        window.contentView = list
+        list.frame = frame
+        list.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        XCTAssertNotNil(element(list, "vapor.account.row.example"))
+        XCTAssertNotNil(element(list, "vapor.account.menu.:example"))
     }
 
     @MainActor

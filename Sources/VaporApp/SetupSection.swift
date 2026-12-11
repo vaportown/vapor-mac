@@ -46,15 +46,15 @@ struct SetupSection: View {
                 .foregroundStyle(done ? VaporTheme.ok : (isNext ? VaporTheme.accent : VaporTheme.inkSubtle))
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title(step, done: done))
+                Text(title(step, done: done, checklist: checklist))
                     .font(VaporFont.regular(12))
                     .foregroundStyle(done ? VaporTheme.inkMuted : VaporTheme.ink)
                 if !done {
-                    Text(detail(step))
+                    Text(detail(step, checklist: checklist))
                         .font(VaporFont.regular(11))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
-                    if isNext || step == .rex { actions(step) }
+                    if isNext || step == .rex { actions(step, checklist: checklist) }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -64,7 +64,7 @@ struct SetupSection: View {
         .accessibilityIdentifier("vapor.setup.\(step.rawValue)")
     }
 
-    private func title(_ step: SetupStep, done: Bool) -> String {
+    private func title(_ step: SetupStep, done: Bool, checklist: SetupChecklist) -> String {
         switch step {
         case .service:
             if done { return "Vapor service running" }
@@ -74,11 +74,11 @@ struct SetupSection: View {
                 return "Rex \(version) installed"
             }
             return done ? "Rex installed" : "Install Rex"
-        case .harness: return done ? "Harness added" : "Add a harness"
+        case .harness: return checklist.harnesses.title
         }
     }
 
-    private func detail(_ step: SetupStep) -> String {
+    private func detail(_ step: SetupStep, checklist: SetupChecklist) -> String {
         switch step {
         case .service:
             return "vapord routes each prompt to the harness with the most room."
@@ -86,12 +86,12 @@ struct SetupSection: View {
             if case .failed(let message) = store.rexInstallPhase { return message }
             return "Each session opens in its own Rex pane. Vapor downloads Rex from Superlogical, checks its signature, and installs it."
         case .harness:
-            return "Use a Claude, Codex, or Antigravity subscription that’s already signed in on this Mac, or sign in to one."
+            return checklist.harnesses.detail
         }
     }
 
     @ViewBuilder
-    private func actions(_ step: SetupStep) -> some View {
+    private func actions(_ step: SetupStep, checklist: SetupChecklist) -> some View {
         HStack(spacing: 6) {
             switch step {
             case .service:
@@ -111,14 +111,20 @@ struct SetupSection: View {
                 Button("Download Page") { store.openRexDownloadPage() }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             case .harness:
-                Button(store.accountSyncOperation == nil ? "Find on This Mac" : "Looking…") {
-                    Task { await store.importLocalAccounts() }
+                if checklist.harnesses.needsReview {
+                    Button("Open Harnesses") { store.openMainWindow(pane: .pool) }
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                        .accessibilityIdentifier("vapor.setup.reviewHarnesses")
+                } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses {
+                    Button(store.accountSyncOperation == nil ? "Find on This Mac" : "Looking…") {
+                        Task { await store.importLocalAccounts() }
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                    .disabled(store.accountSyncOperation != nil)
+                    .accessibilityIdentifier("vapor.setup.findHarnesses")
+                    Button("Add harness") { store.isInlineAddExpanded = true }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
-                .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                .disabled(store.accountSyncOperation != nil)
-                .accessibilityIdentifier("vapor.setup.findHarnesses")
-                Button("Add harness") { store.isInlineAddExpanded = true }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             }
         }
     }
