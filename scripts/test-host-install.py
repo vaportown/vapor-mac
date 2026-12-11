@@ -1,0 +1,135 @@
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
+"""Run the public installer against synthetic destinations, never a live host."""
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+INSTALL = Path(__file__).with_name("install.sh").resolve()
+
+
+class Installation(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.bin = self.root / "destination"
+        self.cmd = self.root / "commands"
+        self.bin.mkdir()
+        self.cmd.mkdir()
+        self.env = dict(HOME=str(self.root), PATH=f"{self.cmd}:/usr/bin:/bin",
+                        VAPOR_INSTALL_DIR=str(self.bin))
+        self.program(self.cmd / "uname", "echo Darwin")
+        self.program(self.cmd / "pgrep", 'exit "${RUNNING:-1}"')
+        self.program(self.cmd / "launchctl", "exit 1")
+        self.program(self.cmd / "curl", """
+case "$*" in
+  *127.0.0.1*) exit "${PROBE:-7}" ;;
+  *v0.7.14/scripts/install.sh*) ;;
+  *) exit 3 ;;
+esac
+printf '%s\\n' 'echo "$VAPOR_VERSION" > "$HOME/downloaded"' > "$4"
+exit "${DOWNLOAD_STATUS:-0}"
+""")
+
+    def program(self, path, body):
+        path.write_text("#!/bin/sh\n" + body + "\n")
+        path.chmod(0o700)
+
+    def binaries(self, cli, daemon, update=False):
+        for name, version in (("vapor", cli), ("vapord", daemon)):
+            if version is None:
+                continue
+            help_code = 0 if name == "vapor" and update else 2
+            self.program(self.bin / name, f"""
+case "$1 $2" in
+  "--version ")
+    version='{version}'
+    if test -f "$HOME/staged"; then version=$(cat "$HOME/staged"); fi
+    echo "{name} $version" ;;
+  "update --help") exit {help_code} ;;
+  "update --version")
+    printf '%s\\n' "$*" > "$HOME/updated"
+    if test "${{UPDATE_STATUS:-0}}" = 0 && test "${{STAGE:-1}}" = 1; then printf '%s\\n' "$3" > "$HOME/staged"; fi
+    exit "${{UPDATE_STATUS:-0}}" ;;
+  *) exit 71 ;;
+esac""")
+
+    def install(self, success, **environment):
+        result = subprocess.run(["/bin/sh", str(INSTALL), "--host-only"], env=self.env | environment,
+                                capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def test_clean_target_uses_the_immutable_tag_and_checks_the_download(self):
+        self.install(False, DOWNLOAD_STATUS="9")
+        self.assertFalse((self.root / "downloaded").exists())
+        self.install(True)
+        self.assertEqual((self.root / "downloaded").read_text(), "v0.7.14\n")
+
+    def test_unmanaged_0710_with_active_work_stays_intact(self):
+        self.binaries("0.7.10", "0.7.10")
+        before = (self.bin / "vapord").read_bytes()
+        message = self.install(False, RUNNING="0")
+        self.assertIn("sessions and jobs", message)
+        self.assertEqual((self.bin / "vapord").read_bytes(), before)
+        self.assertFalse((self.root / "updated").exists())
+        self.assertFalse((self.root / "downloaded").exists())
+
+    def test_fresh_destination_cannot_claim_a_running_or_unknown_host(self):
+        for env in [dict(RUNNING="0"), dict(RUNNING="2"), dict(PROBE="0"), dict(PROBE="28")]:
+            self.install(False, **env)
+        self.assertFalse((self.root / "downloaded").exists())
+
+    def test_modern_cli_owns_updates_and_a_failure_does_not_run_the_installer(self):
+        self.binaries("0.7.12", "0.7.12", update=True)
+        self.install(False, UPDATE_STATUS="27")
+        self.assertFalse((self.root / "downloaded").exists())
+        self.install(True)
+        self.assertEqual((self.root / "updated").read_text(), "update --version 0.7.14 --yes\n")
+
+    def test_package_manager_success_without_a_staged_update_requires_action(self):
+        self.binaries("0.7.12", "0.7.12", update=True)
+        message = self.install(False, STAGE="0")
+        self.assertIn("0.7.12", message)
+        self.assertIn("installation method", message)
+        self.assertFalse((self.root / "downloaded").exists())
+
+    def test_empty_destination_does_not_shadow_another_cli_or_daemon(self):
+        outside = self.root / "package-manager"
+        outside.mkdir()
+        for name in ["vapor", "vapord"]:
+            with self.subTest(name=name):
+                binary = outside / name
+                self.program(binary, "exit 71")
+                original = binary.read_bytes()
+                message = self.install(False, PATH=f"{outside}:{self.env['PATH']}")
+                self.assertIn(str(binary), message)
+                self.assertEqual(binary.read_bytes(), original)
+                self.assertFalse((self.root / "downloaded").exists())
+                binary.unlink()
+        default = self.root / ".local/bin"
+        default.mkdir(parents=True)
+        self.program(default / "vapord", "exit 71")
+        self.assertIn(str(default / "vapord"), self.install(False))
+
+    def test_matching_current_and_newer_pairs_are_preserved(self):
+        for version in ["0.7.14", "0.7.14+build.1", "0.8.0-rc.1"]:
+            self.binaries(version, version, update=True)
+            self.install(True)
+        self.assertFalse((self.root / "updated").exists())
+        self.assertFalse((self.root / "downloaded").exists())
+
+    def test_partial_and_mismatched_destinations_require_reconciliation(self):
+        self.binaries(None, "0.7.10")
+        self.install(False)
+        self.binaries("0.8.0", "0.7.10")
+        self.install(False)
+        self.assertFalse((self.root / "downloaded").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
