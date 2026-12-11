@@ -11,20 +11,22 @@ public struct ScopedSessionsView: View {
     let scopeID: UUID
     let initialLayout: ScopedSessionsLayoutSource
     let openFuel: ScopedFuelOpener?
+    let disclosure: ScopedFuelDisclosure?
     let field: ScopedFuelField?
     let open: ScopedSessionsOpener
 
     public init(scopeID: UUID, initialLayout: ScopedSessionsLayoutSource = .shipped,
-                openFuel: ScopedFuelOpener? = nil, field: ScopedFuelField? = nil, open: @escaping ScopedSessionsOpener) {
+                openFuel: ScopedFuelOpener? = nil, field: ScopedFuelField? = nil, disclosure: ScopedFuelDisclosure? = nil, open: @escaping ScopedSessionsOpener) {
         self.scopeID = scopeID
         self.initialLayout = initialLayout
         self.openFuel = openFuel
+        self.disclosure = disclosure
         self.field = field
         self.open = open
     }
 
     public var body: some View {
-        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, openFuel: openFuel, field: field, open: open).id(scopeID)
+        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, openFuel: openFuel, field: field, disclosure: disclosure, open: open).id(scopeID)
     }
 }
 
@@ -47,14 +49,16 @@ private struct ScopedSessionsContent: View {
     @State private var invalidEdit = false
     private let scope: UUID
     private let openFuel: ScopedFuelOpener?
+    private let disclosure: ScopedFuelDisclosure?
     private let field: ScopedFuelField?
     @State private var scroll = VaporScrollController()
     @FocusState private var focused: String?
     let open: ScopedSessionsOpener
 
-    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, openFuel: ScopedFuelOpener?, field: ScopedFuelField?, open: @escaping ScopedSessionsOpener) {
+    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, openFuel: ScopedFuelOpener?, field: ScopedFuelField?, disclosure: ScopedFuelDisclosure?, open: @escaping ScopedSessionsOpener) {
         self.scope = scope
         self.openFuel = openFuel
+        self.disclosure = disclosure
         self.field = field
         _display = State(initialValue: ScopedSessionsDisplay(scope: scope))
         _layoutRequest = State(initialValue: LayoutRequest(source: initialLayout))
@@ -63,7 +67,7 @@ private struct ScopedSessionsContent: View {
 
     var body: some View {
         if activeFuel, let openFuel, let layout = presentation.layout {
-            ScopedFuelView(instance: scope, revision: layout.revision, open: openFuel, field: field) {
+            ScopedFuelView(instance: scope, revision: layout.revision, open: openFuel, field: field, disclosure: disclosure) {
                 activeFuel = false
                 request = UUID()
             }
