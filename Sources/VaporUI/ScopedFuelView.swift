@@ -14,6 +14,7 @@ public struct ScopedFuelView: View {
     let open: ScopedFuelOpener?
     let disclosure: ScopedFuelDisclosure?
     let field: ScopedFuelField?
+    let chooseSource: (() -> Void)?
     let restore: (() -> Void)?
     private let initialReader: ScopedFuelReader?
     private struct Mount: Hashable {
@@ -25,6 +26,7 @@ public struct ScopedFuelView: View {
     }
 
     init(instance: UUID, revision: UInt64, open: @escaping ScopedFuelOpener, field: ScopedFuelField?, disclosure: ScopedFuelDisclosure?, restore: @escaping () -> Void) {
+        chooseSource = nil
         initialReader = nil
         self.instance = instance
         self.revision = revision
@@ -43,11 +45,26 @@ public struct ScopedFuelView: View {
         self.disclosure = disclosure
         self.field = field
         restore = nil
+        chooseSource = nil
         initialReader = approvedReader
     }
 
+    /// A phone window owns Files and the approved table edition while its data reader retires.
+    public init(instance: UUID, revision: UInt64, approvedReader: ScopedFuelReader?,
+                chooseSource: @escaping () -> Void, restore: @escaping () -> Void) {
+        self.instance = instance
+        self.revision = revision
+        self.chooseSource = chooseSource
+        self.restore = restore
+        initialReader = approvedReader
+        open = nil
+        field = nil
+        disclosure = nil
+    }
+
     public var body: some View {
-        ScopedFuelContent(instance: instance, revision: revision, open: open, field: field, disclosure: disclosure, restore: restore, reader: initialReader)
+        ScopedFuelContent(instance: instance, revision: revision, open: open, field: field, disclosure: disclosure, chooseSource: chooseSource,
+                          restore: restore, reader: initialReader)
             .id(Mount(instance: instance, revision: revision, reader: initialReader?.mountID, field: field?.mountID, disclosure: disclosure?.mountID))
     }
 }
@@ -60,6 +77,7 @@ private struct ScopedFuelContent: View {
     let disclosure: ScopedFuelDisclosure?
     let field: ScopedFuelField?
     let restore: (() -> Void)?
+    let chooseSource: (() -> Void)?
     private struct SourceFile { let url: URL; let id = UUID() }
     @State private var file: SourceFile?
     @State private var reader: ScopedFuelReader?
@@ -75,13 +93,15 @@ private struct ScopedFuelContent: View {
     @State private var work: Task<Void, Never>?
     @Environment(\.scenePhase) private var scene
 
-    init(instance: UUID, revision: UInt64, open: ScopedFuelOpener?, field: ScopedFuelField?, disclosure: ScopedFuelDisclosure?, restore: (() -> Void)?, reader: ScopedFuelReader?) {
+    init(instance: UUID, revision: UInt64, open: ScopedFuelOpener?, field: ScopedFuelField?, disclosure: ScopedFuelDisclosure?,
+         chooseSource: (() -> Void)?, restore: (() -> Void)?, reader: ScopedFuelReader?) {
         self.instance = instance
         self.revision = revision
         self.open = open
         self.disclosure = disclosure
         self.field = field
         self.restore = restore
+        self.chooseSource = chooseSource
         _reader = State(initialValue: reader)
     }
 
@@ -96,8 +116,10 @@ private struct ScopedFuelContent: View {
                     }
                 }
                 HStack {
-                    if open != nil {
-                        Button(reader == nil ? "Open Fuel view…" : "Change Fuel view…") { choosing = true }
+                    if open != nil || chooseSource != nil {
+                        Button(reader == nil ? "Open Fuel view…" : "Change Fuel view…") {
+                            if let chooseSource { chooseSource() } else { choosing = true }
+                        }
                             .accessibilityIdentifier("scoped-fuel-open")
                     }
                     if reader != nil {
@@ -125,18 +147,16 @@ private struct ScopedFuelContent: View {
         .font(VaporFont.regular(14))
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
         .buttonStyle(VaporActionButtonStyle(compact: true))
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.json, .data]) { result in
-            if case .success(let url) = result {
-                stop()
-                reader = nil
-                refresh = UUID()
-                offset = 0
-                project = ""
-                display = ScopedFuelDisplay()
-                file = SourceFile(url: url)
-                sourceError = false
-            }
-        }
+        .modifier(ScopedDocumentImporter(enabled: open != nil && chooseSource == nil, choosing: $choosing, contentTypes: [.json, .data]) { url in
+            stop()
+            reader = nil
+            refresh = UUID()
+            offset = 0
+            project = ""
+            display = ScopedFuelDisplay()
+            file = SourceFile(url: url)
+            sourceError = false
+        })
         .task(id: file?.id) {
             guard let current = file, let open else { return }
             do {
