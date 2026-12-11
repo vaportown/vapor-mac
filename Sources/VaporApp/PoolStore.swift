@@ -180,7 +180,7 @@ final class PoolStore {
     /// The local daemon's `/v2/meta` features, nil for a daemon too old to serve it.
     let promptHistoryImport = PromptHistoryImport()
     var daemonFeatures: DaemonFeatures? { didSet { reconcileCompletionAlerts() } }
-    private var daemonFeaturesTask: Task<Void, Never>?
+    private(set) var daemonFeaturesTask: Task<Void, Never>?
     var browserStatus: BrowserStatus = .notInstalled
     var connectedClaudeProfiles: Set<String> {
         guard case .running(_, _, let profiles) = browserStatus else { return [] }
@@ -2413,6 +2413,7 @@ final class PoolStore {
     /// once vapord has restarted into it. `followUps` keeps polling every 15 s, that many times,
     /// until the update shows up as staged or no longer needed.
     func refreshDaemonFeatures(followUps: Int = 0) {
+        guard allowConnections else { return }
         daemonFeaturesTask?.cancel()
         guard connectionMode.isLocalLoopback, daemonVersion != nil else {
             daemonFeatures = nil
