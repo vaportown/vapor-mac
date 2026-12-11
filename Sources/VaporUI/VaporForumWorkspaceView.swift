@@ -108,6 +108,7 @@ public struct VaporForumWorkspaceView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background(VaporTheme.panelBg)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.forum.workspace")
         .task(id: input) {
             guard input.mode != nil else { return }
@@ -230,11 +231,7 @@ public struct VaporForumWorkspaceView: View {
                             .foregroundStyle(VaporTheme.ink)
                         Spacer()
                     }
-                    Text(post.bodyMd)
-                        .font(VaporFont.regular(12))
-                        .foregroundStyle(VaporTheme.ink.opacity(0.92))
-                        .lineSpacing(3)
-                        .fixedSize(horizontal: false, vertical: true)
+                    ForumPostBody(source: post.bodyMd)
                     if let postActions { postActions(post) }
                 }
                 .padding(12)
@@ -392,5 +389,57 @@ public struct VaporForumWorkspaceView: View {
                 selectedQuestionId = q.id
             }
         }
+    }
+}
+
+/// Keep the authored source available alongside the native presentation.
+private struct ForumPostBody: View {
+    let source: String
+    @State private var presentation: (source: String, node: VaporViewNode)?
+    @State private var showsSource = false
+
+    var body: some View {
+        if ForumInlinePanel.isCandidate(source) {
+            panelOrSource.task(id: source) {
+                let result = await ForumPanelReader.shared.read(source)
+                guard !Task.isCancelled else { return }
+                showsSource = false
+                presentation = result.map { (source, $0) }
+            }
+        } else { sourceText }
+    }
+
+    private var panelOrSource: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let presentation, presentation.source == source {
+                if showsSource {
+                    sourceText.accessibilityIdentifier("vapor.forum.inlinePanel.json")
+                } else {
+                    VaporSlotRenderer(node: presentation.node)
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("vapor.forum.inlinePanel")
+                }
+                Button(showsSource ? "Show panel" : "Show source") { showsSource.toggle() }
+                    .buttonStyle(VaporActionButtonStyle())
+                    .accessibilityIdentifier("vapor.forum.inlinePanel.source")
+            } else { sourceText }
+        }
+    }
+
+    private var sourceText: some View {
+        Text(verbatim: source)
+            .font(VaporFont.regular(12))
+            .foregroundStyle(VaporTheme.ink.opacity(0.92))
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// Keep parsing off the main actor and limit concurrent work when opening a long thread.
+private actor ForumPanelReader {
+    static let shared = ForumPanelReader()
+
+    func read(_ source: String) -> VaporViewNode? {
+        Task.isCancelled ? nil : ForumInlinePanel.read(source)
     }
 }

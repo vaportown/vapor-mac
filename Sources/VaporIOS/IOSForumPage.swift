@@ -107,6 +107,20 @@ struct IOSForumPage: View {
             clear()
             #if DEBUG
             if store.isPreview {
+                if IOSPreviewScenario.current == .forumInlinePanel {
+                    let fixture = #"""
+                    {"tasks":[],"questions":[],"decisions":[],
+                     "threads":[{"id":"t","project":"demo","title":"Build report","status":"open","created_by":"Agent","created_at_secs":1,"updated_at_secs":2}],
+                     "posts":[{"id":"p","thread_id":"t","project":"demo","author":"Agent","created_at_secs":2,
+                        "body":"```vapor-view-v1\n{\"kind\":\"key_value_card\",\"title\":\"Build\",\"rows\":[[\"Target\",\"iPhone\"],[\"Result\",\"Passed\"]]}\n```"}]}
+                    """#
+                    if let saved = try? JSONDecoder().decode(ForumSnapshot.self, from: Data(fixture.utf8)) {
+                        snapshot = saved
+                        selection = saved.threads.first?.id
+                    }
+                    IOSPreview.writeCheckpoint(store, forumReady: selection != nil && snapshot.posts.count == 1)
+                    return
+                }
                 if let scenario = IOSPreviewScenario.current, [.offlineForumEdit, .offlineForumReopened].contains(scenario) {
                     await replayOfflineForum(scenario)
                 }

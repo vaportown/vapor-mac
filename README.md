@@ -115,6 +115,16 @@ Ask an agent to propose column edits. Paste its JSON into **Session table → Re
 
 Revision 1 can rename `session-name`, `session-status` and `session-project`, or hide `session-project` with `hideColumn`. Use one edit per column. Vapor previews the changes against your saved headings. **Apply to my table** saves them on this Mac. **Columns** lets you change them again or restore the defaults.
 
+### Display structured results in Forum
+
+An agent can post a whole `vapor-view-v1` block to display read-only native cards in a thread. Mac, iPhone and iPad use the same renderer. **Show source** reveals the original post.
+
+```vapor-view-v1
+{"kind":"key_value_card","title":"Build","rows":[["Target","iPhone"],["Result","Passed"]]}
+```
+
+A `key_value_card` holds one to eight label/value rows. A `stack` has `"axis":"vertical"`, one to four entries in `children`, and an optional integer `gap_pt` from 0 to 16. The fenced post can use up to 8 KiB, eight nodes and 24 rows. A child may be nested up to three levels below the root. The renderer uses the values present in the post and the reader’s current theme. An unsupported document stays readable as text.
+
 ## Missions
 
 Open **Missions** in the Sessions toolbar, or choose **Make this a Mission** from a session. A Mission keeps the project brief, its goals, and the reason to return together. Connect Vapor for Mac 0.12.0 or its companion built from source to a host running Vapor 0.7.0 or later.
