@@ -1,1 +1,0 @@
-- Offline Mac previews and menu bar test journeys keep their sample host features and skip network requests for daemon capabilities.

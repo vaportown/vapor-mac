@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.20
+
+- In a session’s Field, filter saved Forum passages to those captured from that session. The project-wide search still includes passages saved from other sessions.
+- Install Vapor host 0.7.20 from Mac setup to filter saved Field passages by session. Stop the local host before updating an installer-managed copy. Custom connections keep their own installation method.
+- Offline Mac previews and menu bar test journeys keep their sample host features and skip network requests for daemon capabilities.
+- Preview the first page of an attached PDF on Mac. Files that cannot be previewed show their file details.
+
 ## 0.14.19
 
 - Install Vapor host 0.7.18 from Mac setup to get completion alerts for sessions that stay open. When updating an existing host, finish its sessions and jobs and stop its service before staging the new version.
