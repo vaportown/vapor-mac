@@ -639,6 +639,226 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 
+/**
+ * Owns the scoped transport for one mounted Sessions view.
+ */
+public protocol SessionsViewReaderProtocol: AnyObject, Sendable {
+    
+    /**
+     * Recheck after a renderer changed its navigation while an earlier update was in flight.
+     */
+    func currentMessage()  -> String
+    
+    /**
+     * Locate an exact saved row within this grant, including after it moves to another page.
+     */
+    func locate(id: String, revision: String)  -> Bool
+    
+    /**
+     * Coalesce updates for a slow renderer. The current grant and page own all returned rows.
+     */
+    func nextMessage() async  -> String?
+    
+    func page(offset: UInt16)  -> Bool
+    
+    func stop() 
+    
+}
+/**
+ * Owns the scoped transport for one mounted Sessions view.
+ */
+open class SessionsViewReader: SessionsViewReaderProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_vapor_app_core_fn_clone_sessionsviewreader(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_vapor_app_core_fn_free_sessionsviewreader(handle, $0) }
+    }
+
+    
+public static func `open`(endpoint: String, profileJson: Data, mount: String)throws  -> SessionsViewReader  {
+    return try  FfiConverterTypeSessionsViewReader_lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_constructor_sessionsviewreader_open(
+        FfiConverterString.lower(endpoint),
+        FfiConverterData.lower(profileJson),
+        FfiConverterString.lower(mount),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The locator has no credential. Only the issuing Vapor relay receives this device bearer.
+     */
+public static func openPaired(locatorJson: Data, deviceBearer: String, mount: String)throws  -> SessionsViewReader  {
+    return try  FfiConverterTypeSessionsViewReader_lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_constructor_sessionsviewreader_open_paired(
+        FfiConverterData.lower(locatorJson),
+        FfiConverterString.lower(deviceBearer),
+        FfiConverterString.lower(mount),uniffiCallStatus
+    )
+})
+}
+    
+
+    
+    /**
+     * Recheck after a renderer changed its navigation while an earlier update was in flight.
+     */
+open func currentMessage() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_method_sessionsviewreader_current_message(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Locate an exact saved row within this grant, including after it moves to another page.
+     */
+open func locate(id: String, revision: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_method_sessionsviewreader_locate(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(revision),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Coalesce updates for a slow renderer. The current grant and page own all returned rows.
+     */
+open func nextMessage()async  -> String?  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_method_sessionsviewreader_next_message(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionString.lift,
+            errorHandler: nil
+            
+        )
+}
+    
+open func page(offset: UInt16) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_method_sessionsviewreader_page(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt16.lower(offset),uniffiCallStatus
+    )
+})
+}
+    
+open func stop()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_method_sessionsviewreader_stop(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSessionsViewReader: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = SessionsViewReader
+
+    public static func lift(_ handle: UInt64) throws -> SessionsViewReader {
+        return SessionsViewReader(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: SessionsViewReader) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SessionsViewReader {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: SessionsViewReader, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSessionsViewReader_lift(_ handle: UInt64) throws -> SessionsViewReader {
+    return try FfiConverterTypeSessionsViewReader.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSessionsViewReader_lower(_ value: SessionsViewReader) -> UInt64 {
+    return FfiConverterTypeSessionsViewReader.lower(value)
+}
+
+
+
+
+
+
 public protocol SurfaceCoreProtocol: AnyObject, Sendable {
     
     func applyEvent(json: String) throws 
@@ -1810,6 +2030,17 @@ public func surfaceRequestWithOptions(endpoint: String, relay: Bool, bearer: Str
             errorHandler: FfiConverterTypeSurfaceError_lift
         )
 }
+/**
+ * Return the complete validated table that a native renderer can install atomically.
+ */
+public func sessionsTablePresentation(document: Data?)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_sessions_table_presentation(
+        FfiConverterOptionData.lower(document),uniffiCallStatus
+    )
+})
+}
 
 private enum InitializationResult {
     case ok
@@ -1839,6 +2070,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_func_surface_request_with_options() != 31529) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_sessions_table_presentation() != 7233) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_method_surfacecore_apply_event() != 61643) {
@@ -1919,6 +2153,21 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vapor_app_core_checksum_method_surfacesession_stop() != 63335) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vapor_app_core_checksum_method_sessionsviewreader_current_message() != 54568) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_method_sessionsviewreader_locate() != 58359) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_method_sessionsviewreader_next_message() != 14495) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_method_sessionsviewreader_page() != 26074) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_method_sessionsviewreader_stop() != 16705) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vapor_app_core_checksum_constructor_surfacecore_open() != 22106) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -1926,6 +2175,12 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_constructor_surfacesession_open() != 35544) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_constructor_sessionsviewreader_open() != 23471) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_constructor_sessionsviewreader_open_paired() != 7441) {
         return InitializationResult.apiChecksumMismatch
     }
 
