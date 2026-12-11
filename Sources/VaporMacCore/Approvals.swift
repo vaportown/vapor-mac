@@ -472,6 +472,59 @@ public enum ApprovalPresentation {
 
 // MARK: - Notifications that stay until answered
 
+/// Compact session evidence for notifications. The display keeps the most recent rows, but
+/// a delivered notification can belong to an older session. Keep only the clock and open state.
+public struct NeedsYouNotificationSnapshot: Sendable {
+    private struct Row: Sendable {
+        let updated: UInt64
+        let open: Bool
+    }
+    private var rows: [String: Row] = [:]
+
+    public init(_ tasks: [TaskRecord]) {
+        for task in tasks { update(task, onlyTracked: false) }
+    }
+
+    public var openIdentifiers: Set<String> {
+        Set(rows.compactMap { $0.value.open ? $0.key : nil })
+    }
+
+    public mutating func retainOpen(among identifiers: Set<String>) {
+        rows = rows.filter { $0.value.open && identifiers.contains($0.key) }
+    }
+
+    /// Returns the identifier if the event resolves an open request. Host-qualified identity and
+    /// the task's update clock still apply when the session falls outside the visible rows.
+    @discardableResult
+    public mutating func apply(_ event: PoolEvent, host: String?, onlyTracked: Bool = false) -> String? {
+        switch event {
+        case .taskUpdated(var task):
+            if let host, let reported = task.hostId, host != reported { return nil }
+            task.hostId = task.hostId ?? host
+            return update(task, onlyTracked: onlyTracked)
+        case .taskRemoved(let id):
+            let identifier = "needs_you:" + (host.map { $0 + ":" } ?? "") + id
+            return rows.removeValue(forKey: identifier)?.open == true ? identifier : nil
+        default:
+            return nil
+        }
+    }
+
+    @discardableResult
+    private mutating func update(_ task: TaskRecord, onlyTracked: Bool) -> String? {
+        let identifier = NeedsYouReminders.identifier(for: task)
+        let previous = rows[identifier]
+        guard !onlyTracked || previous != nil,
+              task.updatedAtSecs >= (previous?.updated ?? 0) else { return nil }
+        if onlyTracked && !task.needsYou {
+            rows.removeValue(forKey: identifier)
+        } else {
+            rows[identifier] = Row(updated: task.updatedAtSecs, open: task.needsYou)
+        }
+        return previous?.open == true && !task.needsYou ? identifier : nil
+    }
+}
+
 /// When to remind the person about a session that still needs them, and which delivered
 /// notifications to withdraw because their request was answered.
 ///
