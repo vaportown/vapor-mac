@@ -2413,6 +2413,7 @@ final class PoolStore {
     /// once vapord has restarted into it. `followUps` keeps polling every 15 s, that many times,
     /// until the update shows up as staged or no longer needed.
     func refreshDaemonFeatures(followUps: Int = 0) {
+        guard allowConnections else { return }
         daemonFeaturesTask?.cancel()
         guard connectionMode.isLocalLoopback, daemonVersion != nil else {
             daemonFeatures = nil
