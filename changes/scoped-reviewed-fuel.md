@@ -1,0 +1,1 @@
+- Review a Sessions view edit to open an approved Fuel chart on Mac or iPhone. Select a time interval to inspect measured and unpriced passes. On the managed Mac host, preview a point and comment before saving it to Field. Return to your personal Sessions table at any time.

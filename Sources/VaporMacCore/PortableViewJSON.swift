@@ -6,9 +6,9 @@ import Foundation
 /// Validate portable view documents before handing them to Foundation. Foundation accepts
 /// trailing commas and may select a different duplicate member than a browser does.
 public enum PortableViewJSON {
-    public static func accepts(_ data: Data) -> Bool {
+    public static func accepts(_ data: Data, unsignedIntegersOnly: Bool = false) -> Bool {
         guard !data.isEmpty, data.count <= 8192 else { return false }
-        var parser = Parser(bytes: Array(data))
+        var parser = Parser(bytes: Array(data), unsignedIntegersOnly: unsignedIntegersOnly)
         guard parser.value(depth: 0) else { return false }
         parser.whitespace()
         return parser.next == nil
@@ -16,6 +16,7 @@ public enum PortableViewJSON {
 
     private struct Parser {
         let bytes: [UInt8]
+        let unsignedIntegersOnly: Bool
         var index = 0
         var next: UInt8? { index < bytes.count ? bytes[index] : nil }
 
@@ -105,6 +106,7 @@ public enum PortableViewJSON {
         }
 
         mutating func number() -> Bool {
+            if unsignedIntegersOnly { return take(48) || digits() }
             _ = take(45)
             if !take(48) && !digits() { return false }
             if take(46) && !digits() { return false }

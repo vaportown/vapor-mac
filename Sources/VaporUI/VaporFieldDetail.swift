@@ -146,6 +146,8 @@ private struct ProjectForumPanel: View {
     let expand: (() -> Void)?
     #if os(macOS)
     @Environment(\.vaporFieldQuoteAccess) private var quoteAccess
+    @Environment(\.vaporSavedFuelAccess) private var fuelAccess
+    @State private var showFuel = false
     @State private var showPassages = false
     @State private var opened: SavedForumQuote?
     #endif
@@ -161,6 +163,14 @@ private struct ProjectForumPanel: View {
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
                 #if os(macOS)
+                if let fuelAccess, reading.subject.host?.utf8.elementsEqual(fuelAccess.host.utf8) == true {
+                    Button("Saved Fuel points") { showFuel = true }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .sheet(isPresented: $showFuel) {
+                            SavedFuelPoints(access: fuelAccess, project: reading.subject.project)
+                                .id([Data(fuelAccess.host.utf8), Data(reading.subject.project.utf8)])
+                        }
+                }
                 if let quoteAccess, quoteAccess.matches(reading.subject), reading.snapshot != nil {
                     Button(showPassages ? "Read Forum" : "Saved passages") { opened = nil; showPassages.toggle() }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))

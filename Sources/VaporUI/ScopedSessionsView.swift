@@ -1,0 +1,333 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import SwiftUI
+import UniformTypeIdentifiers
+import VaporMacCore
+
+/// Assign a new scope ID whenever the selected profile, device identity, or account changes.
+@MainActor
+public struct ScopedSessionsView: View {
+    let scopeID: UUID
+    let initialLayout: ScopedSessionsLayoutSource
+    let layoutPicker: ScopedSessionsLayoutPicker?
+    let openFuel: ScopedFuelOpener?
+    let field: ScopedFuelField?
+    let open: ScopedSessionsOpener
+
+    public init(scopeID: UUID, initialLayout: ScopedSessionsLayoutSource = .shipped,
+                layoutPicker: ScopedSessionsLayoutPicker? = nil, openFuel: ScopedFuelOpener? = nil, field: ScopedFuelField? = nil, open: @escaping ScopedSessionsOpener) {
+        self.scopeID = scopeID
+        self.initialLayout = initialLayout
+        self.layoutPicker = layoutPicker
+        self.openFuel = openFuel
+        self.field = field
+        self.open = open
+    }
+
+    public var body: some View {
+        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, layoutPicker: layoutPicker, openFuel: openFuel, field: field, open: open).id(scopeID)
+    }
+}
+
+/// A native window can host its document picker outside the transient authorized reader.
+@MainActor
+public struct ScopedSessionsLayoutPicker {
+    public let choose: () -> Void
+    public let restore: () -> Void
+    public let showFuel: ((UInt64) -> Void)?
+    public init(choose: @escaping () -> Void, restore: @escaping () -> Void, showFuel: ((UInt64) -> Void)? = nil) {
+        self.choose = choose
+        self.restore = restore
+        self.showFuel = showFuel
+    }
+}
+
+@MainActor
+private struct ScopedSessionsContent: View {
+    @State private var display: ScopedSessionsDisplay
+    private struct LayoutRequest {
+        let source: ScopedSessionsLayoutSource
+        let id = UUID()
+    }
+
+    @State private var request: UUID?
+    @State private var presentation = ScopedSessionsPresentation()
+    @State private var layoutRequest: LayoutRequest
+    @State private var choosingLayout = false
+    @State private var editing = false
+    @State private var edit = ""
+    @State private var reviewed: ScopedFuelPresentation?
+    @State private var activeFuel = false
+    @State private var invalidEdit = false
+    private let scope: UUID
+    private let initialLayout: ScopedSessionsLayoutSource
+    private let layoutPicker: ScopedSessionsLayoutPicker?
+    private let openFuel: ScopedFuelOpener?
+    private let field: ScopedFuelField?
+    @State private var scroll = VaporScrollController()
+    @FocusState private var focused: String?
+    let open: ScopedSessionsOpener
+
+    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, layoutPicker: ScopedSessionsLayoutPicker?, openFuel: ScopedFuelOpener?, field: ScopedFuelField?, open: @escaping ScopedSessionsOpener) {
+        self.scope = scope
+        self.initialLayout = initialLayout
+        self.layoutPicker = layoutPicker
+        self.openFuel = openFuel
+        self.field = field
+        _display = State(initialValue: ScopedSessionsDisplay(scope: scope))
+        _layoutRequest = State(initialValue: LayoutRequest(source: initialLayout))
+        self.open = open
+    }
+
+    var body: some View {
+        if activeFuel, let openFuel, let layout = presentation.layout {
+            ScopedFuelView(instance: scope, revision: layout.revision, open: openFuel, field: field) {
+                activeFuel = false
+                request = UUID()
+            }
+        } else {
+            table
+        }
+    }
+
+    private var table: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text(presentation.layout?.title ?? "Sessions").font(VaporFont.bold(22)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Refresh") {
+                    display.stop()
+                    request = UUID()
+                }
+                .buttonStyle(VaporActionButtonStyle(compact: true))
+                .disabled(presentation.layout == nil)
+                .accessibilityIdentifier("scoped-sessions-refresh")
+            }
+            if let layout = presentation.layout {
+                switch display.state {
+                case .loading: message("Loading sessions…")
+                case .offline: message("Disconnected")
+                case .unavailable: message("Sessions view unavailable")
+                case .page:
+                    if display.rows.isEmpty {
+                        message("No sessions in this view")
+                    } else {
+                        rows(layout)
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 10) { referenceActions; Spacer(); pageActions }
+                            VStack(alignment: .leading, spacing: 8) { referenceActions; pageActions }
+                        }
+                        if let status = display.statusMessage {
+                            Text(status).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                        }
+                    }
+                }
+            }
+            if presentation.rejected {
+                Text(presentation.layout == nil ? "Layout unavailable." : "Could not apply this layout.")
+                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                    .accessibilityIdentifier("scoped-sessions-layout-error")
+            }
+            HStack(spacing: 8) {
+                Button("Open layout…") {
+                    if let layoutPicker { layoutPicker.choose() } else { choosingLayout = true }
+                }
+                    .accessibilityIdentifier("scoped-sessions-open-layout")
+                if (openFuel != nil || layoutPicker?.showFuel != nil), let layout = presentation.layout {
+                    Button("Review view edit…") {
+                        edit = ScopedFuelPresentation.document(revision: layout.revision)
+                        reviewed = nil
+                        invalidEdit = false
+                        editing = true
+                    }.accessibilityIdentifier("scoped-fuel-edit")
+                }
+                if (presentation.layout != nil && !presentation.isShipped) || presentation.rejected {
+                    Button("Restore shipped layout") {
+                        layoutPicker?.restore()
+                        layoutRequest = LayoutRequest(source: .shipped)
+                    }
+                        .accessibilityIdentifier("scoped-sessions-restore-layout")
+                }
+            }
+            .buttonStyle(VaporActionButtonStyle(compact: true))
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg)
+        .foregroundStyle(VaporTheme.ink)
+        .sheet(isPresented: $editing) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Review Sessions view edit").font(VaporFont.bold(18))
+                if let current = reviewed {
+                    Text("Show a reviewed Fuel chart here. Your personal table can be restored.")
+                    Button("Apply Fuel chart") {
+                        guard current.instance == scope, current.generation == layoutRequest.id,
+                              presentation.layout == current.layout else {
+                            reviewed = nil
+                            invalidEdit = true
+                            return
+                        }
+                        editing = false
+                        display.stop()
+                        request = nil
+                        if let showFuel = layoutPicker?.showFuel { showFuel(current.layout.revision) }
+                        else { activeFuel = true }
+                    }.accessibilityIdentifier("scoped-fuel-apply")
+                } else {
+                    TextEditor(text: $edit).font(.system(.body, design: .monospaced)).frame(minHeight: 84, maxHeight: 160)
+                        .accessibilityLabel("Proposed edit")
+                    Button("Review proposal") {
+                        guard let layout = presentation.layout else { return }
+                        reviewed = ScopedFuelPresentation(source: edit, layout: layout, instance: scope, generation: layoutRequest.id)
+                        invalidEdit = reviewed == nil
+                    }.accessibilityIdentifier("scoped-fuel-review")
+                    if invalidEdit { Text("This proposal could not be applied to the current table.") }
+                }
+                Button("Cancel") { editing = false }
+            }.padding(16).frame(minWidth: 256).background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
+        }
+        .modifier(ScopedDocumentImporter(enabled: layoutPicker == nil, choosing: $choosingLayout) { url in
+            layoutRequest = LayoutRequest(source: .file(url))
+        })
+        .onChange(of: initialLayout) { _, source in layoutRequest = LayoutRequest(source: source) }
+        .task(id: layoutRequest.id) {
+            let wasReady = presentation.layout != nil
+            await presentation.replace(with: layoutRequest.source)
+            if !Task.isCancelled, !wasReady, presentation.layout != nil { request = UUID() }
+        }
+        .task(id: request) {
+            if request != nil { await display.read(using: open) }
+        }
+        .onDisappear { display.stop() }
+    }
+
+    private func message(_ text: LocalizedStringKey) -> some View {
+        Text(text).font(VaporFont.regular(14)).foregroundStyle(VaporTheme.secondaryInk)
+            .accessibilityIdentifier("scoped-sessions-state")
+    }
+
+    private func rows(_ layout: ScopedSessionsLayout) -> some View {
+        GeometryReader { proxy in
+            let compact = proxy.size.width < CGFloat(layout.columns.count) * 124
+            VStack(alignment: .leading, spacing: 6) {
+                if !compact {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(layout.columns) { column in
+                            Text(column.label).font(VaporFont.bold(12)).foregroundStyle(VaporTheme.secondaryInk)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                }
+                tableBody(layout, compact: compact)
+            }
+        }
+    }
+
+    private func value(_ column: ScopedSessionsLayout.Column, row: ScopedSessionRow) -> String {
+        switch column.field {
+        case .name: return row.name
+        case .status: return row.mode == .saved ? row.status.displayLabel + " · Saved" : row.status.displayLabel
+        case .project: return row.project ?? "—"
+        }
+    }
+
+    private func tableBody(_ layout: ScopedSessionsLayout, compact: Bool) -> some View {
+        VaporSmoothScrollView(controller: scroll) {
+            VStack(spacing: 3) {
+                ForEach(display.rows) { row in
+                    Button {
+                        display.select(row.id)
+                        focused = row.id
+                    } label: {
+                        let cells = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                                            : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+                        cells {
+                            ForEach(layout.columns) { column in
+                                VStack(alignment: .leading, spacing: 1) {
+                                    if compact {
+                                        Text(column.label).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.secondaryInk)
+                                    }
+                                    Text(value(column, row: row))
+                                        .font(column.field == .name ? VaporFont.bold(14) : VaporFont.regular(13))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .background(display.selected == row.id ? VaporTheme.accent.opacity(0.15) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 5))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focused($focused, equals: row.id)
+                    .accessibilityLabel(Text(verbatim: layout.columns.map { $0.label + ", " + value($0, row: row) }
+                        .joined(separator: ". ")))
+                    .accessibilityAddTraits(display.selected == row.id ? [.isSelected] : [])
+                    .accessibilityIdentifier("scoped-sessions-row-" + row.id)
+                    .background {
+                        if display.selected == row.id {
+                            GeometryReader { proxy in
+                                Color.clear.preference(key: SelectedSessionFrameKey.self,
+                                                       value: proxy.frame(in: .named("scopedSessionsRows")))
+                            }
+                        }
+                    }
+                }
+            }
+            .coordinateSpace(name: "scopedSessionsRows")
+            .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
+                if frame != .zero { scroll.reveal(top: frame.minY, bottom: frame.maxY) }
+            }
+            .onChange(of: focused) { _, id in
+                if let id, id != display.selected { display.select(id) }
+            }
+            .onChange(of: display.selected, initial: true) { _, id in
+                focused = id
+            }
+        }
+    }
+
+    private var referenceActions: some View {
+        HStack(spacing: 8) {
+            Button("Save reference") { display.save() }.disabled(display.selected == nil)
+                .accessibilityIdentifier("scoped-sessions-save")
+            Button("Reopen reference") { display.reopen() }.disabled(display.reference == nil)
+                .accessibilityIdentifier("scoped-sessions-reopen")
+        }
+        .buttonStyle(VaporActionButtonStyle(compact: true))
+    }
+
+    @ViewBuilder private var pageActions: some View {
+        if display.total > 50 {
+            HStack(spacing: 8) {
+                Button("Previous") { display.page(display.offset >= 50 ? display.offset - 50 : 0) }
+                    .disabled(display.offset == 0).accessibilityIdentifier("scoped-sessions-previous")
+                Text("\(Int(display.offset) + 1)–\(Int(display.offset) + display.rows.count) of \(display.total)")
+                    .font(VaporFont.regular(12))
+                Button("Next") { display.page(display.offset + 50) }.disabled(display.offset + 50 >= display.total)
+                    .accessibilityIdentifier("scoped-sessions-next")
+            }
+            .buttonStyle(VaporActionButtonStyle(compact: true))
+        }
+    }
+}
+
+struct ScopedDocumentImporter: ViewModifier {
+    let enabled: Bool
+    @Binding var choosing: Bool
+    var contentTypes: [UTType] = [.json]
+    let selected: (URL) -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.fileImporter(isPresented: $choosing, allowedContentTypes: contentTypes) { result in
+                if case let .success(url) = result { selected(url) }
+            }
+        } else { content }
+    }
+}
