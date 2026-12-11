@@ -215,6 +215,7 @@ public struct VaporIconTileView: View {
 // MARK: - Declarative `VaporSlotRenderer` (Native + Tier-3 Isolated `vapor-plugin://` WKWebView)
 
 public struct VaporSlotRenderer<DefaultContent: View>: View {
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
     public let node: VaporViewNode
     public var fallbackSeed: String?
@@ -429,7 +430,9 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
                     Spacer()
                     VaporMonoChip(text: "sandboxed")
                 }
-                VaporIsolatedPluginWebView(pluginId: pluginId, html: html)
+                VaporIsolatedPluginWebView(document: VaporPluginDocument(id: pluginId, html: html),
+                    theme: VaporPluginPanelTheme(palette: VaporAppearanceModel.shared.preference.palette,
+                                                 dark: scheme == .dark, increasedContrast: contrast == .increased))
                     .frame(height: CGFloat(heightPt))
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(
@@ -618,30 +621,73 @@ private struct VaporCanvas2DView: View {
 
 // MARK: - Tier-3 Isolated `WKWebView` (`WKWebsiteDataStore.nonPersistent()` + `vapor-plugin://` + `connect-src 'none'`)
 
+/// The guest receives only presentation colors. Authored styles can override these defaults.
+struct VaporPluginPanelTheme: Equatable {
+    let palette: VaporPalette
+    let dark: Bool
+    let increasedContrast: Bool
+
+    var stylesheet: String {
+        let colors = palette.spec(dark: dark)
+        func hex(_ value: UInt32) -> String { String(format: "#%06x", value) }
+        return """
+        :root {
+          color-scheme: \(dark ? "dark" : "light");
+          --vapor-surface-panel: \(hex(colors.black)); --vapor-surface-field: \(hex(colors.dark));
+          --vapor-ink-primary: \(hex(colors.ink)); --vapor-ink-secondary: \(hex(increasedContrast ? colors.ink : colors.inkMuted));
+          --vapor-accent: \(hex(colors.accent)); --vapor-accent-ink: \(hex(colors.accentInk));
+          --vapor-status-success: \(hex(colors.ok)); --vapor-status-warning: \(hex(colors.warn)); --vapor-status-error: \(hex(colors.err));
+          --panel: var(--vapor-surface-panel); --field: var(--vapor-surface-field);
+          --ink: var(--vapor-ink-primary); --accent: var(--vapor-accent);
+        }
+        """
+    }
+}
+
 @MainActor
 public final class VaporPluginSchemeHandler: NSObject, WKURLSchemeHandler, WKNavigationDelegate, WKUIDelegate {
     public static let scheme = "vapor-plugin"
     public static let strictCSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'; sandbox allow-scripts"
 
     private var documentURL: URL?
-    private var documentID: String?
-    private var body: String?
+    private var document: VaporPluginDocument?
+    private var theme: VaporPluginPanelTheme?
+    private var servedTheme: VaporPluginPanelTheme?
 
-    func load(_ html: String, id: String, in webView: WKWebView) {
-        guard documentID != id || body != html else { return }
+    fileprivate func load(_ requested: VaporPluginDocument, theme: VaporPluginPanelTheme, in webView: WKWebView) {
+        self.theme = theme
+        if document == requested {
+            if !webView.isLoading { applyCurrentTheme(to: webView) }
+            return
+        }
+        servedTheme = nil
         let digest = { (string: String) in
             SHA256.hash(data: Data(string.utf8)).map { String(format: "%02x", $0) }.joined()
         }
         var components = URLComponents()
         components.scheme = Self.scheme
-        components.host = "p-" + digest(id)
-        components.path = "/" + digest(html) + ".html"
+        components.host = "p-" + digest(requested.id)
+        components.path = "/" + digest(requested.html) + ".html"
         guard let url = components.url else { return }
         webView.stopLoading()
         documentURL = url
-        documentID = id
-        body = html
+        document = requested
         webView.load(URLRequest(url: url))
+    }
+
+    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        applyCurrentTheme(to: webView)
+    }
+
+    private func applyCurrentTheme(to webView: WKWebView) {
+        guard let theme, theme != servedTheme, let documentURL, webView.url == documentURL else { return }
+        servedTheme = theme
+        // Pass CSS as data in WebKit's isolated client world. Check the current document in
+        // that world as well because another navigation can begin while WebKit schedules it.
+        webView.callAsyncJavaScript(
+            "if (location.href === url) document.head.querySelector('style[data-vapor-theme]')?.replaceChildren(css); return null",
+            arguments: ["url": documentURL.absoluteString, "css": theme.stylesheet],
+            in: nil, in: .defaultClient, completionHandler: nil)
     }
 
     public func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
@@ -668,19 +714,20 @@ public final class VaporPluginSchemeHandler: NSObject, WKURLSchemeHandler, WKNav
 
     public func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {
         let request = urlSchemeTask.request
-        guard let url = request.url, let rawBody = body,
+        guard let url = request.url, let rawBody = document?.html, let theme,
               VaporPluginNavigation.permits(document: documentURL, target: url, method: request.httpMethod, mainFrame: true) else {
             urlSchemeTask.didFailWithError(URLError(.unsupportedURL))
             return
         }
+        servedTheme = theme
         let wrapped = """
         <!doctype html>
         <html>
         <head>
         <meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="\(Self.strictCSP)">
+        <style data-vapor-theme>\(theme.stylesheet)</style>
         <style>
-          :root { --panel: #141414; --field: #1c1c1c; --ink: #f2f2f0; --accent: #e85d2a; }
           body { margin: 0; padding: 12px; background: var(--panel); color: var(--ink); font: 12px/1.45 ui-monospace, Menlo, monospace; }
         </style>
         </head>
@@ -719,20 +766,20 @@ private func isolatedPluginView(_ handler: VaporPluginSchemeHandler) -> WKWebVie
 
 #if os(macOS)
 private struct VaporIsolatedPluginWebView: NSViewRepresentable {
-    let pluginId: String
-    let html: String
+    let document: VaporPluginDocument
+    let theme: VaporPluginPanelTheme
     func makeCoordinator() -> VaporPluginSchemeHandler { VaporPluginSchemeHandler() }
     func makeNSView(context: Context) -> WKWebView {
         let view = isolatedPluginView(context.coordinator)
         view.setValue(false, forKey: "drawsBackground")
         return view
     }
-    func updateNSView(_ view: WKWebView, context: Context) { context.coordinator.load(html, id: pluginId, in: view) }
+    func updateNSView(_ view: WKWebView, context: Context) { context.coordinator.load(document, theme: theme, in: view) }
 }
 #elseif os(iOS)
 private struct VaporIsolatedPluginWebView: UIViewRepresentable {
-    let pluginId: String
-    let html: String
+    let document: VaporPluginDocument
+    let theme: VaporPluginPanelTheme
     func makeCoordinator() -> VaporPluginSchemeHandler { VaporPluginSchemeHandler() }
     func makeUIView(context: Context) -> WKWebView {
         let view = isolatedPluginView(context.coordinator)
@@ -740,7 +787,7 @@ private struct VaporIsolatedPluginWebView: UIViewRepresentable {
         view.backgroundColor = .clear
         return view
     }
-    func updateUIView(_ view: WKWebView, context: Context) { context.coordinator.load(html, id: pluginId, in: view) }
+    func updateUIView(_ view: WKWebView, context: Context) { context.coordinator.load(document, theme: theme, in: view) }
 }
 #endif
 

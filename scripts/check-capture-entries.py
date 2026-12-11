@@ -193,7 +193,7 @@ ESCAPED_LITERAL = re.compile(
 RENDERER = "Sources/VaporUI/VaporSlotRenderer.swift"
 WEB_VIEW_PINS = {
     RENDERER: {
-        "counts": {"WKWebView": 14, "uiDelegate": 1, "WKUIDelegate": 1, "decideMediaCapturePermissionsFor": 1,
+        "counts": {"WKWebView": 16, "uiDelegate": 1, "WKUIDelegate": 1, "decideMediaCapturePermissionsFor": 1,
                    "requestMediaCapturePermissionFor": 0, "mediaCaptureDecision": 2, "WKPermissionDecision": 2,
                    "grant": 0, "prompt": 0, "deny": 1, ".init": 4},
         "makers": 1,

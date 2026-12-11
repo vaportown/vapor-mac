@@ -208,6 +208,18 @@ public enum VaporCanvasCommand: Codable, Equatable, Hashable, Sendable {
     case cubicCurve(x0: Double, y0: Double, cx1: Double, cy1: Double, cx2: Double, cy2: Double, x1: Double, y1: Double, strokeHex: String, lineWidth: Double)
 }
 
+/// A plugin origin and its document path are computed from the actual UTF-8 bytes.
+public struct VaporPluginDocument: Equatable, Sendable {
+    public let id: String
+    public let html: String
+
+    public init(id: String, html: String) { self.id = id; self.html = html }
+
+    public static func == (left: Self, right: Self) -> Bool {
+        left.id.utf8.elementsEqual(right.id.utf8) && left.html.utf8.elementsEqual(right.html.utf8)
+    }
+}
+
 /// Declarative Tier-1 / Tier-3 UI node tree produced by `vapor-app-core` slot presenters and plugins.
 public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
     /// Renders the host surface's native built-in view for this slot (used inside `:around` lenses).
@@ -245,6 +257,51 @@ public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
     case canvas2D(widthPt: Double, heightPt: Double, commands: [VaporCanvasCommand])
     /// Tier-3 isolated `WKWebView` surface served strictly over `vapor-plugin://` with `connect-src 'none'`.
     case isolatedWebSurface(pluginId: String, title: String, html: String, heightPt: Double = 240.0)
+
+    // Swift compares canonically equivalent strings as equal. Isolated documents use
+    // their original bytes for origin and path, including inside a stack or section.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        switch lhs {
+        case .defaultSlot:
+            guard case .defaultSlot = rhs else { return false }
+            return true
+        case let .sessionAvatar(id, size, status):
+            guard case let .sessionAvatar(otherID, otherSize, otherStatus) = rhs else { return false }
+            return (id, size, status) == (otherID, otherSize, otherStatus)
+        case let .iconTile(hash, size, radius, status, wraps, glyph, tint, child):
+            guard case let .iconTile(otherHash, otherSize, otherRadius, otherStatus, otherWraps, otherGlyph, otherTint, otherChild) = rhs else { return false }
+            return (hash, size, radius, status) == (otherHash, otherSize, otherRadius, otherStatus) &&
+                (wraps, glyph, tint, child) == (otherWraps, otherGlyph, otherTint, otherChild)
+        case let .badgePill(text, tone, glyph):
+            guard case let .badgePill(otherText, otherTone, otherGlyph) = rhs else { return false }
+            return (text, tone, glyph) == (otherText, otherTone, otherGlyph)
+        case let .stack(axis, spacing, children):
+            guard case let .stack(otherAxis, otherSpacing, otherChildren) = rhs else { return false }
+            return (axis, spacing, children) == (otherAxis, otherSpacing, otherChildren)
+        case let .sectionList(sections):
+            guard case let .sectionList(other) = rhs else { return false }
+            return sections == other
+        case let .threadView(thread, posts, questions, decisions):
+            guard case let .threadView(otherThread, otherPosts, otherQuestions, otherDecisions) = rhs else { return false }
+            return (thread, posts, questions, decisions) == (otherThread, otherPosts, otherQuestions, otherDecisions)
+        case let .keyValueCard(title, rows):
+            guard case let .keyValueCard(otherTitle, otherRows) = rhs else { return false }
+            return (title, rows) == (otherTitle, otherRows)
+        case let .statusBanner(tone, title, message, label, id):
+            guard case let .statusBanner(otherTone, otherTitle, otherMessage, otherLabel, otherID) = rhs else { return false }
+            return (tone, title, message, label, id) == (otherTone, otherTitle, otherMessage, otherLabel, otherID)
+        case let .actionButton(id, label, variant, glyph):
+            guard case let .actionButton(otherID, otherLabel, otherVariant, otherGlyph) = rhs else { return false }
+            return (id, label, variant, glyph) == (otherID, otherLabel, otherVariant, otherGlyph)
+        case let .canvas2D(width, height, commands):
+            guard case let .canvas2D(otherWidth, otherHeight, otherCommands) = rhs else { return false }
+            return (width, height, commands) == (otherWidth, otherHeight, otherCommands)
+        case let .isolatedWebSurface(id, title, html, height):
+            guard case let .isolatedWebSurface(otherID, otherTitle, otherHTML, otherHeight) = rhs else { return false }
+            return title == otherTitle && height == otherHeight &&
+                VaporPluginDocument(id: id, html: html) == VaporPluginDocument(id: otherID, html: otherHTML)
+        }
+    }
 
     /// Older bundled runtimes return a built-in icon around the native mark. Keep the native
     /// identity tile in that slot even when the older runtime names an image from a past title.

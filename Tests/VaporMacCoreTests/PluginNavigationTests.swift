@@ -19,6 +19,17 @@ final class PluginNavigationTests: XCTestCase {
         XCTAssertNil(render(html: "", id: ""))
     }
 
+    func testNestedDocumentsKeepTheirByteExactOriginAndPath() throws {
+        func stack(publisher: String, html: String) -> VaporViewNode {
+            .stack(axis: .vertical, children: [.isolatedWebSurface(pluginId: publisher, title: "Notes", html: html)])
+        }
+        let original = stack(publisher: "example/café", html: "Café")
+        let differentPublisher = stack(publisher: "example/cafe\u{301}", html: "Café")
+        let differentBody = stack(publisher: "example/café", html: "Cafe\u{301}")
+        XCTAssertEqual(Set([original, differentPublisher, differentBody]).count, 3)
+        XCTAssertEqual(try JSONDecoder().decode(VaporViewNode.self, from: JSONEncoder().encode(differentBody)), differentBody)
+    }
+
     func testOnlyExactCurrentMainDocumentCanNavigate() throws {
         let source = try XCTUnwrap(URL(string: "vapor-plugin://p-current/approved.html"))
         func permits(_ target: URL?, _ method: String = "GET", _ main: Bool = true) -> Bool {

@@ -1,0 +1,1 @@
+- On Mac, iPhone and iPad, plugin web panels follow the selected Vapor palette. Switching appearance keeps the panel open and preserves text being edited.
