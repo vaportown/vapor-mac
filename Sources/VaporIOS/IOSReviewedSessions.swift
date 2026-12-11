@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import CryptoKit
 import Darwin
 import SwiftUI
 import UniformTypeIdentifiers
@@ -20,7 +21,16 @@ struct IOSReviewedSessions: View {
     @State private var locator: Data?
     @State private var scope = UUID()
     @State private var menus = VaporOverlayCoordinator()
-    @State private var choosing = false
+    private enum Document { case locator, layout }
+    private struct Pick: Identifiable {
+        let id = UUID()
+        let document: Document
+        let locator: Data?
+        let device: Data?
+    }
+    @State private var pick: Pick?
+    @State private var currentPick: UUID?
+    @State private var layout: ScopedSessionsLayoutSource = .shipped
     @State private var message: String?
     @State private var importTask: Task<Void, Never>?
 
@@ -28,7 +38,11 @@ struct IOSReviewedSessions: View {
         VStack(spacing: 0) {
             Group {
                 if let locator, phase == .active {
-                    ScopedSessionsView(scopeID: scope) { mount in
+                    ScopedSessionsView(scopeID: scope, initialLayout: layout,
+                                       layoutPicker: ScopedSessionsLayoutPicker(choose: { choose(.layout) }, restore: {
+                                           layout = .shipped
+                                           message = nil
+                                       })) { mount in
                         guard let bearer = KeychainTokenStore().load() else { throw ReaderError.unavailable }
                         return try ScopedSessionsReaders.paired(locatorJSON: locator, deviceBearer: bearer, mount: mount)
                     }
@@ -37,7 +51,7 @@ struct IOSReviewedSessions: View {
                         Text("Reviewed Sessions").font(IOSType.title).accessibilityAddTraits(.isHeader)
                         Text(message ?? "Choose the Sessions view file issued by your Mac for this device.")
                             .font(IOSType.body).foregroundStyle(VaporTheme.inkMuted).multilineTextAlignment(.center)
-                        Button("Choose view file") { choosing = true }
+                        Button("Choose view file") { choose(.locator) }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                     }
                     .padding(IOSMetric.gutter)
@@ -46,9 +60,12 @@ struct IOSReviewedSessions: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if locator != nil, let message, phase == .active {
+                Text(message).font(IOSType.body).accessibilityIdentifier("reviewed-document-error")
+            }
             VaporHairline()
             VaporMenuTrigger(id: "reviewed-session-options", coordinator: menus, items: {
-                var items = [VaporMenuItem(id: "choose", title: "Choose view file") { choosing = true }]
+                var items = [VaporMenuItem(id: "choose", title: "Choose view file") { choose(.locator) }]
                 if locator != nil {
                     items.append(VaporMenuItem(id: "forget", title: "Forget view") {
                         clear()
@@ -73,38 +90,84 @@ struct IOSReviewedSessions: View {
         .background(VaporTheme.panelBg)
         .foregroundStyle(VaporTheme.ink)
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
-            guard case let .success(files) = result, let file = files.first else { return }
-            clear()
-            Self.saved.delete()
-            let selected = scope
-            importTask = Task {
-                do {
-                    let data = try await Task.detached { try Self.read(file) }.value
-                    guard scope == selected, !Task.isCancelled else { return }
-                    try Self.saved.save(token: String(decoding: data, as: UTF8.self))
-                    locator = data
-                } catch {
-                    guard scope == selected, !Task.isCancelled else { return }
-                    message = "Couldn’t open this view. Choose a paired Sessions view file from your Mac."
-                }
-            }
+        .sheet(item: $pick, onDismiss: { if importTask == nil { currentPick = nil } }) { selected in
+            IOSReviewedDocumentPicker { file in finish(selected, file: file) }
+                .ignoresSafeArea()
         }
         .vaporAppearance()
         .tint(VaporTheme.accent)
         .onAppear {
             if let saved = Self.saved.load() { locator = Self.admitted(Data(saved.utf8)) }
         }
-        .onDisappear { clear() }
+        .onDisappear { if pick == nil { clear() } }
         .onChange(of: phase) { _, current in
             if current != .active { scope = UUID() }
+            if current == .background { cancelImport() }
         }
+    }
+
+    private func choose(_ document: Document) {
+        guard phase == .active, pick == nil else { return }
+        cancelImport()
+        let selected = Pick(document: document, locator: locator, device: Self.deviceWitness())
+        currentPick = selected.id
+        pick = selected
+    }
+
+    private static func deviceWitness() -> Data? {
+        KeychainTokenStore().load().map { Data(SHA256.hash(data: Data($0.utf8))) }
+    }
+
+    private func stillCurrent(_ selected: Pick, locator expected: Data?) -> Bool {
+        currentPick == selected.id && locator == expected && Self.deviceWitness() == selected.device
+    }
+
+    private func finish(_ selected: Pick, file: URL?) {
+        guard currentPick == selected.id else { return }
+        pick = nil
+        guard let file, stillCurrent(selected, locator: selected.locator), phase != .background else { cancelImport(); return }
+        if selected.document == .locator {
+            locator = nil
+            scope = UUID()
+            layout = .shipped
+            Self.saved.delete()
+        }
+        let expected = locator
+        message = nil
+        importTask = Task {
+            do {
+                switch selected.document {
+                case .locator:
+                    let data = try await Task.detached { try Self.read(file) }.value
+                    guard !Task.isCancelled, stillCurrent(selected, locator: expected) else { return }
+                    try Self.saved.save(token: String(decoding: data, as: UTF8.self))
+                    layout = .shipped
+                    scope = UUID()
+                    locator = data
+                case .layout:
+                    let table = try await ScopedSessionsLayoutSource.file(file).load()
+                    guard !Task.isCancelled, stillCurrent(selected, locator: expected) else { return }
+                    layout = .document(try JSONEncoder().encode(table))
+                }
+            } catch {
+                guard !Task.isCancelled, stillCurrent(selected, locator: expected) else { return }
+                message = selected.document == .locator ? "Couldn’t open this paired Sessions view." : "Couldn’t apply this layout."
+            }
+            if currentPick == selected.id { currentPick = nil }
+        }
+    }
+
+    private func cancelImport() {
+        currentPick = nil
+        pick = nil
+        importTask?.cancel()
+        importTask = nil
     }
 
     private func clear() {
         scope = UUID()
-        importTask?.cancel()
-        importTask = nil
+        cancelImport()
+        layout = .shipped
         locator = nil
         message = nil
     }
