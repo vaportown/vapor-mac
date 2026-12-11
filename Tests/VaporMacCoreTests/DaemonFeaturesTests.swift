@@ -13,15 +13,31 @@ final class DaemonFeaturesTests: XCTestCase {
 
     func testNewDaemonIsGatedOnItsMetaFeatureList() throws {
         let features = try meta("""
-        {"host":"mac","features":[{"name":"events","levels":[]},{"name":"rename","levels":[]}],
+        {"host":"mac","features":[{"name":"events","levels":[]},{"name":"rename","levels":[]},{"name":"history-turn-completion-v1","levels":[]}],
          "log":{"id":"l","head":3,"lost":0},"version":"0.8.0","daemonProtocol":{"min":1,"max":1},
          "updatePending":null,"liveSessions":2}
         """)
-        XCTAssertEqual(features.features, ["events", "rename"])
+        XCTAssertEqual(features.features, ["events", "rename", "history-turn-completion-v1"])
         let set = DaemonCapabilitySet(healthVersion: "0.8.0", features: features)
         for feature in DaemonFeature.allCases { XCTAssertTrue(set.supports(feature), feature.rawValue) }
         XCTAssertFalse(set.needsUpdate)
         XCTAssertNil(set.updateMessage)
+    }
+
+    func testTurnCompletionUsesTheAdvertisedCapabilityForUpdateAdvice() throws {
+        // A backport does not need replacement, and installing our pin can only
+        // help a host that is older than that release.
+        for (version, canUpgrade) in [("0.7.14", true), ("0.7.18-rc.1", true),
+                                     ("0.7.18", false), ("0.7.19", false)] {
+            let missing = DaemonFeatures(version: version, features: ["history-chapters-v1"])
+            let present = DaemonFeatures(version: version, features: ["history-turn-completion-v1"])
+            let set = DaemonCapabilitySet(healthVersion: version, features: missing)
+            XCTAssertEqual(set.needsUpdate, canUpgrade, version)
+            XCTAssertTrue(set.updateMessage?.contains(canUpgrade ? "Update vapord" : "unavailable") == true, version)
+            let backport = DaemonCapabilitySet(healthVersion: version, features: present)
+            XCTAssertFalse(backport.needsUpdate, version)
+            XCTAssertNil(backport.updateMessage, version)
+        }
     }
 
     func testPendingUpdateWaitsForSessions() throws {

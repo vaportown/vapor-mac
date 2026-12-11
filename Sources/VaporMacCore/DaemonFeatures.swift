@@ -117,7 +117,7 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
     public static let supportedProtocol = 1...1
     /// Features added after versioned `/v2/meta` that this app needs. A daemon that lists all of
     /// them and shares a protocol version needs no update.
-    public static let requiredFeatures: Set<String> = []
+    public static let requiredFeatures: Set<String> = ["history-turn-completion-v1"]
 
     public let healthVersion: String?
     public let features: DaemonFeatures?
@@ -154,7 +154,8 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
         guard let features = current else { return LocalDaemonDiscovery.needsAccountDiscoveryUpdate(healthVersion) }
         if pendingVersion != nil { return false }
         if let range = features.daemonProtocol, !range.overlaps(Self.supportedProtocol) { return true }
-        return !Self.requiredFeatures.isSubset(of: Set(features.features))
+        return LocalDaemonDiscovery.needsAccountDiscoveryUpdate(features.version)
+            && !Self.requiredFeatures.isSubset(of: Set(features.features))
     }
 
     /// The line shown above the harness list, if any.
@@ -169,7 +170,10 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
             return "vapord \(pending) is installed and restarts when its \(busy.joined(separator: " and ")) \(finish)."
         }
         if needsUpdate {
-            return "Update vapord to use every feature of this app. vapord restarts when its sessions finish."
+            return "Update vapord to use every feature of this app. Finish active sessions and jobs, then stop your local host before updating."
+        }
+        if !Self.requiredFeatures.isSubset(of: Set(features.features)) {
+            return "Turn-completion alerts are unavailable on this host."
         }
         return nil
     }

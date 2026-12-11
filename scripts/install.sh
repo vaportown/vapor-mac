@@ -13,7 +13,7 @@ HOST_ONLY=0
 START_NEW_HOST=0
 # The vapor + vapord release this version of Vapor for Mac installs; equal to
 # LocalDaemonDiscovery.pinnedRelease (checked by scripts/verify-repo.sh).
-VAPOR_PINNED_RELEASE="v0.7.14"
+VAPOR_PINNED_RELEASE="v0.7.18"
 VAPOR_RELEASE=""
 
 usage() {
@@ -85,12 +85,14 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-require_unowned_host() {
-  # A different installation can own the listener, a launch agent, or a process.
-  # Even an HTTP error establishes that something already owns the address.
-  if [ -e "$HOME/Library/LaunchAgents/town.vapor.vapord.plist" ] ||
-     launchctl print "gui/$(id -u)/town.vapor.vapord" >/dev/null 2>&1; then
-    echo "A Vapor service already manages this Mac. Update it through its installation method." >&2
+require_stopped_host() {
+  # Switching the binaries also arms an installed daemon's idle restart. Its
+  # session counters cannot establish that all work on this Mac has finished.
+  result=0
+  launchctl print "gui/$(id -u)/town.vapor.vapord" >/dev/null 2>&1 || result=$?
+  # launchctl reports an absent GUI domain (112) or service (113).
+  if [ "$result" -ne 112 ] && [ "$result" -ne 113 ]; then
+    echo "Finish active sessions and jobs, then unload the Vapor service through the tool that started it before updating." >&2
     return 1
   fi
   result=0
@@ -105,6 +107,14 @@ require_unowned_host() {
     echo "Could not confirm that the local host port is free. Check its sessions and jobs before installing a host." >&2
     return 1
   fi
+}
+
+require_unowned_host() {
+  if [ -e "$HOME/Library/LaunchAgents/town.vapor.vapord.plist" ]; then
+    echo "A Vapor service already manages this Mac. Update it through its installation method." >&2
+    return 1
+  fi
+  require_stopped_host
 }
 
 host_version_pair() {
@@ -175,6 +185,7 @@ install_host() {
       return 0
     fi
     if "$dir/vapor" update --help >/dev/null 2>&1; then
+      require_stopped_host || return 1
       "$dir/vapor" update --version "$target" --yes || return $?
       installed=$(host_version_pair) || return 1
       if meets_host_target; then

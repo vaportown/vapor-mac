@@ -115,7 +115,11 @@ final class AccountOnboardingTests: XCTestCase {
             XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("session chapters") == true, version)
         }
-        for version in ["0.7.14", "0.7.14+build.1", "0.7.15"] {
+        for version in ["0.7.14", "0.7.14+build.1", "0.7.17", "0.7.18-rc.1"] {
+            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
+            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("turn finishes") == true, version)
+        }
+        for version in ["0.7.18", "0.7.18+build.1", "0.7.19"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: version), version)
         }
@@ -141,12 +145,13 @@ final class AccountOnboardingTests: XCTestCase {
         process.standardOutput = output
         XCTAssertEqual(try runToExit(process), 0)
         XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
-                       "--host-only\n--vapor-version\nv0.7.14\n")
+                       "--host-only\n--vapor-version\nv0.7.18\n")
         let fallback = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: nil)
         XCTAssertTrue(fallback.contains("vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"))
-        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.14"))
+        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.18"))
         let update = LocalDaemonDiscovery.installScript(updating: true)
         XCTAssertTrue(update.contains(LocalDaemonDiscovery.installCommand))
+        XCTAssertTrue(update.contains("After stopping the local host"))
         XCTAssertFalse(update.contains("daemon install"))
     }
 

@@ -49,11 +49,11 @@ class Installation(unittest.TestCase):
                         VAPOR_INSTALL_DIR=str(self.bin))
         self.program(self.cmd / "uname", "echo Darwin")
         self.program(self.cmd / "pgrep", 'exit "${RUNNING:-1}"')
-        self.program(self.cmd / "launchctl", "exit 1")
+        self.program(self.cmd / "launchctl", 'exit "${SERVICE_STATUS:-113}"')
         self.program(self.cmd / "curl", """
 case "$*" in
   *127.0.0.1*) exit "${PROBE:-7}" ;;
-  *v0.7.14/scripts/install.sh*) ;;
+  *v0.7.18/scripts/install.sh*) ;;
   *) exit 3 ;;
 esac
 printf '%s\\n' 'echo "$VAPOR_VERSION" > "$HOME/downloaded"' > "$4"
@@ -93,7 +93,7 @@ esac""")
         self.install(False, DOWNLOAD_STATUS="9")
         self.assertFalse((self.root / "downloaded").exists())
         self.install(True)
-        self.assertEqual((self.root / "downloaded").read_text(), "v0.7.14\n")
+        self.assertEqual((self.root / "downloaded").read_text(), "v0.7.18\n")
 
     def test_unmanaged_0710_with_active_work_stays_intact(self):
         self.binaries("0.7.10", "0.7.10")
@@ -114,7 +114,26 @@ esac""")
         self.install(False, UPDATE_STATUS="27")
         self.assertFalse((self.root / "downloaded").exists())
         self.install(True)
-        self.assertEqual((self.root / "updated").read_text(), "update --version 0.7.14 --yes\n")
+        self.assertEqual((self.root / "updated").read_text(), "update --version 0.7.18 --yes\n")
+
+    def test_managed_upgrade_waits_for_a_stopped_host_before_staging(self):
+        self.binaries("0.7.14", "0.7.14", update=True)
+        for environment in [dict(SERVICE_STATUS="0"), dict(SERVICE_STATUS="1"), dict(RUNNING="0"),
+                            dict(RUNNING="2"), dict(PROBE="0"), dict(PROBE="28")]:
+            with self.subTest(environment=environment):
+                self.install(False, **environment)
+                self.assertFalse((self.root / "updated").exists())
+                self.assertFalse((self.root / "staged").exists())
+        # A plist left on disk by a stopped, unloaded installation is normal.
+        plist = self.root / "Library/LaunchAgents/town.vapor.vapord.plist"
+        plist.parent.mkdir(parents=True)
+        plist.touch()
+        for version in ["0.7.14", "0.7.17", "0.7.18-rc.1"]:
+            with self.subTest(version=version):
+                self.binaries(version, version, update=True)
+                self.install(True, SERVICE_STATUS="112" if version == "0.7.17" else "113")
+                self.assertEqual((self.root / "staged").read_text(), "0.7.18\n")
+                (self.root / "staged").unlink()
 
     def test_package_manager_success_without_a_staged_update_requires_action(self):
         self.binaries("0.7.12", "0.7.12", update=True)
@@ -142,9 +161,9 @@ esac""")
         self.assertIn(str(default / "vapord"), self.install(False))
 
     def test_matching_current_and_newer_pairs_are_preserved(self):
-        for version in ["0.7.14", "0.7.14+build.1", "0.8.0-rc.1"]:
+        for version in ["0.7.18", "0.7.18+build.1", "0.7.19", "0.8.0-rc.1"]:
             self.binaries(version, version, update=True)
-            self.install(True)
+            self.install(True, RUNNING="0", SERVICE_STATUS="0", PROBE="0")
         self.assertFalse((self.root / "updated").exists())
         self.assertFalse((self.root / "downloaded").exists())
 

@@ -1,0 +1,1 @@
+- Install Vapor host 0.7.18 from Mac setup to get completion alerts for sessions that stay open. When updating an existing host, finish its sessions and jobs and stop its service before staging the new version.

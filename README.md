@@ -42,7 +42,7 @@
 curl -fsSL https://raw.githubusercontent.com/vaportown/vapor-mac/main/scripts/install.sh | sh -s -- --with-vapor
 ```
 
-This installs `Vapor.app` with Vapor Browser, plus the `vapor` and `vapord` binaries. Add `--start-new-host` to start the daemon after a fresh host installation. If a package manager owns your host, use that package manager to update it. Finish active sessions and jobs before restarting a host you manage yourself.
+This installs `Vapor.app` with Vapor Browser, plus the `vapor` and `vapord` binaries. Add `--start-new-host` to start the daemon after a fresh host installation. If a package manager owns your host, use that package manager to update it. For an existing installer-managed host, finish active sessions and jobs, then stop the service through the tool that started it. Run the installer and start the service again when you are ready.
 
 To install the Mac app alone, omit `-s -- --with-vapor`. You can also open the disk image or ZIP archive from [Releases](https://github.com/vaportown/vapor-mac/releases/latest) and drag `Vapor.app` into `/Applications`. Mac app updates use Sparkle.
 
