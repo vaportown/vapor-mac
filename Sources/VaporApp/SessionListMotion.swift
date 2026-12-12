@@ -323,8 +323,8 @@ struct QueuedDispatchRow: View {
     }
 
     private var stateLabel: String {
-        guard pending.mayStillStart else { return pending.stateLabel }
-        return awaits ? "No answer yet" : "No session opened"
+        guard pending.mayStillStart, pending.failureCause != .unconfirmed else { return pending.stateLabel }
+        return awaits ? "No answer yet" : "Launch unconfirmed"
     }
 
     /// Three 22-point buttons and the gaps between them.
@@ -348,7 +348,7 @@ struct QueuedDispatchRow: View {
         if showsActions {
             HStack(spacing: 3) {
                 actionButton("Retry", glyph: .refresh, id: "retry",
-                             help: awaits ? PendingDispatchCopy.retryMayDouble : nil) {
+                             help: pending.mayStillStart ? PendingDispatchCopy.retryMayDouble : nil) {
                     Task { await store.retryDispatch(pending.id) }
                 }
                 actionButton("Edit", glyph: .edit, id: "edit",
@@ -386,7 +386,7 @@ struct QueuedDispatchRow: View {
         var lines = [String(pending.prompt.prefix(400))]
         if pending.mayStillStart {
             lines.append(store.candidateListed(pending) ? PendingDispatchCopy.mayBeListed
-                         : (awaits ? PendingDispatchCopy.mayOpenLate : PendingDispatchCopy.noSessionOpened))
+                         : (awaits ? PendingDispatchCopy.mayOpenLate : PendingDispatchCopy.noMatchingSession))
         }
         if let message = pending.failureMessage { lines.append(message) }
         else { lines.append("Sent. Vapor is opening a pane in Rex.") }
@@ -397,9 +397,9 @@ struct QueuedDispatchRow: View {
 /// Sentences the row and the panel share.
 enum PendingDispatchCopy {
     static let editBlocked = "Send or clear the prompt you are writing to edit this one"
-    static let mayOpenLate = "The daemon has not answered yet, so the session may open late. If it does, this row turns into it."
+    static let mayOpenLate = "Vapor could not confirm the launch. The session may appear later. If it does, this row turns into it."
     static let retryMayDouble = "Retry. If the first attempt also opens, there will be two sessions."
     static let mayBeListed = "A listed session has this prompt and may be this one. Vapor cannot tell, so this row stays until you dismiss it. Look at that session before you retry."
     /// After `PendingDispatch.lateSessionWindowSecs` with the session list current.
-    static let noSessionOpened = "No session opened in the \(PendingDispatch.lateSessionWindowSecs / 60) minutes after this prompt was sent, so it did not start."
+    static let noMatchingSession = "Vapor found no matching session in \(PendingDispatch.lateSessionWindowSecs / 60) minutes. Check Rex before retrying to avoid a second session."
 }

@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.24
+
+- See why a session could not start when Vapor opens from another session. If the launch reply is missing, Vapor keeps the prompt and attachments and asks you to check Rex before retrying.
+- Read long Forum threads one page at a time on Mac and iPhone. Open a read-only preview from the host for replies beyond the saved posts.
+
 ## 0.14.23
 
 - Open a published workflow step from a Forum post or Mission brief, follow its prerequisites, and scrub the example observations. On Mac, saved Field passages can also reopen their verified workflow links.

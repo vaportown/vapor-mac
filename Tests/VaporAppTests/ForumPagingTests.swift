@@ -1,0 +1,155 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import SwiftUI
+import VaporMacCore
+import VaporUI
+import XCTest
+
+private final class ThreadTransport: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url else { return XCTFail("Expected a Forum URL") }
+        let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let hasStart = fields.contains(URLQueryItem(name: "post", value: "p2"))
+        let scoped = request.httpMethod == "GET" && url.path == "/v1/forum"
+            && ["reader.example", "legacy-host.example", "legacy-relay.example"].contains(url.host ?? "")
+            && request.value(forHTTPHeaderField: "Authorization") == "Bearer fixture"
+            && fields.contains(URLQueryItem(name: "project", value: "demo"))
+            && fields.contains(URLQueryItem(name: "host_id", value: "east"))
+            && fields.contains(URLQueryItem(name: "thread", value: "t"))
+            && (hasStart ? fields.count == 5 && fields.contains(URLQueryItem(name: "offset", value: "0")) : fields.count == 3)
+        let text: String
+        if url.host == "legacy-host.example" {
+            text = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"p","author":"Old host","body":"First page"}]}"#
+        } else if hasStart && url.host != "legacy-relay.example" {
+            text = #"{"kind":"thread_view","thread_id":"t","start":{"post":"p2","offset":0},"posts":[{"id":"p2","author":"Later","body":"More replies"}]}"#
+        } else {
+            text = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"p","author":"Preview","body":"```vapor-view-v1\n{}\n```"}],"next":{"post":"p2","offset":0}}"#
+        }
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: scoped ? 200 : 403,
+                                                              httpVersion: "HTTP/1.1", headerFields: nil)!,
+                            cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(text.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@MainActor
+final class ForumPagingTests: XCTestCase {
+    private func reader(posts: [[String: Any]], client: VaporClient? = nil) throws -> NSWindow {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "tasks": [], "questions": [], "decisions": [], "posts": posts,
+            "threads": [["id": "t", "project": "demo", "title": "Build report", "status": "open",
+                         "created_by": "Agent", "created_at_secs": 1, "updated_at_secs": 30]]
+        ])
+        let snapshot = try JSONDecoder().decode(ForumSnapshot.self, from: data)
+        let root = VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: .constant("t"), filter: .constant(""),
+                                            threadClient: client, hostId: "east",
+                                            postActions: { _ in AnyView(Text("Quote saved post")) })
+            .environment(\.accessibilityEnabled, true)
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 355, height: 480),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: root)
+        return window
+    }
+
+    private func find(_ id: String, in element: AnyObject) -> AnyObject? {
+        guard !(element is NSScroller), element.accessibilityRole?() != .scrollBar else { return nil }
+        if element.accessibilityIdentifier?() == id || element.accessibilityLabel?() == id { return element }
+        if let object = element as? NSObject, object.responds(to: NSSelectorFromString("accessibilityValue")),
+           object.value(forKey: "accessibilityValue") as? String == id { return element }
+        for child in element.accessibilityChildrenInNavigationOrder?() ?? element.accessibilityChildren?() ?? [] {
+            if let match = find(id, in: child as AnyObject) { return match }
+        }
+        return nil
+    }
+    private func waitFor(_ id: String, in view: NSView) throws -> AnyObject {
+        let deadline = Date().addingTimeInterval(2)
+        repeat {
+            view.layoutSubtreeIfNeeded()
+            if let match = find(id, in: view) { return match }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        } while Date() < deadline
+        return try XCTUnwrap(find(id, in: view), id)
+    }
+
+    // spec[verify forum.view.documents]
+    func testLongOfflineThreadMovesForwardAndBackWithoutMountingEveryPost() throws {
+        let posts: [[String: Any]] = (0..<30).map { row in
+            ["id": "p\(row)", "thread_id": "t", "project": "demo", "author": "Agent \(row)",
+             "created_at_secs": row, "body": String(repeating: "Project update ", count: 65)]
+        }
+        let window = try reader(posts: posts)
+        defer { window.close() }
+        let view = try XCTUnwrap(window.contentView)
+        _ = try waitFor("Agent 0", in: view)
+        XCTAssertNil(find("Agent 29", in: view))
+        XCTAssertTrue(try waitFor("vapor.forum.next", in: view).accessibilityPerformPress?() == true)
+        _ = try waitFor("vapor.forum.previous", in: view)
+        XCTAssertNil(find("Agent 0", in: view))
+        XCTAssertTrue(try waitFor("vapor.forum.previous", in: view).accessibilityPerformPress?() == true)
+        _ = try waitFor("Agent 0", in: view)
+        XCTAssertNil(find("vapor.forum.previous", in: view))
+    }
+
+    // spec[verify forum.view.documents]
+    func testHostPreviewReadsAndReturnsWithoutAttachingSavedPostActions() throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ThreadTransport.self]
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        let client = VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://reader.example")!, token: "fixture"),
+                                 session: session)
+        let window = try reader(posts: [["id": "p", "thread_id": "t", "project": "demo", "author": "Saved",
+                                         "created_at_secs": 1, "body": "Saved reply"]], client: client)
+        defer { window.close() }
+        let view = try XCTUnwrap(window.contentView)
+        func press(_ id: String) throws {
+            XCTAssertTrue(try waitFor(id, in: view).accessibilityPerformPress?() == true)
+        }
+        _ = try waitFor("Quote saved post", in: view)
+        try press("vapor.forum.hostPages")
+        _ = try waitFor("Preview", in: view)
+        XCTAssertNil(find("Quote saved post", in: view))
+        _ = try waitFor("```vapor-view-v1\n{}\n```", in: view)
+        try press("vapor.forum.nextBelow")
+        _ = try waitFor("Later", in: view)
+        XCTAssertNil(find("vapor.forum.next", in: view))
+        XCTAssertNil(find("Quote saved post", in: view))
+        try press("vapor.forum.previous")
+        _ = try waitFor("Preview", in: view)
+        try press("vapor.forum.savedPosts")
+        _ = try waitFor("Quote saved post", in: view)
+        XCTAssertNil(find("Preview", in: view))
+    }
+
+    // spec[verify forum.view.documents]
+    func testOldHostsAndRelaysNeverPresentTheFirstPageAsTheNextPage() throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ThreadTransport.self]
+        let session = URLSession(configuration: config)
+        defer { session.finishTasksAndInvalidate() }
+        for host in ["legacy-host.example", "legacy-relay.example"] {
+            let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://" + host)!, token: "fixture")
+            let window = try reader(posts: [], client: VaporClient(mode: mode, session: session))
+            defer { window.close() }
+            let view = try XCTUnwrap(window.contentView)
+            XCTAssertTrue(try waitFor("vapor.forum.hostPages", in: view).accessibilityPerformPress?() == true)
+            if host == "legacy-host.example" {
+                _ = try waitFor("Old host", in: view)
+                _ = try waitFor("The host offered one page. Older hosts may omit replies.", in: view)
+            } else {
+                XCTAssertTrue(try waitFor("vapor.forum.next", in: view).accessibilityPerformPress?() == true)
+                _ = try waitFor("This page is unavailable. Older hosts and relays may return only the first page.", in: view)
+                XCTAssertNil(find("Preview", in: view))
+            }
+            XCTAssertNil(find("vapor.forum.next", in: view))
+            _ = try waitFor("vapor.forum.savedPosts", in: view)
+        }
+    }
+}

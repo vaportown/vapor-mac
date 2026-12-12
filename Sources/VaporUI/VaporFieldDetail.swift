@@ -132,7 +132,7 @@ public struct VaporFieldDetail<Detail: View>: View {
 
     @ViewBuilder private func panel(_ allowed: Bool, expand: (() -> Void)? = nil) -> some View {
         if allowed, let reading {
-            ProjectForumPanel(reading: reading, expand: expand).id(ObjectIdentifier(reading))
+            ProjectForumPanel(reading: reading, client: client, expand: expand).id(ObjectIdentifier(reading))
         } else {
             Text("Connect to the host with this registered project to read its Forum.")
                 .font(VaporFont.regular(13)).padding()
@@ -143,6 +143,7 @@ public struct VaporFieldDetail<Detail: View>: View {
 
 private struct ProjectForumPanel: View {
     @Bindable var reading: FieldForumReading
+    let client: VaporClient?
     let expand: (() -> Void)?
     #if os(macOS)
     @Environment(\.vaporFieldQuoteAccess) private var quoteAccess
@@ -188,7 +189,8 @@ private struct ProjectForumPanel: View {
                                            open: { opened = $0 }).modifier(FieldQuoteVisibility()).padding(.horizontal, 12)
                     } else {
                         VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $reading.thread, filter: $reading.filter,
-                                                selectedQuestion: $reading.question, postActions: { post in
+                                                selectedQuestion: $reading.question, threadClient: client,
+                                                hostId: reading.subject.host, postActions: { post in
                             AnyView(FieldQuotePicker(access: quoteAccess, subject: reading.subject, post: post))
                         })
                     }
@@ -205,7 +207,7 @@ private struct ProjectForumPanel: View {
     }
     private func reader(_ snapshot: ForumSnapshot) -> some View {
         VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $reading.thread, filter: $reading.filter,
-                                selectedQuestion: $reading.question)
+                                selectedQuestion: $reading.question, threadClient: client, hostId: reading.subject.host)
     }
 
 }

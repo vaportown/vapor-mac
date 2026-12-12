@@ -20,12 +20,26 @@ final class PendingDispatchFileTests: XCTestCase {
             row("dispatch-3", phase: .failed("rex refused", .refused)),
             row("dispatch-4", phase: .failed("offline", .unreachable)),
             row("dispatch-5", phase: .failed("quit", .interrupted)),
+            row("dispatch-6", phase: .failed("lost reply", .unconfirmed), attachments: [shot]),
         ]
         let decoded = try XCTUnwrap(PendingDispatchFile.decode(PendingDispatchFile.encode(rows)))
         XCTAssertEqual(decoded, rows)
         XCTAssertEqual(decoded[0].attachments, [shot])
+        XCTAssertEqual(decoded.last?.stateLabel, "Launch unconfirmed")
+        XCTAssertEqual(decoded.last?.attachments, [shot])
+        XCTAssertTrue(decoded.last?.mayStillStart == true)
         XCTAssertEqual(decoded[0].composerText, "fix the flaky test")
         XCTAssertEqual(decoded[0].sentAtSecs, 1_765_000_000)
+    }
+
+    func testPreviousReadersTreatALostLaunchReplyAsInterrupted() throws {
+        let input = row("dispatch-1", phase: .failed("lost reply", .unconfirmed))
+        let data = try PendingDispatchFile.encode([input])
+        let legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let first = try XCTUnwrap((legacy["rows"] as? [[String: Any]])?.first)
+        let failure = try XCTUnwrap(first["failure"] as? [String: Any])
+        XCTAssertEqual(failure["cause"] as? String, "interrupted")
+        XCTAssertEqual(PendingDispatchFile.decode(data)?.first, input)
     }
 
     func testTheDocumentIsVersionedSnakeCaseJSON() throws {

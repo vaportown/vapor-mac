@@ -147,7 +147,7 @@ final class DispatchTimeoutTests: XCTestCase {
     }
 
     @MainActor
-    func testNoSessionOpenedIsSaidOnlyOnceTheSessionListHasLoaded() async throws {
+    func testTheMatchingWindowEndsOnlyOnceTheSessionListHasLoaded() async throws {
         let (store, session) = makeStore()
         defer { session.invalidateAndCancel() }
         await store.dispatchAndWaitForRefresh()
@@ -159,7 +159,7 @@ final class DispatchTimeoutTests: XCTestCase {
         XCTAssertFalse(store.sessionsCurrent)
         XCTAssertTrue(store.awaitsSession(row), "the session may be in the list that has not loaded")
         store.sessionsLoaded = true
-        XCTAssertFalse(store.awaitsSession(row), "fifteen minutes on, with the list loaded and no session: none opened")
+        XCTAssertFalse(store.awaitsSession(row), "the matching window ended without a listed session")
 
         // A reconnect makes the list stale again until it loads.
         store.receive(try JSONDecoder().decode(SurfaceFrame.self, from: Data(#"{"kind":"reconnecting","sequence":2,"attempt":1,"delay_ms":10}"#.utf8)))
@@ -201,15 +201,15 @@ final class DispatchTimeoutTests: XCTestCase {
     func testFailureCauseFollowsWhatIsKnownAboutTheRequest() {
         XCTAssertEqual(PoolStore.dispatchFailureCause(VaporClientError.requestTimedOut(.localDaemon)), .timedOut)
         XCTAssertEqual(PoolStore.dispatchFailureCause(VaporClientError.transportUnavailable(.localDaemon)), .unreachable)
-        XCTAssertEqual(PoolStore.dispatchFailureCause(URLError(.networkConnectionLost)), .timedOut)
+        XCTAssertEqual(PoolStore.dispatchFailureCause(URLError(.networkConnectionLost)), .unconfirmed)
         XCTAssertEqual(PoolStore.dispatchFailureCause(URLError(.cannotConnectToHost)), .unreachable)
-        XCTAssertEqual(PoolStore.dispatchFailureCause(VaporClientError.invalidResponse), .refused)
+        XCTAssertEqual(PoolStore.dispatchFailureCause(VaporClientError.invalidResponse), .unconfirmed)
 
         // A gateway that gave up waiting does not know what the host did with the prompt.
         XCTAssertEqual(PoolStore.dispatchFailureCause(VaporClientError.httpError(statusCode: 504, message: "")), .timedOut)
         XCTAssertEqual(PoolStore.dispatchFailureCause(VaporClientError.httpError(statusCode: 408, message: "")), .timedOut)
-        XCTAssertEqual(PoolStore.dispatchFailureCause(VaporClientError.httpError(statusCode: 502, message: "")), .refused)
-        XCTAssertEqual(PoolStore.dispatchFailureCause(VaporClientError.httpError(statusCode: 500, message: "")), .refused)
+        XCTAssertEqual(PoolStore.dispatchFailureCause(VaporClientError.httpError(statusCode: 502, message: "")), .unconfirmed)
+        XCTAssertEqual(PoolStore.dispatchFailureCause(VaporClientError.httpError(statusCode: 500, message: "")), .unconfirmed)
 
         // Only an unanswered request says the daemon is slow. A dropped connection does not.
         XCTAssertTrue(PoolStore.isDaemonTimeout(VaporClientError.requestTimedOut(.relay)))
@@ -248,7 +248,7 @@ final class DispatchTimeoutTests: XCTestCase {
         UnansweredProtocol.fixture.set(.dropped)
         store.dispatchPrompt = "another prompt"
         await store.dispatchAndWaitForRefresh()
-        XCTAssertEqual(store.pendingDispatches.pending.first?.failureCause, .timedOut, "it may have been sent before the drop")
+        XCTAssertEqual(store.pendingDispatches.pending.first?.failureCause, .unconfirmed, "it may have been sent before the drop")
         XCTAssertEqual(store.daemonTimeouts, 1, "a dropped connection says nothing about a slow daemon")
 
         UnansweredProtocol.fixture.set(.status(500))

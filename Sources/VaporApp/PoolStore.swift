@@ -1520,7 +1520,7 @@ final class PoolStore {
                 // have been taken, so the row is kept on its own connection, unanswered,
                 // unless the answer was a known failure.
                 let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
-                let cause = cancelled ? .timedOut : Self.dispatchFailureCause(error)
+                let cause = cancelled ? .unconfirmed : Self.dispatchFailureCause(error)
                 pendingDispatches.fail(pending.id, message: cause.mayStillStart ? Self.switchedBeforeAnswerMessage : error.localizedDescription,
                                        cause: cause)
                 recorder.record(level: .warn, event: "dispatch_connection_changed", detail: "cause=\(cause.rawValue) row=\(pending.id)")
@@ -1592,6 +1592,9 @@ final class PoolStore {
     /// Whether a failed dispatch is a known failure or an unanswered request.
     static func dispatchFailureCause(_ error: Error) -> PendingDispatch.FailureCause {
         switch error {
+        case NativeModelDispatch.StartError.unconfirmed, VaporClientError.invalidResponse, is DecodingError,
+             is CancellationError, VaporClientError.httpError(500, _), VaporClientError.httpError(502, _):
+            return .unconfirmed
         case VaporClientError.requestTimedOut: return .timedOut
         case VaporClientError.transportUnavailable: return .unreachable
         // The relay or a proxy gave up waiting for the host, which may have taken the prompt.
@@ -1599,7 +1602,8 @@ final class PoolStore {
         case let error as URLError:
             switch error.code {
             // The request may have been sent before the connection dropped.
-            case .timedOut, .networkConnectionLost: return .timedOut
+            case .networkConnectionLost, .cancelled: return .unconfirmed
+            case .timedOut: return .timedOut
             default: return .unreachable
             }
         default: return .refused
