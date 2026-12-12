@@ -20,8 +20,13 @@ enum NativeModelDispatch {
         }
     }
 
+    enum Receipt {
+        case start(String)
+        case check(String)
+    }
+
     static func start(_ request: DispatchRequest, route: SessionModelPreference, endpoint: DaemonEndpoint,
-                      run: ForumSessionTarget.CLIRunner = CloudHostLinker.runModelCLI) async throws -> DispatchResponse {
+                      receipt: Receipt? = nil, run: ForumSessionTarget.CLIRunner = CloudHostLinker.runModelCLI) async throws -> DispatchResponse {
         guard endpoint == .defaultLocal, request.provider == nil else {
             throw VaporClientError.httpError(statusCode: 422, message: "Connect directly to Vapor on this Mac to use the model picker.")
         }
@@ -31,6 +36,18 @@ enum NativeModelDispatch {
         if let project = request.project { args += ["--project", project] }
         if let cwd = request.cwd { args += ["--cwd", cwd] }
         if let host = request.hostId { args += ["--host", host] }
+        if let receipt {
+            let id: String
+            switch receipt {
+            case .start(let key), .check(let key): id = key
+            }
+            guard let host = request.hostId, !host.isEmpty, id.utf8.count == 32,
+                  id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+                throw StartError.unconfirmed
+            }
+            args += ["--request-id", id]
+            if case .check = receipt { args.append("--check-receipt") }
+        }
         let data = try await run(args, Data(request.prompt.utf8), endpoint)
         guard let result = try? JSONDecoder().decode(DispatchResponse.self, from: data),
               result.confirmsLaunch(on: request.hostId) else {

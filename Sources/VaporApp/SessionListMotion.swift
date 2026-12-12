@@ -323,7 +323,7 @@ struct QueuedDispatchRow: View {
     }
 
     private var stateLabel: String {
-        guard pending.mayStillStart, pending.failureCause != .unconfirmed else { return pending.stateLabel }
+        guard pending.launchID == nil, pending.mayStillStart, pending.failureCause != .unconfirmed else { return pending.stateLabel }
         return awaits ? "No answer yet" : "Launch unconfirmed"
     }
 
@@ -347,8 +347,9 @@ struct QueuedDispatchRow: View {
     private var actions: some View {
         if showsActions {
             HStack(spacing: 3) {
-                actionButton("Retry", glyph: .refresh, id: "retry",
-                             help: pending.mayStillStart ? PendingDispatchCopy.retryMayDouble : nil) {
+                actionButton(pending.retryLabel, glyph: .refresh, id: "retry",
+                             help: pending.launchID != nil ? "Check the saved launch without opening a pane"
+                                : (pending.mayStillStart ? PendingDispatchCopy.retryMayDouble : nil)) {
                     Task { await store.retryDispatch(pending.id) }
                 }
                 actionButton("Edit", glyph: .edit, id: "edit",
@@ -384,6 +385,10 @@ struct QueuedDispatchRow: View {
 
     private var helpText: String {
         var lines = [String(pending.prompt.prefix(400))]
+        if let launchHelp = pending.launchHelp {
+            lines.append(launchHelp)
+            return lines.joined(separator: "\n")
+        }
         if pending.mayStillStart {
             lines.append(store.candidateListed(pending) ? PendingDispatchCopy.mayBeListed
                          : (awaits ? PendingDispatchCopy.mayOpenLate : PendingDispatchCopy.noMatchingSession))

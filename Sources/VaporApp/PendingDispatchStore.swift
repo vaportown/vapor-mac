@@ -12,7 +12,15 @@ import VaporMacCore
 /// order. Dispatch waits for its queue receipt before clearing the composer.
 final class PendingDispatchStore: @unchecked Sendable {
     // Accessed only on queue. Tracking row identities keeps save receipts free of prompt text.
-    private var savedIDs = Set<String>()
+    private struct SavedRow: Hashable {
+        let id: String
+        let launchID: String?
+        init(_ row: PendingDispatch) {
+            id = row.id
+            launchID = row.launchID
+        }
+    }
+    private var savedIDs = Set<SavedRow>()
     private let needsDurability: Bool
     /// The rows the last run left behind, as they were written.
     let restored: [PendingDispatch]
@@ -35,7 +43,7 @@ final class PendingDispatchStore: @unchecked Sendable {
         }
         let (rows, outcome) = PendingDispatchFile.load(from: url)
         self.restored = rows
-        self.savedIDs = Set(rows.map(\.id))
+        self.savedIDs = Set(rows.map(SavedRow.init))
         // Only a file that could be neither read nor moved aside is left alone.
         self.url = outcome == .unusable ? nil : url
         switch outcome {
@@ -67,7 +75,7 @@ final class PendingDispatchStore: @unchecked Sendable {
         queue.async { [self] in
             do {
                 try PendingDispatchFile.save(rows, to: url)
-                savedIDs = Set(rows.map(\.id))
+                savedIDs = Set(rows.map(SavedRow.init))
             } catch {
                 // The rows hold for this run; the next change writes again.
                 recorder?.record(level: .error, event: "pending_dispatches_write_failed", detail: error.localizedDescription)
@@ -76,8 +84,9 @@ final class PendingDispatchStore: @unchecked Sendable {
     }
 
     /// Join the queued write before handing an editable draft over to its dispatch row.
-    func containsSavedRow(_ id: String) async -> Bool {
+    func containsSavedRow(_ row: PendingDispatch) async -> Bool {
         guard needsDurability else { return true }
+        let id = SavedRow(row)
         return await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: savedIDs.contains(id)) }
         }
