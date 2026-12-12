@@ -33,7 +33,7 @@ enum NativeModelDispatch {
         if let host = request.hostId { args += ["--host", host] }
         let data = try await run(args, Data(request.prompt.utf8), endpoint)
         guard let result = try? JSONDecoder().decode(DispatchResponse.self, from: data),
-              !result.task.id.isEmpty, request.hostId == nil || result.task.hostId == request.hostId else {
+              result.confirmsLaunch(on: request.hostId) else {
             throw StartError.unconfirmed
         }
         return result

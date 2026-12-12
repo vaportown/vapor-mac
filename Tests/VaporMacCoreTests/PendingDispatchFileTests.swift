@@ -32,6 +32,16 @@ final class PendingDispatchFileTests: XCTestCase {
         XCTAssertEqual(decoded[0].sentAtSecs, 1_765_000_000)
     }
 
+    func testPreviousReadersTreatALostLaunchReplyAsInterrupted() throws {
+        let input = row("dispatch-1", phase: .failed("lost reply", .unconfirmed))
+        let data = try PendingDispatchFile.encode([input])
+        let legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let first = try XCTUnwrap((legacy["rows"] as? [[String: Any]])?.first)
+        let failure = try XCTUnwrap(first["failure"] as? [String: Any])
+        XCTAssertEqual(failure["cause"] as? String, "interrupted")
+        XCTAssertEqual(PendingDispatchFile.decode(data)?.first, input)
+    }
+
     func testTheDocumentIsVersionedSnakeCaseJSON() throws {
         let data = try PendingDispatchFile.encode([row("dispatch-1", phase: .failed("no answer", .timedOut))])
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])

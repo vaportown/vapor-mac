@@ -1380,6 +1380,15 @@ public struct DispatchResponse: Codable, Equatable, Hashable, Sendable {
     public init(task: TaskRecord) {
         self.task = task
     }
+
+    /// A reply can retire the queued prompt only when it identifies a session on the selected host.
+    /// Older v1 daemons may leave the host off the record.
+    public func confirmsLaunch(on host: String?, allowMissingHost: Bool = false) -> Bool {
+        guard !task.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard let host else { return true }
+        guard let actual = task.hostId else { return allowMissingHost }
+        return !host.isEmpty && actual.utf8.elementsEqual(host.utf8)
+    }
 }
 
 /// Response payload for `POST /v1/tasks/{id}/focus`.

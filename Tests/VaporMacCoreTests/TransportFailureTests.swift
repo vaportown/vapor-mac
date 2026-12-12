@@ -26,6 +26,14 @@ final class TransportFailureTests: XCTestCase {
         XCTAssertEqual(VaporClientError.transportFailure(nativeMessage: "", route: .relay), .transportUnavailable(.relay))
     }
 
+    func testNativeTransportFailuresAfterSendLeaveTheOutcomeUnknown() {
+        for route in routes {
+            for message in ["HTTP request failed", "HTTP response interrupted", "HTTP response exceeds byte limit"] {
+                XCTAssertEqual(VaporClientError.transportFailure(nativeMessage: message, route: route), .invalidResponse)
+            }
+        }
+    }
+
     func testOnlyAURLSessionTimeoutBecomesTheTypedTimeout() {
         XCTAssertEqual(VaporClientError.transportFailure(URLError(.timedOut), route: .localDaemon), .requestTimedOut(.localDaemon))
         XCTAssertNil(VaporClientError.transportFailure(URLError(.cannotConnectToHost), route: .localDaemon))

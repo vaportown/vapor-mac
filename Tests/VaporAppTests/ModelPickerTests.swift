@@ -108,8 +108,10 @@ private final class ModelDispatchProtocol: URLProtocol, @unchecked Sendable {
     nonisolated(unsafe) private static var metaStatus = 200
     nonisolated(unsafe) private static var writeStatus = 422
 
-    static func reset(meta: Int, write: Int) {
-        lock.withLock { exchanges = []; metaStatus = meta; writeStatus = write }
+    nonisolated(unsafe) private static var reply: Data?
+
+    static func reset(meta: Int, write: Int, receipt: Data? = nil) {
+        lock.withLock { exchanges = []; metaStatus = meta; writeStatus = write; reply = receipt }
     }
     static var requests: [Exchange] { lock.withLock { exchanges } }
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -143,13 +145,66 @@ private final class ModelDispatchProtocol: URLProtocol, @unchecked Sendable {
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: [:])!
         let payload = meta ? #"{"features":["dispatch-model-selection"]}"# : #"{"error":"No parallel runner is available."}"#
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data(payload.utf8))
+        let body = method == "POST" ? Self.lock.withLock { Self.reply } : nil
+        client?.urlProtocol(self, didLoad: body ?? Data(payload.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
 }
 
 extension ModelPickerTests {
+    private func receipt(id: String, host: String?) throws -> Data {
+        let task = TaskRecord(id: id, prompt: "launch", title: "fixture", provider: .codex, cwd: "/tmp", project: "demo",
+                              rexSession: "demo", state: .launching, headline: "", createdAtSecs: 1, updatedAtSecs: 1,
+                              hostId: host)
+        return try JSONEncoder().encode(DispatchResponse(task: task))
+    }
+
+    func testWrongOrMissingReceiptsKeepThePairedLaunchInTheQueue() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let route = SessionModelPreference(choice: .astra)
+        let cases: [(String, String?)] = [("", "paired-mac"), (" \n", "paired-mac"), ("task", nil), ("task", "other-mac")]
+        for (id, host) in cases {
+            let store = PoolStore(session: session, environment: ["VAPOR_MAC_LOG_PATH": "/dev/null"],
+                                  allowConnections: false, connectionModeOverride: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"))
+            store.state.selectedHostId = "paired-mac"
+            store.modelPreference = route
+            store.dispatchPrompt = "launch"
+            ModelDispatchProtocol.reset(meta: 200, write: 200, receipt: try receipt(id: id, host: host))
+            await store.dispatchAndWaitForRefresh()
+            let row = store.pendingDispatches.pending.first
+            XCTAssertEqual(row?.failureCause, .unconfirmed)
+            XCTAssertEqual(row?.composerText, "launch")
+            XCTAssertEqual(row?.hostId, "paired-mac")
+            XCTAssertEqual(row?.route, route)
+            XCTAssertNil(store.lastDispatchedTaskId)
+            XCTAssertEqual(ModelDispatchProtocol.requests.filter { $0.method == "POST" }.count, 1)
+        }
+    }
+
+    func testLegacyReceiptMayOmitTheHostButCannotOverrideIt() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let client = VaporClient(mode: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"),
+                                 session: session, useNativeTransport: false)
+        let request = DispatchRequest(prompt: "launch", hostId: "paired-mac")
+        ModelDispatchProtocol.reset(meta: 200, write: 200, receipt: try receipt(id: "task", host: nil))
+        let result = try await client.dispatchTask(request)
+        XCTAssertEqual(result.task.id, "task")
+        for reply in try [receipt(id: "task", host: "other-mac"), receipt(id: " ", host: nil)] {
+            ModelDispatchProtocol.reset(meta: 200, write: 200, receipt: reply)
+            do {
+                _ = try await client.dispatchTask(request)
+                XCTFail("The answer did not identify a session on the selected Mac.")
+            } catch { XCTAssertEqual(error as? VaporClientError, .invalidResponse) }
+        }
+    }
+
     func testPairedLaunchPinsHostAndNeverDowngradesOrResubmits() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ModelDispatchProtocol.self]
