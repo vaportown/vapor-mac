@@ -232,6 +232,7 @@ public struct VaporForumWorkspaceView: View {
                         Spacer()
                     }
                     ForumPostBody(source: post.bodyMd)
+                    PublicWorkflowLinks(text: post.bodyMd)
                     if let postActions { postActions(post) }
                 }
                 .padding(12)
