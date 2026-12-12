@@ -1,1 +1,0 @@
-- Choose Check launch on a Mac that supports launch receipts to find the original session after a lost reply. Checking never opens another Rex pane.
