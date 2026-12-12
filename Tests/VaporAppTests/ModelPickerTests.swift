@@ -159,6 +159,53 @@ private final class ModelDispatchProtocol: URLProtocol, @unchecked Sendable {
 }
 
 extension ModelPickerTests {
+    // spec[verify writing.send.draft-only]
+    func testLocalSessionRefusalRestoresOnlyAnIdleDraftAndNeverSendsAgain() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let features = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#
+        for writing in [false, true] {
+            ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: features)
+            let path = folder.appendingPathComponent(UUID().uuidString)
+            var calls = 0
+            weak var composer: PoolStore?
+            let store = PoolStore(
+                session: session,
+                environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845", "VAPOR_MAC_LOG_PATH": "/dev/null"],
+                allowConnections: false, connectionModeOverride: .local(.defaultLocal),
+                pendingDispatchesURL: path.appendingPathComponent("pending.json"),
+                currentDraftURL: path.appendingPathComponent("draft.json"),
+                runModelCLI: { args, _, _ in
+                    calls += 1
+                    XCTAssertTrue(args.contains("--request-id"))
+                    if writing { composer?.dispatchPrompt = "next prompt" }
+                    throw NativeModelDispatch.StartError.insideSession
+                })
+            composer = store
+            store.modelPreference = .init(choice: .astra)
+            store.dispatchPrompt = "unsent prompt"
+            await store.dispatchAndWaitForRefresh()
+            store.flushPendingDispatches()
+            XCTAssertEqual(calls, 1)
+            XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
+            XCTAssertEqual(store.dispatchPrompt, writing ? "next prompt" : "unsent prompt")
+            XCTAssertEqual(store.modelPreference.choice, .astra)
+            if writing {
+                let row = try XCTUnwrap(store.pendingDispatches.pending.first)
+                XCTAssertEqual(row.composerText, "unsent prompt")
+                XCTAssertNil(row.launchID)
+                XCTAssertEqual(row.failureCause, .refused)
+            } else {
+                XCTAssertTrue(store.pendingDispatches.isEmpty)
+                XCTAssertEqual(store.errorMessage, NativeModelDispatch.StartError.insideSession.localizedDescription)
+            }
+        }
+    }
+
     private func receipt(id: String, host: String?) throws -> Data {
         let task = TaskRecord(id: id, prompt: "launch", title: "fixture", provider: .codex, cwd: "/tmp", project: "demo",
                               rexSession: "demo", state: .launching, headline: "", createdAtSecs: 1, updatedAtSecs: 1,

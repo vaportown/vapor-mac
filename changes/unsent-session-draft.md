@@ -1,0 +1,1 @@
+- If you opened Vapor from a session and it refuses to start another, your unsent prompt returns to the composer. If you started a new draft, the first prompt stays in the session list.

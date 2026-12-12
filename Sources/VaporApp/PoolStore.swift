@@ -1677,8 +1677,14 @@ final class PoolStore {
             }
             let cause = Self.dispatchFailureCause(error)
             pendingDispatches.fail(pending.id, message: message, cause: cause, tasks: state.tasks)
-            if pending.route != nil, case VaporClientError.httpError(422, _) = error, editFailedDispatch(pending.id) {
-                errorMessage = message
+            if pending.route != nil {
+                switch error {
+                case NativeModelDispatch.StartError.insideSession, VaporClientError.httpError(422, _):
+                    // No session started. Return the prompt only if the composer is free.
+                    if editFailedDispatch(pending.id) { errorMessage = message }
+                default:
+                    break
+                }
             }
             // The session the row was shown as is free: an unanswered row may take it.
             reconcileDispatches()
