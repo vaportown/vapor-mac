@@ -53,20 +53,21 @@ public final class ReviewedLocatorImport {
     }
 
     #if canImport(Darwin)
-    #if compiler(>=6.2)
-    @concurrent
-    #endif
+    // spec[impl files.ingest.regular-only]
     public nonisolated static func read(_ file: URL) async throws -> Data {
         try Task.checkCancellation()
-        let scoped = file.startAccessingSecurityScopedResource()
-        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-        return try ScopedSessionsFile.read(file, maximum: 4096, credential: false)
+        return try await Task.detached {
+            let scoped = file.startAccessingSecurityScopedResource()
+            defer { if scoped { file.stopAccessingSecurityScopedResource() } }
+            return try ScopedSessionsFile.read(file, maximum: 4096, credential: false)
+        }.value
     }
     #endif
 
     /// A credential-bearing local profile or unrecognized field must never enter the locator store.
     public nonisolated static func sessions(_ data: Data) -> Data? {
-        guard data.count <= 4096, PortableViewJSON.accepts(data),
+        // Check the number syntax before Foundation can round a fractional version to 1.
+        guard data.count <= 4096, PortableViewJSON.accepts(data, unsignedIntegersOnly: true),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               Set(obj.keys) == ["version", "issuer", "audience", "host_id", "grant_id"],
               let version = obj["version"] as? NSNumber, CFGetTypeID(version) != CFBooleanGetTypeID(), version == 1,

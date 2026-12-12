@@ -58,6 +58,24 @@ final class ReviewedLocatorImportTests: XCTestCase {
         }
     }
 
+    func testAFloatVersionCannotReplaceAnIntegerLocator() async throws {
+        let previous = try file(host: "previous")
+        let next = String(decoding: try file(host: "replacement"), as: UTF8.self)
+        let reader = ReviewedLocatorImport()
+        reader.active = true
+        for number in ["1.00000000000000002", "1.0", "1e0", "1.000000000000000000000000000000000000000000001"] {
+            let text = next.replacingOccurrences(of: #""version":1"#, with: #""version":"# + number)
+            var saved = previous
+            let pick = reader.begin(principal: owner)
+            let outcome = await reader.replace(pick, principal: { owner }, read: {
+                Data(text.utf8)
+            }, admit: ReviewedLocatorImport.sessions, save: { saved = Data($0.utf8) })
+            XCTAssertEqual(outcome, .failed, number)
+            XCTAssertEqual(saved, previous, number)
+            XCTAssertNil(reader.intent)
+        }
+    }
+
     func testOnlyTheLatestSelectionCanReplaceTheSavedViewOnce() async throws {
         let reader = ReviewedLocatorImport()
         reader.active = true
