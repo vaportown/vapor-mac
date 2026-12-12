@@ -78,6 +78,22 @@ final class MobileHapticsTests: XCTestCase {
         XCTAssertTrue(try event("d", at: 95))
     }
 
+    func testQuietTimeAndDrivingLeaveTheBadgeAndUrgentPushAvailable() throws {
+        let row = waiting("a")
+        var state = PoolState()
+        state.connection = .connected(hasInitialSnapshot: true)
+        state.tasks = [row]
+        let now = Date(timeIntervalSince1970: 81)
+        for driving in [false, true] {
+            var feedback = baseline(state)
+            let until = driving ? nil : now.addingTimeInterval(600)
+            let quiet = PhoneInterruption.quiet(now: now, until: until, inCar: driving, urgent: false)
+            XCTAssertFalse(feedback.receive(update(row), state: state, active: true, quiet: quiet, now: 81))
+            XCTAssertTrue(state.filteredTasks.first?.needsYou == true)
+            XCTAssertFalse(feedback.suppressBanner(try push("a"), state: state, now: 82))
+        }
+    }
+
     func testWaitingPushAndSessionEventShareOneAlertInEitherOrder() throws {
         let row = waiting("a"), other = waiting("b")
         var state = PoolState()

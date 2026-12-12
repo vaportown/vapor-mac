@@ -73,9 +73,9 @@ public struct PromptTextEdit: Sendable, Equatable {
         return text.replacingCharacters(in: span, with: words)
     }
 
-    /// A keyboard may add a combining mark to the previous letter. Expand a
-    /// partial edit to whole characters before applying it to a different string.
-    static func characterEdit(from a: String, to b: String, replacing hint: NSRange?) -> Self {
+    /// Return one replacement that reproduces the entire change, even when text
+    /// wraps the previous draft or a keyboard adds a combining mark to a letter.
+    public static func characterEdit(from a: String, to b: String, replacing hint: NSRange?) -> Self {
         let edit = Self(from: a, to: b, replacing: hint ?? NSRange(location: NSNotFound, length: 0))
         if a.recordingRange(edit.old) != nil, b.recordingRange(edit.new) != nil { return edit }
         var before = a[...], after = b[...]

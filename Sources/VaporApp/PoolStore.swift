@@ -110,6 +110,7 @@ final class PoolStore {
     }
     /// Keeps prompts with no session yet across a relaunch.
     @ObservationIgnored private let dispatchFile: PendingDispatchStore
+    @ObservationIgnored private let runModelCLI: ForumSessionTarget.CLIRunner
     @ObservationIgnored private var keptDispatches: [PendingDispatch] = []
     var page: PopoverPage = .pool
     var workspacePageHandoff: WorkspacePageHandoff?
@@ -473,7 +474,9 @@ final class PoolStore {
          appBuild: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
          launchedAt: Date = Date(), notificationDefaults: UserDefaults = .standard,
          notificationDelivery: any SessionNotificationDelivering = NotificationManager.shared,
-         modelDefaults: UserDefaults? = nil, rexPresenter: RexPresenter = .live) {
+         modelDefaults: UserDefaults? = nil, rexPresenter: RexPresenter = .live,
+         runModelCLI: @escaping ForumSessionTarget.CLIRunner = CloudHostLinker.runModelCLI) {
+        self.runModelCLI = runModelCLI
         self.notificationDelivery = notificationDelivery
         self.modelDefaults = modelDefaults
         self.modelPreference = modelDefaults.map(SessionModelPreference.init(defaults:)) ?? .init()
@@ -1436,7 +1439,7 @@ final class PoolStore {
             createdAtSecs: UInt64(Date().timeIntervalSince1970)
         )
         pendingDispatches.enqueue(pending)
-        guard await dispatchFile.containsSavedRow(pending.id) else {
+        guard await dispatchFile.containsSavedRow(pending) else {
             pendingDispatches.remove(pending.id)
             errorMessage = "Your prompt is still in the composer. Vapor could not save it for dispatch."
             return
@@ -1450,7 +1453,7 @@ final class PoolStore {
         await send(pending)
     }
 
-    /// Sends a failed queued row again.
+    /// Look up a recorded launch. Only a row without a receipt ID can start a new request.
     func retryDispatch(_ id: String) async {
         // A prompt is retried only on the connection it was sent on; elsewhere it is not listed.
         guard let row = pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).first(where: { $0.id == id }),
@@ -1487,7 +1490,14 @@ final class PoolStore {
     private func send(_ pending: PendingDispatch) async {
         let destination = client
         let start = Date()
+        var receipt: NativeModelDispatch.Receipt?
+        let checking = pending.launchID != nil
         do {
+            if checking {
+                guard case .local(let endpoint) = destination.mode, endpoint == .defaultLocal,
+                      pending.connection == destination.mode.connectionKey, pending.hostId != nil,
+                      pending.provider == nil, pending.route != nil else { throw NativeModelDispatch.StartError.unconfirmed }
+            }
             var target = pending.hostId
             if !pending.attachments.isEmpty, destination.mode.isCloudRelay {
                 // Attachments are sent as paths on this Mac; another Mac can't open them.
@@ -1512,15 +1522,39 @@ final class PoolStore {
             var route: SessionModelPreference?
             if let selected = pending.route {
                 do {
-                    route = try await destination.routeForDispatch(selected, hostId: target)
+                    let plan = try await destination.prepareDispatch(selected, hostId: target)
+                    route = plan.route
+                    guard destination.mode == connectionMode, !Task.isCancelled else { throw CancellationError() }
+                    if let id = pending.launchID {
+                        guard pendingDispatches.hasQueuedLaunch(pending.id, launchID: id) else { throw CancellationError() }
+                        guard let host = plan.receiptHost, let target, host.utf8.elementsEqual(target.utf8) else {
+                            throw NativeModelDispatch.StartError.unconfirmed
+                        }
+                        receipt = .check(id)
+                    } else if let host = plan.receiptHost {
+                        guard let row = pendingDispatches.beginLaunch(pending.id, on: host),
+                              let id = row.launchID else { throw CancellationError() }
+                        guard await dispatchFile.containsSavedRow(row) else {
+                            pendingDispatches.releaseUnsentLaunch(pending.id, launchID: id)
+                            throw VaporClientError.httpError(statusCode: 422, message: "Vapor could not save this launch. Check free space and retry.")
+                        }
+                        guard destination.mode == connectionMode, !Task.isCancelled,
+                              pendingDispatches.hasQueuedLaunch(row.id, launchID: id) else {
+                            pendingDispatches.releaseUnsentLaunch(pending.id, launchID: id)
+                            throw CancellationError()
+                        }
+                        receipt = .start(id)
+                        target = host
+                    }
                 } catch {
+                    if checking { throw error }
                     // Only the read ran. Keep a recoverable draft, even if the meta request timed out.
+                    if error is CancellationError {
+                        pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
+                        return
+                    }
                     pendingDispatches.fail(pending.id, message: error.localizedDescription, cause: .refused)
                     if destination.mode == connectionMode, editFailedDispatch(pending.id) { errorMessage = error.localizedDescription }
-                    return
-                }
-                guard destination.mode == connectionMode, !Task.isCancelled else {
-                    pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
                     return
                 }
             }
@@ -1534,8 +1568,10 @@ final class PoolStore {
             )
             let resp: DispatchResponse
             if let route, case .local(let endpoint) = destination.mode {
-                resp = try await NativeModelDispatch.start(req, route: route, endpoint: endpoint)
+                resp = try await NativeModelDispatch.start(req, route: route, endpoint: endpoint,
+                                                           receipt: receipt, run: runModelCLI)
             } else {
+                guard receipt == nil && !checking else { throw NativeModelDispatch.StartError.unconfirmed }
                 resp = try await destination.dispatchTask(req)
             }
             var task = resp.task
@@ -1566,6 +1602,31 @@ final class PoolStore {
             }
             refreshTasksAndProjects()
         } catch {
+            if checking {
+                // Even a refusal of the read says nothing about the earlier launch.
+                pendingDispatches.fail(pending.id, message: "Vapor could not confirm the original launch. Check Rex before sending a new request.",
+                                       cause: .unconfirmed)
+                return
+            }
+            if case .start(let id) = receipt {
+                switch error {
+                case NativeModelDispatch.StartError.insideSession, VaporClientError.httpError(401, _),
+                     VaporClientError.httpError(403, _), VaporClientError.httpError(422, _):
+                    pendingDispatches.releaseUnsentLaunch(pending.id, launchID: id)
+                default:
+                    let timeout = Self.isDaemonTimeout(error)
+                    let message = timeout ? error.localizedDescription : "Vapor could not confirm the launch. Check the receipt on this Mac."
+                    pendingDispatches.fail(pending.id, message: message, cause: timeout ? .timedOut : .unconfirmed)
+                    if destination.mode == connectionMode {
+                        if timeout { noteDaemonTimeout() }
+                        refreshTasksAndProjects()
+                    }
+                    recorder.record(level: .warn, event: "dispatch_task_failed",
+                                    detail: timeout ? "cause=timedOut" : "cause=unconfirmed",
+                                    ms: Int(Date().timeIntervalSince(start) * 1000))
+                    return
+                }
+            }
             guard destination.mode == connectionMode else {
                 // The person switched to another daemon before an answer. The prompt may
                 // have been taken, so the row is kept on its own connection, unanswered,

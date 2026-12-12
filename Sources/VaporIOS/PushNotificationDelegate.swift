@@ -31,6 +31,11 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
     ) -> Bool {
         IOSSpeechFinalization.register()
         UNUserNotificationCenter.current().delegate = self
+        let confirm = UNNotificationAction(identifier: IOSPlaceMonitor.confirm, title: "Send saved command",
+                                           options: [.authenticationRequired, .foreground])
+        UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: IOSPlaceMonitor.category, actions: [confirm], intentIdentifiers: [])
+        ])
         return true
     }
 
@@ -75,8 +80,11 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
         let waiting = ForegroundSessionHaptics.WaitingPush(notification.request.content.userInfo)
+        let level = notification.request.content.interruptionLevel
+        let urgent = level == .critical || level == .timeSensitive
         return await MainActor.run { [weak self] in
             if IOSReviewedSessions.isSelected { return [] }
+            if PhoneAvailability.shared.quiet(urgent: urgent) { return [.list, .badge] }
             if let waiting, self?.store?.alreadyShown(waiting) == true { return [.badge] }
             return [.banner, .sound, .badge]
         }
@@ -86,6 +94,13 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
+        let request = response.notification.request
+        if request.content.categoryIdentifier == IOSPlaceMonitor.category {
+            guard request.trigger is UNLocationNotificationTrigger, response.actionIdentifier == IOSPlaceMonitor.confirm,
+                  let id = UUID(uuidString: request.identifier) else { return }
+            await IOSPlaceMonitor.shared.respond(id, delivered: response.notification.date)
+            return
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: response.notification.request.content.userInfo),
               let route = try? JSONDecoder().decode(PushRoute.self, from: data) else { return }
         await MainActor.run { [weak self] in

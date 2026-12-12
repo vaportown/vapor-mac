@@ -296,7 +296,6 @@ enum VaporComposerMetrics {
 /// inserted, and where to report presses, typing, and insertions.
 struct ComposerSpeech {
     var draft: CurrentPromptDraft?
-    var draftDictation: UUID?
     /// Identifies the composer to the store. The coordinator reads it once, when the view is made.
     var composerID = UUID()
     var control = SpeechControl()
@@ -1205,7 +1204,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
                                                         with: parent.text)
                 let previous = outgoing ?? before
                 textView.setSelectedRange(previous.selection(afterApplying: parent.text))
-                if let outgoing { registerUndo(outgoing, dictation: parent.speech.draftDictation, in: textView) }
+                if let outgoing { registerUndo(outgoing, dictation: parent.speech.draft?.lastDictation, in: textView) }
                 textView.needsDisplay = true
                 scrollView.settleScrollPosition()
                 followReplacement(from: previous, to: parent.text)

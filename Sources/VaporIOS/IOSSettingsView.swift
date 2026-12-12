@@ -11,6 +11,7 @@ struct IOSSettingsView: View {
     let onRequestPushRegister: () -> Void
     let openReviewedSessions: () -> Void
     @State private var advancedExpanded = false
+    @State private var confirmLeave = false
     @State private var copiedDiagnostics = false
     @AppStorage(VaporHaptics.preferenceKey) private var hapticsEnabled = true
 
@@ -22,7 +23,17 @@ struct IOSSettingsView: View {
                     IOSGroup {
                         IOSActionRow(title: "Connected Macs", chevron: true) { store.selectedTab = .hosts }
                         IOSRowDivider()
-                        IOSActionRow(title: "Open reviewed Sessions view", chevron: true, action: openReviewedSessions)
+                        IOSActionRow(title: "Open reviewed Sessions view", chevron: true) {
+                            if store.isPreview || IOSPlaceMonitor.shared.rules.isEmpty { openReviewedSessions() }
+                            else { confirmLeave = true }
+                        }
+                        .confirmationDialog("Remove place reminders and open reviewed Sessions?",
+                                            isPresented: $confirmLeave, titleVisibility: .visible) {
+                            Button("Remove reminders and continue", role: .destructive, action: openReviewedSessions)
+                            Button("Cancel", role: .cancel) {}
+                        } message: {
+                            Text("Reviewed Sessions cannot handle reminders. You’ll need to set the locations again when you return.")
+                        }
                     }
                     IOSGroup(title: "vapor.town account") {
                         IOSValueRow(label: "Email", value: store.accountEmail ?? store.billing?.email ?? "Signed in")
@@ -83,6 +94,12 @@ struct IOSSettingsView: View {
                             onRequestPushRegister()
                             Task { await store.registerPushTokenIfReady() }
                         }
+                    }
+
+                    if !store.isPreview {
+                        IOSAvailabilitySettings()
+                        IOSMissionAutomationSettings(store: store)
+                        IOSPlaceSettings()
                     }
 
                     IOSTelemetrySettingsGroup()

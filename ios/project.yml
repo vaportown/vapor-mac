@@ -69,6 +69,10 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         BGTaskSchedulerPermittedIdentifiers: ["town.vapor.ios.dictation.*"]
         UIBackgroundModes: [processing, audio]
+        NSCameraUsageDescription: "Take a photo to review and attach to a prompt."
+        NSLocationWhenInUseUsageDescription: "Preview your location for a prompt or set a Mission reminder for when you arrive or leave."
+        NSCalendarsFullAccessUsageDescription: "Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt."
+        NSMotionUsageDescription: "Silence foreground alerts while this device detects a car trip. Activity stays on this device."
         NSMicrophoneUsageDescription: "Vapor turns your speech into text on this device. Audio is not sent to any speech service."
         UIAppFonts:
           - Fonts/OpenMonoNerd-Regular.ttf
@@ -100,6 +104,8 @@ targets:
       - path: Share/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: ../Sources/VaporMacCore/PromptShareInbox.swift
+      - path: ../Sources/VaporMacCore/ReviewedCapture.swift
+      - path: ../Sources/VaporUI/CaptureImport.swift
     entitlements:
       path: Share.entitlements
       properties:
@@ -116,10 +122,13 @@ targets:
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
           NSExtensionAttributes:
             NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 1
+              NSExtensionActivationSupportsFileWithMaxCount: 1
               NSExtensionActivationSupportsText: true
               NSExtensionActivationSupportsWebURLWithMaxCount: 16
     settings:
       base:
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) VAPOR_SHARE_EXTENSION"
         PRODUCT_NAME: Share
         PRODUCT_BUNDLE_IDENTIFIER: town.vapor.ios.share
         DEVELOPMENT_TEAM: 8AAP53VTW3

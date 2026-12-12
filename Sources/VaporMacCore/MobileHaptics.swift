@@ -36,7 +36,8 @@ public struct ForegroundSessionHaptics: Sendable {
 
     /// The reducer already rejects snapshots, repeats, and stale updates. A burst of
     /// different sessions changes every badge but produces at most one pulse in five seconds.
-    public mutating func receive(_ update: SurfaceUpdate, state: PoolState, active: @autoclosure () -> Bool, now: UInt64) -> Bool {
+    public mutating func receive(_ update: SurfaceUpdate, state: PoolState, active: @autoclosure () -> Bool,
+                                 quiet: @autoclosure () -> Bool = false, now: UInt64) -> Bool {
         guard case .connected = state.connection, !state.subscriptionRequired else {
             self = Self()
             return false
@@ -45,7 +46,7 @@ public struct ForegroundSessionHaptics: Sendable {
         if update.loadedSessionList { liveList = true }
         guard liveList, state.hasInitialSnapshot,
               let intent = update.intents.first(where: { $0.category == NotificationPolicy.needsYouCategory }),
-              active(),
+              active(), !quiet(),
               let row = state.filteredTasks.first(where: { $0.needsYou && NeedsYouReminders.identifier(for: $0) == intent.identifier }),
               let host = row.hostId, let since = row.attention?.sinceSecs else { return false }
         let key = WaitingPush(host: host, id: row.id)

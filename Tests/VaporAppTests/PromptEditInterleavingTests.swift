@@ -6,6 +6,19 @@ import VaporMacCore
 import VaporUI
 
 final class PromptEditInterleavingTests: XCTestCase {
+    func testNativeReplacementReproducesEveryByteAcrossWrappingAndGraphemeChanges() throws {
+        let original = "👩🏽‍💻 go go e\u{301} 京"
+        let samples = ["", "Café", "Cafe\u{301}", "👩🏼‍💻", original, "first \(original) last", "go go go", "🎙️"]
+        for current in samples {
+            for next in samples {
+                let edit = PromptTextEdit.characterEdit(from: current, to: next, replacing: nil)
+                let range = try XCTUnwrap(Range(edit.new, in: next))
+                let updated = try XCTUnwrap(PromptTextEdit.replacing(edit.old, in: current, with: String(next[range])))
+                XCTAssertTrue(updated.utf8.elementsEqual(next.utf8))
+            }
+        }
+    }
+
     // spec[verify compose.editor.round-trip]
     @MainActor func testEverySelectionInTheVisibleTextKeepsAnUnrenderedTake() {
         let original = "👩🏽‍💻 go go e\u{301} 京"

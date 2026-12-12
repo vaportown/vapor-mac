@@ -152,8 +152,9 @@ final class SpeechComposerInsertionTests: XCTestCase {
         let manager = try XCTUnwrap(editor.undoManager)
         manager.groupsByEvent = false
         draft.appendSpeech("first", id: take)
-        coordinator.parent.speech.draftDictation = take
+        // A draft update can be visible before SwiftUI rebuilds the parent.
         coordinator.update(scroll)
+        XCTAssertEqual(manager.undoActionName, "Dictation")
         XCTAssertEqual(editor.string, "first")
         draft.appendSpeech("second", id: take)
         manager.beginUndoGrouping()
@@ -433,7 +434,6 @@ final class SpeechComposerInsertionTests: XCTestCase {
         manager.groupsByEvent = false
         for words in ["first", "last"] {
             draft.appendSpeech(words, id: take)
-            coordinator.parent.speech.draftDictation = take
             coordinator.update(scroll)
         }
         let complete = draft.editorState

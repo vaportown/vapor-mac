@@ -10,7 +10,8 @@ public struct PromptDraftBody: Codable, Equatable, Sendable {
     // Optional for drafts saved before the first recording.
     var segments: [TranscriptSegment]?
     public var attachments: [ComposerAttachment] = []
-    public var isEmpty: Bool { text.isEmpty && attachments.isEmpty }
+    public var capture: ReviewedCapture?
+    public var isEmpty: Bool { text.isEmpty && attachments.isEmpty && capture == nil }
     public init() {}
 }
 
@@ -274,6 +275,15 @@ public final class CurrentPromptDraft {
         deliveredAt = next
     }
 
+    public func edit(capture: ReviewedCapture?) {
+        guard body.capture != capture else { return }
+        lastDictation = nil
+        entries.beforeDeletion = nil
+        var next = body
+        next.capture = capture
+        edit(next)
+    }
+
     public func edit(attachments: [ComposerAttachment]) {
         lastDictation = nil
         var next = body
@@ -332,15 +342,24 @@ public final class CurrentPromptDraft {
     /// interrupted transfer preserves any writing entered after the first append.
     @discardableResult
     public func appendSharedText(_ text: String, id: UUID) -> Bool {
-        guard writer != nil, !text.isEmpty else { return false }
+        appendSharedItem(text, capture: nil, id: id)
+    }
+
+    func appendSharedItem(_ text: String, capture: ReviewedCapture?, id: UUID) -> Bool {
+        guard writer != nil, !text.isEmpty || capture != nil else { return false }
         guard entries.appliedShareID == nil || entries.appliedShareID == id else { return false }
         if entries.appliedShareID != id {
+            guard capture == nil || body.capture == nil else { return false }
             entries.recoveryStart = nil
             entries.beforeDeletion = nil
             lastDictation = nil
             if !body.isEmpty, entries.cleared.last != body { entries.cleared.append(body) }
-            if !entries.body.text.isEmpty { entries.body.text += "\n\n" }
-            entries.body.text += text
+            if let capture {
+                entries.body.capture = capture
+            } else {
+                if !entries.body.text.isEmpty { entries.body.text += "\n\n" }
+                entries.body.text += text
+            }
             entries.appliedShareID = id
         }
         persist()

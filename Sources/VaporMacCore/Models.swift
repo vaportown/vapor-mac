@@ -1342,6 +1342,7 @@ public struct PluginInfo: Codable, Equatable, Hashable, Identifiable, Sendable {
 /// Request payload for `POST /v1/dispatch`.
 public struct DispatchRequest: Codable, Equatable, Hashable, Sendable {
     public let prompt: String
+    public let capture: ReviewedCapture?
     public let project: String?
     public let cwd: String?
     public let provider: ProviderKind?
@@ -1349,7 +1350,7 @@ public struct DispatchRequest: Codable, Equatable, Hashable, Sendable {
     public let hostId: String?
 
     enum CodingKeys: String, CodingKey {
-        case prompt, route
+        case prompt, route, capture
         case project
         case cwd
         case provider
@@ -1362,9 +1363,11 @@ public struct DispatchRequest: Codable, Equatable, Hashable, Sendable {
         cwd: String? = nil,
         provider: ProviderKind? = nil,
         hostId: String? = nil,
-        route: SessionModelPreference? = nil
+        route: SessionModelPreference? = nil,
+        capture: ReviewedCapture? = nil
     ) {
         self.route = route
+        self.capture = capture
         self.prompt = prompt
         self.project = project
         self.cwd = cwd

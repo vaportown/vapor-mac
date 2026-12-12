@@ -368,6 +368,9 @@ final class IOSPoolStore {
         }
         UIApplication.shared.unregisterForRemoteNotifications()
         TelemetryController.shared.signedOut()
+        IOSMissionAutomations.shared.revokeAll()
+        IOSPlaceMonitor.shared.reset()
+        PhoneAvailability.reset()
         keychain.delete()
         cloudToken = nil
         billing = nil
@@ -667,8 +670,9 @@ final class IOSPoolStore {
         }
         if let error = update.accessError, handleReadAccessError(error) { return }
         if update.confirmedTasks || (liveSessionsReceived && update.confirmedCatalog) { confirmSessions() }
-        if foregroundFeedback.receive(update, state: state, active: sceneActive && isSignedIn && !isPreview
-                                      && !updateRequired && VaporHaptics.canPlay, now: nowSecs) {
+        if foregroundFeedback.receive(update, state: state,
+                                      active: sceneActive && isSignedIn && !isPreview && !updateRequired && VaporHaptics.canPlay,
+                                      quiet: PhoneAvailability.shared.quiet(urgent: false), now: nowSecs) {
             VaporHaptics.needsYou()
         }
         switch frame.change {
@@ -698,18 +702,31 @@ final class IOSPoolStore {
         prompt: String,
         project: String?,
         hostId: String?,
-        route: SessionModelPreference
+        route: SessionModelPreference,
+        capture: ReviewedCapture?,
+        context: String?,
+        owner: CurrentPromptDraft,
+        revision: UInt64
     ) async -> Bool {
-        guard ComposerPrompt.canSubmit(text: prompt, attachments: []) else { return false }
+        guard currentDraft === owner, revision == owner.revision, ComposerPrompt.canSubmit(text: prompt, attachments: []) else { return false }
 
         let target = client
         beginBusy()
         defer { endBusy() }
         do {
             let host = hostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
-            let selected = try await target.routeForDispatch(route, hostId: host)
-            guard !Task.isCancelled, target.mode == client.mode else { return false }
-            let req = DispatchRequest(prompt: prompt, project: project, hostId: host, route: selected)
+            let selected: SessionModelPreference?
+            if capture != nil || context != nil {
+                guard let hostId else { return false }
+                let features = try await target.fetchFeatures(hostId: hostId)
+                selected = try ReviewedCapture.route(route, host: hostId, features: features, needsFile: capture != nil)
+            } else {
+                selected = try await target.routeForDispatch(route, hostId: host)
+            }
+            guard !Task.isCancelled, target.mode == client.mode, currentDraft === owner,
+                  owner.revision == revision else { return false }
+            let body = prompt + (context.map { "\n\nPhone context\n" + $0 } ?? "")
+            let req = DispatchRequest(prompt: body, project: project, hostId: host, route: selected, capture: capture)
             let resp = try await target.dispatchTask(req)
             guard !Task.isCancelled, target.mode == client.mode else { return false }
             recordTaskMutation()

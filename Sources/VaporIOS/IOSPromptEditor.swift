@@ -12,7 +12,6 @@ struct IOSPromptEditor: UIViewRepresentable {
     let selection: Selection
     let draft: CurrentPromptDraft
     private var text: String { draft.body.text }
-    var dictation: UUID?
     var beforeReplacingDraft: () -> Void = {}
     let canDispatch: Bool
     let voiceAvailable: Bool
@@ -27,12 +26,14 @@ struct IOSPromptEditor: UIViewRepresentable {
         let shimmer = TranscriptShimmer()
         let composition = UUID()
         var pendingEdit: NSRange?
+        private var isInstalling = false
         let dispatch = UIButton(type: .system)
         let voice = UIButton(type: .system)
 
         init(_ parent: IOSPromptEditor) { self.parent = parent }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            if isInstalling { return true }
             pendingEdit = range
             if textView.textStorage.length > 0, range == NSRange(location: 0, length: textView.textStorage.length),
                text != textView.text { parent.beforeReplacingDraft() }
@@ -41,7 +42,7 @@ struct IOSPromptEditor: UIViewRepresentable {
                                                  manager: textView.undoManager) {
                 pendingEdit = nil
                 shimmer.clear()
-                textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: textView.textStorage.length), with: parent.text)
+                install(parent.text, in: textView)
                 textView.selectedRange = edit.caret
                 registerUndo(edit.before, dictation: nil, in: textView)
                 return false
@@ -50,12 +51,13 @@ struct IOSPromptEditor: UIViewRepresentable {
         }
 
         func textViewDidChange(_ textView: UITextView) {
+            if isInstalling { return }
             shimmer.clear()
             promptUndo.nativeEdit(textView.text, replacing: pendingEdit, in: parent.draft, manager: textView.undoManager)
             if textView.markedTextRange == nil, !textView.text.utf8.elementsEqual(parent.text.utf8) {
                 let before = PromptEditorUndo.Snapshot(textView.text, selection: textView.selectedRange)
                 _ = promptUndo.prepare(before, draft: parent.draft, manager: textView.undoManager)
-                textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: textView.textStorage.length), with: parent.text)
+                install(parent.text, in: textView)
                 textView.selectedRange = before.selection(afterApplying: parent.text)
             }
             pendingEdit = nil
@@ -74,9 +76,31 @@ struct IOSPromptEditor: UIViewRepresentable {
             let before = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
             let outgoing = promptUndo.prepare(before, draft: parent.draft, manager: editor.undoManager)
             guard !before.text.utf8.elementsEqual(parent.text.utf8) else { return }
-            editor.textStorage.replaceCharacters(in: NSRange(location: 0, length: editor.textStorage.length), with: parent.text)
+            install(parent.text, in: editor)
             editor.selectedRange = (outgoing ?? before).selection(afterApplying: parent.text)
-            if let outgoing { registerUndo(outgoing, dictation: parent.dictation, in: editor) }
+            // This update can observe the new text before SwiftUI rebuilds the parent.
+            if let outgoing { registerUndo(outgoing, dictation: parent.draft.lastDictation, in: editor) }
+        }
+
+        /// A direct text storage write clears UIKit's earlier undo actions.
+        /// Use the text input API and let the draft register this change once.
+        private func install(_ text: String, in view: UITextView) {
+            let edit = PromptTextEdit.characterEdit(from: view.text, to: text, replacing: nil)
+            let manager = view.undoManager
+            let suspend = manager?.isUndoRegistrationEnabled == true
+            if suspend { manager?.disableUndoRegistration() }
+            isInstalling = true
+            defer {
+                isInstalling = false
+                if suspend, manager?.isUndoRegistrationEnabled == false { manager?.enableUndoRegistration() }
+            }
+            if let start = view.position(from: view.beginningOfDocument, offset: edit.old.location),
+               let end = view.position(from: start, offset: edit.old.length),
+               let range = view.textRange(from: start, to: end) {
+                view.replace(range, withText: (text as NSString).substring(with: edit.new))
+            } else if let document = view.textRange(from: view.beginningOfDocument, to: view.endOfDocument) {
+                view.replace(document, withText: text)
+            }
         }
 
         private func registerUndo(_ outgoing: PromptEditorUndo.Snapshot, dictation: UUID?, in editor: UITextView) {
@@ -84,7 +108,7 @@ struct IOSPromptEditor: UIViewRepresentable {
                 guard let self, let editor, editor.markedTextRange == nil else { return nil }
                 let current = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
                 guard let inverse = self.promptUndo.restore(saved, replacing: expected, editor: current, draft: self.parent.draft) else { return nil }
-                editor.textStorage.replaceCharacters(in: NSRange(location: 0, length: editor.textStorage.length), with: saved.text)
+                self.install(saved.text, in: editor)
                 editor.selectedRange = saved.selection
                 return inverse
             }

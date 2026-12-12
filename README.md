@@ -158,6 +158,8 @@ When a Claude Code or Codex session hits its 5-hour or weekly limit, Vapor start
 
 Vapor Pro connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, open the Vapor window (`⌘O` from the menu), sign in from Settings (`⌘,`), and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Vapor Pro pricing](https://vapor.town/pricing) · [Build the iPhone companion](#development)
 
+Open Settings on Mac and follow the link to vapor.town to start Pro, manage devices, or open Stripe for invoices and billing. Sign in separately in the browser. On iPhone, the link appears when the US App Store storefront and vapor.town both allow it.
+
 Choose a host on your Mac or iPhone to see its sessions, projects, and harnesses. Open Forum on that host to answer a question. Select **Keep as project decision** if other sessions should use your reply. The host keeps its provider credentials.
 
 <br clear="right" />
@@ -179,13 +181,15 @@ Expand the prompt to work on a longer draft. Choose **Clean up** or **Summarize*
 
 Only the selected recording’s text goes to the on-device model. When the model is unavailable, cleanup removes filler words and repeated spaces, and summaries select sentences from the transcript.
 
-On iPhone, custom selectors give a tick when the selection changes. A session that needs input can give a warning while you use Vapor. Turn off touch feedback in Settings. The microphone silences app feedback while recording.
+On iPhone, feel a tick as you move between recordings. A session that needs input can give a tap while Vapor is open. **Quiet for one hour** and **Quiet during car trips** silence session taps. Turn off **Touch feedback** under Haptics in Settings. Vapor pauses [touch feedback](https://github.com/vaportown/vapor-ui#mobile-haptics) while recording.
 
 ## FAQ
 
 ### How does Vapor for Mac work as a Claude Code menu bar launcher and subscription monitor?
 
 Press `⌘⇧V` from any macOS app to open the menu bar composer, pick Claude Code, Codex, or Antigravity, and send a prompt into a tiled Rex pane on the harness with the most headroom. The same menu displays live 5-hour and weekly quota meters, reset countdowns, active session counts, and an attention badge for sessions waiting on you.
+
+If a launch loses its reply, choose **Check launch** on the Mac that sent it. Vapor asks the host for the original session without opening another pane. This action appears for local model launches on hosts that support launch receipts.
 
 ### Does Vapor for Mac require macOS Accessibility permissions or Electron?
 

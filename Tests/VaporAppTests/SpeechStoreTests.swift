@@ -713,6 +713,25 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(capture?.deliveries, 1)
     }
 
+    func testDraftRecoveryWaitsForTheRecordingAndItsUnappliedWords() async throws {
+        store.currentDraft.edit(text: "Earlier prompt")
+        store.currentDraft.edit(text: "")
+        XCTAssertTrue(store.currentDraft.hasClearedDraft)
+        XCTAssertTrue(DispatchBar.canRecoverDraft(store))
+        startListening()
+        store.setBackgroundRecording(true)
+        XCTAssertFalse(DispatchBar.canRecoverDraft(store))
+        capture?.say("meeting")
+        XCTAssertTrue(store.speechEscape())
+        await settle()
+        let insertion = try XCTUnwrap(store.speechInsertion)
+        XCTAssertFalse(DispatchBar.canRecoverDraft(store))
+        store.currentDraft.appendSpeech(insertion.text, id: insertion.id)
+        store.speechApplied(insertion.id)
+        store.speechInserted(insertion.id)
+        XCTAssertTrue(DispatchBar.canRecoverDraft(store))
+    }
+
     func testSummaryHoldsDispatchButNotAnotherRecording() async throws {
         let original = UUID()
         let draft = store.currentDraft
@@ -725,6 +744,7 @@ final class SpeechStoreTests: XCTestCase {
             return "Summary."
         })
         XCTAssertFalse(DispatchBar.canDispatch(store))
+        XCTAssertFalse(DispatchBar.canRecoverDraft(store))
         await store.dispatchTask()
         XCTAssertEqual(store.dispatchPrompt, "private meeting notes")
         startListening()
@@ -736,6 +756,7 @@ final class SpeechStoreTests: XCTestCase {
         await job.value
         XCTAssertEqual(store.dispatchPrompt, "Summary.")
         XCTAssertTrue(DispatchBar.canDispatch(store))
+        XCTAssertTrue(DispatchBar.canRecoverDraft(store))
     }
 
     func testSendingWhileListeningWithNothingSaidSaysWhy() async {

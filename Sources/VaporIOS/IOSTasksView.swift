@@ -145,6 +145,7 @@ struct IOSTasksView: View {
                     regularLayout(width: width)
                 } else if showNewTaskSheet {
                     IOSNewTaskSheet(store: store, projectSlot: projectSlot) { showNewTaskSheet = false }
+                        .id(ObjectIdentifier(store.currentDraft))
                 } else if let task = inspectedTask {
                     detailPane(task, closeTitle: "Back")
                         .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
@@ -284,6 +285,7 @@ struct IOSTasksView: View {
                     switch panel {
                     case .none: EmptyView()
                     case .newSession: IOSNewTaskSheet(store: store, projectSlot: projectSlot) { showNewTaskSheet = false }
+                        .id(ObjectIdentifier(store.currentDraft))
                     case .session:
                         if let task = inspectedTask { detailPane(task, closeTitle: "Close") }
                     case .pane(let tab): otherPane(tab)
@@ -682,6 +684,30 @@ private struct IOSNewTaskSheet: View {
     @State private var selectedProject: String?
     @State private var sending = false
     @State private var dispatchError: String?
+    @State private var attachmentLoading = false
+    @State private var phoneContext: String?
+    @State private var pendingReview: Review?
+
+    private struct Review: Identifiable {
+        let id = UUID()
+        let owner: CurrentPromptDraft
+        let revision: UInt64
+        let host: String?
+        let hostName: String
+        let project: String?
+        let route: SessionModelPreference
+        let context: String?
+        let capture: ReviewedCapture?
+
+        var disclosure: String {
+            var message = "Cloud Relay sends your prompt to \(hostName) (\(host ?? "")). "
+            if capture != nil {
+                message += "The host saves the attachment in Vapor files even if launch fails. Other sessions on that host can read it. "
+            }
+            message += "The session may share this content with Anthropic, OpenAI, or Google when it starts or switches providers. History and trails may keep copies. Removing it cannot recall sent copies."
+            return message
+        }
+    }
     @State private var menus = VaporOverlayCoordinator()
 
     private var availableProjects: [ProjectInfo] {
@@ -731,7 +757,7 @@ private struct IOSNewTaskSheet: View {
                                 .accessibilityLabel(expanded ? "Collapse prompt" : "Expand prompt")
                                 .accessibilityIdentifier("vapor.prompt.expand")
                         }
-                        IOSPromptEditor(selection: selection, draft: store.currentDraft, dictation: store.currentDraft.lastDictation,
+                        IOSPromptEditor(selection: selection, draft: store.currentDraft,
                                         beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, canDispatch: canDispatch,
                                         voiceAvailable: modelAvailable && recording.mode != .handsFree && finishingTake == nil,
                                         onVoice: holdMicrophone, onDispatch: dispatch)
@@ -763,6 +789,20 @@ private struct IOSNewTaskSheet: View {
                         voiceControls
                         TranscriptActions(draft: store.currentDraft, recording: recording.id ?? finishingTake)
                     }
+
+                    VaporFormGroup("Attach") {
+                        IOSCapture(draft: store.currentDraft, loading: $attachmentLoading)
+                        if let phoneContext {
+                            Text(verbatim: phoneContext).font(IOSType.body).privacySensitive()
+                            Button("Remove phone context") { self.phoneContext = nil }.buttonStyle(.ios(.secondary))
+                        } else {
+                            IOSPhoneContext { phoneContext = $0 }
+                        }
+                        if needsReview && destination == nil {
+                            Text("Choose one Mac below to send this session.").font(IOSType.meta)
+                        }
+                    }
+                    .disabled(sending || store.isPreview)
 
                     if !store.currentDraft.hasUnfinishedSpeech, store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
                         Button("Restore submitted prompt") { store.currentDraft.restoreSubmittedDraft() }
@@ -832,11 +872,15 @@ private struct IOSNewTaskSheet: View {
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
+                    pendingReview = nil
+                    phoneContext = nil
                     if !recording.mayContinueInBackground { stopMicrophone() }
                     store.currentDraft.flush()
                 }
             }
             .onChange(of: ObjectIdentifier(store.currentDraft)) { _, _ in
+                pendingReview = nil
+                phoneContext = nil
                 speechStatus = ""
                 stopMicrophone()
             }
@@ -850,7 +894,10 @@ private struct IOSNewTaskSheet: View {
             }
             .onAppear {
                 sheetActive = true
-                selectedHostId = store.state.selectedHostId
+                if !initializedHost {
+                    selectedHostId = store.state.selectedHostId
+                    initializedHost = true
+                }
             }
             #if DEBUG
             .task {
@@ -876,6 +923,11 @@ private struct IOSNewTaskSheet: View {
         }
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .coordinateSpace(name: "vaporPanel")
+        .alert(item: $pendingReview) { review in
+            Alert(title: Text("Share with this session?"), message: Text(verbatim: review.disclosure),
+                  primaryButton: .default(Text("Share and dispatch")) { send(review) },
+                  secondaryButton: .cancel())
+        }
     }
     private func projectItems(_ query: String) -> [VaporMenuItem] {
         let tasks = store.state.tasks.filter { selectedHostId == nil || $0.hostId == selectedHostId }
@@ -911,27 +963,51 @@ private struct IOSNewTaskSheet: View {
         } catch { speechStatus = error.companionDescription }
     }
 
+    @State private var initializedHost = false
+
+    private var needsReview: Bool { phoneContext != nil || store.currentDraft.body.capture != nil }
+    private var destination: String? {
+        selectedHostId ?? (store.state.hosts.count == 1 ? store.state.hosts.first?.hostId : nil)
+    }
     private var canDispatch: Bool {
-        !sending && !menus.isMenuOpen && !voiceBusy && !store.currentDraft.hasUnfinishedSpeech
+        !sending && !attachmentLoading && !menus.isMenuOpen && !voiceBusy && !store.currentDraft.hasUnfinishedSpeech
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy
+            && (!needsReview || destination != nil)
     }
 
     private func dispatch() {
         guard canDispatch else { return }
+        let review = Review(owner: store.currentDraft, revision: store.currentDraft.revision,
+                            host: destination, hostName: store.state.hostName(for: destination) ?? "Mac",
+                            project: selectedProject, route: store.modelPreference,
+                            context: phoneContext, capture: store.currentDraft.body.capture)
+        if needsReview {
+            pendingReview = review
+        } else {
+            send(review)
+        }
+    }
+
+    private func send(_ review: Review) {
+        guard canDispatch, store.currentDraft === review.owner, review.owner.revision == review.revision,
+              review.host == destination, review.project == selectedProject,
+              review.route == store.modelPreference, review.context == phoneContext else {
+            dispatchError = "The draft or destination changed. Review the session and dispatch again."
+            return
+        }
         sending = true
         dispatchError = nil
-        let owner = store.currentDraft
         let draft = prompt
-        let revision = owner.revision
-        let host = selectedHostId
-        let project = selectedProject
-        let route = store.modelPreference
         Task {
             defer { sending = false }
-            if await store.dispatchTask(prompt: draft, project: project, hostId: host, route: route) {
-                if store.currentDraft === owner, owner.consume(revision: revision) { onClose() }
+            if await store.dispatchTask(prompt: draft, project: review.project, hostId: review.host, route: review.route,
+                                        capture: review.capture, context: review.context, owner: review.owner, revision: review.revision) {
+                if store.currentDraft === review.owner, review.owner.consume(revision: review.revision) {
+                    phoneContext = nil
+                    onClose()
+                }
             } else {
-                dispatchError = store.errorMessage
+                dispatchError = store.errorMessage ?? "Check the session list before sending this prompt again."
             }
         }
     }

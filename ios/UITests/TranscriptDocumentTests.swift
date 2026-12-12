@@ -98,6 +98,18 @@ final class TranscriptDocumentTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Recording 2 of 2"].exists)
         XCTAssertEqual(prompt.value as? String, document(summary) + addition)
 
+        // The programmatic replacement must leave native typing on the stack.
+        // Keyboards may group a word or the entire addition into one operation.
+        undo.tap()
+        let beforeTyping = try XCTUnwrap(prompt.value as? String)
+        XCTAssertTrue(beforeTyping.hasPrefix(document(summary)))
+        XCTAssertTrue((document(summary) + addition).hasPrefix(beforeTyping))
+        XCTAssertNotEqual(beforeTyping, document(summary) + addition)
+        XCTAssertTrue(restore.exists)
+        redo.tap()
+        XCTAssertEqual(prompt.value as? String, document(summary) + addition)
+        XCTAssertTrue(restore.exists)
+
         redo.tap()
         XCTAssertTrue(app.buttons["Summarize"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Transcript"].exists)

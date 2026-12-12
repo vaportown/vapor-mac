@@ -36,12 +36,12 @@ struct DispatchBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             surface
-            if store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
+            if Self.canRecoverDraft(store), store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
                 Button("Restore submitted prompt") { store.currentDraft.restoreSubmittedDraft() }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                     .help("Put the last submitted prompt back in the editor.")
             }
-            if store.currentDraft.hasClearedDraft {
+            if Self.canRecoverDraft(store), store.currentDraft.hasClearedDraft {
                 Button("Recover previous draft") { store.currentDraft.recoverClearedDraft() }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary))
             }
@@ -52,6 +52,11 @@ struct DispatchBar: View {
             // A short panel shrinks the list below, never this. Squeezed, the attachments
             // draw over the controls.
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    static func canRecoverDraft(_ store: PoolStore) -> Bool {
+        // A recording must finish writing into the prompt where it started.
+        !store.dictationHoldsRelaunch && !store.currentDraft.hasUnfinishedSpeech
     }
 
     /// True when the draft can be sent now.
@@ -335,7 +340,6 @@ struct DispatchBar: View {
     private var composerSpeech: ComposerSpeech {
         ComposerSpeech(
             draft: store.currentDraft,
-            draftDictation: store.currentDraft.lastDictation,
             composerID: composerID,
             control: store.speech,
             insertion: store.speechInsertion,

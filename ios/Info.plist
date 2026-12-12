@@ -37,10 +37,18 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to review and attach to a prompt.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Copyright © 2026 XTE Industries LLC. All rights reserved.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Preview your location for a prompt or set a Mission reminder for when you arrive or leave.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Vapor turns your speech into text on this device. Audio is not sent to any speech service.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>Silence foreground alerts while this device detects a car trip. Activity stays on this device.</string>
 	<key>UIAppFonts</key>
 	<array>
 		<string>Fonts/OpenMonoNerd-Regular.ttf</string>
