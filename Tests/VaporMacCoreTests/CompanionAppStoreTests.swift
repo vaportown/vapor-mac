@@ -10,12 +10,83 @@ import FoundationNetworking
 final class CompanionAppStoreTests: XCTestCase {
     // MARK: Companion copy and update policy
 
-    func testUpdatePolicyReadsOnlyMinSupported() {
-        let policy = try? JSONDecoder().decode(CompanionUpdatePolicy.self,
-                                               from: Data(#"{"minSupported":"0.15.0","iosPurchaseLinkEnabled":true}"#.utf8))
-        XCTAssertEqual(policy, CompanionUpdatePolicy(minSupported: "0.15.0"))
-        let malformed = try? JSONDecoder().decode(CompanionUpdatePolicy.self, from: Data(#"{"minSupported":7}"#.utf8))
-        XCTAssertEqual(malformed, CompanionUpdatePolicy())
+    // spec[verify vapor-pro.ios.us-link-switch] spec[verify vapor-pro.ios.other-storefronts]
+    func testPortalNeedsBothPositivePolicyAndUnitedStatesStorefront() throws {
+        let decode = { (json: String) in
+            try JSONDecoder().decode(CompanionUpdatePolicy.self, from: Data(json.utf8))
+        }
+        let policy = try decode(#"{"minSupported":"0.15.0","iosPurchaseLinkEnabled":true,"upgrade_url":"https://example.test"}"#)
+        XCTAssertEqual(policy.minSupported, "0.15.0")
+        XCTAssertEqual(policy.portalURL(storefront: "USA")?.absoluteString, "https://vapor.town/account")
+        for storefront: String? in [nil, "", "US", "usa", "USA ", "CAN", "GBR", "PRI", "FRA", "JPN"] {
+            XCTAssertNil(policy.portalURL(storefront: storefront))
+        }
+        for json in ["{}", #"{"minSupported":7}"#, #"{"iosPurchaseLinkEnabled":false}"#,
+                     #"{"iosPurchaseLinkEnabled":"true"}"#, #"{"iosPurchaseLinkEnabled":1}"#] {
+            XCTAssertNil(try decode(json).portalURL(storefront: "USA"))
+        }
+        XCTAssertNil(CompanionUpdatePolicy().portalURL(storefront: "USA"))
+    }
+
+    // spec[verify vapor-pro.ios.us-link-switch]
+    func testVisiblePortalApprovalExpiresAtTheReadDeadline() throws {
+        let enabled = try JSONDecoder().decode(CompanionUpdatePolicy.self,
+            from: Data(#"{"minSupported":"0.14.0","iosPurchaseLinkEnabled":true}"#.utf8))
+        var state = CompanionPolicyState()
+        let start = ContinuousClock.now
+        let expiry = start + .seconds(300)
+        XCTAssertNil(state.portalURL(storefront: "USA", at: start))
+        XCTAssertTrue(state.beginCheck(at: start))
+        XCTAssertFalse(state.beginCheck(at: start + .seconds(1)), "Scene and Settings share one read")
+        XCTAssertEqual(state.finishCheck(enabled, at: start + .seconds(2)), expiry)
+        XCTAssertEqual(state.portalURL(storefront: "USA", at: expiry - .seconds(1)), CloudBillingStatus.portalURL)
+        XCTAssertNil(state.portalURL(storefront: "CAN", at: expiry - .seconds(1)))
+        XCTAssertFalse(state.beginCheck(at: expiry - .seconds(1)))
+        XCTAssertNil(state.portalURL(storefront: "USA", at: expiry))
+        XCTAssertTrue(state.beginCheck(at: expiry))
+        XCTAssertNil(state.portalURL(storefront: "USA", at: expiry + .seconds(1)))
+        XCTAssertNotNil(state.finishCheck(CompanionUpdatePolicy(), at: expiry + .seconds(2)))
+        XCTAssertNil(state.portalURL(storefront: "USA", at: expiry + .seconds(3)))
+    }
+
+    // spec[verify vapor-pro.ios.us-link-switch]
+    func testTapRecheckFailsClosedWithoutDroppingMinimumOrRetryingOnEveryAppearance() throws {
+        let enabled = try JSONDecoder().decode(CompanionUpdatePolicy.self,
+            from: Data(#"{"minSupported":"0.15.0","iosPurchaseLinkEnabled":true}"#.utf8))
+        let start = ContinuousClock.now
+        var state = CompanionPolicyState()
+        XCTAssertTrue(state.beginCheck(at: start))
+        XCTAssertNotNil(state.finishCheck(enabled, at: start))
+        let tap = start + .seconds(4)
+        XCTAssertTrue(state.beginCheck(at: tap, force: true))
+        XCTAssertNil(state.portalURL(storefront: "USA", at: tap))
+        XCTAssertFalse(state.beginCheck(at: tap, force: true))
+        XCTAssertFalse(state.beginCheck(at: tap))
+        XCTAssertNil(state.finishCheck(nil, at: tap))
+        XCTAssertEqual(state.minSupported, "0.15.0")
+        XCTAssertNil(state.portalURL(storefront: "USA", at: tap + .seconds(1)))
+        XCTAssertFalse(state.beginCheck(at: tap + .seconds(1)))
+        let retry = try XCTUnwrap(state.nextCheck)
+        XCTAssertTrue(state.beginCheck(at: retry))
+        XCTAssertNotNil(state.finishCheck(enabled, at: retry))
+        XCTAssertEqual(state.portalURL(storefront: "USA", at: retry), CloudBillingStatus.portalURL)
+    }
+
+    func testAReadThatOutlivesItsApprovalWindowCannotReenableThePortal() throws {
+        let enabled = try JSONDecoder().decode(CompanionUpdatePolicy.self,
+            from: Data(#"{"iosPurchaseLinkEnabled":true}"#.utf8))
+        var state = CompanionPolicyState(minSupported: "0.15.0")
+        let start = ContinuousClock.now
+        let resume = start + .seconds(301)
+        XCTAssertTrue(state.beginCheck(at: start))
+        XCTAssertNil(state.finishCheck(enabled, at: resume))
+        XCTAssertNil(state.portalURL(storefront: "USA", at: resume))
+        XCTAssertEqual(state.minSupported, "0.15.0")
+        XCTAssertFalse(state.beginCheck(at: resume))
+    }
+
+    func testPlanLinksDoNotCarryAPriceEmailOrDeviceCredentials() {
+        XCTAssertEqual(CloudBillingStatus.portalURL.absoluteString, "https://vapor.town/account")
     }
 
     func testNeutralCopyNamesNoPriceOrPurchase() {
@@ -65,6 +136,10 @@ final class CompanionAppStoreTests: XCTestCase {
         let client = VaporClient(mode: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "vpt_secret"))
         let request = try client.buildCompanionUpdateCheckRequest(version: "0.14.3", install: "appstore")
         XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.cachePolicy, .reloadIgnoringLocalCacheData)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Cache-Control"), "no-cache")
+        XCTAssertFalse(request.httpShouldHandleCookies)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
         XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
         let parts = try XCTUnwrap(URLComponents(url: XCTUnwrap(request.url), resolvingAgainstBaseURL: false))
         XCTAssertEqual(parts.host, "vapor.town")

@@ -1831,6 +1831,8 @@ public struct HostSummary: Codable, Equatable, Hashable, Identifiable, Sendable 
 
 /// Billing and subscription status returned by `GET https://vapor.town/api/billing/status`.
 public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
+    /// The browser signs in independently. Never put a device token in a web link.
+    public static let portalURL = URL(string: "https://vapor.town/account")!
     public let email: String?
     public let plan: String
     public let active: Bool
@@ -1909,7 +1911,7 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
 
     /// The upgrade button before billing status loads, or when vapor.town cannot be reached.
     public static let fallbackUpgradeTitle = "Upgrade to Vapor Pro"
-    public static let upgradePitch = "Vapor Pro unlocks Cloud Relay & iOS push alerts."
+    public static let upgradePitch = "Vapor Pro syncs your Macs and sends alerts to your iPhone."
 
     public static func upgradeTitle(for status: CloudBillingStatus?) -> String {
         status?.upgradeTitle ?? fallbackUpgradeTitle

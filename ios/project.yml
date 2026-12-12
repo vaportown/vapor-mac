@@ -68,7 +68,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         BGTaskSchedulerPermittedIdentifiers: ["town.vapor.ios.dictation.*"]
-        UIBackgroundModes: [processing]
+        UIBackgroundModes: [processing, audio]
         NSCameraUsageDescription: "Take a photo to review and attach to a prompt."
         NSLocationWhenInUseUsageDescription: "Preview your location for a prompt or set a Mission reminder for when you arrive or leave."
         NSCalendarsFullAccessUsageDescription: "Vapor checks calendar blocks on this device so you can preview your busy time before adding it to a prompt."

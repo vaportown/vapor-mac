@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import SwiftUI
 import XCTest
 import VaporML
 import VaporMacCore
@@ -81,6 +82,58 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertTrue(capture?.isCapturing == true)
     }
 
+    func testOfflineTransitionKeepsTheNewSessionRecordingMounted() async throws {
+        try await checkRecordingOwner(in: .newSession) { store.state.connection = .disconnected }
+    }
+
+    func testFirstSessionArrivingKeepsTheEmptyGridRecordingMounted() async throws {
+        try await checkRecordingOwner(in: .sessions) {
+            store.state.tasks = [TaskRecord(id: "other", prompt: "Check the build", title: "Build", provider: .codex,
+                                            cwd: "/work/app", project: "app", rexSession: "app", state: .working,
+                                            headline: "", createdAtSecs: 1, updatedAtSecs: 2)]
+        }
+    }
+
+    private func checkRecordingOwner(in pane: MainPane, change: () -> Void) async throws {
+        let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in model.pane = pane }
+        let frame = NSRect(origin: .zero, size: pane == .sessions ? MainWindowMetrics.minimumSize : MainWindowMetrics.defaultSize)
+        let host = NSHostingView(rootView: view)
+        host.frame = frame
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        func editor(in view: NSView) -> VaporComposerTextView? {
+            if let editor = view as? VaporComposerTextView { return editor }
+            for child in view.subviews {
+                if let found = editor(in: child) { return found }
+            }
+            return nil
+        }
+        func layout() async {
+            for _ in 0..<20 {
+                host.layoutSubtreeIfNeeded()
+                await Task.yield()
+            }
+        }
+        await layout()
+        let original = try XCTUnwrap(editor(in: host))
+        let owner = try XCTUnwrap(original.delegate as? VaporComposerTextArea.Coordinator)
+        // Simulate a key window without activating this offscreen test window.
+        register(owner.composerID)
+        owner.speechRegistration = tokens[owner.composerID]
+        startListening(in: owner.composerID)
+        store.setBackgroundRecording(true)
+        await layout()
+        change()
+        if pane == .sessions { XCTAssertEqual(store.state.filteredTasks.count, 1) }
+        await layout()
+        XCTAssertTrue(editor(in: host) === original)
+        XCTAssertTrue(capture?.isCapturing == true)
+        store.finishSpeech()
+        await layout()
+    }
+
     // spec[verify writing.send.draft-only]
     func testFailedPromptWaitsForRecordingAndPendingWords() async throws {
         let row = PendingDispatch(prompt: "earlier prompt", composerText: "earlier prompt",
@@ -138,6 +191,22 @@ final class SpeechStoreTests: XCTestCase {
         await settle()
         XCTAssertFalse(store.isMicrophoneOpen)
         XCTAssertEqual(store.dispatchPrompt, "keep these words", "with no composer, the words go at the end of the draft")
+    }
+
+    func testOnlyTheCurrentTakeCanKeepListeningWhileAnotherAppIsActive() async {
+        startListening()
+        store.setBackgroundRecording(true)
+        keys[first] = false
+        store.enforceSpeechOwner()
+        store.speechTyped()
+        XCTAssertTrue(store.isMicrophoneOpen)
+        capture?.say("meeting")
+        unregister(first)
+        XCTAssertFalse(capture?.isCapturing ?? true)
+        await settle()
+        XCTAssertFalse(store.speech.continuesInBackground)
+        XCTAssertEqual(store.dispatchPrompt, "meeting")
+        XCTAssertEqual(store.currentDraft.transcripts.count, 1)
     }
 
     func testTheOwnersWindowLosingTheKeyboardPausesListening() async {
@@ -520,6 +589,161 @@ final class SpeechStoreTests: XCTestCase {
 
     // MARK: Never lose words
 
+    func testASecondHoldCannotAcknowledgeAnUninsertedRecording() async throws {
+        var holds = [Bool]()
+        store.onDictationHoldChange = { holds.append($0) }
+        register(second)
+        startListening()
+        let prior = try XCTUnwrap(capture)
+        prior.say("First")
+        store.finishSpeech()
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        XCTAssertEqual(prior.deliveries, 0)
+        store.speechHoldBegan(from: second)
+        XCTAssertEqual(holds, [true], "a relaunch must not slip between the two takes")
+        XCTAssertEqual(store.dispatchPrompt, "First")
+        XCTAssertEqual(prior.deliveries, 1)
+        XCTAssertNil(store.speechInsertion)
+        capture?.say("Second")
+        store.speechHoldEnded(send: false)
+        await settle()
+        unregister(first)
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        XCTAssertEqual(store.dispatchPrompt, "First Second")
+        XCTAssertEqual(store.currentDraft.transcripts.count, 2)
+        XCTAssertEqual(holds, [true, false])
+        XCTAssertEqual(prior.deliveries, 1)
+        XCTAssertEqual(capture?.deliveries, 1)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+    }
+
+    func testUnregisteringTheOldComposerAfterFocusMovesSettlesItsPendingWords() async throws {
+        register(second)
+        startListening()
+        capture?.say("Keep this")
+        store.finishSpeech()
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        store.speechComposerFocused(second)
+        unregister(first)
+        XCTAssertNil(store.speechInsertion)
+        XCTAssertEqual(store.speechComposerID, second)
+        XCTAssertEqual(store.dispatchPrompt, "Keep this")
+        XCTAssertEqual(capture?.deliveries, 1)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        store.speechInserted(request.id)
+        XCTAssertEqual(capture?.deliveries, 1)
+    }
+
+    func testResumingInAnotherEditorDoesNotSendNewWordsToTheOldCaret() async throws {
+        register(second)
+        startListening()
+        let prior = try XCTUnwrap(capture)
+        prior.say("First")
+        XCTAssertTrue(store.speechEscape())
+        await settle()
+        XCTAssertEqual(store.speechInsertion?.composer, first)
+        store.toggleSpeech(from: second)
+        XCTAssertEqual(store.dispatchPrompt, "First")
+        XCTAssertEqual(prior.deliveries, 1)
+        capture?.say("Second")
+        store.finishSpeech()
+        await settle()
+        XCTAssertEqual(store.speechInsertion?.composer, second)
+        XCTAssertEqual(store.speechInsertion?.text, "Second")
+        XCTAssertEqual(capture?.deliveries, 0)
+        unregister(second)
+        XCTAssertEqual(store.dispatchPrompt, "First Second")
+        XCTAssertEqual(capture?.deliveries, 1)
+    }
+
+    // spec[verify writing.send.draft-only]
+    func testSendWhileListeningDoesNotIncludeEditsMadeDuringRecognition() async throws {
+        store.state.selectedHostId = "first"
+        startListening()
+        capture?.say("First")
+        store.sendPrompt()
+        store.dispatchPrompt = "private note"
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        store.currentDraft.appendSpeech(request.text, id: request.id)
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+        XCTAssertFalse(store.dictationHoldsRelaunch)
+        XCTAssertEqual(capture?.deliveries, 0)
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "private note First")
+    }
+
+    func testSendOnHoldReleaseExcludesAttachmentsAddedDuringRecognition() async {
+        let file = ComposerAttachment(kind: .image, path: "/tmp/prompt.png", displayName: "Later")
+        store.speechHoldBegan(from: first)
+        capture?.say("First")
+        store.speechHoldEnded(send: true)
+        store.composerAttachments = [file]
+        await settle()
+        XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+        XCTAssertEqual(capture?.deliveries, 0)
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "First")
+        XCTAssertEqual(store.composerAttachments, [file])
+    }
+
+    // spec[verify writing.send.draft-only]
+    func testSendOnHoldReleaseDoesNotSwitchModelsDuringRecognition() async {
+        store.state.selectedHostId = "first"
+        store.speechHoldBegan(from: first)
+        capture?.say("First")
+        store.modelPreference = .init(choice: .opus)
+        store.speechHoldEnded(send: true)
+        store.modelPreference = .init(choice: .sol)
+        await settle()
+        XCTAssertEqual(store.notice?.message, "The model changed. Review the draft before sending.")
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "First")
+        XCTAssertEqual(store.modelPreference.choice, .sol)
+    }
+
+    func testChangingTheTargetedProviderAfterInsertionKeepsTheDraftLocal() async throws {
+        store.state.selectedHostId = "first"
+        startListening()
+        capture?.say("First")
+        store.selectedProvider = .claude
+        store.sendPrompt()
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        store.currentDraft.appendSpeech(request.text, id: request.id)
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        store.selectedProvider = .codex
+        await settle()
+        XCTAssertEqual(store.notice?.message, "The model changed. Review the draft before sending.")
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "First")
+        XCTAssertEqual(store.selectedProvider, .codex)
+    }
+
+    func testAQueuedSendDoesNotPickUpANewerEdit() async throws {
+        store.state.selectedHostId = "first"
+        startListening()
+        capture?.say("First")
+        store.sendPrompt()
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        store.currentDraft.appendSpeech(request.text, id: request.id)
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        store.dispatchPrompt += " private note"
+        await settle()
+        XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+        XCTAssertEqual(capture?.deliveries, 0)
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "First private note")
+    }
+
     func testAPendingInsertionIsMergedNotReplaced() async {
         startListening()
         capture?.say("first part")
@@ -562,6 +786,145 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(store.speechInsertion?.text, "second")
     }
 
+    func testDispatchCannotSkipThePendingSpokenPartOfAPrompt() async throws {
+        store.dispatchPrompt = "typed"
+        startListening()
+        capture?.say("and spoken")
+        XCTAssertTrue(store.speechEscape())
+        await settle()
+        let pending = try XCTUnwrap(store.speechInsertion)
+        XCTAssertFalse(DispatchBar.canDispatch(store))
+        await store.dispatchTask()
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "typed")
+        store.currentDraft.appendSpeech(pending.text, id: pending.id)
+        store.speechApplied(pending.id)
+        store.speechInserted(pending.id)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        XCTAssertEqual(store.dispatchPrompt, "typed and spoken")
+    }
+
+    func testDestinationChangeAfterRecognitionKeepsAudioAndCancelsThePendingSend() async throws {
+        store.state.selectedHostId = "first"
+        startListening()
+        capture?.say("Private draft")
+        store.sendPrompt()
+        await settle()
+        let pending = try XCTUnwrap(store.speechInsertion)
+        store.state.selectedHostId = "second"
+        store.currentDraft.appendSpeech(pending.text, id: pending.id)
+        store.speechApplied(pending.id)
+        store.speechInserted(pending.id)
+        XCTAssertEqual(capture?.deliveries, 0)
+        XCTAssertFalse(store.dictationHoldsRelaunch)
+        await settle()
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "Private draft")
+    }
+
+    func testAutoSelectedHostChangeBeforeQueuedSendRunsKeepsThePromptLocal() async throws {
+        func host(_ name: String) -> HostSummary {
+            HostSummary(hostId: name, name: name, online: true, lastSeenSecs: 1, projectCount: 1, activeTasks: 0)
+        }
+        store.state.hosts = [host("first")]
+        startListening()
+        capture?.say("Private draft")
+        store.sendPrompt()
+        await settle()
+        let pending = try XCTUnwrap(store.speechInsertion)
+        store.currentDraft.appendSpeech(pending.text, id: pending.id)
+        store.speechApplied(pending.id)
+        store.speechInserted(pending.id)
+        store.state.hosts = [host("second")]
+        await settle()
+        XCTAssertEqual(capture?.deliveries, 0)
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "Private draft")
+    }
+
+    func testCompositionHoldsQuitAndRelaunchUntilTheLastHeldWordsReachTheDraft() async throws {
+        var holds = [Bool]()
+        store.onDictationHoldChange = { holds.append($0) }
+        let editor = UUID()
+        store.currentDraft.compositionChanged(editor, active: true)
+        store.speechHoldBegan(from: first)
+        capture?.say("dictated")
+        store.speechHoldEnded(send: false)
+        await settle()
+        XCTAssertTrue(store.currentDraft.hasUndeliveredSpeech)
+        XCTAssertFalse(store.canEditFailedDispatch)
+        XCTAssertTrue(store.dictationHoldsRelaunch)
+        let quitting = store.finishSpeechForQuit()
+        XCTAssertNotNil(quitting)
+        let allowed = await quitting?.value
+        XCTAssertEqual(allowed, false)
+        store.currentDraft.compositionChanged(editor, active: false)
+        await settle()
+        XCTAssertEqual(store.dispatchPrompt, "dictated")
+        XCTAssertEqual(holds, [true, false])
+        XCTAssertFalse(store.dictationHoldsRelaunch)
+        XCTAssertEqual(capture?.deliveries, 1)
+    }
+
+    func testMarkedTextInAnotherEditorPreventsSendingAnOlderDraft() async {
+        store.dispatchPrompt = "First"
+        store.sendPrompt()
+        store.currentDraft.compositionChanged(second, active: true)
+        XCTAssertFalse(DispatchBar.canDispatch(store))
+        await settle()
+        XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        store.currentDraft.compositionChanged(second, active: false)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        XCTAssertEqual(store.dispatchPrompt, "First")
+    }
+
+    func testDraftRecoveryWaitsForTheRecordingAndItsUnappliedWords() async throws {
+        store.currentDraft.edit(text: "Earlier prompt")
+        store.currentDraft.edit(text: "")
+        XCTAssertTrue(store.currentDraft.hasClearedDraft)
+        XCTAssertTrue(DispatchBar.canRecoverDraft(store))
+        startListening()
+        store.setBackgroundRecording(true)
+        XCTAssertFalse(DispatchBar.canRecoverDraft(store))
+        capture?.say("meeting")
+        XCTAssertTrue(store.speechEscape())
+        await settle()
+        let insertion = try XCTUnwrap(store.speechInsertion)
+        XCTAssertFalse(DispatchBar.canRecoverDraft(store))
+        store.currentDraft.appendSpeech(insertion.text, id: insertion.id)
+        store.speechApplied(insertion.id)
+        store.speechInserted(insertion.id)
+        XCTAssertTrue(DispatchBar.canRecoverDraft(store))
+    }
+
+    func testSummaryHoldsDispatchButNotAnotherRecording() async throws {
+        let original = UUID()
+        let draft = store.currentDraft
+        draft.edit(text: "private meeting notes", dictation: original)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        let (wait, signal) = AsyncStream<Void>.makeStream()
+        defer { signal.finish() }
+        let job = try XCTUnwrap(draft.transform(original, with: .summarize) { _, _ in
+            for await _ in wait { break }
+            return "Summary."
+        })
+        XCTAssertFalse(DispatchBar.canDispatch(store))
+        XCTAssertFalse(DispatchBar.canRecoverDraft(store))
+        await store.dispatchTask()
+        XCTAssertEqual(store.dispatchPrompt, "private meeting notes")
+        startListening()
+        XCTAssertEqual(store.speech.phase, .listening)
+        _ = store.speechEscape()
+        await settle()
+        XCTAssertFalse(DispatchBar.canDispatch(store))
+        signal.finish()
+        await job.value
+        XCTAssertEqual(store.dispatchPrompt, "Summary.")
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        XCTAssertTrue(DispatchBar.canRecoverDraft(store))
+    }
+
     func testSendingWhileListeningWithNothingSaidSaysWhy() async {
         startListening()
         store.sendPrompt()
@@ -593,6 +956,71 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(store.speechComposerID, second)
         XCTAssertEqual(store.speech.phase, .listening)
         XCTAssertEqual(captures.count, 2)
+    }
+
+    func testPauseInAnotherComposerCannotRestartBackgroundRecording() async {
+        register(second)
+        startListening()
+        store.setBackgroundRecording(true)
+        capture?.say("meeting notes")
+        store.toggleSpeech(from: second)
+        await settle()
+        XCTAssertFalse(store.isMicrophoneOpen)
+        XCTAssertEqual(store.speechInsertion?.composer, first)
+        if let request = store.speechInsertion { store.speechInserted(request.id) }
+        await settle()
+        XCTAssertEqual(store.speech.phase, .paused)
+        XCTAssertFalse(store.isMicrophoneOpen)
+        XCTAssertEqual(captures.count, 1)
+    }
+
+    func testQuitWaitsForTheLastWordsAndNeverRestartsTheInput() async throws {
+        store.dispatchPrompt = "Review"
+        startListening()
+        store.setBackgroundRecording(true)
+        capture?.say("the entire meeting")
+        let closing = try XCTUnwrap(store.finishSpeechForQuit())
+        XCTAssertFalse(store.isMicrophoneOpen)
+        let saved = await closing.value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(capture?.deliveries, 1)
+        XCTAssertEqual(store.dispatchPrompt, "Review the entire meeting")
+        XCTAssertEqual(store.currentDraft.transcripts.count, 1)
+        XCTAssertNil(store.speechInsertion)
+        XCTAssertFalse(store.dictationHoldsRelaunch)
+        XCTAssertEqual(captures.count, 1)
+    }
+
+    func testOnlyTheAppliedRecordingCanReleaseItsRecoveryAudio() async throws {
+        startListening()
+        capture?.say("keep these words")
+        store.toggleSpeech(from: first)
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        XCTAssertEqual(capture?.deliveries, 0)
+        store.speechInserted(UUID())
+        XCTAssertEqual(capture?.deliveries, 0)
+        store.dispatchPrompt = request.text
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        store.speechInserted(request.id)
+        XCTAssertEqual(capture?.deliveries, 1)
+    }
+
+    func testQuitWhileRecognitionIsFinishingDeliversExactlyOnce() async throws {
+        register(second)
+        startListening()
+        capture?.holdsInputAfterFinish = true
+        capture?.say("last words")
+        store.toggleSpeech(from: second)
+        await settle()
+        let closing = try XCTUnwrap(store.finishSpeechForQuit())
+        capture?.releaseInput()
+        let saved = await closing.value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(store.dispatchPrompt, "last words")
+        XCTAssertEqual(captures.count, 1)
+        XCTAssertNil(store.finishSpeechForQuit())
     }
 
     func testHoldKeepsEditsBetweenConfirmedSpeechSegmentsAndAtRelease() async {
@@ -630,6 +1058,10 @@ final class FakeSpeechCapture: SpeechCapture {
     var onCapturingChange: (() -> Void)?
     var holdsInputAfterFinish = false
     private(set) var keptRecoveryFile: Bool?
+    private(set) var deliveries = 0
+    var afterDraftSave: (@MainActor () -> Void)? {
+        { [weak self] in self?.deliveries += 1 }
+    }
     private var committed = ""
     private var release: CheckedContinuation<Void, Never>?
 

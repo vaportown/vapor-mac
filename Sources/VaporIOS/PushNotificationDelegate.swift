@@ -79,11 +79,13 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
+        let waiting = ForegroundSessionHaptics.WaitingPush(notification.request.content.userInfo)
         let level = notification.request.content.interruptionLevel
         let urgent = level == .critical || level == .timeSensitive
-        return await MainActor.run {
+        return await MainActor.run { [weak self] in
             if IOSReviewedSessions.isSelected { return [] }
             if PhoneAvailability.shared.quiet(urgent: urgent) { return [.list, .badge] }
+            if let waiting, self?.store?.alreadyShown(waiting) == true { return [.badge] }
             return [.banner, .sound, .badge]
         }
     }

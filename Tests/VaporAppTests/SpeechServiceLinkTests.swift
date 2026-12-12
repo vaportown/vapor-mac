@@ -343,7 +343,11 @@ final class SpeechServiceLinkTests: XCTestCase {
         let call = try XCTUnwrap(source.range(of: "sayGoodbye()"))
         let next = try XCTUnwrap(source.range(of: "\n    }\n", options: [.regularExpression], range: terminate.upperBound..<source.endIndex))
         XCTAssertTrue(terminate.upperBound < call.lowerBound && call.upperBound <= next.lowerBound, "inside applicationWillTerminate")
-        XCTAssertFalse(source.contains("applicationShouldTerminate(_"), "never where the quit could still be cancelled")
+        let should = try XCTUnwrap(source.range(of: "func applicationShouldTerminate(_"))
+        let preparation = source[should.lowerBound..<terminate.lowerBound]
+        XCTAssertTrue(preparation.contains("store.finishSpeechForQuit()"))
+        XCTAssertTrue(preparation.contains(".terminateLater"))
+        XCTAssertFalse(preparation.contains("speechServiceLink"), "a cancellable quit must not end the speech service")
         XCTAssertEqual(source.components(separatedBy: "sessionResigned()").count, 2)
         let resign = try XCTUnwrap(source.range(of: "NSWorkspace.sessionDidResignActiveNotification"))
         let switchCall = try XCTUnwrap(source.range(of: "sessionResigned()"))

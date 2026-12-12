@@ -44,7 +44,7 @@ final class BillingPriceTests: XCTestCase {
         XCTAssertEqual(billing.priceSummary, "$10/mo or $100/yr")
         XCTAssertEqual(billing.upgradeTitle, "Upgrade for $10/mo")
         XCTAssertEqual(CloudBillingStatus.upgradeMessage(for: billing),
-                       "Vapor Pro unlocks Cloud Relay & iOS push alerts. $10/mo or $100/yr.")
+                       "\(CloudBillingStatus.upgradePitch) $10/mo or $100/yr.")
     }
 
     func testChangedStripePricesFlowThrough() throws {
@@ -67,11 +67,11 @@ final class BillingPriceTests: XCTestCase {
         let eligible = try status(#"{"plan":"free","active":false,"trialEligible":true,"plans":\#(bothPlans)}"#)
         XCTAssertEqual(eligible.upgradeTitle, "Start 30-day free trial")
         XCTAssertEqual(CloudBillingStatus.upgradeMessage(for: eligible),
-                       "Vapor Pro unlocks Cloud Relay & iOS push alerts. Free for 30 days, then $10/mo or $100/yr.")
+                       "\(CloudBillingStatus.upgradePitch) Free for 30 days, then $10/mo or $100/yr.")
 
         let eligibleNoPrices = try status(#"{"plan":"free","active":false,"trialEligible":true}"#)
         XCTAssertEqual(CloudBillingStatus.upgradeMessage(for: eligibleNoPrices),
-                       "Vapor Pro unlocks Cloud Relay & iOS push alerts. Free for 30 days.")
+                       "\(CloudBillingStatus.upgradePitch) Free for 30 days.")
 
         let ineligible = try status(#"{"plan":"free","active":false,"trialEligible":false,"plans":\#(bothPlans)}"#)
         for text in [ineligible.upgradeTitle, CloudBillingStatus.upgradeMessage(for: ineligible)] {

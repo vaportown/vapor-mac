@@ -15,6 +15,7 @@ protocol SpeechCapture: AnyObject {
     var isCapturing: Bool { get }
     /// The newest 50 ms peaks, 0 to 1.
     var levels: [Float] { get }
+    var lowInputLevel: Bool { get }
     var onTranscript: ((_ committed: String, _ preview: String) -> Void)? { get set }
     /// The input stopped without being asked to.
     var onCaptureLost: (() -> Void)? { get set }
@@ -25,6 +26,12 @@ protocol SpeechCapture: AnyObject {
     func stop()
     /// Releases the input if it is still held, then recognises what is left.
     func finish(keepRecoveryFile: Bool) async -> (text: String, error: String?)
+    var afterDraftSave: (@MainActor () -> Void)? { get }
+}
+
+extension SpeechCapture {
+    var lowInputLevel: Bool { false }
+    var afterDraftSave: (@MainActor () -> Void)? { nil }
 }
 
 /// What the store needs from the system to start dictation.
@@ -118,6 +125,7 @@ final class EngineSpeechCapture: SpeechCapture {
 
     var isCapturing: Bool { engine.isCapturingAudio }
     var levels: [Float] { engine.waveformLevels }
+    var lowInputLevel: Bool { engine.lowInputLevel }
 
     init(vocabulary: SpeechKeywordVocabulary) {
         engine = RealtimeDictationEngine(backend: NativeSpeechBackend.current(vocabulary: vocabulary))
@@ -146,8 +154,13 @@ final class EngineSpeechCapture: SpeechCapture {
         engine.stopCapture()
     }
 
+    private(set) var afterDraftSave: (@MainActor () -> Void)?
+
     func finish(keepRecoveryFile: Bool) async -> (text: String, error: String?) {
-        let text = await engine.finishRecording(keepRecoveryFile: keepRecoveryFile)
+        let text = await engine.finishRecording(keepRecoveryFile: true)
+        if !keepRecoveryFile, let delivery = engine.pendingDeliveryID {
+            afterDraftSave = { [engine] in engine.acknowledgeDelivery(delivery) }
+        }
         return (text, engine.lastError)
     }
 }
@@ -155,6 +168,7 @@ final class EngineSpeechCapture: SpeechCapture {
 /// What the owner check reads from a composer's window. The microphone may open only when
 /// the window is key, ordered in, actually on a screen, and not fully covered.
 struct SpeechOwnerWindow: Equatable {
+    var identity: ObjectIdentifier?
     var isKey: Bool
     var isVisible: Bool
     var isUnoccluded: Bool
@@ -177,6 +191,7 @@ struct SpeechOwnerWindow: Equatable {
             isUnoccluded: window?.occlusionState.contains(.visible) ?? false,
             hasScreen: window?.screen != nil
         )
+        identity = window.map { ObjectIdentifier($0) }
     }
 }
 

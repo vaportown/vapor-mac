@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var lastOtherFrontmostApp: NSRunningApplication?
     private var appActivationObserver: NSObjectProtocol?
     /// This user's session leaving the console: an open service recording pauses.
-    private var sessionResignObserver: NSObjectProtocol?
+    private var recordingObservers: [NSObjectProtocol] = []
     private var inAppClickMonitor: Any?
     private var lastNotificationClick = Date.distantPast
     private var pendingReopen: DispatchWorkItem?
@@ -307,13 +307,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
 
-        // A fast user switch pauses a recording the speech service holds; with capture
-        // switched off the link is connected to nothing and this does nothing.
-        sessionResignObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        // A fast user switch or sleep ends even an explicitly backgrounded recording.
+        recordingObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.store.speechServiceLink.sessionResigned() }
-        }
+            MainActor.assumeIsolated {
+                self?.store.speechServiceLink.sessionResigned()
+                self?.store.closeMicrophone(.ownerGone)
+            }
+        })
+        recordingObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.store.closeMicrophone(.ownerGone) }
+        })
 
         // The panel closes on a click anywhere else. Clicks in other apps come through
         // the global monitor; a click in this app's own main window never does.
@@ -333,11 +340,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         statusItem = item
         updateStatusIcon(for: store.state.statusBadge)
 
-        // A recording never continues while its composer's window is not key: any window
-        // losing the keyboard or closing, and the app leaving the front, re-check the owner.
+        // Losing focus pauses a take unless the person chose background recording.
+        // Closing the composer's window always ends capture.
         let center = NotificationCenter.default
-        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification,
-                     NSApplication.didResignActiveNotification] {
+        center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] event in
+            guard let window = event.object as? NSWindow else { return }
+            MainActor.assumeIsolated { self?.store.speechWindowClosing(ObjectIdentifier(window)) }
+        }
+        for name in [NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.store.enforceSpeechOwner() }
             }
@@ -512,6 +522,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                         microphone: { [weak self] open in self?.store.onMicrophoneOpenChange?(open) })
         SpeechServiceJourney.startIfRequested()
         #endif
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { [weak self] in await self?.store.refreshAfterPortal() }
     }
 
     func applicationDidHide(_ notification: Notification) {
@@ -700,7 +714,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         model.density = model.density.stepped(-1)
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let pending = store.finishSpeechForQuit() else { return .terminateNow }
+        Task {
+            let saved = await pending.value
+            sender.reply(toApplicationShouldTerminate: saved)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        for observer in recordingObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        store.closeMicrophone(.ownerGone)
         keepAwake.stop()
         // The quit can no longer be cancelled: a recording the speech service holds is a quit.
         store.speechServiceLink.sayGoodbye()

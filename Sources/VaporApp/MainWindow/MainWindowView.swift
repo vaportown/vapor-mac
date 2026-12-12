@@ -19,6 +19,13 @@ struct MainWindowView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var fieldVisible = false
+    @State private var composerID = UUID()
+
+    /// An automatic refresh must not remove the editor that owns the microphone.
+    private var keepsRecordingEditor: Bool {
+        (store.speech.isRecordingOpen && store.speechComposerID == composerID)
+            || store.speechInsertion?.composer == composerID
+    }
 
     private var missionScope: MissionGridScope { MissionGridScope(store) }
     private var hasMissionRows: Bool { model.gridHasMissions(store) }
@@ -103,7 +110,7 @@ struct MainWindowView: View {
             model.syncSelection(store)
         }
         .onChange(of: store.lastDispatchedTaskId) { _, id in
-            guard let id, model.pane == .newSession else { return }
+            guard let id, model.pane == .newSession, store.canFollowDispatchedSession else { return }
             model.filter = ""
             model.select(id, store: store, pushCompactDetail: true)
         }
@@ -118,7 +125,7 @@ struct MainWindowView: View {
     /// sessions, or recovery while offline. With none of those the grid fills the window.
     private var showsPanel: Bool {
         model.pane != .sessions || model.panelSelection != nil || model.panelPending(store) != nil
-            || !store.isConnected || (store.state.filteredTasks.isEmpty && !hasMissionRows)
+            || !store.isConnected || keepsRecordingEditor || (store.state.filteredTasks.isEmpty && !hasMissionRows)
     }
 
     /// A session opens beside the grid in equal halves; other panes keep the grid to the
@@ -137,13 +144,17 @@ struct MainWindowView: View {
 
     private func regularLayout(width: CGFloat) -> some View {
         let panel = showsPanel
-        let grid = gridWidth(width)
+        let expanded = store.expandedPrompt && model.pane == .newSession
+        let grid = expanded ? 0 : gridWidth(width)
         return HStack(spacing: 0) {
-            MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator)
-                .frame(width: panel ? grid : width)
+            if !expanded {
+                MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator)
+                    .frame(width: panel ? grid : width)
+            }
 
             if panel {
-                PaneDivider(width: grid, isChosen: model.chosenGridWidth != nil, topInset: model.titlebarHeight,
+                if !expanded {
+                    PaneDivider(width: grid, isChosen: model.chosenGridWidth != nil, topInset: model.titlebarHeight,
                             onChange: { dragged in
                                 model.chosenGridWidth = dragged.map {
                                     PaneSplit.gridWidth(chosen: Double($0), automatic: Double($0), window: Double(width),
@@ -151,8 +162,9 @@ struct MainWindowView: View {
                                 }
                             },
                             onCommit: { model.keepGridWidth() })
-                // Above the panel: the handle lies over the panel's leading edge and takes the drag.
-                .zIndex(1)
+                    // Above the panel: the handle lies over the panel's leading edge and takes the drag.
+                    .zIndex(1)
+                }
 
                 VStack(spacing: 0) {
                     detailStrip
@@ -176,7 +188,7 @@ struct MainWindowView: View {
     // MARK: - Compact (`< 620pt`) Single-Column Stack (`Narrow Mac == iOS`)
 
     private var showsCompactSessionListRoot: Bool {
-        model.pane == .sessions && !model.compactShowsDetail
+        model.pane == .sessions && !model.compactShowsDetail && !keepsRecordingEditor
             && !(store.isConnected && store.state.filteredTasks.isEmpty && !hasMissionRows)
     }
 
@@ -379,7 +391,7 @@ struct MainWindowView: View {
                     .foregroundStyle(VaporTheme.inkSubtle)
             }
         }
-        .padding(.leading, 16)
+        .padding(.leading, store.expandedPrompt && model.pane == .newSession ? max(16, model.windowButtonsInset) : 16)
         .padding(.trailing, 12)
         .frame(height: model.titlebarHeight)
         .background(WindowDragArea())
@@ -458,15 +470,15 @@ struct MainWindowView: View {
                 await store.openForum()
             }
         case .newSession:
-            if store.isConnected {
-                NewSessionView(store: store, model: model, overlayCoordinator: overlayCoordinator)
+            if store.isConnected || keepsRecordingEditor {
+                NewSessionView(store: store, model: model, overlayCoordinator: overlayCoordinator, composerID: composerID)
             } else {
                 offline
             }
         case .sessions:
             if let pending = model.panelPending(store) {
                 PendingDispatchDetailView(pending: pending, store: store, model: model)
-            } else if !store.isConnected {
+            } else if !store.isConnected && !keepsRecordingEditor {
                 offline
             } else if let task = model.panelTask(store) {
                 VaporFieldDetail(subject: FieldSubject(task, mode: store.client.mode, hosts: store.state.hosts),
@@ -474,8 +486,8 @@ struct MainWindowView: View {
                                  projects: store.state.projects) {
                     SessionDetailView(task: task, store: store, model: model)
                 }
-            } else if store.state.filteredTasks.isEmpty {
-                NewSessionView(store: store, model: model, overlayCoordinator: overlayCoordinator)
+            } else if store.state.filteredTasks.isEmpty || keepsRecordingEditor {
+                NewSessionView(store: store, model: model, overlayCoordinator: overlayCoordinator, composerID: composerID)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("No session selected")
@@ -625,39 +637,57 @@ struct NewSessionView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
+    let composerID: UUID
+    @State private var availableHeight: CGFloat = 540
+
+    private var editorHeight: CGFloat? {
+        guard store.expandedPrompt else { return nil }
+        let controls: CGFloat = store.currentDraft.transcripts.isEmpty ? 138 : 208
+        let caption: CGFloat = store.speech.phase == .listening ? 185 : 0
+        return max(150, availableHeight - controls - caption)
+    }
 
     var body: some View {
-        VaporSmoothScrollView {
+        // Show the editor when changing modes. Late history rows must not move it
+        // above the viewport or undo a deliberate scroll into history.
+        VaporSmoothScrollView(scrollToTopTrigger: store.expandedPrompt ? 1 : 0, keepsTopVisible: true) {
             VStack(alignment: .leading, spacing: 14) {
-                if store.state.filteredAccounts.isEmpty {
+                if !store.expandedPrompt, store.state.filteredAccounts.isEmpty {
                     noAccounts
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                 }
 
-                Text("Say what you want done. Vapor picks a harness with room and a project from what the prompt says, opens a pane in Rex and starts the agent there. Start with @project to name the project yourself.")
-                    .font(VaporFont.regular(12))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, VaporTheme.horizontalMargin)
+                if !store.expandedPrompt {
+                    Text("Say what you want done. Vapor picks a harness with room and a project from what the prompt says, opens a pane in Rex, and starts the agent there. Start with @project to name the project yourself.")
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, VaporTheme.horizontalMargin)
+                }
 
                 DispatchBar(
                     store: store,
                     overlayCoordinator: overlayCoordinator,
                     placeholder: "What should the agent do?",
-                    style: .field
+                    style: .field,
+                    expandedHeight: editorHeight,
+                    composerID: composerID
                 )
-                ComposerHistoryHostView(store: store, menus: overlayCoordinator)
-                    .padding(.horizontal, VaporTheme.horizontalMargin)
+                if !store.expandedPrompt {
+                    ComposerHistoryHostView(store: store, menus: overlayCoordinator)
+                        .padding(.horizontal, VaporTheme.horizontalMargin)
+                }
             }
             .padding(.horizontal, MainWindowMetrics.detailPadding - VaporTheme.horizontalMargin)
             .padding(.top, 18)
             .padding(.bottom, 24)
-            .frame(maxWidth: MainWindowMetrics.readableWidth + MainWindowMetrics.detailPadding * 2, alignment: .leading)
+            .frame(maxWidth: store.expandedPrompt ? .infinity : MainWindowMetrics.readableWidth + MainWindowMetrics.detailPadding * 2, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
     }
 
     private var noAccounts: some View {

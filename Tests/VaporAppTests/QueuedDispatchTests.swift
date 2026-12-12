@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import AppKit
 import Foundation
 import XCTest
 import VaporMacCore
@@ -91,6 +92,68 @@ final class QueuedDispatchTests: XCTestCase {
         store.editFailedDispatch(failed.id)
         XCTAssertTrue(store.pendingDispatches.isEmpty)
         XCTAssertEqual(store.dispatchPrompt, "fix the flaky test")
+    }
+
+    @MainActor
+    private func microphone(in store: PoolStore) -> (UUID, UUID, FakeSpeechCapture) {
+        _ = NSApplication.shared
+        let composer = UUID()
+        let token = store.registerSpeechComposer(composer) {
+            SpeechOwnerWindow(isKey: true, isVisible: true, isUnoccluded: true, hasScreen: true)
+        }
+        let capture = FakeSpeechCapture()
+        store.speechServices = SpeechServices(makeCapture: { _ in capture }, modelAvailable: { true },
+                                              isAuthorized: { true }, requestAccess: { true })
+        return (composer, token, capture)
+    }
+
+    @MainActor
+    func testHoldReleaseSendsTheFinalWordsOnce() async {
+        let (store, session) = makeStore(succeeds: true)
+        defer { session.invalidateAndCancel() }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        let (composer, token, capture) = microphone(in: store)
+        defer { store.unregisterSpeechComposer(composer, token: token) }
+        let sent = expectation(description: "the last words reached dispatch")
+        store.modelPreference = .init(choice: .opus)
+        store.speechHoldBegan(from: composer)
+        // This host supports Auto only. Use the choice made while speaking.
+        store.modelPreference = .init(choice: .auto)
+        store.onDictationHoldChange = { if !$0 { sent.fulfill() } }
+        store.speechHoldEnded(send: true)
+        capture.say("before lunch")
+        await fulfillment(of: [sent], timeout: 3)
+        await store.refreshTasksTask?.value
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 1)
+        XCTAssertEqual(capture.deliveries, 1)
+        XCTAssertTrue(store.dispatchPrompt.isEmpty)
+        store.currentDraft.restoreSubmittedDraft()
+        XCTAssertEqual(store.dispatchPrompt, "fix the flaky test before lunch")
+    }
+
+    // spec[verify writing.send.draft-only]
+    @MainActor
+    func testLateAcceptanceKeepsAnEmptyRecordingOpen() async throws {
+        let (store, session) = makeStore(succeeds: false)
+        defer { session.invalidateAndCancel() }
+        await store.dispatchAndWaitForRefresh()
+        let row = try XCTUnwrap(store.pendingDispatches.pending.first)
+        let window = MainWindowModel(defaults: nil)
+        window.selectPending(row.id)
+        window.showNewSession(store: store)
+        let (composer, token, capture) = microphone(in: store)
+        defer { store.unregisterSpeechComposer(composer, token: token) }
+        store.toggleSpeech(from: composer)
+        XCTAssertTrue(capture.isCapturing)
+
+        QueuedDispatchProtocol.fixture.setSucceeds(true)
+        await store.retryAndWaitForRefresh(row.id)
+        window.syncSelection(store)
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+        XCTAssertNil(store.lastDispatchedTaskId)
+        XCTAssertEqual(window.pane, .newSession)
+        XCTAssertNil(window.pendingSelection)
+        XCTAssertTrue(capture.isCapturing)
     }
 
     @MainActor

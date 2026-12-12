@@ -6,9 +6,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// What Vapor for iOS may say about Vapor Pro. The App Store build is a free companion that
-/// sells nothing and links to no purchase page: a person signs in with a vapor.town account
-/// that already has Cloud Relay (App Review 3.1.1 and 3.1.3(f)).
+/// Relay errors and device pairing use the same neutral copy on every storefront.
 public enum CompanionStorePolicy {
     /// Shown when the signed-in account has no Cloud Relay.
     public static let noAccessMessage = "This vapor.town account doesn't include Cloud Relay."
@@ -47,21 +45,77 @@ public enum CompanionStorePolicy {
 /// The fields of `GET /api/update/check?product=vapor-ios` that Vapor for iOS reads.
 public struct CompanionUpdatePolicy: Decodable, Equatable, Sendable {
     public var minSupported: String?
+    private let iosPurchaseLinkEnabled: Bool
 
     public init(minSupported: String? = nil) {
         self.minSupported = minSupported
+        iosPurchaseLinkEnabled = false
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         minSupported = try? container.decodeIfPresent(String.self, forKey: .minSupported)
+        iosPurchaseLinkEnabled = (try? container.decode(Bool.self, forKey: .iosPurchaseLinkEnabled)) == true
     }
 
-    enum CodingKeys: String, CodingKey { case minSupported }
+    enum CodingKeys: String, CodingKey { case minSupported, iosPurchaseLinkEnabled }
+
+    // spec[impl vapor-pro.ios.us-link-switch] spec[impl vapor-pro.ios.other-storefronts]
+    public func portalURL(storefront: String?) -> URL? {
+        iosPurchaseLinkEnabled && storefront == "USA" ? CloudBillingStatus.portalURL : nil
+    }
 
     public func requiresUpdate(current: String) -> Bool {
         guard let minSupported else { return false }
         return CompanionVersion.isBelow(current, minimum: minSupported)
+    }
+}
+
+/// Only the minimum version survives a failed read or an app restart. Use a clock
+/// that advances through sleep so a suspended app cannot extend link approval.
+// spec[impl vapor-pro.ios.us-link-switch]
+public struct CompanionPolicyState: Sendable {
+    private static let lifetime: Duration = .seconds(300)
+    private var policy: CompanionUpdatePolicy
+    private var readingSince: ContinuousClock.Instant?
+    public private(set) var nextCheck: ContinuousClock.Instant?
+
+    public init(minSupported: String? = nil) {
+        policy = CompanionUpdatePolicy(minSupported: minSupported)
+    }
+
+    public var minSupported: String? { policy.minSupported }
+
+    public func requiresUpdate(current: String) -> Bool {
+        policy.requiresUpdate(current: current)
+    }
+
+    public func portalURL(storefront: String?, at now: ContinuousClock.Instant = ContinuousClock.now) -> URL? {
+        guard readingSince == nil, let nextCheck, now < nextCheck else { return nil }
+        return policy.portalURL(storefront: storefront)
+    }
+
+    /// A tap can bypass the deadline. It cannot borrow or replace an in-flight check.
+    public mutating func beginCheck(at now: ContinuousClock.Instant, force: Bool = false) -> Bool {
+        guard readingSince == nil else { return false }
+        if !force, let nextCheck, now < nextCheck { return false }
+        readingSince = now
+        return true
+    }
+
+    /// Return this read's deadline so a tap can verify it again after StoreKit responds.
+    public mutating func finishCheck(_ result: CompanionUpdatePolicy?, at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
+        guard let start = readingSince else { return nil }
+        readingSince = nil
+        let deadline = start + Self.lifetime
+        guard let result, now < deadline else {
+            policy = CompanionUpdatePolicy(minSupported: policy.minSupported)
+            nextCheck = now + Self.lifetime
+            return nil
+        }
+        policy = result
+        nextCheck = deadline
+        return deadline
     }
 }
 
@@ -215,6 +269,9 @@ extension VaporClient {
     /// `GET https://vapor.town/api/update/check` for Vapor for iOS. It carries no token.
     public func buildCompanionUpdateCheckRequest(version: String, install: String) throws -> URLRequest {
         var request = try buildCloudRequest(method: "GET", path: "/api/update/check", bearerToken: "")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        request.httpShouldHandleCookies = false
         guard let url = request.url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             throw VaporClientError.invalidURL
         }

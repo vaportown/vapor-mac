@@ -129,6 +129,7 @@ final class PoolStore {
     }
     /// Bumped to ask the prompt field to take keyboard focus.
     var promptFocusRequest = 0
+    var expandedPrompt = false
     /// A system file chooser is open: the panel must stay up while the person uses it.
     var attachmentChooser: NSOpenPanel?
     var isChoosingFiles: Bool { attachmentChooser != nil }
@@ -215,6 +216,7 @@ final class PoolStore {
     }
     var cloudToken: String? { didSet { refreshDraftScope() } }
     var cloudBilling: CloudBillingStatus?
+    @ObservationIgnored private var awaitingPortalReturn = false
     var cloudAuthSession: DeviceAuthStartResponse?
     var isSigningInToCloud = false
     var isLinkingCloudHost = false
@@ -262,6 +264,7 @@ final class PoolStore {
     private(set) var speechInsertion: SpeechInsertionRequest?
     /// The newest words while listening, shown as a caption under the prompt.
     var dictationPreviewText = ""
+    var dictationLevelLow: Bool { speechCapture?.lowInputLevel == true }
     var dictationLevels: [Float] { speechCapture?.levels ?? [] }
     /// True while the control listens or the audio input is held. The menu bar mark follows it.
     private(set) var isMicrophoneOpen = false
@@ -282,11 +285,45 @@ final class PoolStore {
     /// The composer a press came from while another one was listening: listening pauses
     /// there first, then resumes here.
     @ObservationIgnored private var speechResumeIn: UUID?
+    @ObservationIgnored private var speechFinishing: Task<Void, Never>?
+    /// Keep the original destination through recognition, editor insertion, and the queued send.
+    private struct SpeechDestination: Equatable {
+        let mode: RelayConnectionMode
+        let host: String?
+        let draft: ObjectIdentifier
+    }
+    private var dispatchHost: String? {
+        state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+    }
+    private var speechDestination: SpeechDestination {
+        SpeechDestination(mode: connectionMode, host: dispatchHost, draft: ObjectIdentifier(currentDraft))
+    }
+    /// Pin the effective choice at Send, even if recognition is still finishing.
+    /// Changing the model while recording is allowed until that point.
+    private struct SendTarget {
+        let destination: SpeechDestination
+        let provider: ProviderKind?
+        let route: SessionModelPreference?
+    }
+    private var sendTarget: SendTarget {
+        SendTarget(destination: speechDestination, provider: selectedProvider,
+                   route: selectedProvider == nil ? modelPreference : nil)
+    }
+    private struct SpeechSave {
+        let target: SpeechDestination
+        let acknowledge: (@MainActor () -> Void)?
+    }
+    @ObservationIgnored private var pendingSpeechSaves: [SpeechSave] = []
+    @ObservationIgnored private var pendingSpeechSend: (target: SendTarget, revision: UInt64)?
     @ObservationIgnored private var speechCapture: SpeechCapture?
     @ObservationIgnored private var speechCaptureID: UUID?
     @ObservationIgnored private var speechCaptureOwner: CurrentPromptDraft?
-    @ObservationIgnored private var speechCaptureTarget: (mode: RelayConnectionMode, host: String?)?
+    @ObservationIgnored private var speechCaptureTarget: SpeechDestination?
     @ObservationIgnored private var heldSpeech = ConfirmedSpeechDraft()
+    @ObservationIgnored private var recordingActivity: (any NSObjectProtocol)?
+    var activeTranscript: UUID? {
+        speech.isHold && (speech.isMicrophoneOpen || speech.phase == .processing) ? heldSpeech.id : nil
+    }
     /// Insertions a composer has put in the text and not yet reported, so a removal or a
     /// new transcript in between never puts the same words in twice.
     @ObservationIgnored private var appliedSpeechInsertions: Set<UUID> = []
@@ -610,6 +647,10 @@ final class PoolStore {
     private func refreshDraftScope() {
         reconcileCompletionAlerts()
         guard let currentDraftURL, currentDraftMode != connectionMode else { return }
+        speechResumeIn = nil
+        speech.sendHandled()
+        settleAppliedInsertion()
+        if let request = speechInsertion { insertWithoutComposer(request) }
         currentDraft.flush()
         let mode = connectionMode
         currentDraftMode = mode
@@ -953,6 +994,27 @@ final class PoolStore {
                 _ = await previousLink?.result
                 await previousPoll?.value
             }
+        }
+    }
+
+    func openAccountPortal(open: (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
+        let portal = CloudBillingStatus.portalURL
+        guard open(portal) else {
+            showNotice(VaporNotice(tone: .warning, message: "The browser could not open. Visit \(portal.absoluteString) to manage your plan."))
+            return
+        }
+        awaitingPortalReturn = isSignedInToCloud
+    }
+
+    // spec[impl vapor-pro.enforce.server]
+    func refreshAfterPortal() async {
+        guard awaitingPortalReturn else { return }
+        awaitingPortalReturn = false
+        guard isSignedInToCloud else { return }
+        if connectionMode.isCloudRelay && state.subscriptionRequired {
+            await retryCloudConnection()
+        } else {
+            await refreshCloudBilling()
         }
     }
 
@@ -1364,7 +1426,8 @@ final class PoolStore {
 
     func dispatchTask() async {
         // The composer empties on the first ⌘↩, so a second one finds nothing to send.
-        guard ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
+        guard speechInsertion == nil, !currentDraft.hasUnfinishedSpeech, !currentDraft.hasMarkedText,
+              ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
         TelemetryController.shared.record(.featureUsed(.dispatch))
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
         if explainMissingRexIfNeeded() { return }
@@ -1374,15 +1437,16 @@ final class PoolStore {
         guard submittingDraftRevisions.insert(revision).inserted else { return }
         defer { submittingDraftRevisions.remove(revision) }
         let prompt = ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments)
+        let target = sendTarget
         let pending = PendingDispatch(
             prompt: prompt,
             composerText: dispatchPrompt,
             attachments: composerAttachments,
             // The daemon picks the project: from an @name at the start, or the prompt's words.
             project: nil,
-            provider: selectedProvider,
-            route: selectedProvider == nil ? modelPreference : nil,
-            hostId: state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil),
+            provider: target.provider,
+            route: target.route,
+            hostId: target.destination.host,
             connection: connectionMode.connectionKey,
             knownSessions: listedSessions(withPrompt: prompt),
             createdAtSecs: UInt64(Date().timeIntervalSince1970)
@@ -1414,8 +1478,15 @@ final class PoolStore {
     /// A recording owns the composer before the first word arrives. A late refusal and
     /// the Edit button both wait until the last words reach the editor.
     // spec[impl writing.send.draft-only]
-    var canEditFailedDispatch: Bool {
-        !speech.isRecordingOpen && speechInsertion == nil && dispatchPrompt.isEmpty && composerAttachments.isEmpty
+    private var composerIsIdle: Bool {
+        !speech.isRecordingOpen && speechInsertion == nil && !currentDraft.hasUnfinishedSpeech
+            && !currentDraft.hasMarkedText && currentDraft.body.isEmpty
+    }
+
+    var canEditFailedDispatch: Bool { composerIsIdle }
+
+    var canFollowDispatchedSession: Bool {
+        composerIsIdle && pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).isEmpty
     }
 
     /// Moves a failed prompt back into the empty composer and takes its row off the list.
@@ -1546,8 +1617,7 @@ final class PoolStore {
             )
             // The main window follows the new session only while the person is not
             // already writing or waiting on the next one.
-            if dispatchPrompt.isEmpty, composerAttachments.isEmpty,
-               pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).isEmpty {
+            if canFollowDispatchedSession {
                 lastDispatchedTaskId = task.id
             }
             refreshTasksAndProjects()
@@ -3173,9 +3243,8 @@ final class PoolStore {
     // The audio input opens in one place, `openMicrophone()`, and only for a composer that
     // is on screen, owns the recording, and whose window is the key window. It closes in one
     // place, `releaseMicrophone()`. Every teardown route calls `closeMicrophone(_:)`, which
-    // pauses listening or cancels a start through the state machine and so reaches
-    // `releaseMicrophone()`: the owner's removal, its window losing the keyboard or closing,
-    // the panel closing, and the app hiding or leaving the front.
+    // always ends capture on removal. Losing focus also pauses it unless the person
+    // opted into background recording for this take.
 
     /// A composer appeared. Returns a token for `unregisterSpeechComposer`.
     func registerSpeechComposer(_ composer: UUID, window: @escaping @MainActor () -> SpeechOwnerWindow) -> UUID {
@@ -3188,9 +3257,13 @@ final class PoolStore {
     func unregisterSpeechComposer(_ composer: UUID, token: UUID) {
         guard speechComposers[composer]?.token == token else { return }
         speechComposers[composer] = nil
-        guard speechComposerID == composer else { return }
-        closeMicrophone(.ownerGone)
-        speechComposerID = nil
+        if speechResumeIn == composer { speechResumeIn = nil }
+        if speechComposerID == composer {
+            closeMicrophone(.ownerGone)
+            speechComposerID = nil
+        }
+        // Keyboard focus can move before the old editor reports its final insertion.
+        guard speechInsertion?.composer == composer else { return }
         settleAppliedInsertion()
         if let request = speechInsertion, request.composer == composer { insertWithoutComposer(request) }
     }
@@ -3203,6 +3276,7 @@ final class PoolStore {
 
     /// The single teardown entry: listening pauses and a start is cancelled.
     func closeMicrophone(_ reason: SpeechTeardown) {
+        if reason == .ownerGone { speechResumeIn = nil }
         updateSpeech { $0.teardown(reason, awaitingPermission: dictationPending != nil, at: Date()) }
         // Defensive: an input held outside listening is released here too.
         if speechCaptureID != nil, speech.phase != .listening, speech.phase != .processing {
@@ -3210,8 +3284,39 @@ final class PoolStore {
         }
     }
 
-    /// Called whenever a window loses the keyboard, the panel closes, or the app hides or
-    /// leaves the front. A recording never continues while its composer's window is not key.
+    /// Quit releases the input immediately, then waits for recognition and a saved
+    /// draft. The separate speech service receives its goodbye only on a certain quit.
+    func finishSpeechForQuit() -> Task<Bool, Never>? {
+        guard !(speechCapture is ServiceSpeechCapture),
+              speech.isMicrophoneOpen || speech.phase == .arming || speechFinishing != nil || speechInsertion != nil
+                || currentDraft.hasUndeliveredSpeech || currentDraft.hasFailedSpeechSave
+        else { return nil }
+        let owner = speechCaptureOwner ?? currentDraft
+        closeMicrophone(.ownerGone)
+        let finishing = speechFinishing
+        return Task {
+            await finishing?.value
+            settleAppliedInsertion()
+            if let request = speechInsertion { insertWithoutComposer(request) }
+            guard !owner.hasUndeliveredSpeech, owner.flush() else {
+                showNotice(VaporNotice(tone: .warning, message: "Vapor could not save your recording. Copy the prompt before quitting."))
+                return false
+            }
+            return true
+        }
+    }
+
+    func speechWindowClosing(_ id: ObjectIdentifier) {
+        if speechOwnerWindow?.identity == id { closeMicrophone(.ownerGone) }
+    }
+
+    func setBackgroundRecording(_ enabled: Bool) {
+        guard !enabled || speechOwnerIsKey else { return }
+        updateSpeech { $0.setBackgroundRecording(enabled); return .none }
+        enforceSpeechOwner()
+    }
+
+    /// A panel ordered out of sight remains registered until its composer goes away.
     func enforceSpeechOwner() {
         switch speech.phase {
         case .listening:
@@ -3234,15 +3339,14 @@ final class PoolStore {
     /// The control, Command-Shift-C, or the Dictate menu item in `composer`.
     /// spec[impl settings.local-models.dictation-kept]
     func toggleSpeech(from composer: UUID? = nil) {
-        guard isConnected || speech.isRecordingOpen else { return }
         if let composer, composer != speechComposerID, speech.isRecordingOpen {
             switch speech.phase {
             case .paused:
                 // Resume where the person is, never at the other composer's stale caret.
                 speechComposerID = composer
             case .listening:
-                // Pause and insert in the first composer, then start in this one.
-                speechResumeIn = composer
+                // Pressing Pause on a background recording must leave the input off.
+                if !speech.continuesInBackground { speechResumeIn = composer }
             case .arming, .processing, .idle, .failed:
                 break
             }
@@ -3253,7 +3357,7 @@ final class PoolStore {
     }
 
     func speechHoldBegan(from composer: UUID? = nil) {
-        guard isConnected, !speech.isRecordingOpen else { return }
+        guard !speech.isRecordingOpen else { return }
         if let composer { speechComposerID = composer }
         updateSpeech { $0.holdBegan() }
     }
@@ -3293,8 +3397,13 @@ final class PoolStore {
     /// Every send of the draft: the button, Command-Return in the prompt or elsewhere in the
     /// panel, and the main window's dispatch key.
     func sendPrompt() {
-        guard speechSend(), DispatchBar.canDispatch(self) else { return }
-        Task { await dispatchTask() }
+        guard speechInsertion == nil, speechSend(), DispatchBar.canDispatch(self) else { return }
+        let intended = sendTarget
+        let revision = currentDraft.revision
+        Task {
+            guard canSendQueuedPrompt(to: intended, revision: revision) else { return }
+            await dispatchTask()
+        }
     }
 
     func finishSpeech() {
@@ -3337,6 +3446,29 @@ final class PoolStore {
         var after = speech
         let effect = event(&after)
         speech = after
+        if after.sendsAfterInsert && !before.sendsAfterInsert {
+            pendingSpeechSend = (sendTarget, currentDraft.lastNonSpeechRevision)
+        } else if !after.sendsAfterInsert {
+            pendingSpeechSend = nil
+        }
+        // A distinct take or editor must not inherit an earlier delivery receipt.
+        // Settle after entering arming, so a relaunch cannot slip between takes.
+        if effect == .startEngine, let pending = speechInsertion,
+           !before.isRecordingOpen || pending.composer != speechComposerID {
+            speechResumeIn = nil
+            settleAppliedInsertion()
+            if let request = speechInsertion { insertWithoutComposer(request) }
+            if before.sendsAfterInsert {
+                showNotice(VaporNotice(tone: .info, message: "Recording started. Review the draft before sending."))
+            }
+        }
+        if after.continuesInBackground && recordingActivity == nil {
+            recordingActivity = ProcessInfo.processInfo.beginActivity(
+                options: [.userInitiated, .idleSystemSleepDisabled], reason: "Record speech while you use other apps")
+        } else if !after.continuesInBackground, let activity = recordingActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            recordingActivity = nil
+        }
         if speech.phase != .arming {
             // A start that ended leaves no sound or wait behind to open the input later.
             speechCue = nil
@@ -3367,7 +3499,9 @@ final class PoolStore {
     var dictationHoldsRelaunch: Bool {
         switch speech.phase {
         case .arming, .listening, .processing: return true
-        case .idle, .paused, .failed: return speechInsertion != nil || speechSendsInFlight > 0
+        case .idle, .paused, .failed:
+            return speechInsertion != nil || speechSendsInFlight > 0
+                || currentDraft.hasUndeliveredSpeech || currentDraft.hasFailedSpeechSave
         }
     }
 
@@ -3404,7 +3538,7 @@ final class PoolStore {
     private func insert(_ text: String) {
         if speech.isHold {
             // Hold to talk puts words in as they are recognised, as it always has.
-            currentDraft.edit(text: heldSpeech.receiving(text, in: dispatchPrompt), dictation: heldSpeech.id)
+            currentDraft.appendSpeech(heldSpeech.takeNewWords(from: text), id: heldSpeech.id)
             afterInsertion()
             return
         }
@@ -3429,27 +3563,86 @@ final class PoolStore {
 
     /// No composer holds the anchor: the text goes at the end of the draft.
     private func insertWithoutComposer(_ request: SpeechInsertionRequest) {
-        dispatchPrompt = SpeechInsertion.appended(request.text, to: dispatchPrompt)
+        currentDraft.appendSpeech(request.text, id: request.id)
         if speechInsertion?.id == request.id { speechInsertion = nil }
         afterInsertion()
         reportDictationHold()
     }
 
+    private func noticeChangedDestination() {
+        showNotice(VaporNotice(tone: .info, message: "The host changed. Review the draft before sending."))
+    }
+
+    private func canSendQueuedPrompt(to target: SendTarget, revision: UInt64) -> Bool {
+        let current = sendTarget
+        guard target.destination == current.destination else {
+            noticeChangedDestination()
+            return false
+        }
+        guard target.provider == current.provider, target.route == current.route else {
+            showNotice(VaporNotice(tone: .info, message: "The model changed. Review the draft before sending."))
+            return false
+        }
+        guard currentDraft.revision == revision, !currentDraft.hasMarkedText, !speech.isRecordingOpen else {
+            showNotice(VaporNotice(tone: .info, message: "The draft changed. Review it before sending."))
+            return false
+        }
+        return true
+    }
+
     /// After a pause's text is in: send if asked, or resume in the composer a press came from.
     private func afterInsertion() {
+        let receipts = pendingSpeechSaves
+        pendingSpeechSaves.removeAll()
+        let requested = pendingSpeechSend
+        pendingSpeechSend = nil
+        let intended = speechDestination
+        let matches = receipts.allSatisfy { $0.target == intended }
+        let acknowledge = { @MainActor [weak self] in
+            guard let self, matches, self.speechDestination == intended else { return }
+            for receipt in receipts { receipt.acknowledge?() }
+        }
+        let take = currentDraft.lastDictation
+        let saved = !receipts.isEmpty && currentDraft.endSpeech { [weak self] in
+            guard let self else { return }
+            defer { self.reportDictationHold() }
+            if let take, !self.currentDraft.transcripts.contains(where: { $0.id == take }) { return }
+            acknowledge()
+        }
+        if !matches {
+            speechResumeIn = nil
+            if speech.sendsAfterInsert { noticeChangedDestination() }
+            speech.sendHandled()
+            return
+        }
         if speech.sendsAfterInsert {
             speech.sendHandled()
+            guard let requested, requested.target.destination == intended else {
+                noticeChangedDestination()
+                return
+            }
+            guard requested.revision == currentDraft.lastNonSpeechRevision, !currentDraft.hasMarkedText else {
+                showNotice(VaporNotice(tone: .info, message: "The draft changed. Review it before sending."))
+                return
+            }
             if DispatchBar.canDispatch(self) {
                 speechSendsInFlight += 1
+                let revision = currentDraft.revision
                 Task {
+                    defer {
+                        speechSendsInFlight -= 1
+                        reportDictationHold()
+                    }
+                    guard canSendQueuedPrompt(to: requested.target, revision: revision) else { return }
+                    if saved { acknowledge() }
                     await dispatchTask()
-                    speechSendsInFlight -= 1
-                    reportDictationHold()
                 }
+                return
             } else if !ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) {
                 showNotice(VaporNotice(tone: .info, message: SpeechControlWords.nothingToSend))
             }
         }
+        if saved { acknowledge() }
         if let next = speechResumeIn {
             speechResumeIn = nil
             guard speech.phase == .paused, speechComposers[next] != nil else { return }
@@ -3616,14 +3809,14 @@ final class PoolStore {
         speechCaptureID = id
         let draftOwner = currentDraft
         speechCaptureOwner = draftOwner
-        speechCaptureTarget = (connectionMode, state.selectedHostId)
+        speechCaptureTarget = speechDestination
         heldSpeech = ConfirmedSpeechDraft()
         dictationPreviewText = ""
         capture.onTranscript = { [weak self] committed, preview in
             guard let self, self.speechCaptureID == id else { return }
             if self.speech.isHold {
                 if !committed.isEmpty {
-                    draftOwner.edit(text: self.heldSpeech.receiving(committed, in: draftOwner.body.text), dictation: self.heldSpeech.id)
+                    draftOwner.appendSpeech(self.heldSpeech.takeNewWords(from: committed), id: self.heldSpeech.id)
                 }
                 if self.currentDraft === draftOwner { self.dictationPreviewText = preview }
             } else {
@@ -3670,11 +3863,16 @@ final class PoolStore {
         refreshMicrophoneMark()
         let target = speechCaptureTarget
         let draftOwner = speechCaptureOwner
-        let sameTarget = target?.mode == connectionMode && target?.host == state.selectedHostId
+        let sameTarget = target == speechDestination
         let lost = speech.lastPauseReason == .captureLost
-        Task {
+        speechFinishing = Task {
             // A host change keeps the text and the recovery recording.
             let result = await capture.finish(keepRecoveryFile: !sameTarget)
+            speechFinishing = nil
+            if !sameTarget || target != speechDestination {
+                speechResumeIn = nil
+                speech.sendHandled()
+            }
             if speechCapture === capture { speechCapture = nil }
             speechCaptureTarget = nil
             speechCaptureOwner = nil
@@ -3690,16 +3888,20 @@ final class PoolStore {
             }
             recorder.record(level: .info, event: "dictation_finished", detail: "chars=\(result.text.count) capture=\(id.uuidString.prefix(8))")
             if let draftOwner, draftOwner !== currentDraft {
-                let text = speech.isHold ? heldSpeech.receiving(result.text, in: draftOwner.body.text)
-                    : SpeechInsertion.appended(result.text, to: draftOwner.body.text)
-                draftOwner.edit(text: text, dictation: heldSpeech.id)
+                let words = speech.isHold ? heldSpeech.takeNewWords(from: result.text) : result.text
+                draftOwner.appendSpeech(words, id: heldSpeech.id)
                 draftOwner.flush()
                 updateSpeech { $0.transcribed("", error: error) }
                 return
             }
+            settleAppliedInsertion()
+            if let target {
+                let receipt = sameTarget && target == speechDestination ? capture.afterDraftSave : nil
+                pendingSpeechSaves.append(SpeechSave(target: target, acknowledge: receipt))
+            }
             updateSpeech { $0.transcribed(result.text, error: error) }
             // A pause that inserted nothing still sends, or says why not, and resumes as asked.
-            if result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { afterInsertion() }
+            if speechInsertion == nil, result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { afterInsertion() }
         }
     }
 }

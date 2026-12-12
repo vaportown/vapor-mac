@@ -60,6 +60,7 @@
         FileManager.default.fileExists(atPath: socket)
         ? TerminalSpeechClient(socket: socket) : NativeSpeechBackend.current()
       let engine = RealtimeDictationEngine(backend: backend)
+      engine.onCaptureLost = { requestStop() }
       engine.onTranscriptUpdate = { committed, preview in
         emit("preview", [committed, preview].filter { !$0.isEmpty }.joined(separator: " "))
       }

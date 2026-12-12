@@ -157,9 +157,14 @@ enum MarketingRenderer {
     ) -> PoolStore {
         // No marks file: a render keeps its marks in memory, with a fixed clock so the
         // chips' colours are the same on every machine.
-        let store = PoolStore(marksURL: nil)
+        // A screenshot must never look up a saved login or ask the running daemon
+        // about its pending update, even when SwiftUI remounts the session list.
+        let store = PoolStore(
+            environment: ["VAPOR_DAEMON_URL": DaemonEndpoint.defaultLocal.rawString, "VAPOR_MAC_LOG_PATH": "/dev/null"],
+            allowConnections: false, locateRex: { URL(fileURLWithPath: "/Applications/Rex.app") },
+            marksURL: nil, modelDefaults: nil
+        )
         store.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(nowSecs)))
-        store.daemonURLString = DaemonEndpoint.defaultLocal.rawString
         store.nowSecs = nowSecs
         store.page = page
         store.dispatchPrompt = dispatchPrompt

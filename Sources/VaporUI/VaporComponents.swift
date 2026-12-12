@@ -174,7 +174,11 @@ public struct VaporHostFilterBar: View {
         isSelected: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        Button {
+            action()
+            // The All Macs pill is a choice too, even though its host ID is nil.
+            VaporHaptics.selectionChanged(from: isSelected, to: true)
+        } label: {
             HStack(spacing: 5) {
                 if let online {
                     Circle()
@@ -199,6 +203,7 @@ public struct VaporHostFilterBar: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

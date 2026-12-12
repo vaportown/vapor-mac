@@ -365,11 +365,19 @@ struct IOSTabBar: View {
         }
     }
 
+    private var sessionBadgeDescription: String {
+        if needsYou > 0 { return needsYou == 1 ? "1 session needs you" : "\(needsYou) sessions need you" }
+        return sessions == 1 ? "1 active session" : "\(sessions) active sessions"
+    }
+
     private func tabButton(_ tab: VaporSurfaceTab) -> some View {
         let isSelected = selected == tab
         let badge = tab == .sessions ? (needsYou > 0 ? needsYou : sessions) : 0
         let warn = tab == .sessions && needsYou > 0
-        return Button { select(tab) } label: {
+        return Button {
+            select(tab)
+            VaporHaptics.selectionChanged(from: selected, to: tab)
+        } label: {
             VStack(spacing: 3) {
                 ZStack(alignment: .topTrailing) {
                     VaporGlyphIcon(glyph: glyph(tab), size: 18)
@@ -395,6 +403,8 @@ struct IOSTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityLabel(Text(tab.rawValue.capitalized))
+        .accessibilityValue(Text(tab == .sessions ? sessionBadgeDescription : ""))
         .accessibilityIdentifier("vapor.compact.tab.\(tab.rawValue)")
     }
 }

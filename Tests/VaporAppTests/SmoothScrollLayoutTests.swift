@@ -3,11 +3,88 @@
 
 import AppKit
 import SwiftUI
+import VaporMacCore
 import XCTest
 @testable import VaporApp
 
 @MainActor
 final class SmoothScrollLayoutTests: XCTestCase {
+    func testNewSessionKeepsTheEditorAboveLongHistory() async throws {
+        _ = NSApplication.shared
+        let records = (1...18).map { row in
+            TaskRecord(id: "session-\(row)", prompt: "Check the transcript \(row)", title: "Recording \(row)",
+                       provider: .codex, cwd: "/work/app", project: "app", rexSession: "app", state: .working,
+                       headline: "", createdAtSecs: 1, updatedAtSecs: UInt64(row))
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [], dispatchPrompt: "My draft")
+        let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in model.pane = .newSession }
+        let frame = NSRect(origin: .zero, size: MainWindowMetrics.defaultSize)
+        let host = NSHostingView(rootView: view)
+        host.frame = frame
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        func findEditor(in view: NSView) -> VaporComposerScrollView? {
+            if let editor = view as? VaporComposerScrollView { return editor }
+            for child in view.subviews {
+                if let editor = findEditor(in: child) { return editor }
+            }
+            return nil
+        }
+        func layout() async throws -> (VaporComposerScrollView, NSScrollView) {
+            for _ in 0..<20 {
+                host.layoutSubtreeIfNeeded()
+                await Task.yield()
+            }
+            let editor = try XCTUnwrap(findEditor(in: host))
+            let outer = try XCTUnwrap(editor.superview?.enclosingScrollView)
+            return (editor, outer)
+        }
+        func checkPrompt() async throws {
+            let (editor, outer) = try await layout()
+            let clip = outer.contentView
+            let prompt = editor.convert(editor.bounds, to: clip)
+            XCTAssertEqual(editor.composerTextView.string, "My draft")
+            XCTAssertGreaterThan(prompt.height, 10)
+            XCTAssertGreaterThanOrEqual(prompt.minY, clip.bounds.minY - 1)
+            XCTAssertLessThanOrEqual(prompt.maxY, clip.bounds.maxY + 1)
+        }
+
+        let (_, outer) = try await layout()
+        let document = try XCTUnwrap(outer.documentView)
+        let clip = outer.contentView
+        let initialHeight = document.frame.height
+        XCTAssertLessThan(initialHeight, clip.bounds.height)
+        store.state.tasks = records
+        try await checkPrompt()
+        XCTAssertGreaterThan(document.frame.height, clip.bounds.height + 200)
+
+        // When history arrives, SwiftUI lays out the new content once in the old
+        // AppKit frame before the scroll view can measure the taller document.
+        let editor = try XCTUnwrap(findEditor(in: document))
+        let fullFrame = document.frame
+        document.setFrameSize(NSSize(width: fullFrame.width, height: initialHeight))
+        document.layoutSubtreeIfNeeded()
+        let prompt = editor.convert(editor.bounds, to: document)
+        XCTAssertGreaterThanOrEqual(prompt.minY, 0)
+        XCTAssertLessThanOrEqual(prompt.maxY, initialHeight)
+        document.frame = fullFrame
+        document.layoutSubtreeIfNeeded()
+
+        // Changes to the editor should respect a deliberate scroll into history.
+        clip.scroll(to: NSPoint(x: 0, y: 200))
+        store.dispatchPrompt = "Keep my place"
+        _ = try await layout()
+        XCTAssertEqual(clip.bounds.minY, 200, accuracy: 1)
+
+        store.dispatchPrompt = "My draft"
+        store.expandedPrompt = true
+        try await checkPrompt()
+        store.expandedPrompt = false
+        try await checkPrompt()
+    }
+
     func testWrappedContentUsesConstrainedWidthHeightWithoutTopClipping() throws {
         _ = NSApplication.shared
         let rootView = VaporSmoothScrollView {

@@ -1,0 +1,5 @@
+- Open your vapor.town account from Settings on Mac to start Vapor Pro or manage billing. On iPhone, look for the link on the US storefront when Vapor enables it.
+- Expand a prompt and watch the words appear as you speak. Clean up or summarize one recording on the device while you type or dictate another. Restore the original words from the same controls.
+- Tap Record on iPhone, or choose Keep recording in other apps on Mac, to continue a recording in the background.
+- Feel a tap on iPhone when you change a selection, reveal actions with a long press, or a session needs you. Turn off touch feedback in Settings under Haptics.
+- Play an attachment on Mac or preview audio and video from Files on iPhone and iPad. Use the system controls, keep listening in the background, or watch video in Picture in Picture. Closing the preview or starting a recording stops playback.

@@ -476,6 +476,7 @@ final class MainWindowModel {
 
     func showNewSession(store: PoolStore) {
         cancelRename()
+        pendingSelection = nil
         compactShowsDetail = false
         pane = .newSession
         store.promptFocusRequest &+= 1

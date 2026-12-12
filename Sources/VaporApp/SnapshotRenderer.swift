@@ -652,6 +652,15 @@ enum SnapshotRenderer {
                     model.pane = .newSession
                 }
             }),
+            ("33a-main-transcripts.png", size, {
+                let s = store(mainWindowTasks(nowSecs: baseNow))
+                s.expandedPrompt = true
+                s.dispatchPrompt = "Write the release notes from these two recordings.\n\n"
+                s.currentDraft.appendSpeech("We tested the reconnect flow on the train. The prompt stayed in the editor through both tunnels.", id: UUID())
+                s.dispatchPrompt += "\n\nInclude the fix from design review.\n\n"
+                s.currentDraft.appendSpeech("Move the recording controls above the keyboard so the stop button stays in reach.", id: UUID())
+                return makeMainWindow(store: s) { model, _ in model.pane = .newSession }
+            }),
             ("34-main-empty.png", size, {
                 makeMainWindow(store: store([]))
             }),

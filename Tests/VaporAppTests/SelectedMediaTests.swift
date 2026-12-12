@@ -6,6 +6,7 @@ import AVFoundation
 import Foundation
 import XCTest
 @testable import VaporApp
+@testable import VaporUI
 
 @MainActor
 final class SelectedMediaTests: XCTestCase {

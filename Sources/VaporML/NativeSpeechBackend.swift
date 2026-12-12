@@ -52,7 +52,7 @@ private struct WhistleBackend: TranscriberBackend {
     let attribution: String? = "Whistle by Cactus Compute (Apache-2.0)"
 
     func preview(samples16kHz: [Float]) async throws -> (text: String, isFinalQuality: Bool) {
-        (try await transcribe(samples16kHz: samples16kHz, isPartial: false), true)
+        (try await transcribe(samples16kHz: samples16kHz, isPartial: false), await !activity.usesDetector)
     }
 
     func transcribe(segment: [Float]) async throws -> SpeechSegmentTranscript {

@@ -22,15 +22,11 @@ enum SelectedAttachmentPreview {
     private static let imageLimit = 32 * 1024 * 1024
 
     static func revision(at path: String) -> ComposerAttachment.FileRevision? {
-        var info = stat()
-        guard fstatat(AT_FDCWD, path, &info, 0) == 0 else { return nil }
-        return revision(info)
+        ComposerAttachment.FileRevision.read(at: path)
     }
 
     static func revision(_ info: stat) -> ComposerAttachment.FileRevision? {
-        guard info.st_mode & S_IFMT == S_IFREG else { return nil }
-        return .init(device: Int64(info.st_dev), inode: info.st_ino, bytes: info.st_size,
-                     modifiedSeconds: Int64(info.st_mtimespec.tv_sec), modifiedNanoseconds: Int64(info.st_mtimespec.tv_nsec))
+        ComposerAttachment.FileRevision.read(info)
     }
 
     static func read(_ attachment: ComposerAttachment, details: Bool = false, pdfSize: SelectedPDFPreview.Size = .compact,

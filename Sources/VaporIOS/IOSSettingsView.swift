@@ -13,6 +13,7 @@ struct IOSSettingsView: View {
     @State private var advancedExpanded = false
     @State private var confirmLeave = false
     @State private var copiedDiagnostics = false
+    @AppStorage(VaporHaptics.preferenceKey) private var hapticsEnabled = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -48,10 +49,29 @@ struct IOSSettingsView: View {
                                 .foregroundStyle(VaporTheme.inkMuted)
                                 .padding(14)
                         }
+                        IOSAccountPortalLink(store: store, inSettings: true)
                     }
 
                     IOSGroup(title: "Appearance") {
                         VaporAppearancePicker().padding(14)
+                    }
+
+                    // spec[impl ui.surfaces.shared]
+                    IOSGroup(title: "Haptics") {
+                        Toggle("Touch feedback", isOn: $hapticsEnabled)
+                            .font(IOSType.body)
+                            .foregroundStyle(VaporTheme.ink)
+                            .toggleStyle(VaporToggleStyle())
+                            .accessibilityRepresentation { Toggle("Touch feedback", isOn: $hapticsEnabled) }
+                            .accessibilityIdentifier("ios.settings.haptics")
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: IOSMetric.touch)
+                        IOSRowDivider()
+                        Text("Feel a tap when you change a selection or a session needs you. Feedback pauses while you record.")
+                            .font(IOSType.meta)
+                            .foregroundStyle(VaporTheme.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(14)
                     }
 
                     IOSGroup(title: "Push notifications") {

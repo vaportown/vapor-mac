@@ -456,6 +456,11 @@
           "image": "33-main-new-session.png"
         },
         {
+          "action": "Expand the prompt, dictate twice, and type between the recordings.",
+          "expect": "The prompt fills the window. The recording selector shows the second transcript with Clean up and Summarize, and the typed notes stay in the document.",
+          "image": "33a-main-transcripts.png"
+        },
+        {
           "action": "Open the window with no sessions at all.",
           "expect": "The grid explains how sessions get there and the right side offers the prompt, so the first useful action is one keystroke away.",
           "image": "34-main-empty.png"
@@ -772,6 +777,11 @@
           "action": "Focus the empty prompt on an iPhone.",
           "expect": "The live keyboard accessory offers Esc, Undo, Redo, vertical caret movement, Voice and Dispatch. Dispatch remains disabled until text is entered.",
           "image": "09-ios-composer-keyboard.png"
+        },
+        {
+          "action": "Expand the prompt and type below a second recording while it gets a summary.",
+          "expect": "The summary replaces only the second recording. The first recording and the instructions between and after them stay editable. Restore original is available.",
+          "image": "09a-ios-transcript-document.png"
         },
         {
           "action": "Save a new Forum thread while the paired iPhone is offline.",
