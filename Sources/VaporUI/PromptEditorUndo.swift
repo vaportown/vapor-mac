@@ -8,6 +8,34 @@ import VaporMacCore
 /// cannot reconstruct, and register replacements that arrive through the model.
 @MainActor
 public final class PromptEditorUndo {
+    /// A keyboard shortcut or menu can reach the manager before SwiftUI renders
+    /// a recording. Install that edit before the system chooses a group to replay.
+    @MainActor
+    public final class Manager: UndoManager {
+        private let reconcile: @MainActor () -> Bool
+        private var handlingCommand = false
+
+        public init(reconcile: @escaping @MainActor () -> Bool) {
+            self.reconcile = reconcile
+            super.init()
+        }
+
+        public override func undo() { replay(redo: false) }
+        public override func redo() { replay(redo: true) }
+
+        private func replay(redo: Bool) {
+            guard !handlingCommand, !isUndoing, !isRedoing else { return }
+            handlingCommand = true
+            defer { handlingCommand = false }
+            guard reconcile() else { return }
+            if redo {
+                if super.canRedo { super.redo() }
+            } else if super.canUndo {
+                super.undo()
+            }
+        }
+    }
+
     public struct Snapshot: Sendable {
         public let text: String
         public let selection: NSRange

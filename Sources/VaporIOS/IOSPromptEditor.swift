@@ -69,8 +69,19 @@ struct IOSPromptEditor: UIViewRepresentable {
             if textView.markedTextRange != nil { parent.draft.compositionChanged(composition, active: true) }
             else if textView.text == parent.text { parent.draft.compositionChanged(composition, active: false) }
         }
-        @objc func undoEdit() { editor?.undoManager?.undo() }
-        @objc func redoEdit() { editor?.undoManager?.redo() }
+
+        @objc func undoEdit() { commandManager?.undo() }
+        @objc func redoEdit() { commandManager?.redo() }
+
+        private var commandManager: UndoManager? {
+            guard let editor, !isInstalling, editor.markedTextRange == nil,
+                  let manager = editor.undoManager, !manager.isUndoing, !manager.isRedoing else { return nil }
+            // Install any words that arrived before the next SwiftUI update.
+            // UIKit's own manager holds the keyboard's native typing groups.
+            updateText(in: editor)
+            return manager
+        }
+
         func updateText(in editor: UITextView) {
             guard editor.markedTextRange == nil else { return }
             let before = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
@@ -160,9 +171,24 @@ struct IOSPromptEditor: UIViewRepresentable {
         }
     }
 
-    #if DEBUG
     @MainActor
-    final class PreviewTextView: UITextView {
+    final class PromptTextView: UITextView {
+        override var keyCommands: [UIKeyCommand]? {
+            guard isEditable, markedTextRange == nil, delegate is Coordinator else { return super.keyCommands }
+            let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(replayEdit(_:)))
+            let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(replayEdit(_:)))
+            undo.wantsPriorityOverSystemBehavior = true
+            redo.wantsPriorityOverSystemBehavior = true
+            return [undo, redo] + (super.keyCommands ?? [])
+        }
+
+        @objc private func replayEdit(_ command: UIKeyCommand) {
+            guard let coordinator = delegate as? Coordinator else { return }
+            if command.modifierFlags.contains(.shift) { coordinator.redoEdit() }
+            else { coordinator.undoEdit() }
+        }
+
+        #if DEBUG
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if window != nil && IOSPreviewScenario.current == .composerKeyboard {
@@ -171,8 +197,8 @@ struct IOSPromptEditor: UIViewRepresentable {
                 }
             }
         }
+        #endif
     }
-    #endif
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -184,11 +210,7 @@ struct IOSPromptEditor: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> UITextView {
-        #if DEBUG
-        let editor = PreviewTextView(usingTextLayoutManager: false)
-        #else
-        let editor = UITextView(usingTextLayoutManager: false)
-        #endif
+        let editor = PromptTextView(usingTextLayoutManager: false)
         editor.delegate = context.coordinator
         context.coordinator.editor = editor
         editor.inputAccessoryView = context.coordinator.accessory()

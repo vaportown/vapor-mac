@@ -3,31 +3,27 @@
 
 #if os(iOS)
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// A temporary preview, independent of draft attachments and the file library.
 /// spec[ref files.definition.explicit-act]
 public struct MediaFilePreview: ViewModifier {
-    private struct Selection: Identifiable {
-        let id = UUID()
-        let url: URL?
+    public struct Selection: Identifiable, Sendable {
+        public let id = UUID()
+        let url: URL
+        public init(_ url: URL) { self.url = url }
     }
 
-    @Binding private var choosing: Bool
-    @State private var selection: Selection?
+    @Binding private var selection: Selection?
     @State private var playback = MediaPreviewPlayback()
 
-    public init(choosing: Binding<Bool>) { _choosing = choosing }
+    public init(selection: Binding<Selection?>) { _selection = selection }
 
     public func body(content: Content) -> some View {
         content
-            .fileImporter(isPresented: $choosing, allowedContentTypes: [.audio, .movie]) { result in
-                selection = Selection(url: try? result.get())
-            }
             .sheet(item: $selection, onDismiss: playback.close) { selected in
                 VStack(spacing: 0) {
                     HStack {
-                        Text(verbatim: selected.url?.lastPathComponent ?? "Media preview")
+                        Text(verbatim: selected.url.lastPathComponent)
                             .font(VaporFont.bold(15)).lineLimit(1).truncationMode(.middle)
                             .accessibilityAddTraits(.isHeader)
                         Spacer()
@@ -53,8 +49,9 @@ public struct MediaFilePreview: ViewModifier {
                 .presentationDragIndicator(.visible)
                 .task(id: selected.id) {
                     guard playback.player == nil, playback.message == nil else { return }
+                    let url = selected.url
                     let worker = Task.detached(priority: .userInitiated) { () -> SelectedMediaSource? in
-                        guard let url = selected.url, url.isFileURL, url.startAccessingSecurityScopedResource() else { return nil }
+                        guard url.isFileURL, url.startAccessingSecurityScopedResource() else { return nil }
                         defer { url.stopAccessingSecurityScopedResource() }
                         return SelectedMediaSource.openSelection(url)
                     }

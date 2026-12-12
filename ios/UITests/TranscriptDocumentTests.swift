@@ -71,10 +71,12 @@ final class TranscriptDocumentTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, document(summary))
         XCTAssertTrue(restore.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Summary"].exists)
-        redo.tap()
+        // A hardware keyboard uses the same history as the software keyboard.
+        prompt.typeKey("z", modifierFlags: [.command, .shift])
         XCTAssertEqual(prompt.value as? String, edited)
         XCTAssertFalse(restore.exists)
-        undo.tap()
+        prompt.typeKey("z", modifierFlags: .command)
+        XCTAssertEqual(prompt.value as? String, document(summary))
         XCTAssertTrue(restore.waitForExistence(timeout: 5))
 
         prompt.typeKey(.downArrow, modifierFlags: .command)

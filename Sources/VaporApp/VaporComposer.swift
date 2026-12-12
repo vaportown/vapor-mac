@@ -588,9 +588,9 @@ final class VaporComposerTextView: NSTextView {
         case ("a", false):
             selectAll(nil)
         case ("z", false):
-            if isEditable, undoManager?.canUndo == true { undoManager?.undo() }
+            if isEditable { undoManager?.undo() }
         case ("z", true):
-            if isEditable, undoManager?.canRedo == true { undoManager?.redo() }
+            if isEditable { undoManager?.redo() }
         default:
             return false
         }
@@ -1149,7 +1149,12 @@ struct VaporComposerTextArea: NSViewRepresentable {
         var parent: VaporComposerTextArea
         weak var scrollView: VaporComposerScrollView?
         /// The composer's own undo stack, so ⌘Z never reaches into the rest of the panel.
-        private let composerUndoManager = UndoManager()
+        private lazy var composerUndoManager = PromptEditorUndo.Manager { [weak self] in
+            guard let self, let scroll = self.scrollView else { return true }
+            guard !scroll.composerTextView.hasMarkedText() else { return false }
+            if self.parent.speech.draft != nil { self.updateText(in: scroll) }
+            return true
+        }
         private let promptUndo = PromptEditorUndo()
         let shimmer = TranscriptShimmer()
         private var pendingEdit: NSRange?
@@ -1194,21 +1199,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 }
             }
 
-            // A native typing echo must preserve the selection and any open composition.
-            let before = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
-            let outgoing = textView.hasMarkedText() ? nil :
-                promptUndo.prepare(before, draft: parent.speech.draft, manager: composerUndoManager)
-            if !textView.hasMarkedText(), !before.text.utf8.elementsEqual(parent.text.utf8) {
-                textView.breakUndoCoalescing()
-                textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (textView.string as NSString).length),
-                                                        with: parent.text)
-                let previous = outgoing ?? before
-                textView.setSelectedRange(previous.selection(afterApplying: parent.text))
-                if let outgoing { registerUndo(outgoing, dictation: parent.speech.draft?.lastDictation, in: textView) }
-                textView.needsDisplay = true
-                scrollView.settleScrollPosition()
-                followReplacement(from: previous, to: parent.text)
-            }
+            updateText(in: scrollView)
             updateSpeech(textView)
             shimmer.update(parent.speech.draft?.transcriptChange, in: textView)
 
@@ -1217,6 +1208,25 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 wantsFocus = true
             }
             applyPendingFocus(to: textView)
+        }
+
+        /// A native typing echo must preserve the selection and any open composition.
+        private func updateText(in scrollView: VaporComposerScrollView) {
+            let textView = scrollView.composerTextView
+            guard !textView.hasMarkedText() else { return }
+            let before = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
+            let draft = parent.speech.draft
+            let text = draft?.body.text ?? parent.text
+            let outgoing = promptUndo.prepare(before, draft: draft, manager: composerUndoManager)
+            guard !before.text.utf8.elementsEqual(text.utf8) else { return }
+            textView.breakUndoCoalescing()
+            textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: before.text.utf16.count), with: text)
+            let previous = outgoing ?? before
+            textView.setSelectedRange(previous.selection(afterApplying: text))
+            if let outgoing { registerUndo(outgoing, dictation: draft?.lastDictation, in: textView) }
+            textView.needsDisplay = true
+            scrollView.settleScrollPosition()
+            followReplacement(from: previous, to: text)
         }
 
         private func registerUndo(_ outgoing: PromptEditorUndo.Snapshot, dictation: UUID?, in textView: NSTextView) {

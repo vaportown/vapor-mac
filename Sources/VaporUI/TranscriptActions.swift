@@ -8,6 +8,7 @@ import VaporML
 /// A recording is a span in the editable prompt, separate from the surrounding writing.
 /// spec[impl compose.editor.round-trip]
 public struct TranscriptActions: View {
+    public static let recordingHint = "Transcribe short prompts, long voice notes, or meetings. Ask everyone first."
     public static let lowInputHint = "Low recording level. Try moving closer to the microphone."
     let draft: CurrentPromptDraft
     let recording: UUID?

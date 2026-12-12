@@ -145,6 +145,76 @@ final class SpeechComposerInsertionTests: XCTestCase {
         XCTAssertEqual(draft.transcripts.first?.id, take)
     }
 
+    func testUndoBeforeRenderCoalescesIncomingSpeechWithItsTake() throws {
+        let draft = CurrentPromptDraft(), take = UUID()
+        let scroll = VaporComposerScrollView(), editor = scroll.composerTextView
+        let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(editor.undoManager)
+        manager.groupsByEvent = false
+        draft.appendSpeech("first", id: take)
+        coordinator.update(scroll)
+        draft.appendSpeech("second", id: take)
+        let complete = draft.editorState
+        XCTAssertEqual(editor.string, "first")
+
+        manager.undo()
+        coordinator.update(scroll)
+        XCTAssertEqual(editor.string, "")
+        XCTAssertEqual(draft.body.text, "")
+        XCTAssertTrue(draft.transcripts.isEmpty)
+        XCTAssertFalse(manager.canUndo)
+        XCTAssertTrue(manager.canRedo)
+        manager.redo()
+        XCTAssertEqual(draft.editorState, complete)
+        XCTAssertEqual(editor.string, "first second")
+    }
+
+    func testUndoBeforeRenderFindsTheFirstRecordingWithTheKeyboard() throws {
+        let draft = CurrentPromptDraft(), scroll = VaporComposerScrollView()
+        let coordinator = connect(draft, to: scroll)
+        let editor = scroll.composerTextView
+        let manager = try XCTUnwrap(editor.undoManager)
+        manager.groupsByEvent = false
+        draft.appendSpeech("first", id: UUID())
+        let complete = draft.editorState
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command],
+            timestamp: 0, windowNumber: 0, context: nil, characters: "z", charactersIgnoringModifiers: "z",
+            isARepeat: false, keyCode: 6))
+        editor.keyDown(with: key)
+        coordinator.update(scroll)
+        XCTAssertTrue(draft.transcripts.isEmpty)
+        XCTAssertEqual(editor.string, "")
+        XCTAssertTrue(manager.canRedo)
+        manager.redo()
+        XCTAssertEqual(draft.editorState, complete)
+        XCTAssertEqual(editor.string, "first")
+    }
+
+    func testRedoBeforeRenderKeepsNewSpeechAndDropsTheSupersededRedo() throws {
+        let draft = CurrentPromptDraft(), scroll = VaporComposerScrollView()
+        let coordinator = connect(draft, to: scroll)
+        let editor = scroll.composerTextView
+        let manager = try XCTUnwrap(editor.undoManager)
+        manager.groupsByEvent = false
+        draft.appendSpeech("old", id: UUID())
+        coordinator.update(scroll)
+        manager.undo()
+        XCTAssertTrue(manager.canRedo)
+        draft.appendSpeech("new", id: UUID())
+        let latest = draft.editorState
+
+        manager.redo()
+        XCTAssertEqual(editor.string, "new")
+        XCTAssertEqual(draft.editorState, latest)
+        XCTAssertFalse(manager.canRedo)
+        XCTAssertTrue(manager.canUndo)
+        manager.undo()
+        XCTAssertEqual(editor.string, "")
+        manager.redo()
+        XCTAssertEqual(draft.editorState, latest)
+        XCTAssertEqual(editor.string, "new")
+    }
+
     func testAnUnrenderedChunkExtendsTheSameDictationBeforeTyping() throws {
         let draft = CurrentPromptDraft(), take = UUID()
         let scroll = VaporComposerScrollView(), editor = scroll.composerTextView

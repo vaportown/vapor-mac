@@ -31,7 +31,7 @@ struct DispatchBar: View {
     var onCompose: (() -> Void)?
     @State private var isPromptFocused = false
     /// This bar's composer, so the speech control acts on the prompt beside it.
-    @State private var composerID = UUID()
+    @State var composerID = UUID()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -62,6 +62,7 @@ struct DispatchBar: View {
     /// True when the draft can be sent now.
     static func canDispatch(_ store: PoolStore) -> Bool {
         store.isConnected && !store.isBusy && store.speechInsertion == nil && !store.currentDraft.hasUnfinishedSpeech
+            && !store.currentDraft.hasMarkedText
             && ComposerPrompt.canSubmit(text: store.dispatchPrompt, attachments: store.composerAttachments)
     }
 
@@ -76,7 +77,7 @@ struct DispatchBar: View {
             promptRow
                 .simultaneousGesture(TapGesture().onEnded { onCompose?() })
             if store.dispatchPrompt.isEmpty && !store.speech.isRecordingOpen {
-                Text("Dictate a short prompt, think out loud, or record a meeting. Ask everyone before recording.")
+                Text(TranscriptActions.recordingHint)
                     .font(VaporFont.regular(11.5))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)

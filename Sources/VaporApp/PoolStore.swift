@@ -303,6 +303,7 @@ final class PoolStore {
         let acknowledge: (@MainActor () -> Void)?
     }
     @ObservationIgnored private var pendingSpeechSaves: [SpeechSave] = []
+    @ObservationIgnored private var pendingSpeechSend: (destination: SpeechDestination, revision: UInt64)?
     @ObservationIgnored private var speechCapture: SpeechCapture?
     @ObservationIgnored private var speechCaptureID: UUID?
     @ObservationIgnored private var speechCaptureOwner: CurrentPromptDraft?
@@ -1414,7 +1415,7 @@ final class PoolStore {
 
     func dispatchTask() async {
         // The composer empties on the first ⌘↩, so a second one finds nothing to send.
-        guard speechInsertion == nil, !currentDraft.hasUnfinishedSpeech,
+        guard speechInsertion == nil, !currentDraft.hasUnfinishedSpeech, !currentDraft.hasMarkedText,
               ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
         TelemetryController.shared.record(.featureUsed(.dispatch))
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
@@ -1465,8 +1466,15 @@ final class PoolStore {
     /// A recording owns the composer before the first word arrives. A late refusal and
     /// the Edit button both wait until the last words reach the editor.
     // spec[impl writing.send.draft-only]
-    var canEditFailedDispatch: Bool {
-        !speech.isRecordingOpen && speechInsertion == nil && dispatchPrompt.isEmpty && composerAttachments.isEmpty
+    private var composerIsIdle: Bool {
+        !speech.isRecordingOpen && speechInsertion == nil && !currentDraft.hasUnfinishedSpeech
+            && !currentDraft.hasMarkedText && currentDraft.body.isEmpty
+    }
+
+    var canEditFailedDispatch: Bool { composerIsIdle }
+
+    var canFollowDispatchedSession: Bool {
+        composerIsIdle && pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).isEmpty
     }
 
     /// Moves a failed prompt back into the empty composer and takes its row off the list.
@@ -1597,8 +1605,7 @@ final class PoolStore {
             )
             // The main window follows the new session only while the person is not
             // already writing or waiting on the next one.
-            if dispatchPrompt.isEmpty, composerAttachments.isEmpty,
-               pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).isEmpty {
+            if canFollowDispatchedSession {
                 lastDispatchedTaskId = task.id
             }
             refreshTasksAndProjects()
@@ -3427,6 +3434,11 @@ final class PoolStore {
         var after = speech
         let effect = event(&after)
         speech = after
+        if after.sendsAfterInsert && !before.sendsAfterInsert {
+            pendingSpeechSend = (speechDestination, currentDraft.lastNonSpeechRevision)
+        } else if !after.sendsAfterInsert {
+            pendingSpeechSend = nil
+        }
         // A distinct take or editor must not inherit an earlier delivery receipt.
         // Settle after entering arming, so a relaunch cannot slip between takes.
         if effect == .startEngine, let pending = speechInsertion,
@@ -3554,7 +3566,7 @@ final class PoolStore {
             noticeChangedDestination()
             return false
         }
-        guard currentDraft.revision == revision, !speech.isRecordingOpen else {
+        guard currentDraft.revision == revision, !currentDraft.hasMarkedText, !speech.isRecordingOpen else {
             showNotice(VaporNotice(tone: .info, message: "The draft changed. Review it before sending."))
             return false
         }
@@ -3565,6 +3577,8 @@ final class PoolStore {
     private func afterInsertion() {
         let receipts = pendingSpeechSaves
         pendingSpeechSaves.removeAll()
+        let requested = pendingSpeechSend
+        pendingSpeechSend = nil
         let intended = speechDestination
         let matches = receipts.allSatisfy { $0.target == intended }
         let acknowledge = { @MainActor [weak self] in
@@ -3586,6 +3600,14 @@ final class PoolStore {
         }
         if speech.sendsAfterInsert {
             speech.sendHandled()
+            guard requested?.destination == intended else {
+                noticeChangedDestination()
+                return
+            }
+            guard requested?.revision == currentDraft.lastNonSpeechRevision, !currentDraft.hasMarkedText else {
+                showNotice(VaporNotice(tone: .info, message: "The draft changed. Review it before sending."))
+                return
+            }
             if DispatchBar.canDispatch(self) {
                 speechSendsInFlight += 1
                 let revision = currentDraft.revision

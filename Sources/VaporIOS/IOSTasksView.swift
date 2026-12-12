@@ -766,7 +766,7 @@ private struct IOSNewTaskSheet: View {
                             .frame(height: expanded ? max(154, geometry.size.height - (store.currentDraft.transcripts.isEmpty ? 224 : 336)) : 100)
                             .overlay(alignment: .topLeading) {
                                 if prompt.isEmpty, !voiceBusy {
-                                    Text("Dictate a short prompt, think out loud, or record a meeting. Ask everyone before recording.")
+                                    Text(TranscriptActions.recordingHint)
                                         .font(IOSType.body)
                                         .lineSpacing(3)
                                         .foregroundStyle(VaporTheme.inkMuted)

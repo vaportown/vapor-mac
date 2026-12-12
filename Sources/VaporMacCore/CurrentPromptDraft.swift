@@ -148,6 +148,8 @@ public final class CurrentPromptDraft {
     public var appliedShareID: UUID? { entries.appliedShareID }
     /// Changes with every edit, including another edit back to identical text.
     public private(set) var revision: UInt64 = 0
+    /// While Send waits for recognition, only delivery of the spoken words may change the draft.
+    @ObservationIgnored public private(set) var lastNonSpeechRevision: UInt64 = 0
     public private(set) var lastDictation: UUID?
     public private(set) var transcriptChange: TranscriptChange?
     public private(set) var unchangedTranscript: UUID?
@@ -166,7 +168,8 @@ public final class CurrentPromptDraft {
         var result: String?
     }
     private var rewrites: [UUID: Rewrite] = [:]
-    @ObservationIgnored private var composing: Set<UUID> = []
+    private var composing: Set<UUID> = []
+    public var hasMarkedText: Bool { !composing.isEmpty }
     private var deferredWords: [(UUID, String)] = []
     @ObservationIgnored private var deferredSaves: [(cursor: UUID?, acknowledge: @MainActor () -> Void)] = []
     /// Keep the delivery receipts across a failed write, including the one after marked text.
@@ -254,7 +257,7 @@ public final class CurrentPromptDraft {
             }
             next.segments = segments.isEmpty ? nil : segments
         }
-        edit(next)
+        edit(next, dictating: dictation != nil)
     }
 
     private func noteDelivery(_ take: UUID, in added: NSRange, previous: [TranscriptSegment],
@@ -295,10 +298,10 @@ public final class CurrentPromptDraft {
     public func checkpointBeforeReplacement() {
         guard !body.isEmpty, entries.cleared.last != body else { return }
         entries.cleared.append(body)
-        persist()
+        persist(preservingSpeechSend: true)
     }
 
-    private func edit(_ next: PromptDraftBody) {
+    private func edit(_ next: PromptDraftBody, dictating: Bool = false) {
         guard body != next || !body.text.utf8.elementsEqual(next.text.utf8) else { return }
         entries.recoveryStart = nil
         if (next.isEmpty || (next.text.isEmpty && !body.text.isEmpty)), !body.isEmpty {
@@ -309,7 +312,7 @@ public final class CurrentPromptDraft {
             entries.beforeDeletion = nil
         }
         entries.body = next
-        persist()
+        persist(preservingSpeechSend: dictating)
     }
 
     /// Sending an observed revision never consumes the draft created while the request was in flight.
@@ -389,8 +392,9 @@ public final class CurrentPromptDraft {
         persist()
     }
 
-    private func persist() {
+    private func persist(preservingSpeechSend: Bool = false) {
         revision &+= 1
+        if !preservingSpeechSend { lastNonSpeechRevision = revision }
         let edited = revision
         writer?.save(entries) { [weak self] saved, retained in
             Task { @MainActor in
@@ -405,7 +409,7 @@ public final class CurrentPromptDraft {
     @discardableResult
     public func flush() -> Bool {
         guard let writer else { return !storageUnavailable }
-        if storageUnavailable && hasFailedSpeechSave { persist() }
+        if storageUnavailable && hasFailedSpeechSave { persist(preservingSpeechSend: true) }
         let receipt = writer.flush()
         if let retained = receipt.retained { entries = retained }
         storageUnavailable = !receipt.saved
@@ -428,8 +432,10 @@ public final class CurrentPromptDraft {
 extension CurrentPromptDraft {
     /// Flush speech and completed edits only after the native input method commits its text.
     public func compositionChanged(_ editor: UUID, active: Bool) {
+        guard composing.contains(editor) != active else { return }
         if active { composing.insert(editor); return }
-        guard composing.remove(editor) != nil, composing.isEmpty else { return }
+        composing.remove(editor)
+        guard composing.isEmpty else { return }
         let words = deferredWords
         deferredWords.removeAll()
         for (id, text) in words { appendSpeech(text, id: id) }

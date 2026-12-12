@@ -13,9 +13,19 @@ final class ReviewedSessionsTests: XCTestCase {
         if location.waitForExistence(timeout: 2) { location.tap() }
         let row = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 6), app.debugDescription)
-        // In the Files icon grid the center of a cell can fall in the gap above its name.
-        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
-        if !row.waitForNonExistence(timeout: 3) { row.tap() }
+        // Files can reflow the grid while loading thumbnails. Tap an actual
+        // icon or filename, since the cell center can fall in the gap between them.
+        XCTAssertTrue(row.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        let filename = row.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        if filename.exists, !filename.frame.isEmpty {
+            filename.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            row.tap()
+        }
+        if !row.waitForNonExistence(timeout: 3) {
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        }
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), app.debugDescription)
     }
 
     func testPreviewAudioInBackgroundWithoutChangingPrompt() throws {
@@ -35,7 +45,9 @@ final class ReviewedSessionsTests: XCTestCase {
         let keyboardIntroduction = app.otherElements["UIContinuousPathIntroductionView"]
         if keyboardIntroduction.waitForExistence(timeout: 2) { keyboardIntroduction.buttons["Continue"].tap() }
         prompt.typeText("Keep this draft")
-        app.buttons["vapor.media.choose"].tap()
+        let picker = app.buttons["vapor.media.choose"]
+        XCTAssertTrue(picker.isEnabled)
+        picker.tap()
         choose("Vapor-Audio-Preview", in: app)
         let preview = app.otherElements["vapor.media.preview"]
         XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)

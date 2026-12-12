@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import SwiftUI
 import VaporUITokens
 #if os(iOS)
 import CoreHaptics
@@ -49,5 +50,15 @@ public enum VaporHaptics {
         case nil: break
         }
         #endif
+    }
+}
+
+public extension View {
+    func vaporPhoneAvailability(scenePhase: ScenePhase, signedIn: Bool, preview: Bool,
+                                monitor: @escaping @MainActor (Bool) -> Void) -> some View {
+        // Returning from Reviewed Sessions can remount the owner without changing scene phase.
+        onChange(of: scenePhase == .active && signedIn, initial: true) { _, active in
+            if !preview { monitor(active) }
+        }
     }
 }

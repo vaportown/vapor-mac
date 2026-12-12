@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import SwiftUI
 import XCTest
 import VaporML
 import VaporMacCore
@@ -79,6 +80,58 @@ final class SpeechStoreTests: XCTestCase {
         store.toggleSpeech(from: composer ?? first)
         XCTAssertEqual(store.speech.phase, .listening)
         XCTAssertTrue(capture?.isCapturing == true)
+    }
+
+    func testOfflineTransitionKeepsTheNewSessionRecordingMounted() async throws {
+        try await checkRecordingOwner(in: .newSession) { store.state.connection = .disconnected }
+    }
+
+    func testFirstSessionArrivingKeepsTheEmptyGridRecordingMounted() async throws {
+        try await checkRecordingOwner(in: .sessions) {
+            store.state.tasks = [TaskRecord(id: "other", prompt: "Check the build", title: "Build", provider: .codex,
+                                            cwd: "/work/app", project: "app", rexSession: "app", state: .working,
+                                            headline: "", createdAtSecs: 1, updatedAtSecs: 2)]
+        }
+    }
+
+    private func checkRecordingOwner(in pane: MainPane, change: () -> Void) async throws {
+        let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in model.pane = pane }
+        let frame = NSRect(origin: .zero, size: pane == .sessions ? MainWindowMetrics.minimumSize : MainWindowMetrics.defaultSize)
+        let host = NSHostingView(rootView: view)
+        host.frame = frame
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        func editor(in view: NSView) -> VaporComposerTextView? {
+            if let editor = view as? VaporComposerTextView { return editor }
+            for child in view.subviews {
+                if let found = editor(in: child) { return found }
+            }
+            return nil
+        }
+        func layout() async {
+            for _ in 0..<20 {
+                host.layoutSubtreeIfNeeded()
+                await Task.yield()
+            }
+        }
+        await layout()
+        let original = try XCTUnwrap(editor(in: host))
+        let owner = try XCTUnwrap(original.delegate as? VaporComposerTextArea.Coordinator)
+        // Simulate a key window without activating this offscreen test window.
+        register(owner.composerID)
+        owner.speechRegistration = tokens[owner.composerID]
+        startListening(in: owner.composerID)
+        store.setBackgroundRecording(true)
+        await layout()
+        change()
+        if pane == .sessions { XCTAssertEqual(store.state.filteredTasks.count, 1) }
+        await layout()
+        XCTAssertTrue(editor(in: host) === original)
+        XCTAssertTrue(capture?.isCapturing == true)
+        store.finishSpeech()
+        await layout()
     }
 
     // spec[verify writing.send.draft-only]
@@ -606,6 +659,39 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(capture?.deliveries, 1)
     }
 
+    // spec[verify writing.send.draft-only]
+    func testSendWhileListeningDoesNotIncludeEditsMadeDuringRecognition() async throws {
+        store.state.selectedHostId = "first"
+        startListening()
+        capture?.say("First")
+        store.sendPrompt()
+        store.dispatchPrompt = "private note"
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        store.currentDraft.appendSpeech(request.text, id: request.id)
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+        XCTAssertFalse(store.dictationHoldsRelaunch)
+        XCTAssertEqual(capture?.deliveries, 0)
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "private note First")
+    }
+
+    func testSendOnHoldReleaseExcludesAttachmentsAddedDuringRecognition() async {
+        let file = ComposerAttachment(kind: .image, path: "/tmp/prompt.png", displayName: "Later")
+        store.speechHoldBegan(from: first)
+        capture?.say("First")
+        store.speechHoldEnded(send: true)
+        store.composerAttachments = [file]
+        await settle()
+        XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+        XCTAssertEqual(capture?.deliveries, 0)
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "First")
+        XCTAssertEqual(store.composerAttachments, [file])
+    }
+
     func testAQueuedSendDoesNotPickUpANewerEdit() async throws {
         store.state.selectedHostId = "first"
         startListening()
@@ -732,6 +818,7 @@ final class SpeechStoreTests: XCTestCase {
         store.speechHoldEnded(send: false)
         await settle()
         XCTAssertTrue(store.currentDraft.hasUndeliveredSpeech)
+        XCTAssertFalse(store.canEditFailedDispatch)
         XCTAssertTrue(store.dictationHoldsRelaunch)
         let quitting = store.finishSpeechForQuit()
         XCTAssertNotNil(quitting)
@@ -743,6 +830,19 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(holds, [true, false])
         XCTAssertFalse(store.dictationHoldsRelaunch)
         XCTAssertEqual(capture?.deliveries, 1)
+    }
+
+    func testMarkedTextInAnotherEditorPreventsSendingAnOlderDraft() async {
+        store.dispatchPrompt = "First"
+        store.sendPrompt()
+        store.currentDraft.compositionChanged(second, active: true)
+        XCTAssertFalse(DispatchBar.canDispatch(store))
+        await settle()
+        XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        store.currentDraft.compositionChanged(second, active: false)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        XCTAssertEqual(store.dispatchPrompt, "First")
     }
 
     func testDraftRecoveryWaitsForTheRecordingAndItsUnappliedWords() async throws {
