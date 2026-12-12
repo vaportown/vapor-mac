@@ -1,0 +1,1 @@
+- Mac setup installs Vapor 0.7.24 to receive attachments from a paired iPhone.
