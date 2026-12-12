@@ -98,6 +98,19 @@ public enum PendingDispatchFile {
     private struct Failure: Codable {
         var cause: String
         var message: String
+        // Readers that predate unconfirmed launches must keep watching for a late session.
+        var unconfirmed: Bool?
+
+        init(_ reason: PendingDispatch.FailureCause, message: String) {
+            cause = (reason == .unconfirmed ? PendingDispatch.FailureCause.interrupted : reason).rawValue
+            self.message = message
+            unconfirmed = reason == .unconfirmed ? true : nil
+        }
+
+        var reason: PendingDispatch.FailureCause {
+            let reason = PendingDispatch.FailureCause(rawValue: cause) ?? .refused
+            return reason == .interrupted && unconfirmed == true ? .unconfirmed : reason
+        }
     }
 
     public static func encode(_ rows: [PendingDispatch]) throws -> Data {
@@ -138,7 +151,7 @@ public enum PendingDispatchFile {
             connection: pending.connection,
             knownSessions: pending.knownSessions.map { $0.sorted() },
             sentAtSecs: pending.sentAtSecs,
-            failure: pending.failureCause.map { Failure(cause: $0.rawValue, message: pending.failureMessage ?? "") }
+            failure: pending.failureCause.map { Failure($0, message: pending.failureMessage ?? "") }
         )
     }
 
@@ -146,7 +159,7 @@ public enum PendingDispatchFile {
         guard !row.id.isEmpty, !row.prompt.isEmpty, (row.provider != nil) != (row.route != nil) else { return nil }
         // A cause from a newer app reads as a known failure: never as one that adopts a session.
         let phase: PendingDispatch.Phase = row.failure.map {
-            .failed($0.message, PendingDispatch.FailureCause(rawValue: $0.cause) ?? .refused)
+            .failed($0.message, $0.reason)
         } ?? .queued
         return PendingDispatch(
             id: row.id,
