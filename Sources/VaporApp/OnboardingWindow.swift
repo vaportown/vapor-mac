@@ -217,7 +217,7 @@ struct OnboardingView: View {
         if let checklist = store.setupChecklist {
             localInstall(checklist)
         } else {
-            heading("Host setup", "Open Vapor on the Mac running your agents to manage its service, Rex, and harnesses.")
+            heading("Host setup", "Manage the Vapor service, Rex, and harnesses on the computer running your agents.")
             if store.connectionMode.isLocalLoopback, !store.isConnected {
                 SetupServiceActions(store: store)
             }

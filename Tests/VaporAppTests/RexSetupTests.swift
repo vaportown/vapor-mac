@@ -164,10 +164,22 @@ final class RexSetupTests: XCTestCase {
         window.contentView = host
         host.frame = frame
         host.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        try await Task.sleep(for: .milliseconds(50))
         XCTAssertNotNil(element(host, "vapor.setup.reconnect"))
         XCTAssertNil(element(host, "vapor.setup.installRex"))
         XCTAssertNil(element(host, "vapor.setup.findHarnesses"))
+
+        let model = OnboardingModel()
+        model.page = .install
+        let welcome = NSHostingView(rootView: OnboardingView(store: store, model: model, permissions: .shared, onFinish: {})
+            .environment(\.accessibilityEnabled, true))
+        window.contentView = welcome
+        welcome.frame = NSRect(x: 0, y: 0, width: 640, height: 520)
+        welcome.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(containsText(welcome, "Manage the Vapor service, Rex, and harnesses on the computer running your agents."))
+        XCTAssertNotNil(element(welcome, "vapor.setup.reconnect"))
+        XCTAssertNil(element(welcome, "vapor.setup.reviewHarnesses"))
         XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
     }
 
