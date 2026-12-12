@@ -61,6 +61,28 @@ final class RexSetupTests: XCTestCase {
     }
 
     @MainActor
+    func testSystemReadingsBelongToThisMacOrItsVerifiedSelectedHost() throws {
+        let (store, session) = makeStore(rex: nil)
+        defer { session.invalidateAndCancel() }
+        XCTAssertTrue(store.offersLocalSystemReadings)
+        let host = HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: 10, projectCount: 0, activeTasks: 0)
+        store.state.hosts = [host]
+        store.state.selectedHostId = host.hostId
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        XCTAssertFalse(store.offersLocalSystemReadings)
+        store.daemonFeatures = DaemonFeatures(version: nil, features: [], host: "other")
+        XCTAssertFalse(store.offersLocalSystemReadings)
+        store.daemonFeatures = DaemonFeatures(version: nil, features: [], host: host.hostId)
+        XCTAssertTrue(store.offersLocalSystemReadings)
+        store.state.connection = .reconnecting(attempt: 1, nextRetrySecs: 1)
+        XCTAssertFalse(store.offersLocalSystemReadings)
+        let forwarded = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:29992"))
+        let (other, forwardedSession) = makeStore(rex: nil, host: forwarded)
+        defer { forwardedSession.invalidateAndCancel() }
+        XCTAssertFalse(other.offersLocalSystemReadings)
+    }
+
+    @MainActor
     func testChecklistNeedsAReadyHarnessFromTheCurrentLocalSnapshot() {
         let (store, session) = makeStore(rex: URL(fileURLWithPath: "/Applications/Rex.app"))
         defer { session.invalidateAndCancel() }
