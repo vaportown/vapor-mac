@@ -9,7 +9,7 @@ import VaporMacCore
 extension PoolStore {
     /// Setup describes this Mac, so it applies only when Vapor talks to its own service.
     var setupChecklist: SetupChecklist? {
-        guard connectionMode.isLocalLoopback else { return nil }
+        guard usesManagedHostEndpoint else { return nil }
         let inventory: HarnessSetupInventory
         if !state.hasInitialSnapshot {
             inventory = .awaitingSnapshot
@@ -17,7 +17,7 @@ extension PoolStore {
             inventory = .hostUncertain
         } else {
             let local = state.accounts.filter { canManageLocalAccount(hostId: $0.hostId ?? $0.pinnedHost) }
-            inventory = HarnessSetupInventory(accounts: local, now: nowSecs)
+            return SetupChecklist(serviceReady: isConnected, rexInstalled: rexAppURL != nil, accounts: local, now: nowSecs)
         }
         return SetupChecklist(serviceReady: isConnected, rexInstalled: rexAppURL != nil, harnesses: inventory)
     }
@@ -33,8 +33,13 @@ extension PoolStore {
         if url != rexAppURL { rexAppURL = url }
     }
 
+    func findSetupHarnesses() async {
+        guard setupChecklist?.harnesses == .observed(enrolled: 0, ready: 0) else { return }
+        await importLocalAccounts()
+    }
+
     func installRex() {
-        guard !rexInstallPhase.isRunning else { return }
+        guard usesManagedHostEndpoint, !rexInstallPhase.isRunning else { return }
         refreshRexInstalled()
         if let rexAppURL {
             RexInstaller.open(rexAppURL)
@@ -70,6 +75,7 @@ extension PoolStore {
     }
 
     func openRexDownloadPage() {
+        guard usesManagedHostEndpoint else { return }
         NSWorkspace.shared.open(RexDistribution.downloadPageURL)
     }
 
@@ -78,7 +84,7 @@ extension PoolStore {
     func explainMissingRexIfNeeded() -> Bool {
         // With several Macs the session may run on another one, which has its own Rex.
         // A daemon address from the environment is a mock or staging server, not this Mac.
-        guard connectionMode.isLocalLoopback, state.hosts.count <= 1, !hasDaemonURLEnvOverride else { return false }
+        guard usesManagedHostEndpoint, state.hosts.count <= 1, !hasDaemonURLEnvOverride else { return false }
         refreshRexInstalled()
         guard rexAppURL == nil else { return false }
         recorder.record(level: .warn, event: "dispatch_blocked", detail: "rex_missing")

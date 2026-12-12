@@ -72,10 +72,15 @@ final class RexSetupTests: XCTestCase {
 
     @MainActor
     private func element(_ root: NSObject, _ id: String) -> AnyObject? {
+        findElement(root) { $0.accessibilityIdentifier?() == id }
+    }
+
+    @MainActor
+    private func findElement(_ root: NSObject, matching: (AnyObject) -> Bool) -> AnyObject? {
         var seen = Set<ObjectIdentifier>()
         func visit(_ item: NSObject) -> NSObject? {
             guard seen.count < 1024, seen.insert(ObjectIdentifier(item)).inserted else { return nil }
-            if (item as AnyObject).accessibilityIdentifier?() == id { return item }
+            if matching(item) { return item }
             for name in ["accessibilityChildrenInNavigationOrder", "accessibilityChildren"] {
                 let selector = NSSelectorFromString(name)
                 guard item.responds(to: selector),
@@ -87,6 +92,20 @@ final class RexSetupTests: XCTestCase {
             return nil
         }
         return visit(root)
+    }
+
+    @MainActor
+    private func containsText(_ root: NSObject, _ text: String) -> Bool {
+        findElement(root) { item in
+            guard let node = item as? NSObject else { return false }
+            for name in ["accessibilityLabel", "accessibilityValue"] {
+                let selector = NSSelectorFromString(name)
+                if node.responds(to: selector), node.perform(selector)?.takeUnretainedValue() as? String == text {
+                    return true
+                }
+            }
+            return false
+        } != nil
     }
 
     @MainActor
@@ -124,6 +143,32 @@ final class RexSetupTests: XCTestCase {
         let (other, forwardedSession) = makeStore(rex: nil, host: forwarded)
         defer { forwardedSession.invalidateAndCancel() }
         XCTAssertFalse(other.offersLocalSystemReadings)
+    }
+
+    @MainActor
+    func testSetupOmitsThisMacInventoryAndKeepsReconnectForAnAlternateLoopback() async throws {
+        let alternate = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:29992"))
+        let (store, session) = makeStore(rex: nil, host: alternate)
+        defer { session.invalidateAndCancel() }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "fixture", label: "Fixture", provider: .claude, readiness: .ready)]
+        XCTAssertNil(store.setupChecklist)
+        XCTAssertFalse(store.explainMissingRexIfNeeded())
+        store.state.accounts = []
+        await store.findSetupHarnesses()
+        store.state.connection = .disconnected
+        let view = SetupSection(store: store, location: .settings(openHarnesses: { XCTFail("Unexpected account action") }))
+        let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+        let frame = NSRect(x: 0, y: 0, width: 365, height: 320)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertNotNil(element(host, "vapor.setup.reconnect"))
+        XCTAssertNil(element(host, "vapor.setup.installRex"))
+        XCTAssertNil(element(host, "vapor.setup.findHarnesses"))
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
     }
 
     @MainActor
@@ -177,6 +222,7 @@ final class RexSetupTests: XCTestCase {
         host.frame = frame
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertTrue(containsText(host, "1 signed out"))
         let button = try XCTUnwrap(element(host, "vapor.setup.reviewHarnesses"))
         XCTAssertEqual(button.accessibilityPerformPress?(), true)
         XCTAssertEqual(destination, .pool)
@@ -220,6 +266,7 @@ final class RexSetupTests: XCTestCase {
         XCTAssertNil(element(host, "vapor.setup.hide"))
         store.state.accounts[0].readiness = .signedOut
         layout()
+        XCTAssertTrue(containsText(host, "1 signed out"))
         let review = try XCTUnwrap(element(host, "vapor.setup.reviewHarnesses"))
         XCTAssertEqual(review.accessibilityPerformPress?(), true)
         XCTAssertEqual(model.settingsSection, .accounts)

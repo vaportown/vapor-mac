@@ -1,0 +1,1 @@
+- Welcome, Home and General settings show why local harnesses need attention. A custom host connection offers reconnect and keeps installation on its own Mac.

@@ -53,6 +53,14 @@ struct SetupSection: View {
             .onAppear { store.refreshRexInstalled() }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("vapor.setup")
+        } else if store.connectionMode.isLocalLoopback, !store.usesManagedHostEndpoint,
+                  inSettings || !store.isConnected {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(store.isConnected ? "Connected to the selected host" : "Reconnect to the selected host")
+                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)
+                if !store.isConnected { SetupServiceActions(store: store) }
+            }
+            .padding(.horizontal, inSettings ? 0 : VaporTheme.horizontalMargin)
         }
     }
 
@@ -87,7 +95,6 @@ struct SetupSection: View {
         switch step {
         case .service:
             if done { return "Vapor service running" }
-            if !store.usesManagedHostEndpoint { return "Connect to the Vapor service" }
             return store.localDaemonPath == nil ? "Install the Vapor service" : "Start the Vapor service"
         case .rex:
             if done, let url = store.rexAppURL, let version = RexInstaller.installedVersion(at: url) {
@@ -106,7 +113,7 @@ struct SetupSection: View {
             if case .failed(let message) = store.rexInstallPhase { return message }
             return "Each session opens in its own Rex pane. Vapor downloads Rex from Superlogical, checks its signature, and installs it."
         case .harness:
-            return checklist.harnesses.detail
+            return checklist.harnessDetail
         }
     }
 
@@ -130,7 +137,7 @@ struct SetupSection: View {
                         .accessibilityIdentifier("vapor.setup.reviewHarnesses")
                 } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses {
                     Button(store.accountSyncOperation == nil ? "Find on This Mac" : "Looking…") {
-                        Task { await store.importLocalAccounts() }
+                        Task { await store.findSetupHarnesses() }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                     .disabled(store.accountSyncOperation != nil)
@@ -154,6 +161,7 @@ struct SetupServiceActions: View {
         if !store.usesManagedHostEndpoint {
             Button("Reconnect") { store.reconnect() }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                .accessibilityIdentifier("vapor.setup.reconnect")
         } else if store.localDaemonPath != nil {
             Button("Start Service") { Task { await store.startLocalDaemon() } }
                 .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
