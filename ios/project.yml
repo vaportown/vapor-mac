@@ -7,8 +7,8 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "0.14.24"
-    CURRENT_PROJECT_VERSION: "67"
+    MARKETING_VERSION: "0.14.25"
+    CURRENT_PROJECT_VERSION: "68"
 
 packages:
   VaporMac:
