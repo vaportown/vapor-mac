@@ -84,7 +84,7 @@ enum MarketingRenderer {
                     items: [
                         VaporMenuItem(
                             id: "signin-reset.claude:work",
-                            title: "Connect reset browser",
+                            title: "Sign in to claude.ai…",
                             glyph: .key,
                             action: {}
                         ),

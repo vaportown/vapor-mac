@@ -101,12 +101,19 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         let actions = PoolStore.LocalResetActions(configure: { true }, restart: { 0 }, signIn: { _ in signs += 1 })
         let (store, session) = makeStore(mode: .local(.defaultLocal), actions: actions)
         defer { session.invalidateAndCancel() }
-        store.localClaudeResetPath = "/fixture/helper"
+        store.localBrowserPath = "/fixture/browser"
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "claude:fixture", label: "Fixture", provider: .claude, readiness: .ready)]
         store.state.hosts = [HostSummary(hostId: "local-host", name: "Fixture Mac", online: true,
             lastSeenSecs: 1, projectCount: 0, activeTasks: 0)]
         await store.claimReset(accountId: "claude:fixture", hostId: "local-host")
         XCTAssertEqual(signs, 1)
         let openSignIn = try XCTUnwrap(store.notice?.primaryAction)
+        let accounts = store.state.accounts
+        store.state.accounts = []
+        openSignIn.perform()
+        XCTAssertEqual(signs, 1, "The account was removed after the notice was presented.")
+        store.state.accounts = accounts
         store.state.hosts = []
         openSignIn.perform()
         XCTAssertEqual(signs, 1, "A stale notice cannot launch sign-in for an unverified host.")
@@ -125,7 +132,8 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         store.state.selectedHostId = "remote-host"
         XCTAssertTrue(store.endpoint.isLocalLoopback, "The saved local endpoint is the regression trigger.")
         await store.claimReset(accountId: "claude:fixture", hostId: "remote-host")
-        store.launchClaudeResetLogin(accountId: "claude:fixture", hostId: "remote-host")
+        let account = AccountRecord(id: "claude:fixture", label: "Fixture", provider: .claude, readiness: .ready)
+        store.openBrowserSignIn(for: account, hostId: "remote-host")
         XCTAssertFalse(store.ensureBuiltInPluginsConfigured())
         XCTAssertTrue(localEffects.isEmpty)
         let requests = ClaimResetProtocol.fixture.recordedRequests()
@@ -165,7 +173,8 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         store.state.hosts = [HostSummary(hostId: "local-host", name: "Fixture Mac", online: true, lastSeenSecs: 1,
                                        projectCount: 0, activeTasks: 0)]
         await store.claimReset(accountId: "claude:fixture", hostId: "other-host")
-        store.launchClaudeResetLogin(accountId: "claude:fixture", hostId: "other-host")
+        let account = AccountRecord(id: "claude:fixture", label: "Fixture", provider: .claude, readiness: .ready)
+        store.openBrowserSignIn(for: account, hostId: "other-host")
         XCTAssertTrue(localEffects.isEmpty)
         XCTAssertEqual(ClaimResetProtocol.fixture.recordedRequests().count, 1)
     }
