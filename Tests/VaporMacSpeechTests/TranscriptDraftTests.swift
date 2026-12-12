@@ -71,6 +71,32 @@ final class TranscriptDraftTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(draft.transcripts.map { $0.text(in: draft.body.text) }, ["one", "two", "three"])
     }
 
+    func testDictatingOverASelectionNeverAssignsTwoTakesToTheSameWords() async throws {
+        let original = "one two three"
+        for (selection, replacement, parts) in [
+            ("one two three", "new", ["new"]),
+            ("one", "new", ["new", "two three"]),
+            ("three", "new", ["one two", "new"]),
+            ("two", "new", ["one", "new", "three"]),
+            ("one two three", original, [original]),
+        ] {
+            let draft = CurrentPromptDraft()
+            let first = UUID(), next = UUID()
+            draft.appendSpeech(original, id: first)
+            let job = try XCTUnwrap(draft.transform(first, with: .summarize) { _, _ in "stale" })
+            let range = (original as NSString).range(of: selection)
+            draft.edit(text: (original as NSString).replacingCharacters(in: range, with: replacement),
+                       dictation: next, replacing: range)
+            await job.value
+            XCTAssertEqual(draft.transcripts.compactMap { $0.text(in: draft.body.text) }, parts, selection)
+            XCTAssertFalse(draft.transcripts.contains { $0.id == first })
+            XCTAssertEqual(draft.transcripts.first { $0.id == next }?.text(in: draft.body.text), replacement)
+            var reloaded = draft.body
+            reloaded.checkRecordingRanges()
+            XCTAssertEqual(reloaded, draft.body)
+        }
+    }
+
     func testAReplacementWithRepeatedCopiesCannotRetargetAnOutstandingEdit() async throws {
         let draft = CurrentPromptDraft()
         let id = UUID()
@@ -211,6 +237,51 @@ final class TranscriptDraftTests: XCTestCase, @unchecked Sendable {
         draft.compositionChanged(editor, active: false)
         XCTAssertTrue(draft.storageUnavailable)
         XCTAssertEqual(draft.body.text, "Keep this audio")
+    }
+
+    func testRetryingFailedSpeechWritesAcknowledgesOnlyTheSavedTakeOnce() async throws {
+        for delayed in [false, true] {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let file = dir.appendingPathComponent("draft")
+            let draft = CurrentPromptDraft(file: file)
+            try Data().write(to: dir)
+            let editor = UUID(), id = UUID()
+            var acknowledgements = 0
+            draft.beginSpeech(id, at: nil)
+            if delayed { draft.compositionChanged(editor, active: true) }
+            draft.appendSpeech("Meeting notes", id: id)
+            XCTAssertFalse(draft.endSpeech(id) { acknowledgements += 1 })
+            if delayed { draft.compositionChanged(editor, active: false) }
+            XCTAssertTrue(draft.storageUnavailable)
+            XCTAssertTrue(draft.hasFailedSpeechSave)
+            XCTAssertEqual(acknowledgements, 0)
+            try FileManager.default.removeItem(at: dir)
+            if delayed { draft.edit(text: "Meeting notes (typed later)") }
+            XCTAssertTrue(draft.flush())
+            XCTAssertEqual(acknowledgements, 1)
+            XCTAssertFalse(draft.storageUnavailable)
+            XCTAssertFalse(draft.hasFailedSpeechSave)
+            XCTAssertEqual(CurrentPromptDraft(file: file).body.text, draft.body.text)
+            XCTAssertTrue(draft.flush())
+            XCTAssertEqual(acknowledgements, 1)
+        }
+    }
+
+    func testRetryForAReplacementPromptDoesNotReleaseAnUnwrittenRecording() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let draft = CurrentPromptDraft(file: dir.appendingPathComponent("draft"))
+        try Data().write(to: dir)
+        let id = UUID()
+        draft.beginSpeech(id, at: nil)
+        draft.appendSpeech("Unsaved take", id: id)
+        XCTAssertFalse(draft.endSpeech(id) { XCTFail("Unrelated save released the recording") })
+        draft.edit(text: "")
+        draft.edit(text: "Different prompt")
+        try FileManager.default.removeItem(at: dir)
+        XCTAssertTrue(draft.flush())
+        XCTAssertFalse(draft.hasFailedSpeechSave)
     }
 
     func testAResultWaitsForMarkedTextAndAnEmptyResultPreservesTheRecording() async throws {

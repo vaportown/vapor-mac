@@ -281,13 +281,16 @@ public final class RealtimeDictationEngine {
     public private(set) var committedText = ""
     public private(set) var uncommittedPreview = ""
     public var activeRecoveryFileURL: URL? { recoveryFile?.url }
-    /// Only a failed, closed take can be offered for export. Never pick a recording
-    /// by scanning the cache, which can also hold takes from a different draft.
-    public var interruptedRecordingURL: URL? {
-        guard !isRecording, !isFinishing, lastError != nil,
+    /// Never pick a recording by scanning the cache, which can hold other drafts.
+    private var closedRecordingURL: URL? {
+        guard !isRecording, recoveryAudioFile == nil,
               let recoveryFile, recoveryFile.matchesOriginal else { return nil }
         return recoveryFile.url
     }
+    /// An interrupted take is ready to export as soon as its writer closes.
+    public var interruptedRecordingURL: URL? { lastError == nil ? nil : closedRecordingURL }
+    /// Recognition succeeded, but the draft has not confirmed a durable save yet.
+    public var undeliveredRecordingURL: URL? { pendingDeliveryID == nil ? nil : closedRecordingURL }
     public private(set) var lowInputLevel = false
     /// Available only when recognition succeeded and the caller kept the audio for delivery.
     public private(set) var pendingDeliveryID: UUID?
@@ -328,12 +331,16 @@ public final class RealtimeDictationEngine {
     private var recoveryFile: RecoveryFile?
     private var previewTimerTask: Task<Void, Never>?
     private var finalTask: Task<Void, Never>?
+    @ObservationIgnored private var finalizationWaiter: CheckedContinuation<Void, Never>?
     private var queuedSegments: SpeechSegmentQueue?
     private var revision: UInt64 = 0
     private var previewSampleCount = 0
     private var previewIsFinalQuality = false
     public private(set) var lastError: String?
-    public private(set) var isFinishing = false
+    private var finalizing = false
+    /// An expired take can be delivered before its recognizer accepts cancellation.
+    /// Keep this engine unavailable until both operations have left the take.
+    public var isFinishing: Bool { finalizing || (interrupted && finalTask != nil) }
 
     public init(
         backend: (any TranscriberBackend)? = nil,
@@ -461,7 +468,11 @@ public final class RealtimeDictationEngine {
             return
         }
         finalTask = Task {
-            defer { queuedSegments = nil; finalTask = nil }
+            defer {
+                queuedSegments = nil
+                finalTask = nil
+                resumeFinalization()
+            }
             var next: [Float]? = samples
             while let segment = next, !Task.isCancelled {
                 do {
@@ -510,7 +521,8 @@ public final class RealtimeDictationEngine {
     @discardableResult
     public func finishRecording(keepRecoveryFile: Bool = false) async -> String {
         guard isRecording else { return committedText }
-        isFinishing = true
+        finalizing = true
+        defer { finalizing = false }
         stopHardwareAudioEngine()
         if let microphoneDelivery {
             drainMicrophone(microphoneDelivery, closing: true)
@@ -530,9 +542,11 @@ public final class RealtimeDictationEngine {
         let finishedPreview = reusePreview ? uncommittedPreview : nil
         if !reusePreview { enqueueCommit(uncommittedSamples) }
         uncommittedSamples.removeAll()
-        await finalTask?.value
-        finalTask = nil
-        defer { isFinishing = false }
+        // A model call may ignore cancellation. Either draining the queue or
+        // closing the file on expiry releases the caller, whichever comes first.
+        if finalTask != nil {
+            await withCheckedContinuation { finalizationWaiter = $0 }
+        }
         // Expiry already closed the file and delivered the last confirmed words.
         guard !interrupted else { return committedText }
         uncommittedPreview = ""
@@ -543,6 +557,12 @@ public final class RealtimeDictationEngine {
         onTranscriptUpdate?(committedText, "")
         if lastError == nil, keepRecoveryFile, recoveryFile != nil { pendingDeliveryID = UUID() }
         return committedText
+    }
+
+    private func resumeFinalization() {
+        let waiter = finalizationWaiter
+        finalizationWaiter = nil
+        waiter?.resume()
     }
 
     /// Call only after the draft containing this take has been saved. A delayed save
@@ -560,11 +580,13 @@ public final class RealtimeDictationEngine {
         interrupted = true
         lastError = "Dictation was interrupted. The recording is saved on this device."
         finalTask?.cancel()
+        queuedSegments = nil
         // The OS can suspend us as soon as its expiration handler returns. A model
         // call may ignore cancellation, so close the CAF and publish the text here.
         recoveryAudioFile = nil
         uncommittedPreview = ""
         onTranscriptUpdate?(committedText, "")
+        resumeFinalization()
     }
 
     // MARK: - Live Microphone Hold-to-Speak (`AVAudioEngine`)

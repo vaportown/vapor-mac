@@ -61,6 +61,12 @@ public struct PromptTextEdit: Sendable, Equatable {
     public let old: NSRange
     public let new: NSRange
     public var delta: Int { new.length - old.length }
+    public var reversed: Self { Self(old: new, new: old) }
+
+    private init(old: NSRange, new: NSRange) {
+        self.old = old
+        self.new = new
+    }
 
     public init(from a: String, to b: String, replacing hint: NSRange? = nil) {
         let before = a.utf16, after = b.utf16
@@ -131,9 +137,9 @@ extension PromptDraftBody {
             return NSRange(first...last, in: text)
         }
         guard let range = words(text[added]) else { return }
-        // Dictating in the middle of an earlier take divides it. A later action on
-        // either side must never also rewrite the new words.
-        if let containing = segments.firstIndex(where: { $0.range.location < edit.new.location && NSMaxRange($0.range) > NSMaxRange(edit.new) }),
+        // A new take owns the entire replacement, including when the selection
+        // starts or ends at the exact boundary of the previous recording.
+        if let containing = segments.firstIndex(where: { $0.range.location <= edit.new.location && NSMaxRange($0.range) >= NSMaxRange(edit.new) }),
            let prior = text.recordingRange(segments[containing].range) {
             segments.remove(at: containing)
             for slice in [text[prior.lowerBound..<added.lowerBound], text[added.upperBound..<prior.upperBound]] {

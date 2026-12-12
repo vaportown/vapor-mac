@@ -25,8 +25,13 @@ struct IOSAccountPortalLink: View {
     let inSettings: Bool
     @Environment(\.scenePhase) private var scenePhase
     @State private var storefront: String?
-    @State private var opening = false
+    @State private var opening: Task<Void, Never>?
     @State private var isVisible = false
+
+    private var nextCheck: ContinuousClock.Instant? {
+        guard scenePhase == .active, storefront == "USA", !store.isPreview else { return nil }
+        return store.portalPolicy.nextCheck
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -43,12 +48,25 @@ struct IOSAccountPortalLink: View {
                 }
             }
         }
-        .disabled(opening)
+        .disabled(opening != nil)
         .onAppear { isVisible = true }
-        .onDisappear { isVisible = false }
+        .onDisappear {
+            isVisible = false
+            opening?.cancel()
+            storefront = nil
+        }
+        .task(id: nextCheck) {
+            guard let deadline = nextCheck else { return }
+            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
+            guard !Task.isCancelled else { return }
+            await store.refreshUpdatePolicy()
+        }
         .task(id: scenePhase) {
             storefront = nil
-            guard scenePhase == .active, !store.isPreview else { return }
+            guard scenePhase == .active, !store.isPreview else {
+                opening?.cancel()
+                return
+            }
             let current = await Storefront.current
             guard !Task.isCancelled else { return }
             storefront = current?.countryCode
@@ -60,13 +78,15 @@ struct IOSAccountPortalLink: View {
     }
 
     private func open() {
-        guard !opening else { return }
-        opening = true
-        Task {
-            defer { opening = false }
-            await store.refreshUpdatePolicy(force: true)
+        guard opening == nil, isVisible, scenePhase == .active, !store.updateRequired,
+              store.portalPolicy.portalURL(storefront: storefront) != nil else { return }
+        opening = Task {
+            defer { opening = nil }
+            guard !Task.isCancelled, let deadline = await store.refreshUpdatePolicy(force: true),
+                  !Task.isCancelled else { return }
             let current = await Storefront.current?.countryCode
-            guard isVisible, UIApplication.shared.applicationState == .active,
+            guard !Task.isCancelled, isVisible, UIApplication.shared.applicationState == .active,
+                  current == storefront, store.portalPolicy.nextCheck == deadline,
                   store.isSignedIn == inSettings, !store.updateRequired,
                   let url = store.portalPolicy.portalURL(storefront: current) else { return }
             await UIApplication.shared.open(url)

@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class TranscriptDocumentTests: XCTestCase {
     // spec[verify compose.editor.round-trip]
-    func testRestoreOnlyTheSelectedRecordingInAnEditedDocument() {
+    func testRestoreOnlyTheSelectedRecordingInAnEditedDocument() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "transcript-document"
@@ -57,6 +57,26 @@ final class TranscriptDocumentTests: XCTestCase {
         prompt.tap()
         let intro = app.otherElements["UIContinuousPathIntroductionView"]
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
+        let undo = app.buttons["Undo edit"]
+        let redo = app.buttons["Redo edit"]
+        prompt.typeKey(.downArrow, modifierFlags: .command)
+        prompt.typeKey(.leftArrow, modifierFlags: .command)
+        for _ in 0..<2 { prompt.typeKey(.leftArrow, modifierFlags: .option) }
+        prompt.typeText("xyz")
+        let edited = try XCTUnwrap(prompt.value as? String)
+        XCTAssertTrue(edited.contains("xyz"))
+        XCTAssertEqual(edited.replacingOccurrences(of: "xyz", with: ""), document(summary))
+        XCTAssertFalse(restore.exists)
+        undo.tap()
+        XCTAssertEqual(prompt.value as? String, document(summary))
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Summary"].exists)
+        redo.tap()
+        XCTAssertEqual(prompt.value as? String, edited)
+        XCTAssertFalse(restore.exists)
+        undo.tap()
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+
         prompt.typeKey(.downArrow, modifierFlags: .command)
         let addition = " Include the date."
         prompt.typeText(addition)
@@ -71,7 +91,6 @@ final class TranscriptDocumentTests: XCTestCase {
 
         // The editor's native undo stack must bring back the summary and its Restore action.
         prompt.tap()
-        let undo = app.buttons["Undo edit"]
         XCTAssertTrue(undo.waitForExistence(timeout: 5))
         undo.tap()
         XCTAssertTrue(restore.waitForExistence(timeout: 5))
@@ -79,7 +98,7 @@ final class TranscriptDocumentTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Recording 2 of 2"].exists)
         XCTAssertEqual(prompt.value as? String, document(summary) + addition)
 
-        app.buttons["Redo edit"].tap()
+        redo.tap()
         XCTAssertTrue(app.buttons["Summarize"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Transcript"].exists)
         XCTAssertFalse(restore.exists)

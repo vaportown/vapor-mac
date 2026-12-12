@@ -671,7 +671,6 @@ private struct IOSNewTaskSheet: View {
     @State private var expanded = false
     @State private var selection = IOSPromptEditor.Selection()
     @State private var recordingDraft: CurrentPromptDraft?
-    @State private var interruptedTakeOwner: ObjectIdentifier?
     @State private var speechStatus = ""
     @State private var installingSpeech = false
     @State private var recording = MobileRecording()
@@ -838,7 +837,6 @@ private struct IOSNewTaskSheet: View {
                 }
             }
             .onChange(of: ObjectIdentifier(store.currentDraft)) { _, _ in
-                interruptedTakeOwner = nil
                 speechStatus = ""
                 stopMicrophone()
             }
@@ -1001,11 +999,21 @@ private struct IOSNewTaskSheet: View {
                 .disabled(installingSpeech)
         }
         if !speechStatus.isEmpty { Text(speechStatus).font(IOSType.meta).foregroundStyle(VaporTheme.ink) }
-        if interruptedTakeOwner == ObjectIdentifier(store.currentDraft),
-           let url = dictation.interruptedRecordingURL {
-            ShareLink("Save interrupted recording…", item: url)
+        if store.currentDraft.hasFailedSpeechSave {
+            Button("Retry saving draft") {
+                if store.currentDraft.flush() { VaporHaptics.completed() }
+                else { VaporHaptics.failed() }
+            }.buttonStyle(.ios(.secondary))
+        }
+        ForEach(store.speechRecoveries) { take in
+            if let url = take.recording, take.engine.lastError != nil || !store.currentDraft.hasUndeliveredSpeech {
+                ShareLink(item: url) {
+                    Label("Save recording from \(take.date.formatted(date: .omitted, time: .shortened))…",
+                          systemImage: "square.and.arrow.up")
+                }
                 .buttonStyle(.ios(.secondary))
                 .accessibilityHint("Choose where to save the audio from this recording.")
+            }
         }
     }
 
@@ -1018,7 +1026,6 @@ private struct IOSNewTaskSheet: View {
         guard !store.isPreview, sheetActive, !voiceBusy, !sending, !menus.isMenuOpen,
               let request = recording.request(mode, foreground: scenePhase == .active) else { return }
         speechStatus = ""
-        interruptedTakeOwner = nil
         let owner = store.currentDraft
         Task {
             let allowed = await AVAudioApplication.requestRecordPermission()
@@ -1075,17 +1082,24 @@ private struct IOSNewTaskSheet: View {
             await IOSSpeechFinalization.run(finishing) {
                 guard let owner else { return false }
                 let delivery = finishing.pendingDeliveryID
-                return owner.endSpeech(id) {
-                    if let delivery { finishing.acknowledgeDelivery(delivery) }
+                return owner.endSpeech(id) { [weak pool = store] in
+                    if let delivery, finishing.acknowledgeDelivery(delivery) {
+                        pool?.speechRecoveries.removeAll { $0.id == id }
+                    }
                 }
             }
             finishing.onTranscriptUpdate = nil
             finishingTake = nil
-            guard sheetActive, dictation === finishing, owner === store.currentDraft else { return }
+            guard owner === store.currentDraft else { return }
+            let recovery = IOSSpeechRecovery(id: id, engine: finishing)
+            if recovery.recording != nil { store.speechRecoveries.append(recovery) }
+            guard sheetActive, dictation === finishing else { return }
             if let error = finishing.lastError {
-                interruptedTakeOwner = ObjectIdentifier(store.currentDraft)
                 speechStatus = error
                 VaporHaptics.failed()
+            } else if finishing.pendingDeliveryID != nil {
+                // Marked text can also delay a save. Don't signal success before it commits.
+                if store.currentDraft.storageUnavailable { VaporHaptics.failed() }
             } else if interrupted {
                 speechStatus = "Recording stopped after an audio interruption. Review the words captured so far."
                 VaporHaptics.failed()

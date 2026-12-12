@@ -41,8 +41,7 @@ struct IOSPromptEditor: UIViewRepresentable {
 
         func textViewDidChange(_ textView: UITextView) {
             shimmer.clear()
-            parent.draft.edit(text: textView.text, replacing: pendingEdit)
-            promptUndo.separateTyping(in: parent.draft)
+            promptUndo.nativeEdit(textView.text, replacing: pendingEdit, in: parent.draft, manager: textView.undoManager)
             pendingEdit = nil
             parent.draft.compositionChanged(composition, active: textView.markedTextRange != nil)
         }
@@ -60,7 +59,7 @@ struct IOSPromptEditor: UIViewRepresentable {
             let outgoing = promptUndo.prepare(before, draft: parent.draft, manager: editor.undoManager)
             guard !before.text.utf8.elementsEqual(parent.text.utf8) else { return }
             editor.textStorage.replaceCharacters(in: NSRange(location: 0, length: editor.textStorage.length), with: parent.text)
-            editor.selectedRange = before.selection(afterApplying: parent.text)
+            editor.selectedRange = (outgoing ?? before).selection(afterApplying: parent.text)
             guard let outgoing else { return }
             promptUndo.record(outgoing, dictation: parent.dictation, manager: editor.undoManager) { [weak self, weak editor] saved, expected in
                 guard let self, let editor, editor.markedTextRange == nil else { return nil }

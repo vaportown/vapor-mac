@@ -285,11 +285,27 @@ final class PoolStore {
     /// there first, then resumes here.
     @ObservationIgnored private var speechResumeIn: UUID?
     @ObservationIgnored private var speechFinishing: Task<Void, Never>?
-    @ObservationIgnored private var pendingSpeechSaves: [@MainActor () -> Void] = []
+    /// Keep the original destination through recognition, editor insertion, and the queued send.
+    private struct SpeechDestination: Equatable {
+        let mode: RelayConnectionMode
+        let host: String?
+        let draft: ObjectIdentifier
+    }
+    private var dispatchHost: String? {
+        state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+    }
+    private var speechDestination: SpeechDestination {
+        SpeechDestination(mode: connectionMode, host: dispatchHost, draft: ObjectIdentifier(currentDraft))
+    }
+    private struct SpeechSave {
+        let target: SpeechDestination
+        let acknowledge: (@MainActor () -> Void)?
+    }
+    @ObservationIgnored private var pendingSpeechSaves: [SpeechSave] = []
     @ObservationIgnored private var speechCapture: SpeechCapture?
     @ObservationIgnored private var speechCaptureID: UUID?
     @ObservationIgnored private var speechCaptureOwner: CurrentPromptDraft?
-    @ObservationIgnored private var speechCaptureTarget: (mode: RelayConnectionMode, host: String?)?
+    @ObservationIgnored private var speechCaptureTarget: SpeechDestination?
     @ObservationIgnored private var heldSpeech = ConfirmedSpeechDraft()
     @ObservationIgnored private var recordingActivity: (any NSObjectProtocol)?
     var activeTranscript: UUID? {
@@ -1395,7 +1411,7 @@ final class PoolStore {
 
     func dispatchTask() async {
         // The composer empties on the first ⌘↩, so a second one finds nothing to send.
-        guard !currentDraft.hasUnfinishedSpeech,
+        guard speechInsertion == nil, !currentDraft.hasUnfinishedSpeech,
               ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
         TelemetryController.shared.record(.featureUsed(.dispatch))
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
@@ -1414,7 +1430,7 @@ final class PoolStore {
             project: nil,
             provider: selectedProvider,
             route: selectedProvider == nil ? modelPreference : nil,
-            hostId: state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil),
+            hostId: dispatchHost,
             connection: connectionMode.connectionKey,
             knownSessions: listedSessions(withPrompt: prompt),
             createdAtSecs: UInt64(Date().timeIntervalSince1970)
@@ -3189,6 +3205,7 @@ final class PoolStore {
     func finishSpeechForQuit() -> Task<Bool, Never>? {
         guard !(speechCapture is ServiceSpeechCapture),
               speech.isMicrophoneOpen || speech.phase == .arming || speechFinishing != nil || speechInsertion != nil
+                || currentDraft.hasUndeliveredSpeech || currentDraft.hasFailedSpeechSave
         else { return nil }
         let owner = speechCaptureOwner ?? currentDraft
         closeMicrophone(.ownerGone)
@@ -3296,8 +3313,12 @@ final class PoolStore {
     /// Every send of the draft: the button, Command-Return in the prompt or elsewhere in the
     /// panel, and the main window's dispatch key.
     func sendPrompt() {
-        guard speechSend(), DispatchBar.canDispatch(self) else { return }
-        Task { await dispatchTask() }
+        guard speechInsertion == nil, speechSend(), DispatchBar.canDispatch(self) else { return }
+        let intended = speechDestination
+        Task {
+            guard intended == speechDestination else { return noticeChangedDestination() }
+            await dispatchTask()
+        }
     }
 
     func finishSpeech() {
@@ -3377,7 +3398,9 @@ final class PoolStore {
     var dictationHoldsRelaunch: Bool {
         switch speech.phase {
         case .arming, .listening, .processing: return true
-        case .idle, .paused, .failed: return speechInsertion != nil || speechSendsInFlight > 0
+        case .idle, .paused, .failed:
+            return speechInsertion != nil || speechSendsInFlight > 0
+                || currentDraft.hasUndeliveredSpeech || currentDraft.hasFailedSpeechSave
         }
     }
 
@@ -3445,27 +3468,52 @@ final class PoolStore {
         reportDictationHold()
     }
 
+    private func noticeChangedDestination() {
+        showNotice(VaporNotice(tone: .info, message: "The host changed. Review the draft before sending."))
+    }
+
     /// After a pause's text is in: send if asked, or resume in the composer a press came from.
     private func afterInsertion() {
-        if !pendingSpeechSaves.isEmpty {
-            let receipts = pendingSpeechSaves
-            pendingSpeechSaves.removeAll()
-            let acknowledge = { @MainActor in for receipt in receipts { receipt() } }
-            if currentDraft.endSpeech(afterDeferredSave: acknowledge) { acknowledge() }
+        let receipts = pendingSpeechSaves
+        pendingSpeechSaves.removeAll()
+        let intended = speechDestination
+        let matches = receipts.allSatisfy { $0.target == intended }
+        let acknowledge = { @MainActor [weak self] in
+            guard let self, matches, self.speechDestination == intended else { return }
+            for receipt in receipts { receipt.acknowledge?() }
+        }
+        let take = currentDraft.lastDictation
+        let saved = !receipts.isEmpty && currentDraft.endSpeech { [weak self] in
+            guard let self else { return }
+            defer { self.reportDictationHold() }
+            if let take, !self.currentDraft.transcripts.contains(where: { $0.id == take }) { return }
+            acknowledge()
+        }
+        if !matches {
+            speechResumeIn = nil
+            if speech.sendsAfterInsert { noticeChangedDestination() }
+            speech.sendHandled()
+            return
         }
         if speech.sendsAfterInsert {
             speech.sendHandled()
             if DispatchBar.canDispatch(self) {
                 speechSendsInFlight += 1
                 Task {
+                    defer {
+                        speechSendsInFlight -= 1
+                        reportDictationHold()
+                    }
+                    guard intended == speechDestination else { return noticeChangedDestination() }
+                    if saved { acknowledge() }
                     await dispatchTask()
-                    speechSendsInFlight -= 1
-                    reportDictationHold()
                 }
+                return
             } else if !ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) {
                 showNotice(VaporNotice(tone: .info, message: SpeechControlWords.nothingToSend))
             }
         }
+        if saved { acknowledge() }
         if let next = speechResumeIn {
             speechResumeIn = nil
             guard speech.phase == .paused, speechComposers[next] != nil else { return }
@@ -3632,7 +3680,7 @@ final class PoolStore {
         speechCaptureID = id
         let draftOwner = currentDraft
         speechCaptureOwner = draftOwner
-        speechCaptureTarget = (connectionMode, state.selectedHostId)
+        speechCaptureTarget = speechDestination
         heldSpeech = ConfirmedSpeechDraft()
         dictationPreviewText = ""
         capture.onTranscript = { [weak self] committed, preview in
@@ -3686,13 +3734,13 @@ final class PoolStore {
         refreshMicrophoneMark()
         let target = speechCaptureTarget
         let draftOwner = speechCaptureOwner
-        let sameTarget = target?.mode == connectionMode && target?.host == state.selectedHostId
+        let sameTarget = target == speechDestination
         let lost = speech.lastPauseReason == .captureLost
         speechFinishing = Task {
             // A host change keeps the text and the recovery recording.
             let result = await capture.finish(keepRecoveryFile: !sameTarget)
             speechFinishing = nil
-            if !sameTarget || target?.mode != connectionMode || target?.host != state.selectedHostId {
+            if !sameTarget || target != speechDestination {
                 speechResumeIn = nil
                 speech.sendHandled()
             }
@@ -3718,9 +3766,9 @@ final class PoolStore {
                 return
             }
             settleAppliedInsertion()
-            if sameTarget, target?.mode == connectionMode, target?.host == state.selectedHostId,
-               let acknowledge = capture.afterDraftSave {
-                pendingSpeechSaves.append(acknowledge)
+            if let target {
+                let receipt = sameTarget && target == speechDestination ? capture.afterDraftSave : nil
+                pendingSpeechSaves.append(SpeechSave(target: target, acknowledge: receipt))
             }
             updateSpeech { $0.transcribed(result.text, error: error) }
             // A pause that inserted nothing still sends, or says why not, and resumes as asked.

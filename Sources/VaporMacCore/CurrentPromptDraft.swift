@@ -162,6 +162,9 @@ public final class CurrentPromptDraft {
     @ObservationIgnored private var composing: Set<UUID> = []
     private var deferredWords: [(UUID, String)] = []
     @ObservationIgnored private var deferredSaves: [(cursor: UUID?, acknowledge: @MainActor () -> Void)] = []
+    /// Keep the delivery receipts across a failed write, including the one after marked text.
+    private var failedSpeechSaves: [(take: UUID?, acknowledge: @MainActor () -> Void)] = []
+    public var hasFailedSpeechSave: Bool { !failedSpeechSaves.isEmpty }
     private var speechCursors: [UUID: SpeechAnchor] = [:]
     /// A sheet may close and reopen while the previous recording finishes.
     public var hasUndeliveredSpeech: Bool { !speechCursors.isEmpty || !deferredWords.isEmpty }
@@ -211,7 +214,12 @@ public final class CurrentPromptDraft {
     }
 
     public func edit(text: String, dictation: UUID? = nil, replacing: NSRange? = nil) {
-        guard !text.utf8.elementsEqual(body.text.utf8) else { return }
+        // Dictating over a selection creates a new take even if both speakers
+        // said the same words. A delayed edit must stay with the old take.
+        if text.utf8.elementsEqual(body.text.utf8) {
+            guard dictation != nil, let replacing, replacing.length > 0,
+                  text.recordingRange(replacing) != nil else { return }
+        }
         transcriptChange = nil
         unchangedTranscript = nil
         lastDictation = dictation
@@ -344,6 +352,7 @@ public final class CurrentPromptDraft {
                 guard let self, self.revision == edited else { return }
                 if let retained { self.entries = retained }
                 self.storageUnavailable = !saved
+                if saved { self.acknowledgeRetriedSpeech() }
             }
         }
     }
@@ -351,10 +360,23 @@ public final class CurrentPromptDraft {
     @discardableResult
     public func flush() -> Bool {
         guard let writer else { return !storageUnavailable }
+        if storageUnavailable && hasFailedSpeechSave { persist() }
         let receipt = writer.flush()
         if let retained = receipt.retained { entries = retained }
         storageUnavailable = !receipt.saved
+        if receipt.saved { acknowledgeRetriedSpeech() }
         return receipt.saved
+    }
+
+    private func acknowledgeRetriedSpeech() {
+        guard hasFailedSpeechSave else { return }
+        let receipts = failedSpeechSaves
+        failedSpeechSaves.removeAll()
+        for receipt in receipts {
+            // A different prompt saved after a clear cannot release this recording.
+            if let take = receipt.take, !transcripts.contains(where: { $0.id == take }) { continue }
+            receipt.acknowledge()
+        }
     }
 }
 
@@ -369,8 +391,12 @@ extension CurrentPromptDraft {
         let waiting = deferredSaves
         deferredSaves.removeAll()
         for id in waiting.compactMap(\.cursor) { speechCursors[id] = nil }
-        if !waiting.isEmpty, flush() {
-            for pending in waiting { pending.acknowledge() }
+        if !waiting.isEmpty {
+            let saved = flush()
+            for pending in waiting {
+                if saved { pending.acknowledge() }
+                else if writer != nil { failedSpeechSaves.append((pending.cursor, pending.acknowledge)) }
+            }
         }
         for id in Array(rewrites.keys) { applyResult(id) }
     }
@@ -393,7 +419,9 @@ extension CurrentPromptDraft {
             return false
         }
         if let id { speechCursors[id] = nil }
-        return flush()
+        let saved = flush()
+        if !saved, writer != nil { failedSpeechSaves.append((id, afterDeferredSave)) }
+        return saved
     }
 
     private func moveSpeechCursor(with change: PromptTextEdit) {
@@ -512,6 +540,65 @@ extension CurrentPromptDraft {
                 return b.original?.utf8.elementsEqual(original.utf8) == true
             }
         }
+
+        /// Repeated words can make a rewrite look like a deletion in the next sentence.
+        /// The recording identifies the replacement. PromptTextEdit verifies both edges.
+        public func rewrittenRange(to next: Self) -> NSRange? {
+            guard owner == next.owner else { return nil }
+            for (before, after) in zip(recordings, next.recordings)
+            where before.id == after.id && before.range.location == after.range.location
+                && (before.action != nil || after.action != nil)
+                && before.range.length - after.range.length == text.utf16.count - next.text.utf16.count {
+                guard let prior = before.text(in: text), let result = after.text(in: next.text),
+                      !prior.utf8.elementsEqual(result.utf8) else { continue }
+                return before.range
+            }
+            return nil
+        }
+
+        /// Native undo can reverse several keystrokes in one change notification. Keep
+        /// the changed units and save recording metadata only where a reverse text edit
+        /// would lose it, such as erasing a whole recording or typing into a summary.
+        public struct NativeEdit: Sendable {
+            fileprivate let owner: ObjectIdentifier
+            fileprivate let forward: PromptTextEdit
+            fileprivate let removed, inserted: [UInt16]
+            fileprivate let prior, result: [TranscriptSegment]?
+        }
+
+        public func nativeEdit(to next: Self, replacing hint: NSRange?) -> NativeEdit? {
+            guard owner == next.owner, self != next else { return nil }
+            let forward = PromptTextEdit(from: text, to: next.text, replacing: hint)
+            let removed = Array(text.utf16.dropFirst(forward.old.location).prefix(forward.old.length))
+            let inserted = Array(next.text.utf16.dropFirst(forward.new.location).prefix(forward.new.length))
+            return NativeEdit(owner: owner, forward: forward, removed: removed, inserted: inserted,
+                              prior: Self.moved(next.recordings, by: forward.reversed) == recordings ? nil : recordings,
+                              result: Self.moved(recordings, by: forward) == next.recordings ? nil : next.recordings)
+        }
+
+        private static func moved(_ recordings: [TranscriptSegment], by edit: PromptTextEdit) -> [TranscriptSegment] {
+            recordings.compactMap { record in
+                var copy = record
+                return copy.follow(edit) ? copy : nil
+            }
+        }
+
+        /// Consume only the suffix whose exact UTF-16 edits reproduce the native result.
+        public func replay(_ history: [NativeEdit], undoing: Bool, to destination: String) -> (state: Self, count: Int)? {
+            var units = Array(text.utf16), segments = recordings
+            for (index, step) in history.reversed().enumerated() {
+                let change = undoing ? step.forward.reversed : step.forward
+                let range = change.old.location..<NSMaxRange(change.old)
+                guard step.owner == owner, range.upperBound <= units.count,
+                      units[range].elementsEqual(undoing ? step.inserted : step.removed) else { return nil }
+                units.replaceSubrange(range, with: undoing ? step.removed : step.inserted)
+                segments = (undoing ? step.prior : step.result) ?? Self.moved(segments, by: change)
+                if units.count == destination.utf16.count, units.elementsEqual(destination.utf16) {
+                    return (Self(owner: owner, text: destination, recordings: segments), index + 1)
+                }
+            }
+            return nil
+        }
     }
 
     public var editorState: EditorState {
@@ -533,7 +620,8 @@ extension CurrentPromptDraft {
         var next = body
         next.text = saved.text
         next.segments = saved.recordings.isEmpty ? nil : saved.recordings
-        moveSpeechCursor(with: PromptTextEdit(from: body.text, to: next.text))
+        moveSpeechCursor(with: PromptTextEdit(from: body.text, to: next.text,
+                                              replacing: expected.rewrittenRange(to: saved)))
         lastDictation = nil
         transcriptChange = nil
         unchangedTranscript = nil

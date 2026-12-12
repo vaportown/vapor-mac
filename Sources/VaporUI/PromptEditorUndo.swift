@@ -4,20 +4,25 @@
 import Foundation
 import VaporMacCore
 
-/// Native typing registers its own undo. These entries cover edits that arrive through the model.
+/// Native typing owns its undo groups. Track the recording information those edits
+/// cannot reconstruct, and register replacements that arrive through the model.
 @MainActor
 public final class PromptEditorUndo {
     public struct Snapshot: Sendable {
         public let text: String
         public let selection: NSRange
         fileprivate var state: CurrentPromptDraft.EditorState?
+        fileprivate var replacement: NSRange?
         public init(_ text: String, selection: NSRange) { self.text = text; self.selection = selection }
+        public func change(to newText: String) -> PromptTextEdit {
+            PromptTextEdit(from: text, to: newText, replacing: replacement)
+        }
         public func selection(afterApplying newText: String) -> NSRange {
             guard selection.location >= 0, selection.length >= 0, selection.location <= text.utf16.count,
                   selection.length <= text.utf16.count - selection.location else {
                 return NSRange(location: newText.utf16.count, length: 0)
             }
-            return PromptTextEdit(from: text, to: newText).moves(selection)
+            return change(to: newText).moves(selection)
         }
     }
 
@@ -31,31 +36,95 @@ public final class PromptEditorUndo {
     private weak var owner: CurrentPromptDraft?
     private var displayed: CurrentPromptDraft.EditorState?
     private var lastDictation: (id: UUID, step: Step)?
+    private var typing: [CurrentPromptDraft.EditorState.NativeEdit] = []
+    private var undone: [CurrentPromptDraft.EditorState.NativeEdit] = []
     public init() {}
 
     /// The draft already has the incoming text. Pair the editor's outgoing text with
     /// the recording boundaries from its previous render or last native keystroke.
     public func prepare(_ editor: Snapshot, draft: CurrentPromptDraft?, manager: UndoManager?) -> Snapshot? {
+        let incoming = draft?.editorState
         defer {
             installed = true
             owner = draft
-            displayed = draft?.editorState
+            displayed = incoming
         }
         guard installed else { return nil }
         guard owner === draft, (displayed == nil) == (draft == nil) else {
-            lastDictation = nil
+            forgetTyping()
             manager?.removeAllActions()
             return nil
         }
-        if let displayed, !displayed.text.utf8.elementsEqual(editor.text.utf8) { return nil }
+        if let displayed, !displayed.text.utf8.elementsEqual(editor.text.utf8) {
+            forgetTyping()
+            return nil
+        }
         var before = editor
         before.state = displayed
+        if let displayed, let incoming, displayed != incoming {
+            if displayed.text.utf8.elementsEqual(incoming.text.utf8) { forgetTyping() }
+            else { before.replacement = displayed.rewrittenRange(to: incoming) }
+        }
         return before
     }
 
-    public func separateTyping(in draft: CurrentPromptDraft? = nil) {
+    public func separateTyping() {
         lastDictation = nil
-        if let draft, draft === owner { displayed = draft.editorState }
+    }
+
+    private func forgetTyping() {
+        separateTyping()
+        typing.removeAll()
+        undone.removeAll()
+    }
+
+    /// Called from the text system, including Undo and Redo. Never register another
+    /// action here: AppKit and UIKit decide where a typing group begins and ends.
+    public func nativeEdit(_ text: String, replacing range: NSRange?, dictation: UUID? = nil,
+                           in draft: CurrentPromptDraft, manager: UndoManager?) {
+        guard !installed || draft === owner else { forgetTyping(); return }
+        let before = draft.editorState
+        separateTyping()
+        defer { displayed = draft.editorState }
+        guard let manager, displayed == before else {
+            forgetTyping()
+            if manager?.isUndoing == true || manager?.isRedoing == true { return }
+            draft.edit(text: text, dictation: dictation, replacing: range)
+            return
+        }
+        if manager.isUndoing || manager.isRedoing {
+            let undo = manager.isUndoing
+            let history = undo ? typing : undone
+            if undo, history.isEmpty, draft.transcripts.isEmpty {
+                // Typing before the first recording needed no metadata. If Undo crosses
+                // that point, keep Redo aligned with the later dictation.
+                draft.edit(text: text, replacing: range)
+                if !undone.isEmpty, let step = draft.editorState.nativeEdit(to: before, replacing: nil) {
+                    undone.append(step)
+                }
+            } else if let match = before.replay(history, undoing: undo, to: text),
+               draft.restoreEditorState(match.state, replacing: before) {
+                if undo {
+                    undone.append(contentsOf: typing.suffix(match.count).reversed())
+                    typing.removeLast(match.count)
+                } else {
+                    typing.append(contentsOf: undone.suffix(match.count).reversed())
+                    undone.removeLast(match.count)
+                }
+            } else {
+                forgetTyping()
+                draft.edit(text: text, replacing: range)
+            }
+            return
+        }
+        let hadRecordings = !draft.transcripts.isEmpty
+        draft.edit(text: text, dictation: dictation, replacing: range)
+        guard manager.isUndoRegistrationEnabled else { forgetTyping(); return }
+        undone.removeAll()
+        if hadRecordings || !draft.transcripts.isEmpty || !typing.isEmpty,
+           let step = before.nativeEdit(to: draft.editorState, replacing: range) {
+            typing.append(step)
+        }
     }
 
     public func restore(_ saved: Snapshot, replacing expected: CurrentPromptDraft.EditorState?,
@@ -67,12 +136,14 @@ public final class PromptEditorUndo {
         displayed = state
         var inverse = editor
         inverse.state = expected
+        inverse.replacement = expected.rewrittenRange(to: state)
         return inverse
     }
 
     public func record(_ before: Snapshot, dictation: UUID?, manager: UndoManager?,
                        restore: @escaping @MainActor (Snapshot, CurrentPromptDraft.EditorState?) -> Snapshot?) {
         guard let manager else { return }
+        undone.removeAll()
         if let lastDictation, lastDictation.id == dictation, lastDictation.step.expected == before.state {
             lastDictation.step.expected = displayed
             return

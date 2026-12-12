@@ -228,6 +228,32 @@ final class SpeechControlTests: XCTestCase {
         XCTAssertFalse(control.isMicrophoneOpen)
     }
 
+    func testLostCaptureEndsAHoldAndIgnoresLateReleaseWithoutSending() {
+        for send in [false, true] {
+            var control = SpeechControl()
+            XCTAssertEqual(control.holdBegan(), .startEngine)
+            control.started(at: at(0))
+            XCTAssertEqual(control.captureLost(at: at(1)), .stopEngine)
+            XCTAssertEqual(control.lastPauseReason, .captureLost)
+            XCTAssertEqual(control.holdEnded(send: send, at: at(2)), .none)
+            XCTAssertEqual(control.transcribed("kept", error: SpeechControlWords.microphoneStopped), .insert("kept"))
+            XCTAssertTrue(control.isHold, "The composer must insert only words it has not already received.")
+            XCTAssertEqual(control.phase, .idle)
+            XCTAssertFalse(control.sendsAfterInsert)
+            XCTAssertEqual(control.holdBegan(), .startEngine)
+        }
+    }
+
+    func testLostCaptureKeepsAToggledRecordingResumableWithText() {
+        var control = listening()
+        XCTAssertEqual(control.captureLost(at: at(1)), .stopEngine)
+        XCTAssertEqual(control.transcribed("kept", error: SpeechControlWords.microphoneStopped), .insert("kept"))
+        XCTAssertEqual(control.phase, .paused)
+        XCTAssertFalse(control.sendsAfterInsert)
+        XCTAssertEqual(control.holdBegan(), .none)
+        XCTAssertEqual(control.press(at: at(2)), .startEngine)
+    }
+
     func testSendWhileFinishingSendsWithTheLastWords() {
         var control = listening()
         _ = control.press(at: at(1))

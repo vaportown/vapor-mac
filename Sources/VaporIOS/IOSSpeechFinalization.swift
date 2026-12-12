@@ -5,6 +5,17 @@
 import UIKit
 import VaporML
 
+/// A failed recording belongs to one draft. Ask the engine to check the closed file's
+/// identity when offering a copy. Never discover recordings by scanning other drafts.
+@MainActor
+struct IOSSpeechRecovery: Identifiable {
+    let id: UUID
+    let engine: RealtimeDictationEngine
+    let date = Date()
+
+    var recording: URL? { engine.interruptedRecordingURL ?? engine.undeliveredRecordingURL }
+}
+
 /// Keeps recognition and the final draft save together in the same background allowance.
 @MainActor
 final class IOSSpeechFinalization {
@@ -19,7 +30,6 @@ final class IOSSpeechFinalization {
     private var continuedTask: BGTask?
     private var progress: Progress?
     private var submitted = false
-    private var expired = false
 
     private init(_ engine: RealtimeDictationEngine, deliver: @escaping @MainActor () -> Bool) {
         self.engine = engine
@@ -32,14 +42,14 @@ final class IOSSpeechFinalization {
         registered = BGTaskScheduler.shared.register(forTaskWithIdentifier: prefix + "*", using: .main) { task in
             MainActor.assumeIsolated {
                 guard let job = pending[task.identifier], let continued = task as? BGContinuedProcessingTask,
-                      !job.expired else {
+                      job.deliver != nil else {
                     task.setTaskCompleted(success: false)
                     return
                 }
                 job.continuedTask = continued
                 job.progress = continued.progress
                 continued.progress.totalUnitCount = Int64(max(1, job.engine.framesAwaitingRecognition))
-                continued.expirationHandler = { [weak job] in Task { @MainActor in job?.expire() } }
+                continued.expirationHandler = { [weak job] in Task { @MainActor in job?.finish(expired: true) } }
                 job.endShortActivity()
             }
         }
@@ -49,13 +59,15 @@ final class IOSSpeechFinalization {
     static func run(_ engine: RealtimeDictationEngine, deliver: @escaping @MainActor () -> Bool) async {
         let job = IOSSpeechFinalization(engine, deliver: deliver)
         job.start()
-        _ = await engine.finishRecording(keepRecoveryFile: true)
-        job.finish()
+        // Expiry closes the recording and releases this wait even if a model
+        // call continues. The expiry handler has already saved the draft then.
+        await engine.finishRecording(keepRecoveryFile: true)
+        job.finish(expired: false)
     }
 
     private func start() {
         activity = UIApplication.shared.beginBackgroundTask(withName: "Finish dictated prompt") { [weak self] in
-            self?.expire()
+            self?.finish(expired: true)
         }
         // Short releases usually complete within UIKit's allowance. Ask for continued processing
         // only when more than one full recognition segment is waiting in the foreground.
@@ -97,17 +109,12 @@ final class IOSSpeechFinalization {
         }
     }
 
-    private func expire() {
-        guard deliver != nil else { return }
-        expired = true
-        engine.interruptFinalization()
-        finish()
-    }
-
-    private func finish() {
-        // Expiration can win the race with a recognizer that returns after cancellation.
+    private func finish(expired: Bool) {
+        // Claim delivery before flushing the last confirmed words. Only the first
+        // completion or expiration callback may save or release the allowance.
         guard let deliver else { return }
         self.deliver = nil
+        if expired { engine.interruptFinalization() }
         let id = engine.pendingDeliveryID
         let saved = deliver()
         let success = saved && !expired && engine.lastError == nil && id.map { engine.acknowledgeDelivery($0) } == true

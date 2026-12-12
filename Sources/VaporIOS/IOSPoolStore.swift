@@ -46,6 +46,8 @@ final class IOSPoolStore {
     // Auth & Billing
     @ObservationIgnored private let draftScopes = ActiveDraftScopes()
     private(set) var currentDraft = CurrentPromptDraft()
+    /// Keep export available if the sheet closes before finalization or a failed write.
+    var speechRecoveries: [IOSSpeechRecovery] = []
     var promptShareInbox: PromptShareInbox? {
         guard isSignedIn, currentDraft.shareDestination != nil else { return nil }
         if isPreview {
@@ -61,6 +63,7 @@ final class IOSPoolStore {
         didSet {
             guard oldValue != cloudToken else { return }
             currentDraft.flush()
+            speechRecoveries.removeAll()
             let mode = client.mode
             currentDraft = isPreview ? CurrentPromptDraft() : draftScopes.draft(for: mode) { CurrentPromptDraft(paired: mode) }
         }
@@ -73,16 +76,15 @@ final class IOSPoolStore {
     var accountDeletion = AccountDeletionFlow()
 
     // vapor.town update policy
-    var minimumSupportedVersion = UserDefaults.standard.string(forKey: IOSPoolStore.minSupportedKey)
-    private(set) var portalPolicy = CompanionUpdatePolicy()
-    private var lastPolicyCheck: Date?
-    private var policyRead: UUID?
+    private(set) var portalPolicy = CompanionPolicyState(
+        minSupported: UserDefaults.standard.string(forKey: IOSPoolStore.minSupportedKey)
+    )
     private var signInExpiredWhileDeleting = false
     static let minSupportedKey = "companion.minSupported"
     static let signInExpiredNotice = AccountDeletionFlow.signInExpiredNotice
 
     var updateRequired: Bool {
-        !isPreview && CompanionUpdatePolicy(minSupported: minimumSupportedVersion).requiresUpdate(current: VaporMacVersion.current)
+        !isPreview && portalPolicy.requiresUpdate(current: VaporMacVersion.current)
     }
 
     // Push Registration
@@ -490,23 +492,16 @@ final class IOSPoolStore {
     }
 
     /// A failed check hides the link and keeps the last minimum version.
-    func refreshUpdatePolicy(force: Bool = false) async {
-        guard !isPreview else { return }
-        if !force, let lastPolicyCheck, Date().timeIntervalSince(lastPolicyCheck) < 600 { return }
-        lastPolicyCheck = Date()
-        portalPolicy = CompanionUpdatePolicy()
-        let request = UUID()
-        policyRead = request
+    @discardableResult
+    func refreshUpdatePolicy(force: Bool = false) async -> ContinuousClock.Instant? {
+        guard !isPreview, portalPolicy.beginCheck(at: ContinuousClock.now, force: force) else { return nil }
         let result = await Self.fetchPolicy(client)
-        guard policyRead == request else { return }
-        guard let policy = result else {
-            lastPolicyCheck = nil
+        guard let deadline = portalPolicy.finishCheck(result, at: ContinuousClock.now) else {
             recorder.record(level: .warn, event: "ios_update_check_failed")
-            return
+            return nil
         }
-        minimumSupportedVersion = policy.minSupported
-        portalPolicy = policy
-        UserDefaults.standard.set(policy.minSupported, forKey: Self.minSupportedKey)
+        UserDefaults.standard.set(portalPolicy.minSupported, forKey: Self.minSupportedKey)
+        return deadline
     }
 
     private func pollAuthLoop(deviceCode: String, intervalSecs: Int, deadline: Date, generation: UUID) async {

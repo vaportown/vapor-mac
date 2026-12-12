@@ -1203,7 +1203,8 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 textView.breakUndoCoalescing()
                 textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (textView.string as NSString).length),
                                                         with: parent.text)
-                textView.setSelectedRange(before.selection(afterApplying: parent.text))
+                let previous = outgoing ?? before
+                textView.setSelectedRange(previous.selection(afterApplying: parent.text))
                 if let outgoing {
                     textView.breakUndoCoalescing()
                     promptUndo.record(outgoing, dictation: parent.speech.draftDictation, manager: composerUndoManager) { [weak self, weak textView] saved, expected in
@@ -1214,17 +1215,14 @@ struct VaporComposerTextArea: NSViewRepresentable {
                         textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (inverse.text as NSString).length), with: saved.text)
                         textView.setSelectedRange(saved.selection)
                         if self.parent.speech.draft == nil { self.parent.text = saved.text }
-                        self.inserter.textReplaced(newLength: (saved.text as NSString).length)
+                        self.followReplacement(from: inverse, to: saved.text)
                         self.scrollView?.settleScrollPosition()
                         return inverse
                     }
                 }
                 textView.needsDisplay = true
                 scrollView.settleScrollPosition()
-                let change = PromptTextEdit(from: before.text, to: parent.text)
-                if let range = Range(change.new, in: parent.text) {
-                    inserter.follow(edit: change.old, replacement: String(parent.text[range]))
-                } else { inserter.textReplaced(newLength: parent.text.utf16.count) }
+                followReplacement(from: previous, to: parent.text)
             }
             updateSpeech(textView)
             shimmer.update(parent.speech.draft?.transcriptChange, in: textView)
@@ -1234,6 +1232,13 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 wantsFocus = true
             }
             applyPendingFocus(to: textView)
+        }
+
+        private func followReplacement(from before: PromptEditorUndo.Snapshot, to text: String) {
+            let change = before.change(to: text)
+            if let range = Range(change.new, in: text) {
+                inserter.follow(edit: change.old, replacement: String(text[range]))
+            } else { inserter.textReplaced(newLength: text.utf16.count) }
         }
 
         /// Focus waits until the view is in a window and editable, then happens outside the SwiftUI update.
@@ -1250,8 +1255,8 @@ struct VaporComposerTextArea: NSViewRepresentable {
             shimmer.clear()
             guard let textView = notification.object as? NSTextView else { return }
             if let draft = parent.speech.draft {
-                draft.edit(text: textView.string, dictation: inserter.insertingID, replacing: pendingEdit)
-                promptUndo.separateTyping(in: draft)
+                promptUndo.nativeEdit(textView.string, replacing: pendingEdit, dictation: inserter.insertingID,
+                                      in: draft, manager: composerUndoManager)
                 draft.compositionChanged(composerID, active: textView.hasMarkedText())
             } else {
                 promptUndo.separateTyping()

@@ -56,7 +56,7 @@ struct DispatchBar: View {
 
     /// True when the draft can be sent now.
     static func canDispatch(_ store: PoolStore) -> Bool {
-        store.isConnected && !store.isBusy && !store.currentDraft.hasUnfinishedSpeech
+        store.isConnected && !store.isBusy && store.speechInsertion == nil && !store.currentDraft.hasUnfinishedSpeech
             && ComposerPrompt.canSubmit(text: store.dispatchPrompt, attachments: store.composerAttachments)
     }
 

@@ -114,10 +114,14 @@ final class SpeechComposerInsertionTests: XCTestCase {
 
     func testNativeInsertionCreatesOneEditableSegmentAtTheOriginalCaret() async throws {
         let draft = CurrentPromptDraft()
-        draft.edit(text: "Before after")
         let scroll = VaporComposerScrollView()
         let editor = scroll.composerTextView
         let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(editor.undoManager)
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        editor.insertText("Before after", replacementRange: NSRange(location: 0, length: 0))
+        manager.endUndoGrouping()
         editor.setSelectedRange(NSRange(location: 6, length: 0))
         let recording = SpeechInsertionRequest(composer: coordinator.composerID, text: "um words", movesCaret: true)
         coordinator.parent.speech.insertion = recording
@@ -125,6 +129,17 @@ final class SpeechComposerInsertionTests: XCTestCase {
         XCTAssertEqual(draft.body.text, "Before um words after")
         XCTAssertEqual(draft.transcripts.first?.text(in: draft.body.text), "um words")
         coordinator.parent.speech.insertion = nil
+        let inserted = draft.editorState
+        manager.undo()
+        XCTAssertEqual(draft.body.text, "Before after")
+        XCTAssertTrue(draft.transcripts.isEmpty)
+        manager.undo()
+        XCTAssertEqual(draft.body.text, "")
+        manager.redo()
+        XCTAssertEqual(draft.body.text, "Before after")
+        manager.redo()
+        XCTAssertEqual(draft.editorState, inserted)
+        XCTAssertEqual(draft.transcripts.first?.id, recording.id)
         editor.setSelectedRange(NSRange(location: 0, length: 0))
         let job = try XCTUnwrap(draft.transform(recording.id, with: .cleanUp) { _, _ in "words" })
         await job.value
@@ -137,6 +152,95 @@ final class SpeechComposerInsertionTests: XCTestCase {
         XCTAssertEqual(draft.transcripts.first?.action, .cleanUp)
         draft.restoreTranscript(recording.id)
         XCTAssertEqual(draft.body.text, "Before um words after")
+    }
+
+    func testNativeTypingUndoRestoresTheSummaryAndThenTheOriginal() async throws {
+        let draft = CurrentPromptDraft(), id = UUID()
+        draft.edit(text: "Before\n")
+        draft.appendSpeech("The complete original.", id: id)
+        draft.edit(text: draft.body.text + "\nAfter")
+        let original = draft.editorState
+        let scroll = VaporComposerScrollView(), editor = scroll.composerTextView
+        let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(editor.undoManager)
+        manager.groupsByEvent = false
+        let job = try XCTUnwrap(draft.transform(id, with: .summarize) { _, _ in "Summary." })
+        await job.value
+        coordinator.update(scroll)
+        let summary = draft.editorState
+
+        editor.setSelectedRange(NSRange(location: 10, length: 0))
+        manager.beginUndoGrouping()
+        for letter in ["x", "y", "z"] { editor.insertText(letter, replacementRange: editor.selectedRange()) }
+        manager.endUndoGrouping()
+        editor.breakUndoCoalescing()
+        XCTAssertEqual(editor.string, "Before\nSumxyzmary.\nAfter")
+        XCTAssertNil(draft.transcripts.first?.action)
+        let typed = draft.editorState
+        manager.undo()
+        XCTAssertEqual(draft.editorState, summary)
+        XCTAssertEqual(draft.transcripts.first?.action, .summarize)
+        manager.redo()
+        XCTAssertEqual(draft.editorState, typed)
+        manager.undo()
+        manager.undo()
+        XCTAssertEqual(draft.editorState, original)
+        XCTAssertEqual(editor.string, "Before\nThe complete original.\nAfter")
+        manager.redo()
+        XCTAssertEqual(draft.editorState, summary)
+        draft.restoreTranscript(id)
+        XCTAssertEqual(draft.editorState, original)
+    }
+
+    func testDeletingATakeAndUndoingRestoresBothRecordingIdentities() async throws {
+        let draft = CurrentPromptDraft(), first = UUID(), second = UUID()
+        draft.appendSpeech("First.", id: first)
+        draft.edit(text: draft.body.text + "\nNote\n")
+        draft.appendSpeech("The complete original.", id: second)
+        draft.edit(text: draft.body.text + "\nAfter")
+        let job = try XCTUnwrap(draft.transform(second, with: .summarize) { _, _ in "Summary." })
+        await job.value
+        let summary = draft.editorState
+        let scroll = VaporComposerScrollView(), editor = scroll.composerTextView
+        let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(editor.undoManager)
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        editor.insertText("", replacementRange: try XCTUnwrap(draft.transcripts.last?.range))
+        manager.endUndoGrouping()
+        XCTAssertEqual(draft.transcripts.map(\.id), [first])
+        let erased = draft.editorState
+        manager.undo()
+        XCTAssertEqual(draft.editorState, summary)
+        manager.redo()
+        XCTAssertEqual(draft.editorState, erased)
+        manager.undo()
+        draft.restoreTranscript(second)
+        coordinator.update(scroll)
+        XCTAssertEqual(editor.string, "First.\nNote\nThe complete original.\nAfter")
+        XCTAssertEqual(draft.transcripts.map(\.id), [first, second])
+    }
+
+    func testRewriteBeforeIdenticalTypedWordsMovesSelectionAndLiveInsertionTogether() async throws {
+        let draft = CurrentPromptDraft(), id = UUID()
+        draft.appendSpeech("go go", id: id)
+        draft.edit(text: draft.body.text + " go")
+        let scroll = VaporComposerScrollView(), editor = scroll.composerTextView
+        let coordinator = connect(draft, to: scroll)
+        editor.setSelectedRange(NSRange(location: 6, length: 2))
+        coordinator.parent.speech.ownerID = coordinator.composerID
+        _ = coordinator.parent.speech.control.press(at: Date())
+        coordinator.update(scroll)
+        let job = try XCTUnwrap(draft.transform(id, with: .summarize) { _, _ in "go" })
+        await job.value
+        coordinator.update(scroll)
+        XCTAssertEqual(editor.string, "go go")
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 3, length: 2))
+        coordinator.parent.speech.insertion = SpeechInsertionRequest(composer: coordinator.composerID,
+                                                                    text: "home", movesCaret: true)
+        coordinator.update(scroll)
+        XCTAssertEqual(editor.string, "go home")
+        XCTAssertEqual(draft.transcripts.first?.action, .summarize)
     }
 
     func testUndoRestoreRetainsBothTakesTypedEdgesAndTheOriginal() async throws {

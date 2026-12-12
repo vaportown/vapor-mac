@@ -214,7 +214,11 @@ public struct SpeechControl: Sendable, Equatable {
     /// The audio input stopped without being asked to.
     public mutating func captureLost(at now: Date) -> SpeechEffect {
         guard phase == .listening else { return .none }
-        return pause(.captureLost, at: now)
+        let effect = pause(.captureLost, at: now)
+        // A lost input ends the hold. Ignore a later key release, including
+        // any request to send it, and keep toggled recordings resumable.
+        finishesAfterProcessing = isHold
+        return effect
     }
 
     /// Command-Return or the send button. Returns whether the prompt may be sent now; if not,

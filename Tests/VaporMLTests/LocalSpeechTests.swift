@@ -38,6 +38,7 @@ private actor DelayedSpeechConsumer: TranscriberBackend {
     nonisolated let attribution: String? = nil
     private var paused = true
     private var waiting: CheckedContinuation<Void, Never>?
+    var isWaiting: Bool { waiting != nil }
     private(set) var frames: [Int] = []
 
     func resume() {
@@ -243,10 +244,13 @@ final class LocalSpeechTests: XCTestCase, @unchecked Sendable {
         try engine.beginSyntheticSession()
         let file = try XCTUnwrap(engine.activeRecoveryFileURL)
         XCTAssertNil(engine.pendingDeliveryID)
+        XCTAssertNil(engine.undeliveredRecordingURL)
         await engine.ingestSamples(Array(repeating: 0.25, count: 1_600))
         let words = await engine.finishRecording(keepRecoveryFile: true)
         XCTAssertEqual(words, "fresh final")
         let id = try XCTUnwrap(engine.pendingDeliveryID)
+        XCTAssertEqual(engine.undeliveredRecordingURL, file)
+        XCTAssertNil(engine.interruptedRecordingURL)
         XCTAssertEqual(try AVAudioFile(forReading: file).length, 1_600)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
         XCTAssertFalse(engine.acknowledgeDelivery(UUID()))
@@ -254,6 +258,7 @@ final class LocalSpeechTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(engine.acknowledgeDelivery(id))
         XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         XCTAssertNil(engine.pendingDeliveryID)
+        XCTAssertNil(engine.undeliveredRecordingURL)
         XCTAssertNil(engine.activeRecoveryFileURL)
         XCTAssertFalse(engine.acknowledgeDelivery(id))
     }
@@ -271,6 +276,7 @@ final class LocalSpeechTests: XCTestCase, @unchecked Sendable {
         // The first draft could not be saved. A later receipt must not clear the next take.
         try engine.beginSyntheticSession()
         XCTAssertNil(engine.pendingDeliveryID)
+        XCTAssertNil(engine.undeliveredRecordingURL)
         XCTAssertFalse(engine.acknowledgeDelivery(oldID))
         await engine.ingestSamples([0.5])
         await engine.finishRecording(keepRecoveryFile: true)
@@ -280,8 +286,10 @@ final class LocalSpeechTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(engine.acknowledgeDelivery(oldID))
         XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
+        XCTAssertEqual(engine.undeliveredRecordingURL, second)
         let replacement = Data("another file".utf8)
         try replacement.write(to: second, options: .atomic)
+        XCTAssertNil(engine.undeliveredRecordingURL)
         XCTAssertFalse(engine.acknowledgeDelivery(id))
         XCTAssertEqual(try Data(contentsOf: second), replacement)
     }
@@ -297,6 +305,7 @@ final class LocalSpeechTests: XCTestCase, @unchecked Sendable {
         await engine.finishRecording(keepRecoveryFile: true)
         XCTAssertNotNil(engine.lastError)
         XCTAssertNil(engine.pendingDeliveryID)
+        XCTAssertNil(engine.undeliveredRecordingURL)
         XCTAssertFalse(engine.acknowledgeDelivery(UUID()))
         XCTAssertEqual(try AVAudioFile(forReading: file).length, 1_600)
         XCTAssertEqual(engine.interruptedRecordingURL, file)
@@ -318,15 +327,25 @@ final class LocalSpeechTests: XCTestCase, @unchecked Sendable {
         engine.onTranscriptUpdate = { text, _ in updates.append(text) }
         let finishing = Task { await engine.finishRecording(keepRecoveryFile: true) }
         while !engine.isFinishing { await Task.yield() }
+        while !(await consumer.isWaiting) { await Task.yield() }
         engine.interruptFinalization()
         engine.interruptFinalization()
-        // The expiry handler must be able to flush before a slow recognizer returns.
+        // The UI must be able to finish the draft and offer the closed file even
+        // when the recognizer ignores cancellation and has not returned.
         XCTAssertEqual(updates, [""])
         XCTAssertNil(engine.pendingDeliveryID)
+        XCTAssertNil(engine.undeliveredRecordingURL)
+        XCTAssertEqual(engine.interruptedRecordingURL, recovery)
         XCTAssertEqual(try AVAudioFile(forReading: recovery).length, Int64(audio.count))
-        await consumer.resume()
         let result = await finishing.value
         XCTAssertEqual(result, "")
+        XCTAssertTrue(engine.isFinishing)
+        XCTAssertThrowsError(try engine.beginSyntheticSession())
+        await consumer.resume()
+        while engine.isFinishing { await Task.yield() }
+        XCTAssertFalse(engine.isFinishing)
+        let decoded = await consumer.frames
+        XCTAssertEqual(decoded, [6 * 16_000])
         XCTAssertEqual(updates, [""])
         XCTAssertNil(engine.pendingDeliveryID)
         XCTAssertNotNil(engine.lastError)
