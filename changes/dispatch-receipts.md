@@ -1,1 +1,0 @@
-- See why a session could not start when Vapor opens from another session. If the launch reply is missing, Vapor keeps the prompt and attachments and asks you to check Rex before retrying.
