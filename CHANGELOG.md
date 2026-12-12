@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.27
+
+- On iPhone, keep the saved Sessions view if a replacement file is invalid or you leave the app before the import finishes.
+- If you opened Vapor from a session and it refuses to start another, your unsent prompt returns to the composer. If you started a new draft, the first prompt stays in the session list.
+
 ## 0.14.26
 
 - Dictate a new prompt while an earlier request finishes. If the earlier request fails, its prompt stays in the session list for you to edit later.
