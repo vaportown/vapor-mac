@@ -59,6 +59,11 @@ public struct KeychainTokenStore: Sendable {
     }
 
     public func load() -> String? {
+        try? loadIfAvailable()
+    }
+
+    /// Distinguish an empty store from a locked or unreadable one before replacing a saved view.
+    public func loadIfAvailable() throws -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -68,11 +73,11 @@ public struct KeychainTokenStore: Sendable {
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess,
-              let data = result as? Data,
-              let token = String(data: data, encoding: .utf8),
-              !token.isEmpty else {
-            return nil
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        guard let data = result as? Data,
+              let token = String(data: data, encoding: .utf8), !token.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile)
         }
         return token
     }
