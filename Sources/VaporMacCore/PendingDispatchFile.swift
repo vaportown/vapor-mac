@@ -163,8 +163,15 @@ public enum PendingDispatchFile {
         return (id, launch)
     }
 
+    // Older readers keep a local receipt only with a model route. Reserve a key
+    // outside both the URL and Unix socket forms so a downgrade preserves the
+    // row without ever offering it on a model queue.
+    private static let local = RelayConnectionMode.local(.defaultLocal).connectionKey
+    private static let providerReceipt = RelayConnectionMode.localKeyPrefix + "provider-receipt-v1:"
+
     private static func row(_ pending: PendingDispatch) -> Row {
-        Row(
+        let pinned = pending.launchID != nil && pending.canTrackLaunch ? pending.provider : nil
+        return Row(
             id: pending.launchID.map { "\(receiptPrefix)\($0):\(pending.id)" } ?? pending.id,
             prompt: pending.prompt,
             composerText: pending.composerText,
@@ -172,11 +179,11 @@ public enum PendingDispatchFile {
                 Attachment(id: $0.id, kind: $0.kind.rawValue, path: $0.path, displayName: $0.displayName)
             },
             project: pending.project,
-            provider: pending.provider,
-            route: pending.route,
+            provider: pinned == nil ? pending.provider : nil,
+            route: pinned == nil ? pending.route : .init(),
             hostId: pending.hostId,
             launchID: pending.launchID,
-            connection: pending.connection,
+            connection: pinned.map { providerReceipt + $0.rawValue } ?? pending.connection,
             knownSessions: pending.knownSessions.map { $0.sorted() },
             sentAtSecs: pending.sentAtSecs,
             failure: pending.failureCause.map { Failure($0, message: pending.failureMessage ?? "") }
@@ -186,6 +193,14 @@ public enum PendingDispatchFile {
     private static func dispatch(_ row: Row) -> PendingDispatch? {
         guard let identity = identity(row), !row.prompt.isEmpty,
               (row.provider != nil) != (row.route != nil) else { return nil }
+        var row = row
+        if let key = row.connection, key.hasPrefix(providerReceipt) {
+            let provider = ProviderKind(rawValue: String(key.dropFirst(providerReceipt.count)))
+            guard identity.launch != nil, row.route == .init(), provider.localLaunchArgument != nil else { return nil }
+            row.provider = provider
+            row.route = nil
+            row.connection = local
+        }
         // A cause from a newer app reads as a known failure: never as one that adopts a session.
         let phase: PendingDispatch.Phase = row.failure.map {
             .failed($0.message, $0.reason)

@@ -386,9 +386,7 @@ enum SessionActions {
             store.dispatchPrompt = replacement
         }
         store.composerAttachments = []
-        if task.provider == .claude || task.provider == .codex {
-            store.selectedProvider = task.provider
-        }
+        store.selectedProvider = DispatchBar.providers.contains(task.provider) ? task.provider : nil
         model.showNewSession(store: store)
     }
 

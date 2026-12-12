@@ -507,12 +507,26 @@ public struct VaporClient: Sendable {
         let route = try selection.dispatchRoute(features: features)
         guard case .local(let endpoint) = mode, endpoint == .defaultLocal,
               features?.features.contains("local-dispatch-receipts-v1") == true else { return (route, nil) }
-        guard route != nil, let host = features?.host,
+        guard route != nil else { throw VaporClientError.invalidResponse }
+        return (route, try receiptHost(features, expected: hostId))
+    }
+
+    /// A launch from the harness list requires its own advertised capability.
+    // spec[impl naming.compat.no-feature-list]
+    public func providerReceiptHost(hostId: String?) async throws -> String? {
+        guard mode == .local(.defaultLocal) else { return nil }
+        let features = try await fetchFeatures(hostId: hostId)
+        guard features?.features.contains("local-dispatch-provider-receipts-v1") == true else { return nil }
+        return try receiptHost(features, expected: hostId)
+    }
+
+    private func receiptHost(_ features: DaemonFeatures?, expected hostId: String?) throws -> String {
+        guard let host = features?.host,
               !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               hostId.map({ $0.utf8.elementsEqual(host.utf8) }) ?? true else {
             throw VaporClientError.invalidResponse
         }
-        return (route, host)
+        return host
     }
 
     public func fetchHosts() async throws -> [HostSummary] {

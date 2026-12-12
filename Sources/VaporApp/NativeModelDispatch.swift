@@ -25,13 +25,23 @@ enum NativeModelDispatch {
         case check(String)
     }
 
-    static func start(_ request: DispatchRequest, route: SessionModelPreference, endpoint: DaemonEndpoint,
+    static func start(_ request: DispatchRequest, endpoint: DaemonEndpoint,
                       receipt: Receipt? = nil, run: ForumSessionTarget.CLIRunner = CloudHostLinker.runModelCLI) async throws -> DispatchResponse {
-        guard endpoint == .defaultLocal, request.provider == nil else {
+        guard endpoint == .defaultLocal else {
             throw VaporClientError.httpError(statusCode: 422, message: "Connect directly to Vapor on this Mac to use the model picker.")
         }
-        var args = ["dispatch", "--choice", route.choice.rawValue]
-        if route.ultra { args.append("--ultra") }
+        guard request.capture == nil else { throw StartError.unconfirmed }
+        var args = ["dispatch"]
+        if let provider = request.provider {
+            guard let name = provider.localLaunchArgument, request.route == nil, receipt != nil else {
+                throw StartError.unconfirmed
+            }
+            args += ["--provider", name]
+        } else {
+            guard let route = request.route else { throw StartError.unconfirmed }
+            args += ["--choice", route.choice.rawValue]
+            if route.ultra { args.append("--ultra") }
+        }
         args += ["--prompt-stdin", "--json"]
         if let project = request.project { args += ["--project", project] }
         if let cwd = request.cwd { args += ["--cwd", cwd] }

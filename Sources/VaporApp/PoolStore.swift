@@ -1467,6 +1467,7 @@ final class PoolStore {
     }
 
     /// Look up a recorded launch. Only a row without a receipt ID can start a new request.
+    // spec[impl writing.send.reconcile]
     func retryDispatch(_ id: String) async {
         // A prompt is retried only on the connection it was sent on; elsewhere it is not listed.
         guard let row = pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).first(where: { $0.id == id }),
@@ -1517,7 +1518,7 @@ final class PoolStore {
             if checking {
                 guard case .local(let endpoint) = destination.mode, endpoint == .defaultLocal,
                       pending.connection == destination.mode.connectionKey, pending.hostId != nil,
-                      pending.provider == nil, pending.route != nil else { throw NativeModelDispatch.StartError.unconfirmed }
+                      pending.canTrackLaunch else { throw NativeModelDispatch.StartError.unconfirmed }
             }
             var target = pending.hostId
             if !pending.attachments.isEmpty, destination.mode.isCloudRelay {
@@ -1541,18 +1542,23 @@ final class PoolStore {
                 target = thisMac
             }
             var route: SessionModelPreference?
-            if let selected = pending.route {
+            if pending.route != nil || pending.provider != nil {
                 do {
-                    let plan = try await destination.prepareDispatch(selected, hostId: target)
-                    route = plan.route
+                    let receiptHost: String?
+                    if let selected = pending.route {
+                        (route, receiptHost) = try await destination.prepareDispatch(selected, hostId: target)
+                    } else {
+                        receiptHost = try await destination.providerReceiptHost(hostId: target)
+                        if receiptHost != nil, !pending.canTrackLaunch { throw VaporClientError.invalidResponse }
+                    }
                     guard destination.mode == connectionMode, !Task.isCancelled else { throw CancellationError() }
                     if let id = pending.launchID {
                         guard pendingDispatches.hasQueuedLaunch(pending.id, launchID: id) else { throw CancellationError() }
-                        guard let host = plan.receiptHost, let target, host.utf8.elementsEqual(target.utf8) else {
+                        guard let host = receiptHost, let target, host.utf8.elementsEqual(target.utf8) else {
                             throw NativeModelDispatch.StartError.unconfirmed
                         }
                         receipt = .check(id)
-                    } else if let host = plan.receiptHost {
+                    } else if let host = receiptHost {
                         guard let row = pendingDispatches.beginLaunch(pending.id, on: host),
                               let id = row.launchID else { throw CancellationError() }
                         guard await dispatchFile.containsSavedRow(row) else {
@@ -1588,8 +1594,8 @@ final class PoolStore {
                 route: route
             )
             let resp: DispatchResponse
-            if let route, case .local(let endpoint) = destination.mode {
-                resp = try await NativeModelDispatch.start(req, route: route, endpoint: endpoint,
+            if case .local(let endpoint) = destination.mode, route != nil || receipt != nil {
+                resp = try await NativeModelDispatch.start(req, endpoint: endpoint,
                                                            receipt: receipt, run: runModelCLI)
             } else {
                 guard receipt == nil && !checking else { throw NativeModelDispatch.StartError.unconfirmed }
@@ -1677,7 +1683,7 @@ final class PoolStore {
             }
             let cause = Self.dispatchFailureCause(error)
             pendingDispatches.fail(pending.id, message: message, cause: cause, tasks: state.tasks)
-            if pending.route != nil {
+            if pending.route != nil || receipt != nil {
                 switch error {
                 case NativeModelDispatch.StartError.insideSession, VaporClientError.httpError(422, _):
                     // No session started. Return the prompt only if the composer is free.
