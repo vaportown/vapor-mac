@@ -26,6 +26,50 @@ private final class RecordingProtocol: URLProtocol, @unchecked Sendable {
 }
 
 final class RexSetupTests: XCTestCase {
+    func testRexDiscoveryAndInstallRequireAnExecutableServer() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = root.appendingPathComponent("Rex.app")
+        let command = root.appendingPathComponent("rex")
+        try files.createDirectory(at: app, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        try files.createDirectory(at: command, withIntermediateDirectories: false)
+        func locate() -> URL? {
+            RexInstaller.installedURL(application: app, searchDirectories: [root.path])
+        }
+
+        XCTAssertEqual(RexInstaller.managedCommandDirectories(home: root.path),
+                       [root.path + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+        XCTAssertNil(locate(), "A partial app and a searchable directory cannot run a session.")
+        do {
+            _ = try await RexInstaller.install(destination: app) { _ in XCTFail("An occupied destination must be checked before downloading.") }
+            XCTFail("An incomplete copy was reported as installed.")
+        } catch RexInstallError.failed(let message) {
+            XCTAssertTrue(message.contains("runnable Rex server"))
+        }
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: app.path), [])
+
+        let server = app.appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
+        try files.createDirectory(at: server.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: server)
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: server.path)
+        XCTAssertNil(locate())
+
+        let binary = root.appendingPathComponent("local-server")
+        try Data().write(to: binary)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        try files.removeItem(at: command)
+        try files.createSymbolicLink(at: command, withDestinationURL: binary)
+        XCTAssertEqual(locate()?.path, command.path)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: server.path)
+        XCTAssertEqual(locate()?.path, command.path, "The host uses its own PATH before the app helper.")
+        try files.removeItem(at: command)
+        try files.createSymbolicLink(at: command, withDestinationURL: server)
+        XCTAssertEqual(locate()?.path, app.path)
+        let installed = try await RexInstaller.install(destination: app) { _ in XCTFail("An existing server needs no download.") }
+        XCTAssertEqual(installed.path, app.path)
+    }
+
     @MainActor
     private func element(_ root: NSObject, _ id: String) -> AnyObject? {
         var seen = Set<ObjectIdentifier>()
