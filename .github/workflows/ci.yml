@@ -115,14 +115,23 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Read active Xcode build identifier
+        id: xcode
+        run: |
+          set -euo pipefail
+          source scripts/apple-toolchain.sh
+          build="$(xcodebuild -version | awk '/Build version/ { print $3 }')"
+          test -n "$build"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
       - name: Restore SwiftPM build cache
         id: cache-restore
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .build
-          key: macos-26-spm-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: macos-26-spm-testing-${{ steps.xcode.outputs.build }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
           restore-keys: |
-            macos-26-spm-
+            macos-26-spm-testing-${{ steps.xcode.outputs.build }}-
 
       - name: Verify Rust SDK release source and notice parity
         env:
@@ -153,7 +162,7 @@ jobs:
       - name: Render synthetic Home, Cloud, and Browser visual checkpoints
         env:
           RA_WALK_DIR: ${{ runner.temp }}/home-preview
-        run: bash scripts/replay-home.sh
+        run: bash scripts/replay-home.sh "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
 
       - name: Open and recover the packaged Vapor menu bar panel
         env:
@@ -182,7 +191,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: .build
-          key: macos-26-spm-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: macos-26-spm-testing-${{ steps.xcode.outputs.build }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
 
   ios-compile:
     name: iOS companion build
@@ -195,13 +204,23 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Read active Xcode build identifier
+        id: xcode
+        run: |
+          set -euo pipefail
+          source scripts/apple-toolchain.sh
+          build="$(xcodebuild -version | awk '/Build version/ { print $3 }')"
+          test -n "$build"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
       - name: Restore compiled iOS dependencies
         id: cache-restore
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: dist/ios-Debug
-          key: macos-26-ios-arm64-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: macos-26-ios-arm64-${{ steps.xcode.outputs.build }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
           restore-keys: |
+            macos-26-ios-arm64-${{ steps.xcode.outputs.build }}-
             macos-26-ios-arm64-
 
       - name: Discard the cached app so every check reads a fresh product
@@ -220,7 +239,7 @@ jobs:
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: dist/ios-Debug
-          key: macos-26-ios-arm64-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: macos-26-ios-arm64-${{ steps.xcode.outputs.build }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
 
   required:
     name: Required

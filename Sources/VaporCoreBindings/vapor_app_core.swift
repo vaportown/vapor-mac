@@ -1918,6 +1918,31 @@ fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
         }
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]
+
+    public static func write(_ value: [String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterString.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [String]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
 private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
 private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
 
@@ -2030,6 +2055,20 @@ public func surfaceRequestWithOptions(endpoint: String, relay: Bool, bearer: Str
             errorHandler: FfiConverterTypeSurfaceError_lift
         )
 }
+public func readReviewedFuel(endpoint: String, profileJson: Data)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_read_reviewed_fuel(FfiConverterString.lower(endpoint),FfiConverterData.lower(profileJson)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
 /**
  * Return the complete validated table that a native renderer can install atomically.
  */
@@ -2038,6 +2077,26 @@ public func sessionsTablePresentation(document: Data?)throws  -> Data  {
         uniffiCallStatus in
     uniffi_vapor_app_core_fn_func_sessions_table_presentation(
         FfiConverterOptionData.lower(document),uniffiCallStatus
+    )
+})
+}
+public func publicWorkflowLinks(text: String) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_public_workflow_links(
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+})
+}
+/**
+ * Return the selected public step and the package's bounded outline for SwiftUI.
+ * The link cannot select a file, query the network, or identify a private run.
+ */
+public func publicWorkflowStep(link: String) -> Data?  {
+    return try!  FfiConverterOptionData.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_public_workflow_step(
+        FfiConverterString.lower(link),uniffiCallStatus
     )
 })
 }
@@ -2072,7 +2131,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vapor_app_core_checksum_func_surface_request_with_options() != 31529) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vapor_app_core_checksum_func_read_reviewed_fuel() != 42553) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vapor_app_core_checksum_func_sessions_table_presentation() != 7233) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_public_workflow_links() != 29615) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_public_workflow_step() != 41200) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_method_surfacecore_apply_event() != 61643) {

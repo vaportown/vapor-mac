@@ -213,28 +213,25 @@ struct OnboardingView: View {
         }
     }
 
-    private var install: some View {
-        let checklist = SetupChecklist(serviceReady: store.isConnected, rexInstalled: store.rexAppURL != nil,
-                                       harnessCount: store.state.accounts.count)
-        return VStack(alignment: .leading, spacing: 0) {
+    @ViewBuilder private var install: some View {
+        if let checklist = store.setupChecklist {
+            localInstall(checklist)
+        } else {
+            heading("Host setup", "Manage the Vapor service, Rex, and harnesses on the computer running your agents.")
+            if store.connectionMode.isLocalLoopback, !store.isConnected {
+                SetupServiceActions(store: store)
+            }
+        }
+    }
+
+    private func localInstall(_ checklist: SetupChecklist) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             heading("Install what Vapor runs on",
                     "Each step installs itself. Vapor checks every download before it runs anything.")
             VStack(spacing: 8) {
                 card(done: checklist.serviceReady, title: checklist.serviceReady ? "Vapor service running" : "Vapor service",
                      detail: "vapord picks a harness for each prompt and watches every session.") {
-                    if !store.usesManagedHostEndpoint {
-                        Button("Reconnect") { store.reconnect() }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    } else if store.localDaemonPath != nil {
-                        Button("Start Service") { Task { await store.startLocalDaemon() } }
-                            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                            .disabled(store.isBusy)
-                    } else {
-                        Button("Install in Terminal") { store.installLocalDaemon() }
-                            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                        Button("Recheck") { store.reconnect() }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    }
+                    SetupServiceActions(store: store)
                 }
                 card(done: checklist.rexInstalled, title: rexTitle(installed: checklist.rexInstalled),
                      detail: rexDetail) {
@@ -244,14 +241,19 @@ struct OnboardingView: View {
                     Button("Download Page") { store.openRexDownloadPage() }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
-                card(done: checklist.harnessCount > 0,
-                     title: checklist.harnessCount > 0 ? harnessTitle(checklist.harnessCount) : "Your first harness",
-                     detail: "Vapor finds Claude, Codex, and Antigravity already signed in on this Mac.") {
-                    Button(store.accountSyncOperation == nil ? "Find on This Mac" : "Looking…") {
-                        Task { await store.importLocalAccounts() }
+                card(done: checklist.isDone(.harness), title: checklist.harnesses.title,
+                     detail: checklist.harnessDetail) {
+                    if checklist.harnesses.needsReview {
+                        Button("Open Harnesses") { store.openMainWindow(pane: .pool) }
+                            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                            .accessibilityIdentifier("vapor.setup.reviewHarnesses")
+                    } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses {
+                        Button(store.accountSyncOperation == nil ? "Find on This Mac" : "Looking…") {
+                            Task { await store.findSetupHarnesses() }
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                        .disabled(store.accountSyncOperation != nil)
                     }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                    .disabled(!store.isConnected || store.accountSyncOperation != nil)
                 }
             }
         }
@@ -267,8 +269,6 @@ struct OnboardingView: View {
         if case .failed(let message) = store.rexInstallPhase { return message }
         return "The terminal each session runs in. Downloaded from Superlogical and signature-checked."
     }
-
-    private func harnessTitle(_ count: Int) -> String { count == 1 ? "1 harness ready" : "\(count) harnesses ready" }
 
     private var permissionsPage: some View {
         VStack(alignment: .leading, spacing: 0) {

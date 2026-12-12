@@ -128,7 +128,7 @@ FAMILIES = {
     "environment": (
         ["getenv", "setenv", "unsetenv", "environ$", "_NSGetEnviron"],
         {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH,
-         "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/RexInstaller.swift", "Sources/VaporApp/SnapshotRenderer.swift",
+         "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
          "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
          "ios/UITests/ReviewedSessionsTests.swift",  # Explicitly staged Files journey on the disposable simulator.
          "Sources/VaporML/ModelArtifactStore.swift",
@@ -150,6 +150,8 @@ FAMILIES = {
          "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift", "Sources/VaporUI/TelemetryController.swift",
          # Composer model and Ultra are device preferences only.
          "Sources/VaporMacCore/SessionModelChoice.swift", "Sources/VaporMacCore/NotificationForm.swift",
+         # The menu bar switch controls only the Mac idle-system sleep assertion.
+         "Sources/VaporApp/KeepAwakeController.swift",
          # Device-local appearance and typography.
          "Sources/VaporMacCore/VaporAppearance.swift", "Sources/VaporUI/VaporAppearanceModel.swift",
          "Sources/VaporUI/VaporComposerHistory.swift"},
@@ -174,7 +176,8 @@ URL_OPEN_FILES = {DELEGATE}
 # The app's launch flags: every string literal starting with `-` in a file that reads the
 # launch arguments. Such a file may not join a string literal with `+`, so a flag cannot be
 # built from pieces there.
-LAUNCH_FLAGS = {"--install-search-model", "--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots"}
+# --workflow enters the offline public-reference window before the owner workspace starts.
+LAUNCH_FLAGS = {"--install-search-model", "--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots", "--workflow"}
 JOINED_LITERAL = re.compile(rb'"(?:[^"\\\n]|\\.)*"\s*\+|\+\s*"(?:[^"\\\n]|\\.)*"')
 # Nor may it spell a character of a literal as a Unicode escape, or start a literal with an
 # interpolated literal, so a flag cannot be hidden from LAUNCH_FLAGS that way.
@@ -344,6 +347,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/MainWindow/WindowDragArea.swift": {'"AppleActionOnDoubleClick"'},
     "Sources/VaporApp/NotificationLaunch.swift": {"key"},
     "Sources/VaporApp/OnboardingWindow.swift": {"OnboardingPolicy.completedKey"},
+    "Sources/VaporApp/KeepAwakeController.swift": {"preferenceKey"},
     "Sources/VaporApp/PanelShortcutController.swift": {"PanelShortcutSetting.defaultsKey"},
     PERMISSIONS: {"Self.automationKey"},
     "Sources/VaporApp/PoolStore+Identity.swift": {"Self.rememberedEmailsKey"},

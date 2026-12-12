@@ -223,7 +223,7 @@ enum SnapshotRenderer {
                     items: [
                         VaporMenuItem(
                             id: "signin-reset.claude:work",
-                            title: "Connect reset browser",
+                            title: "Sign in to claude.ai…",
                             glyph: .key,
                             action: {}
                         ),
@@ -843,6 +843,11 @@ enum SnapshotRenderer {
                     }
                 }
             }),
+            ("public-workflow-summary.png", CGSize(width: 544, height: 560), {
+                let revision = "f90992d54b63112be830b17e1f7dfdf5627a9dfbb6e1928622d33752dcd5a17d"
+                let link = "https://vapor.town/workflows/review-a-change?rev=\(revision)#step-summarize"
+                return AnyView(PublicWorkflowView(link: link))
+            }),
             ("41-main-rename.png", size, {
                 let s = store(mainWindowTasks(nowSecs: baseNow))
                 return makeMainWindow(store: s) { model, _ in
@@ -861,6 +866,7 @@ enum SnapshotRenderer {
     ) -> some View {
         RootPopoverView(
             store: store,
+            keepAwake: KeepAwakeController(defaults: nil),
             overlayCoordinator: overlayCoordinator,
             addAccountInitialLabel: addAccountInitialLabel
         )

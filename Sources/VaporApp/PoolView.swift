@@ -8,6 +8,7 @@ import VaporUI
 
 struct PoolView: View {
     @Bindable var store: PoolStore
+    let keepAwake: KeepAwakeController
     let overlayCoordinator: VaporOverlayCoordinator
     @State private var browsingHistory = false
     @State private var homeScrollController = VaporScrollController()
@@ -121,14 +122,47 @@ struct PoolView: View {
         }
     }
 
-    // MARK: - Bottom bar (`32pt` tall, `0.5pt` top hairline)
+    // MARK: - Menu bar footer
 
-    /// The way into the app on the left; on the right, the shortcut that opens this panel
-    /// from any app, or a note that the daemon is slow. Settings live in the app's window.
+    /// Keep app-wide controls available even when the host is offline.
     private var bottomBar: some View {
         VStack(spacing: 0) {
             VaporHairline()
 
+            // spec[ref ui.surfaces.shared]
+            let enabled = Binding(
+                get: { keepAwake.isEnabled },
+                set: { keepAwake.setEnabled($0) })
+            Toggle(isOn: enabled) {
+                HStack(spacing: 8) {
+                    Text("Keep awake")
+                        .foregroundStyle(VaporTheme.ink)
+                    if keepAwake.isUnavailable {
+                        Text("Unavailable")
+                            .foregroundStyle(VaporTheme.warn)
+                    }
+                }
+                .font(VaporFont.regular(11))
+                .contentShape(Rectangle())
+                .onTapGesture { enabled.wrappedValue.toggle() }
+            }
+            .toggleStyle(VaporToggleStyle())
+            .padding(.horizontal, VaporTheme.horizontalMargin)
+            .frame(height: VaporTheme.bottomBarHeight)
+            .background(VaporTheme.footerBg)
+            .accessibilityRepresentation {
+                let control = Toggle("Keep awake", isOn: enabled)
+                    .accessibilityHint(keepAwake.help)
+                    .accessibilityIdentifier("vapor.footer.keepAwake")
+                if keepAwake.isUnavailable {
+                    control.accessibilityValue("On, unavailable")
+                } else {
+                    control
+                }
+            }
+            .help(keepAwake.help)
+
+            VaporHairline()
             HStack(spacing: 12) {
                 // The way into the main window: every session with room to read it, and Settings.
                 Button {

@@ -73,6 +73,7 @@ struct MainWindowView: View {
             .onAppear { model.compactLayout = viewport == .compact }
             .onChange(of: viewport == .compact) { _, compact in model.compactLayout = compact }
         }
+        .publicWorkflowNavigation()
         .coordinateSpace(name: "vaporPanel")
         .frame(
             minWidth: MainWindowMetrics.minimumSize.width,

@@ -195,22 +195,122 @@ public enum SetupStep: String, CaseIterable, Sendable {
     case harness
 }
 
+/// Harness counts from one current host snapshot, without account identities or model promises.
+public enum HarnessSetupInventory: Equatable, Sendable {
+    case awaitingSnapshot
+    case hostUncertain
+    case observed(enrolled: Int, ready: Int)
+
+    public init(accounts: [AccountRecord], now: UInt64) {
+        let ready = accounts.filter { AccountAvailability.isReady($0, now: now) }.count
+        self = .observed(enrolled: accounts.count, ready: ready)
+    }
+
+    public var title: String {
+        switch self {
+        case .awaitingSnapshot: return "Waiting for harness status"
+        case .hostUncertain: return "Local harness status unavailable"
+        case .observed(0, _): return "Add a harness"
+        case .observed(let enrolled, 0): return enrolled == 1 ? "1 harness added, none ready" : "\(enrolled) harnesses added, none ready"
+        case .observed(let enrolled, let ready):
+            if enrolled == ready { return ready == 1 ? "1 harness ready" : "\(ready) harnesses ready" }
+            return "\(ready) of \(enrolled) harnesses ready"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .awaitingSnapshot: return "The Vapor service reports harness status after it connects."
+        case .hostUncertain: return "Vapor needs a snapshot from this host to check its harnesses."
+        case .observed(0, _): return "Find a Claude, Codex, or Antigravity subscription already signed in on this Mac, or add a harness."
+        case .observed(_, 0): return "Open Harnesses to review sign-in, holds and usage."
+        case .observed: return "The host reports these harnesses ready."
+        }
+    }
+
+    public var needsReview: Bool {
+        if case .observed(let enrolled, 0) = self { return enrolled > 0 }
+        return false
+    }
+}
+
 public struct SetupChecklist: Equatable, Sendable {
     public var serviceReady: Bool
     public var rexInstalled: Bool
-    public var harnessCount: Int
+    public var harnesses: HarnessSetupInventory {
+        didSet { harnessDetail = harnesses.detail }
+    }
+    public private(set) var harnessDetail: String
+
+    /// Returns enrolled harnesses irrespective of current readiness. The legacy setter and
+    /// initializer receive only a count and preserve their original assumption that all are ready.
+    /// Snapshot consumers use `harnesses` and `isDone(.harness)` for current availability.
+    public var harnessCount: Int {
+        get {
+            if case .observed(let enrolled, _) = harnesses { return enrolled }
+            return 0
+        }
+        set { harnesses = .observed(enrolled: newValue, ready: newValue) }
+    }
 
     public init(serviceReady: Bool, rexInstalled: Bool, harnessCount: Int) {
+        self.init(serviceReady: serviceReady, rexInstalled: rexInstalled,
+                  harnesses: .observed(enrolled: harnessCount, ready: harnessCount))
+    }
+
+    public init(serviceReady: Bool, rexInstalled: Bool, harnesses: HarnessSetupInventory) {
         self.serviceReady = serviceReady
         self.rexInstalled = rexInstalled
-        self.harnessCount = harnessCount
+        self.harnesses = harnesses
+        self.harnessDetail = harnesses.detail
+    }
+
+    public init(serviceReady: Bool, rexInstalled: Bool, accounts: [AccountRecord], now: UInt64) {
+        let inventory = HarnessSetupInventory(accounts: accounts, now: now)
+        self.init(serviceReady: serviceReady, rexInstalled: rexInstalled, harnesses: inventory)
+        guard inventory.needsReview else { return }
+
+        var counts: [HarnessBlocker: Int] = [:]
+        for account in accounts {
+            let blocker = HarnessBlocker(unavailable: account, now: now)
+            counts[blocker, default: 0] += 1
+        }
+        harnessDetail = HarnessBlocker.allCases.compactMap { blocker in
+            counts[blocker].map { "\($0) \(blocker.rawValue)" }
+        }.joined(separator: " · ")
+    }
+
+    /// All accounts have already failed the same availability check that Harnesses uses.
+    private enum HarnessBlocker: String, CaseIterable {
+        case signIn = "signed out"
+        case held = "on hold"
+        case spent = "at the usage limit"
+        case limited = "limited"
+        case unknown = "with unconfirmed status"
+
+        init(unavailable account: AccountRecord, now: UInt64) {
+            switch account.readiness {
+            case .ready: self = AccountAvailability.ordinaryQuotaExhausted(account, now: now) ? .spent : .unknown
+            case .signedOut: self = .signIn
+            case .held: self = .held
+            case .limited:
+                switch AccountAvailability.managedReason(for: account) {
+                case "signed_out": self = .signIn
+                case "quota_limited": self = .spent
+                default: self = .limited
+                }
+            case .unknown: self = .unknown
+            }
+        }
     }
 
     public func isDone(_ step: SetupStep) -> Bool {
         switch step {
         case .service: return serviceReady
         case .rex: return rexInstalled
-        case .harness: return harnessCount > 0
+        case .harness:
+            if case .observed(_, let ready) = harnesses { return ready > 0 }
+            return false
         }
     }
 

@@ -217,6 +217,7 @@ struct MissionPageView: View {
             }
         }
         Text(m.brief.instructions).textSelection(.enabled)
+        PublicWorkflowLinks(text: m.brief.instructions)
         Text(m.brief.cwd).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
         Text("Fuel available  " + MissionFuel.format(m.balanceMicrofuel)).font(VaporFont.bold(15))
         Text("Daily " + MissionFuel.format(m.brief.dailyMicrofuel) + "  ·  Cap " + MissionFuel.format(m.brief.capacityMicrofuel) + "  ·  Per pass " + MissionFuel.format(m.brief.estimateMicrofuel))

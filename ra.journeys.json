@@ -1,6 +1,23 @@
 {
   "version": 1,
   "journeys": {
+    "public-workflow-reference": {
+      "title": "Read the Summarize step of a published workflow",
+      "start": "The offscreen Mac renderer opens the published software handoff package at its pinned revision.",
+      "steps": [
+        {
+          "action": "Open Review a change at Summarize.",
+          "expect": "The view shows Review a change, the Summarize heading, and the Test and Review prerequisites.",
+          "image": "public-workflow-summary.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": [
+        "Sources/VaporUI/PublicWorkflowView.swift",
+        "Sources/VaporMacCore/PublicWorkflow.swift",
+        "Tests/VaporAppTests/PublicWorkflowTests.swift"
+      ]
+    },
     "home-harnesses-and-sessions": {
       "title": "See sessions that need you, running work and quotas on Home",
       "start": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add harness.",

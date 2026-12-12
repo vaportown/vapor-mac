@@ -55,6 +55,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private let welcomeAtLaunch = OnboardingPolicy.showsAtLaunch(
         completed: UserDefaults.standard.bool(forKey: OnboardingPolicy.completedKey),
         existingDefaultsKeys: UserDefaults.standard.dictionaryRepresentation().keys)
+    private let keepAwake = KeepAwakeController(defaults: .standard)
     private var onboarding: OnboardingWindowController?
     #if DEBUG
     private let store = PoolStore(allowConnections: !MenuBarJourney.isRequested && !SpeechServiceJourney.isRequested, marksURL: SessionMarksStore.appURL(),
@@ -102,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var isClosingPanel = false
     private var mainWindowController: MainWindowController?
     private var mainWindowDriver: MainWindowDriver?
+    private var publicWorkflowWindow: NSWindow?
     private var readyForPageLinks = false
     private var pendingPageLink: WorkspacePageLink?
     private var openPageTask: Task<Void, Never>?
@@ -132,6 +134,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     static func main() {
+        if CommandLine.arguments.dropFirst().first == "--workflow" {
+            guard CommandLine.arguments.count == 3 else {
+                FileHandle.standardError.write(Data("Usage: Vapor --workflow LINK\n".utf8))
+                exit(64)
+            }
+            PublicWorkflowWindow.run(reference: CommandLine.arguments[2])
+            return
+        }
         if let launch = ScopedSessionsLaunch(arguments: CommandLine.arguments) {
             ScopedSessionsWindow.run(launch)
             return
@@ -211,6 +221,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
+        if let url = urls.last, PublicWorkflowSelection.isReference(url) {
+            publicWorkflowWindow?.close()
+            let window = PublicWorkflowWindow.make(reference: url.absoluteString)
+            publicWorkflowWindow = window
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
         guard let link = urls.last.flatMap(WorkspacePageLink.init) else { return }
         if readyForPageLinks { openPage(link) } else { pendingPageLink = link }
     }
@@ -229,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        keepAwake.start()
         defer {
             readyForPageLinks = true
             if let link = pendingPageLink { pendingPageLink = nil; openPage(link) }
@@ -682,6 +701,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        keepAwake.stop()
         // The quit can no longer be cancelled: a recording the speech service holds is a quit.
         store.speechServiceLink.sayGoodbye()
         store.flushPendingDispatches()
@@ -696,7 +716,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func makeRootView() -> some View {
-        RootPopoverView(store: store, overlayCoordinator: overlayCoordinator)
+        RootPopoverView(store: store, keepAwake: keepAwake, overlayCoordinator: overlayCoordinator)
     }
 
     private func installDiagnosticsSignalHandler() {
@@ -1008,15 +1028,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 /// are in the main window.
 struct RootPopoverView: View {
     let store: PoolStore
+    let keepAwake: KeepAwakeController
     let overlayCoordinator: VaporOverlayCoordinator
     var addAccountInitialLabel: String = ""
 
     init(
         store: PoolStore,
+        keepAwake: KeepAwakeController,
         overlayCoordinator: VaporOverlayCoordinator = VaporOverlayCoordinator(),
         addAccountInitialLabel: String = ""
     ) {
         self.store = store
+        self.keepAwake = keepAwake
         self.overlayCoordinator = overlayCoordinator
         self.addAccountInitialLabel = addAccountInitialLabel
     }
@@ -1028,7 +1051,7 @@ struct RootPopoverView: View {
             Group {
                 switch store.page {
                 case .pool:
-                    PoolView(store: store, overlayCoordinator: overlayCoordinator)
+                    PoolView(store: store, keepAwake: keepAwake, overlayCoordinator: overlayCoordinator)
                 case .addAccount:
                     AddAccountView(store: store, initialLabel: addAccountInitialLabel)
                 }
