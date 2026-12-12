@@ -62,7 +62,7 @@ assert share['NSExtension']['NSExtensionPointIdentifier'] == 'com.apple.share-se
 with (Path(sys.argv[1]).parent / 'PlugIns/Share.appex/PrivacyInfo.xcprivacy').open('rb') as f:
     share_privacy = plistlib.load(f)
 assert share_privacy['NSPrivacyAccessedAPITypes'] == [{'NSPrivacyAccessedAPIType': 'NSPrivacyAccessedAPICategoryFileTimestamp',
-                                                       'NSPrivacyAccessedAPITypeReasons': ['C617.1']}]
+                                                       'NSPrivacyAccessedAPITypeReasons': ['C617.1', '3B52.1']}]
 assert info['BGTaskSchedulerPermittedIdentifiers'] == ['town.vapor.ios.dictation.*']
 assert info['UIBackgroundModes'] == ['processing']
 assert any('vapor' in item['CFBundleURLSchemes'] for item in info['CFBundleURLTypes'])
@@ -78,7 +78,7 @@ assert privacy['NSPrivacyTracking'] is False and privacy['NSPrivacyTrackingDomai
 reasons = {t['NSPrivacyAccessedAPIType']: t['NSPrivacyAccessedAPITypeReasons'] for t in privacy['NSPrivacyAccessedAPITypes']}
 # Model downloads in mlx-swift-lm and FluidAudio read volumeAvailableCapacity* before writing.
 assert reasons.get('NSPrivacyAccessedAPICategoryUserDefaults') == ['CA92.1'], reasons
-assert reasons.get('NSPrivacyAccessedAPICategoryFileTimestamp') == ['C617.1'], reasons
+assert reasons.get('NSPrivacyAccessedAPICategoryFileTimestamp') == ['C617.1', '3B52.1'], reasons
 assert reasons.get('NSPrivacyAccessedAPICategoryDiskSpace') == ['E174.1'], reasons
 assert not any(t['NSPrivacyCollectedDataTypeTracking'] for t in privacy['NSPrivacyCollectedDataTypes'])
 print(f"iOS {sys.argv[2]} build, bundled Metal and APNs configuration verified at {sys.argv[1]}.")

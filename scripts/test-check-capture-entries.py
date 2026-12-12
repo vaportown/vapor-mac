@@ -32,6 +32,11 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertEqual(entries.scan_sources(SOURCES), [])
         self.assertEqual(entries.scan_plists(), [])
 
+    def test_camera_permission_cannot_expand_to_audio(self):
+        for extra in ["AVCaptureDevice.requestAccess(for: .audio)", "AVAudioEngine()"]:
+            self.assertIn("phone camera: expected one video permission request and no audio capture",
+                          problems_with("Sources/VaporIOS/IOSCapture.swift", extra))
+
     # The security review's three plants.
 
     def test_a_longer_audio_queue_input_name_is_caught(self):
@@ -333,7 +338,7 @@ class CaptureEntryTests(unittest.TestCase):
             rules = info["NSExtension"]["NSExtensionAttributes"]
             rules["NSExtensionActivationRule"] = "TRUEPREDICATE"
             share.write_bytes(entries.plistlib.dumps(info))
-            self.assertIn("share extension: expected the explicit text and web link share rules", entries.scan_plists(root))
+            self.assertIn("share extension: expected the explicit text, web link, image, and file share rules", entries.scan_plists(root))
             share.write_bytes((ROOT / "ios/Share/Info.plist").read_bytes())
             bundle = root / "scripts/bundle-app.sh"
             source = bundle.read_text()

@@ -12,11 +12,12 @@ import Darwin
 public struct PromptShareInbox: Sendable {
     public static let group = "group.town.vapor.prompt-share"
     public static let maxTextBytes = 4 * 1024 * 1024
-    public enum Kind: String, Codable, Sendable { case text, link }
+    public enum Kind: String, Codable, Sendable { case text, link, attachment }
     public struct Item: Identifiable, Codable, Sendable {
         public let id: UUID
         public let kind: Kind
         public let body: String
+        public let capture: ReviewedCapture?
     }
     public enum InboxError: Error { case tooLarge, invalidItem, unavailable }
     private let root: URL
@@ -56,7 +57,12 @@ public struct PromptShareInbox: Sendable {
         folder.appendingPathComponent(id.uuidString).appendingPathExtension("json")
     }
 
-    private func validate(_ body: String, kind: Kind) throws {
+    private func validate(_ body: String, kind: Kind, capture: ReviewedCapture?) throws {
+        if kind == .attachment {
+            guard capture != nil, body.isEmpty else { throw InboxError.invalidItem }
+            return
+        }
+        guard capture == nil else { throw InboxError.invalidItem }
         guard !body.isEmpty else { throw InboxError.invalidItem }
         guard body.utf8.count <= Self.maxTextBytes else { throw InboxError.tooLarge }
         if kind == .link {
@@ -66,15 +72,29 @@ public struct PromptShareInbox: Sendable {
     }
 
     @discardableResult
-    public func stage(_ body: String, kind: Kind) throws -> UUID {
-        try validate(body, kind: kind)
-        try directory(pending)
-        let item = Item(id: UUID(), kind: kind, body: body)
+    public func stage(_ body: String, kind: Kind, capture: ReviewedCapture? = nil) throws -> UUID {
+        try validate(body, kind: kind, capture: capture)
+        return try write(body, kind: kind, capture: capture, in: pending)
+    }
+
+    /// Bind Shortcut input before writing any bytes. Keep one outstanding selection
+    /// so an unattended routine cannot fill the device with pending files.
+    @MainActor public func stageContext(_ text: String, for destination: String) throws {
+        let folder = try claimed(destination)
+        guard text.utf8.count <= 4096, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let copy = ReviewedCapture(kind: .text, data: Data(text.utf8)) else { throw InboxError.invalidItem }
+        guard try ids(folder).isEmpty else { throw InboxError.unavailable }
+        _ = try write("", kind: .attachment, capture: copy, in: folder)
+    }
+
+    private func write(_ body: String, kind: Kind, capture: ReviewedCapture?, in folder: URL) throws -> UUID {
+        try directory(folder)
+        let item = Item(id: UUID(), kind: kind, body: body, capture: capture)
         let data = try JSONEncoder().encode(item)
         #if os(iOS)
-        try data.write(to: file(item.id, in: pending), options: [.atomic, .completeFileProtection])
+        try data.write(to: file(item.id, in: folder), options: [.atomic, .completeFileProtection])
         #else
-        try data.write(to: file(item.id, in: pending), options: .atomic)
+        try data.write(to: file(item.id, in: folder), options: .atomic)
         #endif
         return item.id
     }
@@ -125,7 +145,7 @@ public struct PromptShareInbox: Sendable {
         guard (try handle.read(upToCount: 1))?.isEmpty != false else { throw InboxError.invalidItem }
         let item = try JSONDecoder().decode(Item.self, from: data)
         guard item.id == id else { throw InboxError.invalidItem }
-        try validate(item.body, kind: item.kind)
+        try validate(item.body, kind: item.kind, capture: item.capture)
         return item
     }
 

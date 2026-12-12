@@ -534,6 +534,7 @@ public struct VaporClient: Sendable {
     }
 
     public func dispatchTask(_ request: DispatchRequest) async throws -> DispatchResponse {
+        guard request.capture == nil || request.route != nil else { throw VaporClientError.invalidURL }
         let reply: DispatchResponse
         do {
             if request.route != nil {
