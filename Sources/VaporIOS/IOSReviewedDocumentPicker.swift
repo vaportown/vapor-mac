@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 
 /// Each system Files presentation has its own one-use delegate and import purpose.
 struct IOSReviewedDocumentPicker: UIViewControllerRepresentable {
+    let types: [UTType]
     let finish: (URL?) -> Void
 
     final class Coordinator: NSObject, UIDocumentPickerDelegate {
@@ -25,7 +26,7 @@ struct IOSReviewedDocumentPicker: UIViewControllerRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(finish) }
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: false)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
         picker.allowsMultipleSelection = false
         picker.delegate = context.coordinator
         return picker
@@ -37,12 +38,13 @@ extension View {
     /// A system picker grants access to the one document the person selects.
     func reviewedDocumentPicker<Selection: Identifiable>(
         selection: Binding<Selection?>,
+        types: [UTType] = [.json],
         finish: @escaping (Selection, URL?) -> Void
     ) -> some View {
         // Files dismisses itself before delivering its selected URL. Only its delegate
         // consumes the intent. Backgrounding and an explicit replacement can revoke it.
         sheet(item: selection) { selected in
-            IOSReviewedDocumentPicker { file in finish(selected, file) }
+            IOSReviewedDocumentPicker(types: types) { file in finish(selected, file) }
                 .interactiveDismissDisabled()
                 .ignoresSafeArea()
         }

@@ -181,8 +181,26 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertEqual(reads, 4)
     }
 
-    private func mounted(_ model: SessionApprovalModel) -> (NSWindow, NSView) {
-        let control = SessionApprovalControl(mount: mount, decisions: [], current: { true }, model: model)
+    func testRecentDecisionsExpandInsideTheSessionWithoutChangingItsSetting() async throws {
+        let current = try response(revision: 1, enabled: true, applied: true)
+        let model = SessionApprovalModel { args, _, _ in
+            XCTAssertEqual(args[2], "read")
+            return current
+        }
+        let decision = ApprovalRecord(approvalId: "sample", sessionId: subject.sessionID, provider: .codex,
+                                      accountId: "fixture", kind: .edit, summary: "Update notes",
+                                      cwd: "/fixture", state: .answered, requestedAtSecs: 18)
+        let (window, host) = mounted(model, decisions: [decision])
+        defer { window.contentView = nil }
+        let expand = try await element("vapor.session.approve.decisions", in: host)
+        XCTAssertEqual(expand.accessibilityPerformPress?(), true)
+        _ = try await element("vapor.session.approve.decision.sample", in: host)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertEqual(model.status?.revision, 1)
+    }
+
+    private func mounted(_ model: SessionApprovalModel, decisions: [ApprovalRecord] = []) -> (NSWindow, NSView) {
+        let control = SessionApprovalControl(mount: mount, decisions: decisions, current: { true }, model: model)
             .environment(\.scenePhase, .active).environment(\.accessibilityEnabled, true)
         let host = NSHostingView(rootView: control)
         let frame = NSRect(x: 0, y: 0, width: 320, height: 140)

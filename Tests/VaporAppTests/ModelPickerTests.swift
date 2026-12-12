@@ -110,8 +110,13 @@ private final class ModelDispatchProtocol: URLProtocol, @unchecked Sendable {
 
     nonisolated(unsafe) private static var reply: Data?
 
-    static func reset(meta: Int, write: Int, receipt: Data? = nil) {
-        lock.withLock { exchanges = []; metaStatus = meta; writeStatus = write; reply = receipt }
+    nonisolated(unsafe) private static var metadata: String?
+
+    static func reset(meta: Int, write: Int, receipt: Data? = nil, metadata: String? = nil) {
+        lock.withLock {
+            exchanges = []; metaStatus = meta; writeStatus = write; reply = receipt
+            Self.metadata = metadata
+        }
     }
     static var requests: [Exchange] { lock.withLock { exchanges } }
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -143,7 +148,8 @@ private final class ModelDispatchProtocol: URLProtocol, @unchecked Sendable {
             return
         }
         let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: [:])!
-        let payload = meta ? #"{"features":["dispatch-model-selection"]}"# : #"{"error":"No parallel runner is available."}"#
+        let features = Self.lock.withLock { Self.metadata } ?? #"{"features":["dispatch-model-selection"]}"#
+        let payload = meta ? features : #"{"error":"No parallel runner is available."}"#
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
         let body = method == "POST" ? Self.lock.withLock { Self.reply } : nil
         client?.urlProtocol(self, didLoad: body ?? Data(payload.utf8))
@@ -158,6 +164,93 @@ extension ModelPickerTests {
                               rexSession: "demo", state: .launching, headline: "", createdAtSecs: 1, updatedAtSecs: 1,
                               hostId: host)
         return try JSONEncoder().encode(DispatchResponse(task: task))
+    }
+
+    func testLostLocalReplySurvivesRestartAndCanOnlyCheckTheSameHost() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("pending.json")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let features = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#
+        let success = try receipt(id: "original", host: "studio")
+        var calls = [[String]]()
+        func makeStore() -> PoolStore {
+            PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845", "VAPOR_MAC_LOG_PATH": "/dev/null"],
+                      allowConnections: false, connectionModeOverride: .local(.defaultLocal), pendingDispatchesURL: url,
+                      runModelCLI: { args, bytes, endpoint in
+                let saved = try XCTUnwrap(PendingDispatchFile.decode(Data(contentsOf: url))?.first)
+                let key = try XCTUnwrap(saved.launchID)
+                XCTAssertEqual(key.count, 32)
+                XCTAssertEqual(saved.hostId, "studio")
+                XCTAssertEqual(endpoint, .defaultLocal)
+                XCTAssertEqual(bytes, Data("launch".utf8))
+                XCTAssertEqual(args, ["dispatch", "--choice", "astra", "--prompt-stdin", "--json",
+                                      "--host", "studio", "--request-id", key] + (calls.isEmpty ? [] : ["--check-receipt"]))
+                calls.append(args)
+                switch calls.count {
+                case 1: throw VaporClientError.requestTimedOut(.localDaemon)
+                case 2: throw VaporClientError.httpError(statusCode: 422, message: "Check denied")
+                default: return success
+                }
+            })
+        }
+        ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: features)
+        let original = makeStore()
+        original.modelPreference = .init(choice: .astra)
+        original.dispatchPrompt = "launch"
+        await original.dispatchAndWaitForRefresh()
+        original.flushPendingDispatches()
+        let row = try XCTUnwrap(original.pendingDispatches.pending.first)
+        XCTAssertEqual(row.retryLabel, "Check launch")
+        XCTAssertEqual(row.failureCause, .timedOut)
+        XCTAssertEqual(original.daemonTimeouts, 1)
+        let reopened = makeStore()
+        for meta in [features.replacingOccurrences(of: "studio", with: "another"),
+                     #"{"host":"studio","features":["dispatch-model-selection"]}"#,
+                     #"{"host":"studio","features":[]}"#] {
+            ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: meta)
+            await reopened.retryAndWaitForRefresh(row.id)
+            XCTAssertEqual(calls.count, 1)
+            XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
+            XCTAssertEqual(reopened.pendingDispatches.pending.first?.launchID, row.launchID)
+        }
+        ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: features)
+        await reopened.retryAndWaitForRefresh(row.id)
+        XCTAssertEqual(calls.count, 2)
+        XCTAssertEqual(reopened.pendingDispatches.pending.first?.failureCause, .unconfirmed)
+        XCTAssertTrue(reopened.dispatchPrompt.isEmpty)
+        await reopened.retryAndWaitForRefresh(row.id)
+        XCTAssertEqual(calls.count, 3)
+        XCTAssertEqual(calls[0], Array(calls[2].dropLast()))
+        XCTAssertTrue(reopened.pendingDispatches.isEmpty)
+        XCTAssertEqual(reopened.lastDispatchedTaskId, "original")
+        XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
+        reopened.flushPendingDispatches()
+        XCTAssertTrue(makeStore().pendingDispatches.isEmpty)
+    }
+
+    func testAQueuedDraftOnDiskDoesNotProveItsLaunchIDWasSaved() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("pending.json")
+        let store = PendingDispatchStore(url: url)
+        var ledger = PendingDispatchLedger()
+        let row = PendingDispatch(prompt: "launch", composerText: "launch", project: nil, provider: nil, route: .init(),
+                                  hostId: nil, connection: "local:test", createdAtSecs: 100)
+        ledger.enqueue(row)
+        store.save(ledger.unsettled)
+        let saved = await store.containsSavedRow(row)
+        XCTAssertTrue(saved)
+        let bound = try XCTUnwrap(ledger.beginLaunch(row.id, on: "studio"))
+        let stale = await store.containsSavedRow(bound)
+        XCTAssertFalse(stale)
+        store.save(ledger.unsettled)
+        let durable = await store.containsSavedRow(bound)
+        XCTAssertTrue(durable)
+        XCTAssertNil(ledger.beginLaunch(row.id, on: "studio"))
     }
 
     func testWrongOrMissingReceiptsKeepThePairedLaunchInTheQueue() async throws {

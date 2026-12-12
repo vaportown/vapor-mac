@@ -34,10 +34,28 @@ private final class ShareSelection {
     var error: String?
     private(set) var saved = false
     private var selection: (body: String, kind: PromptShareInbox.Kind)?
+    private(set) var capture: ReviewedCapture?
 
     func load(_ providers: [NSItemProvider]) async {
         guard !providers.isEmpty, providers.count <= 16 else { error = "Choose up to 16 text selections or links."; return }
         do {
+            if providers.count == 1, let provider = providers.first,
+               let type = [UTType.image, .pdf].first(where: { provider.hasItemConformingToTypeIdentifier($0.identifier) }) {
+                let copy: ReviewedCapture = try await withCheckedThrowingContinuation { result in
+                    provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+                        do {
+                            guard let url else { throw PromptShareInbox.InboxError.invalidItem }
+                            let capture = try CaptureImport.file(url)
+                            guard capture.kind == (type == .pdf ? .pdf : .jpeg) else { throw PromptShareInbox.InboxError.invalidItem }
+                            result.resume(returning: capture)
+                        } catch { result.resume(throwing: error) }
+                    }
+                }
+                capture = copy
+                selection = ("", .attachment)
+                excerpt = copy.kind == .jpeg ? "JPEG copy without original metadata." : "Full PDF including its metadata."
+                return
+            }
             var parts: [String] = []
             var bytes = 0
             var isLink = false
@@ -58,7 +76,7 @@ private final class ShareSelection {
             excerpt = String(body.prefix(1200))
         } catch PromptShareInbox.InboxError.tooLarge {
             error = "The shared text exceeds 4 MiB. Choose a smaller selection."
-        } catch { self.error = "Vapor could not read this selection. Share text or a web link." }
+        } catch { self.error = "Share text, a link, one photo up to 24 MiB, or one unlocked PDF up to 256 KiB." }
     }
 
     private static func item(_ provider: NSItemProvider, link: Bool) async throws -> String {
@@ -89,7 +107,7 @@ private final class ShareSelection {
         guard let selection, !saved else { return false }
         do {
             guard let inbox = PromptShareInbox.device else { throw PromptShareInbox.InboxError.unavailable }
-            try inbox.stage(selection.body, kind: selection.kind)
+            try inbox.stage(selection.body, kind: selection.kind, capture: capture)
             saved = true
             return true
         } catch { self.error = "Could not save this selection on the device. Try again."; return false }
@@ -106,6 +124,10 @@ private struct ShareReview: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Text("Share to Vapor").font(.title2)
                     if let excerpt = model.excerpt {
+                        if let file = model.capture, file.kind == .jpeg, let image = UIImage(data: file.data) {
+                            Image(uiImage: image).resizable().scaledToFit().frame(maxHeight: 180)
+                                .accessibilityLabel("Photo preview")
+                        }
                         Text(verbatim: excerpt).frame(maxWidth: .infinity, alignment: .leading)
                         Text("Open a prompt in Vapor to review and add this selection.")
                             .font(.footnote).foregroundStyle(.secondary)

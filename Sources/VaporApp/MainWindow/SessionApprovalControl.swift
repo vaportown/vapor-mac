@@ -184,22 +184,30 @@ struct SessionApprovalControl: View {
                 Text(explanation(status)).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
                 if !decisions.isEmpty {
-                    Button("Recent decisions") { showDecisions = true }
-                        .buttonStyle(.link)
-                        .popover(isPresented: $showDecisions) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                ForEach(Array(decisions.prefix(5)), id: \.approvalId) { decision in
-                                    Text(ApprovalPresentation.outcome(decision)).font(VaporFont.regular(12))
-                                    Text(ApprovalPresentation.summaryLine(decision)).font(VaporFont.regular(11))
-                                }
-                            }.padding(12).frame(maxWidth: 360)
+                    Button(showDecisions ? "Hide recent decisions" : "Show recent decisions") {
+                        showDecisions.toggle()
+                    }
+                    .buttonStyle(VaporActionButtonStyle(compact: true))
+                    .accessibilityIdentifier("vapor.session.approve.decisions")
+                    .accessibilityValue(showDecisions ? "Expanded" : "Collapsed")
+                    if showDecisions {
+                        ForEach(Array(decisions.prefix(5)), id: \.approvalId) { decision in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(ApprovalPresentation.outcome(decision)).font(VaporFont.regular(12))
+                                Text(ApprovalPresentation.summaryLine(decision)).font(VaporFont.regular(11))
+                                    .foregroundStyle(VaporTheme.inkMuted)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("vapor.session.approve.decision." + decision.approvalId)
                         }
+                    }
                 }
             } else if phase == .active && (model.uncertain || exhausted) {
                 Text(model.uncertain ? "The host has not confirmed this change." : "Vapor Approve status is unavailable for this session.")
                     .font(VaporFont.regular(11))
                 Button("Check status") { refresh += 1 }
-                    .buttonStyle(.link)
+                    .buttonStyle(VaporActionButtonStyle(compact: true))
                     .accessibilityIdentifier("vapor.session.approve.check")
             }
         }

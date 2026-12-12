@@ -1,0 +1,211 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+#if canImport(CryptoKit)
+import CryptoKit
+#endif
+
+/// A local person can read the host's bounded list. A paired phone receives one
+/// previously approved notification and has no list operation.
+public struct NotificationFormAccess: Sendable {
+    private let receiptKey: @Sendable (Data) -> String
+    public let host: String
+    /// Stable for one authenticated connection or exact paired grant generation.
+    public let mountID: String
+    public let surface: String
+    public let list: (@Sendable (String?) async throws -> NotificationFormList)?
+    public let show: @Sendable (String) async throws -> NotificationFormRecord
+    private let send: @Sendable (String, NotificationFormSubmission) async throws -> NotificationFormRecord
+
+    public init(host: String, mountID: String, surface: String,
+                receiptKey: @escaping @Sendable (Data) -> String,
+                list: (@Sendable (String?) async throws -> NotificationFormList)? = nil,
+                show: @escaping @Sendable (String) async throws -> NotificationFormRecord,
+                answer: @escaping @Sendable (String, NotificationFormSubmission) async throws -> NotificationFormRecord) {
+        self.host = host
+        self.mountID = mountID
+        self.receiptKey = receiptKey
+        self.surface = surface
+        self.list = list
+        self.show = show
+        self.send = answer
+    }
+
+    public func identity(for id: String) -> [Data] {
+        [host, mountID, surface, id].map { Data($0.utf8) }
+    }
+
+    public func answer(_ id: String, _ submission: NotificationFormSubmission) async throws -> NotificationFormRecord {
+        guard submission.matches(id, access: self) else { throw CocoaError(.fileReadCorruptFile) }
+        return try await send(id, submission)
+    }
+    fileprivate func requestID(record: NotificationFormRecord, action: String, value: NotificationChoiceValue?, text: String?) -> String {
+        // The host and device receive the same opaque ID when the person explicitly
+        // re-enters an identical answer to a still-current generation after relaunch.
+        var parts = ["notification.answer.v1", host, mountID, record.id, record.updated, action]
+        switch value {
+        case .single(let option): parts += ["one", option]
+        case .multiple(let options): parts += ["many"] + options
+        case nil: parts += text.map { ["text", $0] } ?? ["action"]
+        }
+        var bytes = Data()
+        for part in parts {
+            var length = UInt64(part.utf8.count).bigEndian
+            withUnsafeBytes(of: &length) { bytes.append(contentsOf: $0) }
+            bytes.append(contentsOf: part.utf8)
+        }
+        return receiptKey(bytes)
+    }
+
+    #if canImport(CryptoKit)
+    private static let receiptSaltKey = "notificationForm.receiptSalt.v1"
+
+    /// A random device-local salt conceals low-entropy answers. Only the salt is
+    /// persisted. The host revalidates authorization, version and answer independently.
+    public static func deviceReceiptKey(defaults: UserDefaults) -> @Sendable (Data) -> String {
+        let salt: Data
+        if let existing = defaults.data(forKey: Self.receiptSaltKey), existing.count == 32 { salt = existing }
+        else {
+            let new = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+            defaults.set(new, forKey: Self.receiptSaltKey)
+            salt = new
+        }
+        let key = SymmetricKey(data: salt)
+        return { bytes in HMAC<SHA256>.authenticationCode(for: bytes, using: key).prefix(16).map { String(format: "%02x", $0) }.joined() }
+    }
+    #endif
+
+}
+
+public struct NotificationFormList: Decodable, Sendable {
+    public struct Item: Decodable, Identifiable, Sendable {
+        public let id: String
+        public let title: String
+        public let mission_id: String?
+        public let session_id: String?
+        public let updated: String
+    }
+    public let items: [Item]
+    public let needs_you: Int
+    public let next_before: String?
+}
+
+public struct NotificationFormRecord: Decodable, Sendable {
+    public enum State: String, Decodable, Sendable { case open, acknowledged, resolved }
+    public struct Request: Decodable, Sendable {
+        public struct Action: Decodable, Sendable {
+            public let id: String
+            public let label: String
+            public let surfaces: [String]?
+        }
+        public struct Answer: Decodable, Sendable { public let kind: String; public let options: [String]? }
+        public let answer: Answer?
+        public let actions: [Action]
+        public let answer_path: String
+        public let expires: String?
+    }
+    public struct Resolution: Decodable, Sendable {
+        public let reason: String
+        public let action: String?
+        public let text: String?
+        public let value: NotificationChoiceValue?
+    }
+    public let id: String
+    public let mission_id: String?
+    public let session_id: String?
+    public let title: String
+    public let body: String?
+    public let detail: String?
+    public let updated: String
+    public let state: State
+    public let request: Request?
+    public let resolution: Resolution?
+    public let snoozed_until: String?
+
+    public func actions(for surface: String, now: Date = Date()) -> [Request.Action] {
+        guard state != .resolved, resolution == nil, let request, request.answer_path == "mailbox",
+              ["mac", "ios"].contains(surface), request.actions.count <= 8 else { return [] }
+        if let deadline = request.expires {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            guard let expiration = formatter.date(from: deadline), expiration > now else { return [] }
+        }
+        return request.actions.filter { action in
+            let surfaces = action.surfaces ?? []
+            return (surfaces.isEmpty || surfaces.contains(surface)) &&
+                ["allow_once", "allow_always", "reject_once", "reject_always", "approve", "decline", "choose", "choose_many", "reply", "dismiss"].contains(action.id)
+        }
+    }
+
+    public static func validID(_ id: String) -> Bool {
+        id.hasPrefix("ntf_") && (5...64).contains(id.utf8.count) && id.utf8.dropFirst(4).allSatisfy { byte in
+            (48...57).contains(byte) || (65...90).contains(byte) || (97...122).contains(byte) || byte == 95
+        }
+    }
+}
+
+public enum NotificationChoiceValue: Codable, Equatable, Sendable {
+    case single(String), multiple([String])
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let s = try? container.decode(String.self) { self = .single(s) }
+        else { self = .multiple(try container.decode([String].self)) }
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .single(let value): try container.encode(value)
+        case .multiple(let values): try container.encode(values)
+        }
+    }
+    public var display: String {
+        switch self {
+        case .single(let value): value
+        case .multiple(let values): values.joined(separator: ", ")
+        }
+    }
+}
+
+public struct NotificationFormSubmission: Encodable, Sendable {
+    // These local bindings prevent a reviewed answer moving between requests or
+    // connections. The host receives the record ID in the route, not the body.
+    private let identity: [Data]
+    private enum CodingKeys: String, CodingKey { case host_id, request_id, seen_updated, action, value, text }
+    public let host_id: String
+    public let request_id: String
+    public let seen_updated: String
+    public let action: String
+    public let value: NotificationChoiceValue?
+    public let text: String?
+
+    public func matches(_ id: String, access: NotificationFormAccess) -> Bool {
+        identity == access.identity(for: id)
+    }
+
+    public init?(record: NotificationFormRecord, access: NotificationFormAccess, action: String,
+                 value: NotificationChoiceValue? = nil, text: String? = nil, now: Date = Date()) {
+        guard record.actions(for: access.surface, now: now).contains(where: { $0.id == action }),
+              !access.host.isEmpty, access.host.utf8.count <= 256, NotificationFormRecord.validID(record.id) else { return nil }
+        let options = Set((record.request?.answer?.options ?? []).map { Data($0.utf8) })
+        switch (action, value, text) {
+        case ("choose", .single(let selected), nil): guard options.contains(Data(selected.utf8)) else { return nil }
+        case ("choose_many", .multiple(let selected), nil):
+            let choices = Set(selected.map { Data($0.utf8) })
+            guard !choices.isEmpty, choices.count == selected.count, choices.isSubset(of: options) else { return nil }
+        case ("reply", nil, .some(let reply)): guard !reply.isEmpty, reply.unicodeScalars.count <= 4000 else { return nil }
+        case ("choose", _, _), ("choose_many", _, _), ("reply", _, _): return nil
+        case (_, nil, nil): break
+        default: return nil
+        }
+        identity = access.identity(for: record.id)
+        host_id = access.host
+        let key = access.requestID(record: record, action: action, value: value, text: text)
+        guard key.utf8.count == 32, key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        request_id = key
+        seen_updated = record.updated
+        self.action = action
+        self.value = value
+        self.text = text
+    }
+}

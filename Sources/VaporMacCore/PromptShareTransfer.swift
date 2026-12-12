@@ -19,7 +19,7 @@ import Foundation
     public static func append(_ id: UUID, from inbox: PromptShareInbox, to draft: CurrentPromptDraft) throws {
         guard let scope = draft.shareDestination else { throw PromptShareInbox.InboxError.unavailable }
         let item = try inbox.claim(id, for: scope)
-        guard draft.appendSharedText(item.body, id: item.id) else { throw PromptShareInbox.InboxError.unavailable }
+        guard draft.appendSharedItem(item.body, capture: item.capture, id: item.id) else { throw PromptShareInbox.InboxError.unavailable }
         try inbox.finish(item.id, for: scope)
         draft.acknowledgeSharedText(id: item.id)
     }

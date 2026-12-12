@@ -51,7 +51,18 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     public let provider: ProviderKind?
     public let route: SessionModelPreference?
     /// The Mac the prompt was aimed at; `nil` lets the daemon decide.
-    public let hostId: String?
+    public internal(set) var hostId: String?
+    /// Set before the first local write. A surviving ID can only be checked.
+    public internal(set) var launchID: String?
+    public var retryLabel: String { launchID == nil ? "Retry" : "Check launch" }
+
+    /// A request and its read-only check share one row while waiting on this host.
+    public var launchHelp: String? {
+        guard launchID != nil else { return nil }
+        return isFailed
+            ? "Check launch looks up the original request on this Mac. It never opens another pane. Use Edit only to send a new request."
+            : "Vapor is waiting for the launch receipt from this Mac."
+    }
     /// The connection the prompt was sent on (`RelayConnectionMode.connectionKey`): the
     /// row is matched and retried only there. `nil` is unknown: the row is listed on
     /// every connection, so that it can be dismissed, and matches no session.
@@ -78,6 +89,7 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
         provider: ProviderKind?,
         route: SessionModelPreference? = nil,
         hostId: String?,
+        launchID: String? = nil,
         connection: String? = nil,
         knownSessions: Set<String>? = nil,
         createdAtSecs: UInt64,
@@ -91,6 +103,7 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
         self.route = route
         self.provider = provider
         self.hostId = hostId
+        self.launchID = launchID
         self.connection = connection
         self.knownSessions = knownSessions
         self.sentAtSecs = createdAtSecs
@@ -133,6 +146,7 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     public var stateLabel: String { stateLabel(nowSecs: sentAtSecs) }
 
     public func stateLabel(nowSecs: UInt64, sessionsListed: Bool = true, candidateListed: Bool = false) -> String {
+        if launchID != nil { return isFailed ? "Launch unconfirmed" : "Waiting for receipt" }
         guard isFailed else { return "Queued" }
         guard mayStillStart else { return "Couldn't start" }
         if failureCause == .unconfirmed { return "Launch unconfirmed" }
@@ -161,8 +175,12 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
             parts.append(project)
         }
         switch phase {
+        case .queued where launchID != nil:
+            parts.append("Waiting for receipt")
         case .queued:
             parts.append(isSlow(nowSecs: nowSecs) ? "Queued · taking longer than usual" : "Queued")
+        case .failed where launchID != nil:
+            parts.append("Launch unconfirmed · check the receipt on this Mac")
         case .failed where mayStillStart && candidateListed:
             parts.append("No answer yet · a listed session may be this one")
         case .failed where mayStillStart && !awaitsSession(nowSecs: nowSecs, sessionsListed: sessionsListed):
@@ -286,6 +304,32 @@ public struct PendingDispatchLedger: Equatable, Sendable {
     /// The sessions drawn as a failed queued row (`hostIdentity`).
     public var hiddenTasks: Set<String> { Set(hidden.keys) }
 
+    /// Bind the prompt to the host that advertised receipt support. A task with
+    /// the same prompt cannot confirm a launch when the host tracks its ID.
+    public mutating func beginLaunch(_ id: String, on host: String) -> PendingDispatch? {
+        guard !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              let index = pending.firstIndex(where: { $0.id == id }),
+              !pending[index].isFailed, pending[index].launchID == nil,
+              pending[index].route != nil, pending[index].provider == nil,
+              pending[index].hostId.map({ $0.utf8.elementsEqual(host.utf8) }) ?? true else { return nil }
+        if let guess = pending[index].linkedTask, aliases[guess] == id { aliases[guess] = nil }
+        pending[index].linkedTask = nil
+        pending[index].hostId = host
+        pending[index].launchID = UUID().uuidString.lowercased().replacingOccurrences(of: "-", with: "")
+        return pending[index]
+    }
+
+    /// A lookup or start may outlive its row while waiting for the host or disk.
+    public func hasQueuedLaunch(_ id: String, launchID: String) -> Bool {
+        pending.contains { $0.id == id && $0.launchID == launchID && !$0.isFailed }
+    }
+
+    /// Only a refusal before the first write can release this ID for a new attempt.
+    public mutating func releaseUnsentLaunch(_ id: String, launchID: String) {
+        guard let index = pending.firstIndex(where: { $0.id == id && $0.launchID == launchID }) else { return }
+        pending[index].launchID = nil
+    }
+
     public mutating func enqueue(_ dispatch: PendingDispatch) {
         pending.removeAll { $0.id == dispatch.id }
         pending.insert(dispatch, at: 0)
@@ -374,6 +418,10 @@ public struct PendingDispatchLedger: Equatable, Sendable {
     /// not current). None of them can be the retry's session.
     public mutating func requeue(_ id: String, nowSecs: UInt64, knownSessions: Set<String>? = nil) -> PendingDispatch? {
         guard let index = pending.firstIndex(where: { $0.id == id }), pending[index].isFailed else { return nil }
+        if pending[index].launchID != nil {
+            pending[index].phase = .queued
+            return pending[index]
+        }
         // The attempt that went unanswered may still open its own session.
         if pending[index].mayStillStart { addGhost(pending[index]) }
         pending[index].phase = .queued
@@ -416,10 +464,14 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         pending.removeAll(where: gone)
     }
 
-    /// Drops rows that were not sent on `connection` and are older than
-    /// `otherConnectionKeptSecs`: nothing lists them, so nothing else could clear them.
+    /// A local launch receipt belongs to its original host until resolved or dismissed.
+    /// Keep the retention period for other disconnected queues.
     public mutating func dropStale(nowSecs: UInt64, connection: String) {
-        removeAll { $0.connection != connection && $0.sentAtSecs + Self.otherConnectionKeptSecs < nowSecs }
+        removeAll { row in
+            if row.launchID != nil, row.connection?.hasPrefix(RelayConnectionMode.localKeyPrefix) == true { return false }
+            return row.connection != connection && nowSecs > row.sentAtSecs
+                && nowSecs - row.sentAtSecs > Self.otherConnectionKeptSecs
+        }
     }
 
     /// Brings the ledger up to date with `tasks`, the sessions listed on `scope`:
@@ -623,7 +675,7 @@ public struct PendingDispatchLedger: Equatable, Sendable {
     /// that did not record the sessions listed at its send, created no earlier than
     /// `matchSlackSecs` before it and inside its window by this Mac's clock.
     static func matches(_ row: PendingDispatch, _ task: TaskRecord, key: String, scope: Scope) -> Bool {
-        guard couldOwn(row, task, key: key, scope: scope) else { return false }
+        guard row.launchID == nil, couldOwn(row, task, key: key, scope: scope) else { return false }
         guard row.knownSessions == nil else { return true }
         guard task.createdAtSecs + matchSlackSecs >= row.sentAtSecs else { return false }
         return !row.isFailed || task.createdAtSecs <= row.sentAtSecs + PendingDispatch.lateSessionWindowSecs
