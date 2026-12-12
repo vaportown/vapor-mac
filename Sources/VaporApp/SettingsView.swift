@@ -54,6 +54,11 @@ struct SettingsView: View {
                         VaporHairline()
                     }
 
+                    if store.offersLocalSystemReadings {
+                        LocalSystemReadingsSection(visible: store.isMainWindowOpen)
+                        VaporHairline()
+                    }
+
                     VStack(alignment: .leading, spacing: 8) {
                         Text("APPEARANCE")
                             .font(VaporFont.regular(10))
