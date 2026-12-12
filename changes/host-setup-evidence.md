@@ -1,1 +1,0 @@
-- Welcome, Home and General settings show why local harnesses need attention. When a custom host disconnects, setup offers Reconnect.
