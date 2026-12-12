@@ -111,21 +111,24 @@ final class SessionApprovalModel {
         if let reply { witnessed = reply; uncertain = false }
     }
 
-    func change(_ enabled: Bool, while isCurrent: () -> Bool) async {
-        guard let mount, let old = status, old.mayToggle, old.subject == mount.subject,
-              enabled != old.enabled, !sending, isCurrent(), !Task.isCancelled else { return }
+    func change(_ enabled: Bool, from displayed: SessionApprovalStatus, while isCurrent: () -> Bool) async {
+        // A read can finish while a tap waits for its task to run.
+        guard let mount, status == displayed, witnessed == displayed, displayed.mayToggle,
+              displayed.subject == mount.subject, enabled != displayed.enabled,
+              !sending, isCurrent(), !Task.isCancelled else { return }
         let epoch = generation
         latestRead = nil
         sending = true
         uncertain = false
-        let change = Change(subject: mount.subject, instance: old.instance, seenRevision: old.revision, enabled: enabled)
+        let change = Change(subject: displayed.subject, instance: displayed.instance,
+                            seenRevision: displayed.revision, enabled: enabled)
         let data = try? await run(["sessions", "approve", "set", "--stdin"], JSONEncoder().encode(change), .defaultLocal)
         guard epoch == generation else { return }
         sending = false
         guard isCurrent(), !Task.isCancelled else { status = nil; return }
         guard let data, let reply = SessionApprovalStatus.read(data, for: mount.subject),
-              reply.instance == old.instance, reply.enabled == enabled, old.revision < .max,
-              reply.revision == old.revision + 1 else {
+              reply.instance == displayed.instance, reply.enabled == enabled, displayed.revision < .max,
+              reply.revision == displayed.revision + 1 else {
             status = nil
             uncertain = true
             return
@@ -159,8 +162,8 @@ struct SessionApprovalControl: View {
             if let status = model.status, phase == .active {
                 let enabled = Binding(get: { status.enabled }, set: { (enabled: Bool) in
                     guard phase == .active, current() else { return }
-                    changeTask = Task {
-                        await model.change(enabled, while: { phase == .active && current() })
+                    changeTask = Task { [status] in
+                        await model.change(enabled, from: status, while: { phase == .active && current() })
                         refresh += 1
                     }
                 })

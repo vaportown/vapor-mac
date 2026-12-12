@@ -18,11 +18,12 @@ final class SessionApprovalControlTests: XCTestCase {
     private let subject = SessionApprovalSubject(hostID: "desk", taskID: "task-3", createdAtSecs: 17, sessionID: "wrapper-1")
     private var mount: SessionApprovalMount { .init(subject: subject, pid: 1024) }
 
-    private func response(revision: Int, enabled: Bool, applied: Bool, session: String = "wrapper-1") throws -> Data {
+    private func response(revision: Int, enabled: Bool, applied: Bool, session: String = "wrapper-1",
+                          instance: String = String(repeating: "b", count: 32), permissions: String = "off") throws -> Data {
         try JSONSerialization.data(withJSONObject: [
             "subject": ["host_id": "desk", "task_id": "task-3", "created_at_secs": 17, "session_id": session],
-            "instance": String(repeating: "b", count: 32), "revision": revision, "enabled": enabled, "applied": applied,
-            "limits": ["permissions": "off", "launch_questions": true, "transient_retries": false]
+            "instance": instance, "revision": revision, "enabled": enabled, "applied": applied,
+            "limits": ["permissions": permissions, "launch_questions": true, "transient_retries": false]
         ])
     }
 
@@ -59,9 +60,9 @@ final class SessionApprovalControlTests: XCTestCase {
         model.attach(mount)
         await model.read(while: { true })
         XCTAssertEqual(model.status?.limits.permissions, .off)
-        await model.change(false, while: { true })
+        await model.change(false, from: try XCTUnwrap(model.status), while: { true })
         XCTAssertEqual(model.status?.applied, false)
-        await model.change(true, while: { true })
+        await model.change(true, from: try XCTUnwrap(model.status), while: { true })
         await model.read(while: { true })
         XCTAssertEqual(model.status?.applied, true)
         XCTAssertEqual(model.status?.enabled, false)
@@ -91,14 +92,54 @@ final class SessionApprovalControlTests: XCTestCase {
         model.attach(mount)
         delayed.next = initial
         await model.read(while: { true })
-        await model.change(false, while: { false })
+        await model.change(false, from: try XCTUnwrap(model.status), while: { false })
         XCTAssertEqual(sends, 0)
-        await model.change(false, while: { true })
+        await model.change(false, from: try XCTUnwrap(model.status), while: { true })
         XCTAssertTrue(model.uncertain)
         XCTAssertNil(model.status)
         await model.read(while: { true })
         XCTAssertFalse(model.uncertain)
         XCTAssertEqual(sends, 1)
+    }
+
+    func testDelayedToggleRequiresTheStatusSeenAtTheTap() async throws {
+        let original = String(repeating: "b", count: 32)
+        let replacement = String(repeating: "c", count: 32)
+        let updates = [(3, original, "off"), (1, replacement, "off"), (1, original, "auto"), (1, replacement, "auto")]
+        for (revision, instance, permissions) in updates {
+            let initial = try response(revision: 1, enabled: false, applied: true)
+            let newer = try response(revision: revision, enabled: false, applied: true,
+                                     instance: instance, permissions: permissions)
+            let applied = try response(revision: revision + 1, enabled: true, applied: true,
+                                       instance: instance, permissions: permissions)
+            var reads = [initial, newer]
+            var writes: [Data] = []
+            let model = SessionApprovalModel { args, input, _ in
+                if args[2] == "read" { return reads.removeFirst() }
+                writes.append(input)
+                return applied
+            }
+            model.attach(mount)
+            await model.read(while: { true })
+            let displayed = try XCTUnwrap(model.status)
+
+            // A status read completes between pressing the control and running its task.
+            await model.read(while: { true })
+            let fresh = try XCTUnwrap(model.status)
+            XCTAssertEqual(displayed.enabled, fresh.enabled)
+            XCTAssertNotEqual(displayed, fresh)
+            await model.change(!displayed.enabled, from: displayed, while: { true })
+            XCTAssertTrue(writes.isEmpty, "A delayed tap must not use a replacement status")
+            XCTAssertEqual(model.status, fresh)
+
+            await model.change(!fresh.enabled, from: fresh, while: { true })
+            XCTAssertEqual(writes.count, 1)
+            let request = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(writes.first)) as? [String: Any])
+            XCTAssertEqual(request["instance"] as? String, instance)
+            XCTAssertEqual(request["seen_revision"] as? Int, revision)
+            XCTAssertEqual(request["enabled"] as? Bool, true)
+            XCTAssertEqual(model.status?.enabled, true)
+        }
     }
 
     func testMountedSessionSwitchUsesTheWitnessedStateAndSubmitsOnePersonChange() async throws {
@@ -147,9 +188,9 @@ final class SessionApprovalControlTests: XCTestCase {
         }
         model.attach(mount)
         await model.read(while: { true })
-        await model.change(true, while: { true })
+        await model.change(true, from: try XCTUnwrap(model.status), while: { true })
         XCTAssertEqual(model.status?.applied, false)
-        await model.change(false, while: { true })
+        await model.change(false, from: try XCTUnwrap(model.status), while: { true })
         XCTAssertEqual(submissions, [2, 3])
         XCTAssertEqual(model.status?.revision, 4)
         await model.read(while: { true })
