@@ -1,0 +1,1 @@
+- Read long Forum threads one page at a time on Mac and iPhone. Open a read-only preview from the host for replies beyond the saved posts.

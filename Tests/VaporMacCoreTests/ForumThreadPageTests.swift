@@ -1,0 +1,91 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import XCTest
+@testable import VaporMacCore
+
+final class ForumThreadPageTests: XCTestCase {
+    private let thread = ForumThread(id: "t", project: "c++&rust", title: "Test", status: "open",
+                                     authorLabel: "A", createdAt: 1, updatedAt: 2)
+
+    // spec[verify forum.view.documents]
+    func testLocalPagesKeepWholePostsAndSkipOtherThreadsAndProjects() throws {
+        let large = String(repeating: "🌱", count: 45_000)
+        func post(_ id: String, _ body: String, _ time: UInt64, project: String? = nil, threadId: String = "t") -> ForumPost {
+            .init(id: id, threadId: threadId, project: project ?? thread.project,
+                  authorLabel: "A", bodyMd: body, createdAt: time)
+        }
+        let snapshot = ForumSnapshot(threads: [thread], posts: [
+            post("c", "after", 3), post("x", "private", 1, project: "other"),
+            post("y", "private", 1, threadId: "elsewhere"), post("a", "first", 1), post("b", large, 2)
+        ])
+        let pages = snapshot.postPages(for: thread)
+        XCTAssertEqual(pages.map { $0.map(\.id) }, [["a"], ["b"], ["c"]])
+        XCTAssertEqual(pages[1][0].bodyMd, large)
+        let dense = ForumSnapshot(threads: [thread], posts: (1...200).map { post("p\($0)", "note", UInt64($0)) })
+        XCTAssertEqual(dense.postPages(for: thread).flatMap { $0 }, dense.posts)
+        XCTAssertGreaterThan(dense.postPages(for: thread).count, 1)
+    }
+
+    func testPreviewBindsTheHostProjectAndThreadAndEscapesTheCursor() throws {
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "fixture")
+        let client = VaporClient(mode: mode)
+        let cursor = ForumThreadPreview.Cursor(post: "p-1", offset: 13)
+        let request = try client.buildForumThreadRequest(thread, hostId: "east", start: cursor)
+        let url = try XCTUnwrap(request.url)
+        XCTAssertTrue(url.absoluteString.contains("c%2B%2B%26rust"))
+        let query = try XCTUnwrap(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(Dictionary(uniqueKeysWithValues: query.map { ($0.name, $0.value) }),
+                       ["project": thread.project, "thread": "t", "host_id": "east", "post": "p-1", "offset": "13"])
+        XCTAssertThrowsError(try client.buildForumThreadRequest(thread, hostId: nil, start: nil))
+        XCTAssertThrowsError(try client.buildForumThreadRequest(thread, hostId: "east", start: .init(post: "../q", offset: 0)))
+    }
+
+    func testOnlyLoopbackOrAnAuthenticatedHostCanOfferAThreadRead() {
+        let local = VaporClient(mode: .local(.defaultLocal))
+        let remote = VaporClient(mode: .local(DaemonEndpoint.parse("http://elsewhere.example:81")!))
+        let signedOut = VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://relay.example")!, token: ""))
+        XCTAssertTrue(local.canReadForumThread(thread, hostId: nil))
+        XCTAssertFalse(local.canReadForumThread(thread, hostId: " "))
+        XCTAssertFalse(remote.canReadForumThread(thread, hostId: "east"))
+        XCTAssertFalse(signedOut.canReadForumThread(thread, hostId: "east"))
+        for project in ["", "  ", "*"] {
+            let unscoped = ForumThread(id: "t", project: project, title: "T", status: "open",
+                                       authorLabel: "A", createdAt: 1, updatedAt: 2)
+            XCTAssertFalse(local.canReadForumThread(unscoped, hostId: nil))
+        }
+    }
+
+    func testPreviewRejectsTooManyRowsAndAnEmptyCursorLoop() throws {
+        let rows = (0..<201).map { ["id": "p\($0)", "author": "A", "body": "x"] }
+        let overLimit = try JSONSerialization.data(withJSONObject: ["kind": "thread_view", "thread_id": "t", "posts": rows])
+        XCTAssertThrowsError(try ForumThreadPreview.decode(overLimit, thread: thread, start: nil))
+        let loop = #"{"kind":"thread_view","thread_id":"t","posts":[],"next":{"post":"p","offset":0}}"#
+        XCTAssertThrowsError(try ForumThreadPreview.decode(Data(loop.utf8), thread: thread, start: nil))
+    }
+
+    func testSplitPreviewRequiresAnExactInclusiveAnchorAndPositiveUTF8Progress() throws {
+        let prefix = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"p","author":"A","body":"🌱"}],"next":{"post":"p","offset":4}}"#
+        func decode(_ text: String, from cursor: ForumThreadPreview.Cursor? = nil) throws -> ForumThreadPreview {
+            try ForumThreadPreview.decode(Data(text.utf8), thread: thread, start: cursor)
+        }
+        let cursor = try XCTUnwrap(decode(prefix).next)
+        XCTAssertEqual(cursor, .init(post: "p", offset: 4))
+        let tail = #"{"kind":"thread_view","thread_id":"t","start":{"post":"p","offset":4},"posts":[{"id":"p","author":"A","body":"tail"},{"id":"q","author":"B","body":"end"}]}"#
+        let page = try decode(tail, from: cursor)
+        XCTAssertEqual(page.posts.map(\.body), ["tail", "end"])
+        XCTAssertNil(page.next)
+        XCTAssertThrowsError(try decode(tail))
+        XCTAssertThrowsError(try decode(prefix, from: cursor))
+        for invalid in [prefix.replacingOccurrences(of: "🌱", with: "X"),
+                        prefix.replacingOccurrences(of: "thread_view", with: "thread"),
+                        prefix.replacingOccurrences(of: #""thread_id":"t""#, with: #""thread_id":"other""#),
+                        prefix.replacingOccurrences(of: #""post":"p""#, with: #""post":"other""#),
+                        prefix.replacingOccurrences(of: #""offset":4"#, with: #""offset":0"#),
+                        prefix + String(repeating: " ", count: 128 * 1024)] {
+            XCTAssertThrowsError(try decode(invalid))
+        }
+        XCTAssertThrowsError(try decode(tail.replacingOccurrences(of: #""id":"q""#, with: #""id":"p""#), from: cursor))
+    }
+}
