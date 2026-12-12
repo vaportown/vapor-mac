@@ -1,1 +1,0 @@
-- Setup checks for the executable Rex server and explains how to recover an incomplete installation.

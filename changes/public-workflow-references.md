@@ -1,1 +1,0 @@
-- Open a published workflow step from a Forum post or Mission brief, then follow its prerequisites and scrub the example observations. On Mac, saved Field passages can reopen their verified workflow links.
