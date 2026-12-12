@@ -631,7 +631,6 @@ struct NewSessionView: View {
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
     @State private var availableHeight: CGFloat = 540
-    @State private var scroll = VaporScrollController()
 
     private var editorHeight: CGFloat? {
         guard store.expandedPrompt else { return nil }
@@ -641,7 +640,9 @@ struct NewSessionView: View {
     }
 
     var body: some View {
-        VaporSmoothScrollView(controller: scroll) {
+        // Show the editor when changing modes. Late history rows must not move it
+        // above the viewport or undo a deliberate scroll into history.
+        VaporSmoothScrollView(scrollToTopTrigger: store.expandedPrompt ? 1 : 0, keepsTopVisible: true) {
             VStack(alignment: .leading, spacing: 14) {
                 if !store.expandedPrompt, store.state.filteredAccounts.isEmpty {
                     noAccounts
@@ -678,12 +679,6 @@ struct NewSessionView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
-        .task(id: store.expandedPrompt) {
-            // The history list below the editor can stretch past the viewport.
-            // Opening or collapsing the document must reveal its prompt first.
-            await Task.yield()
-            if !Task.isCancelled { scroll.scrollToTop(animated: false) }
-        }
     }
 
     private var noAccounts: some View {

@@ -38,6 +38,7 @@ private struct VaporScrollDocument<Content: View>: View {
     let content: Content
     let relay: VaporScrollHeightRelay
     let environment: EnvironmentValues
+    var keepsTopVisible = false
 
     #if os(iOS)
     // The child UIHostingController owns the accessibility state of its document.
@@ -45,6 +46,18 @@ private struct VaporScrollDocument<Content: View>: View {
     #endif
 
     var body: some View {
+        #if os(macOS)
+        if keepsTopVisible {
+            TopAlignedDocument { measuredContent }
+        } else {
+            measuredContent
+        }
+        #else
+        measuredContent
+        #endif
+    }
+
+    private var measuredContent: some View {
         content
             #if os(iOS)
             .environment(\.accessibilityEnabled, documentAccessibilityEnabled)
@@ -116,15 +129,38 @@ public final class VaporOverlayScroller: NSScroller {
     }
 }
 
+/// AppKit can give SwiftUI the previous document height for one frame as rows
+/// arrive. Place the content at the top during that pass. The height reader stays
+/// inside this layout so the scroll view can measure the full document next.
+private struct TopAlignedDocument: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        var size = CGSize.zero
+        for child in subviews {
+            let fitted = child.sizeThatFits(proposal)
+            size.width = max(size.width, fitted.width)
+            size.height = max(size.height, fitted.height)
+        }
+        if let height = proposal.height { size.height = min(size.height, height) }
+        return size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for child in subviews {
+            child.place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+        }
+    }
+}
+
 private final class VaporHostingScrollView<Content: View>: NSScrollView {
     private let hostingController: NSHostingController<VaporScrollDocument<Content>>
     private var hostingView: NSView { hostingController.view }
     private var lastScrollResetToken: Int = 0
     private let heightRelay = VaporScrollHeightRelay()
 
-    init(rootView: Content, environment: EnvironmentValues) {
+    init(rootView: Content, environment: EnvironmentValues, keepsTopVisible: Bool) {
         self.hostingController = NSHostingController(
-            rootView: VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment)
+            rootView: VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment,
+                                          keepsTopVisible: keepsTopVisible)
         )
         super.init(frame: .zero)
         heightRelay.onChange = { [weak self] in
@@ -165,8 +201,9 @@ private final class VaporHostingScrollView<Content: View>: NSScrollView {
         set { super.scrollerStyle = .overlay }
     }
 
-    func update(rootView: Content, scrollToTopTrigger: Int, environment: EnvironmentValues) {
-        hostingController.rootView = VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment)
+    func update(rootView: Content, scrollToTopTrigger: Int, environment: EnvironmentValues, keepsTopVisible: Bool) {
+        hostingController.rootView = VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment,
+                                                        keepsTopVisible: keepsTopVisible)
         // Measured in the layout pass, as on iOS, and never here: this runs inside the
         // outer SwiftUI update, and a document measured from inside it did not present
         // the rows that update added (a search cleared left them blank).
@@ -441,30 +478,35 @@ public final class VaporScrollController {
 public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
     public var scrollToTopTrigger: Int
     public var controller: VaporScrollController?
+    private let keepsTopVisible: Bool
     @ViewBuilder public let content: () -> Content
 
     public init(
         scrollToTopTrigger: Int = 0,
         controller: VaporScrollController? = nil,
+        keepsTopVisible: Bool = false,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.scrollToTopTrigger = scrollToTopTrigger
         self.controller = controller
+        self.keepsTopVisible = keepsTopVisible
         self.content = content
     }
 
     public func makeNSView(context: Context) -> NSScrollView {
         let root = content()
-        let scrollView = VaporHostingScrollView(rootView: root, environment: context.environment)
+        let scrollView = VaporHostingScrollView(rootView: root, environment: context.environment, keepsTopVisible: keepsTopVisible)
         controller?.scrollView = scrollView
-        scrollView.update(rootView: root, scrollToTopTrigger: scrollToTopTrigger, environment: context.environment)
+        scrollView.update(rootView: root, scrollToTopTrigger: scrollToTopTrigger,
+                          environment: context.environment, keepsTopVisible: keepsTopVisible)
         return scrollView
     }
 
     public func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let scrollView = nsView as? VaporHostingScrollView<Content> else { return }
         controller?.scrollView = scrollView
-        scrollView.update(rootView: content(), scrollToTopTrigger: scrollToTopTrigger, environment: context.environment)
+        scrollView.update(rootView: content(), scrollToTopTrigger: scrollToTopTrigger,
+                          environment: context.environment, keepsTopVisible: keepsTopVisible)
     }
 }
 #elseif os(iOS)
