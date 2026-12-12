@@ -489,16 +489,30 @@ public struct VaporClient: Sendable {
 
     /// Negotiate before sending a prompt. A failed read is always safe to retry manually.
     public func routeForDispatch(_ selection: SessionModelPreference, hostId: String?) async throws -> SessionModelPreference? {
+        try await prepareDispatch(selection, hostId: hostId).route
+    }
+
+    /// Use the same metadata response for the model and the identity of the local launch host.
+    public func prepareDispatch(_ selection: SessionModelPreference, hostId: String?) async throws
+        -> (route: SessionModelPreference?, receiptHost: String?) {
         if mode.isCloudRelay, hostId == nil {
             // “All Macs” lets the relay place a normal automatic session. An explicit
             // request needs one identity for both capability discovery and the write.
             guard selection == SessionModelPreference() else {
                 throw VaporClientError.httpError(statusCode: 422, message: "Choose a Mac host for this model selection.")
             }
-            return nil
+            return (nil, nil)
         }
         let features = try await fetchFeatures(hostId: hostId)
-        return try selection.dispatchRoute(features: features)
+        let route = try selection.dispatchRoute(features: features)
+        guard case .local(let endpoint) = mode, endpoint == .defaultLocal,
+              features?.features.contains("local-dispatch-receipts-v1") == true else { return (route, nil) }
+        guard route != nil, let host = features?.host,
+              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              hostId.map({ $0.utf8.elementsEqual(host.utf8) }) ?? true else {
+            throw VaporClientError.invalidResponse
+        }
+        return (route, host)
     }
 
     public func fetchHosts() async throws -> [HostSummary] {

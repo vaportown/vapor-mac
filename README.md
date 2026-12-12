@@ -176,6 +176,8 @@ Dictation runs on the device and works offline. If the device has no speech mode
 
 Press `⌘⇧V` from any macOS app to open the menu bar composer, pick Claude Code, Codex, or Antigravity, and send a prompt into a tiled Rex pane on the harness with the most headroom. The same menu displays live 5-hour and weekly quota meters, reset countdowns, active session counts, and an attention badge for sessions waiting on you.
 
+If a launch loses its reply, choose **Check launch** on the Mac that sent it. Vapor asks the host for the original session without opening another pane. This action appears for local model launches on hosts that support launch receipts.
+
 ### Does Vapor for Mac require macOS Accessibility permissions or Electron?
 
 No. `Vapor.app` is a native AppKit and SwiftUI application on Apple silicon (macOS 14+) with 120 Hz layer-backed scrolling, and the `⌘⇧V` global shortcut works without macOS Accessibility permissions.

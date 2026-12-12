@@ -51,7 +51,7 @@ struct PendingDispatchDetailView: View {
                     .frame(width: 14, height: 15)
                 LiveClock(store: store) { now in
                     HStack(spacing: 7) {
-                        Text(pending.isSlow(nowSecs: now)
+                        Text(pending.launchID == nil && pending.isSlow(nowSecs: now)
                              ? "Queued, taking longer than usual"
                              : pending.stateLabel(nowSecs: now, sessionsListed: store.sessionsCurrent,
                                                   candidateListed: store.candidateListed(pending)))
@@ -113,6 +113,7 @@ struct PendingDispatchDetailView: View {
     private func knownLine(nowSecs: UInt64) -> String {
         let service = store.daemonServiceName
         let local = store.connectionMode.isLocalLoopback
+        if let launchHelp = pending.launchHelp { return launchHelp }
         switch pending.failureCause {
         case nil:
             guard pending.isSlow(nowSecs: nowSecs) else { return "Sent. Vapor is opening a pane in Rex." }
@@ -146,7 +147,7 @@ struct PendingDispatchDetailView: View {
 
     private var actions: some View {
         MainFlowLayout(spacing: 8, lineSpacing: 8) {
-            Button("Retry") {
+            Button(pending.retryLabel) {
                 Task { await store.retryDispatch(pending.id) }
             }
             .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))

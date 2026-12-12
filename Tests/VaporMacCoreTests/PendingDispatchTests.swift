@@ -42,6 +42,97 @@ final class PendingDispatchTests: XCTestCase {
         )
     }
 
+    func testAPersistedLaunchCannotBeMatchedOrRetriedByPromptAfterRestart() throws {
+        let original = PendingDispatch(id: "row", prompt: "same", composerText: "same", project: "vapor",
+                                       provider: nil, route: .init(), hostId: "studio", connection: testConnection,
+                                       knownSessions: [], createdAtSecs: 1000)
+        let data = try PendingDispatchFile.encode([original])
+        var document = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var rows = try XCTUnwrap(document["rows"] as? [[String: Any]])
+        let key = "0123456789abcdef0123456789abcdef"
+        rows[0]["launch_id"] = key
+        document["rows"] = rows
+        let decoded = try XCTUnwrap(PendingDispatchFile.decode(JSONSerialization.data(withJSONObject: document)))
+        var ledger = PendingDispatchLedger()
+        ledger.restore(decoded, interruptedMessage: "closed")
+        let saved = try PendingDispatchFile.encode(ledger.unsettled)
+        XCTAssertTrue(String(decoding: saved, as: UTF8.self).contains(key))
+        let other = task("unrelated", prompt: "same", host: "studio")
+        ledger.reconcile(tasks: [other])
+        XCTAssertEqual(ledger.pending.first?.id, original.id)
+        XCTAssertEqual(ledger.rowKey(for: other), "studio:unrelated")
+        XCTAssertEqual(ledger.pending.first?.stateLabel, "Launch unconfirmed")
+        XCTAssertTrue(ledger.pending.first?.launchHelp?.contains("never opens another pane") == true)
+        XCTAssertNil(original.launchHelp)
+        let check = try XCTUnwrap(ledger.requeue("row", nowSecs: 5000))
+        XCTAssertEqual(check.sentAtSecs, original.sentAtSecs)
+        XCTAssertEqual(check.stateLabel, "Waiting for receipt")
+        XCTAssertEqual(check.launchHelp, "Vapor is waiting for the launch receipt from this Mac.")
+        XCTAssertEqual(check.metaLine(nowSecs: 5001), "vapor · Waiting for receipt")
+        ledger.reconcile(tasks: [other])
+        XCTAssertEqual(ledger.visible(selectedHostId: "studio", connection: testConnection).first?.id, original.id)
+    }
+
+    func testAnUnconfirmedLocalLaunchSurvivesAWeekOnAnotherConnection() throws {
+        let row = PendingDispatch(id: "dispatch-row", prompt: "guide", composerText: "draft",
+                                  project: "vapor", provider: nil, route: .init(), hostId: "studio",
+                                  connection: testConnection, knownSessions: [], createdAtSecs: 1000)
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(row)
+        let key = try XCTUnwrap(ledger.beginLaunch(row.id, on: "studio")?.launchID)
+        XCTAssertTrue(ledger.hasQueuedLaunch(row.id, launchID: key))
+        XCTAssertFalse(ledger.hasQueuedLaunch(row.id, launchID: "stale"))
+        ledger.fail(row.id, message: "unconfirmed", cause: .unconfirmed)
+        XCTAssertFalse(ledger.hasQueuedLaunch(row.id, launchID: key))
+        ledger.dropStale(nowSecs: 1001 + 8 * 86_400, connection: "relay:another")
+        XCTAssertEqual(ledger.pending.first?.launchID, key)
+        XCTAssertEqual(ledger.pending.first?.composerText, "draft")
+        XCTAssertEqual(ledger.requeue(row.id, nowSecs: 1_000_000)?.retryLabel, "Check launch")
+        XCTAssertTrue(ledger.hasQueuedLaunch(row.id, launchID: key))
+        ledger.remove(row.id)
+        XCTAssertFalse(ledger.hasQueuedLaunch(row.id, launchID: key))
+        XCTAssertTrue(ledger.pending.isEmpty)
+    }
+
+    func testAnOlderSavePreservesTheLaunchWhenItDropsUnknownFields() throws {
+        let shot = ComposerAttachment(id: "shot", kind: .image, path: "/images/one.png", displayName: "one.png")
+        let original = PendingDispatch(id: "dispatch-local", prompt: "same", composerText: "draft", attachments: [shot],
+                                       project: "vapor", provider: nil, route: .init(), hostId: "studio",
+                                       connection: testConnection, knownSessions: [], createdAtSecs: 1000)
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(original)
+        let sent = try XCTUnwrap(ledger.beginLaunch(original.id, on: "studio"))
+        let key = try XCTUnwrap(sent.launchID)
+        let data = try PendingDispatchFile.encode([sent])
+        var document = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        var rows = try XCTUnwrap(document["rows"] as? [[String: Any]])
+        let wireID = try XCTUnwrap(rows[0]["id"] as? String)
+        XCTAssertTrue(wireID.hasPrefix("dispatch-receipt-v1:"))
+        for badID in [wireID.replacingOccurrences(of: key, with: String(repeating: "f", count: 32)),
+                      "dispatch-receipt-v1:broken", "dispatch-receipt-v1::row"] {
+            var damaged = rows[0]
+            damaged["id"] = badID
+            document["rows"] = [damaged]
+            let decoded = try XCTUnwrap(PendingDispatchFile.decodeCounting(JSONSerialization.data(withJSONObject: document)))
+            XCTAssertTrue(decoded.rows.isEmpty)
+            XCTAssertEqual(decoded.skipped, 1)
+        }
+        // The prior app saves known fields, including the opaque row ID.
+        rows[0].removeValue(forKey: "launch_id")
+        document["rows"] = rows
+        let oldSave = try JSONSerialization.data(withJSONObject: document)
+        let restored = try XCTUnwrap(PendingDispatchFile.decode(oldSave))
+        XCTAssertEqual(restored, [sent])
+        var restarted = PendingDispatchLedger()
+        restarted.restore(restored, interruptedMessage: "closed")
+        XCTAssertEqual(restarted.pending.first?.retryLabel, "Check launch")
+        let check = try XCTUnwrap(restarted.requeue(original.id, nowSecs: 3000))
+        XCTAssertEqual(check.launchID, key)
+        XCTAssertEqual(check.sentAtSecs, sent.sentAtSecs)
+        XCTAssertEqual(check.attachments, [shot])
+        XCTAssertEqual(PendingDispatchFile.decode(try PendingDispatchFile.encode([check])), [sent])
+    }
+
     func testEnqueueListsNewestFirstAndShowsQueued() {
         var ledger = PendingDispatchLedger()
         ledger.enqueue(queued("first", at: 1))
