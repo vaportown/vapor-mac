@@ -5,8 +5,9 @@ import Foundation
 import XCTest
 @testable import VaporMacCore
 
+// Linux XCTest sends this case to the main actor. Each test owns its mutable state.
 @MainActor
-final class ReviewedLocatorImportTests: XCTestCase {
+final class ReviewedLocatorImportTests: XCTestCase, @unchecked Sendable {
     private let owner = Data([1])
 
     private func file(host: String) throws -> Data {
