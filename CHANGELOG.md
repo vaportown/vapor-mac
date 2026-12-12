@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.26
+
+- Dictate a new prompt while an earlier request finishes. If the earlier request fails, its prompt stays in the session list for you to edit later.
+- Mac setup installs Vapor 0.7.24 to receive attachments from a paired iPhone.
+- Open Needs You from the Mac menu to review the host’s current requests, choose an offered answer and confirm it. An answer made on another device appears in the same request. If a reply is lost, check the host before retrying.
+
 ## 0.14.25
 
 - Choose Check launch on a Mac that supports launch receipts to find the original session after a lost reply. Checking never opens another Rex pane.

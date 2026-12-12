@@ -1,1 +1,0 @@
-- Open Needs You from the Mac menu to review the host’s current requests, choose an offered answer and confirm it. An answer made on another device appears in the same request. If a reply is lost, check the host before retrying.
