@@ -6,6 +6,20 @@ import VaporMacCore
 
 @MainActor
 enum NativeModelDispatch {
+    enum StartError: LocalizedError, Equatable {
+        case insideSession
+        case unconfirmed
+
+        var errorDescription: String? {
+            switch self {
+            case .insideSession:
+                return "Vapor opened from a session. Quit Vapor, reopen it from Applications, and retry."
+            case .unconfirmed:
+                return "The Vapor CLI could not confirm the launch. Check the session list before sending again."
+            }
+        }
+    }
+
     static func start(_ request: DispatchRequest, route: SessionModelPreference, endpoint: DaemonEndpoint,
                       run: ForumSessionTarget.CLIRunner = CloudHostLinker.runModelCLI) async throws -> DispatchResponse {
         guard endpoint == .defaultLocal, request.provider == nil else {
@@ -18,8 +32,9 @@ enum NativeModelDispatch {
         if let cwd = request.cwd { args += ["--cwd", cwd] }
         if let host = request.hostId { args += ["--host", host] }
         let data = try await run(args, Data(request.prompt.utf8), endpoint)
-        guard let result = try? JSONDecoder().decode(DispatchResponse.self, from: data) else {
-            throw VaporClientError.requestTimedOut(.localDaemon)
+        guard let result = try? JSONDecoder().decode(DispatchResponse.self, from: data),
+              result.confirmsLaunch(on: request.hostId) else {
+            throw StartError.unconfirmed
         }
         return result
     }
@@ -27,8 +42,15 @@ enum NativeModelDispatch {
     static func refusal(in data: Data) -> VaporClientError? {
         struct Refusal: Decodable { let status: Int; let error: String }
         guard data.count <= 2048, let reply = try? JSONDecoder().decode(Refusal.self, from: data),
-              reply.status == 422, !reply.error.isEmpty, reply.error.utf8.count <= 256,
+              !reply.error.isEmpty, reply.error.utf8.count <= 256,
               reply.error.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
-        return .httpError(statusCode: 422, message: reply.error)
+        switch reply.status {
+        case 401, 403:
+            return .httpError(statusCode: reply.status, message: "Vapor could not verify permission to start a session. Check the local host in Settings.")
+        case 422:
+            return .httpError(statusCode: 422, message: reply.error)
+        default:
+            return nil
+        }
     }
 }

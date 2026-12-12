@@ -217,7 +217,10 @@ struct OnboardingView: View {
         if let checklist = store.setupChecklist {
             localInstall(checklist)
         } else {
-            heading("Host setup", "Open Vapor on the Mac running your agents to manage its service, Rex, and harnesses.")
+            heading("Host setup", "Manage the Vapor service, Rex, and harnesses on the computer running your agents.")
+            if store.connectionMode.isLocalLoopback, !store.isConnected {
+                SetupServiceActions(store: store)
+            }
         }
     }
 
@@ -228,19 +231,7 @@ struct OnboardingView: View {
             VStack(spacing: 8) {
                 card(done: checklist.serviceReady, title: checklist.serviceReady ? "Vapor service running" : "Vapor service",
                      detail: "vapord picks a harness for each prompt and watches every session.") {
-                    if !store.usesManagedHostEndpoint {
-                        Button("Reconnect") { store.reconnect() }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    } else if store.localDaemonPath != nil {
-                        Button("Start Service") { Task { await store.startLocalDaemon() } }
-                            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                            .disabled(store.isBusy)
-                    } else {
-                        Button("Install in Terminal") { store.installLocalDaemon() }
-                            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                        Button("Recheck") { store.reconnect() }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    }
+                    SetupServiceActions(store: store)
                 }
                 card(done: checklist.rexInstalled, title: rexTitle(installed: checklist.rexInstalled),
                      detail: rexDetail) {
@@ -251,14 +242,14 @@ struct OnboardingView: View {
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
                 card(done: checklist.isDone(.harness), title: checklist.harnesses.title,
-                     detail: checklist.harnesses.detail) {
+                     detail: checklist.harnessDetail) {
                     if checklist.harnesses.needsReview {
                         Button("Open Harnesses") { store.openMainWindow(pane: .pool) }
                             .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                             .accessibilityIdentifier("vapor.setup.reviewHarnesses")
                     } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses {
                         Button(store.accountSyncOperation == nil ? "Find on This Mac" : "Looking…") {
-                            Task { await store.importLocalAccounts() }
+                            Task { await store.findSetupHarnesses() }
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                         .disabled(store.accountSyncOperation != nil)

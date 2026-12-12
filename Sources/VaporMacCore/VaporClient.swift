@@ -101,11 +101,8 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
         }
     }
 
-    /// The Rust transport reports every failure to get an answer as `Unavailable` with one
-    /// of three messages, written in `crates/vapor-app-core/src/network_session.rs` of
-    /// `vaportown/vapor`: "could not connect to configured host", "local daemon
-    /// unavailable", and this one. Only this one means the request was sent and went
-    /// unanswered. A message this app does not know reads as no connection.
+    /// The Rust transport distinguishes a deadline from a failure to connect.
+    /// Once sending starts, a lost or oversized reply leaves the outcome unknown.
     static let nativeTimeoutMessage = "HTTP request timed out"
 
     /// A gateway between this Mac and the daemon gave up waiting (504), or the request
@@ -117,7 +114,12 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
 
     /// Tells a timeout apart from a connection that was never made.
     public static func transportFailure(nativeMessage: String, route: DaemonRoute) -> VaporClientError {
-        nativeMessage.contains(nativeTimeoutMessage) ? .requestTimedOut(route) : .transportUnavailable(route)
+        switch nativeMessage {
+        case "HTTP request failed", "HTTP response interrupted", "HTTP response exceeds byte limit":
+            return .invalidResponse
+        default:
+            return nativeMessage.contains(nativeTimeoutMessage) ? .requestTimedOut(route) : .transportUnavailable(route)
+        }
     }
 
     /// A `URLSession` timeout as the same error case; every other `URLError` is left as it is.
@@ -532,19 +534,24 @@ public struct VaporClient: Sendable {
     }
 
     public func dispatchTask(_ request: DispatchRequest) async throws -> DispatchResponse {
-        if request.route != nil {
-            guard mode.isCloudRelay, request.provider == nil, let host = request.hostId, !host.isEmpty else {
-                throw VaporClientError.invalidURL
+        let reply: DispatchResponse
+        do {
+            if request.route != nil {
+                guard mode.isCloudRelay, request.provider == nil, let host = request.hostId, !host.isEmpty else {
+                    throw VaporClientError.invalidURL
+                }
+                reply = try await sendDecoded(method: "POST", path: "/v2/dispatch", queryItems: hostQuery(host),
+                                              body: JSONEncoder().encode(request))
+            } else {
+                reply = try await sendDecoded(method: "POST", path: "/v1/dispatch", body: JSONEncoder().encode(request))
             }
-            let body = try JSONEncoder().encode(request)
-            do {
-                return try await sendDecoded(method: "POST", path: "/v2/dispatch", queryItems: hostQuery(host), body: body)
-            } catch is DecodingError {
-                // The host accepted the write, but its receipt cannot identify a session.
-                throw VaporClientError.requestTimedOut(mode.route)
-            }
+        } catch is DecodingError {
+            throw VaporClientError.invalidResponse
         }
-        return try await sendDecoded(method: "POST", path: "/v1/dispatch", body: JSONEncoder().encode(request))
+        guard reply.confirmsLaunch(on: request.hostId, allowMissingHost: request.route == nil) else {
+            throw VaporClientError.invalidResponse
+        }
+        return reply
     }
 
     /// Shows a session in Rex. The daemon answers 409 when a later request for another
@@ -911,6 +918,9 @@ public struct VaporClient: Sendable {
                 }
             } catch SurfaceError.Unavailable(let message) {
                 throw VaporClientError.transportFailure(nativeMessage: message, route: mode.route)
+            } catch SurfaceError.Invalid(let message)
+                where VaporClientError.transportFailure(nativeMessage: message, route: mode.route) == .invalidResponse {
+                throw VaporClientError.invalidResponse
             }
             guard (200..<300).contains(result.status) else {
                 throw Self.classifyHTTPError(statusCode: Int(result.status), data: result.body)

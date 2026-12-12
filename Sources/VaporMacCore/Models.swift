@@ -5,8 +5,8 @@ import Foundation
 
 /// Build and distribution metadata for Vapor for macOS.
 public enum VaporMacVersion {
-    public static let current = "0.14.22"
-    public static let buildNumber = "65"
+    public static let current = "0.14.24"
+    public static let buildNumber = "67"
     public static let sparklePublicKey = "q3Sn8WkrC5wZWxnaTYiCt/EMw2ioJXjHJ+vm21jgf2Q="
 }
 
@@ -1379,6 +1379,15 @@ public struct DispatchResponse: Codable, Equatable, Hashable, Sendable {
 
     public init(task: TaskRecord) {
         self.task = task
+    }
+
+    /// A reply can retire the queued prompt only when it identifies a session on the selected host.
+    /// Older v1 daemons may leave the host off the record.
+    public func confirmsLaunch(on host: String?, allowMissingHost: Bool = false) -> Bool {
+        guard !task.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard let host else { return true }
+        guard let actual = task.hostId else { return allowMissingHost }
+        return !host.isEmpty && actual.utf8.elementsEqual(host.utf8)
     }
 }
 

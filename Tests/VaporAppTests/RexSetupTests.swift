@@ -26,17 +26,161 @@ private final class RecordingProtocol: URLProtocol, @unchecked Sendable {
 }
 
 final class RexSetupTests: XCTestCase {
+    func testRexDiscoveryAndInstallRequireAnExecutableServer() async throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = root.appendingPathComponent("Rex.app")
+        let command = root.appendingPathComponent("rex")
+        try files.createDirectory(at: app, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        try files.createDirectory(at: command, withIntermediateDirectories: false)
+        func locate() -> URL? {
+            RexInstaller.installedURL(application: app, searchDirectories: [root.path])
+        }
+
+        XCTAssertEqual(RexInstaller.managedCommandDirectories(home: root.path),
+                       [root.path + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"])
+        XCTAssertNil(locate(), "A partial app and a searchable directory cannot run a session.")
+        do {
+            _ = try await RexInstaller.install(destination: app) { _ in XCTFail("An occupied destination must be checked before downloading.") }
+            XCTFail("An incomplete copy was reported as installed.")
+        } catch RexInstallError.failed(let message) {
+            XCTAssertTrue(message.contains("runnable Rex server"))
+        }
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: app.path), [])
+
+        let server = app.appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
+        try files.createDirectory(at: server.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data().write(to: server)
+        try files.setAttributes([.posixPermissions: 0o600], ofItemAtPath: server.path)
+        XCTAssertNil(locate())
+
+        let binary = root.appendingPathComponent("local-server")
+        try Data().write(to: binary)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: binary.path)
+        try files.removeItem(at: command)
+        try files.createSymbolicLink(at: command, withDestinationURL: binary)
+        XCTAssertEqual(locate()?.path, command.path)
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: server.path)
+        XCTAssertEqual(locate()?.path, command.path, "The host uses its own PATH before the app helper.")
+        try files.removeItem(at: command)
+        try files.createSymbolicLink(at: command, withDestinationURL: server)
+        XCTAssertEqual(locate()?.path, app.path)
+        let installed = try await RexInstaller.install(destination: app) { _ in XCTFail("An existing server needs no download.") }
+        XCTAssertEqual(installed.path, app.path)
+    }
+
     @MainActor
-    private func makeStore(rex: URL?) -> (PoolStore, URLSession) {
+    private func element(_ root: NSObject, _ id: String) -> AnyObject? {
+        findElement(root) { $0.accessibilityIdentifier?() == id }
+    }
+
+    @MainActor
+    private func findElement(_ root: NSObject, matching: (AnyObject) -> Bool) -> AnyObject? {
+        var seen = Set<ObjectIdentifier>()
+        func visit(_ item: NSObject) -> NSObject? {
+            guard seen.count < 1024, seen.insert(ObjectIdentifier(item)).inserted else { return nil }
+            if matching(item) { return item }
+            for name in ["accessibilityChildrenInNavigationOrder", "accessibilityChildren"] {
+                let selector = NSSelectorFromString(name)
+                guard item.responds(to: selector),
+                      let children = item.perform(selector)?.takeUnretainedValue() as? NSArray else { continue }
+                for case let child as NSObject in children {
+                    if let found = visit(child) { return found }
+                }
+            }
+            return nil
+        }
+        return visit(root)
+    }
+
+    @MainActor
+    private func containsText(_ root: NSObject, _ text: String) -> Bool {
+        findElement(root) { item in
+            guard let node = item as? NSObject else { return false }
+            for name in ["accessibilityLabel", "accessibilityValue"] {
+                let selector = NSSelectorFromString(name)
+                if node.responds(to: selector), node.perform(selector)?.takeUnretainedValue() as? String == text {
+                    return true
+                }
+            }
+            return false
+        } != nil
+    }
+
+    @MainActor
+    private func makeStore(rex: URL?, browserURL: String? = nil, host: DaemonEndpoint = .defaultLocal, resetActions: PoolStore.LocalResetActions? = nil) -> (PoolStore, URLSession) {
         RecordingProtocol.reset()
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [RecordingProtocol.self]
         let session = URLSession(configuration: configuration)
-        let store = PoolStore(session: session, environment: ["VAPOR_MAC_LOG_PATH": "/dev/null"],
+        var environment = ["VAPOR_MAC_LOG_PATH": "/dev/null"]
+        environment["VAPOR_BROWSER_URL"] = browserURL
+        let store = PoolStore(session: session, environment: environment,
                               allowConnections: false,
-                              connectionModeOverride: .local(.defaultLocal), locateRex: { rex })
+                              connectionModeOverride: .local(host), localResetActions: resetActions, locateRex: { rex })
         store.dispatchPrompt = "Fix the flaky test"
         return (store, session)
+    }
+
+    @MainActor
+    func testSystemReadingsBelongToThisMacOrItsVerifiedSelectedHost() throws {
+        let (store, session) = makeStore(rex: nil)
+        defer { session.invalidateAndCancel() }
+        XCTAssertTrue(store.offersLocalSystemReadings)
+        let host = HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: 10, projectCount: 0, activeTasks: 0)
+        store.state.hosts = [host]
+        store.state.selectedHostId = host.hostId
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        XCTAssertFalse(store.offersLocalSystemReadings)
+        store.daemonFeatures = DaemonFeatures(version: nil, features: [], host: "other")
+        XCTAssertFalse(store.offersLocalSystemReadings)
+        store.daemonFeatures = DaemonFeatures(version: nil, features: [], host: host.hostId)
+        XCTAssertTrue(store.offersLocalSystemReadings)
+        store.state.connection = .reconnecting(attempt: 1, nextRetrySecs: 1)
+        XCTAssertFalse(store.offersLocalSystemReadings)
+        let forwarded = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:29992"))
+        let (other, forwardedSession) = makeStore(rex: nil, host: forwarded)
+        defer { forwardedSession.invalidateAndCancel() }
+        XCTAssertFalse(other.offersLocalSystemReadings)
+    }
+
+    @MainActor
+    func testSetupOmitsThisMacInventoryAndKeepsReconnectForAnAlternateLoopback() async throws {
+        let alternate = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:29992"))
+        let (store, session) = makeStore(rex: nil, host: alternate)
+        defer { session.invalidateAndCancel() }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "fixture", label: "Fixture", provider: .claude, readiness: .ready)]
+        XCTAssertNil(store.setupChecklist)
+        XCTAssertFalse(store.explainMissingRexIfNeeded())
+        store.state.accounts = []
+        await store.findSetupHarnesses()
+        store.state.connection = .disconnected
+        let view = SetupSection(store: store, location: .settings(openHarnesses: { XCTFail("Unexpected account action") }))
+        let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+        let frame = NSRect(x: 0, y: 0, width: 365, height: 320)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNotNil(element(host, "vapor.setup.reconnect"))
+        XCTAssertNil(element(host, "vapor.setup.installRex"))
+        XCTAssertNil(element(host, "vapor.setup.findHarnesses"))
+
+        let model = OnboardingModel()
+        model.page = .install
+        let welcome = NSHostingView(rootView: OnboardingView(store: store, model: model, permissions: .shared, onFinish: {})
+            .environment(\.accessibilityEnabled, true))
+        window.contentView = welcome
+        welcome.frame = NSRect(x: 0, y: 0, width: 640, height: 520)
+        welcome.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(containsText(welcome, "Manage the Vapor service, Rex, and harnesses on the computer running your agents."))
+        XCTAssertNotNil(element(welcome, "vapor.setup.reconnect"))
+        XCTAssertNil(element(welcome, "vapor.setup.reviewHarnesses"))
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
     }
 
     @MainActor
@@ -90,13 +234,7 @@ final class RexSetupTests: XCTestCase {
         host.frame = frame
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        func element(_ node: AnyObject, _ id: String) -> AnyObject? {
-            if node.accessibilityIdentifier?() == id { return node }
-            for child in node.accessibilityChildrenInNavigationOrder?() ?? node.accessibilityChildren?() ?? [] {
-                if let found = element(child as AnyObject, id) { return found }
-            }
-            return nil
-        }
+        XCTAssertTrue(containsText(host, "1 signed out"))
         let button = try XCTUnwrap(element(host, "vapor.setup.reviewHarnesses"))
         XCTAssertEqual(button.accessibilityPerformPress?(), true)
         XCTAssertEqual(destination, .pool)
@@ -110,6 +248,117 @@ final class RexSetupTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertNotNil(element(list, "vapor.account.row.example"))
         XCTAssertNotNil(element(list, "vapor.account.menu.:example"))
+    }
+
+    @MainActor
+    func testGeneralSettingsKeepsCompletedSetupAndOpensHarnessesAfterSignOut() throws {
+        let (store, session) = makeStore(rex: URL(fileURLWithPath: "/fixture/Rex.app"))
+        defer { session.invalidateAndCancel() }
+        store.refreshRexInstalled()
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "fixture", label: "Fixture", provider: .claude, readiness: .ready)]
+        XCTAssertFalse(store.showsSetup)
+        let model = MainWindowModel(defaults: nil)
+        model.showSettings(.general)
+        let view = MainSettingsView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator(),
+                                    canCheckForUpdates: false, onCheckForUpdates: {}, onQuit: {})
+        let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+        let frame = NSRect(x: 0, y: 0, width: 540, height: 640)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = frame
+        func layout() {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        layout()
+        for step in SetupStep.allCases {
+            XCTAssertNotNil(element(host, "vapor.setup.\(step.rawValue)"), step.rawValue)
+        }
+        XCTAssertNil(element(host, "vapor.setup.hide"))
+        store.state.accounts[0].readiness = .signedOut
+        layout()
+        XCTAssertTrue(containsText(host, "1 signed out"))
+        let review = try XCTUnwrap(element(host, "vapor.setup.reviewHarnesses"))
+        XCTAssertEqual(review.accessibilityPerformPress?(), true)
+        XCTAssertEqual(model.settingsSection, .accounts)
+        layout()
+        XCTAssertNotNil(element(host, "vapor.account.row.fixture"))
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+    }
+
+    @MainActor
+    func testHarnessSettingsOpensTheSelectedBrowserAccountAndCanOpenBrowserSetup() throws {
+        var logins: [String] = []
+        let actions = PoolStore.LocalResetActions(configure: { XCTFail("Unexpected configure"); return false },
+            restart: { XCTFail("Unexpected restart"); return 1 }, signIn: { logins.append($0) })
+        let (store, session) = makeStore(rex: nil, resetActions: actions)
+        defer { session.invalidateAndCancel() }
+        let accountID = "claude:fixture"
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: accountID, label: "Fixture", provider: .claude, readiness: .ready)]
+        store.localBrowserPath = "/fixture/browser"
+        store.browserStatus = .running(version: "1", tabs: [], profiles: [
+            BrowserProfileSummary(profile: accountID, storeId: "fixture", openTabs: 1, persisted: true)
+        ])
+        let model = MainWindowModel(defaults: nil)
+        model.showSettings(.accounts)
+        let view = MainSettingsView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator(),
+                                    canCheckForUpdates: false, onCheckForUpdates: {}, onQuit: {})
+        let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+        let frame = NSRect(x: 0, y: 0, width: 540, height: 640)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.frame = frame
+        func layout() {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
+        layout()
+        XCTAssertTrue(logins.isEmpty)
+        let signIn = try XCTUnwrap(element(host, "vapor.account.webSignIn." + accountID))
+        XCTAssertEqual(signIn.accessibilityLabel?(), "Sign in to claude.ai")
+        XCTAssertEqual(signIn.accessibilityPerformPress?(), true)
+        XCTAssertEqual(logins, [accountID])
+        store.localBrowserPath = nil
+        store.browserStatus = .notInstalled
+        layout()
+        XCTAssertNil(element(host, "vapor.account.webSignIn." + accountID))
+        let setup = try XCTUnwrap(element(host, "vapor.account.browserSetup." + accountID))
+        XCTAssertEqual(setup.accessibilityPerformPress?(), true)
+        XCTAssertEqual(model.settingsSection, .browser)
+        XCTAssertEqual(logins, [accountID])
+    }
+
+    @MainActor
+    func testBrowserSignInRechecksAccountSnapshotAndLocalOriginBeforeOpening() {
+        var logins: [String] = []
+        let actions = PoolStore.LocalResetActions(configure: { false }, restart: { 1 }, signIn: { logins.append($0) })
+        let account = AccountRecord(id: "claude:fixture", label: "Fixture", provider: .claude, readiness: .ready)
+        let forwarded = DaemonEndpoint.parse("http://127.0.0.1:9876")!
+        let (other, otherSession) = makeStore(rex: nil, host: forwarded, resetActions: actions)
+        defer { otherSession.invalidateAndCancel() }
+        other.state.connection = .connected(hasInitialSnapshot: true)
+        other.state.accounts = [account]
+        XCTAssertFalse(other.offersBrowserSetup(for: account))
+        other.openBrowserSignIn(for: account)
+        XCTAssertTrue(logins.isEmpty)
+        for url in ["http://localhost:8070", "https://other.invalid", "http://127.0.0.1:8070/?context=fixture"] {
+            let (store, session) = makeStore(rex: nil, browserURL: url, resetActions: actions)
+            defer { session.invalidateAndCancel() }
+            store.state.accounts = [account]
+            store.state.connection = .connected(hasInitialSnapshot: false)
+            XCTAssertFalse(store.offersBrowserSetup(for: account))
+            store.state.connection = .connected(hasInitialSnapshot: true)
+            if url == "http://localhost:8070" {
+                XCTAssertTrue(store.offersBrowserSetup(for: account))
+                store.state.accounts = []
+            } else {
+                XCTAssertFalse(store.offersBrowserSetup(for: account))
+            }
+            store.openBrowserSignIn(for: account)
+            XCTAssertTrue(logins.isEmpty)
+        }
     }
 
     @MainActor

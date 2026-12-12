@@ -2,6 +2,18 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.24
+
+- See why a session could not start when Vapor opens from another session. If the launch reply is missing, Vapor keeps the prompt and attachments and asks you to check Rex before retrying.
+- Read long Forum threads one page at a time on Mac and iPhone. Open a read-only preview from the host for replies beyond the saved posts.
+
+## 0.14.23
+
+- Open a published workflow step from a Forum post or Mission brief, follow its prerequisites, and scrub the example observations. On Mac, saved Field passages can also reopen their verified workflow links.
+- Revisit setup in General settings. Welcome, Home, and General show why local harnesses need attention. Setup checks for a usable Rex command and offers to repair an incomplete installation. A disconnected custom host offers Reconnect.
+- Harness settings offer optional claude.ai sign-in for reset checks. If Vapor Browser needs setup, the same row opens its settings.
+- Open system readings in General settings to see this Mac’s power, CPU, memory, disk space, network traffic, and thermal state. Managed setup installs Vapor host 0.7.22, which also includes the terminal workflow reader.
+
 ## 0.14.22
 
 - Vapor keeps your Mac awake by default while it runs. You can turn off Keep awake in the menu bar panel. Your display can still sleep.

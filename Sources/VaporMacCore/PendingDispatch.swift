@@ -16,13 +16,15 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
         case unreachable
         /// The request was sent and no answer came back in time.
         case timedOut
+        /// The connection or command ended without a usable launch receipt.
+        case unconfirmed
         /// Vapor quit while the prompt was queued.
         case interrupted
 
         /// The daemon may have taken the prompt: its session can appear after the app
         /// stopped waiting, so the outcome is unknown and not a failure yet. A relay
         /// answer of 504 or 408 is the same case: the host may have taken the prompt.
-        public var mayStillStart: Bool { self == .timedOut || self == .interrupted }
+        public var mayStillStart: Bool { self == .timedOut || self == .interrupted || self == .unconfirmed }
     }
 
     public enum Phase: Equatable, Hashable, Sendable {
@@ -36,8 +38,7 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     /// A queued prompt is called slow after this long without an answer.
     public static let slowAfterSecs: UInt64 = 10
 
-    /// How long after an unanswered prompt was sent its session may appear. Past it, the
-    /// row says no session opened, and one created later is another dispatch.
+    /// Limit matching by prompt and time. A missing match cannot prove a launch failed.
     public static let lateSessionWindowSecs: UInt64 = 15 * 60
 
     /// Local row identity (`dispatch-<uuid>`), never sent to the daemon.
@@ -117,13 +118,8 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     public var mayStillStart: Bool { failureCause?.mayStillStart == true }
 
     /// No answer came back and the window for a late session is open: the row says the
-    /// session may open late, and turns into it when it does. After the window the
-    /// outcome is known: no session opened, and Retry cannot make a second one.
-    ///
-    /// That is known only while the session list is current (`sessionsListed`: loaded on
-    /// this connection). Without it a session that opened in time may be waiting unseen.
-    /// It is also not known while a listed session may be this prompt's and the ledger
-    /// could not tell (`candidateListed`): the row stays, and never says nothing opened.
+    /// session may open late. Wait for a current list on this connection and keep
+    /// waiting while a listed session may be this prompt's.
     public func awaitsSession(nowSecs: UInt64, sessionsListed: Bool = true, candidateListed: Bool = false) -> Bool {
         mayStillStart && (!sessionsListed || candidateListed || nowSecs <= sentAtSecs + Self.lateSessionWindowSecs)
     }
@@ -139,8 +135,9 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     public func stateLabel(nowSecs: UInt64, sessionsListed: Bool = true, candidateListed: Bool = false) -> String {
         guard isFailed else { return "Queued" }
         guard mayStillStart else { return "Couldn't start" }
+        if failureCause == .unconfirmed { return "Launch unconfirmed" }
         return awaitsSession(nowSecs: nowSecs, sessionsListed: sessionsListed, candidateListed: candidateListed)
-            ? "No answer yet" : "No session opened"
+            ? "No answer yet" : "Launch unconfirmed"
     }
 
     /// The row title: the first non-empty line of the prompt, like a session's.
@@ -169,7 +166,9 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
         case .failed where mayStillStart && candidateListed:
             parts.append("No answer yet · a listed session may be this one")
         case .failed where mayStillStart && !awaitsSession(nowSecs: nowSecs, sessionsListed: sessionsListed):
-            parts.append("No answer in \(Self.lateSessionWindowSecs / 60) minutes · no session opened")
+            parts.append("No answer in \(Self.lateSessionWindowSecs / 60) minutes · check sessions before retrying")
+        case .failed(_, .unconfirmed):
+            parts.append("Launch unconfirmed · check sessions before retrying")
         case .failed(_, .timedOut):
             parts.append("No answer yet · the session may open late")
         case .failed(_, .interrupted):

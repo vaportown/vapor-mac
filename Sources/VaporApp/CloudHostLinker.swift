@@ -43,8 +43,19 @@ enum CloudHostLinker {
     }
 
     static func runModelCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint) async throws -> Data {
+        try requirePerson { getenv($0) != nil }
         let executable = try installedCLI()
-        return try await run(executable: executable, arguments: arguments, input: input, endpoint: endpoint, modelDispatch: true)
+        // The command waits up to 60 seconds for its receipt.
+        return try await run(executable: executable, arguments: arguments, input: input, endpoint: endpoint,
+                             timeout: .seconds(65), modelDispatch: true)
+    }
+
+    // Match the CLI's local actor boundary even on versions without structured refusals.
+    // A background app started by a session can inherit its markers. Never remove them.
+    static func requirePerson(hasVariable: (String) -> Bool) throws {
+        if ["VAPOR_SESSION_ID", "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_TOKEN"].contains(where: hasVariable) {
+            throw NativeModelDispatch.StartError.insideSession
+        }
     }
 
     static func runInstalledCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint,
@@ -182,7 +193,7 @@ private final class CloudHostCommand {
     private func received(_ result: Result<Data, CLIOutputDrain.Failure>) {
         guard continuation != nil, stopped == nil else { return }
         switch result {
-        case .failure(let error): stop(modelDispatch ? VaporClientError.requestTimedOut(.localDaemon) : error)
+        case .failure(let error): stop(modelDispatch ? NativeModelDispatch.StartError.unconfirmed : error)
         case .success(let bytes):
             output = bytes
             completeIfReady()
@@ -193,7 +204,11 @@ private final class CloudHostCommand {
         guard let status = exitStatus, let output else { return }
         guard status == 0 else {
             if modelDispatch {
-                finish(.failure(NativeModelDispatch.refusal(in: output) ?? VaporClientError.requestTimedOut(.localDaemon)))
+                if let refusal = NativeModelDispatch.refusal(in: output) {
+                    finish(.failure(refusal))
+                } else {
+                    finish(.failure(NativeModelDispatch.StartError.unconfirmed))
+                }
             } else {
                 finish(.failure(CloudHostLinker.failure("Could not connect this Mac. Update the Vapor CLI and try again.")))
             }

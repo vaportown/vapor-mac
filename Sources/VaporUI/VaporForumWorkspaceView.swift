@@ -16,6 +16,7 @@ public struct VaporForumWorkspaceView: View {
 
     private let postActions: (@MainActor (ForumPost) -> AnyView)?
     private let client: VaporClient?
+    private let threadClient: VaporClient?
     private let hostId: String?
     @Binding private var handoff: WorkspacePageHandoff?
     private var mode: RelayConnectionMode? { client?.mode }
@@ -26,6 +27,12 @@ public struct VaporForumWorkspaceView: View {
         let origin: WorkspacePageCatalog.Origin
         let hostId: String?
         let filter: String
+    }
+    private struct ReaderID: Hashable {
+        let mode: RelayConnectionMode?
+        let host: String?
+        let project: Data
+        let thread: String
     }
     @State private var projection: (ProjectionInput, VaporViewNode)?
 
@@ -52,6 +59,7 @@ public struct VaporForumWorkspaceView: View {
         filter: Binding<String>,
         selectedQuestion: Binding<String?>? = nil,
         client: VaporClient? = nil,
+        threadClient: VaporClient? = nil,
         hostId: String? = nil,
         handoff: Binding<WorkspacePageHandoff?> = .constant(nil),
         onAnswerQuestion: (@MainActor (ForumQuestion, String, Bool) async -> Bool)? = nil,
@@ -59,6 +67,7 @@ public struct VaporForumWorkspaceView: View {
         postActions: (@MainActor (ForumPost) -> AnyView)? = nil
     ) {
         self.client = client
+        self.threadClient = threadClient ?? client
         self.hostId = hostId
         self._handoff = handoff
         self.snapshot = snapshot
@@ -110,6 +119,7 @@ public struct VaporForumWorkspaceView: View {
         .background(VaporTheme.panelBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.forum.workspace")
+        .onChange(of: selectedThreadId) { _, _ in scrollController.scrollToTop(animated: false) }
         .task(id: input) {
             guard input.mode != nil else { return }
             let node: VaporViewNode
@@ -193,9 +203,6 @@ public struct VaporForumWorkspaceView: View {
 
     @ViewBuilder
     private func threadDetail(_ thread: ForumThread) -> some View {
-        let posts = snapshot.posts
-            .filter { $0.threadId == thread.id }
-            .sorted { $0.createdAt < $1.createdAt }
         let questions = snapshot.questions
             .filter { $0.project == thread.project }
             .sorted { $0.createdAt < $1.createdAt }
@@ -220,31 +227,9 @@ public struct VaporForumWorkspaceView: View {
                 questionCard(question)
             }
 
-            ForEach(posts) { post in
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(VaporTheme.accent)
-                            .frame(width: 5.5, height: 5.5)
-                        Text(post.authorLabel)
-                            .font(VaporFont.bold(11.5))
-                            .foregroundStyle(VaporTheme.ink)
-                        Spacer()
-                    }
-                    ForumPostBody(source: post.bodyMd)
-                    if let postActions { postActions(post) }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(VaporTheme.fieldBg)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5)
-                )
-            }
+            ForumThreadReader(thread: thread, snapshot: snapshot, client: threadClient, hostId: hostId,
+                              scroll: scrollController, postActions: postActions)
+                .id(ReaderID(mode: threadClient?.mode, host: hostId, project: Data(thread.project.utf8), thread: thread.id))
 
             if !decisions.isEmpty {
                 VaporSectionHeader("Kept decisions · \(thread.project)", dotColor: VaporTheme.ok)
@@ -393,7 +378,7 @@ public struct VaporForumWorkspaceView: View {
 }
 
 /// Keep the authored source available alongside the native presentation.
-private struct ForumPostBody: View {
+struct ForumPostBody: View {
     let source: String
     @State private var presentation: (source: String, node: VaporViewNode)?
     @State private var showsSource = false

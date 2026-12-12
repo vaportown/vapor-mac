@@ -6,17 +6,35 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
-/// The first-run checklist at the top of Home: the Vapor service, Rex, then a harness.
-/// Each step shows its one next action, and the section goes away once all three are done.
+/// Local setup in the menubar and in General settings.
 struct SetupSection: View {
+    enum Location {
+        case menubar
+        case settings(openHarnesses: () -> Void)
+    }
+
     @Bindable var store: PoolStore
+    var location: Location = .menubar
+
+    private var inSettings: Bool {
+        if case .settings = location { return true }
+        return false
+    }
+
+    private func openHarnesses() {
+        switch location {
+        case .menubar: store.openMainWindow(pane: .pool)
+        case .settings(let open): open()
+        }
+    }
 
     var body: some View {
-        if let checklist = store.setupChecklist, store.showsSetup {
+        if let checklist = store.setupChecklist, inSettings || store.showsSetup {
             VStack(alignment: .leading, spacing: 6) {
-                VaporSectionHeader("Set up · \(checklist.doneCount) of \(SetupStep.allCases.count)",
+                let title = inSettings ? "Setup on this Mac" : "Set up"
+                VaporSectionHeader("\(title) · \(checklist.doneCount) of \(SetupStep.allCases.count)",
                                    dotColor: VaporTheme.accent) {
-                    if checklist.rexInstalled {
+                    if !inSettings && checklist.rexInstalled {
                         Button("Hide") { store.isSetupHidden = true }
                             .buttonStyle(.plain)
                             .font(VaporFont.regular(10.5))
@@ -29,11 +47,20 @@ struct SetupSection: View {
                     row(step, checklist: checklist)
                 }
             }
-            .padding(.horizontal, VaporTheme.horizontalMargin)
+            .padding(.horizontal, inSettings ? 0 : VaporTheme.horizontalMargin)
             .padding(.top, 6)
             .padding(.bottom, 4)
             .onAppear { store.refreshRexInstalled() }
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("vapor.setup")
+        } else if store.connectionMode.isLocalLoopback, !store.usesManagedHostEndpoint,
+                  inSettings || !store.isConnected {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(store.isConnected ? "Connected to the selected host" : "Reconnect to the selected host")
+                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)
+                if !store.isConnected { SetupServiceActions(store: store) }
+            }
+            .padding(.horizontal, inSettings ? 0 : VaporTheme.horizontalMargin)
         }
     }
 
@@ -60,7 +87,7 @@ struct SetupSection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.vertical, 3)
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: done ? .combine : .contain)
         .accessibilityIdentifier("vapor.setup.\(step.rawValue)")
     }
 
@@ -68,7 +95,7 @@ struct SetupSection: View {
         switch step {
         case .service:
             if done { return "Vapor service running" }
-            return store.usesManagedHostEndpoint ? "Start the Vapor service" : "Connect to the Vapor service"
+            return store.localDaemonPath == nil ? "Install the Vapor service" : "Start the Vapor service"
         case .rex:
             if done, let url = store.rexAppURL, let version = RexInstaller.installedVersion(at: url) {
                 return "Rex \(version) installed"
@@ -86,7 +113,7 @@ struct SetupSection: View {
             if case .failed(let message) = store.rexInstallPhase { return message }
             return "Each session opens in its own Rex pane. Vapor downloads Rex from Superlogical, checks its signature, and installs it."
         case .harness:
-            return checklist.harnesses.detail
+            return checklist.harnessDetail
         }
     }
 
@@ -95,14 +122,7 @@ struct SetupSection: View {
         HStack(spacing: 6) {
             switch step {
             case .service:
-                if store.usesManagedHostEndpoint {
-                    Button("Start Service") { Task { await store.startLocalDaemon() } }
-                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                        .disabled(store.isBusy)
-                } else {
-                    Button("Reconnect") { store.reconnect() }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                }
+                SetupServiceActions(store: store)
             case .rex:
                 Button(store.rexInstallPhase.label) { store.installRex() }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
@@ -112,20 +132,45 @@ struct SetupSection: View {
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             case .harness:
                 if checklist.harnesses.needsReview {
-                    Button("Open Harnesses") { store.openMainWindow(pane: .pool) }
+                    Button("Open Harnesses", action: openHarnesses)
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                         .accessibilityIdentifier("vapor.setup.reviewHarnesses")
                 } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses {
                     Button(store.accountSyncOperation == nil ? "Find on This Mac" : "Looking…") {
-                        Task { await store.importLocalAccounts() }
+                        Task { await store.findSetupHarnesses() }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                     .disabled(store.accountSyncOperation != nil)
                     .accessibilityIdentifier("vapor.setup.findHarnesses")
-                    Button("Add harness") { store.isInlineAddExpanded = true }
+                    Button("Add harness") {
+                        store.isInlineAddExpanded = true
+                        if inSettings { openHarnesses() }
+                    }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
             }
+        }
+    }
+}
+
+/// Service installation, restart and reconnect use the same endpoint checks on every setup screen.
+struct SetupServiceActions: View {
+    let store: PoolStore
+
+    var body: some View {
+        if !store.usesManagedHostEndpoint {
+            Button("Reconnect") { store.reconnect() }
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                .accessibilityIdentifier("vapor.setup.reconnect")
+        } else if store.localDaemonPath != nil {
+            Button("Start Service") { Task { await store.startLocalDaemon() } }
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                .disabled(store.isBusy)
+        } else {
+            Button("Install in Terminal") { store.installLocalDaemon() }
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+            Button("Recheck") { store.reconnect() }
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         }
     }
 }

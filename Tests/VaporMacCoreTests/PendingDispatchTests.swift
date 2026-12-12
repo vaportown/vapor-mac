@@ -232,7 +232,7 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertEqual(failed.failureMessage, "vapord on this Mac was reached but did not answer in time.")
 
         for cause in PendingDispatch.FailureCause.allCases {
-            XCTAssertEqual(cause.mayStillStart, cause == .timedOut || cause == .interrupted, cause.rawValue)
+            XCTAssertEqual(cause.mayStillStart, cause == .timedOut || cause == .interrupted || cause == .unconfirmed, cause.rawValue)
         }
     }
 
@@ -589,8 +589,8 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertEqual(row.metaLine(nowSecs: 1_000 + window), "vapor · No answer yet · the session may open late")
 
         XCTAssertFalse(row.awaitsSession(nowSecs: 1_001 + window))
-        XCTAssertEqual(row.stateLabel(nowSecs: 1_001 + window), "No session opened")
-        XCTAssertEqual(row.metaLine(nowSecs: 1_001 + window), "vapor · No answer in 15 minutes · no session opened")
+        XCTAssertEqual(row.stateLabel(nowSecs: 1_001 + window), "Launch unconfirmed")
+        XCTAssertEqual(row.metaLine(nowSecs: 1_001 + window), "vapor · No answer in 15 minutes · check sessions before retrying")
 
         // Without a current session list nothing is known: one may have opened unseen.
         XCTAssertTrue(row.awaitsSession(nowSecs: 1_001 + window, sessionsListed: false))
@@ -917,7 +917,7 @@ final class PendingDispatchTests: XCTestCase {
         row.phase = .failed("no answer", .timedOut)
         let late = 1_000 + PendingDispatch.lateSessionWindowSecs + 1
         XCTAssertEqual(row.stateLabel(nowSecs: late, sessionsListed: false), "No answer yet")
-        XCTAssertEqual(row.stateLabel(nowSecs: late, sessionsListed: true), "No session opened")
+        XCTAssertEqual(row.stateLabel(nowSecs: late, sessionsListed: true), "Launch unconfirmed")
         XCTAssertEqual(row.stateLabel(nowSecs: late, sessionsListed: true, candidateListed: true), "No answer yet",
                        "a listed session may be this prompt's")
         XCTAssertEqual(row.stateLabel(nowSecs: late - 2, sessionsListed: true), "No answer yet")

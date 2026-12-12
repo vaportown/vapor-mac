@@ -237,7 +237,10 @@ public enum HarnessSetupInventory: Equatable, Sendable {
 public struct SetupChecklist: Equatable, Sendable {
     public var serviceReady: Bool
     public var rexInstalled: Bool
-    public var harnesses: HarnessSetupInventory
+    public var harnesses: HarnessSetupInventory {
+        didSet { harnessDetail = harnesses.detail }
+    }
+    public private(set) var harnessDetail: String
 
     /// Returns enrolled harnesses irrespective of current readiness. The legacy setter and
     /// initializer receive only a count and preserve their original assumption that all are ready.
@@ -259,6 +262,46 @@ public struct SetupChecklist: Equatable, Sendable {
         self.serviceReady = serviceReady
         self.rexInstalled = rexInstalled
         self.harnesses = harnesses
+        self.harnessDetail = harnesses.detail
+    }
+
+    public init(serviceReady: Bool, rexInstalled: Bool, accounts: [AccountRecord], now: UInt64) {
+        let inventory = HarnessSetupInventory(accounts: accounts, now: now)
+        self.init(serviceReady: serviceReady, rexInstalled: rexInstalled, harnesses: inventory)
+        guard inventory.needsReview else { return }
+
+        var counts: [HarnessBlocker: Int] = [:]
+        for account in accounts {
+            let blocker = HarnessBlocker(unavailable: account, now: now)
+            counts[blocker, default: 0] += 1
+        }
+        harnessDetail = HarnessBlocker.allCases.compactMap { blocker in
+            counts[blocker].map { "\($0) \(blocker.rawValue)" }
+        }.joined(separator: " · ")
+    }
+
+    /// All accounts have already failed the same availability check that Harnesses uses.
+    private enum HarnessBlocker: String, CaseIterable {
+        case signIn = "signed out"
+        case held = "on hold"
+        case spent = "at the usage limit"
+        case limited = "limited"
+        case unknown = "with unconfirmed status"
+
+        init(unavailable account: AccountRecord, now: UInt64) {
+            switch account.readiness {
+            case .ready: self = AccountAvailability.ordinaryQuotaExhausted(account, now: now) ? .spent : .unknown
+            case .signedOut: self = .signIn
+            case .held: self = .held
+            case .limited:
+                switch AccountAvailability.managedReason(for: account) {
+                case "signed_out": self = .signIn
+                case "quota_limited": self = .spent
+                default: self = .limited
+                }
+            case .unknown: self = .unknown
+            }
+        }
     }
 
     public func isDone(_ step: SetupStep) -> Bool {

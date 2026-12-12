@@ -796,31 +796,31 @@ utf_types 1.0.0 — Apache-2.0 OR MIT
   LICENSE-APACHE [283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b]
   LICENSE-MIT [7dc2f64024477c92b147ae4a93bbcef90031b33ba0de6a84bd570d59e6c0688b]
 
-vapor-app-core 0.7.21 — FSL-1.1-MIT
+vapor-app-core 0.7.22 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-core 0.7.21 — FSL-1.1-MIT
+vapor-core 0.7.22 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-events 0.7.21 — FSL-1.1-MIT
+vapor-events 0.7.22 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-kernel 0.7.21 — FSL-1.1-MIT
+vapor-kernel 0.7.22 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-notify 0.7.21 — FSL-1.1-MIT
+vapor-notify 0.7.22 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-os 0.7.21 — FSL-1.1-MIT
+vapor-os 0.7.22 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-proto 0.7.21 — FSL-1.1-MIT
+vapor-proto 0.7.22 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-store 0.7.21 — FSL-1.1-MIT
+vapor-store 0.7.22 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-tls 0.7.21 — FSL-1.1-MIT
+vapor-tls 0.7.22 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
 vsimd 0.8.0 — MIT

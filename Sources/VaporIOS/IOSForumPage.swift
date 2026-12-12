@@ -107,13 +107,21 @@ struct IOSForumPage: View {
             clear()
             #if DEBUG
             if store.isPreview {
-                if IOSPreviewScenario.current == .forumInlinePanel {
-                    let fixture = #"""
+                if [.forumInlinePanel, .forumWorkflow].contains(IOSPreviewScenario.current) {
+                    var fixture = #"""
                     {"tasks":[],"questions":[],"decisions":[],
                      "threads":[{"id":"t","project":"demo","title":"Build report","status":"open","created_by":"Agent","created_at_secs":1,"updated_at_secs":2}],
                      "posts":[{"id":"p","thread_id":"t","project":"demo","author":"Agent","created_at_secs":2,
                         "body":"```vapor-view-v1\n{\"kind\":\"key_value_card\",\"title\":\"Build\",\"rows\":[[\"Target\",\"iPhone\"],[\"Result\",\"Passed\"]]}\n```"}]}
                     """#
+                    if IOSPreviewScenario.current == .forumWorkflow {
+                        fixture = #"""
+                        {"tasks":[],"questions":[],"decisions":[],
+                         "threads":[{"id":"t","project":"demo","title":"Software review","status":"open","created_by":"Agent","created_at_secs":1,"updated_at_secs":2}],
+                         "posts":[{"id":"p","thread_id":"t","project":"demo","author":"Agent","created_at_secs":2,
+                           "body":"[Review the handoff](https://vapor.town/workflows/review-a-change?rev=f90992d54b63112be830b17e1f7dfdf5627a9dfbb6e1928622d33752dcd5a17d#step-summarize)"}]}
+                        """#
+                    }
                     if let saved = try? JSONDecoder().decode(ForumSnapshot.self, from: Data(fixture.utf8)) {
                         snapshot = saved
                         selection = saved.threads.first?.id

@@ -182,10 +182,6 @@ final class PoolStore {
     var daemonFeatures: DaemonFeatures? { didSet { reconcileCompletionAlerts() } }
     private(set) var daemonFeaturesTask: Task<Void, Never>?
     var browserStatus: BrowserStatus = .notInstalled
-    var connectedClaudeProfiles: Set<String> {
-        guard case .running(_, _, let profiles) = browserStatus else { return [] }
-        return Set(profiles.filter { ($0.persisted || $0.openTabs > 0) && $0.profile.hasPrefix("claude:") }.map(\.profile))
-    }
     var isOpeningBrowser = false
     /// Where Rex is installed on this Mac, refreshed when the panel opens and after an install.
     var rexAppURL: URL?
@@ -1524,7 +1520,7 @@ final class PoolStore {
                 // have been taken, so the row is kept on its own connection, unanswered,
                 // unless the answer was a known failure.
                 let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
-                let cause = cancelled ? .timedOut : Self.dispatchFailureCause(error)
+                let cause = cancelled ? .unconfirmed : Self.dispatchFailureCause(error)
                 pendingDispatches.fail(pending.id, message: cause.mayStillStart ? Self.switchedBeforeAnswerMessage : error.localizedDescription,
                                        cause: cause)
                 recorder.record(level: .warn, event: "dispatch_connection_changed", detail: "cause=\(cause.rawValue) row=\(pending.id)")
@@ -1596,6 +1592,9 @@ final class PoolStore {
     /// Whether a failed dispatch is a known failure or an unanswered request.
     static func dispatchFailureCause(_ error: Error) -> PendingDispatch.FailureCause {
         switch error {
+        case NativeModelDispatch.StartError.unconfirmed, VaporClientError.invalidResponse, is DecodingError,
+             is CancellationError, VaporClientError.httpError(500, _), VaporClientError.httpError(502, _):
+            return .unconfirmed
         case VaporClientError.requestTimedOut: return .timedOut
         case VaporClientError.transportUnavailable: return .unreachable
         // The relay or a proxy gave up waiting for the host, which may have taken the prompt.
@@ -1603,7 +1602,8 @@ final class PoolStore {
         case let error as URLError:
             switch error.code {
             // The request may have been sent before the connection dropped.
-            case .timedOut, .networkConnectionLost: return .timedOut
+            case .networkConnectionLost, .cancelled: return .unconfirmed
+            case .timedOut: return .timedOut
             default: return .unreachable
             }
         default: return .refused
@@ -2086,12 +2086,38 @@ final class PoolStore {
         return state.hosts.count == 1 && state.hosts[0].hostId == hostId
     }
 
-    func launchClaudeResetLogin(accountId: String, hostId: String? = nil) {
-        let targetHostId = hostId ?? state.selectedHostId
-        guard canManageLocalAccount(hostId: targetHostId) else {
-            errorMessage = "Sign in for reset on the Mac that owns this harness."
-            return
+    private var usesLocalBrowserForSignIn: Bool {
+        guard let parts = URLComponents(url: browserBaseURL, resolvingAgainstBaseURL: false),
+              let scheme = parts.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              parts.path.isEmpty || parts.path == "/" else { return false }
+        return DaemonEndpoint.parse(browserBaseURL.absoluteString)?.isLocalLoopback == true
+    }
+
+    /// Browser inventory reports profiles and tabs. Signing in is a person action for one local account.
+    func offersBrowserSetup(for account: AccountRecord) -> Bool {
+        guard usesManagedHostEndpoint, account.provider == .claude, case .connected(hasInitialSnapshot: true) = state.connection,
+              state.hosts.count <= 1, canManageLocalAccount(hostId: account.hostId ?? account.pinnedHost)
+        else { return false }
+        return usesLocalBrowserForSignIn
+    }
+
+    private func localBrowserAccount(id: String, hostId: String?) -> AccountRecord? {
+        guard canManageLocalAccount(hostId: hostId) else { return nil }
+        let candidates = state.accounts.filter { account in
+            let owner = account.hostId ?? account.pinnedHost
+            return account.id == id && offersBrowserSetup(for: account)
+                && (hostId == nil || owner == nil || owner == hostId)
         }
+        return candidates.count == 1 ? candidates[0] : nil
+    }
+
+    func openBrowserSignIn(for account: AccountRecord, hostId: String? = nil) {
+        let accountId = account.id
+        let targetHostId = hostId ?? account.hostId ?? account.pinnedHost ?? state.selectedHostId
+            ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+        guard let current = localBrowserAccount(id: accountId, hostId: targetHostId),
+              current.hostIdentity == account.hostIdentity, current.pinnedHost == account.pinnedHost else { return }
         if let localResetActions {
             localResetActions.signIn(accountId)
             return
@@ -2105,8 +2131,7 @@ final class PoolStore {
         }
         localBrowserPath = browserPath
 
-        let displayLabel = state.accounts.first(where: { $0.id == accountId })
-            .map { AccountDisplayFormatter.cleanLabel($0.label) } ?? accountId
+        let displayLabel = AccountDisplayFormatter.cleanLabel(current.label)
         let message = "Sign in to Claude for \(displayLabel), then choose Return to agent."
 
         let process = Process()
@@ -2116,26 +2141,30 @@ final class PoolStore {
             "login",
             accountId,
             "https://claude.ai/settings/usage",
+            "--daemon-url", browserBaseURL.absoluteString,
             "--message",
             message,
         ]
         process.standardOutput = stdoutPipe
         process.standardError = FileHandle.nullDevice
+        let browserEndpoint = browserBaseURL.absoluteString
         process.terminationHandler = { [weak self] proc in
             let outputData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
             let handoff = LocalBrowserDiscovery.parseLoginHandoffOutput(outputData)
             if let tabId = handoff.tabId {
                 let closer = Process()
                 closer.executableURL = URL(fileURLWithPath: browserPath)
-                closer.arguments = ["close", tabId]
+                closer.arguments = ["close", tabId, "--url", browserEndpoint]
                 closer.standardOutput = FileHandle.nullDevice
                 closer.standardError = FileHandle.nullDevice
                 try? closer.run()
             }
             guard proc.terminationStatus == 0, handoff.completed else { return }
             Task { @MainActor [weak self] in
-                self?.refreshBrowserStatus()
-                await self?.syncUsage(userInitiated: true, hostId: targetHostId)
+                guard let self, let current = self.localBrowserAccount(id: accountId, hostId: targetHostId),
+                      current.hostIdentity == account.hostIdentity, current.pinnedHost == account.pinnedHost else { return }
+                self.refreshBrowserStatus()
+                await self.syncUsage(userInitiated: true, hostId: targetHostId)
             }
         }
         do {
@@ -2169,6 +2198,8 @@ final class PoolStore {
         let start = Date()
         let targetHostId = hostId ?? state.selectedHostId
         let targetClient = client
+        let browserHostId = targetHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+        let browserAccount = localBrowserAccount(id: accountId, hostId: browserHostId)
         await performBusyAction(eventName: "claim_reset", failure: "Couldn't claim the reset") { [self] in
             var resp = try await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person)
 
@@ -2206,13 +2237,13 @@ final class PoolStore {
                     }
                 }
             } else if LocalPluginDiscovery.needsClaudeResetSignIn(status: resp.status, reason: resp.reason),
-                      self.canManageLocalAccount(hostId: targetHostId),
-                      (self.localBrowserPath != nil || self.localClaudeResetPath != nil) {
-                self.launchClaudeResetLogin(accountId: accountId, hostId: targetHostId)
+                      let browserAccount, self.localBrowserPath != nil,
+                      self.localBrowserAccount(id: accountId, hostId: browserHostId)?.hostIdentity == browserAccount.hostIdentity {
+                self.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
                 self.showNotice(VaporNotice(tone: .warning,
                     message: "Sign in to Claude in Vapor Browser, then retry.",
                     primaryAction: VaporNoticeAction(label: "Open Sign-In") { [weak self] in
-                        self?.launchClaudeResetLogin(accountId: accountId, hostId: targetHostId)
+                        self?.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
                     }, secondaryAction: retry))
             } else if LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason),
                       self.canManageLocalAccount(hostId: targetHostId) {

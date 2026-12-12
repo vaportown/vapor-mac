@@ -128,7 +128,7 @@ FAMILIES = {
     "environment": (
         ["getenv", "setenv", "unsetenv", "environ$", "_NSGetEnviron"],
         {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH,
-         "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/RexInstaller.swift", "Sources/VaporApp/SnapshotRenderer.swift",
+         "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
          "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
          "ios/UITests/ReviewedSessionsTests.swift",  # Explicitly staged Files journey on the disposable simulator.
          "Sources/VaporML/ModelArtifactStore.swift",
@@ -176,7 +176,8 @@ URL_OPEN_FILES = {DELEGATE}
 # The app's launch flags: every string literal starting with `-` in a file that reads the
 # launch arguments. Such a file may not join a string literal with `+`, so a flag cannot be
 # built from pieces there.
-LAUNCH_FLAGS = {"--install-search-model", "--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots"}
+# --workflow enters the offline public-reference window before the owner workspace starts.
+LAUNCH_FLAGS = {"--install-search-model", "--launch-check", "--dictate-prompt", "--render-marketing", "--render-snapshots", "--workflow"}
 JOINED_LITERAL = re.compile(rb'"(?:[^"\\\n]|\\.)*"\s*\+|\+\s*"(?:[^"\\\n]|\\.)*"')
 # Nor may it spell a character of a literal as a Unicode escape, or start a literal with an
 # interpolated literal, so a flag cannot be hidden from LAUNCH_FLAGS that way.
@@ -371,6 +372,9 @@ DEFAULTS_KEYS = {
 
 # Every environment name the readers above name.
 ENVIRONMENT_NAMES = {
+    # CloudHostLinker checks presence only when the person submits a prompt.
+    # Any inherited session marker refuses the launch. None can enable recording.
+    "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_ID", "VAPOR_SESSION_TOKEN",
     "VAPOR_BLOBS_DIR", "VAPOR_BROWSER_URL", "VAPOR_DAEMON_URL", "VAPOR_DRIVE_DIR", "VAPOR_REVIEWED_FILES", "VAPOR_IOS_DRAFT_TEST_ID", "VAPOR_IOS_PREVIEW_SCENARIO",
     # The disposable iPhone journey enables a synthetic link in its own composer.
     "VAPOR_IOS_SAMPLE_SHARE",

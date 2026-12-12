@@ -1,0 +1,112 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
+
+extension ForumSnapshot {
+    /// Keep a saved post whole so selections and embedded panels refer to its original bytes.
+    public func postPages(for thread: ForumThread) -> [[ForumPost]] {
+        let posts = posts.filter {
+            $0.threadId.utf8.elementsEqual(thread.id.utf8) && $0.project.utf8.elementsEqual(thread.project.utf8)
+        }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+        var pages: [[ForumPost]] = []
+        var size = 0
+        for post in posts {
+            let bytes = post.bodyMd.utf8.count
+            if pages.isEmpty || pages[pages.count - 1].count == 12 || size + bytes > 24 * 1024 {
+                pages.append([])
+                size = 0
+            }
+            pages[pages.count - 1].append(post)
+            size += bytes
+        }
+        return pages
+    }
+}
+
+/// An extension can rewrite a view. Its text can span pages and must never serve as a source record.
+// spec[impl forum.view.documents]
+public struct ForumThreadPreview: Sendable {
+    public struct Cursor: Decodable, Hashable, Sendable {
+        let post: String
+        let offset: UInt64
+    }
+
+    public struct Segment: Decodable, Identifiable, Sendable {
+        public let id: String
+        public let author: String
+        public let body: String
+    }
+
+    private struct Page: Decodable {
+        let kind: String
+        let thread_id: String
+        let posts: [Segment]
+        let start: Cursor?
+        let next: Cursor?
+    }
+
+    public let posts: [Segment]
+    public let next: Cursor?
+    static let limit = 128 * 1024
+
+    static func decode(_ data: Data, thread: ForumThread, start: Cursor?) throws -> Self {
+        guard data.count <= limit else { throw VaporClientError.invalidResponse }
+        let page = try JSONDecoder().decode(Page.self, from: data)
+        guard page.kind == "thread_view", page.thread_id.utf8.elementsEqual(thread.id.utf8),
+              page.start == start, page.posts.count <= 200,
+              page.posts.allSatisfy({ ForumPostReference.accepts($0.id) }),
+              Set(page.posts.map(\.id)).count == page.posts.count,
+              start == nil || page.posts.first?.id == start?.post
+        else { throw VaporClientError.invalidResponse }
+        if let next = page.next {
+            guard ForumPostReference.accepts(next.post), let last = page.posts.last else {
+                throw VaporClientError.invalidResponse
+            }
+            if next.offset > 0 {
+                let offset = start?.post == last.id ? start?.offset ?? 0 : 0
+                guard last.id == next.post, next.offset > offset, next.offset - offset == UInt64(last.body.utf8.count)
+                else { throw VaporClientError.invalidResponse }
+            } else if page.posts.contains(where: { $0.id == next.post }) {
+                throw VaporClientError.invalidResponse
+            }
+        }
+        return Self(posts: page.posts, next: page.next)
+    }
+}
+
+extension VaporClient {
+    public func canReadForumThread(_ thread: ForumThread, hostId: String?) -> Bool {
+        guard ForumPostReference.accepts(thread.id), thread.project != "*",
+              !thread.project.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              hostId?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != true else { return false }
+        return mode.isLocalLoopback || (mode.isCloudRelay && mode.bearerToken != nil && hostId != nil && mode.httpBaseURL != nil)
+    }
+
+    func buildForumThreadRequest(_ thread: ForumThread, hostId: String?,
+                                 start: ForumThreadPreview.Cursor?) throws -> URLRequest {
+        guard canReadForumThread(thread, hostId: hostId) else { throw VaporClientError.invalidURL }
+        var query = [URLQueryItem(name: "project", value: thread.project), URLQueryItem(name: "thread", value: thread.id)]
+        if let hostId { query.append(URLQueryItem(name: "host_id", value: hostId)) }
+        if let start {
+            guard ForumPostReference.accepts(start.post) else { throw VaporClientError.invalidURL }
+            query.append(URLQueryItem(name: "post", value: start.post))
+            query.append(URLQueryItem(name: "offset", value: String(start.offset)))
+        }
+        return try buildRequest(method: "GET", path: "/v1/forum", queryItems: query)
+    }
+
+    #if os(macOS) || os(iOS)
+    public func readForumThread(_ thread: ForumThread, hostId: String?,
+                                start: ForumThreadPreview.Cursor?) async throws -> ForumThreadPreview {
+        let request = try buildForumThreadRequest(thread, hostId: hostId, start: start)
+        try Task.checkCancellation()
+        let data = try await executeRaw(request, responseLimit: ForumThreadPreview.limit)
+        try Task.checkCancellation()
+        return try ForumThreadPreview.decode(data, thread: thread, start: start)
+    }
+    #endif
+}

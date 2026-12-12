@@ -60,11 +60,12 @@ private struct IOSOwnerWindow: View {
     let store: IOSPoolStore
     let pushDelegate: PushNotificationDelegate
     let openReviewedSessions: () -> Void
+    @State private var publicWorkflow: String?
     @Environment(\.scenePhase) private var scenePhase
 
     private var acceptsInput: Bool {
         #if DEBUG && targetEnvironment(simulator)
-        if store.isPreview, let scenario = IOSPreviewScenario.current, [.sessionRowActions, .sessionArchive, .missionPassFuel, .forumInlinePanel].contains(scenario) { return true }
+        if store.isPreview, let scenario = IOSPreviewScenario.current, [.sessionRowActions, .sessionArchive, .missionPassFuel, .forumInlinePanel, .forumWorkflow].contains(scenario) { return true }
         #endif
         return !store.isPreview
     }
@@ -81,7 +82,14 @@ private struct IOSOwnerWindow: View {
         }
         .modifier(IOSWindowTooltips())
         .overlay { IOSTelemetryPrompt() }
-        .onOpenURL { store.openWorkspaceURL($0) }
+        .onOpenURL { url in
+            if PublicWorkflowSelection.isReference(url) {
+                publicWorkflow = url.absoluteString
+            } else {
+                store.openWorkspaceURL(url)
+            }
+        }
+        .publicWorkflowNavigation(externalLink: $publicWorkflow)
         .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceSuspended).receive(on: RunLoop.main)) {
             store.handleReplicaSuspension($0)
         }
