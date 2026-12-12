@@ -10,8 +10,16 @@ extension PoolStore {
     /// Setup describes this Mac, so it applies only when Vapor talks to its own service.
     var setupChecklist: SetupChecklist? {
         guard connectionMode.isLocalLoopback else { return nil }
-        return SetupChecklist(serviceReady: isConnected, rexInstalled: rexAppURL != nil,
-                              harnessCount: state.accounts.count)
+        let inventory: HarnessSetupInventory
+        if !state.hasInitialSnapshot {
+            inventory = .awaitingSnapshot
+        } else if state.hosts.count > 1 || (state.hosts.isEmpty && state.accounts.contains { $0.hostId != nil || $0.pinnedHost != nil }) {
+            inventory = .hostUncertain
+        } else {
+            let local = state.accounts.filter { canManageLocalAccount(hostId: $0.hostId ?? $0.pinnedHost) }
+            inventory = HarnessSetupInventory(accounts: local, now: nowSecs)
+        }
+        return SetupChecklist(serviceReady: isConnected, rexInstalled: rexAppURL != nil, harnesses: inventory)
     }
 
     var showsSetup: Bool {

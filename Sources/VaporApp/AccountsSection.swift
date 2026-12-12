@@ -14,6 +14,7 @@ struct AccountsSection: View {
     /// With room to spare (Settings in the main window) each account shows full-width
     /// meters with the time until each window resets, instead of the inline pair.
     var detailed = false
+    var openBrowserSettings: (() -> Void)?
     private struct RunwayRead: Equatable {
         let endpoint: DaemonEndpoint
         let meters: Set<TrailRunways.Meter>
@@ -30,7 +31,7 @@ struct AccountsSection: View {
         let read: RunwayRead? = if (detailed || accounts.contains(where: { $0.provider == .antigravity || $0.provider == .codex })), case .local(let endpoint) = store.connectionMode, endpoint.isLocalLoopback {
             RunwayRead(endpoint: endpoint, meters: TrailRunways.meters(in: accounts), discovery: store.accountDiscoveryRevision, refresh: refresh)
         } else { nil }
-        let readyCount = accounts.filter { $0.readiness.isReady && !AccountAvailability.ordinaryQuotaExhausted($0, now: store.nowSecs) }.count
+        let readyCount = accounts.filter { AccountAvailability.isReady($0, now: store.nowSecs) }.count
 
         VStack(alignment: .leading, spacing: 0) {
             VaporSectionHeader("Harnesses") {
@@ -215,15 +216,16 @@ struct AccountsSection: View {
                         if account.provider == .claude
                             && (store.localBrowserPath != nil || store.localClaudeResetPath != nil),
                            store.canManageLocalAccount(hostId: accountHostId) {
-                            let isConnected = store.connectedClaudeProfiles.contains(account.id)
-                            menuItems.append(
-                                VaporMenuItem(
-                                    id: "signin-reset.\(account.id)",
-                                    title: isConnected ? "Reconnect claude.ai…" : "Connect claude.ai…",
-                                    glyph: .key,
-                                    action: { store.launchClaudeResetLogin(accountId: account.id, hostId: accountHostId) }
+                            if store.localBrowserPath != nil && store.offersBrowserSetup(for: account) && (!detailed || openBrowserSettings == nil) {
+                                menuItems.append(
+                                    VaporMenuItem(
+                                        id: "signin-reset.\(account.id)",
+                                        title: "Sign in to claude.ai…",
+                                        glyph: .key,
+                                        action: { store.openBrowserSignIn(for: account) }
+                                    )
                                 )
-                            )
+                            }
                             if isWeeklyExhausted && account.usage?.earnedResetAvailable != true {
                                 menuItems.append(
                                     VaporMenuItem(
@@ -240,7 +242,7 @@ struct AccountsSection: View {
                                   isWeeklyExhausted,
                                   account.usage?.earnedResetAvailable != true {
                             // Multi-machine coordination: if another online Mac owns this same Claude
-                            // account (where claude.ai is signed into Vapor Browser), route the check/claim there.
+                            // account, let that host evaluate the operation for its own browser profile.
                             let onlineHostIds = Set(store.state.hosts.filter(\.online).map(\.hostId))
                             let sibling = store.state.accounts
                                 .filter { candidate in
@@ -348,6 +350,25 @@ struct AccountsSection: View {
                 }
             }
 
+            if detailed, let openBrowserSettings, store.offersBrowserSetup(for: account) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if case .running = store.browserStatus, store.localBrowserPath != nil {
+                        Button("Sign in to claude.ai") { store.openBrowserSignIn(for: account) }
+                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                            .accessibilityIdentifier("vapor.account.webSignIn." + account.id)
+                    } else {
+                        Button("Set up Vapor Browser", action: openBrowserSettings)
+                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                            .accessibilityIdentifier("vapor.account.browserSetup." + account.id)
+                    }
+                    Text("Optional for Claude reset checks.")
+                        .font(VaporFont.regular(10.5))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.leading, 21)
+            }
+
             if detailed, let usage = account.usage, hasUsage {
                 LiveClock(store: store) { now in
                     VStack(alignment: .leading, spacing: 6) {
@@ -395,6 +416,7 @@ struct AccountsSection: View {
         }
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.account.row.\(account.id)")
     }
 

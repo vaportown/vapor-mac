@@ -223,7 +223,7 @@ enum SnapshotRenderer {
                     items: [
                         VaporMenuItem(
                             id: "signin-reset.claude:work",
-                            title: "Connect reset browser",
+                            title: "Sign in to claude.ai…",
                             glyph: .key,
                             action: {}
                         ),
@@ -861,6 +861,7 @@ enum SnapshotRenderer {
     ) -> some View {
         RootPopoverView(
             store: store,
+            keepAwake: KeepAwakeController(defaults: nil),
             overlayCoordinator: overlayCoordinator,
             addAccountInitialLabel: addAccountInitialLabel
         )

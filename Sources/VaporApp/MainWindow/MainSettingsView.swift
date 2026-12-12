@@ -49,7 +49,8 @@ struct MainSettingsView: View {
         case .accounts:
             if store.isConnected {
                 scrolling {
-                    AccountsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true)
+                    AccountsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true,
+                                    openBrowserSettings: { model.showSettings(.browser) })
                 }
             } else {
                 DaemonRecoveryView(store: store, onShowSettings: { model.showSettings(.general) })
@@ -90,6 +91,7 @@ struct MainSettingsView: View {
             SettingsView(
                 store: store,
                 canCheckForUpdates: canCheckForUpdates,
+                onShowHarnesses: { model.showSettings(.accounts) },
                 onCheckForUpdates: onCheckForUpdates,
                 onQuit: onQuit
             )

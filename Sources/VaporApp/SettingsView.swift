@@ -11,6 +11,7 @@ import VaporUI
 struct SettingsView: View {
     let store: PoolStore
     let canCheckForUpdates: Bool
+    let onShowHarnesses: () -> Void
     let onCheckForUpdates: () -> Void
     let onQuit: () -> Void
 
@@ -30,11 +31,13 @@ struct SettingsView: View {
     init(
         store: PoolStore,
         canCheckForUpdates: Bool,
+        onShowHarnesses: @escaping () -> Void,
         onCheckForUpdates: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
         self.store = store
         self.canCheckForUpdates = canCheckForUpdates
+        self.onShowHarnesses = onShowHarnesses
         self.onCheckForUpdates = onCheckForUpdates
         self.onQuit = onQuit
         _urlDraft = State(initialValue: store.daemonURLString)
@@ -46,6 +49,16 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if store.connectionMode.isLocalLoopback {
+                        SetupSection(store: store, location: .settings(openHarnesses: onShowHarnesses))
+                        VaporHairline()
+                    }
+
+                    if store.offersLocalSystemReadings {
+                        LocalSystemReadingsSection(visible: store.isMainWindowOpen)
+                        VaporHairline()
+                    }
+
                     VStack(alignment: .leading, spacing: 8) {
                         Text("APPEARANCE")
                             .font(VaporFont.regular(10))

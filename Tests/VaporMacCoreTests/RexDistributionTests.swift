@@ -87,6 +87,24 @@ final class RexDistributionTests: XCTestCase {
     }
     #endif
 
+    func testHarnessReadinessSeparatesEnrollmentFromAvailabilityAndAnUnknownSnapshot() {
+        func account(_ readiness: AccountReadiness) -> AccountRecord {
+            AccountRecord(id: "example", label: "Example", provider: .codex, readiness: readiness)
+        }
+        var spent = account(.ready)
+        spent.usage = UsageSnapshot(observedAtSecs: 90,
+                                    weekly: QuotaWindow(used: 10_000, resetsAtSecs: 110, windowSecs: 604_800))
+        let blocked: [AccountRecord] = [
+            spent, account(.signedOut), account(.held(reason: "paused")),
+            account(.limited(resetsAtSecs: 115, reason: "quota")), account(.unknown("future")),
+        ]
+        XCTAssertEqual(HarnessSetupInventory(accounts: blocked, now: 100), .observed(enrolled: 5, ready: 0))
+        XCTAssertEqual(HarnessSetupInventory(accounts: blocked, now: 110), .observed(enrolled: 5, ready: 1))
+        XCTAssertEqual(HarnessSetupInventory(accounts: blocked + [account(.ready)], now: 100).title, "1 of 6 harnesses ready")
+        XCTAssertEqual(HarnessSetupInventory(accounts: [], now: 100).title, "Add a harness")
+        XCTAssertEqual(HarnessSetupInventory.awaitingSnapshot.title, "Waiting for harness status")
+    }
+
     func testChecklistOffersTheNextStepAndGatesDispatchOnRex() {
         let fresh = SetupChecklist(serviceReady: true, rexInstalled: false, harnessCount: 0)
         XCTAssertEqual(fresh.next, .rex)
