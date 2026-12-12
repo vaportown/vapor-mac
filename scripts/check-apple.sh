@@ -17,7 +17,40 @@ if [[ -n "${2:-}" ]]; then
   case "$suite" in VaporAppTests|VaporMLTests|VaporMacCoreTests|VaporMacSpeechTests|VaporMacComposeTests|VaporMacCaptureTests|VaporMacSpeechServiceTests|VaporSpeechXPCTests) ;; *) echo "Unknown test bundle." >&2; exit 2 ;; esac
   xcrun xctest -XCTest "$2" "$products/$suite.xctest"
 else
-  for suite in VaporMacCoreTests VaporMacSpeechTests VaporMacComposeTests VaporMacCaptureTests VaporMacSpeechServiceTests VaporSpeechXPCTests VaporMLTests VaporAppTests; do
-    xcrun xctest "$products/$suite.xctest"
-  done
+  # Run isolated non-AppKit bundles concurrently, then run VaporAppTests uncontended.
+  python3 - "$products" <<'PY'
+from concurrent.futures import ThreadPoolExecutor
+import os
+import subprocess
+import sys
+
+products = sys.argv[1]
+parallel_suites = [
+    "VaporMacCoreTests",
+    "VaporMacSpeechTests",
+    "VaporMacComposeTests",
+    "VaporMacCaptureTests",
+    "VaporMacSpeechServiceTests",
+    "VaporSpeechXPCTests",
+    "VaporMLTests",
+]
+
+def run_suite(suite):
+    cmd = ["xcrun", "xctest", os.path.join(products, f"{suite}.xctest")]
+    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return suite, cmd, proc.returncode, proc.stdout
+
+workers = min(3, len(parallel_suites), os.cpu_count() or 2)
+with ThreadPoolExecutor(max_workers=workers) as pool:
+    results = list(pool.map(run_suite, parallel_suites))
+
+for suite, cmd, code, out in results:
+    if out:
+        sys.stdout.write(out)
+        if not out.endswith("\n"):
+            sys.stdout.write("\n")
+    if code != 0:
+        raise subprocess.CalledProcessError(code, cmd)
+PY
+  xcrun xctest "$products/VaporAppTests.xctest"
 fi
