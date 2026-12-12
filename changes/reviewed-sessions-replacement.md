@@ -1,0 +1,1 @@
+- On iPhone, keep the saved Sessions view if a replacement file is invalid or you leave the app before the import finishes.
