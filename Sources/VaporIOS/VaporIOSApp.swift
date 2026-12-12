@@ -46,6 +46,10 @@ struct VaporIOSApp: App {
             } else if let owner {
                 IOSOwnerWindow(store: owner, pushDelegate: pushDelegate) {
                     IOSReviewedSessions.isSelected = true
+                    if !owner.isPreview {
+                        IOSPlaceMonitor.shared.reset()
+                        PhoneAvailability.shared.monitor(false)
+                    }
                     pushDelegate.leaveWorkspace()
                     owner.handleSceneDidEnterBackground()
                     self.owner = nil
@@ -81,6 +85,14 @@ private struct IOSOwnerWindow: View {
             }
         }
         .modifier(IOSWindowTooltips())
+        .alert("Mission reminder", isPresented: Binding(
+            get: { !store.isPreview && store.isSignedIn && IOSPlaceMonitor.shared.commandResult != nil },
+            set: { if !$0 { IOSPlaceMonitor.shared.commandResult = nil } }
+        )) {
+            Button("OK") { IOSPlaceMonitor.shared.commandResult = nil }
+        } message: {
+            Text(IOSPlaceMonitor.shared.commandResult ?? "")
+        }
         .overlay { IOSTelemetryPrompt() }
         .onOpenURL { url in
             if PublicWorkflowSelection.isReference(url) {
@@ -113,8 +125,10 @@ private struct IOSOwnerWindow: View {
             #endif
         }
         .onChange(of: scenePhase) { _, newPhase in
+            if !store.isPreview { PhoneAvailability.shared.monitor(newPhase == .active && store.isSignedIn) }
             switch newPhase {
             case .active:
+                if store.isSignedIn && !store.isPreview { IOSPlaceMonitor.shared.reconcile() }
                 store.handleSceneBecameActive()
                 TelemetryController.shared.becameActive()
             case .background:

@@ -52,6 +52,50 @@ private actor FormFixtureHost {
 
 @MainActor
 final class NotificationFormTests: XCTestCase {
+    func testReviewedAnswerStaysWithItsRequestAndConnection() async throws {
+        let original = try FormFixture.record()
+        let other = try FormFixture.record(id: "ntf_other")
+        XCTAssertEqual(original.updated, other.updated)
+        let host = FormFixtureHost(other)
+        let access = host.access()
+        let reviewed = try XCTUnwrap(NotificationFormSubmission(record: original, access: access, action: "choose", value: .single("Storage")))
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(reviewed)) as? [String: Any])
+        XCTAssertEqual(Set(fields.keys), ["host_id", "request_id", "seen_updated", "action", "value"])
+
+        let display = NotificationFormDisplay()
+        await display.read(other.id, access: access)
+        await display.submit(reviewed, id: other.id, access: access)
+        XCTAssertEqual(display.phase, .current)
+        XCTAssertEqual(display.record?.state, .open)
+
+        func destination(_ mount: String, _ surface: String) -> NotificationFormAccess {
+            NotificationFormAccess(host: access.host, mountID: mount, surface: surface,
+                receiptKey: { _ in String(repeating: "c", count: 32) },
+                show: { try await host.show($0) }, answer: { try await host.answer($0, $1) })
+        }
+        let replacement = destination("new-device", access.surface)
+        let phone = destination(access.mountID, "ios")
+        for (destination, id) in [(access, other.id), (replacement, original.id), (phone, original.id)] {
+            do {
+                _ = try await destination.answer(id, reviewed)
+                XCTFail("A reviewed answer reached a different request or connection.")
+            } catch let error as CocoaError {
+                XCTAssertEqual(error.code, .fileReadCorruptFile)
+            }
+        }
+        await host.update(original)
+        await display.read(original.id, access: replacement)
+        await display.submit(reviewed, id: original.id, access: access)
+        XCTAssertEqual(display.record?.state, .open)
+        let rejected = await host.writes
+        XCTAssertTrue(rejected.isEmpty)
+
+        let accepted = try await access.answer(original.id, reviewed)
+        XCTAssertEqual(accepted.resolution?.value, .single("Storage"))
+        let writes = await host.writes
+        XCTAssertEqual(writes, [reviewed.request_id])
+    }
+
     func testReenteringSameAuthorizedAnswerAfterRelaunchReusesOnlyItsOriginalID() throws {
         let suite = "town.vapor.tests.notification-form." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

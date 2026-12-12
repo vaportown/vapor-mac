@@ -65,6 +65,7 @@ public enum PendingDispatchFile {
         var provider: ProviderKind?
         var route: SessionModelPreference?
         var hostId: String?
+        var launchID: String?
         /// Which daemon the prompt was sent to: `local:` with its address, or `relay:`
         /// with the relay's host. Never a token.
         var connection: String?
@@ -78,6 +79,7 @@ public enum PendingDispatchFile {
             case id, prompt, attachments, project, provider, route, failure, connection
             case composerText = "composer_text"
             case hostId = "host_id"
+            case launchID = "launch_id"
             case knownSessions = "known_sessions"
             case sentAtSecs = "sent_at_secs"
         }
@@ -136,9 +138,34 @@ public enum PendingDispatchFile {
         return (rows, document.rows.count - rows.count)
     }
 
+    // Older versions discard unknown fields on save but round-trip the opaque
+    // row ID. Preserve the launch in that ID without changing list identity.
+    private static let receiptPrefix = "dispatch-receipt-v1:"
+
+    private static func identity(_ row: Row) -> (id: String, launch: String?)? {
+        var id = row.id
+        var launch = row.launchID
+        if id.hasPrefix(receiptPrefix) {
+            let payload = id.dropFirst(receiptPrefix.count)
+            guard let separator = payload.firstIndex(of: ":") else { return nil }
+            let saved = String(payload[..<separator])
+            guard launch == nil || launch == saved else { return nil }
+            launch = saved
+            id = String(payload[payload.index(after: separator)...])
+        }
+        if let launch {
+            guard launch.utf8.count == 32,
+                  launch.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
+                  row.route != nil, let host = row.hostId,
+                  !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        }
+        guard !id.isEmpty, !id.hasPrefix(receiptPrefix) else { return nil }
+        return (id, launch)
+    }
+
     private static func row(_ pending: PendingDispatch) -> Row {
         Row(
-            id: pending.id,
+            id: pending.launchID.map { "\(receiptPrefix)\($0):\(pending.id)" } ?? pending.id,
             prompt: pending.prompt,
             composerText: pending.composerText,
             attachments: pending.attachments.isEmpty ? nil : pending.attachments.map {
@@ -148,6 +175,7 @@ public enum PendingDispatchFile {
             provider: pending.provider,
             route: pending.route,
             hostId: pending.hostId,
+            launchID: pending.launchID,
             connection: pending.connection,
             knownSessions: pending.knownSessions.map { $0.sorted() },
             sentAtSecs: pending.sentAtSecs,
@@ -156,13 +184,14 @@ public enum PendingDispatchFile {
     }
 
     private static func dispatch(_ row: Row) -> PendingDispatch? {
-        guard !row.id.isEmpty, !row.prompt.isEmpty, (row.provider != nil) != (row.route != nil) else { return nil }
+        guard let identity = identity(row), !row.prompt.isEmpty,
+              (row.provider != nil) != (row.route != nil) else { return nil }
         // A cause from a newer app reads as a known failure: never as one that adopts a session.
         let phase: PendingDispatch.Phase = row.failure.map {
             .failed($0.message, $0.reason)
         } ?? .queued
         return PendingDispatch(
-            id: row.id,
+            id: identity.id,
             prompt: row.prompt,
             composerText: row.composerText ?? row.prompt,
             // An attachment of a kind this app does not know is left out; its text is
@@ -176,6 +205,7 @@ public enum PendingDispatchFile {
             provider: row.provider,
             route: row.route,
             hostId: row.hostId,
+            launchID: identity.launch,
             connection: row.connection,
             knownSessions: row.knownSessions.map(Set.init),
             createdAtSecs: row.sentAtSecs,

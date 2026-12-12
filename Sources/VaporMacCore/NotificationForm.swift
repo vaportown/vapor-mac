@@ -16,7 +16,7 @@ public struct NotificationFormAccess: Sendable {
     public let surface: String
     public let list: (@Sendable (String?) async throws -> NotificationFormList)?
     public let show: @Sendable (String) async throws -> NotificationFormRecord
-    public let answer: @Sendable (String, NotificationFormSubmission) async throws -> NotificationFormRecord
+    private let send: @Sendable (String, NotificationFormSubmission) async throws -> NotificationFormRecord
 
     public init(host: String, mountID: String, surface: String,
                 receiptKey: @escaping @Sendable (Data) -> String,
@@ -29,7 +29,16 @@ public struct NotificationFormAccess: Sendable {
         self.surface = surface
         self.list = list
         self.show = show
-        self.answer = answer
+        self.send = answer
+    }
+
+    public func identity(for id: String) -> [Data] {
+        [host, mountID, surface, id].map { Data($0.utf8) }
+    }
+
+    public func answer(_ id: String, _ submission: NotificationFormSubmission) async throws -> NotificationFormRecord {
+        guard submission.matches(id, access: self) else { throw CocoaError(.fileReadCorruptFile) }
+        return try await send(id, submission)
     }
     fileprivate func requestID(record: NotificationFormRecord, action: String, value: NotificationChoiceValue?, text: String?) -> String {
         // The host and device receive the same opaque ID when the person explicitly
@@ -159,12 +168,20 @@ public enum NotificationChoiceValue: Codable, Equatable, Sendable {
 }
 
 public struct NotificationFormSubmission: Encodable, Sendable {
+    // These local bindings prevent a reviewed answer moving between requests or
+    // connections. The host receives the record ID in the route, not the body.
+    private let identity: [Data]
+    private enum CodingKeys: String, CodingKey { case host_id, request_id, seen_updated, action, value, text }
     public let host_id: String
     public let request_id: String
     public let seen_updated: String
     public let action: String
     public let value: NotificationChoiceValue?
     public let text: String?
+
+    public func matches(_ id: String, access: NotificationFormAccess) -> Bool {
+        identity == access.identity(for: id)
+    }
 
     public init?(record: NotificationFormRecord, access: NotificationFormAccess, action: String,
                  value: NotificationChoiceValue? = nil, text: String? = nil, now: Date = Date()) {
@@ -181,6 +198,7 @@ public struct NotificationFormSubmission: Encodable, Sendable {
         case (_, nil, nil): break
         default: return nil
         }
+        identity = access.identity(for: record.id)
         host_id = access.host
         let key = access.requestID(record: record, action: action, value: value, text: text)
         guard key.utf8.count == 32, key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }

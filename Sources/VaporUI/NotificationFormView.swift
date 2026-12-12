@@ -15,7 +15,7 @@ public struct NotificationFormView: View {
     }
     public var body: some View {
         NotificationFormContent(access: access, id: id)
-            .id([access.host, access.mountID, id].map { Data($0.utf8) })
+            .id(access.identity(for: id))
     }
 }
 

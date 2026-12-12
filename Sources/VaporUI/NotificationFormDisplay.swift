@@ -23,7 +23,7 @@ final class NotificationFormDisplay {
     }
 
     func read(_ id: String, access: NotificationFormAccess, refreshing: Bool = false) async {
-        let binding = [access.host, access.mountID, id].map { Data($0.utf8) }
+        let binding = access.identity(for: id)
         if scope != binding { stop(); scope = binding }
         if refreshing && phase == .submitting { return }
         epoch = UUID()
@@ -41,7 +41,7 @@ final class NotificationFormDisplay {
     private func accept(_ fresh: NotificationFormRecord, for id: String, access: NotificationFormAccess) {
         guard fresh.id == id, NotificationFormRecord.validID(id) else { stop(); return }
         record = fresh
-        if let request, fresh.updated == request.seen_updated, request.host_id.utf8.elementsEqual(access.host.utf8),
+        if let request, fresh.updated == request.seen_updated, request.matches(id, access: access),
            fresh.actions(for: access.surface).contains(where: { $0.id == request.action }) {
             phase = .retryAvailable
         } else {
@@ -51,14 +51,16 @@ final class NotificationFormDisplay {
     }
 
     func submit(_ input: NotificationFormSubmission, id: String, access: NotificationFormAccess) async {
-        guard phase == .current, request == nil, let record, record.id == id, input.seen_updated == record.updated,
-              input.host_id.utf8.elementsEqual(access.host.utf8), record.actions(for: access.surface).contains(where: { $0.id == input.action }) else { return }
+        guard scope == access.identity(for: id), phase == .current, request == nil,
+              let record, record.id == id, input.seen_updated == record.updated,
+              input.matches(id, access: access), record.actions(for: access.surface).contains(where: { $0.id == input.action }) else { return }
         request = input
         await send(id, access: access)
     }
 
     func retry(_ id: String, access: NotificationFormAccess) async {
-        guard phase == .retryAvailable, let record, record.id == id, let request,
+        guard scope == access.identity(for: id), phase == .retryAvailable,
+              let record, record.id == id, let request, request.matches(id, access: access),
               record.updated == request.seen_updated, record.actions(for: access.surface).contains(where: { $0.id == request.action }) else { return }
         await send(id, access: access)
     }

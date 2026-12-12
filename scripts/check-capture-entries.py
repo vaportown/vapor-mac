@@ -76,7 +76,7 @@ FAMILIES = {
          "isInputEnabled", "AudioHardwareCreateProcessTap", "CATapDescription", "AudioHardwareCreateAggregateDevice",
          "ScreenCaptureKit", "SCStream", "SCShareableContent", "SCContentFilter", "captureMicrophone", "capturesAudio",
          "SFSpeech", "startMicrophoneCapture", "NSSpeechRecognizer", "ShazamKit", "SHManagedSession"],
-        {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PERMISSIONS},
+        {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PERMISSIONS, "Sources/VaporIOS/IOSCapture.swift"},
     ),
     # XPC: the speech service's two ends and its process, which start nothing while capture is
     # off. Its executable's C main is pinned too: it hands the process to xpc_main.
@@ -85,11 +85,11 @@ FAMILIES = {
          "XPCSession", "XPCListener", "XPCPeerRequirement"],
         {SPEECH_SERVICE, SPEECH_CLIENT, SPEECH_PROCESS, SPEECH_REQUIREMENT, SPEECH_MAIN},
     ),
-    # Ways another program can ask the app to act: none exist.
+    # Shortcuts may change foreground alerts or request a preapproved Mission command. Neither starts recording.
     "intents, scripting, and services": (
         ["AppIntent", "AudioRecordingIntent", "AppShortcut", "INIntent", "INExtension", "NSScriptCommand", "NSScriptObjectSpecifier",
          "servicesProvider", "NSUserActivity", "userActivity", "continueUserActivity", "NSXPCListener"],
-        set(),
+        {"Sources/VaporIOS/IOSAvailability.swift", "Sources/VaporIOS/IOSMissionAutomations.swift"},
     ),
     # The app's own wrappers around audio capture and its permission prompts: a new caller of
     # any of them fails like a new use of the APIs they wrap.
@@ -129,7 +129,7 @@ FAMILIES = {
         ["getenv", "setenv", "unsetenv", "environ$", "_NSGetEnviron"],
         {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH,
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
-         "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
+         "Sources/VaporIOS/IOSMissionAutomations.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
          "ios/UITests/ReviewedSessionsTests.swift",  # Explicitly staged Files journey on the disposable simulator.
          "Sources/VaporML/ModelArtifactStore.swift",
          # Telemetry opt-outs (C1) and the consent file's folder: each can only turn sending off.
@@ -144,6 +144,7 @@ FAMILIES = {
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
+         "Sources/VaporIOS/IOSAvailability.swift", "Sources/VaporIOS/IOSPlaceSettings.swift", "Sources/VaporIOS/IOSMissionAutomations.swift",
          "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSReviewedSessions.swift",
          # The update channel, telemetry bookkeeping, iOS consent, and the managed opt-out.
          "Sources/VaporApp/UpdaterDelegate.swift", "Sources/VaporMacCore/Telemetry/TelemetryClient.swift",
@@ -358,6 +359,9 @@ DEFAULTS_KEYS = {
     "Sources/VaporUI/VaporComposerHistory.swift": {'"vapor.composer.search.similar-meaning"'},
     # The cached vapor.town update policy: minSupported.
     "Sources/VaporIOS/IOSPoolStore.swift": {"IOSPoolStore.minSupportedKey", "Self.minSupportedKey"},
+    "Sources/VaporIOS/IOSAvailability.swift": {"quietKey", "drivingKey"},
+    "Sources/VaporIOS/IOSMissionAutomations.swift": {"IOSPoolStore.minSupportedKey"},
+    "Sources/VaporIOS/IOSPlaceSettings.swift": {'"vapor.place.reminders"', "key"},
     # Chooses the restricted root before any workspace store starts. It grants no capture or data access.
     "Sources/VaporIOS/IOSReviewedSessions.swift": {"Self.modeKey"},
     "Sources/VaporApp/UpdaterDelegate.swift": {"Self.betaChannelKey"},
@@ -400,6 +404,7 @@ PHONE_PLIST_KEYS = {
     "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString", "CFBundleTypeRole",
     "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "ITSAppUsesNonExemptEncryption",
     "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
+    "NSCameraUsageDescription", "NSLocationWhenInUseUsageDescription", "NSCalendarsFullAccessUsageDescription", "NSMotionUsageDescription",
     "UIAppFonts", "UIBackgroundModes", "UILaunchScreen", "UISupportedInterfaceOrientations~ipad", "VaporAPNSEnvironment",
     "VaporOfficialBuild",
 }
@@ -555,6 +560,13 @@ def scan_sources(files):
     for family, (_, expected) in FAMILIES.items():
         compare(problems, family, {path for path, fact in known.items() if family in fact[0]}, expected)
     compare(problems, "URL handler", {path for path, fact in known.items() if fact[4]}, URL_OPEN_FILES)
+    # The camera picker needs one video permission call. Keep every microphone
+    # and recording API out of that file, including other AVCapture entry points.
+    camera = files.get("Sources/VaporIOS/IOSCapture.swift", b"")
+    video = b"AVCaptureDevice.requestAccess(for: .video)"
+    if camera.count(video) != 1 or any(starts_word(camera.replace(video, b""), word)
+                                       for word in FAMILIES["audio capture"][0]):
+        problems.append("phone camera: expected one video permission request and no audio capture")
     # Flags in every file that reads the launch arguments, and no literal joined there.
     flags = set().union(*(fact[1] for fact in known.values() if "launch arguments" in fact[0]))
     compare(problems, "launch flags", flags, LAUNCH_FLAGS)
@@ -610,13 +622,15 @@ def scan_plists(root=ROOT):
     expected = {"NSExtensionPointIdentifier": "com.apple.share-services",
                 "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).ShareViewController",
                 "NSExtensionAttributes": {"NSExtensionActivationRule": {"NSExtensionActivationSupportsText": True,
+                                                                       "NSExtensionActivationSupportsImageWithMaxCount": 1,
+                                                                       "NSExtensionActivationSupportsFileWithMaxCount": 1,
                                                                        "NSExtensionActivationSupportsWebURLWithMaxCount": 16}}}
     compare(problems, "share extension Info.plist keys", set(share),
             {"CFBundleDevelopmentRegion", "CFBundleDisplayName", "CFBundleExecutable", "CFBundleIdentifier",
              "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType",
              "CFBundleShortVersionString", "CFBundleVersion", "NSExtension"})
     if share.get("NSExtension") != expected:
-        problems.append("share extension: expected the explicit text and web link share rules")
+        problems.append("share extension: expected the explicit text, web link, image, and file share rules")
     service, keys = plistlib.loads((root / SERVICE_PLIST).read_bytes()), set()
     walk(service)
     compare(problems, "speech service Info.plist keys", keys, SERVICE_PLIST_KEYS)
