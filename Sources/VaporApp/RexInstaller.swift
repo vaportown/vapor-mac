@@ -41,24 +41,44 @@ enum RexInstallPhase: Equatable {
 /// EdDSA update key and the app inside carries Superlogical's code signature. An existing
 /// Rex is never replaced: Rex updates itself.
 enum RexInstaller {
-    /// Where Rex is installed in a place vapord finds it: /Applications, or a `rex` command
-    /// on the PATH a login shell sees. A copy elsewhere, such as Downloads, doesn't count.
-    static func installedURL() -> URL? {
-        let standard = URL(fileURLWithPath: RexDistribution.applicationPath)
-        if FileManager.default.fileExists(atPath: standard.path) { return standard }
-        return rexOnPath()
+    /// Use the managed service’s launchd PATH, then the app helper, in the same order as vapord.
+    static func installedURL(application: URL = URL(fileURLWithPath: RexDistribution.applicationPath),
+                             searchDirectories: [String] = managedCommandDirectories()) -> URL? {
+        let bundled = server(in: application)
+        for directory in searchDirectories {
+            let command = URL(fileURLWithPath: directory).appendingPathComponent("rex")
+            if isExecutableFile(command) {
+                return command.resolvingSymlinksInPath().path == bundled.resolvingSymlinksInPath().path ? application : command
+            }
+        }
+        return isExecutableFile(bundled) ? application : nil
     }
 
-    /// GUI apps get a short PATH, so this also looks where command-line installs put `rex`.
-    private static func rexOnPath() -> URL? {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        var dirs = (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":").map(String.init)
-        dirs += ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin", "\(home)/bin", "\(home)/.cargo/bin"]
-        for dir in dirs where !dir.isEmpty {
-            let candidate = URL(fileURLWithPath: dir).appendingPathComponent("rex")
-            if FileManager.default.isExecutableFile(atPath: candidate.path) { return candidate }
+    /// Matches default_launch_agent_path in the host’s crates/vapor/src/daemon.rs.
+    static func managedCommandDirectories(home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> [String] {
+        ["\(home)/.local/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+    }
+
+    private static func server(in application: URL) -> URL {
+        application.appendingPathComponent("Contents/Helpers/Rex Server.rex/Contents/MacOS/rex")
+    }
+
+    private static func isExecutableFile(_ url: URL) -> Bool {
+        var info = stat()
+        return stat(url.path, &info) == 0 && info.st_mode & S_IFMT == S_IFREG
+            && FileManager.default.isExecutableFile(atPath: url.path)
+    }
+
+    /// Installation may race another installer. Leave an existing copy in place and
+    /// report success only when the host can find an executable server in that copy.
+    private static func existingApplication(at url: URL) throws -> URL? {
+        var info = stat()
+        if lstat(url.path, &info) == 0 {
+            if isExecutableFile(server(in: url)) { return url }
+        } else if errno == ENOENT {
+            return nil
         }
-        return nil
+        throw RexInstallError.failed("Vapor couldn’t find a runnable Rex server in Applications. Check the existing Rex.app, move it aside if needed, then try again.")
     }
 
     static func installedVersion(at url: URL) -> String? {
@@ -75,9 +95,9 @@ enum RexInstaller {
 
     /// Installs the newest stable Rex and returns where it went.
     static func install(session: URLSession = .shared,
+                        destination: URL = URL(fileURLWithPath: RexDistribution.applicationPath),
                         progress: @escaping @MainActor (RexInstallPhase) -> Void) async throws -> URL {
-        let destination = URL(fileURLWithPath: RexDistribution.applicationPath)
-        if FileManager.default.fileExists(atPath: destination.path) { return destination }
+        if let installed = try existingApplication(at: destination) { return installed }
 
         await progress(.checking)
         let (feed, feedResponse) = try await session.data(from: RexDistribution.appcastURL)
@@ -139,8 +159,8 @@ enum RexInstaller {
         }
 
         let source = mount.appendingPathComponent("Rex.app")
-        guard FileManager.default.fileExists(atPath: source.path) else {
-            throw RexInstallError.failed("The Rex disk image had no Rex app in it.")
+        guard isExecutableFile(server(in: source)) else {
+            throw RexInstallError.failed("The Rex disk image is missing its runnable server.")
         }
         try checkSignature(of: source)
 
@@ -154,21 +174,21 @@ enum RexInstaller {
         }
         // Copy beside the destination, check the copy, then move it into place in one step.
         let staging = applications.appendingPathComponent(".Rex-\(UUID().uuidString).app")
+        defer { try? FileManager.default.removeItem(at: staging) }
         let copy = run("/usr/bin/ditto", [source.path, staging.path], timeout: 300)
         guard copy.status == 0 else {
-            try? FileManager.default.removeItem(at: staging)
             throw RexInstallError.failed("Couldn’t copy Rex to Applications.")
         }
+        try checkSignature(of: staging)
+        guard isExecutableFile(server(in: staging)) else {
+            throw RexInstallError.failed("The copied Rex server cannot run. Try installing Rex again.")
+        }
+        if let installed = try existingApplication(at: destination) { return installed }
         do {
-            try checkSignature(of: staging)
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try? FileManager.default.removeItem(at: staging)
-                return destination
-            }
             try FileManager.default.moveItem(at: staging, to: destination)
-        } catch {
-            try? FileManager.default.removeItem(at: staging)
-            throw error
+        } catch let error as CocoaError where error.code == .fileWriteFileExists {
+            guard let installed = try existingApplication(at: destination) else { throw error }
+            return installed
         }
         return destination
     }
