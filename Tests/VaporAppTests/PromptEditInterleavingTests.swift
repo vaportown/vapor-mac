@@ -42,6 +42,52 @@ final class PromptEditInterleavingTests: XCTestCase {
         XCTAssertEqual(draft.transcripts.first?.range, NSRange(location: 3, length: 2))
     }
 
+    @MainActor func testTypingInTheSecondHalfOfASplitRecordingTargetsTheVisibleWords() throws {
+        let draft = CurrentPromptDraft(), editor = PromptEditorUndo(), first = UUID(), second = UUID()
+        let selection = NSRange(location: 6, length: 4)
+        draft.appendSpeech("alpha beta", id: first)
+        _ = editor.prepare(.init(draft.body.text, selection: selection), draft: draft, manager: nil)
+        draft.beginSpeech(second, at: NSRange(location: 5, length: 0))
+        draft.appendSpeech("one", id: second)
+        XCTAssertEqual(draft.body.text, "alpha one beta")
+        let ids = draft.transcripts.map(\.id)
+        let edit = try XCTUnwrap(editor.pendingEdit("alpha beta", replacing: selection, with: "gamma",
+                                                   in: draft, manager: nil))
+        XCTAssertEqual(draft.body.text, "alpha one gamma")
+        XCTAssertEqual(edit.caret, NSRange(location: 15, length: 0))
+        XCTAssertEqual(draft.transcripts.map(\.id), ids)
+        XCTAssertEqual(draft.transcripts.compactMap { $0.text(in: draft.body.text) }, ["alpha", "one", "gamma"])
+    }
+
+    @MainActor func testTwoIdenticalTakesSplittingARecordingStayOnEitherSideOfTheEdit() {
+        let draft = CurrentPromptDraft(), editor = PromptEditorUndo(), first = UUID(), second = UUID()
+        let selection = NSRange(location: 3, length: 2)
+        draft.appendSpeech("go go go", id: UUID())
+        _ = editor.prepare(.init(draft.body.text, selection: selection), draft: draft, manager: nil)
+        draft.beginSpeech(first, at: NSRange(location: 2, length: 0))
+        draft.beginSpeech(second, at: NSRange(location: 5, length: 0))
+        draft.appendSpeech("go", id: first)
+        draft.appendSpeech("go", id: second)
+        XCTAssertEqual(draft.body.text, "go go go go go")
+        editor.nativeEdit("go home go", replacing: selection, in: draft, manager: nil)
+        XCTAssertEqual(draft.body.text, "go go home go go")
+        XCTAssertEqual(draft.transcripts.first { $0.id == first }?.range, NSRange(location: 3, length: 2))
+        XCTAssertEqual(draft.transcripts.first { $0.id == second }?.range, NSRange(location: 11, length: 2))
+    }
+
+    @MainActor func testNestedInsertionMovesAnEditByWholeUnicodeCharacters() {
+        let draft = CurrentPromptDraft(), editor = PromptEditorUndo(), inserted = UUID()
+        let prefix = "👩🏽‍💻", suffix = "e\u{301}"
+        let selection = NSRange(location: prefix.utf16.count + 1, length: suffix.utf16.count)
+        draft.appendSpeech(prefix + " " + suffix, id: UUID())
+        _ = editor.prepare(.init(draft.body.text, selection: selection), draft: draft, manager: nil)
+        draft.beginSpeech(inserted, at: NSRange(location: prefix.utf16.count, length: 0))
+        draft.appendSpeech("go", id: inserted)
+        editor.nativeEdit(prefix + " 京", replacing: selection, in: draft, manager: nil)
+        XCTAssertEqual(draft.body.text, prefix + " go 京")
+        XCTAssertEqual(draft.transcripts.first { $0.id == inserted }?.text(in: draft.body.text), "go")
+    }
+
     @MainActor func testTypingBetweenTwoArrivalsKeepsBothRecordings() {
         let draft = CurrentPromptDraft(), editor = PromptEditorUndo(), first = UUID(), second = UUID()
         let selection = NSRange(location: 6, length: 4)

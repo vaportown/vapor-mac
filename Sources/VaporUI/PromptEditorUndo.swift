@@ -13,6 +13,7 @@ public final class PromptEditorUndo {
         public let selection: NSRange
         fileprivate var state: CurrentPromptDraft.EditorState?
         fileprivate var replacement: NSRange?
+        fileprivate var incoming: (from: CurrentPromptDraft.EditorState, selection: NSRange, dictation: UUID?)?
         public init(_ text: String, selection: NSRange) { self.text = text; self.selection = selection }
         public func change(to newText: String) -> PromptTextEdit {
             PromptTextEdit(from: text, to: newText, replacing: replacement)
@@ -50,7 +51,7 @@ public final class PromptEditorUndo {
             displayed = incoming
         }
         guard installed else { return nil }
-        guard owner === draft, (displayed == nil) == (draft == nil) else {
+        guard owner === draft, displayed?.documentID == incoming?.documentID else {
             forgetTyping()
             manager?.removeAllActions()
             return nil
@@ -82,10 +83,19 @@ public final class PromptEditorUndo {
     /// for Undo. The editor installs the result as a replacement of the latest draft.
     public func pendingEdit(_ visible: String, replacing range: NSRange, with words: String,
                             in draft: CurrentPromptDraft, manager: UndoManager?) -> (before: Snapshot, caret: NSRange)? {
-        guard draft === owner, let displayed, manager?.isUndoing != true, manager?.isRedoing != true,
-              !visible.utf8.elementsEqual(draft.body.text.utf8), visible.utf8.elementsEqual(displayed.text.utf8),
+        guard draft === owner, let displayed, manager?.isUndoing != true, manager?.isRedoing != true else { return nil }
+        let sameDocument = displayed.documentID == draft.editorState.documentID
+        if !sameDocument {
+            forgetTyping()
+            manager?.removeAllActions()
+        }
+        guard !visible.utf8.elementsEqual(draft.body.text.utf8), visible.utf8.elementsEqual(displayed.text.utf8),
               let text = PromptTextEdit.replacing(range, in: visible, with: words) else { return nil }
-        guard let result = rebase(text, replacing: range, dictation: nil, in: draft) else { return nil }
+        // The next render will see the combined text. Keep the intervening model
+        // change here so Undo reaches the text on which native offsets were based.
+        let dictation = draft.lastDictation
+        guard var result = rebase(text, replacing: range, dictation: nil, in: draft) else { return nil }
+        if sameDocument { result.before.incoming = (displayed, range, dictation) }
         self.displayed = draft.editorState
         return result
     }
@@ -95,7 +105,6 @@ public final class PromptEditorUndo {
         let current = draft.editorState
         guard let edit = displayed?.rebasing(text, replacing: range, onto: current),
               let target = edit.ranges.first else { return nil }
-        separateTyping()
         var before = Snapshot(current.text, selection: target)
         before.state = current
         for (index, span) in edit.ranges.enumerated().reversed() {
@@ -176,18 +185,41 @@ public final class PromptEditorUndo {
 
     public func record(_ before: Snapshot, dictation: UUID?, manager: UndoManager?,
                        restore: @escaping @MainActor (Snapshot, CurrentPromptDraft.EditorState?) -> Snapshot?) {
-        guard let manager else { return }
+        guard let manager, manager.isUndoRegistrationEnabled else { separateTyping(); return }
         undone.removeAll()
-        if let lastDictation, lastDictation.id == dictation, lastDictation.step.expected == before.state {
-            lastDictation.step.expected = displayed
-            return
+        var before = before
+        if let incoming = before.incoming {
+            before.incoming = nil
+            var visible = Snapshot(incoming.from.text, selection: incoming.selection)
+            visible.state = incoming.from
+            let added = append(visible, expected: before.state, dictation: incoming.dictation, manager: manager, restore: restore)
+            // The editor may already have opened the current event's group. Keep
+            // the keystroke separate while leaving the caller's group depth intact.
+            if added, manager.groupingLevel == 1 {
+                manager.endUndoGrouping()
+                manager.beginUndoGrouping()
+            }
         }
-        let step = Step(displayed)
+        append(before, expected: displayed, dictation: dictation, manager: manager, restore: restore)
+    }
+
+    /// Coalescing into the previous group leaves the new one empty. Closing that
+    /// empty group would put a no-op between the keystroke and the recording.
+    @discardableResult
+    private func append(_ before: Snapshot, expected: CurrentPromptDraft.EditorState?, dictation: UUID?,
+                        manager: UndoManager,
+                        restore: @escaping @MainActor (Snapshot, CurrentPromptDraft.EditorState?) -> Snapshot?) -> Bool {
+        if let lastDictation, lastDictation.id == dictation, lastDictation.step.expected == before.state {
+            lastDictation.step.expected = expected
+            return false
+        }
+        let step = Step(expected)
         lastDictation = dictation.map { ($0, step) }
         let ownsGroup = manager.groupingLevel == 0
         if ownsGroup { manager.beginUndoGrouping() }
         register(before, step: step, name: dictation == nil ? "Prompt edit" : "Dictation", manager: manager, restore: restore)
         if ownsGroup { manager.endUndoGrouping() }
+        return true
     }
 
     private func register(_ state: Snapshot, step: Step, name: String, manager: UndoManager,

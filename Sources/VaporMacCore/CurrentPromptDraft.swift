@@ -151,6 +151,12 @@ public final class CurrentPromptDraft {
     public private(set) var transcriptChange: TranscriptChange?
     public private(set) var unchangedTranscript: UUID?
     public var transcripts: [TranscriptSegment] { body.segments ?? [] }
+    @ObservationIgnored private var documentID = UUID()
+    /// Splitting an older take assigns new identifiers to the words on either
+    /// side. Keep their delivery revision so a lagging editor can distinguish
+    /// them from the words that arrived between them. Loaded words predate any
+    /// editor on this draft and start at revision zero.
+    @ObservationIgnored private var deliveredAt: [UUID: UInt64] = [:]
     private struct Rewrite {
         let token: UUID
         let source: String
@@ -241,11 +247,31 @@ public final class CurrentPromptDraft {
             }
             if let dictation {
                 cancelTransform(dictation)
+                let previous = segments
                 next.insertRecording(dictation, edit: edit, into: &segments)
+                noteDelivery(dictation, in: edit.new, previous: previous, current: segments)
             }
             next.segments = segments.isEmpty ? nil : segments
         }
         edit(next)
+    }
+
+    private func noteDelivery(_ take: UUID, in added: NSRange, previous: [TranscriptSegment],
+                              current: [TranscriptSegment]) {
+        // Both lists use coordinates in the new document. The incoming take
+        // occupies the insertion. Any fragments outside it inherit their source.
+        var next: [UUID: UInt64] = [:], index = 0
+        for record in current {
+            if record.id == take, record.range.location >= added.location, NSMaxRange(record.range) <= NSMaxRange(added) {
+                next[record.id] = revision &+ 1
+                continue
+            }
+            while index < previous.count, NSMaxRange(previous[index].range) <= record.range.location { index += 1 }
+            if index < previous.count, previous[index].range.location <= record.range.location {
+                next[record.id] = deliveredAt[previous[index].id] ?? 0
+            }
+        }
+        deliveredAt = next
     }
 
     public func edit(attachments: [ComposerAttachment]) {
@@ -280,7 +306,7 @@ public final class CurrentPromptDraft {
     @discardableResult
     public func consume(revision sent: UInt64) -> Bool {
         guard revision == sent, !body.isEmpty, !hasUnfinishedSpeech else { return false }
-        cancelRewrites()
+        beginNewDocument()
         submitted = body
         entries.recoveryStart = nil
         entries.beforeDeletion = nil
@@ -292,7 +318,7 @@ public final class CurrentPromptDraft {
 
     public func restoreSubmittedDraft() {
         guard !hasUnfinishedSpeech, let submitted else { return }
-        cancelRewrites()
+        beginNewDocument()
         if !body.isEmpty, entries.cleared.last != body { entries.cleared.append(body) }
         self.submitted = nil
         entries.recoveryStart = nil
@@ -331,7 +357,7 @@ public final class CurrentPromptDraft {
     /// Keep anything written in the meantime available when switching back.
     public func recoverClearedDraft() {
         guard !hasUnfinishedSpeech, let cleared = entries.cleared.popLast() else { return }
-        cancelRewrites()
+        beginNewDocument()
         lastDictation = nil
         let anchor = entries.recoveryStart.flatMap { entries.cleared.indices.contains($0) ? $0 : nil }
         entries.recoveryStart = anchor
@@ -458,7 +484,9 @@ extension CurrentPromptDraft {
         rewrites.removeValue(forKey: id)?.task.cancel()
     }
 
-    private func cancelRewrites() {
+    private func beginNewDocument() {
+        documentID = UUID()
+        deliveredAt.removeAll()
         for rewrite in rewrites.values { rewrite.task.cancel() }
         rewrites.removeAll()
         transcriptChange = nil
@@ -527,12 +555,20 @@ extension CurrentPromptDraft {
     /// Native undo owns the writing and its recording boundaries. An attachment added
     /// since the edit belongs to the current draft and stays in place.
     public struct EditorState: Equatable, Sendable {
-        fileprivate let owner: ObjectIdentifier
+        /// The draft object survives submission and recovery. A native edit and
+        /// its undo offsets belong to one document within that object's lifetime.
+        public let documentID: UUID
         public let text: String
         fileprivate let recordings: [TranscriptSegment]
+        fileprivate let revision: UInt64
+        fileprivate let deliveredAt: [UUID: UInt64]
+
+        private func edited(_ text: String, recordings: [TranscriptSegment]) -> Self {
+            Self(documentID: documentID, text: text, recordings: recordings, revision: revision, deliveredAt: deliveredAt)
+        }
 
         public static func == (lhs: Self, rhs: Self) -> Bool {
-            guard lhs.owner == rhs.owner, lhs.text.utf8.elementsEqual(rhs.text.utf8),
+            guard lhs.documentID == rhs.documentID, lhs.text.utf8.elementsEqual(rhs.text.utf8),
                   lhs.recordings == rhs.recordings else { return false }
             // Swift string equality also accepts different Unicode spellings.
             return zip(lhs.recordings, rhs.recordings).allSatisfy { a, b in
@@ -544,7 +580,7 @@ extension CurrentPromptDraft {
         /// Repeated words can make a rewrite look like a deletion in the next sentence.
         /// The recording identifies the replacement. PromptTextEdit verifies both edges.
         public func rewrittenRange(to next: Self) -> NSRange? {
-            guard owner == next.owner else { return nil }
+            guard documentID == next.documentID else { return nil }
             for (before, after) in zip(recordings, next.recordings)
             where before.id == after.id && before.range.location == after.range.location
                 && (before.action != nil || after.action != nil)
@@ -561,15 +597,14 @@ extension CurrentPromptDraft {
         /// and a new take in the same update stay separate.
         public func rebasing(_ edited: String, replacing hint: NSRange?, onto current: Self)
             -> (visible: Self, ranges: [NSRange], words: String, caret: NSRange)? {
-            guard owner == current.owner else { return nil }
             let typed = PromptTextEdit.characterEdit(from: text, to: edited, replacing: hint)
-            let visible = Self(owner: owner, text: edited, recordings: Self.moved(recordings, by: typed))
+            let visible = self.edited(edited, recordings: Self.moved(recordings, by: typed))
             guard let insertion = edited.recordingRange(typed.new) else { return nil }
             // A submitted prompt has no shared context with its successor. Carry
             // over only the new typing, never the surrounding, already sent words.
             let fallback = (visible, [NSRange(location: current.text.utf16.count, length: 0)], String(edited[insertion]),
                             NSRange(location: current.text.utf16.count + typed.new.length, length: 0))
-            guard !current.text.isEmpty else { return fallback }
+            guard documentID == current.documentID, !current.text.isEmpty else { return fallback }
             func indexed(_ state: Self) -> [UUID: TranscriptSegment]? {
                 var matches: [UUID: TranscriptSegment] = [:], end = 0
                 for record in state.recordings {
@@ -581,7 +616,11 @@ extension CurrentPromptDraft {
                 return matches
             }
             guard let prior = indexed(self), let latest = indexed(current) else { return fallback }
-            let arrivals = current.recordings.filter { prior[$0.id] == nil }
+            func arrived(_ record: TranscriptSegment) -> Bool {
+                guard let delivery = current.deliveredAt[record.id] else { return prior[record.id] == nil }
+                return delivery > revision && deliveredAt[record.id] != delivery
+            }
+            let arrivals = current.recordings.filter(arrived)
             var start = typed.old.location, end = NSMaxRange(typed.old)
             var shift = 0, growth = 0, protected: [NSRange] = []
             var valid = true
@@ -645,7 +684,7 @@ extension CurrentPromptDraft {
             }
             var a = 0, b = 0
             for record in recordings {
-                guard let match = latest[record.id] else { continue }
+                guard let match = latest[record.id], !arrived(match) else { continue }
                 guard record.range.location >= a, match.range.location >= b else { return fallback }
                 change(a..<record.range.location, b..<match.range.location)
                 change(record.range.location..<NSMaxRange(record.range), match.range.location..<NSMaxRange(match.range),
@@ -673,18 +712,18 @@ extension CurrentPromptDraft {
         /// the changed units and save recording metadata only where a reverse text edit
         /// would lose it, such as erasing a whole recording or typing into a summary.
         public struct NativeEdit: Sendable {
-            fileprivate let owner: ObjectIdentifier
+            fileprivate let documentID: UUID
             fileprivate let forward: PromptTextEdit
             fileprivate let removed, inserted: [UInt16]
             fileprivate let prior, result: [TranscriptSegment]?
         }
 
         public func nativeEdit(to next: Self, replacing hint: NSRange?) -> NativeEdit? {
-            guard owner == next.owner, self != next else { return nil }
+            guard documentID == next.documentID, self != next else { return nil }
             let forward = PromptTextEdit(from: text, to: next.text, replacing: hint)
             let removed = Array(text.utf16.dropFirst(forward.old.location).prefix(forward.old.length))
             let inserted = Array(next.text.utf16.dropFirst(forward.new.location).prefix(forward.new.length))
-            return NativeEdit(owner: owner, forward: forward, removed: removed, inserted: inserted,
+            return NativeEdit(documentID: documentID, forward: forward, removed: removed, inserted: inserted,
                               prior: Self.moved(next.recordings, by: forward.reversed) == recordings ? nil : recordings,
                               result: Self.moved(recordings, by: forward) == next.recordings ? nil : next.recordings)
         }
@@ -702,12 +741,12 @@ extension CurrentPromptDraft {
             for (index, step) in history.reversed().enumerated() {
                 let change = undoing ? step.forward.reversed : step.forward
                 let range = change.old.location..<NSMaxRange(change.old)
-                guard step.owner == owner, range.upperBound <= units.count,
+                guard step.documentID == documentID, range.upperBound <= units.count,
                       units[range].elementsEqual(undoing ? step.inserted : step.removed) else { return nil }
                 units.replaceSubrange(range, with: undoing ? step.removed : step.inserted)
                 segments = (undoing ? step.prior : step.result) ?? Self.moved(segments, by: change)
                 if units.count == destination.utf16.count, units.elementsEqual(destination.utf16) {
-                    return (Self(owner: owner, text: destination, recordings: segments), index + 1)
+                    return (edited(destination, recordings: segments), index + 1)
                 }
             }
             return nil
@@ -715,13 +754,14 @@ extension CurrentPromptDraft {
     }
 
     public var editorState: EditorState {
-        EditorState(owner: ObjectIdentifier(self), text: body.text, recordings: transcripts)
+        EditorState(documentID: documentID, text: body.text, recordings: transcripts,
+                    revision: revision, deliveredAt: deliveredAt)
     }
 
     /// Reject a delayed native undo when another editor changed the draft, even if
     /// the replacement has the same visible text but refers to a different take.
     public func restoreEditorState(_ saved: EditorState, replacing expected: EditorState) -> Bool {
-        guard composing.isEmpty, saved.owner == ObjectIdentifier(self), editorState == expected else { return false }
+        guard composing.isEmpty, saved.documentID == documentID, editorState == expected else { return false }
         for (id, job) in rewrites {
             let restored = saved.recordings.first { $0.id == id }
             let current = expected.recordings.first { $0.id == id }
@@ -733,6 +773,7 @@ extension CurrentPromptDraft {
         var next = body
         next.text = saved.text
         next.segments = saved.recordings.isEmpty ? nil : saved.recordings
+        deliveredAt = saved.deliveredAt
         moveSpeechCursor(with: PromptTextEdit(from: body.text, to: next.text,
                                               replacing: expected.rewrittenRange(to: saved)))
         lastDictation = nil

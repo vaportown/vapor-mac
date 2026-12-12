@@ -132,6 +132,100 @@ final class SpeechComposerInsertionTests: XCTestCase {
         XCTAssertEqual(editor.string, "Draft meeting")
         XCTAssertEqual(draft.body.text, editor.string)
         XCTAssertEqual(draft.transcripts.first?.id, take)
+        XCTAssertTrue(manager.canUndo)
+        manager.undo()
+        XCTAssertEqual(editor.string, "Draft")
+        XCTAssertEqual(draft.body.text, editor.string)
+        XCTAssertTrue(draft.transcripts.isEmpty)
+        manager.redo()
+        XCTAssertEqual(editor.string, "Draft meeting")
+        manager.redo()
+        XCTAssertEqual(editor.string, "!Draft meeting")
+        XCTAssertEqual(draft.body.text, editor.string)
+        XCTAssertEqual(draft.transcripts.first?.id, take)
+    }
+
+    func testAnUnrenderedChunkExtendsTheSameDictationBeforeTyping() throws {
+        let draft = CurrentPromptDraft(), take = UUID()
+        let scroll = VaporComposerScrollView(), editor = scroll.composerTextView
+        let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(editor.undoManager)
+        manager.groupsByEvent = false
+        draft.appendSpeech("first", id: take)
+        coordinator.parent.speech.draftDictation = take
+        coordinator.update(scroll)
+        XCTAssertEqual(editor.string, "first")
+        draft.appendSpeech("second", id: take)
+        manager.beginUndoGrouping()
+        editor.insertText("!", replacementRange: NSRange(location: 5, length: 0))
+        manager.endUndoGrouping()
+        let final = draft.editorState
+        XCTAssertEqual(editor.string, "first second!")
+        manager.undo()
+        XCTAssertEqual(editor.string, "first second")
+        manager.undo()
+        XCTAssertTrue(draft.transcripts.isEmpty)
+        XCTAssertEqual(editor.string, "")
+        XCTAssertFalse(manager.canUndo)
+        manager.redo()
+        XCTAssertEqual(editor.string, "first second")
+        manager.redo()
+        XCTAssertEqual(draft.editorState, final)
+        XCTAssertEqual(editor.string, draft.body.text)
+    }
+
+    func testUndoCrossesAnUnrenderedSummaryBeforeReplayingEarlierNativeTyping() async throws {
+        let draft = CurrentPromptDraft(), take = UUID()
+        draft.appendSpeech("A much longer recording", id: take)
+        let initial = draft.editorState
+        let scroll = VaporComposerScrollView(), editor = scroll.composerTextView
+        let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(editor.undoManager)
+        manager.groupsByEvent = false
+        manager.beginUndoGrouping()
+        editor.insertText(" note", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+        manager.endUndoGrouping()
+        let typed = draft.editorState
+        let job = try XCTUnwrap(draft.transform(take, with: .summarize) { _, _ in "Brief" })
+        await job.value
+        let shortened = draft.editorState
+        manager.beginUndoGrouping()
+        editor.insertText("!", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+        manager.endUndoGrouping()
+        coordinator.update(scroll)
+        let final = draft.editorState
+        XCTAssertEqual(editor.string, "Brief note!")
+        for expected in [shortened, typed, initial] {
+            manager.undo()
+            XCTAssertEqual(draft.editorState, expected)
+            XCTAssertEqual(editor.string, draft.body.text)
+            guard draft.editorState == expected else { return }
+        }
+        for expected in [typed, shortened, final] {
+            manager.redo()
+            XCTAssertEqual(draft.editorState, expected)
+            XCTAssertEqual(editor.string, draft.body.text)
+        }
+    }
+
+    func testPostSubmitTypingCannotResurrectASentPromptWithASharedPrefix() throws {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "Ask old")
+        let scroll = VaporComposerScrollView(), editor = scroll.composerTextView
+        let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(editor.undoManager)
+        XCTAssertTrue(draft.consume(revision: draft.revision))
+        draft.edit(text: "Ask new")
+        editor.insertText("!", replacementRange: NSRange(location: 5, length: 0))
+        coordinator.update(scroll)
+        XCTAssertEqual(editor.string, "Ask new!")
+        XCTAssertEqual(draft.body.text, editor.string)
+        manager.undo()
+        XCTAssertEqual(editor.string, "Ask new")
+        XCTAssertEqual(draft.body.text, editor.string)
+        XCTAssertFalse(manager.canUndo)
+        manager.redo()
+        XCTAssertEqual(editor.string, "Ask new!")
     }
 
     func testNativeInsertionCreatesOneEditableSegmentAtTheOriginalCaret() async throws {
