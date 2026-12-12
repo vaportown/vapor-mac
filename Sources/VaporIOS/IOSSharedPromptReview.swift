@@ -21,11 +21,18 @@ struct IOSSharedPromptReview: View {
             if itemID != nil || message != nil {
                 VaporFormGroup("Shared with Vapor") {
                     if let item {
-                        Text(verbatim: String(item.body.prefix(1200))).lineLimit(5)
+                        let occupied = item.capture != nil && draft.body.capture != nil && item.id != draft.appliedShareID
+                        if let capture = item.capture {
+                            CapturePreview(capture: capture).id(item.id).privacySensitive()
+                            if occupied { Text("Remove the draft attachment to add this file.").font(IOSType.meta) }
+                        } else {
+                            Text(verbatim: String(item.body.prefix(1200))).lineLimit(5)
+                        }
                         if let email = store.accountEmail {
                             Text("Add to your draft for \(email).").font(IOSType.meta)
                         }
                         Button("Add to draft") { accept(item.id) }.buttonStyle(.ios(.primary))
+                            .disabled(occupied)
                             .accessibilityIdentifier("vapor.share.add")
                     }
                     if let message {
