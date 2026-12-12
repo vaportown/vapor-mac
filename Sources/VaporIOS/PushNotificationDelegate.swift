@@ -74,7 +74,12 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        await MainActor.run { IOSReviewedSessions.isSelected ? [] : [.banner, .sound, .badge] }
+        let waiting = ForegroundSessionHaptics.WaitingPush(notification.request.content.userInfo)
+        return await MainActor.run { [weak self] in
+            if IOSReviewedSessions.isSelected { return [] }
+            if let waiting, self?.store?.alreadyShown(waiting) == true { return [.badge] }
+            return [.banner, .sound, .badge]
+        }
     }
 
     nonisolated func userNotificationCenter(

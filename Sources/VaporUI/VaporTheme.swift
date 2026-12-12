@@ -803,7 +803,9 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
                     option: option,
                     isSelected: selection == option.id
                 ) {
+                    let previous = selection
                     selection = option.id
+                    VaporHaptics.selectionChanged(from: previous, to: option.id)
                 }
             }
         }

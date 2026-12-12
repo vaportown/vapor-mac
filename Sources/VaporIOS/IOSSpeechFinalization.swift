@@ -5,7 +5,7 @@
 import UIKit
 import VaporML
 
-/// Extends only recognition of already-captured audio following a user gesture.
+/// Keeps recognition and the final draft save together in the same background allowance.
 @MainActor
 final class IOSSpeechFinalization {
     private static let prefix = "town.vapor.ios.dictation."
@@ -14,13 +14,17 @@ final class IOSSpeechFinalization {
 
     private let identifier = prefix + UUID().uuidString
     private let engine: RealtimeDictationEngine
+    private var deliver: (@MainActor () -> Bool)?
     private var activity: UIBackgroundTaskIdentifier = .invalid
     private var continuedTask: BGTask?
     private var progress: Progress?
     private var submitted = false
     private var expired = false
 
-    private init(_ engine: RealtimeDictationEngine) { self.engine = engine }
+    private init(_ engine: RealtimeDictationEngine, deliver: @escaping @MainActor () -> Bool) {
+        self.engine = engine
+        self.deliver = deliver
+    }
 
     /// Called once at launch. An unclaimed identifier never starts work on an old recording.
     static func register() {
@@ -41,10 +45,11 @@ final class IOSSpeechFinalization {
         }
     }
 
-    static func run(_ engine: RealtimeDictationEngine) async {
-        let job = IOSSpeechFinalization(engine)
+    /// Return true from deliver only after saving the confirmed words to their original draft.
+    static func run(_ engine: RealtimeDictationEngine, deliver: @escaping @MainActor () -> Bool) async {
+        let job = IOSSpeechFinalization(engine, deliver: deliver)
         job.start()
-        _ = await engine.finishRecording()
+        _ = await engine.finishRecording(keepRecoveryFile: true)
         job.finish()
     }
 
@@ -93,18 +98,25 @@ final class IOSSpeechFinalization {
     }
 
     private func expire() {
+        guard deliver != nil else { return }
         expired = true
         engine.interruptFinalization()
         finish()
     }
 
     private func finish() {
+        // Expiration can win the race with a recognizer that returns after cancellation.
+        guard let deliver else { return }
+        self.deliver = nil
+        let id = engine.pendingDeliveryID
+        let saved = deliver()
+        let success = saved && !expired && engine.lastError == nil && id.map { engine.acknowledgeDelivery($0) } == true
         Self.pending[identifier] = nil
         engine.onFinalizationProgress = nil
         endShortActivity()
         if let continuedTask {
             continuedTask.expirationHandler = nil
-            continuedTask.setTaskCompleted(success: !expired && engine.lastError == nil)
+            continuedTask.setTaskCompleted(success: success)
             self.continuedTask = nil
         } else if submitted {
             BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)

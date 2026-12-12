@@ -168,7 +168,16 @@ On Mac and iPhone, open **Forum** to read threads, reply, or answer a question. 
 
 In **Settings → Extensions**, review the package publisher, digest, destination, and added permissions before installing. Each device approves its own extensions. Approved workspace pages appear in the page selector above Forum. A workspace link opened from the terminal selects its page only when the host and extension match this device’s catalog.
 
-Dictation runs on the device and works offline. If the device has no speech model, Vapor offers the 632 MB download the first time you dictate. Hold right Option in the Mac composer to dictate. Release it to insert the transcript, or press Return while holding right Option to send after transcription finishes. On iPhone, press and hold the mic pill and release it to insert the transcript.
+Dictate a prompt, think out loud, or record a meeting in **New session**. Ask everyone before recording. Vapor transcribes speech on the device as you speak. If you need a speech model, Vapor offers a 632 MB download.
+
+- On Mac, hold right Option for a short prompt. Release to insert, or press Return while holding right Option to send when recognition finishes. For a longer recording, click the microphone and choose **Keep recording in other apps**. Close the window or pause dictation to stop.
+- On iPhone, hold the mic for a short prompt. Tap **Record** to keep recording in other apps or with the screen locked. Return to the prompt and tap **Stop**. If transcription fails and the audio is available, tap **Save interrupted recording** before starting another take or closing the prompt. The play button previews audio or video from Files without attaching it.
+
+Expand the prompt to work on a longer draft. Choose **Clean up** or **Summarize** under a recording. You can type around it or dictate another part while the edit runs. To dispatch, wait for the edit to finish or choose **Cancel edit**. Editing the words yourself also cancels that recording's pending edit. **Restore original** brings back the words you dictated.
+
+Only the selected recording’s text goes to the on-device model. When the model is unavailable, cleanup removes filler words and repeated spaces, and summaries select sentences from the transcript.
+
+On iPhone, custom selectors give a tick when the selection changes. A session that needs input can give a warning while you use Vapor. Turn off touch feedback in Settings. The microphone silences app feedback while recording.
 
 ## FAQ
 

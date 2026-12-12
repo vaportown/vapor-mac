@@ -295,6 +295,7 @@ enum VaporComposerMetrics {
 /// What a composer needs from the speech control: its state, the text waiting to be
 /// inserted, and where to report presses, typing, and insertions.
 struct ComposerSpeech {
+    var draft: CurrentPromptDraft?
     var draftDictation: UUID?
     /// Identifies the composer to the store. The coordinator reads it once, when the view is made.
     var composerID = UUID()
@@ -329,6 +330,7 @@ final class ComposerSpeechInserter {
     private var appliedInsertion: UUID?
     /// True while spoken text is applied, so the anchor ignores that edit.
     private(set) var isInserting = false
+    var insertingID: UUID? { isInserting ? appliedInsertion : nil }
 
     /// Listening starts, or resumes, from the caret or selection as it is.
     func listeningBegan(in textView: NSTextView) {
@@ -1120,6 +1122,8 @@ struct VaporComposerTextArea: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ nsView: VaporComposerScrollView, coordinator: Coordinator) {
+        coordinator.shimmer.clear()
+        coordinator.parent.speech.draft?.compositionChanged(coordinator.composerID, active: false)
         let textView = nsView.composerTextView
         textView.delegate = nil
         textView.onSubmit = nil
@@ -1148,7 +1152,8 @@ struct VaporComposerTextArea: NSViewRepresentable {
         /// The composer's own undo stack, so ⌘Z never reaches into the rest of the panel.
         private let composerUndoManager = UndoManager()
         private let promptUndo = PromptEditorUndo()
-        private var initialTextInstalled = false
+        let shimmer = TranscriptShimmer()
+        private var pendingEdit: NSRange?
         private var handledFocusRequest = 0
         private var wantsFocus = false
         private var hadFocusWhenDisabled = false
@@ -1190,22 +1195,25 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 }
             }
 
-            // Only a genuinely different string replaces the text: an echo of what was just typed must not
-            // move the selection, and an input method's marked text is never replaced under it.
-            if !textView.hasMarkedText(), textView.string != parent.text {
+            // A native typing echo must preserve the selection and any open composition.
+            let before = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
+            let outgoing = textView.hasMarkedText() ? nil :
+                promptUndo.prepare(before, draft: parent.speech.draft, manager: composerUndoManager)
+            if !textView.hasMarkedText(), !before.text.utf8.elementsEqual(parent.text.utf8) {
                 textView.breakUndoCoalescing()
-                let before = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
                 textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (textView.string as NSString).length),
                                                         with: parent.text)
                 textView.setSelectedRange(before.selection(afterApplying: parent.text))
-                if initialTextInstalled {
+                if let outgoing {
                     textView.breakUndoCoalescing()
-                    promptUndo.record(before, dictation: parent.speech.draftDictation, manager: composerUndoManager) { [weak self, weak textView] saved in
-                        guard let self, let textView else { return nil }
-                        let inverse = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
+                    promptUndo.record(outgoing, dictation: parent.speech.draftDictation, manager: composerUndoManager) { [weak self, weak textView] saved, expected in
+                        guard let self, let textView, !textView.hasMarkedText() else { return nil }
+                        let current = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
+                        guard let inverse = self.promptUndo.restore(saved, replacing: expected, editor: current,
+                                                                   draft: self.parent.speech.draft) else { return nil }
                         textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (inverse.text as NSString).length), with: saved.text)
                         textView.setSelectedRange(saved.selection)
-                        self.parent.text = saved.text
+                        if self.parent.speech.draft == nil { self.parent.text = saved.text }
                         self.inserter.textReplaced(newLength: (saved.text as NSString).length)
                         self.scrollView?.settleScrollPosition()
                         return inverse
@@ -1213,10 +1221,13 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 }
                 textView.needsDisplay = true
                 scrollView.settleScrollPosition()
-                inserter.textReplaced(newLength: (parent.text as NSString).length)
+                let change = PromptTextEdit(from: before.text, to: parent.text)
+                if let range = Range(change.new, in: parent.text) {
+                    inserter.follow(edit: change.old, replacement: String(parent.text[range]))
+                } else { inserter.textReplaced(newLength: parent.text.utf16.count) }
             }
-            initialTextInstalled = true
             updateSpeech(textView)
+            shimmer.update(parent.speech.draft?.transcriptChange, in: textView)
 
             if parent.focusRequest != handledFocusRequest {
                 handledFocusRequest = parent.focusRequest
@@ -1236,11 +1247,17 @@ struct VaporComposerTextArea: NSViewRepresentable {
         }
 
         func textDidChange(_ notification: Notification) {
-            promptUndo.separateTyping()
+            shimmer.clear()
             guard let textView = notification.object as? NSTextView else { return }
-            if parent.text != textView.string {
-                parent.text = textView.string
+            if let draft = parent.speech.draft {
+                draft.edit(text: textView.string, dictation: inserter.insertingID, replacing: pendingEdit)
+                promptUndo.separateTyping(in: draft)
+                draft.compositionChanged(composerID, active: textView.hasMarkedText())
+            } else {
+                promptUndo.separateTyping()
+                if parent.text != textView.string { parent.text = textView.string }
             }
+            pendingEdit = nil
             scrollView?.settleScrollPosition()
             // Spoken text waiting for an input method to finish goes in once it has.
             if let composerView = textView as? VaporComposerTextView, !composerView.hasMarkedText() {
@@ -1249,12 +1266,22 @@ struct VaporComposerTextArea: NSViewRepresentable {
         }
 
         func textView(_ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange, replacementString: String?) -> Bool {
+            pendingEdit = affectedCharRange
             if let replacementString {
                 if !textView.string.isEmpty, affectedCharRange == NSRange(location: 0, length: (textView.string as NSString).length),
                    replacementString != textView.string { parent.beforeReplacingDraft() }
                 inserter.follow(edit: affectedCharRange, replacement: replacementString)
             }
             return true
+        }
+
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard let view = notification.object as? NSTextView else { return }
+            if view.hasMarkedText() {
+                parent.speech.draft?.compositionChanged(composerID, active: true)
+            } else if view.string == parent.text {
+                parent.speech.draft?.compositionChanged(composerID, active: false)
+            }
         }
 
         // MARK: Dictation
@@ -1495,6 +1522,7 @@ private struct ComposerAttachmentChip: View {
 /// screenshots as attachment chips, and submits on ⌘↩. The parent draws the field background, the
 /// border and the send shortcut.
 struct VaporComposer: View {
+    var expandedHeight: CGFloat?
     @Binding var text: String
     @Binding var attachments: [ComposerAttachment]
     var placeholder: String
@@ -1529,6 +1557,7 @@ struct VaporComposer: View {
         onFocusChange: @escaping (Bool) -> Void,
         onSubmit: @escaping () -> Void,
         onNotice: @escaping (String) -> Void,
+        expandedHeight: CGFloat? = nil,
         onDropTargetChange: @escaping (Bool) -> Void = { _ in },
         showsDropHighlight: Bool = true,
         beforeReplacingDraft: @escaping () -> Void = {},
@@ -1544,6 +1573,7 @@ struct VaporComposer: View {
         self.onNotice = onNotice
         self.onDropTargetChange = onDropTargetChange
         self.showsDropHighlight = showsDropHighlight
+        self.expandedHeight = expandedHeight
         self.speech = speech
         self.beforeReplacingDraft = beforeReplacingDraft
     }
@@ -1576,17 +1606,17 @@ struct VaporComposer: View {
                 beforeReplacingDraft: beforeReplacingDraft,
                 speech: speech
             )
-            .frame(height: VaporComposerMetrics.height(for: text, width: textWidth))
+            .frame(height: expandedHeight ?? VaporComposerMetrics.height(for: text, width: textWidth))
             // The box follows the text in one step; an ambient animation would lag the caret.
             .transaction { $0.animation = nil }
 
             if speech.control.phase == .listening {
                 HStack(spacing: 6) {
                     VaporVoiceWaveform(levels: speech.levels)
-                    Text(speech.caption.isEmpty ? listeningHint : speech.caption)
-                        .font(VaporFont.regular(11.5))
+                    Text(verbatim: speech.caption.isEmpty ? listeningHint : String(speech.caption.suffix(expandedHeight == nil ? 180 : 750)))
+                        .font(VaporFont.regular(expandedHeight == nil ? 12 : 14))
                         .foregroundStyle(speech.caption.isEmpty ? VaporTheme.inkMuted : VaporTheme.ink)
-                        .lineLimit(1)
+                        .lineLimit(expandedHeight == nil ? 3 : 10)
                         .truncationMode(.head)
                 }
                 .padding(.top, 2)

@@ -104,6 +104,7 @@ for pair in \
     'session-detail:07-ios-session-detail' \
     'voice-composer:08-ios-voice-composer' \
     'composer-keyboard:09-ios-composer-keyboard' \
+    'transcript-document:09a-ios-transcript-document' \
     'offline-forum-edit:10-ios-offline-forum-edit' \
     'offline-forum-reopened:11-ios-offline-forum-reopened' \
     'mission-detail:12-ios-mission-detail' \

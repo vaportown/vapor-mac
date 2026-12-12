@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import SwiftUI
 import XCTest
 import VaporMacCore
+import VaporUI
 @testable import VaporApp
 
 /// Spoken text in a real text view: one undo step, and an input method's composition is
@@ -30,6 +32,48 @@ final class SpeechComposerInsertionTests: XCTestCase {
         SpeechInsertionRequest(composer: nil, text: text, movesCaret: movesCaret)
     }
 
+    func testShimmerUsesTheChangedGlyphsOnceAndLeavesTextSelectionAndUndoAlone() async throws {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "Before\n")
+        let id = UUID()
+        draft.appendSpeech("a meeting transcript", id: id)
+        draft.edit(text: draft.body.text + "\nAfter")
+        let job = try XCTUnwrap(draft.transform(id, with: .summarize) { _, _ in "Summary" })
+        await job.value
+        let change = try XCTUnwrap(draft.transcriptChange)
+        let window = NSWindow(contentRect: textView.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = textView
+        defer { window.contentView = nil }
+        textView.string = draft.body.text
+        textView.wantsLayer = true
+        let selection = NSRange(location: 0, length: 6)
+        textView.setSelectedRange(selection)
+        let shimmer = TranscriptShimmer()
+        func strips() -> [CALayer] {
+            textView.layer?.sublayers?.filter { layer in
+                layer.sublayers?.contains { $0.animation(forKey: "transcript") != nil } == true
+            } ?? []
+        }
+        shimmer.update(change, in: textView)
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            XCTAssertTrue(strips().isEmpty)
+        } else {
+            let highlight = try XCTUnwrap(strips().first)
+            XCTAssertNotNil(highlight.mask?.contents)
+            XCTAssertGreaterThan(highlight.bounds.width, 0)
+            XCTAssertLessThan(highlight.bounds.width, textView.bounds.width)
+            XCTAssertLessThan(highlight.bounds.height, textView.bounds.height)
+            shimmer.update(change, in: textView)
+            XCTAssertTrue(highlight === strips().first)
+            shimmer.clear()
+            shimmer.update(change, in: textView)
+            XCTAssertTrue(strips().isEmpty)
+        }
+        XCTAssertEqual(textView.string, "Before\nSummary\nAfter")
+        XCTAssertEqual(textView.selectedRange(), selection)
+        XCTAssertFalse(delegate.manager.canUndo)
+    }
+
     func testAnInsertionIsOneUndoStepNamedDictation() {
         textView.string = "Open the file"
         textView.setSelectedRange(NSRange(location: 9, length: 4))
@@ -51,6 +95,135 @@ final class SpeechComposerInsertionTests: XCTestCase {
         inserter.apply(once, to: textView, undoManager: delegate.manager)
         inserter.apply(once, to: textView, undoManager: delegate.manager)
         XCTAssertEqual(textView.string, "Hi there")
+    }
+
+    private func area(_ draft: CurrentPromptDraft) -> VaporComposerTextArea {
+        let binding = Binding(get: { draft.body.text }, set: { draft.edit(text: $0) })
+        return VaporComposerTextArea(text: binding, placeholder: "", isEnabled: true, focusRequest: 0,
+            onFocusChange: { _ in }, onSubmit: {}, onAttach: { _ in }, onNotice: { _ in },
+            onWidthChange: { _ in }, onDropTargetChange: { _ in }, speech: ComposerSpeech(draft: draft))
+    }
+
+    private func connect(_ draft: CurrentPromptDraft, to scroll: VaporComposerScrollView) -> VaporComposerTextArea.Coordinator {
+        let coordinator = area(draft).makeCoordinator()
+        coordinator.scrollView = scroll
+        scroll.composerTextView.delegate = coordinator
+        coordinator.update(scroll)
+        return coordinator
+    }
+
+    func testNativeInsertionCreatesOneEditableSegmentAtTheOriginalCaret() async throws {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "Before after")
+        let scroll = VaporComposerScrollView()
+        let editor = scroll.composerTextView
+        let coordinator = connect(draft, to: scroll)
+        editor.setSelectedRange(NSRange(location: 6, length: 0))
+        let recording = SpeechInsertionRequest(composer: coordinator.composerID, text: "um words", movesCaret: true)
+        coordinator.parent.speech.insertion = recording
+        coordinator.update(scroll)
+        XCTAssertEqual(draft.body.text, "Before um words after")
+        XCTAssertEqual(draft.transcripts.first?.text(in: draft.body.text), "um words")
+        coordinator.parent.speech.insertion = nil
+        editor.setSelectedRange(NSRange(location: 0, length: 0))
+        let job = try XCTUnwrap(draft.transform(recording.id, with: .cleanUp) { _, _ in "words" })
+        await job.value
+        coordinator.update(scroll)
+        XCTAssertEqual(editor.string, "Before words after")
+        XCTAssertEqual(editor.selectedRange().location, 0)
+        editor.undoManager?.undo()
+        XCTAssertEqual(draft.body.text, "Before um words after")
+        editor.undoManager?.redo()
+        XCTAssertEqual(draft.transcripts.first?.action, .cleanUp)
+        draft.restoreTranscript(recording.id)
+        XCTAssertEqual(draft.body.text, "Before um words after")
+    }
+
+    func testUndoRestoreRetainsBothTakesTypedEdgesAndTheOriginal() async throws {
+        let draft = CurrentPromptDraft(), first = UUID(), second = UUID()
+        draft.edit(text: "Intro\n")
+        draft.appendSpeech("First take.", id: first)
+        draft.edit(text: draft.body.text + "\nNote\n")
+        draft.appendSpeech("A long second take.", id: second)
+        draft.edit(text: draft.body.text + "\nEnding")
+        let job = try XCTUnwrap(draft.transform(second, with: .summarize) { _, _ in "Summary." })
+        await job.value
+        let scroll = VaporComposerScrollView(), editor = scroll.composerTextView
+        let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(editor.undoManager)
+        manager.groupsByEvent = false
+        let summarized = draft.editorState
+        draft.restoreTranscript(second)
+        coordinator.update(scroll)
+        let restored = draft.editorState
+
+        let pending = try XCTUnwrap(draft.transform(second, with: .cleanUp) { _, _ in "Late replacement." })
+        let attachment = ComposerAttachment(kind: .text, path: "/tmp/notes.txt")
+        draft.edit(attachments: [attachment])
+        manager.undo()
+        await pending.value
+        XCTAssertTrue(pending.isCancelled)
+        XCTAssertEqual(draft.editorState, summarized)
+        XCTAssertEqual(editor.string, "Intro\nFirst take.\nNote\nSummary.\nEnding")
+        XCTAssertEqual(draft.body.attachments, [attachment])
+        manager.redo()
+        XCTAssertEqual(draft.editorState, restored)
+        manager.undo()
+        draft.restoreTranscript(second)
+        coordinator.update(scroll)
+        XCTAssertEqual(draft.editorState, restored)
+        XCTAssertEqual(editor.string, "Intro\nFirst take.\nNote\nA long second take.\nEnding")
+    }
+
+    func testNativeUndoRejectsMatchingTextAfterRecordingsChangeOrDraftSwitches() throws {
+        let draft = CurrentPromptDraft(), scroll = VaporComposerScrollView()
+        draft.edit(text: "Unsent notes")
+        let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(scroll.composerTextView.undoManager)
+        manager.groupsByEvent = false
+        draft.appendSpeech("spoken", id: UUID())
+        coordinator.update(scroll)
+        let visible = draft.body.text
+        draft.edit(text: "")
+        draft.edit(text: visible)
+        manager.undo()
+        XCTAssertEqual(draft.body.text, visible)
+        XCTAssertTrue(draft.transcripts.isEmpty)
+        XCTAssertEqual(scroll.composerTextView.string, visible)
+
+        coordinator.update(scroll)
+        draft.appendSpeech("again", id: UUID())
+        coordinator.update(scroll)
+        XCTAssertTrue(manager.canUndo)
+        let other = CurrentPromptDraft()
+        other.edit(text: draft.body.text)
+        coordinator.parent = area(other)
+        coordinator.update(scroll)
+        XCTAssertFalse(manager.canUndo)
+        XCTAssertFalse(manager.canRedo)
+        XCTAssertEqual(other.body.text, visible + " again")
+        XCTAssertTrue(other.transcripts.isEmpty)
+    }
+
+    func testCoalescedLiveSpeechRestoresTheWholeTake() throws {
+        let draft = CurrentPromptDraft(), take = UUID(), scroll = VaporComposerScrollView()
+        draft.edit(text: "Typed")
+        let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(scroll.composerTextView.undoManager)
+        manager.groupsByEvent = false
+        for words in ["first", "last"] {
+            draft.appendSpeech(words, id: take)
+            coordinator.parent.speech.draftDictation = take
+            coordinator.update(scroll)
+        }
+        let complete = draft.editorState
+        manager.undo()
+        XCTAssertEqual(draft.body.text, "Typed")
+        XCTAssertTrue(draft.transcripts.isEmpty)
+        manager.redo()
+        XCTAssertEqual(draft.editorState, complete)
+        XCTAssertEqual(scroll.composerTextView.string, "Typed first last")
+        XCTAssertEqual(draft.transcripts.first?.id, take)
     }
 
     func testMarkedTextAtThePauseIsCommittedFirst() {

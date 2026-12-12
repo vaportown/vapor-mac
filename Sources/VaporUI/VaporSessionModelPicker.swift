@@ -98,7 +98,11 @@ struct VaporSessionModelPanel: View {
             ForEach(picker.choices, id: \.self) { choice in
                 HStack(spacing: 0) {
                     Button {
-                        if picker.select(choice) { dismiss() }
+                        let previous = picker.preference.wrappedValue.choice
+                        if picker.select(choice) {
+                            VaporHaptics.selectionChanged(from: previous, to: picker.preference.wrappedValue.choice)
+                            dismiss()
+                        }
                     } label: {
                         HStack(spacing: 8) {
                             if let provider = choice.provider {

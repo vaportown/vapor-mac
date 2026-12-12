@@ -27,6 +27,7 @@ struct DispatchBar: View {
     let overlayCoordinator: VaporOverlayCoordinator
     var placeholder: String = "Dispatch a session..."
     var style: Style = .flush
+    var expandedHeight: CGFloat?
     var onCompose: (() -> Void)?
     @State private var isPromptFocused = false
     /// This bar's composer, so the speech control acts on the prompt beside it.
@@ -55,7 +56,7 @@ struct DispatchBar: View {
 
     /// True when the draft can be sent now.
     static func canDispatch(_ store: PoolStore) -> Bool {
-        store.isConnected && !store.isBusy
+        store.isConnected && !store.isBusy && !store.currentDraft.hasUnfinishedSpeech
             && ComposerPrompt.canSubmit(text: store.dispatchPrompt, attachments: store.composerAttachments)
     }
 
@@ -69,6 +70,30 @@ struct DispatchBar: View {
         let box = VStack(alignment: .leading, spacing: 8) {
             promptRow
                 .simultaneousGesture(TapGesture().onEnded { onCompose?() })
+            if store.dispatchPrompt.isEmpty && !store.speech.isRecordingOpen {
+                Text("Dictate a short prompt, think out loud, or record a meeting. Ask everyone before recording.")
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 19)
+            }
+            if store.speech.phase == .listening, !store.speech.isHold,
+               store.speechComposerID == composerID || store.speech.continuesInBackground {
+                let keepsRecording = store.speech.continuesInBackground
+                HStack(spacing: 6) {
+                    Button(keepsRecording ? "Pause on app switch" : "Keep recording in other apps") {
+                        store.setBackgroundRecording(!keepsRecording)
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .accessibilityValue(keepsRecording ? "Background recording on" : "Background recording off")
+                    if keepsRecording {
+                        Text("Background recording on")
+                            .font(VaporFont.regular(11))
+                            .foregroundStyle(VaporTheme.inkMuted)
+                    }
+                }
+            }
+            TranscriptActions(draft: store.currentDraft, recording: store.activeTranscript)
             controlRow
         }
         .padding(.horizontal, VaporTheme.horizontalMargin)
@@ -119,6 +144,7 @@ struct DispatchBar: View {
                 onFocusChange: { isPromptFocused = $0 },
                 onSubmit: { submitDispatch() },
                 onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
+                expandedHeight: expandedHeight,
                 beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement,
                 speech: composerSpeech
             )
@@ -142,6 +168,22 @@ struct DispatchBar: View {
             Spacer(minLength: 4)
 
             Button {
+                if style == .flush {
+                    store.expandedPrompt = true
+                    store.openMainWindow(pane: .newSession)
+                } else {
+                    store.expandedPrompt.toggle()
+                }
+                store.promptFocusRequest &+= 1
+            } label: {
+                VaporGlyphIcon(glyph: expandedHeight == nil ? .window : .chevronDown, size: 14)
+            }
+            .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
+            .accessibilityLabel(expandedHeight == nil ? "Expand prompt" : "Collapse prompt")
+            .help(expandedHeight == nil ? "Expand prompt" : "Collapse prompt")
+            .accessibilityIdentifier("vapor.prompt.expand")
+
+            Button {
                 chooseAttachments()
             } label: {
                 VaporGlyphIcon(glyph: .paperclip, size: 14)
@@ -161,7 +203,7 @@ struct DispatchBar: View {
                 control: store.speech,
                 hint: store.speechHint,
                 levels: store.dictationLevels,
-                isEnabled: isConnected,
+                isEnabled: true,
                 onPress: { store.toggleSpeech(from: composerID) },
                 onFinish: { store.finishSpeech() }
             )
@@ -292,12 +334,13 @@ struct DispatchBar: View {
 
     private var composerSpeech: ComposerSpeech {
         ComposerSpeech(
+            draft: store.currentDraft,
             draftDictation: store.currentDraft.lastDictation,
             composerID: composerID,
             control: store.speech,
             insertion: store.speechInsertion,
             ownerID: store.speechComposerID,
-            caption: store.dictationPreviewText,
+            caption: store.dictationLevelLow ? TranscriptActions.lowInputHint : store.dictationPreviewText,
             levels: store.dictationLevels,
             onToggle: { store.toggleSpeech(from: $0) },
             onHoldBegan: { store.speechHoldBegan(from: $0) },

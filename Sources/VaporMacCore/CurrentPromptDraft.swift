@@ -7,6 +7,8 @@ import Observation
 /// The editable prompt on this device. Attachments are references to files the person chose.
 public struct PromptDraftBody: Codable, Equatable, Sendable {
     public var text = ""
+    // Optional for drafts saved before the first recording.
+    var segments: [TranscriptSegment]?
     public var attachments: [ComposerAttachment] = []
     public var isEmpty: Bool { text.isEmpty && attachments.isEmpty }
     public init() {}
@@ -146,6 +148,25 @@ public final class CurrentPromptDraft {
     /// Changes with every edit, including another edit back to identical text.
     public private(set) var revision: UInt64 = 0
     public private(set) var lastDictation: UUID?
+    public private(set) var transcriptChange: TranscriptChange?
+    public private(set) var unchangedTranscript: UUID?
+    public var transcripts: [TranscriptSegment] { body.segments ?? [] }
+    private struct Rewrite {
+        let token: UUID
+        let source: String
+        let action: TranscriptAction
+        let task: Task<Void, Never>
+        var result: String?
+    }
+    private var rewrites: [UUID: Rewrite] = [:]
+    @ObservationIgnored private var composing: Set<UUID> = []
+    private var deferredWords: [(UUID, String)] = []
+    @ObservationIgnored private var deferredSaves: [(cursor: UUID?, acknowledge: @MainActor () -> Void)] = []
+    private var speechCursors: [UUID: SpeechAnchor] = [:]
+    /// A sheet may close and reopen while the previous recording finishes.
+    public var hasUndeliveredSpeech: Bool { !speechCursors.isEmpty || !deferredWords.isEmpty }
+    /// Dispatch must not send a meeting transcript while the person awaits its summary.
+    public var hasUnfinishedSpeech: Bool { hasUndeliveredSpeech || !rewrites.isEmpty }
     public var body: PromptDraftBody { entries.body }
     // A closed composer can undo its most recent send during this app run, without retaining sent history on disk.
     private var submitted: PromptDraftBody?
@@ -175,7 +196,13 @@ public final class CurrentPromptDraft {
 
     private func open(_ location: DraftLocation, limit: Int = DraftEntries.byteLimit) {
         do {
-            if let saved = try location.read() { entries = saved; hadSavedState = true }
+            if var saved = try location.read() {
+                saved.body.checkRecordingRanges()
+                saved.beforeDeletion?.checkRecordingRanges()
+                for i in saved.cleared.indices { saved.cleared[i].checkRecordingRanges() }
+                entries = saved
+                hadSavedState = true
+            }
             writer = DraftWriter(location, limit: limit)
         } catch {
             // Keep unreadable bytes in place. The composer can still hold edits in memory.
@@ -183,14 +210,33 @@ public final class CurrentPromptDraft {
         }
     }
 
-    public func edit(text: String, dictation: UUID? = nil) {
-        guard text != body.text else { return }
+    public func edit(text: String, dictation: UUID? = nil, replacing: NSRange? = nil) {
+        guard !text.utf8.elementsEqual(body.text.utf8) else { return }
+        transcriptChange = nil
+        unchangedTranscript = nil
         lastDictation = dictation
         if !text.isEmpty && text.utf8.count < body.text.utf8.count {
             if entries.beforeDeletion == nil { entries.beforeDeletion = body }
         } else if !text.isEmpty { entries.beforeDeletion = nil }
         var next = body
         next.text = text
+        if !transcripts.isEmpty || dictation != nil || !speechCursors.isEmpty {
+            let edit = PromptTextEdit(from: body.text, to: text, replacing: replacing)
+            moveSpeechCursor(with: edit)
+            var segments = transcripts.compactMap { record -> TranscriptSegment? in
+                var moved = record
+                if edit.old.location < NSMaxRange(record.range), NSMaxRange(edit.old) > record.range.location {
+                    cancelTransform(record.id)
+                }
+                guard moved.follow(edit), text.recordingRange(moved.range) != nil else { return nil }
+                return moved
+            }
+            if let dictation {
+                cancelTransform(dictation)
+                next.insertRecording(dictation, edit: edit, into: &segments)
+            }
+            next.segments = segments.isEmpty ? nil : segments
+        }
         edit(next)
     }
 
@@ -209,7 +255,7 @@ public final class CurrentPromptDraft {
     }
 
     private func edit(_ next: PromptDraftBody) {
-        guard body != next else { return }
+        guard body != next || !body.text.utf8.elementsEqual(next.text.utf8) else { return }
         entries.recoveryStart = nil
         if (next.isEmpty || (next.text.isEmpty && !body.text.isEmpty)), !body.isEmpty {
             if entries.cleared.last != body { entries.cleared.append(body) }
@@ -225,7 +271,8 @@ public final class CurrentPromptDraft {
     /// Sending an observed revision never consumes the draft created while the request was in flight.
     @discardableResult
     public func consume(revision sent: UInt64) -> Bool {
-        guard revision == sent, !body.isEmpty else { return false }
+        guard revision == sent, !body.isEmpty, !hasUnfinishedSpeech else { return false }
+        cancelRewrites()
         submitted = body
         entries.recoveryStart = nil
         entries.beforeDeletion = nil
@@ -236,7 +283,8 @@ public final class CurrentPromptDraft {
     }
 
     public func restoreSubmittedDraft() {
-        guard let submitted else { return }
+        guard !hasUnfinishedSpeech, let submitted else { return }
+        cancelRewrites()
         if !body.isEmpty, entries.cleared.last != body { entries.cleared.append(body) }
         self.submitted = nil
         entries.recoveryStart = nil
@@ -274,7 +322,8 @@ public final class CurrentPromptDraft {
 
     /// Keep anything written in the meantime available when switching back.
     public func recoverClearedDraft() {
-        guard let cleared = entries.cleared.popLast() else { return }
+        guard !hasUnfinishedSpeech, let cleared = entries.cleared.popLast() else { return }
+        cancelRewrites()
         lastDictation = nil
         let anchor = entries.recoveryStart.flatMap { entries.cleared.indices.contains($0) ? $0 : nil }
         entries.recoveryStart = anchor
@@ -306,5 +355,190 @@ public final class CurrentPromptDraft {
         if let retained = receipt.retained { entries = retained }
         storageUnavailable = !receipt.saved
         return receipt.saved
+    }
+}
+
+extension CurrentPromptDraft {
+    /// Flush speech and completed edits only after the native input method commits its text.
+    public func compositionChanged(_ editor: UUID, active: Bool) {
+        if active { composing.insert(editor); return }
+        guard composing.remove(editor) != nil, composing.isEmpty else { return }
+        let words = deferredWords
+        deferredWords.removeAll()
+        for (id, text) in words { appendSpeech(text, id: id) }
+        let waiting = deferredSaves
+        deferredSaves.removeAll()
+        for id in waiting.compactMap(\.cursor) { speechCursors[id] = nil }
+        if !waiting.isEmpty, flush() {
+            for pending in waiting { pending.acknowledge() }
+        }
+        for id in Array(rewrites.keys) { applyResult(id) }
+    }
+
+    /// Pin the insertion just after the selection. Speech never deletes selected writing.
+    public func beginSpeech(_ id: UUID, at selection: NSRange?) {
+        var point = body.text.utf16.count
+        if let selection, body.text.recordingRange(selection) != nil { point = NSMaxRange(selection) }
+        speechCursors[id] = SpeechAnchor(selection: SpeechTextRange(location: point))
+    }
+
+    /// Only release the recovery recording once the words have reached durable storage.
+    /// Marked text delays both the last insertion and this acknowledgment.
+    @discardableResult
+    public func endSpeech(_ id: UUID? = nil, afterDeferredSave: @escaping @MainActor () -> Void = {}) -> Bool {
+        // AppKit tracks its own insertion point. UIKit supplies the draft's cursor.
+        if let id, speechCursors[id] == nil { return false }
+        if !deferredWords.isEmpty {
+            deferredSaves.append((id, afterDeferredSave))
+            return false
+        }
+        if let id { speechCursors[id] = nil }
+        return flush()
+    }
+
+    private func moveSpeechCursor(with change: PromptTextEdit) {
+        for id in speechCursors.keys {
+            speechCursors[id]?.follow(edit: SpeechTextRange(location: change.old.location, length: change.old.length),
+                                      replacementLength: change.new.length)
+        }
+    }
+
+    public func appendSpeech(_ words: String, id: UUID) {
+        guard !words.isEmpty else { return }
+        guard composing.isEmpty else {
+            deferredWords.append((id, words))
+            return
+        }
+        let end = body.text.utf16.count
+        if let cursor = speechCursors[id], cursor.range.location < end,
+           case let .replace(change, _) = SpeechInsertion.plan(
+                text: body.text, anchor: cursor, transcript: words,
+                selection: cursor.range, markedRange: nil, movesCaret: true) {
+            edit(text: change.apply(to: body.text), dictation: id, replacing: NSRange(location: change.range.location, length: 0))
+        } else {
+            edit(text: SpeechInsertion.appended(words, to: body.text), dictation: id,
+                 replacing: NSRange(location: end, length: 0))
+        }
+        if speechCursors[id] != nil, let record = transcripts.first(where: { $0.id == id }) {
+            speechCursors[id] = SpeechAnchor(selection: SpeechTextRange(location: NSMaxRange(record.range)))
+        }
+    }
+
+    public func isTransforming(_ id: UUID) -> Bool { rewrites[id] != nil }
+
+    public func cancelTransform(_ id: UUID) {
+        rewrites.removeValue(forKey: id)?.task.cancel()
+    }
+
+    private func cancelRewrites() {
+        for rewrite in rewrites.values { rewrite.task.cancel() }
+        rewrites.removeAll()
+        transcriptChange = nil
+        unchangedTranscript = nil
+    }
+
+    /// Jobs own one recording. Another recording, a paste, or a new caret position can all
+    /// arrive before completion. No model gets the surrounding prompt or its attachments.
+    @discardableResult
+    public func transform(_ id: UUID, with action: TranscriptAction,
+                          using operation: @escaping @Sendable (String, TranscriptAction) async -> String) -> Task<Void, Never>? {
+        guard rewrites[id] == nil, let source = transcripts.first(where: { $0.id == id })?.text(in: body.text) else { return nil }
+        let token = UUID()
+        unchangedTranscript = nil
+        let task = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let result = await operation(source, action)
+            guard !Task.isCancelled, let self, self.rewrites[id]?.token == token else { return }
+            self.rewrites[id]?.result = result.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.applyResult(id)
+        }
+        rewrites[id] = Rewrite(token: token, source: source, action: action, task: task)
+        return task
+    }
+
+    public func restoreTranscript(_ id: UUID) {
+        guard composing.isEmpty, let segment = transcripts.first(where: { $0.id == id }),
+              let original = segment.original else { return }
+        cancelTransform(id)
+        replace(segment, with: original, action: nil)
+    }
+
+    private func applyResult(_ id: UUID) {
+        guard composing.isEmpty, let job = rewrites[id], let words = job.result else { return }
+        rewrites[id] = nil
+        guard let segment = transcripts.first(where: { $0.id == id }),
+              segment.text(in: body.text)?.utf8.elementsEqual(job.source.utf8) == true else { return }
+        guard !words.isEmpty, words != job.source else { unchangedTranscript = id; return }
+        replace(segment, with: words, action: job.action)
+    }
+
+    private func replace(_ segment: TranscriptSegment, with words: String, action: TranscriptAction?) {
+        guard let range = body.text.recordingRange(segment.range) else { return }
+        var next = body
+        next.text.replaceSubrange(range, with: words)
+        let change = PromptTextEdit(from: body.text, to: next.text, replacing: segment.range)
+        moveSpeechCursor(with: change)
+        next.segments = transcripts.compactMap { record in
+            var moved = record
+            if record.id == segment.id {
+                moved.range = change.new
+                moved.original = action == nil ? nil : record.original ?? String(body.text[range])
+                moved.action = action
+            } else if !moved.follow(change) { return nil }
+            return next.text.recordingRange(moved.range) == nil ? nil : moved
+        }
+        entries.beforeDeletion = nil
+        lastDictation = nil
+        unchangedTranscript = nil
+        transcriptChange = action == nil ? nil : TranscriptChange(range: change.new)
+        edit(next)
+    }
+}
+
+extension CurrentPromptDraft {
+    /// Native undo owns the writing and its recording boundaries. An attachment added
+    /// since the edit belongs to the current draft and stays in place.
+    public struct EditorState: Equatable, Sendable {
+        fileprivate let owner: ObjectIdentifier
+        public let text: String
+        fileprivate let recordings: [TranscriptSegment]
+
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            guard lhs.owner == rhs.owner, lhs.text.utf8.elementsEqual(rhs.text.utf8),
+                  lhs.recordings == rhs.recordings else { return false }
+            // Swift string equality also accepts different Unicode spellings.
+            return zip(lhs.recordings, rhs.recordings).allSatisfy { a, b in
+                guard let original = a.original else { return true }
+                return b.original?.utf8.elementsEqual(original.utf8) == true
+            }
+        }
+    }
+
+    public var editorState: EditorState {
+        EditorState(owner: ObjectIdentifier(self), text: body.text, recordings: transcripts)
+    }
+
+    /// Reject a delayed native undo when another editor changed the draft, even if
+    /// the replacement has the same visible text but refers to a different take.
+    public func restoreEditorState(_ saved: EditorState, replacing expected: EditorState) -> Bool {
+        guard composing.isEmpty, saved.owner == ObjectIdentifier(self), editorState == expected else { return false }
+        for (id, job) in rewrites {
+            let restored = saved.recordings.first { $0.id == id }
+            let current = expected.recordings.first { $0.id == id }
+            if restored?.text(in: saved.text)?.utf8.elementsEqual(job.source.utf8) != true
+                || restored?.action != current?.action || restored?.original != current?.original {
+                cancelTransform(id)
+            }
+        }
+        var next = body
+        next.text = saved.text
+        next.segments = saved.recordings.isEmpty ? nil : saved.recordings
+        moveSpeechCursor(with: PromptTextEdit(from: body.text, to: next.text))
+        lastDictation = nil
+        transcriptChange = nil
+        unchangedTranscript = nil
+        entries.beforeDeletion = nil
+        edit(next)
+        return true
     }
 }

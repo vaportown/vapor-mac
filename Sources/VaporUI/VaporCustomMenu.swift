@@ -23,6 +23,8 @@ public struct VaporMenuItem: Identifiable {
     public var dotColor: Color?
     public var glyph: VaporGlyph?
     public var isSelected: Bool
+    /// A menu can mix options with commands. Only options declare selection state.
+    fileprivate let isOption: Bool
     public var isDestructive: Bool
     public var isDividerBefore: Bool
     public var accessibilityId: String?
@@ -36,7 +38,7 @@ public struct VaporMenuItem: Identifiable {
         providerIcon: ProviderKind? = nil,
         dotColor: Color? = nil,
         glyph: VaporGlyph? = nil,
-        isSelected: Bool = false,
+        isSelected: Bool? = nil,
         isDestructive: Bool = false,
         isDividerBefore: Bool = false,
         accessibilityId: String? = nil,
@@ -49,7 +51,8 @@ public struct VaporMenuItem: Identifiable {
         self.providerIcon = providerIcon
         self.dotColor = dotColor
         self.glyph = glyph
-        self.isSelected = isSelected
+        self.isSelected = isSelected ?? false
+        self.isOption = isSelected != nil
         self.isDestructive = isDestructive
         self.isDividerBefore = isDividerBefore
         self.accessibilityId = accessibilityId
@@ -529,8 +532,8 @@ private struct VaporContextMenuModifier: ViewModifier {
         #else
         if let touchActions {
             base.simultaneousGesture(LongPressGesture(minimumDuration: 0.42).onEnded { _ in
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 touchActions()
+                VaporHaptics.actionsRevealed()
             }).simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
                 if SessionRowGesture.opensActions(startX: drag.startLocation.x,
                                                   horizontal: drag.translation.width,
@@ -540,9 +543,9 @@ private struct VaporContextMenuModifier: ViewModifier {
             })
         } else {
             base.simultaneousGesture(LongPressGesture(minimumDuration: 0.42).onEnded { _ in
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 coordinator.open(id: id, anchorRect: rowRect, minWidth: minWidth, maxWidth: 240,
                                  alignment: .leading, items: items())
+                if coordinator.isOpen(id: id) { VaporHaptics.actionsRevealed() }
             })
         }
         #endif
@@ -1010,6 +1013,9 @@ private struct VaporFloatingMenuSurface: View {
                 ) {
                     coordinator.dismiss()
                     item.action()
+                    if item.isOption, !item.isSelected, !item.isDestructive {
+                        VaporHaptics.selectionChanged(from: menu.items.first(where: \.isSelected)?.id, to: item.id)
+                    }
                 } onHoverChange: { hovering in
                     if hovering {
                         coordinator.highlightedIndex = index
@@ -1046,6 +1052,7 @@ private struct VaporMenuRow: View {
             .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(item.isSelected ? .isSelected : [])
         .onHover(perform: onHoverChange)
         .help(item.detail.map { "\(item.title) — \($0)" } ?? item.title)
         .modifier(VaporOptionalAccessibilityId(id: item.accessibilityId))

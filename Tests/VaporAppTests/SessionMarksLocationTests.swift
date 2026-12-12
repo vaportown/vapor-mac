@@ -41,6 +41,12 @@ final class SessionMarksLocationTests: XCTestCase {
             XCTAssertNil(store.marks.fileURL)
             XCTAssertNotEqual(store.marks.fileURL?.standardizedFileURL, real.standardizedFileURL)
         }
+        for store in [marketing, snapshot] {
+            XCTAssertFalse(store.allowConnections)
+            XCTAssertTrue(store.hasDaemonURLEnvOverride)
+            store.refreshDaemonFeatures()
+            XCTAssertNil(store.daemonFeaturesTask)
+        }
         // A change in a render store writes nothing anywhere.
         let task = TaskRecord(id: "t", prompt: "", title: "t", provider: .claude, cwd: "/w", project: "api",
                               rexSession: "", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 1)

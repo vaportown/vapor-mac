@@ -10,12 +10,26 @@ import FoundationNetworking
 final class CompanionAppStoreTests: XCTestCase {
     // MARK: Companion copy and update policy
 
-    func testUpdatePolicyReadsOnlyMinSupported() {
-        let policy = try? JSONDecoder().decode(CompanionUpdatePolicy.self,
-                                               from: Data(#"{"minSupported":"0.15.0","iosPurchaseLinkEnabled":true}"#.utf8))
-        XCTAssertEqual(policy, CompanionUpdatePolicy(minSupported: "0.15.0"))
-        let malformed = try? JSONDecoder().decode(CompanionUpdatePolicy.self, from: Data(#"{"minSupported":7}"#.utf8))
-        XCTAssertEqual(malformed, CompanionUpdatePolicy())
+    // spec[verify vapor-pro.ios.us-link-switch] spec[verify vapor-pro.ios.other-storefronts]
+    func testPortalNeedsBothPositivePolicyAndUnitedStatesStorefront() throws {
+        let decode = { (json: String) in
+            try JSONDecoder().decode(CompanionUpdatePolicy.self, from: Data(json.utf8))
+        }
+        let policy = try decode(#"{"minSupported":"0.15.0","iosPurchaseLinkEnabled":true,"upgrade_url":"https://example.test"}"#)
+        XCTAssertEqual(policy.minSupported, "0.15.0")
+        XCTAssertEqual(policy.portalURL(storefront: "USA")?.absoluteString, "https://vapor.town/account")
+        for storefront: String? in [nil, "", "US", "usa", "USA ", "CAN", "GBR", "PRI", "FRA", "JPN"] {
+            XCTAssertNil(policy.portalURL(storefront: storefront))
+        }
+        for json in ["{}", #"{"minSupported":7}"#, #"{"iosPurchaseLinkEnabled":false}"#,
+                     #"{"iosPurchaseLinkEnabled":"true"}"#, #"{"iosPurchaseLinkEnabled":1}"#] {
+            XCTAssertNil(try decode(json).portalURL(storefront: "USA"))
+        }
+        XCTAssertNil(CompanionUpdatePolicy().portalURL(storefront: "USA"))
+    }
+
+    func testPlanLinksDoNotCarryAPriceEmailOrDeviceCredentials() {
+        XCTAssertEqual(CloudBillingStatus.portalURL.absoluteString, "https://vapor.town/account")
     }
 
     func testNeutralCopyNamesNoPriceOrPurchase() {

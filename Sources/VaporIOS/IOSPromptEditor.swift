@@ -8,7 +8,10 @@ import VaporUI
 
 /// Gives the software keyboard the same draft and dispatch actions as the composer.
 struct IOSPromptEditor: UIViewRepresentable {
-    @Binding var text: String
+    @MainActor final class Selection { var range: NSRange? }
+    let selection: Selection
+    let draft: CurrentPromptDraft
+    private var text: String { draft.body.text }
     var dictation: UUID?
     var beforeReplacingDraft: () -> Void = {}
     let canDispatch: Bool
@@ -21,38 +24,50 @@ struct IOSPromptEditor: UIViewRepresentable {
         var parent: IOSPromptEditor
         weak var editor: UITextView?
         let promptUndo = PromptEditorUndo()
-        var initialTextInstalled = false
+        let shimmer = TranscriptShimmer()
+        let composition = UUID()
+        var pendingEdit: NSRange?
         let dispatch = UIButton(type: .system)
         let voice = UIButton(type: .system)
 
         init(_ parent: IOSPromptEditor) { self.parent = parent }
 
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            pendingEdit = range
             if textView.textStorage.length > 0, range == NSRange(location: 0, length: textView.textStorage.length),
                text != textView.text { parent.beforeReplacingDraft() }
             return true
         }
 
         func textViewDidChange(_ textView: UITextView) {
-            promptUndo.separateTyping()
-            parent.text = textView.text
+            shimmer.clear()
+            parent.draft.edit(text: textView.text, replacing: pendingEdit)
+            promptUndo.separateTyping(in: parent.draft)
+            pendingEdit = nil
+            parent.draft.compositionChanged(composition, active: textView.markedTextRange != nil)
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            parent.selection.range = textView.selectedRange
+            if textView.markedTextRange != nil { parent.draft.compositionChanged(composition, active: true) }
+            else if textView.text == parent.text { parent.draft.compositionChanged(composition, active: false) }
         }
         @objc func undoEdit() { editor?.undoManager?.undo() }
         @objc func redoEdit() { editor?.undoManager?.redo() }
         func updateText(in editor: UITextView) {
             guard editor.markedTextRange == nil else { return }
-            defer { initialTextInstalled = true }
-            guard editor.text != parent.text else { return }
             let before = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
+            let outgoing = promptUndo.prepare(before, draft: parent.draft, manager: editor.undoManager)
+            guard !before.text.utf8.elementsEqual(parent.text.utf8) else { return }
             editor.textStorage.replaceCharacters(in: NSRange(location: 0, length: editor.textStorage.length), with: parent.text)
             editor.selectedRange = before.selection(afterApplying: parent.text)
-            guard initialTextInstalled else { return }
-            promptUndo.record(before, dictation: parent.dictation, manager: editor.undoManager) { [weak self, weak editor] saved in
-                guard let self, let editor else { return nil }
-                let inverse = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
+            guard let outgoing else { return }
+            promptUndo.record(outgoing, dictation: parent.dictation, manager: editor.undoManager) { [weak self, weak editor] saved, expected in
+                guard let self, let editor, editor.markedTextRange == nil else { return nil }
+                let current = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
+                guard let inverse = self.promptUndo.restore(saved, replacing: expected, editor: current, draft: self.parent.draft) else { return nil }
                 editor.textStorage.replaceCharacters(in: NSRange(location: 0, length: editor.textStorage.length), with: saved.text)
                 editor.selectedRange = saved.selection
-                self.parent.text = saved.text
                 return inverse
             }
         }
@@ -119,11 +134,18 @@ struct IOSPromptEditor: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    static func dismantleUIView(_ editor: UITextView, coordinator: Coordinator) {
+        coordinator.parent.selection.range = nil
+        coordinator.shimmer.clear()
+        editor.delegate = nil
+        coordinator.parent.draft.compositionChanged(coordinator.composition, active: false)
+    }
+
     func makeUIView(context: Context) -> UITextView {
         #if DEBUG
-        let editor = PreviewTextView()
+        let editor = PreviewTextView(usingTextLayoutManager: false)
         #else
-        let editor = UITextView()
+        let editor = UITextView(usingTextLayoutManager: false)
         #endif
         editor.delegate = context.coordinator
         context.coordinator.editor = editor
@@ -142,5 +164,6 @@ struct IOSPromptEditor: UIViewRepresentable {
         context.coordinator.dispatch.isEnabled = canDispatch
         context.coordinator.voice.isEnabled = voiceAvailable
         context.coordinator.updateText(in: editor)
+        context.coordinator.shimmer.update(draft.transcriptChange, in: editor)
     }
 }

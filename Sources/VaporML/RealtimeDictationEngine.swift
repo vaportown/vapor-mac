@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AVFoundation
+import Darwin
 import FluidAudio
 import os
 import Foundation
@@ -16,12 +17,15 @@ public protocol TranscriberBackend: Sendable {
     /// The quality flag describes this exact result, including when a service selects the model.
     func preview(samples16kHz: [Float]) async throws -> (text: String, isFinalQuality: Bool)
     func transcribe(samples16kHz: [Float], isPartial: Bool) async throws -> String
+    /// Return final words after checking speech evidence. A backend with a voice
+    /// detector can recognize quiet speech that the default energy check rejects.
     func transcribe(segment: [Float]) async throws -> SpeechSegmentTranscript
 }
 
 public extension TranscriberBackend {
     func transcribe(segment: [Float]) async throws -> SpeechSegmentTranscript {
-        SpeechSegmentTranscript(text: try await transcribe(samples16kHz: segment, isPartial: false))
+        let raw = try await transcribe(samples16kHz: segment, isPartial: false)
+        return SpeechSegmentTranscript(text: SpeechEvidenceGuard.filter(transcript: raw, samples16kHz: segment))
     }
 
     func preview(samples16kHz: [Float]) async throws -> (text: String, isFinalQuality: Bool) {
@@ -132,7 +136,7 @@ public actor CoreMLParakeetBackend: TranscriberBackend {
     }
 
     public func preview(samples16kHz: [Float]) async throws -> (text: String, isFinalQuality: Bool) {
-        (try await transcribe(samples16kHz: samples16kHz, isPartial: false), true)
+        (try await transcribe(samples16kHz: samples16kHz, isPartial: false), await !store.speechActivity.usesDetector)
     }
 
     public func transcribe(samples16kHz: [Float], isPartial: Bool) async throws -> String {
@@ -276,7 +280,17 @@ public final class RealtimeDictationEngine {
     public private(set) var isCapturingAudio = false
     public private(set) var committedText = ""
     public private(set) var uncommittedPreview = ""
-    public private(set) var activeRecoveryFileURL: URL?
+    public var activeRecoveryFileURL: URL? { recoveryFile?.url }
+    /// Only a failed, closed take can be offered for export. Never pick a recording
+    /// by scanning the cache, which can also hold takes from a different draft.
+    public var interruptedRecordingURL: URL? {
+        guard !isRecording, !isFinishing, lastError != nil,
+              let recoveryFile, recoveryFile.matchesOriginal else { return nil }
+        return recoveryFile.url
+    }
+    public private(set) var lowInputLevel = false
+    /// Available only when recognition succeeded and the caller kept the audio for delivery.
+    public private(set) var pendingDeliveryID: UUID?
     public private(set) var waveformLevels: [Float] = []
     private var meterPeak: Float = 0
     private var meterSamples = 0
@@ -294,10 +308,10 @@ public final class RealtimeDictationEngine {
     public var onTranscriptUpdate: (@MainActor (_ committed: String, _ preview: String) -> Void)?
 
     public var onFinalizationProgress: (@MainActor (_ processedFrames: Int, _ totalFrames: Int) -> Void)?
-    /// The audio input stopped without `finishRecording`: a device went away or the
-    /// hardware engine stopped. `isRecording` is still true until `finishRecording` runs.
+    /// A lost device, stopped engine, or input overrun ended capture. The owner
+    /// finishes recognition and saves the words that arrived before the interruption.
     public var onCaptureLost: (@MainActor () -> Void)?
-    @ObservationIgnored private var configurationObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var captureObservers: [any NSObjectProtocol] = []
     private var processedFrames = 0
     private var interrupted = false
     public var framesAwaitingRecognition: Int { max(0, totalIngestedSamples - processedFrames) }
@@ -311,6 +325,7 @@ public final class RealtimeDictationEngine {
     private var audioEngine: AVAudioEngine?
     private var microphoneDelivery: MicrophoneDelivery?
     private var recoveryAudioFile: AVAudioFile?
+    private var recoveryFile: RecoveryFile?
     private var previewTimerTask: Task<Void, Never>?
     private var finalTask: Task<Void, Never>?
     private var queuedSegments: SpeechSegmentQueue?
@@ -372,6 +387,7 @@ public final class RealtimeDictationEngine {
         guard !isRecording, !isFinishing else { throw CocoaError(.userCancelled) }
         revision &+= 1
         lastError = nil
+        lowInputLevel = false
         committedText = ""
         uncommittedPreview = ""
         previewSampleCount = 0
@@ -383,6 +399,8 @@ public final class RealtimeDictationEngine {
         totalIngestedSamples = 0
         processedFrames = 0
         interrupted = false
+        pendingDeliveryID = nil
+        recoveryFile = nil
         try openRecoveryFile()
         isRecording = true
     }
@@ -447,9 +465,9 @@ public final class RealtimeDictationEngine {
             var next: [Float]? = samples
             while let segment = next, !Task.isCancelled {
                 do {
-                    let raw = try await backend.transcribe(samples16kHz: segment, isPartial: false)
+                    let result = try await backend.transcribe(segment: segment)
                     guard !Task.isCancelled else { return }
-                    appendCommitted(SpeechEvidenceGuard.filter(transcript: raw, samples16kHz: segment))
+                    appendCommitted(result.text)
                     processedFrames += segment.count
                     if isFinishing { onFinalizationProgress?(processedFrames, totalIngestedSamples) }
                 } catch {
@@ -470,10 +488,17 @@ public final class RealtimeDictationEngine {
         let snapshot = uncommittedSamples
         let epoch = revision
         guard !snapshot.isEmpty else { return }
+        let evidence = SpeechEvidenceGuard.analyze(samples16kHz: snapshot)
+        // Give the speaker time to adjust the microphone. A quiet signal is
+        // not evidence of speech, and a pause should never trigger a warning.
+        if snapshot.count >= 2 * Self.sampleRate || evidence.hasSpeechEvidence {
+            lowInputLevel = evidence.rms < SpeechEvidenceGuard.minimumRMS
+                && evidence.activeFrameRatio >= SpeechEvidenceGuard.minimumActiveFrameRatio
+        }
         guard let result = try? await backend.preview(samples16kHz: snapshot),
               !Task.isCancelled, isRecording, revision == epoch,
               snapshot.count >= previewSampleCount else { return }
-        uncommittedPreview = SpeechEvidenceGuard.filter(transcript: result.text, samples16kHz: snapshot)
+        uncommittedPreview = SpeechEvidenceGuard.filter(transcript: result.text, evidence: evidence)
         previewIsFinalQuality = result.isFinalQuality
         previewSampleCount = snapshot.count
         onTranscriptUpdate?(committedText, uncommittedPreview)
@@ -507,14 +532,26 @@ public final class RealtimeDictationEngine {
         uncommittedSamples.removeAll()
         await finalTask?.value
         finalTask = nil
+        defer { isFinishing = false }
+        // Expiry already closed the file and delivered the last confirmed words.
+        guard !interrupted else { return committedText }
         uncommittedPreview = ""
-        if let finishedPreview, !interrupted { appendCommitted(finishedPreview) }
+        if let finishedPreview { appendCommitted(finishedPreview) }
         if lastError == nil { onFinalizationProgress?(totalIngestedSamples, totalIngestedSamples) }
         recoveryAudioFile = nil
         if lastError == nil, !keepRecoveryFile { closeAndRemoveRecoveryFile() }
         onTranscriptUpdate?(committedText, "")
-        isFinishing = false
+        if lastError == nil, keepRecoveryFile, recoveryFile != nil { pendingDeliveryID = UUID() }
         return committedText
+    }
+
+    /// Call only after the draft containing this take has been saved. A delayed save
+    /// can neither remove the next take nor substitute a different file for this one.
+    @discardableResult
+    public func acknowledgeDelivery(_ id: UUID) -> Bool {
+        guard !isRecording, !isFinishing, pendingDeliveryID == id,
+              lastError == nil, !interrupted else { return false }
+        return closeAndRemoveRecoveryFile()
     }
 
     /// Stops pending recognition when the OS expires the task, retaining the private recovery recording.
@@ -523,6 +560,11 @@ public final class RealtimeDictationEngine {
         interrupted = true
         lastError = "Dictation was interrupted. The recording is saved on this device."
         finalTask?.cancel()
+        // The OS can suspend us as soon as its expiration handler returns. A model
+        // call may ignore cancellation, so close the CAF and publish the text here.
+        recoveryAudioFile = nil
+        uncommittedPreview = ""
+        onTranscriptUpdate?(committedText, "")
     }
 
     // MARK: - Live Microphone Hold-to-Speak (`AVAudioEngine`)
@@ -530,6 +572,8 @@ public final class RealtimeDictationEngine {
     public func startMicrophoneCapture() throws {
         guard !isRecording else { return }
         guard !isFinishing else { throw CocoaError(.userCancelled) }
+        try MediaAudioSession.shared.beginRecording(self)
+        defer { if audioEngine == nil { MediaAudioSession.shared.endRecording(self) } }
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.record, mode: .measurement)
@@ -553,7 +597,6 @@ public final class RealtimeDictationEngine {
 
         try beginSyntheticSession()
         let delivery = MicrophoneDelivery(capacity: Int(Self.maxRollingTailSeconds) * Self.sampleRate)
-        microphoneDelivery = delivery
         let receive: @Sendable ([Float]) -> Void = { [weak self] samples in
             if delivery.offer(samples) {
                 Task { @MainActor in self?.drainMicrophone(delivery, closing: false) }
@@ -565,31 +608,79 @@ public final class RealtimeDictationEngine {
         do { try engine.start() } catch {
             inputNode.removeTap(onBus: 0)
             _ = delivery.take(closing: true)
-            microphoneDelivery = nil
             closeAndRemoveRecoveryFile()
             isRecording = false
             throw error
         }
         audioEngine = engine
-        isCapturingAudio = true
+        captureStarted(delivery)
         // A device change stops the hardware engine. Report it, so the control stops
         // saying it listens and the caller finishes the recording.
-        configurationObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
-        ) { [weak self] note in
-            let stopped = (note.object as? AVAudioEngine)?.isRunning == false
+        let captureLost: @Sendable () -> Void = { [weak self, weak delivery] in
             Task { @MainActor in
-                guard let self, stopped, self.isRecording, !self.isFinishing else { return }
-                self.onCaptureLost?()
+                // A queued notification belongs to just one physical input.
+                guard let delivery else { return }
+                self?.inputLost(delivery)
             }
         }
+        let center = NotificationCenter.default
+        captureObservers.append(center.addObserver(
+            forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+        ) { note in
+            if (note.object as? AVAudioEngine)?.isRunning == false { captureLost() }
+        })
+        #if os(iOS)
+        for event in [AVAudioSession.mediaServicesWereLostNotification, AVAudioSession.mediaServicesWereResetNotification] {
+            captureObservers.append(center.addObserver(forName: event, object: nil, queue: .main) { _ in captureLost() })
+        }
+        captureObservers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: session, queue: .main) { note in
+            guard let value = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                  let reason = AVAudioSession.RouteChangeReason(rawValue: value) else { return }
+            if reason == .oldDeviceUnavailable || reason == .noSuitableRouteForCategory { captureLost() }
+        })
+        #if compiler(>=6.4)
+        if #available(iOS 27, *) {
+            captureObservers.append(center.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: session, queue: .main) { _ in
+                captureLost()
+            })
+            return
+        }
+        #endif
+        observeInterruption(session, lost: captureLost)
+        #endif
     }
 
-    private func drainMicrophone(_ delivery: MicrophoneDelivery, closing: Bool) {
+    #if os(iOS)
+    @available(iOS, deprecated: 27)
+    private func observeInterruption(_ session: AVAudioSession, lost: @escaping @Sendable () -> Void) {
+        captureObservers.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: session, queue: .main
+        ) { note in
+            let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            if type == AVAudioSession.InterruptionType.began.rawValue { lost() }
+        })
+    }
+    #endif
+
+    func captureStarted(_ delivery: MicrophoneDelivery) {
+        microphoneDelivery = delivery
+        isCapturingAudio = true
+    }
+
+    private func inputLost(_ delivery: MicrophoneDelivery) {
+        guard microphoneDelivery === delivery, isCapturingAudio, !isFinishing else { return }
+        stopHardwareAudioEngine()
+        onCaptureLost?()
+    }
+
+    func drainMicrophone(_ delivery: MicrophoneDelivery, closing: Bool) {
         guard microphoneDelivery === delivery else { return }
         let batch = delivery.take(closing: closing)
         for chunk in batch.chunks { ingestCapturedSamples(chunk) }
-        if batch.overran { lastError = "Audio capture fell behind. The captured portion is available in the recovery recording." }
+        if batch.overran {
+            lastError = "Recording stopped because Vapor couldn’t keep up. Review the words captured so far."
+            if !closing { inputLost(delivery) }
+        }
     }
 
     nonisolated private static func makeTap(_ converter: AVAudioConverter, _ hwFormat: AVAudioFormat,
@@ -623,10 +714,8 @@ public final class RealtimeDictationEngine {
 
     private func stopHardwareAudioEngine() {
         isCapturingAudio = false
-        if let configurationObserver {
-            NotificationCenter.default.removeObserver(configurationObserver)
-            self.configurationObserver = nil
-        }
+        for observer in captureObservers { NotificationCenter.default.removeObserver(observer) }
+        captureObservers.removeAll()
         if let engine = audioEngine {
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()
@@ -634,6 +723,7 @@ public final class RealtimeDictationEngine {
             #if os(iOS)
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             #endif
+            MediaAudioSession.shared.endRecording(self)
         }
     }
 
@@ -649,18 +739,53 @@ public final class RealtimeDictationEngine {
 
     // MARK: - Crash-Safe `.caf` Recovery File
 
+    private struct RecoveryFile {
+        let url: URL
+        let device: dev_t
+        let inode: ino_t
+
+        init(_ url: URL) throws {
+            var info = stat()
+            guard lstat(url.path, &info) == 0, info.st_mode & S_IFMT == S_IFREG else {
+                throw CocoaError(.fileReadUnknown)
+            }
+            self.url = url
+            device = info.st_dev
+            inode = info.st_ino
+        }
+
+        var matchesOriginal: Bool {
+            guard let current = try? Self(url) else { return false }
+            return current.device == device && current.inode == inode
+        }
+
+        func remove() -> Bool {
+            guard matchesOriginal else { return false }
+            return unlink(url.path) == 0
+        }
+    }
+
     private func openRecoveryFile() throws {
         try FileManager.default.createDirectory(at: recoveryDirectoryURL, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let fileURL = recoveryDirectoryURL.appendingPathComponent("dictation-\(UUID().uuidString).caf")
-        if let format = AVAudioFormat(
+        guard let format = AVAudioFormat(
             commonFormat: .pcmFormatFloat32,
             sampleRate: Double(Self.sampleRate),
             channels: 1,
             interleaved: false
-        ) {
-            recoveryAudioFile = try AVAudioFile(forWriting: fileURL, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
-            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
-            activeRecoveryFileURL = fileURL
+        ) else { throw CocoaError(.featureUnsupported) }
+        recoveryAudioFile = try AVAudioFile(forWriting: fileURL, settings: format.settings, commonFormat: .pcmFormatFloat32, interleaved: false)
+        do {
+            recoveryFile = try RecoveryFile(fileURL)
+            var attributes: [FileAttributeKey: Any] = [.posixPermissions: 0o600]
+            #if os(iOS)
+            // The handle stays writable across screen lock. Once closed the file needs an unlock.
+            attributes[.protectionKey] = FileProtectionType.completeUnlessOpen
+            #endif
+            try FileManager.default.setAttributes(attributes, ofItemAtPath: fileURL.path)
+        } catch {
+            closeAndRemoveRecoveryFile()
+            throw error
         }
     }
 
@@ -685,11 +810,12 @@ public final class RealtimeDictationEngine {
         }
     }
 
-    private func closeAndRemoveRecoveryFile() {
+    @discardableResult
+    private func closeAndRemoveRecoveryFile() -> Bool {
         recoveryAudioFile = nil
-        if let url = activeRecoveryFileURL {
-            try? FileManager.default.removeItem(at: url)
-            activeRecoveryFileURL = nil
-        }
+        guard recoveryFile?.remove() == true else { return false }
+        recoveryFile = nil
+        pendingDeliveryID = nil
+        return true
     }
 }

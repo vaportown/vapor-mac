@@ -76,7 +76,8 @@ FAMILIES = {
          "isInputEnabled", "AudioHardwareCreateProcessTap", "CATapDescription", "AudioHardwareCreateAggregateDevice",
          "ScreenCaptureKit", "SCStream", "SCShareableContent", "SCContentFilter", "captureMicrophone", "capturesAudio",
          "SFSpeech", "startMicrophoneCapture", "NSSpeechRecognizer", "ShazamKit", "SHManagedSession"],
-        {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PERMISSIONS},
+        # The media coordinator sets the playback category and yields to the recorder.
+        {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PERMISSIONS, "Sources/VaporML/MediaAudioSession.swift"},
     ),
     # XPC: the speech service's two ends and its process, which start nothing while capture is
     # off. Its executable's C main is pinned too: it hands the process to xpc_main.
@@ -145,6 +146,8 @@ FAMILIES = {
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
          "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSReviewedSessions.swift",
+         # The iOS touch feedback preference controls UIKit haptic output only.
+         "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporUI/VaporHaptics.swift",
          # The update channel, telemetry bookkeeping, iOS consent, and the managed opt-out.
          "Sources/VaporApp/UpdaterDelegate.swift", "Sources/VaporMacCore/Telemetry/TelemetryClient.swift",
          "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift", "Sources/VaporUI/TelemetryController.swift",
@@ -360,6 +363,8 @@ DEFAULTS_KEYS = {
     "Sources/VaporIOS/IOSPoolStore.swift": {"IOSPoolStore.minSupportedKey", "Self.minSupportedKey"},
     # Chooses the restricted root before any workspace store starts. It grants no capture or data access.
     "Sources/VaporIOS/IOSReviewedSessions.swift": {"Self.modeKey"},
+    "Sources/VaporIOS/IOSSettingsView.swift": {"VaporHaptics.preferenceKey"},
+    "Sources/VaporUI/VaporHaptics.swift": {"preferenceKey"},
     "Sources/VaporApp/UpdaterDelegate.swift": {"Self.betaChannelKey"},
     "Sources/VaporMacCore/Telemetry/TelemetryClient.swift": {"stateKey"},
     "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift": {"Self.key"},

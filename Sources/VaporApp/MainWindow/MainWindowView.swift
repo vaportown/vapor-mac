@@ -137,13 +137,17 @@ struct MainWindowView: View {
 
     private func regularLayout(width: CGFloat) -> some View {
         let panel = showsPanel
-        let grid = gridWidth(width)
+        let expanded = store.expandedPrompt && model.pane == .newSession
+        let grid = expanded ? 0 : gridWidth(width)
         return HStack(spacing: 0) {
-            MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator)
-                .frame(width: panel ? grid : width)
+            if !expanded {
+                MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator)
+                    .frame(width: panel ? grid : width)
+            }
 
             if panel {
-                PaneDivider(width: grid, isChosen: model.chosenGridWidth != nil, topInset: model.titlebarHeight,
+                if !expanded {
+                    PaneDivider(width: grid, isChosen: model.chosenGridWidth != nil, topInset: model.titlebarHeight,
                             onChange: { dragged in
                                 model.chosenGridWidth = dragged.map {
                                     PaneSplit.gridWidth(chosen: Double($0), automatic: Double($0), window: Double(width),
@@ -151,8 +155,9 @@ struct MainWindowView: View {
                                 }
                             },
                             onCommit: { model.keepGridWidth() })
-                // Above the panel: the handle lies over the panel's leading edge and takes the drag.
-                .zIndex(1)
+                    // Above the panel: the handle lies over the panel's leading edge and takes the drag.
+                    .zIndex(1)
+                }
 
                 VStack(spacing: 0) {
                     detailStrip
@@ -379,7 +384,7 @@ struct MainWindowView: View {
                     .foregroundStyle(VaporTheme.inkSubtle)
             }
         }
-        .padding(.leading, 16)
+        .padding(.leading, store.expandedPrompt && model.pane == .newSession ? max(16, model.windowButtonsInset) : 16)
         .padding(.trailing, 12)
         .frame(height: model.titlebarHeight)
         .background(WindowDragArea())
@@ -625,39 +630,60 @@ struct NewSessionView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
+    @State private var availableHeight: CGFloat = 540
+    @State private var scroll = VaporScrollController()
+
+    private var editorHeight: CGFloat? {
+        guard store.expandedPrompt else { return nil }
+        let controls: CGFloat = store.currentDraft.transcripts.isEmpty ? 138 : 208
+        let caption: CGFloat = store.speech.phase == .listening ? 185 : 0
+        return max(150, availableHeight - controls - caption)
+    }
 
     var body: some View {
-        VaporSmoothScrollView {
+        VaporSmoothScrollView(controller: scroll) {
             VStack(alignment: .leading, spacing: 14) {
-                if store.state.filteredAccounts.isEmpty {
+                if !store.expandedPrompt, store.state.filteredAccounts.isEmpty {
                     noAccounts
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                 }
 
-                Text("Say what you want done. Vapor picks a harness with room and a project from what the prompt says, opens a pane in Rex and starts the agent there. Start with @project to name the project yourself.")
-                    .font(VaporFont.regular(12))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, VaporTheme.horizontalMargin)
+                if !store.expandedPrompt {
+                    Text("Say what you want done. Vapor picks a harness with room and a project from what the prompt says, opens a pane in Rex, and starts the agent there. Start with @project to name the project yourself.")
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, VaporTheme.horizontalMargin)
+                }
 
                 DispatchBar(
                     store: store,
                     overlayCoordinator: overlayCoordinator,
                     placeholder: "What should the agent do?",
-                    style: .field
+                    style: .field,
+                    expandedHeight: editorHeight
                 )
-                ComposerHistoryHostView(store: store, menus: overlayCoordinator)
-                    .padding(.horizontal, VaporTheme.horizontalMargin)
+                if !store.expandedPrompt {
+                    ComposerHistoryHostView(store: store, menus: overlayCoordinator)
+                        .padding(.horizontal, VaporTheme.horizontalMargin)
+                }
             }
             .padding(.horizontal, MainWindowMetrics.detailPadding - VaporTheme.horizontalMargin)
             .padding(.top, 18)
             .padding(.bottom, 24)
-            .frame(maxWidth: MainWindowMetrics.readableWidth + MainWindowMetrics.detailPadding * 2, alignment: .leading)
+            .frame(maxWidth: store.expandedPrompt ? .infinity : MainWindowMetrics.readableWidth + MainWindowMetrics.detailPadding * 2, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
+        .task(id: store.expandedPrompt) {
+            // The history list below the editor can stretch past the viewport.
+            // Opening or collapsing the document must reveal its prompt first.
+            await Task.yield()
+            if !Task.isCancelled { scroll.scrollToTop(animated: false) }
+        }
     }
 
     private var noAccounts: some View {

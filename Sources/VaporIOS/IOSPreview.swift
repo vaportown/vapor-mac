@@ -19,6 +19,7 @@ enum IOSPreviewScenario: String, CaseIterable {
     case missionPassFuel = "mission-pass-fuel"
     case sessionDetail = "session-detail"
     case voiceComposer = "voice-composer"
+    case transcriptDocument = "transcript-document"
     case composerKeyboard = "composer-keyboard"
     case pool
     case forumInlinePanel = "forum-inline-panel"
@@ -122,6 +123,19 @@ enum IOSPreview {
         }
     }
 
+    /// Exercise the native editor and its recording boundaries without an audio input.
+    static func prepareDocument(in draft: CurrentPromptDraft) async {
+        guard draft.body.isEmpty else { return }
+        draft.edit(text: "Write the release notes from these recordings.\n\n")
+        draft.appendSpeech("We tested the reconnect flow on the train. The prompt stayed in the editor through both tunnels.", id: UUID())
+        draft.edit(text: draft.body.text + "\n\nInclude the fix from design review.\n\n")
+        let second = UUID()
+        draft.appendSpeech("Move the recording controls above the keyboard so the stop button stays in reach.", id: second)
+        let job = draft.transform(second, with: .summarize) { _, _ in "Keep Stop above the keyboard." }
+        draft.edit(text: draft.body.text + "\n\nUse two bullet points.")
+        await job?.value
+    }
+
     static func writeCheckpoint(_ store: IOSPoolStore, voiceComposerReady: Bool? = nil, forumReady: Bool? = nil, missionReady: Bool? = nil) {
         guard let scenario = IOSPreviewScenario.current else { return }
         let valid: Bool
@@ -135,7 +149,7 @@ enum IOSPreview {
         case .composerKeyboard:
             guard let voiceComposerReady else { return }
             valid = voiceComposerReady && keyboardVisible && store.isSignedIn
-        case .voiceComposer:
+        case .voiceComposer, .transcriptDocument:
             guard let voiceComposerReady else { return }
             valid = voiceComposerReady && store.isSignedIn && store.state.selectedHostId == "studio"
         case .sessionDetail:

@@ -108,6 +108,22 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(store.dispatchPrompt, "keep these words", "with no composer, the words go at the end of the draft")
     }
 
+    func testOnlyTheCurrentTakeCanKeepListeningWhileAnotherAppIsActive() async {
+        startListening()
+        store.setBackgroundRecording(true)
+        keys[first] = false
+        store.enforceSpeechOwner()
+        store.speechTyped()
+        XCTAssertTrue(store.isMicrophoneOpen)
+        capture?.say("meeting")
+        unregister(first)
+        XCTAssertFalse(capture?.isCapturing ?? true)
+        await settle()
+        XCTAssertFalse(store.speech.continuesInBackground)
+        XCTAssertEqual(store.dispatchPrompt, "meeting")
+        XCTAssertEqual(store.currentDraft.transcripts.count, 1)
+    }
+
     func testTheOwnersWindowLosingTheKeyboardPausesListening() async {
         startListening()
         keys[first] = false
@@ -530,6 +546,31 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(store.speechInsertion?.text, "second")
     }
 
+    func testSummaryHoldsDispatchButNotAnotherRecording() async throws {
+        let original = UUID()
+        let draft = store.currentDraft
+        draft.edit(text: "private meeting notes", dictation: original)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        let (wait, signal) = AsyncStream<Void>.makeStream()
+        defer { signal.finish() }
+        let job = try XCTUnwrap(draft.transform(original, with: .summarize) { _, _ in
+            for await _ in wait { break }
+            return "Summary."
+        })
+        XCTAssertFalse(DispatchBar.canDispatch(store))
+        await store.dispatchTask()
+        XCTAssertEqual(store.dispatchPrompt, "private meeting notes")
+        startListening()
+        XCTAssertEqual(store.speech.phase, .listening)
+        _ = store.speechEscape()
+        await settle()
+        XCTAssertFalse(DispatchBar.canDispatch(store))
+        signal.finish()
+        await job.value
+        XCTAssertEqual(store.dispatchPrompt, "Summary.")
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+    }
+
     func testSendingWhileListeningWithNothingSaidSaysWhy() async {
         startListening()
         store.sendPrompt()
@@ -561,6 +602,71 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(store.speechComposerID, second)
         XCTAssertEqual(store.speech.phase, .listening)
         XCTAssertEqual(captures.count, 2)
+    }
+
+    func testPauseInAnotherComposerCannotRestartBackgroundRecording() async {
+        register(second)
+        startListening()
+        store.setBackgroundRecording(true)
+        capture?.say("meeting notes")
+        store.toggleSpeech(from: second)
+        await settle()
+        XCTAssertFalse(store.isMicrophoneOpen)
+        XCTAssertEqual(store.speechInsertion?.composer, first)
+        if let request = store.speechInsertion { store.speechInserted(request.id) }
+        await settle()
+        XCTAssertEqual(store.speech.phase, .paused)
+        XCTAssertFalse(store.isMicrophoneOpen)
+        XCTAssertEqual(captures.count, 1)
+    }
+
+    func testQuitWaitsForTheLastWordsAndNeverRestartsTheInput() async throws {
+        store.dispatchPrompt = "Review"
+        startListening()
+        store.setBackgroundRecording(true)
+        capture?.say("the entire meeting")
+        let closing = try XCTUnwrap(store.finishSpeechForQuit())
+        XCTAssertFalse(store.isMicrophoneOpen)
+        let saved = await closing.value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(capture?.deliveries, 1)
+        XCTAssertEqual(store.dispatchPrompt, "Review the entire meeting")
+        XCTAssertEqual(store.currentDraft.transcripts.count, 1)
+        XCTAssertNil(store.speechInsertion)
+        XCTAssertFalse(store.dictationHoldsRelaunch)
+        XCTAssertEqual(captures.count, 1)
+    }
+
+    func testOnlyTheAppliedRecordingCanReleaseItsRecoveryAudio() async throws {
+        startListening()
+        capture?.say("keep these words")
+        store.toggleSpeech(from: first)
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        XCTAssertEqual(capture?.deliveries, 0)
+        store.speechInserted(UUID())
+        XCTAssertEqual(capture?.deliveries, 0)
+        store.dispatchPrompt = request.text
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        store.speechInserted(request.id)
+        XCTAssertEqual(capture?.deliveries, 1)
+    }
+
+    func testQuitWhileRecognitionIsFinishingDeliversExactlyOnce() async throws {
+        register(second)
+        startListening()
+        capture?.holdsInputAfterFinish = true
+        capture?.say("last words")
+        store.toggleSpeech(from: second)
+        await settle()
+        let closing = try XCTUnwrap(store.finishSpeechForQuit())
+        capture?.releaseInput()
+        let saved = await closing.value
+        XCTAssertTrue(saved)
+        XCTAssertEqual(store.dispatchPrompt, "last words")
+        XCTAssertEqual(captures.count, 1)
+        XCTAssertNil(store.finishSpeechForQuit())
     }
 
     func testHoldKeepsEditsBetweenConfirmedSpeechSegmentsAndAtRelease() async {
@@ -598,6 +704,10 @@ final class FakeSpeechCapture: SpeechCapture {
     var onCapturingChange: (() -> Void)?
     var holdsInputAfterFinish = false
     private(set) var keptRecoveryFile: Bool?
+    private(set) var deliveries = 0
+    var afterDraftSave: (@MainActor () -> Void)? {
+        { [weak self] in self?.deliveries += 1 }
+    }
     private var committed = ""
     private var release: CheckedContinuation<Void, Never>?
 

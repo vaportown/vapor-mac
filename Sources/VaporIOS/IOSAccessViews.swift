@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import StoreKit
 import SwiftUI
 import UIKit
 import VaporMacCore
@@ -16,8 +17,64 @@ extension Error {
     }
 }
 
-/// Shown when the signed-in account has no Cloud Relay. Neutral words only: the companion
-/// names no plan, price, or place to buy (App Review 3.1.1, 3.1.3(f)).
+/// The sign-in screen and Settings are mutually exclusive. The portal never receives a
+/// device code, email, or app credential. The browser establishes its own sign-in.
+/// spec[impl vapor-pro.ios.us-link] spec[impl vapor-pro.ios.storefront-decides]
+struct IOSAccountPortalLink: View {
+    let store: IOSPoolStore
+    let inSettings: Bool
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var storefront: String?
+    @State private var opening = false
+    @State private var isVisible = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if scenePhase == .active, !store.updateRequired, store.portalPolicy.portalURL(storefront: storefront) != nil {
+                if inSettings {
+                    IOSRowDivider()
+                    IOSActionRow(title: store.billing?.isPro == true ? "Manage plan on vapor.town" : "Explore Vapor Pro on vapor.town",
+                                 chevron: true, action: open)
+                        .accessibilityIdentifier("ios.settings.plan")
+                } else {
+                    Button("Explore Vapor Pro on vapor.town", action: open)
+                        .buttonStyle(.ios(.ghost))
+                        .accessibilityIdentifier("ios.onboarding.plan")
+                }
+            }
+        }
+        .disabled(opening)
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
+        .task(id: scenePhase) {
+            storefront = nil
+            guard scenePhase == .active, !store.isPreview else { return }
+            let current = await Storefront.current
+            guard !Task.isCancelled else { return }
+            storefront = current?.countryCode
+            for await change in Storefront.updates {
+                guard !Task.isCancelled else { return }
+                storefront = change.countryCode
+            }
+        }
+    }
+
+    private func open() {
+        guard !opening else { return }
+        opening = true
+        Task {
+            defer { opening = false }
+            await store.refreshUpdatePolicy(force: true)
+            let current = await Storefront.current?.countryCode
+            guard isVisible, UIApplication.shared.applicationState == .active,
+                  store.isSignedIn == inSettings, !store.updateRequired,
+                  let url = store.portalPolicy.portalURL(storefront: current) else { return }
+            await UIApplication.shared.open(url)
+        }
+    }
+}
+
+/// The relay's access banner stays neutral on every storefront.
 struct IOSAccessBanner: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {

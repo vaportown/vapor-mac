@@ -74,7 +74,9 @@ final class IOSPoolStore {
 
     // vapor.town update policy
     var minimumSupportedVersion = UserDefaults.standard.string(forKey: IOSPoolStore.minSupportedKey)
+    private(set) var portalPolicy = CompanionUpdatePolicy()
     private var lastPolicyCheck: Date?
+    private var policyRead: UUID?
     private var signInExpiredWhileDeleting = false
     static let minSupportedKey = "companion.minSupported"
     static let signInExpiredNotice = AccountDeletionFlow.signInExpiredNotice
@@ -99,6 +101,7 @@ final class IOSPoolStore {
     private var replicaTask: Task<Void, Never>?
     private var replicaSuspension: Task<Void, Never>?
     private var feed = SurfaceFeed()
+    @ObservationIgnored private var foregroundFeedback = ForegroundSessionHaptics()
     private var tickTask: Task<Void, Never>?
     private var authPollTask: Task<Void, Never>?
     private var authGeneration = UUID()
@@ -257,6 +260,7 @@ final class IOSPoolStore {
         wsLoopTask = nil
         activeConnection = nil
         feed = SurfaceFeed()
+        foregroundFeedback = ForegroundSessionHaptics()
     }
 
     // MARK: - Sign In / Sign Out (`vapor.town`)
@@ -485,17 +489,23 @@ final class IOSPoolStore {
         return try? await client.fetchCompanionUpdatePolicy(version: VaporMacVersion.current, install: installMethod())
     }
 
-    /// Reads the vapor.town update policy at most every ten minutes. A failed check changes nothing.
-    func refreshUpdatePolicy() async {
+    /// A failed check hides the link and keeps the last minimum version.
+    func refreshUpdatePolicy(force: Bool = false) async {
         guard !isPreview else { return }
-        if let lastPolicyCheck, Date().timeIntervalSince(lastPolicyCheck) < 600 { return }
+        if !force, let lastPolicyCheck, Date().timeIntervalSince(lastPolicyCheck) < 600 { return }
         lastPolicyCheck = Date()
-        guard let policy = await Self.fetchPolicy(client) else {
+        portalPolicy = CompanionUpdatePolicy()
+        let request = UUID()
+        policyRead = request
+        let result = await Self.fetchPolicy(client)
+        guard policyRead == request else { return }
+        guard let policy = result else {
             lastPolicyCheck = nil
             recorder.record(level: .warn, event: "ios_update_check_failed")
             return
         }
         minimumSupportedVersion = policy.minSupported
+        portalPolicy = policy
         UserDefaults.standard.set(policy.minSupported, forKey: Self.minSupportedKey)
     }
 
@@ -588,6 +598,11 @@ final class IOSPoolStore {
         }
     }
 
+    func alreadyShown(_ push: ForegroundSessionHaptics.WaitingPush) -> Bool {
+        guard sceneActive, isSignedIn, !isPreview, !updateRequired, UIApplication.shared.applicationState == .active else { return false }
+        return foregroundFeedback.suppressBanner(push, state: state, now: nowSecs)
+    }
+
     func handlePushRoute(_ route: PushRoute) {
         selectedTab = route.destination == .pool ? .pool : .tasks
         state.selectedHostId = route.hostId
@@ -657,6 +672,10 @@ final class IOSPoolStore {
         }
         if let error = update.accessError, handleReadAccessError(error) { return }
         if update.confirmedTasks || (liveSessionsReceived && update.confirmedCatalog) { confirmSessions() }
+        if foregroundFeedback.receive(update, state: state, active: sceneActive && isSignedIn && !isPreview
+                                      && !updateRequired && VaporHaptics.canPlay, now: nowSecs) {
+            VaporHaptics.needsYou()
+        }
         switch frame.change {
         case .syncDelta(let sequence):
             await activeReplica?.wakeForRelay(through: sequence)

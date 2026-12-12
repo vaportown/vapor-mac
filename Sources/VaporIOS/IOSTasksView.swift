@@ -236,7 +236,7 @@ struct IOSTasksView: View {
         .onAppear {
             openPushedTaskIfReady()
             #if DEBUG
-            if store.isPreview, let scenario = IOSPreviewScenario.current, [.voiceComposer, .composerKeyboard].contains(scenario) {
+            if store.isPreview, let scenario = IOSPreviewScenario.current, [.voiceComposer, .composerKeyboard, .transcriptDocument].contains(scenario) {
                 showNewTaskSheet = true
             }
             #endif
@@ -668,9 +668,15 @@ private struct IOSNewTaskSheet: View {
         nonmutating set { store.currentDraft.edit(text: newValue) }
     }
     @State private var dictation = RealtimeDictationEngine()
+    @State private var expanded = false
+    @State private var selection = IOSPromptEditor.Selection()
+    @State private var recordingDraft: CurrentPromptDraft?
+    @State private var interruptedTakeOwner: ObjectIdentifier?
     @State private var speechStatus = ""
     @State private var installingSpeech = false
-    @State private var speechHold: UUID?
+    @State private var recording = MobileRecording()
+    @State private var finishingTake: UUID?
+    private var voiceBusy: Bool { recording.id != nil || finishingTake != nil }
     @State private var sheetActive = true
     @State private var modelAvailable = NativeSpeechBackend.isAvailable()
     @State private var selectedHostId: String?
@@ -692,8 +698,9 @@ private struct IOSNewTaskSheet: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(!canDispatch)
             }
-            VaporSmoothScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+            GeometryReader { geometry in
+                VaporSmoothScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
                     #if DEBUG && targetEnvironment(simulator)
                     if store.isPreview, !store.currentDraft.hadSavedState, let id = IOSPreviewScenario.shareTestID {
                         ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString)!)
@@ -714,45 +721,61 @@ private struct IOSNewTaskSheet: View {
                             if replacement != prompt { store.currentDraft.checkpointBeforeReplacement(); prompt = replacement }
                         }
                     })
-                    VaporFormGroup("Prompt") {
-                        IOSPromptEditor(text: Binding(get: { prompt }, set: { prompt = $0 }), dictation: store.currentDraft.lastDictation,
-                                        beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, canDispatch: canDispatch, voiceAvailable: modelAvailable,
+                    VaporFormGroup {
+                        HStack {
+                            VaporSectionHeader("Prompt")
+                            Spacer()
+                            IOSMediaPreviewButton()
+                                .disabled(voiceBusy)
+                            Button(expanded ? "Collapse" : "Expand") { expanded.toggle() }
+                                .buttonStyle(.ios(.secondary))
+                                .accessibilityLabel(expanded ? "Collapse prompt" : "Expand prompt")
+                                .accessibilityIdentifier("vapor.prompt.expand")
+                        }
+                        IOSPromptEditor(selection: selection, draft: store.currentDraft, dictation: store.currentDraft.lastDictation,
+                                        beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, canDispatch: canDispatch,
+                                        voiceAvailable: modelAvailable && recording.mode != .handsFree && finishingTake == nil,
                                         onVoice: holdMicrophone, onDispatch: dispatch)
                             .id(ObjectIdentifier(store.currentDraft))
-                            .frame(height: 110)
-                        if !dictation.uncommittedPreview.isEmpty { Text(dictation.uncommittedPreview).foregroundStyle(VaporTheme.inkMuted) }
-                        if modelAvailable {
-                            HStack {
-                                VaporGlyphIcon(glyph: .mic)
-                                Text(dictation.isRecording ? "Release to insert" : "Hold to dictate")
-                                if dictation.isRecording { VaporVoiceWaveform(levels: dictation.waveformLevels) }
+                            .padding(.bottom, dictation.isRecording ? (expanded ? 74 : 42) : 0)
+                            .frame(height: expanded ? max(154, geometry.size.height - (store.currentDraft.transcripts.isEmpty ? 224 : 336)) : 100)
+                            .overlay(alignment: .topLeading) {
+                                if prompt.isEmpty, !voiceBusy {
+                                    Text("Dictate a short prompt, think out loud, or record a meeting. Ask everyone before recording.")
+                                        .font(IOSType.body)
+                                        .lineSpacing(3)
+                                        .foregroundStyle(VaporTheme.inkMuted)
+                                        .padding(.horizontal, 6).padding(.top, 8)
+                                        .allowsHitTesting(false)
+                                }
                             }
-                            .font(IOSType.meta)
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .frame(maxWidth: .infinity, minHeight: IOSMetric.touch)
-                            .background(VaporTheme.calloutBg, in: RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous))
-                            .contentShape(Rectangle())
-                            .onLongPressGesture(minimumDuration: .infinity, maximumDistance: 40, perform: {}, onPressingChanged: holdMicrophone)
-                            .accessibilityAddTraits(.isButton)
-                            .accessibilityAction { holdMicrophone(speechHold == nil) }
-                        } else {
-                            Button("Download speech model (632 MB)") { Task { await installSpeech() } }
-                                .buttonStyle(.ios(.secondary, fill: true))
-                                .disabled(installingSpeech)
-                        }
-                        if !speechStatus.isEmpty { Text(speechStatus).font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted) }
+                            .overlay(alignment: .bottomLeading) {
+                                if dictation.isRecording {
+                                    Text(verbatim: dictation.uncommittedPreview.isEmpty ? "Listening…" :
+                                        String(dictation.uncommittedPreview.suffix(expanded ? 200 : 90)))
+                                        .font(IOSType.body).foregroundStyle(VaporTheme.inkMuted)
+                                        .lineLimit(expanded ? 4 : 2).truncationMode(.head)
+                                        .padding(.horizontal, 5)
+                                        .allowsHitTesting(false)
+                                        .accessibilityHidden(true)
+                                        .accessibilityIdentifier("vapor.prompt.live")
+                                }
+                            }
+                        voiceControls
+                        TranscriptActions(draft: store.currentDraft, recording: recording.id ?? finishingTake)
                     }
 
-                    if store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
+                    if !store.currentDraft.hasUnfinishedSpeech, store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
                         Button("Restore submitted prompt") { store.currentDraft.restoreSubmittedDraft() }
                             .buttonStyle(.ios(.secondary))
                     }
-                    if store.currentDraft.hasClearedDraft {
+                    if !store.currentDraft.hasUnfinishedSpeech, store.currentDraft.hasClearedDraft {
                         Button("Recover previous draft") { store.currentDraft.recoverClearedDraft() }
                             .buttonStyle(.ios(.secondary))
                     }
                     if store.currentDraft.storageUnavailable { Text("Draft recovery is unavailable on this device. Copy your prompt before leaving.").font(IOSType.meta) }
                     if let dispatchError { Text(dispatchError).font(IOSType.body).foregroundStyle(VaporTheme.ink) }
+                    if !expanded {
                     VaporFormGroup("Target") {
                         if !store.state.hosts.isEmpty {
                             chooser("Mac host", value: store.state.hostName(for: selectedHostId) ?? "Auto") {
@@ -799,7 +822,9 @@ private struct IOSNewTaskSheet: View {
                         VaporComposerHistory(records: records, menus: menus, slot: projectSlot)
                             .id(SessionHistoryScope(client: store.client, hostID: origin, hosts: store.state.hosts))
                     }
-                }.padding(IOSMetric.gutter)
+                    }
+                    }.padding(IOSMetric.gutter)
+                }
             }
             .background(VaporTheme.panelBg)
             .onChange(of: selectedHostId) { _, _ in
@@ -807,11 +832,22 @@ private struct IOSNewTaskSheet: View {
                 if let selectedProject, !availableProjects.contains(where: { $0.name == selectedProject }) { self.selectedProject = nil }
             }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .background { holdMicrophone(false); store.currentDraft.flush() }
+                if phase == .background {
+                    if !recording.mayContinueInBackground { stopMicrophone() }
+                    store.currentDraft.flush()
+                }
+            }
+            .onChange(of: ObjectIdentifier(store.currentDraft)) { _, _ in
+                interruptedTakeOwner = nil
+                speechStatus = ""
+                stopMicrophone()
+            }
+            .onChange(of: store.isSignedIn) { _, signedIn in
+                if !signedIn { stopMicrophone() }
             }
             .onDisappear {
                 sheetActive = false
-                holdMicrophone(false)
+                stopMicrophone()
                 store.currentDraft.flush()
             }
             .onAppear {
@@ -827,7 +863,14 @@ private struct IOSNewTaskSheet: View {
                     }
                     IOSPreview.writeCheckpoint(store, voiceComposerReady: modelAvailable && !canDispatch)
                 } else if store.isPreview, IOSPreviewScenario.current == .voiceComposer {
-                    let ready = modelAvailable && prompt.isEmpty && speechHold == nil && !dictation.isRecording
+                    let ready = modelAvailable && prompt.isEmpty && !voiceBusy && !dictation.isRecording
+                    IOSPreview.writeCheckpoint(store, voiceComposerReady: ready)
+                } else if store.isPreview, IOSPreviewScenario.current == .transcriptDocument {
+                    expanded = true
+                    await IOSPreview.prepareDocument(in: store.currentDraft)
+                    let segments = store.currentDraft.transcripts
+                    let ready = expanded && canDispatch && !dictation.isRecording && segments.count == 2
+                        && segments.last?.action == .summarize && prompt.hasSuffix("Use two bullet points.")
                     IOSPreview.writeCheckpoint(store, voiceComposerReady: ready)
                 }
             }
@@ -871,7 +914,7 @@ private struct IOSNewTaskSheet: View {
     }
 
     private var canDispatch: Bool {
-        !sending && !menus.isMenuOpen && speechHold == nil && !dictation.isRecording && !dictation.isFinishing
+        !sending && !menus.isMenuOpen && !voiceBusy && !store.currentDraft.hasUnfinishedSpeech
             && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy
     }
 
@@ -895,42 +938,166 @@ private struct IOSNewTaskSheet: View {
         }
     }
 
-    private func holdMicrophone(_ pressed: Bool) {
-        guard pressed else {
-            guard speechHold != nil else { return }
-            speechHold = nil
-            if dictation.isRecording {
-                let finishing = dictation
-                Task {
-                    await IOSSpeechFinalization.run(finishing)
-                    if sheetActive, dictation === finishing { speechStatus = finishing.lastError ?? "" }
+    @ViewBuilder
+    private var voiceControls: some View {
+        if modelAvailable {
+            HStack(spacing: 8) {
+                if recording.mode != .handsFree {
+                    HStack(spacing: 6) {
+                        VaporGlyphIcon(glyph: .mic)
+                        Text(recording.mode == .hold ? "Release to insert" : "Hold to dictate")
+                    }
+                    .font(IOSType.meta)
+                    .foregroundStyle(VaporTheme.ink)
+                    .frame(maxWidth: .infinity, minHeight: IOSMetric.touch)
+                    .background(VaporTheme.calloutBg, in: RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous))
+                    .contentShape(Rectangle())
+                    .onLongPressGesture(minimumDuration: .infinity, maximumDistance: 40, perform: {}, onPressingChanged: holdMicrophone)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { holdMicrophone(recording.mode != .hold) }
+                    .disabled(finishingTake != nil)
+                }
+                if let start = recording.startedAt {
+                    VaporVoiceWaveform(levels: dictation.waveformLevels)
+                        .accessibilityHidden(true)
+                    TimelineView(.periodic(from: start, by: 1)) { tick in
+                        let elapsed = tick.date.timeIntervalSince(start)
+                        Text(SpeechControlWords.clock(elapsed))
+                            .font(IOSType.meta).monospacedDigit()
+                            .accessibilityLabel("Recording")
+                            .accessibilityValue(SpeechControlWords.spokenDuration(elapsed))
+                    }
+                }
+                if recording.mode == .handsFree {
+                    Spacer(minLength: 0)
+                    Button(recording.startedAt == nil ? "Cancel" : "Stop") { stopMicrophone() }
+                        .buttonStyle(.ios(.destructive))
+                        .accessibilityIdentifier("vapor.prompt.stop")
+                } else if recording.mode == nil {
+                    Button { startMicrophone(.handsFree) } label: {
+                        HStack(spacing: 7) {
+                            Circle().fill(VaporTheme.accent).frame(width: 10, height: 10)
+                            Text(finishingTake == nil ? "Record" : "Finishing…")
+                        }
+                    }
+                        .buttonStyle(.ios(.primary))
+                        .accessibilityHint("Keeps recording when you lock the screen or switch apps. Tap Stop to finish.")
+                        .accessibilityIdentifier("vapor.prompt.record")
+                        .disabled(finishingTake != nil)
                 }
             }
-            return
+            if dictation.isRecording && dictation.lowInputLevel {
+                Text(TranscriptActions.lowInputHint)
+                    .font(IOSType.micro).foregroundStyle(VaporTheme.ink)
+            } else if recording.mode != .hold && finishingTake == nil {
+                Text(recording.mode == .handsFree
+                     ? (recording.startedAt == nil ? "Waiting for microphone access…" : "Recording continues in other apps until you tap Stop.")
+                     : "Record keeps the mic on when you switch apps or lock the screen.")
+                    .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
+            }
+        } else {
+            Button("Download speech model (632 MB)") { Task { await installSpeech() } }
+                .buttonStyle(.ios(.secondary, fill: true))
+                .disabled(installingSpeech)
         }
-        guard sheetActive, speechHold == nil, !dictation.isFinishing, !dictation.isRecording else { return }
-        let hold = UUID()
-        speechHold = hold
-        speechStatus = ""
-        Task {
-            let allowed = await AVAudioApplication.requestRecordPermission()
-            guard sheetActive, speechHold == hold else { return }
-            guard allowed else {
-                speechHold = nil
-                speechStatus = "Allow microphone access to dictate a prompt."
-                return
-            }
-            let owner = store.currentDraft
-            var progress = ConfirmedSpeechDraft()
-            dictation = RealtimeDictationEngine(backend: NativeSpeechBackend.current())
-            dictation.onTranscriptUpdate = { committed, _ in
-                owner.edit(text: progress.receiving(committed, in: owner.body.text), dictation: progress.id)
-            }
-            do { try dictation.startMicrophoneCapture() }
-            catch { speechHold = nil; speechStatus = error.companionDescription }
+        if !speechStatus.isEmpty { Text(speechStatus).font(IOSType.meta).foregroundStyle(VaporTheme.ink) }
+        if interruptedTakeOwner == ObjectIdentifier(store.currentDraft),
+           let url = dictation.interruptedRecordingURL {
+            ShareLink("Save interrupted recording…", item: url)
+                .buttonStyle(.ios(.secondary))
+                .accessibilityHint("Choose where to save the audio from this recording.")
         }
     }
 
+    private func holdMicrophone(_ pressed: Bool) {
+        if pressed { startMicrophone(.hold) }
+        else if recording.mode == .hold { stopMicrophone() }
+    }
+
+    private func startMicrophone(_ mode: MobileRecording.Mode) {
+        guard !store.isPreview, sheetActive, !voiceBusy, !sending, !menus.isMenuOpen,
+              let request = recording.request(mode, foreground: scenePhase == .active) else { return }
+        speechStatus = ""
+        interruptedTakeOwner = nil
+        let owner = store.currentDraft
+        Task {
+            let allowed = await AVAudioApplication.requestRecordPermission()
+            guard recording.id == request else { return }
+            guard sheetActive, owner === store.currentDraft,
+                  recording.canOpen(request, foreground: UIApplication.shared.applicationState == .active) else {
+                recording.end()
+                speechStatus = "Tap Record again when Vapor is open."
+                return
+            }
+            guard allowed else {
+                recording.end()
+                speechStatus = "Allow microphone access to dictate a prompt."
+                VaporHaptics.failed()
+                return
+            }
+            var progress = ConfirmedSpeechDraft(id: request)
+            dictation = RealtimeDictationEngine(backend: NativeSpeechBackend.current())
+            dictation.onTranscriptUpdate = { committed, _ in
+                owner.appendSpeech(progress.takeNewWords(from: committed), id: request)
+            }
+            dictation.onCaptureLost = {
+                guard recording.id == request else { return }
+                stopMicrophone(interrupted: true)
+            }
+            do {
+                try dictation.startMicrophoneCapture()
+                recordingDraft = owner
+                owner.beginSpeech(request, at: selection.range)
+                VaporHaptics.isRecording = true
+                recording.started(at: Date())
+            } catch {
+                dictation.onCaptureLost = nil
+                dictation.onTranscriptUpdate = nil
+                recording.end()
+                speechStatus = error.companionDescription
+                VaporHaptics.failed()
+            }
+        }
+    }
+
+    private func stopMicrophone(interrupted: Bool = false) {
+        guard let id = recording.id else { return }
+        recording.end()
+        guard dictation.isRecording else { return }
+        let finishing = dictation
+        let owner = recordingDraft
+        recordingDraft = nil
+        finishing.onCaptureLost = nil
+        finishing.stopCapture()
+        VaporHaptics.isRecording = false
+        finishingTake = id
+        Task {
+            await IOSSpeechFinalization.run(finishing) {
+                guard let owner else { return false }
+                let delivery = finishing.pendingDeliveryID
+                return owner.endSpeech(id) {
+                    if let delivery { finishing.acknowledgeDelivery(delivery) }
+                }
+            }
+            finishing.onTranscriptUpdate = nil
+            finishingTake = nil
+            guard sheetActive, dictation === finishing, owner === store.currentDraft else { return }
+            if let error = finishing.lastError {
+                interruptedTakeOwner = ObjectIdentifier(store.currentDraft)
+                speechStatus = error
+                VaporHaptics.failed()
+            } else if interrupted {
+                speechStatus = "Recording stopped after an audio interruption. Review the words captured so far."
+                VaporHaptics.failed()
+            } else if finishing.committedText.isEmpty {
+                speechStatus = "No speech detected. Try recording again."
+                VaporHaptics.failed()
+            } else {
+                speechStatus = ""
+                VaporHaptics.completed()
+            }
+        }
+    }
 }
 
 // MARK: - Task Detail & Rex Handoff Sheet

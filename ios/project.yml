@@ -68,7 +68,7 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         BGTaskSchedulerPermittedIdentifiers: ["town.vapor.ios.dictation.*"]
-        UIBackgroundModes: [processing]
+        UIBackgroundModes: [processing, audio]
         NSMicrophoneUsageDescription: "Vapor turns your speech into text on this device. Audio is not sent to any speech service."
         UIAppFonts:
           - Fonts/OpenMonoNerd-Regular.ttf

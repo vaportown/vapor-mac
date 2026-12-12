@@ -1,0 +1,234 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import XCTest
+@testable import VaporMacCore
+
+@MainActor
+final class TranscriptDraftTests: XCTestCase, @unchecked Sendable {
+    func testLoadingInvalidRangesDropsOnlyBadAnnotations() async {
+        var body = PromptDraftBody()
+        body.text = "😀 hello there"
+        let id = UUID()
+        let valid = TranscriptSegment(id: id, range: NSRange(location: 3, length: 5))
+        body.segments = [
+            TranscriptSegment(id: UUID(), range: NSRange(location: 1, length: 1)),
+            TranscriptSegment(id: UUID(), range: NSRange(location: 1, length: Int.max)),
+            valid,
+            TranscriptSegment(id: UUID(), range: NSRange(location: 6, length: 2)),
+            TranscriptSegment(id: id, range: NSRange(location: 9, length: 5)),
+            TranscriptSegment(id: UUID(), range: NSRange(location: NSNotFound, length: 2)),
+        ]
+        body.checkRecordingRanges()
+        XCTAssertEqual(body.segments, [valid])
+        XCTAssertEqual(body.text, "😀 hello there")
+    }
+
+    func testRecordingOffsetsMustFallBetweenWholeCharacters() async throws {
+        for letter in ["😀", "e\u{301}", "🐈‍⬛", "🇨🇦"] {
+            let text = "a" + letter + "b"
+            let length = letter.utf16.count
+            let slice = try XCTUnwrap(text.recordingRange(NSRange(location: 1, length: length)))
+            XCTAssertEqual(String(text[slice]), letter)
+            for offset in 1..<length {
+                XCTAssertNil(text.recordingRange(NSRange(location: 1, length: offset)))
+                XCTAssertNil(text.recordingRange(NSRange(location: 1 + offset, length: 0)))
+                XCTAssertNil(text.recordingRange(NSRange(location: 1 + offset, length: length - offset)))
+            }
+        }
+    }
+
+    func testLiveWordsFollowTheCursorAndStayBeforeAHandwrittenSuffix() async throws {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "Before after")
+        let id = UUID()
+        draft.beginSpeech(id, at: NSRange(location: 6, length: 0))
+        draft.appendSpeech("first", id: id)
+        XCTAssertEqual(draft.body.text, "Before first after")
+        draft.edit(text: "👋 Before first after, typed")
+        draft.appendSpeech("second", id: id)
+        draft.endSpeech(id)
+        XCTAssertEqual(draft.body.text, "👋 Before first second after, typed")
+        XCTAssertEqual(draft.transcripts.first?.text(in: draft.body.text), "first second")
+        let job = try XCTUnwrap(draft.transform(id, with: .summarize) { _, _ in "both" })
+        let other = UUID()
+        draft.beginSpeech(other, at: NSRange(location: draft.body.text.utf16.count, length: 0))
+        await job.value
+        draft.appendSpeech("third", id: other)
+        XCTAssertEqual(draft.body.text, "👋 Before both after, typed third")
+    }
+
+    func testInsertingAnotherRecordingNeverCreatesOverlappingAnnotations() async throws {
+        let draft = CurrentPromptDraft()
+        let old = UUID(), next = UUID()
+        draft.appendSpeech("one three", id: old)
+        let job = try XCTUnwrap(draft.transform(old, with: .summarize) { _, _ in "stale" })
+        draft.beginSpeech(next, at: NSRange(location: 3, length: 0))
+        draft.appendSpeech("two", id: next)
+        await job.value
+        XCTAssertEqual(draft.body.text, "one two three")
+        XCTAssertEqual(draft.transcripts.map { $0.text(in: draft.body.text) }, ["one", "two", "three"])
+    }
+
+    func testAReplacementWithRepeatedCopiesCannotRetargetAnOutstandingEdit() async throws {
+        let draft = CurrentPromptDraft()
+        let id = UUID()
+        draft.appendSpeech("old", id: id)
+        let job = try XCTUnwrap(draft.transform(id, with: .cleanUp) { _, _ in "stale" })
+        draft.edit(text: "(old old)")
+        await job.value
+        XCTAssertEqual(draft.body.text, "(old old)")
+    }
+
+    func testTwoTakesFinishInReverseWhileTypingOnBothSides() async throws {
+        let draft = CurrentPromptDraft()
+        let first = UUID(), second = UUID()
+        let (waitForSecond, signal) = AsyncStream<Void>.makeStream()
+        defer { signal.finish() }
+        draft.edit(text: "um take one", dictation: first)
+        let job = try XCTUnwrap(draft.transform(first, with: .cleanUp) { source, _ in
+            XCTAssertEqual(source, "um take one")
+            for await _ in waitForSecond { break }
+            return "Take one."
+        })
+        draft.edit(text: "🪴 um take one")
+        draft.edit(text: "🪴 um take one\nAfter")
+        draft.edit(text: "🪴 um take one\nAfter take two", dictation: second)
+        XCTAssertEqual(draft.transcripts.map(\.id), [first, second])
+        let job2 = try XCTUnwrap(draft.transform(second, with: .summarize) { _, _ in "Two." })
+        XCTAssertTrue(draft.isTransforming(first))
+        XCTAssertTrue(draft.isTransforming(second))
+        await job2.value
+        XCTAssertTrue(draft.isTransforming(first))
+        XCTAssertTrue(draft.hasUnfinishedSpeech)
+        XCTAssertEqual(draft.body.text, "🪴 um take one\nAfter Two.")
+        signal.finish()
+        await job.value
+        XCTAssertFalse(draft.hasUnfinishedSpeech)
+        XCTAssertEqual(draft.body.text, "🪴 Take one.\nAfter Two.")
+        XCTAssertEqual(draft.transcripts.map(\.range), [NSRange(location: 3, length: 9), NSRange(location: 19, length: 4)])
+        draft.restoreTranscript(first)
+        XCTAssertEqual(draft.body.text, "🪴 um take one\nAfter Two.")
+        draft.restoreTranscript(second)
+        XCTAssertEqual(draft.body.text, "🪴 um take one\nAfter take two")
+    }
+
+    func testTypingInsideCancelsEvenAfterUndoAndSameWordsElsewhereAreUntouched() async throws {
+        let draft = CurrentPromptDraft()
+        let id = UUID()
+        draft.edit(text: "echo ")
+        draft.edit(text: "echo echo", dictation: id)
+        let job = try XCTUnwrap(draft.transform(id, with: .cleanUp) { _, _ in "Overwrite" })
+        draft.edit(text: "echo ecXho")
+        draft.edit(text: "echo echo")
+        await job.value
+        XCTAssertFalse(draft.isTransforming(id))
+        XCTAssertNil(draft.transcriptChange)
+        XCTAssertEqual(draft.body.text, "echo echo")
+        draft.edit(text: "echo echo echo", replacing: NSRange(location: 0, length: 0))
+        XCTAssertEqual(draft.transcripts.first?.range.location, 10)
+    }
+
+    func testClearingAndRecoveringNeverRevivesAJob() async throws {
+        let draft = CurrentPromptDraft()
+        let id = UUID()
+        draft.edit(text: "First", dictation: id)
+        draft.edit(text: "First second", dictation: id)
+        XCTAssertEqual(draft.transcripts.count, 1)
+        let job = try XCTUnwrap(draft.transform(id, with: .summarize) { _, _ in "Stale" })
+        draft.edit(text: "")
+        draft.recoverClearedDraft()
+        await job.value
+        XCTAssertEqual(draft.body.text, "First second")
+        let job2 = try XCTUnwrap(draft.transform(id, with: .summarize) { _, _ in "Stale" })
+        XCTAssertTrue(draft.hasUnfinishedSpeech)
+        XCTAssertFalse(draft.consume(revision: draft.revision))
+        draft.cancelTransform(id)
+        XCTAssertFalse(draft.hasUnfinishedSpeech)
+        XCTAssertTrue(draft.consume(revision: draft.revision))
+        draft.restoreSubmittedDraft()
+        await job2.value
+        XCTAssertEqual(draft.body.text, "First second")
+        XCTAssertFalse(draft.isTransforming(id))
+    }
+
+    func testExactInsertionRangeAndRestorationSurviveReopening() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("draft")
+        let draft = CurrentPromptDraft(file: url)
+        let id = UUID()
+        draft.edit(text: "Hello 👨‍👩‍👦")
+        draft.edit(text: "Hello 世界 👨‍👩‍👦", dictation: id, replacing: NSRange(location: 5, length: 0))
+        XCTAssertEqual(draft.transcripts.first?.range, NSRange(location: 6, length: 2))
+        let job = try XCTUnwrap(draft.transform(id, with: .summarize) { _, _ in "地球" })
+        await job.value
+        XCTAssertEqual(draft.transcriptChange?.range, NSRange(location: 6, length: 2))
+        XCTAssertTrue(draft.flush())
+        let reopened = CurrentPromptDraft(file: url)
+        XCTAssertNil(reopened.transcriptChange)
+        XCTAssertEqual(reopened.body.text, "Hello 地球 👨‍👩‍👦")
+        reopened.restoreTranscript(id)
+        XCTAssertEqual(reopened.body.text, "Hello 世界 👨‍👩‍👦")
+    }
+
+    func testStoppingWhileComposingRetainsEachCaretUntilTheInputMethodCommits() async {
+        let draft = CurrentPromptDraft()
+        let editor = UUID(), first = UUID(), second = UUID()
+        draft.edit(text: "one three five")
+        draft.compositionChanged(editor, active: true)
+        draft.beginSpeech(first, at: NSRange(location: 3, length: 0))
+        draft.appendSpeech("two", id: first)
+        var saved = [UUID]()
+        XCTAssertFalse(draft.endSpeech(first) { saved.append(first) })
+        draft.beginSpeech(second, at: NSRange(location: 9, length: 0))
+        draft.appendSpeech("four", id: second)
+        XCTAssertFalse(draft.endSpeech(second) { saved.append(second) })
+        XCTAssertTrue(draft.hasUnfinishedSpeech)
+        XCTAssertFalse(draft.consume(revision: draft.revision))
+        XCTAssertTrue(saved.isEmpty)
+        draft.edit(text: "東京 one three five", replacing: NSRange(location: 0, length: 0))
+        XCTAssertEqual(draft.body.text, "東京 one three five")
+        draft.compositionChanged(editor, active: false)
+        XCTAssertFalse(draft.hasUnfinishedSpeech)
+        XCTAssertEqual(Set(saved), [first, second])
+        XCTAssertEqual(draft.body.text, "東京 one two three four five")
+        XCTAssertEqual(draft.transcripts.map(\.id), [first, second])
+    }
+
+    func testFailedDraftWriteNeverAcknowledgesDelayedAudio() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let draft = CurrentPromptDraft(file: dir.appendingPathComponent("draft"))
+        // Make the parent a file after opening the draft so the queued write must fail.
+        try Data().write(to: dir)
+        let editor = UUID(), id = UUID()
+        draft.beginSpeech(id, at: nil)
+        draft.compositionChanged(editor, active: true)
+        draft.appendSpeech("Keep this audio", id: id)
+        XCTAssertFalse(draft.endSpeech(id) { XCTFail("Failed write acknowledged") })
+        draft.compositionChanged(editor, active: false)
+        XCTAssertTrue(draft.storageUnavailable)
+        XCTAssertEqual(draft.body.text, "Keep this audio")
+    }
+
+    func testAResultWaitsForMarkedTextAndAnEmptyResultPreservesTheRecording() async throws {
+        let draft = CurrentPromptDraft()
+        let id = UUID(), editor = UUID()
+        draft.edit(text: "notes", dictation: id)
+        let job = try XCTUnwrap(draft.transform(id, with: .cleanUp) { _, _ in "Notes." })
+        draft.compositionChanged(editor, active: true)
+        await job.value
+        XCTAssertEqual(draft.body.text, "notes")
+        draft.edit(text: "東京 notes")
+        draft.compositionChanged(editor, active: false)
+        XCTAssertEqual(draft.body.text, "東京 Notes.")
+        let next = try XCTUnwrap(draft.transform(id, with: .summarize) { _, _ in " \n" })
+        await next.value
+        XCTAssertEqual(draft.body.text, "東京 Notes.")
+        XCTAssertFalse(draft.isTransforming(id))
+        draft.restoreTranscript(id)
+        XCTAssertEqual(draft.body.text, "東京 notes")
+    }
+}

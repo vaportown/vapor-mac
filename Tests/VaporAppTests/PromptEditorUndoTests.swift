@@ -6,6 +6,15 @@ import XCTest
 import VaporUI
 
 final class PromptEditorUndoTests: XCTestCase {
+    func testARewritePreservesTheCaretAndTheSelectionOnEitherSide() {
+        let before = "The um long words plus a note"
+        let after = "The words plus a note"
+        for range in [NSRange(location: 1, length: 2), NSRange(location: 24, length: 2)] {
+            let move = PromptEditorUndo.Snapshot(before, selection: range).selection(afterApplying: after)
+            XCTAssertEqual((before as NSString).substring(with: range), (after as NSString).substring(with: move))
+        }
+    }
+
     @MainActor func testInterleavedTypingSeparatesDictationGroupsOnTheNativeUndoStack() {
         let manager = UndoManager()
         manager.groupsByEvent = false
@@ -17,7 +26,7 @@ final class PromptEditorUndoTests: XCTestCase {
         func edit(_ text: String, group: UUID?) {
             let before = PromptEditorUndo.Snapshot(editor.string, selection: editor.selectedRange())
             editor.string = text
-            undo.record(before, dictation: group, manager: manager) { state in
+            undo.record(before, dictation: group, manager: manager) { state, _ in
                 let inverse = PromptEditorUndo.Snapshot(editor.string, selection: editor.selectedRange())
                 editor.string = state.text
                 editor.setSelectedRange(state.selection)

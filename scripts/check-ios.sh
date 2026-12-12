@@ -64,7 +64,7 @@ with (Path(sys.argv[1]).parent / 'PlugIns/Share.appex/PrivacyInfo.xcprivacy').op
 assert share_privacy['NSPrivacyAccessedAPITypes'] == [{'NSPrivacyAccessedAPIType': 'NSPrivacyAccessedAPICategoryFileTimestamp',
                                                        'NSPrivacyAccessedAPITypeReasons': ['C617.1']}]
 assert info['BGTaskSchedulerPermittedIdentifiers'] == ['town.vapor.ios.dictation.*']
-assert info['UIBackgroundModes'] == ['processing']
+assert info['UIBackgroundModes'] == ['processing', 'audio']
 assert any('vapor' in item['CFBundleURLSchemes'] for item in info['CFBundleURLTypes'])
 assert '$(' not in info['CFBundleVersion']
 expected = 'development' if sys.argv[2] == 'Debug' else 'production'

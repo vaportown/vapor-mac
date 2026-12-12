@@ -70,11 +70,10 @@ struct PoolView: View {
             if store.state.subscriptionRequired {
                 VaporUpgradeBanner(
                     message: CloudBillingStatus.upgradeMessage(for: store.cloudBilling),
-                    upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL,
+                    upgradeURL: CloudBillingStatus.portalURL,
                     actionTitle: CloudBillingStatus.upgradeTitle(for: store.cloudBilling)
                 ) {
-                    let url = store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
-                    NSWorkspace.shared.open(url)
+                    store.openAccountPortal()
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -288,6 +287,11 @@ struct PoolView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .task {
+            // The prompt and list settle at different heights on first presentation.
+            await Task.yield()
+            if !Task.isCancelled { homeScrollController.scrollToTop(animated: false) }
+        }
     }
 
     // MARK: - Compact Swiss-Grid Account Row

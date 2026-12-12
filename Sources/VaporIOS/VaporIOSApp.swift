@@ -65,7 +65,10 @@ private struct IOSOwnerWindow: View {
 
     private var acceptsInput: Bool {
         #if DEBUG && targetEnvironment(simulator)
-        if store.isPreview, let scenario = IOSPreviewScenario.current, [.sessionRowActions, .sessionArchive, .missionPassFuel, .forumInlinePanel, .forumWorkflow].contains(scenario) { return true }
+        if store.isPreview, let scenario = IOSPreviewScenario.current,
+           [.sessionRowActions, .sessionArchive, .missionPassFuel, .forumInlinePanel, .forumWorkflow, .transcriptDocument].contains(scenario) {
+            return true
+        }
         #endif
         return !store.isPreview
     }

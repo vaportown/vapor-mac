@@ -6,9 +6,7 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// What Vapor for iOS may say about Vapor Pro. The App Store build is a free companion that
-/// sells nothing and links to no purchase page: a person signs in with a vapor.town account
-/// that already has Cloud Relay (App Review 3.1.1 and 3.1.3(f)).
+/// Relay errors and device pairing use the same neutral copy on every storefront.
 public enum CompanionStorePolicy {
     /// Shown when the signed-in account has no Cloud Relay.
     public static let noAccessMessage = "This vapor.town account doesn't include Cloud Relay."
@@ -47,17 +45,25 @@ public enum CompanionStorePolicy {
 /// The fields of `GET /api/update/check?product=vapor-ios` that Vapor for iOS reads.
 public struct CompanionUpdatePolicy: Decodable, Equatable, Sendable {
     public var minSupported: String?
+    private let iosPurchaseLinkEnabled: Bool
 
     public init(minSupported: String? = nil) {
         self.minSupported = minSupported
+        iosPurchaseLinkEnabled = false
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         minSupported = try? container.decodeIfPresent(String.self, forKey: .minSupported)
+        iosPurchaseLinkEnabled = (try? container.decode(Bool.self, forKey: .iosPurchaseLinkEnabled)) == true
     }
 
-    enum CodingKeys: String, CodingKey { case minSupported }
+    enum CodingKeys: String, CodingKey { case minSupported, iosPurchaseLinkEnabled }
+
+    // spec[impl vapor-pro.ios.us-link-switch] spec[impl vapor-pro.ios.other-storefronts]
+    public func portalURL(storefront: String?) -> URL? {
+        iosPurchaseLinkEnabled && storefront == "USA" ? CloudBillingStatus.portalURL : nil
+    }
 
     public func requiresUpdate(current: String) -> Bool {
         guard let minSupported else { return false }
