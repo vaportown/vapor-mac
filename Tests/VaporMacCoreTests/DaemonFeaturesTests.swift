@@ -32,7 +32,8 @@ final class DaemonFeaturesTests: XCTestCase {
         let origin = "local-forum-quotes-origin-session-v1"
         for (version, canUpgrade) in [("0.7.14", true), ("0.7.18", true), ("0.7.19", true),
                                      ("0.7.20", true), ("0.7.21-rc.1", true), ("0.7.21", true),
-                                     ("0.7.22-rc.1", true), ("0.7.22", false), ("0.7.23", false)] {
+                                     ("0.7.22-rc.1", true), ("0.7.22", true), ("0.7.23", true),
+                                     ("0.7.24-rc.1", true), ("0.7.24", false), ("0.7.25", false)] {
             for (features, missing) in [([turn, quotes], "Field"), ([turn, origin], "Field"), ([quotes, origin], "Turn-completion"), ([turn, quotes, origin], "Reviewed Sessions")] {
                 let partial = DaemonFeatures(version: version, features: features)
                 let set = DaemonCapabilitySet(healthVersion: version, features: partial)

@@ -288,7 +288,7 @@ public enum AccountDisplayFormatter {
 public enum LocalDaemonDiscovery {
     /// The `vapor`/`vapord` release this app installs. Its tag is immutable, so the
     /// installer script and the checksummed archive it fetches can't change under users.
-    public static let pinnedRelease = "v0.7.22"
+    public static let pinnedRelease = "v0.7.24"
 
     /// The packaged app and the public installer use the same host checks. An unbundled
     /// development executable can retrieve its own released installer before running it.
@@ -342,7 +342,9 @@ public enum LocalDaemonDiscovery {
         let current = HostVersion(version)
         if needsAccountDiscoveryUpdate(version) {
             let feature: String
-            if current?.meets((0, 7, 21)) == true {
+            if current?.meets((0, 7, 22)) == true {
+                feature = "receive attachments from a paired iPhone"
+            } else if current?.meets((0, 7, 21)) == true {
                 feature = "view local system readings in General settings"
             } else if current?.meets((0, 7, 20)) == true {
                 feature = "open reviewed Sessions views"
