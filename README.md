@@ -95,6 +95,12 @@ Additional menu bar details:
 - **Inline `@project` targeting** names a repository at the start of the prompt. Without it, Vapor matches the prompt's words against your projects and open Rex sessions, and falls back to a scratch session in your home folder.
 - **Multiline composer** expands up to ten lines (`Return` inserts a newline; `⌘↩` dispatches).
 
+### Recover a prompt that didn't start
+
+If Vapor says it opened from a session, quit Vapor and reopen it from Applications. The unsent prompt returns to the composer when it's free. If another draft or recording was in progress, choose **Edit** on the failed row once the composer is empty. Review the prompt and press `⌘↩` to send it.
+
+If a launch is unconfirmed, choose **Check launch** when available. This reads the original receipt without starting another session. On a host without receipts, check Rex for the session before sending again.
+
 ## Session browser window
 
 <p align="center">
