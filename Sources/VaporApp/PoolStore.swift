@@ -1411,10 +1411,11 @@ final class PoolStore {
         await send(pending)
     }
 
-    /// Edit is offered only while the composer is empty: a failed prompt never replaces,
-    /// or is lost behind, a draft the person is writing.
+    /// A recording owns the composer before the first word arrives. A late refusal and
+    /// the Edit button both wait until the last words reach the editor.
+    // spec[impl writing.send.draft-only]
     var canEditFailedDispatch: Bool {
-        dispatchPrompt.isEmpty && composerAttachments.isEmpty
+        !speech.isRecordingOpen && speechInsertion == nil && dispatchPrompt.isEmpty && composerAttachments.isEmpty
     }
 
     /// Moves a failed prompt back into the empty composer and takes its row off the list.

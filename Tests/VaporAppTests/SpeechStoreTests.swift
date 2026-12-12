@@ -81,6 +81,38 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertTrue(capture?.isCapturing == true)
     }
 
+    // spec[verify writing.send.draft-only]
+    func testFailedPromptWaitsForRecordingAndPendingWords() async throws {
+        let row = PendingDispatch(prompt: "earlier prompt", composerText: "earlier prompt",
+                                  project: nil, provider: nil, hostId: nil, createdAtSecs: 1)
+        store.pendingDispatches.enqueue(row)
+        startListening()
+        // A refusal can arrive before the next recording has put any words in the editor.
+        store.pendingDispatches.fail(row.id, message: "refused")
+        XCTAssertFalse(store.canEditFailedDispatch)
+        XCTAssertFalse(store.editFailedDispatch(row.id))
+
+        capture?.say("next prompt")
+        store.finishSpeech()
+        XCTAssertFalse(store.canEditFailedDispatch)
+        await settle()
+        XCTAssertEqual(store.speech.phase, .idle)
+        let request = try XCTUnwrap(store.speechInsertion)
+        XCTAssertFalse(store.canEditFailedDispatch)
+        XCTAssertFalse(store.editFailedDispatch(row.id))
+        XCTAssertTrue(store.dispatchPrompt.isEmpty)
+        XCTAssertEqual(store.pendingDispatches.pending.map(\.id), [row.id])
+
+        store.dispatchPrompt = request.text
+        store.speechInserted(request.id)
+        XCTAssertEqual(store.dispatchPrompt, "next prompt")
+        XCTAssertFalse(store.canEditFailedDispatch)
+        store.dispatchPrompt = ""
+        XCTAssertTrue(store.editFailedDispatch(row.id))
+        XCTAssertEqual(store.dispatchPrompt, "earlier prompt")
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+    }
+
     func testDictationUsesOnlyRegisteredNamesFromItsOwnLocalHost() async {
         store.state.hosts = [HostSummary(hostId: "this-mac", name: "This Mac", online: true, lastSeenSecs: 1, projectCount: 2, activeTasks: 0)]
         store.state.projects = [
