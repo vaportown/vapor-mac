@@ -32,6 +32,19 @@ struct IOSPromptEditor: UIViewRepresentable {
 
         init(_ parent: IOSPromptEditor) { self.parent = parent }
 
+        func textViewDidBeginEditing(_ textView: UITextView) {
+            observeHistory(in: textView)
+        }
+
+        private func observeHistory(in editor: UITextView) {
+            promptUndo.observeSystemManager(editor.undoManager) { [weak self, weak editor] displayed in
+                // Leave in-progress keyboard edits and marked text to UIKit.
+                guard let self, let editor, !self.isInstalling, self.pendingEdit == nil,
+                      editor.text.utf8.elementsEqual(displayed.utf8) else { return }
+                self.updateText(in: editor)
+            }
+        }
+
         func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
             if isInstalling { return true }
             pendingEdit = range
@@ -84,6 +97,7 @@ struct IOSPromptEditor: UIViewRepresentable {
 
         func updateText(in editor: UITextView) {
             guard editor.markedTextRange == nil else { return }
+            observeHistory(in: editor)
             let before = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
             let outgoing = promptUndo.prepare(before, draft: parent.draft, manager: editor.undoManager)
             guard !before.text.utf8.elementsEqual(parent.text.utf8) else { return }
@@ -204,6 +218,7 @@ struct IOSPromptEditor: UIViewRepresentable {
 
     static func dismantleUIView(_ editor: UITextView, coordinator: Coordinator) {
         coordinator.parent.selection.range = nil
+        coordinator.promptUndo.observeSystemManager(nil)
         coordinator.shimmer.clear()
         editor.delegate = nil
         coordinator.parent.draft.compositionChanged(coordinator.composition, active: false)

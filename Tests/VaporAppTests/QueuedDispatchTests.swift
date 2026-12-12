@@ -115,7 +115,10 @@ final class QueuedDispatchTests: XCTestCase {
         let (composer, token, capture) = microphone(in: store)
         defer { store.unregisterSpeechComposer(composer, token: token) }
         let sent = expectation(description: "the last words reached dispatch")
+        store.modelPreference = .init(choice: .opus)
         store.speechHoldBegan(from: composer)
+        // This host supports Auto only. Use the choice made while speaking.
+        store.modelPreference = .init(choice: .auto)
         store.onDictationHoldChange = { if !$0 { sent.fulfill() } }
         store.speechHoldEnded(send: true)
         capture.say("before lunch")

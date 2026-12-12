@@ -298,12 +298,23 @@ final class PoolStore {
     private var speechDestination: SpeechDestination {
         SpeechDestination(mode: connectionMode, host: dispatchHost, draft: ObjectIdentifier(currentDraft))
     }
+    /// Pin the effective choice at Send, even if recognition is still finishing.
+    /// Changing the model while recording is allowed until that point.
+    private struct SendTarget {
+        let destination: SpeechDestination
+        let provider: ProviderKind?
+        let route: SessionModelPreference?
+    }
+    private var sendTarget: SendTarget {
+        SendTarget(destination: speechDestination, provider: selectedProvider,
+                   route: selectedProvider == nil ? modelPreference : nil)
+    }
     private struct SpeechSave {
         let target: SpeechDestination
         let acknowledge: (@MainActor () -> Void)?
     }
     @ObservationIgnored private var pendingSpeechSaves: [SpeechSave] = []
-    @ObservationIgnored private var pendingSpeechSend: (destination: SpeechDestination, revision: UInt64)?
+    @ObservationIgnored private var pendingSpeechSend: (target: SendTarget, revision: UInt64)?
     @ObservationIgnored private var speechCapture: SpeechCapture?
     @ObservationIgnored private var speechCaptureID: UUID?
     @ObservationIgnored private var speechCaptureOwner: CurrentPromptDraft?
@@ -1426,15 +1437,16 @@ final class PoolStore {
         guard submittingDraftRevisions.insert(revision).inserted else { return }
         defer { submittingDraftRevisions.remove(revision) }
         let prompt = ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments)
+        let target = sendTarget
         let pending = PendingDispatch(
             prompt: prompt,
             composerText: dispatchPrompt,
             attachments: composerAttachments,
             // The daemon picks the project: from an @name at the start, or the prompt's words.
             project: nil,
-            provider: selectedProvider,
-            route: selectedProvider == nil ? modelPreference : nil,
-            hostId: dispatchHost,
+            provider: target.provider,
+            route: target.route,
+            hostId: target.destination.host,
             connection: connectionMode.connectionKey,
             knownSessions: listedSessions(withPrompt: prompt),
             createdAtSecs: UInt64(Date().timeIntervalSince1970)
@@ -3386,7 +3398,7 @@ final class PoolStore {
     /// panel, and the main window's dispatch key.
     func sendPrompt() {
         guard speechInsertion == nil, speechSend(), DispatchBar.canDispatch(self) else { return }
-        let intended = speechDestination
+        let intended = sendTarget
         let revision = currentDraft.revision
         Task {
             guard canSendQueuedPrompt(to: intended, revision: revision) else { return }
@@ -3435,7 +3447,7 @@ final class PoolStore {
         let effect = event(&after)
         speech = after
         if after.sendsAfterInsert && !before.sendsAfterInsert {
-            pendingSpeechSend = (speechDestination, currentDraft.lastNonSpeechRevision)
+            pendingSpeechSend = (sendTarget, currentDraft.lastNonSpeechRevision)
         } else if !after.sendsAfterInsert {
             pendingSpeechSend = nil
         }
@@ -3561,9 +3573,14 @@ final class PoolStore {
         showNotice(VaporNotice(tone: .info, message: "The host changed. Review the draft before sending."))
     }
 
-    private func canSendQueuedPrompt(to destination: SpeechDestination, revision: UInt64) -> Bool {
-        guard destination == speechDestination else {
+    private func canSendQueuedPrompt(to target: SendTarget, revision: UInt64) -> Bool {
+        let current = sendTarget
+        guard target.destination == current.destination else {
             noticeChangedDestination()
+            return false
+        }
+        guard target.provider == current.provider, target.route == current.route else {
+            showNotice(VaporNotice(tone: .info, message: "The model changed. Review the draft before sending."))
             return false
         }
         guard currentDraft.revision == revision, !currentDraft.hasMarkedText, !speech.isRecordingOpen else {
@@ -3600,11 +3617,11 @@ final class PoolStore {
         }
         if speech.sendsAfterInsert {
             speech.sendHandled()
-            guard requested?.destination == intended else {
+            guard let requested, requested.target.destination == intended else {
                 noticeChangedDestination()
                 return
             }
-            guard requested?.revision == currentDraft.lastNonSpeechRevision, !currentDraft.hasMarkedText else {
+            guard requested.revision == currentDraft.lastNonSpeechRevision, !currentDraft.hasMarkedText else {
                 showNotice(VaporNotice(tone: .info, message: "The draft changed. Review it before sending."))
                 return
             }
@@ -3616,7 +3633,7 @@ final class PoolStore {
                         speechSendsInFlight -= 1
                         reportDictationHold()
                     }
-                    guard canSendQueuedPrompt(to: intended, revision: revision) else { return }
+                    guard canSendQueuedPrompt(to: requested.target, revision: revision) else { return }
                     if saved { acknowledge() }
                     await dispatchTask()
                 }

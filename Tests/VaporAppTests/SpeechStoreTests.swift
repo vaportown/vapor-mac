@@ -692,6 +692,40 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertEqual(store.composerAttachments, [file])
     }
 
+    // spec[verify writing.send.draft-only]
+    func testSendOnHoldReleaseDoesNotSwitchModelsDuringRecognition() async {
+        store.state.selectedHostId = "first"
+        store.speechHoldBegan(from: first)
+        capture?.say("First")
+        store.modelPreference = .init(choice: .opus)
+        store.speechHoldEnded(send: true)
+        store.modelPreference = .init(choice: .sol)
+        await settle()
+        XCTAssertEqual(store.notice?.message, "The model changed. Review the draft before sending.")
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "First")
+        XCTAssertEqual(store.modelPreference.choice, .sol)
+    }
+
+    func testChangingTheTargetedProviderAfterInsertionKeepsTheDraftLocal() async throws {
+        store.state.selectedHostId = "first"
+        startListening()
+        capture?.say("First")
+        store.selectedProvider = .claude
+        store.sendPrompt()
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        store.currentDraft.appendSpeech(request.text, id: request.id)
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        store.selectedProvider = .codex
+        await settle()
+        XCTAssertEqual(store.notice?.message, "The model changed. Review the draft before sending.")
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "First")
+        XCTAssertEqual(store.selectedProvider, .codex)
+    }
+
     func testAQueuedSendDoesNotPickUpANewerEdit() async throws {
         store.state.selectedHostId = "first"
         startListening()

@@ -67,7 +67,33 @@ public final class PromptEditorUndo {
     private var lastDictation: (id: UUID, step: Step)?
     private var typing: [CurrentPromptDraft.EditorState.NativeEdit] = []
     private var undone: [CurrentPromptDraft.EditorState.NativeEdit] = []
+    private weak var systemManager: UndoManager?
+    private var reconcile: (@MainActor (String) -> Void)?
+    private var reconciling = false
     public init() {}
+
+    /// UIKit owns the typing stack. A system gesture goes straight to that
+    /// manager, bypassing the editor's buttons and key commands. Its checkpoint
+    /// precedes group selection, while the will-undo notification comes too late.
+    public func observeSystemManager(_ manager: UndoManager?, reconcile: (@MainActor (String) -> Void)? = nil) {
+        guard manager == nil || manager !== systemManager else { return }
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: .NSUndoManagerCheckpoint, object: systemManager)
+        systemManager = manager
+        self.reconcile = manager == nil ? nil : reconcile
+        if let manager {
+            center.addObserver(self, selector: #selector(checkpoint), name: .NSUndoManagerCheckpoint, object: manager)
+        }
+    }
+
+    @objc private func checkpoint(_ notification: Notification) {
+        guard !reconciling, let manager = systemManager, manager === notification.object as? UndoManager,
+              !manager.isUndoing, !manager.isRedoing, manager.isUndoRegistrationEnabled,
+              let owner, let displayed, displayed != owner.editorState else { return }
+        reconciling = true
+        defer { reconciling = false }
+        reconcile?(displayed.text)
+    }
 
     /// The draft already has the incoming text. Pair the editor's outgoing text with
     /// the recording boundaries from its previous render or last native keystroke.

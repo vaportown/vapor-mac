@@ -144,6 +144,54 @@ final class PromptEditorUndoTests: XCTestCase {
         XCTAssertEqual(next.editorState, expected)
     }
 
+    // spec[verify compose.editor.round-trip]
+    @MainActor func testSystemUndoBeforeRenderIncludesTheLastWordsOfTheSameRecording() {
+        let manager = UndoManager()
+        let tracker = PromptEditorUndo(), draft = CurrentPromptDraft(), take = UUID()
+        var text = ""
+        func snapshot() -> PromptEditorUndo.Snapshot {
+            .init(text, selection: NSRange(location: text.utf16.count, length: 0))
+        }
+        func render() {
+            let outgoing = tracker.prepare(snapshot(), draft: draft, manager: manager)
+            guard text != draft.body.text, let outgoing else { return }
+            text = draft.body.text
+            tracker.record(outgoing, dictation: draft.lastDictation, manager: manager) { saved, expected in
+                guard let inverse = tracker.restore(saved, replacing: expected, editor: snapshot(), draft: draft) else { return nil }
+                text = saved.text
+                return inverse
+            }
+        }
+        tracker.observeSystemManager(manager) { _ in render() }
+        defer {
+            tracker.observeSystemManager(nil)
+            manager.removeAllActions()
+        }
+        render()
+        draft.appendSpeech("first", id: take)
+        render()
+        draft.appendSpeech("second", id: take)
+        manager.undo()
+        render()
+        XCTAssertEqual(text, "")
+        XCTAssertTrue(draft.transcripts.isEmpty)
+        manager.redo()
+        XCTAssertEqual(text, "first second")
+        XCTAssertEqual(draft.transcripts.map(\.id), [take])
+        manager.undo()
+        XCTAssertEqual(draft.body.text, "")
+        // A new take that arrives before a system Redo must invalidate Redo.
+        let next = UUID()
+        draft.appendSpeech("new", id: next)
+        manager.redo()
+        render()
+        XCTAssertEqual(text, "new")
+        XCTAssertEqual(draft.transcripts.map(\.id), [next])
+        XCTAssertFalse(manager.canRedo)
+        manager.undo()
+        XCTAssertEqual(draft.body.text, "")
+    }
+
     @MainActor func testInterleavedTypingSeparatesDictationGroupsOnTheNativeUndoStack() {
         let manager = UndoManager()
         manager.groupsByEvent = false
