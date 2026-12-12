@@ -23,6 +23,34 @@ final class CloudHostLinkerTests: XCTestCase {
     }
 
     @MainActor
+    func testEachInheritedSessionMarkerPreventsAnAppLaunch() {
+        for marker in ["VAPOR_SESSION_ID", "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_TOKEN"] {
+            XCTAssertThrowsError(try CloudHostLinker.requirePerson { $0 == marker }) { error in
+                XCTAssertEqual(error as? NativeModelDispatch.StartError, .insideSession)
+                XCTAssertEqual(PoolStore.dispatchFailureCause(error), .refused)
+                XCTAssertFalse(PoolStore.isDaemonAnswer(error))
+            }
+        }
+        XCTAssertNoThrow(try CloudHostLinker.requirePerson { _ in false })
+    }
+
+    @MainActor
+    func testImmediateCommandFailureDoesNotImplyADeadlineExpired() async {
+        for (reply, uncertain) in [("", true), (#"{"status":502,"error":"Unconfirmed"}"#, true),
+                                  (#"{"status":403,"error":"Start from Applications."}"#, false),
+                                  (#"{"status":401,"error":"Check the local host."}"#, false)] {
+            do {
+                _ = try await CloudHostLinker.run(executable: "/bin/sh", arguments: ["-c", "printf '%s' \"$1\"; exit 1", "fixture", reply],
+                                                  endpoint: .defaultLocal, modelDispatch: true)
+                XCTFail("A nonzero exit cannot confirm a launch")
+            } catch {
+                XCTAssertFalse(PoolStore.isDaemonTimeout(error))
+                XCTAssertEqual(PoolStore.dispatchFailureCause(error).mayStillStart, uncertain)
+            }
+        }
+    }
+
+    @MainActor
     func testLargePromptCannotBlockTheMainActorOrItsDeadline() async {
         do {
             _ = try await CloudHostLinker.run(executable: "/bin/sleep", arguments: ["30"],

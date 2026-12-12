@@ -20,10 +20,14 @@ final class PendingDispatchFileTests: XCTestCase {
             row("dispatch-3", phase: .failed("rex refused", .refused)),
             row("dispatch-4", phase: .failed("offline", .unreachable)),
             row("dispatch-5", phase: .failed("quit", .interrupted)),
+            row("dispatch-6", phase: .failed("lost reply", .unconfirmed), attachments: [shot]),
         ]
         let decoded = try XCTUnwrap(PendingDispatchFile.decode(PendingDispatchFile.encode(rows)))
         XCTAssertEqual(decoded, rows)
         XCTAssertEqual(decoded[0].attachments, [shot])
+        XCTAssertEqual(decoded.last?.stateLabel, "Launch unconfirmed")
+        XCTAssertEqual(decoded.last?.attachments, [shot])
+        XCTAssertTrue(decoded.last?.mayStillStart == true)
         XCTAssertEqual(decoded[0].composerText, "fix the flaky test")
         XCTAssertEqual(decoded[0].sentAtSecs, 1_765_000_000)
     }

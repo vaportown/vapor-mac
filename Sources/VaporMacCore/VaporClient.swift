@@ -540,8 +540,8 @@ public struct VaporClient: Sendable {
             do {
                 return try await sendDecoded(method: "POST", path: "/v2/dispatch", queryItems: hostQuery(host), body: body)
             } catch is DecodingError {
-                // The host accepted the write, but its receipt cannot identify a session.
-                throw VaporClientError.requestTimedOut(mode.route)
+                // A malformed receipt cannot tell us whether the host started a session.
+                throw VaporClientError.invalidResponse
             }
         }
         return try await sendDecoded(method: "POST", path: "/v1/dispatch", body: JSONEncoder().encode(request))

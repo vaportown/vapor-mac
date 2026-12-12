@@ -119,19 +119,19 @@ struct PendingDispatchDetailView: View {
             return store.isConnected
                 ? "Vapor is connected to \(service), which has not answered this request yet. Vapor keeps waiting and says so here if it stops."
                 : "Vapor is not connected to \(service) at the moment. This row says so if the request fails."
-        case .timedOut, .interrupted:
+        case .timedOut, .interrupted, .unconfirmed:
             if store.candidateListed(pending) {
                 return "\(PendingDispatchCopy.mayBeListed) Retry sends the prompt again, and leaves two sessions if that one is this prompt's."
             }
             guard pending.awaitsSession(nowSecs: nowSecs, sessionsListed: store.sessionsCurrent) else {
-                return "\(PendingDispatchCopy.noSessionOpened) Retry sends it again, and Edit puts it back in the composer."
+                return "\(PendingDispatchCopy.noMatchingSession) Retry sends it again, and Edit puts it back in the composer."
             }
-            if pending.failureCause == .interrupted {
+            if pending.failureCause == .interrupted || pending.failureCause == .unconfirmed {
                 return "If the session opened, this row turns into it when the session list loads. "
                     + "Retry sends the prompt again, and can leave two sessions if the first attempt also opened."
             }
             let state = store.isConnected
-                ? "Vapor is connected to \(service), so it is running and slow to answer."
+                ? "Vapor is connected to \(service). The launch has no receipt."
                 : "Vapor is not connected to \(service) at the moment."
             return "\(state) The session may open late. If it does, this row turns into it. "
                 + "Retry sends the prompt again, and can leave two sessions if the first attempt also opens."

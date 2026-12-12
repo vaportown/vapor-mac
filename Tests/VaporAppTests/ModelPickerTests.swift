@@ -64,7 +64,7 @@ final class ModelPickerTests: XCTestCase {
         do {
             _ = try await NativeModelDispatch.start(request, route: preference, endpoint: .defaultLocal, run: run)
             XCTFail("A lost receipt has an unknown outcome.")
-        } catch { XCTAssertEqual(error as? VaporClientError, .requestTimedOut(.localDaemon)) }
+        } catch { XCTAssertEqual(error as? NativeModelDispatch.StartError, .unconfirmed) }
         let custom = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:9876"))
         do {
             _ = try await NativeModelDispatch.start(request, route: preference, endpoint: custom, run: run)
@@ -73,6 +73,9 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertEqual(NativeModelDispatch.refusal(in: Data(#"{"status":422,"error":"No parallel runner is available."}"#.utf8)),
                        .httpError(statusCode: 422, message: "No parallel runner is available."))
         XCTAssertNil(NativeModelDispatch.refusal(in: Data(#"{"status":504,"error":"Unknown"}"#.utf8)))
+        XCTAssertNil(NativeModelDispatch.refusal(in: Data(#"{"status":422,"error":"two\nlines"}"#.utf8)))
+        let auth = try XCTUnwrap(NativeModelDispatch.refusal(in: Data(#"{"status":403,"error":"private detail"}"#.utf8)))
+        XCTAssertFalse(auth.localizedDescription.contains("private detail"))
     }
 
     func testPendingRowsPreserveExactRouteAndLegacyProviderAcrossRestart() throws {
