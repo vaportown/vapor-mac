@@ -36,6 +36,12 @@ struct SessionDetailView: View {
                     statusBlock
                 }
                 let activity = store.state.activity(for: task)
+                if let mount = approvalMount {
+                    SessionApprovalControl(mount: mount, decisions: activity.compactMap {
+                        if case .approval(let record) = $0.kind { return record }
+                        return nil
+                    }, current: { approvalMount == mount }).id(mount)
+                }
                 if !activity.isEmpty {
                     SessionActivityView(
                         entries: activity,
@@ -74,6 +80,13 @@ struct SessionDetailView: View {
         .accessibilityIdentifier("vapor.panel.body")
         // A different session starts folded and uncopied.
         .id(task.hostIdentity)
+    }
+
+    private var approvalMount: SessionApprovalMount? {
+        guard model.selection == task.hostIdentity, model.panelSelection == task.hostIdentity else { return nil }
+        return SessionApprovalMount.selected(task: task, features: store.daemonFeatures,
+            managed: store.allowConnections && store.sessionsCurrent && !store.state.subscriptionRequired
+                && store.connectionMode == .local(.defaultLocal), currentTasks: store.state.tasks)
     }
 
     // MARK: - Needs you
