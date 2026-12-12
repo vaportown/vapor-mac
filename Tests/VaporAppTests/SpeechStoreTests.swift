@@ -504,6 +504,94 @@ final class SpeechStoreTests: XCTestCase {
 
     // MARK: Never lose words
 
+    func testASecondHoldCannotAcknowledgeAnUninsertedRecording() async throws {
+        var holds = [Bool]()
+        store.onDictationHoldChange = { holds.append($0) }
+        register(second)
+        startListening()
+        let prior = try XCTUnwrap(capture)
+        prior.say("First")
+        store.finishSpeech()
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        XCTAssertEqual(prior.deliveries, 0)
+        store.speechHoldBegan(from: second)
+        XCTAssertEqual(holds, [true], "a relaunch must not slip between the two takes")
+        XCTAssertEqual(store.dispatchPrompt, "First")
+        XCTAssertEqual(prior.deliveries, 1)
+        XCTAssertNil(store.speechInsertion)
+        capture?.say("Second")
+        store.speechHoldEnded(send: false)
+        await settle()
+        unregister(first)
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        XCTAssertEqual(store.dispatchPrompt, "First Second")
+        XCTAssertEqual(store.currentDraft.transcripts.count, 2)
+        XCTAssertEqual(holds, [true, false])
+        XCTAssertEqual(prior.deliveries, 1)
+        XCTAssertEqual(capture?.deliveries, 1)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+    }
+
+    func testUnregisteringTheOldComposerAfterFocusMovesSettlesItsPendingWords() async throws {
+        register(second)
+        startListening()
+        capture?.say("Keep this")
+        store.finishSpeech()
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        store.speechComposerFocused(second)
+        unregister(first)
+        XCTAssertNil(store.speechInsertion)
+        XCTAssertEqual(store.speechComposerID, second)
+        XCTAssertEqual(store.dispatchPrompt, "Keep this")
+        XCTAssertEqual(capture?.deliveries, 1)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        store.speechInserted(request.id)
+        XCTAssertEqual(capture?.deliveries, 1)
+    }
+
+    func testResumingInAnotherEditorDoesNotSendNewWordsToTheOldCaret() async throws {
+        register(second)
+        startListening()
+        let prior = try XCTUnwrap(capture)
+        prior.say("First")
+        XCTAssertTrue(store.speechEscape())
+        await settle()
+        XCTAssertEqual(store.speechInsertion?.composer, first)
+        store.toggleSpeech(from: second)
+        XCTAssertEqual(store.dispatchPrompt, "First")
+        XCTAssertEqual(prior.deliveries, 1)
+        capture?.say("Second")
+        store.finishSpeech()
+        await settle()
+        XCTAssertEqual(store.speechInsertion?.composer, second)
+        XCTAssertEqual(store.speechInsertion?.text, "Second")
+        XCTAssertEqual(capture?.deliveries, 0)
+        unregister(second)
+        XCTAssertEqual(store.dispatchPrompt, "First Second")
+        XCTAssertEqual(capture?.deliveries, 1)
+    }
+
+    func testAQueuedSendDoesNotPickUpANewerEdit() async throws {
+        store.state.selectedHostId = "first"
+        startListening()
+        capture?.say("First")
+        store.sendPrompt()
+        await settle()
+        let request = try XCTUnwrap(store.speechInsertion)
+        store.currentDraft.appendSpeech(request.text, id: request.id)
+        store.speechApplied(request.id)
+        store.speechInserted(request.id)
+        store.dispatchPrompt += " private note"
+        await settle()
+        XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+        XCTAssertEqual(capture?.deliveries, 0)
+        XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "First private note")
+    }
+
     func testAPendingInsertionIsMergedNotReplaced() async {
         startListening()
         capture?.say("first part")

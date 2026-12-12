@@ -78,6 +78,35 @@ public final class PromptEditorUndo {
         undone.removeAll()
     }
 
+    /// Intercept an edit with stale offsets before the text system records them
+    /// for Undo. The editor installs the result as a replacement of the latest draft.
+    public func pendingEdit(_ visible: String, replacing range: NSRange, with words: String,
+                            in draft: CurrentPromptDraft, manager: UndoManager?) -> (before: Snapshot, caret: NSRange)? {
+        guard draft === owner, let displayed, manager?.isUndoing != true, manager?.isRedoing != true,
+              !visible.utf8.elementsEqual(draft.body.text.utf8), visible.utf8.elementsEqual(displayed.text.utf8),
+              let text = PromptTextEdit.replacing(range, in: visible, with: words) else { return nil }
+        guard let result = rebase(text, replacing: range, dictation: nil, in: draft) else { return nil }
+        self.displayed = draft.editorState
+        return result
+    }
+
+    private func rebase(_ text: String, replacing range: NSRange?, dictation: UUID?, in draft: CurrentPromptDraft)
+        -> (before: Snapshot, caret: NSRange)? {
+        let current = draft.editorState
+        guard let edit = displayed?.rebasing(text, replacing: range, onto: current),
+              let target = edit.ranges.first else { return nil }
+        separateTyping()
+        var before = Snapshot(current.text, selection: target)
+        before.state = current
+        for (index, span) in edit.ranges.enumerated().reversed() {
+            guard let next = PromptTextEdit.replacing(span, in: draft.body.text, with: index == 0 ? edit.words : "") else { return nil }
+            draft.edit(text: next, dictation: index == 0 ? dictation : nil, replacing: span)
+        }
+        // An input method may send another edit before rendering the combined text.
+        displayed = edit.visible
+        return (before, edit.caret)
+    }
+
     /// Called from the text system, including Undo and Redo. Never register another
     /// action here: AppKit and UIKit decide where a typing group begins and ends.
     public func nativeEdit(_ text: String, replacing range: NSRange?, dictation: UUID? = nil,
@@ -85,6 +114,11 @@ public final class PromptEditorUndo {
         guard !installed || draft === owner else { forgetTyping(); return }
         let before = draft.editorState
         separateTyping()
+        if let displayed, !displayed.text.utf8.elementsEqual(before.text.utf8) {
+            guard manager?.isUndoing != true, manager?.isRedoing != true else { return }
+            _ = rebase(text, replacing: range, dictation: dictation, in: draft)
+            return
+        }
         defer { displayed = draft.editorState }
         guard let manager, displayed == before else {
             forgetTyping()

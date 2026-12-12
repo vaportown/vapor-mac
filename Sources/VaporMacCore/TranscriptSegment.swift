@@ -68,6 +68,29 @@ public struct PromptTextEdit: Sendable, Equatable {
         self.new = new
     }
 
+    public static func replacing(_ range: NSRange, in text: String, with words: String) -> String? {
+        guard let span = text.recordingRange(range) else { return nil }
+        return text.replacingCharacters(in: span, with: words)
+    }
+
+    /// A keyboard may add a combining mark to the previous letter. Expand a
+    /// partial edit to whole characters before applying it to a different string.
+    static func characterEdit(from a: String, to b: String, replacing hint: NSRange?) -> Self {
+        let edit = Self(from: a, to: b, replacing: hint ?? NSRange(location: NSNotFound, length: 0))
+        if a.recordingRange(edit.old) != nil, b.recordingRange(edit.new) != nil { return edit }
+        var before = a[...], after = b[...]
+        while let left = before.first, let right = after.first, String(left).utf8.elementsEqual(String(right).utf8) {
+            before.removeFirst()
+            after.removeFirst()
+        }
+        while let left = before.last, let right = after.last, String(left).utf8.elementsEqual(String(right).utf8) {
+            before.removeLast()
+            after.removeLast()
+        }
+        return Self(old: NSRange(before.startIndex..<before.endIndex, in: a),
+                    new: NSRange(after.startIndex..<after.endIndex, in: b))
+    }
+
     public init(from a: String, to b: String, replacing hint: NSRange? = nil) {
         let before = a.utf16, after = b.utf16
         let m = before.count, n = after.count

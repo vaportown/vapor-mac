@@ -36,12 +36,28 @@ struct IOSPromptEditor: UIViewRepresentable {
             pendingEdit = range
             if textView.textStorage.length > 0, range == NSRange(location: 0, length: textView.textStorage.length),
                text != textView.text { parent.beforeReplacingDraft() }
+            if textView.markedTextRange == nil,
+               let edit = promptUndo.pendingEdit(textView.text, replacing: range, with: text, in: parent.draft,
+                                                 manager: textView.undoManager) {
+                pendingEdit = nil
+                shimmer.clear()
+                textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: textView.textStorage.length), with: parent.text)
+                textView.selectedRange = edit.caret
+                registerUndo(edit.before, dictation: nil, in: textView)
+                return false
+            }
             return true
         }
 
         func textViewDidChange(_ textView: UITextView) {
             shimmer.clear()
             promptUndo.nativeEdit(textView.text, replacing: pendingEdit, in: parent.draft, manager: textView.undoManager)
+            if textView.markedTextRange == nil, !textView.text.utf8.elementsEqual(parent.text.utf8) {
+                let before = PromptEditorUndo.Snapshot(textView.text, selection: textView.selectedRange)
+                _ = promptUndo.prepare(before, draft: parent.draft, manager: textView.undoManager)
+                textView.textStorage.replaceCharacters(in: NSRange(location: 0, length: textView.textStorage.length), with: parent.text)
+                textView.selectedRange = before.selection(afterApplying: parent.text)
+            }
             pendingEdit = nil
             parent.draft.compositionChanged(composition, active: textView.markedTextRange != nil)
         }
@@ -60,8 +76,11 @@ struct IOSPromptEditor: UIViewRepresentable {
             guard !before.text.utf8.elementsEqual(parent.text.utf8) else { return }
             editor.textStorage.replaceCharacters(in: NSRange(location: 0, length: editor.textStorage.length), with: parent.text)
             editor.selectedRange = (outgoing ?? before).selection(afterApplying: parent.text)
-            guard let outgoing else { return }
-            promptUndo.record(outgoing, dictation: parent.dictation, manager: editor.undoManager) { [weak self, weak editor] saved, expected in
+            if let outgoing { registerUndo(outgoing, dictation: parent.dictation, in: editor) }
+        }
+
+        private func registerUndo(_ outgoing: PromptEditorUndo.Snapshot, dictation: UUID?, in editor: UITextView) {
+            promptUndo.record(outgoing, dictation: dictation, manager: editor.undoManager) { [weak self, weak editor] saved, expected in
                 guard let self, let editor, editor.markedTextRange == nil else { return nil }
                 let current = PromptEditorUndo.Snapshot(editor.text, selection: editor.selectedRange)
                 guard let inverse = self.promptUndo.restore(saved, replacing: expected, editor: current, draft: self.parent.draft) else { return nil }

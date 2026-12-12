@@ -556,6 +556,119 @@ extension CurrentPromptDraft {
             return nil
         }
 
+        /// A native edit can arrive after speech has reached the draft but before
+        /// the editor has rendered it. Match recordings by identity so a rewrite
+        /// and a new take in the same update stay separate.
+        public func rebasing(_ edited: String, replacing hint: NSRange?, onto current: Self)
+            -> (visible: Self, ranges: [NSRange], words: String, caret: NSRange)? {
+            guard owner == current.owner else { return nil }
+            let typed = PromptTextEdit.characterEdit(from: text, to: edited, replacing: hint)
+            let visible = Self(owner: owner, text: edited, recordings: Self.moved(recordings, by: typed))
+            guard let insertion = edited.recordingRange(typed.new) else { return nil }
+            // A submitted prompt has no shared context with its successor. Carry
+            // over only the new typing, never the surrounding, already sent words.
+            let fallback = (visible, [NSRange(location: current.text.utf16.count, length: 0)], String(edited[insertion]),
+                            NSRange(location: current.text.utf16.count + typed.new.length, length: 0))
+            guard !current.text.isEmpty else { return fallback }
+            func indexed(_ state: Self) -> [UUID: TranscriptSegment]? {
+                var matches: [UUID: TranscriptSegment] = [:], end = 0
+                for record in state.recordings {
+                    guard matches[record.id] == nil, record.range.location >= end,
+                          record.text(in: state.text) != nil else { return nil }
+                    matches[record.id] = record
+                    end = NSMaxRange(record.range)
+                }
+                return matches
+            }
+            guard let prior = indexed(self), let latest = indexed(current) else { return fallback }
+            let arrivals = current.recordings.filter { prior[$0.id] == nil }
+            var start = typed.old.location, end = NSMaxRange(typed.old)
+            var shift = 0, growth = 0, protected: [NSRange] = []
+            var valid = true
+            let old = Array(text.utf16), new = Array(current.text.utf16)
+            var nextArrival = 0
+            func includeInsertion(at point: Int, range: Range<Int>) {
+                guard !range.isEmpty else { return }
+                if point <= start {
+                    // At the caret the confirmed words precede the new typing.
+                    shift += range.count
+                } else if point < end {
+                    // Only delete text the person could see when making the selection.
+                    protected.append(NSRange(location: range.lowerBound, length: range.count))
+                    growth += range.count
+                }
+            }
+            func change(_ from: Range<Int>, _ to: Range<Int>, rewrite: Bool = false) {
+                var left = from.lowerBound, right = from.upperBound
+                var first = to.lowerBound, last = to.upperBound
+                if rewrite {
+                    guard !old[from].elementsEqual(new[to]) else { return }
+                } else {
+                    // Two takes can arrive around a handwritten word before the next
+                    // frame. Match the original writing up to each take separately.
+                    // SpeechInsertion can add one joining space on either side.
+                    let initial = nextArrival
+                    let space: UInt16 = 0x20
+                    while nextArrival < arrivals.count, to.contains(arrivals[nextArrival].range.location) {
+                        let span = arrivals[nextArrival].range
+                        while left < right, first < span.location, old[left] == new[first] { left += 1; first += 1 }
+                        guard first == span.location || (first + 1 == span.location && new[first] == space),
+                              NSMaxRange(span) <= last else { valid = false; return }
+                        let lower = first
+                        first = NSMaxRange(span)
+                        if first < last, new[first] == space, left == right || old[left] != space { first += 1 }
+                        includeInsertion(at: left, range: lower..<first)
+                        nextArrival += 1
+                    }
+                    if initial != nextArrival {
+                        if !old[left..<right].elementsEqual(new[first..<last]) { valid = false }
+                        return
+                    }
+                    while left < right, first < last, old[left] == new[first] { left += 1; first += 1 }
+                    while left < right, last > first, old[right - 1] == new[last - 1] { right -= 1; last -= 1 }
+                    if right > left, left == from.lowerBound, right == from.upperBound {
+                        valid = false
+                        return
+                    }
+                }
+                if right == left { includeInsertion(at: left, range: first..<last); return }
+                let delta = (last - first) - (right - left)
+                if right <= start {
+                    shift += delta
+                } else if left < end {
+                    // A correction to the words the person saw takes precedence
+                    // over a rewrite of that recording.
+                    start = min(start, left)
+                    end = max(end, right)
+                    growth += delta
+                }
+            }
+            var a = 0, b = 0
+            for record in recordings {
+                guard let match = latest[record.id] else { continue }
+                guard record.range.location >= a, match.range.location >= b else { return fallback }
+                change(a..<record.range.location, b..<match.range.location)
+                change(record.range.location..<NSMaxRange(record.range), match.range.location..<NSMaxRange(match.range),
+                       rewrite: record.action != nil || match.action != nil)
+                a = NSMaxRange(record.range)
+                b = NSMaxRange(match.range)
+            }
+            change(a..<old.count, b..<new.count)
+            let targetEnd = end + shift + growth
+            var cursor = start + shift, ranges: [NSRange] = []
+            guard valid, nextArrival == arrivals.count, cursor >= 0, targetEnd >= cursor, targetEnd <= new.count else { return fallback }
+            for span in protected {
+                guard span.location >= cursor, NSMaxRange(span) <= targetEnd else { return fallback }
+                ranges.append(NSRange(location: cursor, length: span.location - cursor))
+                cursor = NSMaxRange(span)
+            }
+            ranges.append(NSRange(location: cursor, length: targetEnd - cursor))
+            let writing = NSRange(location: start, length: end + typed.delta - start)
+            guard ranges.allSatisfy({ current.text.recordingRange($0) != nil }),
+                  let words = edited.recordingRange(writing) else { return fallback }
+            return (visible, ranges, String(edited[words]), NSRange(location: NSMaxRange(typed.new) + shift, length: 0))
+        }
+
         /// Native undo can reverse several keystrokes in one change notification. Keep
         /// the changed units and save recording metadata only where a reverse text edit
         /// would lose it, such as erasing a whole recording or typing into a summary.

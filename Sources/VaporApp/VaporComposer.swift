@@ -1205,21 +1205,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
                                                         with: parent.text)
                 let previous = outgoing ?? before
                 textView.setSelectedRange(previous.selection(afterApplying: parent.text))
-                if let outgoing {
-                    textView.breakUndoCoalescing()
-                    promptUndo.record(outgoing, dictation: parent.speech.draftDictation, manager: composerUndoManager) { [weak self, weak textView] saved, expected in
-                        guard let self, let textView, !textView.hasMarkedText() else { return nil }
-                        let current = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
-                        guard let inverse = self.promptUndo.restore(saved, replacing: expected, editor: current,
-                                                                   draft: self.parent.speech.draft) else { return nil }
-                        textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (inverse.text as NSString).length), with: saved.text)
-                        textView.setSelectedRange(saved.selection)
-                        if self.parent.speech.draft == nil { self.parent.text = saved.text }
-                        self.followReplacement(from: inverse, to: saved.text)
-                        self.scrollView?.settleScrollPosition()
-                        return inverse
-                    }
-                }
+                if let outgoing { registerUndo(outgoing, dictation: parent.speech.draftDictation, in: textView) }
                 textView.needsDisplay = true
                 scrollView.settleScrollPosition()
                 followReplacement(from: previous, to: parent.text)
@@ -1232,6 +1218,22 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 wantsFocus = true
             }
             applyPendingFocus(to: textView)
+        }
+
+        private func registerUndo(_ outgoing: PromptEditorUndo.Snapshot, dictation: UUID?, in textView: NSTextView) {
+            textView.breakUndoCoalescing()
+            promptUndo.record(outgoing, dictation: dictation, manager: composerUndoManager) { [weak self, weak textView] saved, expected in
+                guard let self, let textView, !textView.hasMarkedText() else { return nil }
+                let current = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
+                guard let inverse = self.promptUndo.restore(saved, replacing: expected, editor: current,
+                                                           draft: self.parent.speech.draft) else { return nil }
+                textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (inverse.text as NSString).length), with: saved.text)
+                textView.setSelectedRange(saved.selection)
+                if self.parent.speech.draft == nil { self.parent.text = saved.text }
+                self.followReplacement(from: inverse, to: saved.text)
+                self.scrollView?.settleScrollPosition()
+                return inverse
+            }
         }
 
         private func followReplacement(from before: PromptEditorUndo.Snapshot, to text: String) {
@@ -1257,6 +1259,13 @@ struct VaporComposerTextArea: NSViewRepresentable {
             if let draft = parent.speech.draft {
                 promptUndo.nativeEdit(textView.string, replacing: pendingEdit, dictation: inserter.insertingID,
                                       in: draft, manager: composerUndoManager)
+                if !textView.hasMarkedText(), !textView.string.utf8.elementsEqual(draft.body.text.utf8) {
+                    let before = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
+                    _ = promptUndo.prepare(before, draft: draft, manager: composerUndoManager)
+                    textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: before.text.utf16.count), with: draft.body.text)
+                    textView.setSelectedRange(before.selection(afterApplying: draft.body.text))
+                    followReplacement(from: before, to: draft.body.text)
+                }
                 draft.compositionChanged(composerID, active: textView.hasMarkedText())
             } else {
                 promptUndo.separateTyping()
@@ -1275,6 +1284,20 @@ struct VaporComposerTextArea: NSViewRepresentable {
             if let replacementString {
                 if !textView.string.isEmpty, affectedCharRange == NSRange(location: 0, length: (textView.string as NSString).length),
                    replacementString != textView.string { parent.beforeReplacingDraft() }
+                if !textView.hasMarkedText(), !inserter.isInserting, let draft = parent.speech.draft,
+                   let edit = promptUndo.pendingEdit(textView.string, replacing: affectedCharRange, with: replacementString,
+                                                     in: draft, manager: composerUndoManager) {
+                    pendingEdit = nil
+                    shimmer.clear()
+                    let previous = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
+                    textView.breakUndoCoalescing()
+                    textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: previous.text.utf16.count), with: draft.body.text)
+                    textView.setSelectedRange(edit.caret)
+                    registerUndo(edit.before, dictation: nil, in: textView)
+                    followReplacement(from: previous, to: draft.body.text)
+                    scrollView?.settleScrollPosition()
+                    return false
+                }
                 inserter.follow(edit: affectedCharRange, replacement: replacementString)
             }
             return true

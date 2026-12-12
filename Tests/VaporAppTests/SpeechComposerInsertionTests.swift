@@ -112,6 +112,28 @@ final class SpeechComposerInsertionTests: XCTestCase {
         return coordinator
     }
 
+    func testTypingBeforeTheNextRenderReconcilesTheEditorAndDraft() throws {
+        let draft = CurrentPromptDraft(), take = UUID()
+        draft.edit(text: "Draft")
+        let scroll = VaporComposerScrollView(), editor = scroll.composerTextView
+        let coordinator = connect(draft, to: scroll)
+        let manager = try XCTUnwrap(editor.undoManager)
+        manager.groupsByEvent = false
+        draft.appendSpeech("meeting", id: take)
+        manager.beginUndoGrouping()
+        editor.insertText("!", replacementRange: NSRange(location: 0, length: 0))
+        manager.endUndoGrouping()
+        XCTAssertEqual(editor.string, "!Draft meeting")
+        XCTAssertEqual(draft.body.text, editor.string)
+        XCTAssertEqual(editor.selectedRange(), NSRange(location: 1, length: 0))
+        coordinator.update(scroll)
+        XCTAssertEqual(editor.string, "!Draft meeting")
+        manager.undo()
+        XCTAssertEqual(editor.string, "Draft meeting")
+        XCTAssertEqual(draft.body.text, editor.string)
+        XCTAssertEqual(draft.transcripts.first?.id, take)
+    }
+
     func testNativeInsertionCreatesOneEditableSegmentAtTheOriginalCaret() async throws {
         let draft = CurrentPromptDraft()
         let scroll = VaporComposerScrollView()

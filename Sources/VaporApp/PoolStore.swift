@@ -3177,9 +3177,12 @@ final class PoolStore {
         guard speechComposers[composer]?.token == token else { return }
         speechComposers[composer] = nil
         if speechResumeIn == composer { speechResumeIn = nil }
-        guard speechComposerID == composer else { return }
-        closeMicrophone(.ownerGone)
-        speechComposerID = nil
+        if speechComposerID == composer {
+            closeMicrophone(.ownerGone)
+            speechComposerID = nil
+        }
+        // Keyboard focus can move before the old editor reports its final insertion.
+        guard speechInsertion?.composer == composer else { return }
         settleAppliedInsertion()
         if let request = speechInsertion, request.composer == composer { insertWithoutComposer(request) }
     }
@@ -3315,8 +3318,9 @@ final class PoolStore {
     func sendPrompt() {
         guard speechInsertion == nil, speechSend(), DispatchBar.canDispatch(self) else { return }
         let intended = speechDestination
+        let revision = currentDraft.revision
         Task {
-            guard intended == speechDestination else { return noticeChangedDestination() }
+            guard canSendQueuedPrompt(to: intended, revision: revision) else { return }
             await dispatchTask()
         }
     }
@@ -3361,6 +3365,17 @@ final class PoolStore {
         var after = speech
         let effect = event(&after)
         speech = after
+        // A distinct take or editor must not inherit an earlier delivery receipt.
+        // Settle after entering arming, so a relaunch cannot slip between takes.
+        if effect == .startEngine, let pending = speechInsertion,
+           !before.isRecordingOpen || pending.composer != speechComposerID {
+            speechResumeIn = nil
+            settleAppliedInsertion()
+            if let request = speechInsertion { insertWithoutComposer(request) }
+            if before.sendsAfterInsert {
+                showNotice(VaporNotice(tone: .info, message: "Recording started. Review the draft before sending."))
+            }
+        }
         if after.continuesInBackground && recordingActivity == nil {
             recordingActivity = ProcessInfo.processInfo.beginActivity(
                 options: [.userInitiated, .idleSystemSleepDisabled], reason: "Record speech while you use other apps")
@@ -3472,6 +3487,18 @@ final class PoolStore {
         showNotice(VaporNotice(tone: .info, message: "The host changed. Review the draft before sending."))
     }
 
+    private func canSendQueuedPrompt(to destination: SpeechDestination, revision: UInt64) -> Bool {
+        guard destination == speechDestination else {
+            noticeChangedDestination()
+            return false
+        }
+        guard currentDraft.revision == revision, !speech.isRecordingOpen else {
+            showNotice(VaporNotice(tone: .info, message: "The draft changed. Review it before sending."))
+            return false
+        }
+        return true
+    }
+
     /// After a pause's text is in: send if asked, or resume in the composer a press came from.
     private func afterInsertion() {
         let receipts = pendingSpeechSaves
@@ -3499,12 +3526,13 @@ final class PoolStore {
             speech.sendHandled()
             if DispatchBar.canDispatch(self) {
                 speechSendsInFlight += 1
+                let revision = currentDraft.revision
                 Task {
                     defer {
                         speechSendsInFlight -= 1
                         reportDictationHold()
                     }
-                    guard intended == speechDestination else { return noticeChangedDestination() }
+                    guard canSendQueuedPrompt(to: intended, revision: revision) else { return }
                     if saved { acknowledge() }
                     await dispatchTask()
                 }
