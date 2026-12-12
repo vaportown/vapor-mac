@@ -1,4 +1,0 @@
-- Attach a photo, PDF, or text file to a new session on a compatible paired host. Review the destination and AI providers before sending.
-- Preview a location, contact name, busy time, or device reading in Vapor for iOS.
-- Allow Shortcuts to wake, pause, or resume a Mission. Set an arrival or departure reminder and confirm the command on your phone.
-- Silence ordinary foreground alerts for an hour or during a car trip. Questions stay in Sessions.
