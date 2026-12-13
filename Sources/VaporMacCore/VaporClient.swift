@@ -503,18 +503,39 @@ public struct VaporClient: Sendable {
             }
             return (nil, nil)
         }
+        let features = try await dispatchFeatures(hostId: hostId)
+        let route = try selection.dispatchRoute(features: features)
+        guard case .local(let endpoint) = mode, endpoint == .defaultLocal,
+              features?.features.contains("local-dispatch-receipts-v1") == true else { return (route, nil) }
+        guard route != nil else { throw VaporClientError.invalidResponse }
+        return (route, try receiptHost(features, expected: hostId))
+    }
+
+    /// A launch from the harness list requires its own advertised capability.
+    // spec[impl naming.compat.no-feature-list]
+    public func providerReceiptHost(hostId: String?) async throws -> String? {
+        guard mode == .local(.defaultLocal) else { return nil }
+        let features = try await dispatchFeatures(hostId: hostId)
+        guard features?.features.contains("local-dispatch-provider-receipts-v1") == true else { return nil }
+        return try receiptHost(features, expected: hostId)
+    }
+
+    // Even a host that lacks receipts must match before it can receive a prompt.
+    private func dispatchFeatures(hostId: String?) async throws -> DaemonFeatures? {
         let features = try await fetchFeatures(hostId: hostId)
         if let hostId, let reported = features?.host, !SessionIdentity.same(hostId, reported) {
             throw VaporClientError.invalidResponse
         }
-        let route = try selection.dispatchRoute(features: features)
-        guard case .local(let endpoint) = mode, endpoint == .defaultLocal,
-              features?.features.contains("local-dispatch-receipts-v1") == true else { return (route, nil) }
-        guard route != nil, let host = features?.host,
-              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        return features
+    }
+
+    private func receiptHost(_ features: DaemonFeatures?, expected hostId: String?) throws -> String {
+        guard let host = features?.host,
+              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              hostId.map({ SessionIdentity.same($0, host) }) ?? true else {
             throw VaporClientError.invalidResponse
         }
-        return (route, host)
+        return host
     }
 
     public func fetchHosts() async throws -> [HostSummary] {

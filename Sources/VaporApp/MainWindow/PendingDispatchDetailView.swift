@@ -160,7 +160,7 @@ struct PendingDispatchDetailView: View {
                         .accessibilityIdentifier("vapor.dispatch.pending.detail.retry")
                 case .editDraft:
                     edit.button {
-                        if store.editFailedDispatch(pending.id) { model.showNewSession(store: store) }
+                        model.request(.editFailed(pending), store: store)
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: edit.variant(primary: choices.primary), compact: true))
                     .accessibilityIdentifier("vapor.dispatch.pending.detail.edit")

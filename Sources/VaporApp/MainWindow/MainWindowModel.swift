@@ -73,6 +73,7 @@ final class MainWindowModel {
     var showsSessionHistory = false
     var pane: MainPane = .sessions {
         didSet {
+            if pane != .sessions { filterFocusRequest = nil }
             if case .mission = oldValue, pane != oldValue { refreshMissions() }
         }
     }
@@ -113,7 +114,7 @@ final class MainWindowModel {
     /// The rest the arrow keys wait for before the panel follows (150 ms); tests inject it.
     @ObservationIgnored var panelWait: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(150)) }
     var filter = ""
-    var filterFocusRequest = 0
+    private(set) var filterFocusRequest: UUID?
     var isFilterFocused = false
     /// In `Compact` (`< 620pt`) single-column mode, tracks whether a session's detail view is pushed onto the root list.
     var compactShowsDetail = false
@@ -512,7 +513,7 @@ final class MainWindowModel {
         if selection == task.hostIdentity { selection = nil }
     }
 
-    func toggleArchive() {
+    private func toggleArchive() {
         compactShowsDetail = false
         showsArchive.toggle()
         pendingSelection = nil
@@ -523,35 +524,95 @@ final class MainWindowModel {
     /// Commands from the menu bar can arrive while a separate workspace
     /// covers the grid. Raising the window alone preserves the current page.
     struct Navigation {
+        enum Row {
+            case session(TaskRecord)
+            case pending(PendingDispatch)
+
+            /// A queued prompt can become a session during confirmation.
+            /// Only its own row alias can take its place.
+            @MainActor func current(in store: PoolStore) -> Row? {
+                let tasks = store.state.filteredTasks
+                switch self {
+                case .session(let original):
+                    guard let task = tasks.first(where: { SessionIdentity.same($0.hostIdentity, original.hostIdentity) }),
+                          !store.pendingDispatches.hides(task),
+                          GridMenu.Target(task: original).sameSession(as: GridMenu.Target(task: task)) else { return nil }
+                    return .session(task)
+                case .pending(let original):
+                    if let pending = store.visiblePendingDispatches.first(where: { SessionIdentity.same($0.id, original.id) }) {
+                        guard SessionIdentity.same(original.connection, pending.connection),
+                              original.sentAtSecs == pending.sentAtSecs,
+                              original.prompt.utf8.elementsEqual(pending.prompt.utf8) else { return nil }
+                        return .pending(pending)
+                    }
+                    let matches = tasks.filter {
+                        !store.pendingDispatches.hides($0) && !SessionIdentity.same($0.hostIdentity, original.id) &&
+                        SessionIdentity.same(store.pendingDispatches.rowKey(for: $0), original.id)
+                    }
+                    guard matches.count == 1, let task = matches.first,
+                          original.hostId == nil || SessionIdentity.same(original.hostId, task.hostId) else { return nil }
+                    return .session(task)
+                }
+            }
+        }
+
         enum Destination {
-            case session(String)
+            case row(Row, fromMenu: Bool, reveal: Bool)
+            case reuse(TaskRecord)
+            case editFailed(PendingDispatch)
+            case compose(AccountActionTarget)
+            case host(String?)
+            case page(WorkspacePageHandoff)
             case pane(MainPane)
+            case settings(MainSettingsSection)
+            case list(clearSelection: Bool)
             case filter
+            case archive
+            case missions
+            case table
+            case history
             case closeMissions
         }
         let id = UUID()
         let destination: Destination
         let origin: SessionHistoryScope
+        let connectionGeneration: UInt64
         let previousPane: MainPane
         let workspace: Bool
     }
 
     func navigate(pane: MainPane? = nil, selecting taskId: String? = nil, store: PoolStore) {
-        if let taskId { request(.session(taskId), store: store) }
-        else if let pane { request(.pane(pane), store: store) }
+        guard let taskId else {
+            if let pane { request(.pane(pane), store: store) }
+            return
+        }
+        if let pending = store.visiblePendingDispatches.first(where: { SessionIdentity.same($0.id, taskId) }) {
+            request(.row(.pending(pending), fromMenu: true, reveal: true), store: store)
+            return
+        }
+        let matches = store.state.filteredTasks.filter {
+            !store.pendingDispatches.hides($0) && (SessionIdentity.same($0.hostIdentity, taskId)
+                || SessionIdentity.same(store.pendingDispatches.rowKey(for: $0), taskId))
+        }
+        if matches.count == 1, let task = matches.first {
+            request(.row(.session(task), fromMenu: true, reveal: true), store: store)
+        }
     }
 
     func request(_ destination: Navigation.Destination, store: PoolStore) {
+        guard pendingNavigation == nil else { return }
+        if case .host(let id) = destination, SessionIdentity.same(id, store.state.selectedHostId) { return }
+        if case .pane(.mission(let key)) = destination, pane == .mission(key), !showsMissions { return }
         if hasMissionInput && (showsMissions || isMissionPane) {
-            guard pendingNavigation == nil else { return }
             pendingNavigation = Navigation(destination: destination, origin: navigationScope(store),
+                                           connectionGeneration: store.connectionGeneration,
                                            previousPane: pane, workspace: showsMissions)
             return
         }
         present(destination, store: store)
     }
 
-    private var isMissionPane: Bool {
+    var isMissionPane: Bool {
         if case .mission = pane { return true }
         return false
     }
@@ -563,12 +624,27 @@ final class MainWindowModel {
     func leaveMission(_ request: Navigation, store: PoolStore) {
         guard request.id == pendingNavigation?.id else { return }
         pendingNavigation = nil
-        guard request.origin == navigationScope(store), request.workspace == showsMissions,
+        guard request.connectionGeneration == store.connectionGeneration,
+              request.origin == navigationScope(store), request.workspace == showsMissions,
               request.previousPane == pane, showsMissions || isMissionPane else { return }
-        present(request.destination, store: store)
+        // The source and destination must both survive the confirmation.
+        switch request.destination {
+        case .row(let row, let menu, let reveal):
+            guard let current = row.current(in: store) else { return }
+            present(.row(current, fromMenu: menu, reveal: reveal), store: store)
+        case .reuse(let task):
+            guard DispatchBar.canRecoverDraft(store), GridMenu.isCurrent(task, store: store, model: self) else { return }
+            present(request.destination, store: store)
+        case .pane(.mission(let key)):
+            guard missionGrid.scope == MissionGridScope(store), missionGrid.rows.contains(where: { $0.gridKey == key }) else { return }
+            present(request.destination, store: store)
+        default:
+            present(request.destination, store: store)
+        }
     }
 
     private func uncoverSessions() {
+        filterFocusRequest = nil
         showsSessionTable = false
         showsSessionHistory = false
         showsMissions = false
@@ -578,16 +654,53 @@ final class MainWindowModel {
     }
 
     private func present(_ destination: Navigation.Destination, store: PoolStore) {
+        // Resolve the target again before changing the editor, draft, or selected Mac.
+        switch destination {
+        case .editFailed(let attempt):
+            guard store.editFailedDispatch(ifCurrent: attempt) else { return }
+        case .compose(let target):
+            guard let account = target.current(in: store.state, mode: store.connectionMode),
+                  account.readiness.isReady, !store.state.subscriptionRequired,
+                  DispatchBar.providers.contains(account.provider),
+                  !AccountAvailability.ordinaryQuotaExhausted(account, now: store.nowSecs) else { return }
+            if store.connectionMode.isCloudRelay, let host = target.hostID { store.selectHost(host) }
+            store.selectedProvider = account.provider
+        case .host(let host):
+            guard store.canSelectHost(host) else { return }
+            if isMissionPane {
+                pane = .sessions
+                compactShowsDetail = false
+            }
+            hasMissionInput = false
+            missionSeed = nil
+            store.selectHost(host)
+            return
+        case .page(let handoff):
+            guard handoff.mode == store.client.mode, !store.state.subscriptionRequired else { return }
+            if let host = handoff.link.hostID {
+                guard store.state.hosts.isEmpty || store.canSelectHost(host) else { return }
+                store.selectHost(host)
+            }
+            store.workspacePageHandoff = handoff
+        default: break
+        }
         let inWorkspace = showsMissions
         uncoverSessions()
         switch destination {
-        case .session(let id):
-            filter = ""
-            if store.visiblePendingDispatches.contains(where: { $0.id == id }) {
-                selectPending(id, pushCompactDetail: true)
-            } else {
-                select(id, store: store, reveal: true, pushCompactDetail: true)
+        case .row(let row, let menu, let reveal):
+            if menu { filter = "" }
+            switch row {
+            case .pending(let pending):
+                selectPending(pending.id, reveal: reveal, pushCompactDetail: menu || compactLayout)
+            case .session(let task):
+                select(task.hostIdentity, store: store, reveal: reveal, pushCompactDetail: menu || compactLayout)
             }
+        case .host: break
+        case .page: showForum()
+        case .compose: showNewSession(store: store)
+        case .editFailed: openComposer()
+        case .reuse(let task):
+            SessionActions.reusePrompt(task, store: store, model: self)
         case .pane(let pane):
             switch pane {
             case .mission(let key): selectMission(key)
@@ -599,6 +712,16 @@ final class MainWindowModel {
                 compactShowsDetail = false
                 self.pane = .sessions
             }
+        case .settings(let section): showSettings(section)
+        case .list(let clearSelection):
+            closePending()
+            compactShowsDetail = false
+            if clearSelection { selection = nil }
+            pane = .sessions
+        case .archive: toggleArchive()
+        case .missions: showsMissions = true
+        case .table: showsSessionTable = true
+        case .history: showsSessionHistory = true
         case .filter: focusFilter()
         case .closeMissions:
             if !inWorkspace {
@@ -609,10 +732,14 @@ final class MainWindowModel {
     }
 
     func showNewSession(store: PoolStore) {
+        openComposer()
+        store.promptFocusRequest &+= 1
+    }
+
+    private func openComposer() {
         pendingSelection = nil
         compactShowsDetail = false
         pane = .newSession
-        store.promptFocusRequest &+= 1
     }
 
     func showForum() {
@@ -639,17 +766,31 @@ final class MainWindowModel {
         uncoverSessions()
         compactShowsDetail = false
         pane = .sessions
-        filterFocusRequest &+= 1
+        filterFocusRequest = UUID()
+    }
+
+    /// A hidden sidebar can mount after the shortcut that opened it.
+    func consumeFilterFocus(_ request: UUID?) -> Bool {
+        guard let request, request == filterFocusRequest, !sessionsCovered, pane == .sessions else { return false }
+        filterFocusRequest = nil
+        return true
     }
 
     /// Escape leaves the innermost panel first, then the filter and archive.
     /// A side pane goes first: leaving New session or Settings should not also clear a
     /// filter typed earlier.
     /// Returns false when there was nothing to back out of.
-    func handleEscape() -> Bool {
+    func handleEscape(store: PoolStore) -> Bool {
+        if pendingNavigation != nil {
+            pendingNavigation = nil
+            return true
+        }
+        if showsMissions || isMissionPane {
+            request(.closeMissions, store: store)
+            return true
+        }
         if compactShowsDetail {
             compactShowsDetail = false
-            if case .mission = pane { pane = .sessions }
             selection = nil
             pendingSelection = nil
             return true

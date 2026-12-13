@@ -95,7 +95,7 @@ extension SnapshotRenderer {
             ("98-dispatch-check-launch.png", wide, {
                 let s = store { ledger in
                     ledger.enqueue(PendingDispatch(id: "dispatch-check", prompt: "Check the build log", composerText: "Check the build log",
-                        project: nil, provider: nil, route: .init(), hostId: "studio", launchID: String(repeating: "1", count: 32),
+                        project: nil, provider: .antigravity, hostId: "studio", launchID: String(repeating: "1", count: 32),
                         connection: RelayConnectionMode.local(.defaultLocal).connectionKey, createdAtSecs: baseNow - 90,
                         phase: .failed("The Mac disconnected before confirming the launch.", .unconfirmed)))
                 }

@@ -36,8 +36,8 @@ struct PendingDispatchActions {
         destination = {
             guard row.isFailed, sameConnection else { return nil }
             if let receipt = row.launchID {
-                guard connection == .local(.defaultLocal), !receipt.isEmpty, row.hostId?.isEmpty == false,
-                      row.route != nil, row.provider == nil else { return nil }
+                guard connection == .local(.defaultLocal), row.canTrackLaunch,
+                      PendingDispatch.isValidLaunchID(receipt, on: row.hostId) else { return nil }
             }
             if connection.isCloudRelay {
                 guard let id = row.hostId, !id.isEmpty, state.hasInitialSnapshot, !state.subscriptionRequired,

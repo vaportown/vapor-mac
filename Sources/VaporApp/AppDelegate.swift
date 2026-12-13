@@ -236,13 +236,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func openPage(_ link: WorkspacePageLink) {
         openPageTask?.cancel()
         let client = store.client
+        let generation = store.connectionGeneration
         openPageTask = Task { @MainActor [weak self] in
             guard let self, self.store.allowConnections, !self.store.state.subscriptionRequired,
                   await client.canOpenWorkspaceLink(link, knownHosts: self.store.state.hosts),
-                  !Task.isCancelled, client.mode == self.store.client.mode, !self.store.state.subscriptionRequired else { return }
-            if let host = link.hostID { self.store.selectHost(host) }
-            self.store.workspacePageHandoff = WorkspacePageHandoff(link: link, mode: client.mode)
-            self.showMainWindow(pane: .forum)
+                  !Task.isCancelled, generation == self.store.connectionGeneration,
+                  client.mode == self.store.client.mode, !self.store.state.subscriptionRequired else { return }
+            self.navigate(.page(WorkspacePageHandoff(link: link, mode: client.mode)))
         }
     }
 
@@ -391,6 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onOpenMainWindow = { [weak self] pane, taskId in
             self?.showMainWindow(pane: pane, selecting: taskId)
         }
+        store.onNavigate = { [weak self] in self?.navigate($0) }
         store.onShowOnboarding = { [weak self] in self?.showOnboarding() }
         store.start()
 
@@ -566,6 +567,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         onboarding?.show()
     }
 
+    private func navigate(_ destination: MainWindowModel.Navigation.Destination) {
+        if case .host(let host) = destination {
+            // Switching the menu filter alone should leave the window in the background.
+            guard let model = mainWindowController?.model else {
+                if store.canSelectHost(host) { store.selectHost(host) }
+                return
+            }
+            model.request(destination, store: store)
+            if model.pendingNavigation != nil { showMainWindow() }
+            return
+        }
+        showMainWindow()
+        mainWindowController?.model.request(destination, store: store)
+    }
+
     private func showMainWindow(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
         if !NSApp.isActive,
            let front = NSWorkspace.shared.frontmostApplication,
@@ -691,7 +707,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func menuToggleArchive(_ sender: Any?) {
         guard mainWindowController?.canChangeGrid == true else { return }
-        mainWindowController?.model.toggleArchive()
+        mainWindowController?.model.request(.archive, store: store)
     }
 
     @objc func menuLargerCells(_ sender: Any?) {

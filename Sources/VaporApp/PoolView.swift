@@ -295,11 +295,11 @@ struct PoolView: View {
             VaporMenuTrigger(id: "hosts", coordinator: overlayCoordinator, minWidth: 180, maxWidth: 280,
                              alignment: .leading, accessibilityId: "vapor.hosts.select", items: {
                 [VaporMenuItem(id: "hosts.all", title: "All Macs", isSelected: store.state.selectedHostId == nil,
-                              action: { store.selectHost(nil) })] + store.state.hosts.map { host in
+                              action: { store.onNavigate?(.host(nil)) })] + store.state.hosts.map { host in
                     VaporMenuItem(id: "hosts.\(host.hostId)", title: host.name,
                                   dotColor: host.online ? VaporTheme.ok : VaporTheme.inkSubtle,
                                   isSelected: store.state.selectedHostId == host.hostId,
-                                  action: { store.selectHost(host.hostId) })
+                                  action: { store.onNavigate?(.host(host.hostId)) })
                 }
             }) { _, _ in
                 HStack(spacing: 6) {

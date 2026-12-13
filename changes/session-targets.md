@@ -1,2 +1,0 @@
-- Switch Macs while sending a prompt. The reply stays on the Mac you chose, and a failed prompt stays out of the other Mac’s draft.
-- Open, stop, close, or archive a session from its menu. Vapor checks the selected Mac and session before sending the command.

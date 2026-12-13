@@ -7,8 +7,26 @@ import VaporMacCore
 import VaporUI
 @testable import VaporApp
 
+// Avoid local account and installation discovery in the dispatch fixtures.
+private let dispatchEnvironment = ["VAPOR_DAEMON_URL": DaemonEndpoint.defaultLocal.rawString, "VAPOR_MAC_LOG_PATH": "/dev/null"]
+
 @MainActor
 final class ModelPickerTests: XCTestCase {
+    func testOfflineComposerSkipsStoredCloudCredentials() {
+        var reads = 0
+        let store = PoolStore(
+            environment: dispatchEnvironment.filter { $0.key != "VAPOR_DAEMON_URL" },
+            allowConnections: false,
+            loadCloudToken: {
+                reads += 1
+                return nil
+            },
+            locateRex: { nil })
+        XCTAssertFalse(store.hasDaemonURLEnvOverride)
+        XCTAssertEqual(reads, 0)
+        XCTAssertNil(store.cloudToken)
+    }
+
     func testDevicePreferenceAndKeyboardDrillDown() async throws {
         let name = "vapor.model-fixture." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
@@ -62,12 +80,12 @@ final class ModelPickerTests: XCTestCase {
             return Data()
         }
         do {
-            _ = try await NativeModelDispatch.start(request, route: preference, endpoint: .defaultLocal, run: run)
+            _ = try await NativeModelDispatch.start(request, endpoint: .defaultLocal, run: run)
             XCTFail("A lost receipt has an unknown outcome.")
         } catch { XCTAssertEqual(error as? NativeModelDispatch.StartError, .unconfirmed) }
         let custom = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:9876"))
         do {
-            _ = try await NativeModelDispatch.start(request, route: preference, endpoint: custom, run: run)
+            _ = try await NativeModelDispatch.start(request, endpoint: custom, run: run)
             XCTFail("The local credential belongs to a single endpoint.")
         } catch { XCTAssertEqual(calls, 1) }
         XCTAssertEqual(NativeModelDispatch.refusal(in: Data(#"{"status":422,"error":"No parallel runner is available."}"#.utf8)),
@@ -76,6 +94,73 @@ final class ModelPickerTests: XCTestCase {
         XCTAssertNil(NativeModelDispatch.refusal(in: Data(#"{"status":422,"error":"two\nlines"}"#.utf8)))
         let auth = try XCTUnwrap(NativeModelDispatch.refusal(in: Data(#"{"status":403,"error":"private detail"}"#.utf8)))
         XCTAssertFalse(auth.localizedDescription.contains("private detail"))
+    }
+
+    // spec[verify writing.send.draft-only]
+    func testDispatchAgainReplacesThePriorProviderWithoutSending() {
+        let store = PoolStore(environment: dispatchEnvironment, allowConnections: false, locateRex: { nil })
+        let model = MainWindowModel(defaults: nil)
+        let cases: [(ProviderKind, ProviderKind?)] = [
+            (.antigravity, .antigravity), (.unknown("future"), nil), (.codex, .codex), (.claude, .claude)
+        ]
+        for (provider, expected) in cases {
+            store.selectedProvider = provider == .codex ? .claude : .codex
+            let task = TaskRecord(id: "original", prompt: "launch", title: "fixture", provider: provider,
+                                  cwd: "/tmp", project: "demo", rexSession: "demo", state: .launching,
+                                  headline: "", createdAtSecs: 1, updatedAtSecs: 1)
+            SessionActions.dispatchAgain(task, store: store, model: model)
+            XCTAssertEqual(store.selectedProvider, expected)
+            XCTAssertEqual(store.dispatchPrompt, task.prompt)
+            XCTAssertTrue(store.pendingDispatches.isEmpty)
+        }
+    }
+
+    func testProviderLaunchCannotDropTheReceiptOrMixSelections() async throws {
+        let key = NativeModelDispatch.Receipt.start(String(repeating: "1", count: 32))
+        let capture = try XCTUnwrap(ReviewedCapture(kind: .text, data: Data("selection".utf8)))
+        let cases: [(DispatchRequest, NativeModelDispatch.Receipt?)] = [
+            (.init(prompt: "launch", provider: .codex, hostId: "studio"), nil),
+            (.init(prompt: "launch", provider: .codex), key),
+            (.init(prompt: "launch", provider: .unknown("other"), hostId: "studio"), key),
+            (.init(prompt: "launch", provider: .codex, hostId: "studio", route: .init()), key),
+            (.init(prompt: "launch", provider: .codex, hostId: "studio", capture: capture), key)
+        ]
+        for (request, receipt) in cases {
+            do {
+                _ = try await NativeModelDispatch.start(request, endpoint: .defaultLocal, receipt: receipt) { _, _, _ in
+                    XCTFail("No launch was authorized")
+                    return Data()
+                }
+                XCTFail("An incomplete provider request cannot start a session")
+            } catch { XCTAssertEqual(error as? NativeModelDispatch.StartError, .unconfirmed) }
+        }
+    }
+
+    func testProviderReceiptRequiresTheDefaultEndpointAndMatchingHost() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let custom = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:9876"))
+        let relay = RelayConnectionMode.cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture")
+        let features = #"{"host":"studio","features":["local-dispatch-provider-receipts-v1"]}"#
+        ModelDispatchProtocol.reset(meta: 200, write: 0, metadata: features)
+        for mode in [relay, .local(custom)] {
+            let client = VaporClient(mode: mode, session: session)
+            let host = try await client.providerReceiptHost(hostId: "studio")
+            XCTAssertNil(host)
+        }
+        XCTAssertTrue(ModelDispatchProtocol.requests.isEmpty)
+        let client = VaporClient(mode: .local(.defaultLocal), session: session)
+        for received in ["", "  ", "another"] {
+            ModelDispatchProtocol.reset(meta: 200, write: 0,
+                                        metadata: features.replacingOccurrences(of: "studio", with: received))
+            do {
+                _ = try await client.providerReceiptHost(hostId: "studio")
+                XCTFail("This is not the selected host")
+            } catch { XCTAssertEqual(error as? VaporClientError, .invalidResponse) }
+            XCTAssertEqual(ModelDispatchProtocol.requests.map(\.method), ["GET"])
+        }
     }
 
     func testPendingRowsPreserveExactRouteAndLegacyProviderAcrossRestart() throws {
@@ -161,13 +246,256 @@ private final class ModelDispatchProtocol: URLProtocol, @unchecked Sendable {
 extension ModelPickerTests {
     // spec[verify writing.send.draft-only]
     func testLocalSessionRefusalRestoresOnlyAnIdleDraftAndNeverSendsAgain() async throws {
+        let features = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#
+        try await checkRefusal(features: features, provider: nil)
+        try await checkRefusal(features: #"{"host":"studio","features":["local-dispatch-provider-receipts-v1"]}"#, provider: .claude)
+    }
+
+    // spec[verify writing.send.draft-only]
+    func testRetryRefusalKeepsTheOriginalHostUntilExplicitEdit() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let mode = RelayConnectionMode.local(.defaultLocal)
+        for (host, available) in [("studio", ["other"]), ("studio", ["one", "two"]), ("caf\u{e9}", ["cafe\u{301}"])] {
+            let url = folder.appendingPathComponent(UUID().uuidString)
+            let row = PendingDispatch(prompt: "private", composerText: "private", project: nil, provider: .claude,
+                                      hostId: host, connection: mode.connectionKey, createdAtSecs: 100)
+            var queue = PendingDispatchLedger()
+            queue.enqueue(row)
+            queue.fail(row.id, message: "Try again", cause: .refused)
+            try PendingDispatchFile.encode(queue.unsettled).write(to: url)
+            let store = PoolStore(
+                session: session, environment: dispatchEnvironment,
+                allowConnections: false, connectionModeOverride: mode, locateRex: { nil },
+                pendingDispatchesURL: url, currentDraftURL: url.appendingPathExtension("draft"),
+                runModelCLI: { _, _, _ in XCTFail("The original host is unavailable"); return Data() })
+            store.state.selectedHostId = host
+            PoolReducer.setHosts(state: &store.state, hosts: available.map(dispatchHost))
+            XCTAssertNil(store.state.selectedHostId)
+            ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: #"{"host":"\#(available[0])","features":[]}"#)
+            let original = try XCTUnwrap(store.visiblePendingDispatches.first)
+            await store.retryDispatch(original)
+            XCTAssertEqual(ModelDispatchProtocol.requests.map(\.path), ["/v2/meta"])
+            try assertKeptDraft(store, at: url, host: host, provider: .claude)
+        }
+    }
+
+    private func dispatchHost(_ id: String) -> HostSummary {
+        HostSummary(hostId: id, name: id, online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+    }
+
+    private func assertKeptDraft(_ store: PoolStore, at url: URL, host: String?, provider: ProviderKind?,
+                                 next: ProviderKind? = nil) throws {
+        store.flushPendingDispatches()
+        XCTAssertEqual(store.dispatchPrompt, "")
+        XCTAssertEqual(store.selectedProvider, next)
+        guard let row = store.visiblePendingDispatches.first else { return XCTFail("Lost the refused draft") }
+        XCTAssertTrue(SessionIdentity.same(row.hostId, host))
+        XCTAssertEqual(row.failureCause, .refused)
+        XCTAssertNil(row.launchID)
+        XCTAssertEqual(row.provider, provider)
+        let saved = try XCTUnwrap(PendingDispatchFile.decode(Data(contentsOf: url))?.first)
+        XCTAssertEqual(saved.id, row.id)
+        XCTAssertTrue(SessionIdentity.same(saved.hostId, host))
+        XCTAssertEqual(saved.composerText, "private")
+        XCTAssertEqual(saved.provider, provider)
+        XCTAssertEqual(saved.route, row.route)
+        XCTAssertNil(saved.launchID)
+        XCTAssertTrue(store.editFailedDispatch(row.id))
+        XCTAssertEqual(store.dispatchPrompt, "private")
+        XCTAssertEqual(store.selectedProvider, provider)
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+    }
+
+    // spec[verify writing.send.draft-only]
+    func testLateLaunchRefusalCannotTakeOverAnotherComposer() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ModelDispatchProtocol.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let features = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#
+        enum Change { case provider, model, draft, host, connection, settings }
+        let cases: [(target: String?, hosts: [String], provider: ProviderKind?, pin: Bool, next: Change?)] = [
+            ("studio", ["other"], .claude, true, nil),
+            ("studio", ["one", "two"], nil, true, nil),
+            (nil, ["other"], .claude, true, nil),
+            (nil, ["one", "two"], .claude, true, nil),
+            (nil, ["other"], nil, false, nil),
+            ("studio", ["studio"], .claude, true, .provider),
+            ("studio", ["studio"], nil, true, .model),
+            ("studio", ["studio"], .claude, true, .draft),
+            ("studio", ["studio", "other"], .claude, true, .host),
+            ("studio", ["studio"], .claude, true, .connection),
+            ("studio", ["studio"], .claude, true, .settings)
+        ]
+        for change in cases {
+            let features = change.pin
+                ? #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1","local-dispatch-provider-receipts-v1"]}"#
+                : #"{"host":"studio","features":["dispatch-model-selection"]}"#
+            ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: features)
+            let url = folder.appendingPathComponent(UUID().uuidString)
+            var calls = 0
+            weak var composer: PoolStore?
+            let hosts = change.hosts.map(dispatchHost)
+            let store = PoolStore(
+                session: session, environment: dispatchEnvironment,
+                allowConnections: false, connectionModeOverride: change.next == .settings ? nil : .local(.defaultLocal),
+                locateRex: { nil },
+                pendingDispatchesURL: url, currentDraftURL: url.appendingPathExtension("draft"),
+                runModelCLI: { args, _, _ in
+                    calls += 1
+                    XCTAssertEqual(args.contains("--request-id"), change.pin)
+                    let store = try XCTUnwrap(composer)
+                    PoolReducer.setHosts(state: &store.state, hosts: hosts)
+                    switch change.next {
+                    case .provider:
+                        store.selectedProvider = .codex
+                    case .model:
+                        store.modelPreference = .init()
+                    case .host:
+                        store.selectHost("other")
+                        store.selectHost("studio")
+                    case .draft:
+                        store.selectHost("other")
+                        store.dispatchPrompt = "next"
+                        store.dispatchPrompt = ""
+                        store.selectHost("studio")
+                    case .connection:
+                        let owner = store.currentDraft
+                        let other = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:17845"))
+                        store.connectionModeOverride = .local(other)
+                        store.dispatchPrompt = "other draft"
+                        store.connectionModeOverride = .local(.defaultLocal)
+                        XCTAssertTrue(store.currentDraft === owner)
+                    case .settings:
+                        let original = store.daemonURLString
+                        store.daemonURLString = "http://127.0.0.1:17845"
+                        XCTAssertNotEqual(store.connectionMode, .local(.defaultLocal))
+                        store.daemonURLString = original
+                        XCTAssertEqual(store.connectionMode, .local(.defaultLocal))
+                    case nil:
+                        break
+                    }
+                    if change.provider == nil { throw NativeModelDispatch.StartError.insideSession }
+                    throw VaporClientError.httpError(statusCode: 422, message: "Refused")
+                })
+            composer = store
+            store.state.selectedHostId = change.target
+            store.modelPreference = .init(choice: .astra)
+            store.selectedProvider = change.provider
+            store.dispatchPrompt = "private"
+            await store.dispatchAndWaitForRefresh()
+            XCTAssertEqual(calls, 1)
+            XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
+            if change.next == .model { XCTAssertEqual(store.modelPreference, .init()) }
+            if change.next == .connection {
+                let disk = CurrentPromptDraft(file: url.appendingPathExtension("draft"))
+                XCTAssertEqual(disk.body.text, "other draft")
+                XCTAssertEqual(store.dispatchPrompt, "other draft")
+                let row = try XCTUnwrap(store.visiblePendingDispatches.first)
+                XCTAssertFalse(store.editFailedDispatch(row.id))
+                store.dispatchPrompt = ""
+            }
+            try assertKeptDraft(store, at: url, host: change.pin ? "studio" : nil,
+                                provider: change.provider, next: change.next == .provider ? .codex : nil)
+        }
+    }
+
+    // spec[verify writing.send.draft-only]
+    func testChangingLocalEndpointWhileSavingCannotConsumeTheNextDraft() async throws {
+        try await checkSaving(.endpoint)
+    }
+
+    // spec[verify writing.send.draft-only]
+    func testSavingOnlyConsumesTheSubmittedProviderChoice() async throws {
+        for change in [WhileSaving.otherHost, .reselected, .newProvider, .sameHost, .returning] {
+            try await checkSaving(change)
+        }
+    }
+
+    private enum WhileSaving { case endpoint, otherHost, reselected, newProvider, sameHost, returning }
+
+    private func checkSaving(_ change: WhileSaving) async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let draft = folder.appendingPathComponent("draft.json")
+        let queue = folder.appendingPathComponent("pending.json")
+        let target = DispatchQueue(label: "test.pending-dispatch")
+        let other = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:17845"))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        ModelDispatchProtocol.reset(meta: 500, write: 500)
+        let store = PoolStore(
+            session: session, environment: dispatchEnvironment,
+            allowConnections: false, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
+            pendingDispatchesURL: queue, pendingWriteTarget: target, currentDraftURL: draft,
+            runModelCLI: { _, _, _ in XCTFail("Preflight did not complete"); return Data() })
+        let owner = store.currentDraft
+        PoolReducer.setHosts(state: &store.state, hosts: ["studio", "other"].map(dispatchHost))
+        store.selectHost("studio")
+        store.selectedProvider = .claude
+        store.dispatchPrompt = "private"
+        let queued = expectation(description: "The prompt entered the queue")
+        withObservationTracking { _ = store.pendingDispatches.pending.count } onChange: { queued.fulfill() }
+        target.suspend()
+        let sending = Task { await store.dispatchTask() }
+        do {
+            defer { target.resume() }
+            await fulfillment(of: [queued], timeout: 3)
+            switch change {
+            case .endpoint:
+                store.connectionModeOverride = .local(other)
+                store.dispatchPrompt = "other draft"
+                store.selectedProvider = .codex
+                XCTAssertTrue(store.currentDraft.flush())
+            case .sameHost:
+                store.selectedProvider = .claude
+            case .otherHost, .reselected, .newProvider, .returning:
+                store.selectHost("other")
+                if change == .reselected { store.selectedProvider = .claude }
+                if change == .newProvider { store.selectedProvider = .codex }
+                if change == .returning { store.selectHost("studio") }
+            }
+        }
+        await sending.value
+        store.flushPendingDispatches()
+        XCTAssertTrue(owner.flush())
+        let expectedText = change == .endpoint ? "other draft" : ""
+        let expectedProvider: ProviderKind?
+        switch change {
+        case .endpoint, .newProvider: expectedProvider = .codex
+        case .reselected, .sameHost: expectedProvider = .claude
+        case .otherHost, .returning: expectedProvider = nil
+        }
+        XCTAssertEqual(CurrentPromptDraft(file: draft).body.text, expectedText, "\(change)")
+        XCTAssertEqual(store.dispatchPrompt, expectedText, "\(change)")
+        XCTAssertEqual(store.selectedProvider, expectedProvider, "\(change)")
+        XCTAssertEqual(ModelDispatchProtocol.requests.map(\.path), change == .endpoint ? [] : ["/v2/meta"])
+        guard let row = store.pendingDispatches.pending.first else { return XCTFail("Lost the queued row after \(change)") }
+        let saved = try XCTUnwrap(PendingDispatchFile.decode(Data(contentsOf: queue))?.first)
+        XCTAssertEqual(saved.id, row.id)
+        XCTAssertEqual(saved.hostId, "studio")
+        XCTAssertEqual(saved.composerText, "private")
+        XCTAssertEqual(saved.provider, .claude)
+        XCTAssertEqual(saved.failureCause, .refused)
+        XCTAssertNil(saved.launchID)
+    }
+
+    private func checkRefusal(features: String, provider: ProviderKind?) async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
         for writing in [false, true] {
             ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: features)
             let path = folder.appendingPathComponent(UUID().uuidString)
@@ -175,8 +503,8 @@ extension ModelPickerTests {
             weak var composer: PoolStore?
             let store = PoolStore(
                 session: session,
-                environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845", "VAPOR_MAC_LOG_PATH": "/dev/null"],
-                allowConnections: false, connectionModeOverride: .local(.defaultLocal),
+                environment: dispatchEnvironment,
+                allowConnections: false, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
                 pendingDispatchesURL: path.appendingPathComponent("pending.json"),
                 currentDraftURL: path.appendingPathComponent("draft.json"),
                 runModelCLI: { args, _, _ in
@@ -187,6 +515,7 @@ extension ModelPickerTests {
                 })
             composer = store
             store.modelPreference = .init(choice: .astra)
+            store.selectedProvider = provider
             store.dispatchPrompt = "unsent prompt"
             await store.dispatchAndWaitForRefresh()
             store.flushPendingDispatches()
@@ -194,9 +523,11 @@ extension ModelPickerTests {
             XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
             XCTAssertEqual(store.dispatchPrompt, writing ? "next prompt" : "unsent prompt")
             XCTAssertEqual(store.modelPreference.choice, .astra)
+            XCTAssertEqual(store.selectedProvider, writing ? nil : provider)
             if writing {
                 let row = try XCTUnwrap(store.pendingDispatches.pending.first)
                 XCTAssertEqual(row.composerText, "unsent prompt")
+                XCTAssertEqual(row.provider, provider)
                 XCTAssertNil(row.launchID)
                 XCTAssertEqual(row.failureCause, .refused)
             } else {
@@ -209,14 +540,20 @@ extension ModelPickerTests {
     // spec[verify writing.send.draft-only]
     // spec[verify ui.action.check-before-repeat]
     func testMissingCLIRecoversOnlyANewLaunchAndPreservesAnEarlierCheck() async throws {
+        try await checkMissingCLI(provider: nil)
+        try await checkMissingCLI(provider: .claude)
+    }
+
+    private func checkMissingCLI(provider: ProviderKind?) async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ModelDispatchProtocol.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let features = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#
-        enum Attempt: CaseIterable { case idle, writing, checking }
+        let features = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1","local-dispatch-provider-receipts-v1"]}"#
+        let other = dispatchHost("other")
+        enum Attempt: CaseIterable { case idle, writing, switching, checking }
         for attempt in Attempt.allCases {
             ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: features)
             let path = folder.appendingPathComponent(UUID().uuidString)
@@ -225,30 +562,37 @@ extension ModelPickerTests {
             weak var composer: PoolStore?
             let store = PoolStore(
                 session: session,
-                environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845", "VAPOR_MAC_LOG_PATH": "/dev/null"],
-                allowConnections: false, connectionModeOverride: .local(.defaultLocal),
+                environment: dispatchEnvironment,
+                allowConnections: false, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
                 pendingDispatchesURL: url,
                 currentDraftURL: path.appendingPathComponent("draft.json"),
                 runModelCLI: { args, bytes, endpoint in
                     let saved = try XCTUnwrap(PendingDispatchFile.decode(Data(contentsOf: url))?.first)
                     let key = try XCTUnwrap(saved.launchID)
+                    XCTAssertEqual(saved.provider, provider)
+                    XCTAssertEqual(args.contains("--provider"), provider != nil)
                     XCTAssertTrue(args.contains(key))
                     XCTAssertEqual(args.contains("--check-receipt"), !keys.isEmpty)
                     keys.append(key)
                     if attempt == .checking, keys.count == 1 { throw NativeModelDispatch.StartError.unconfirmed }
                     if attempt == .writing { composer?.dispatchPrompt = "next" }
+                    if attempt == .switching, let composer {
+                        PoolReducer.setHosts(state: &composer.state, hosts: [other])
+                    }
                     return try await CloudHostLinker.run(executable: path.appendingPathComponent("missing").path,
                                                          arguments: args, input: bytes, endpoint: endpoint,
                                                          timeout: .seconds(1), modelDispatch: true)
                 })
             composer = store
             store.modelPreference = .init(choice: .astra)
+            store.selectedProvider = provider
             store.dispatchPrompt = "original"
             await store.dispatchAndWaitForRefresh()
             XCTAssertEqual(keys.count, 1)
             switch attempt {
             case .idle:
                 XCTAssertEqual(store.dispatchPrompt, "original")
+                XCTAssertEqual(store.selectedProvider, provider)
                 XCTAssertTrue(store.pendingDispatches.isEmpty)
                 XCTAssertNotNil(store.errorMessage)
             case .writing:
@@ -257,6 +601,13 @@ extension ModelPickerTests {
                 XCTAssertEqual(row.failureCause, .refused)
                 XCTAssertEqual(row.composerText, "original")
                 XCTAssertEqual(store.dispatchPrompt, "next")
+            case .switching:
+                let row = try XCTUnwrap(store.pendingDispatches.pending.first)
+                XCTAssertEqual(row.hostId, "studio")
+                XCTAssertEqual(row.provider, provider)
+                XCTAssertEqual(row.failureCause, .refused)
+                XCTAssertNil(row.launchID)
+                XCTAssertTrue(store.dispatchPrompt.isEmpty)
             case .checking:
                 let row = try XCTUnwrap(store.pendingDispatches.pending.first)
                 await store.retryAndWaitForRefresh(row.id)
@@ -272,14 +623,64 @@ extension ModelPickerTests {
         }
     }
 
-    private func receipt(id: String, host: String?) throws -> Data {
-        let task = TaskRecord(id: id, prompt: "launch", title: "fixture", provider: .codex, cwd: "/tmp", project: "demo",
-                              rexSession: "demo", state: .launching, headline: "", createdAtSecs: 1, updatedAtSecs: 1,
-                              hostId: host)
+
+    private func receipt(id: String, host: String?, prompt: String = "launch", block: String? = "pane",
+                         session: String? = nil, origin: TaskOrigin? = nil) throws -> Data {
+        let task = TaskRecord(id: id, prompt: prompt, title: "fixture", provider: .codex, cwd: "/tmp", project: "demo",
+                              rexSession: "demo", rexBlock: block, sessionId: session, state: .launching, headline: "",
+                              createdAtSecs: 1, updatedAtSecs: 1, hostId: host, origin: origin)
         return try JSONEncoder().encode(DispatchResponse(task: task))
     }
 
+    // spec[verify writing.send.reconcile]
+    func testReceiptRequiresTheExactPromptAndALaunchedSession() async throws {
+        let key = String(repeating: "a", count: 32)
+        let prompt = "café\n"
+        let named = DispatchRequest(prompt: prompt, provider: .claude, hostId: "studio")
+        let model = DispatchRequest(prompt: prompt, hostId: "studio", route: .init())
+        let invalid = try [
+            receipt(id: "original", host: "studio", prompt: prompt, block: nil),
+            receipt(id: "original", host: "studio", prompt: "different"),
+            receipt(id: "original", host: "studio", prompt: "cafe\u{301}\n"),
+            receipt(id: "original", host: "studio", prompt: prompt, origin: .terminal),
+            receipt(id: "original", host: "studio", prompt: prompt, origin: .unknown("other")),
+            receipt(id: " original", host: "studio", prompt: prompt),
+            receipt(id: "orig\u{0}inal", host: "studio", prompt: prompt),
+            receipt(id: "original", host: "studio", prompt: prompt, block: "pane\u{a0}"),
+            receipt(id: "original", host: "studio", prompt: prompt, block: "pan\ne"),
+            receipt(id: "original", host: "studio", prompt: prompt, block: nil, session: " wrapper"),
+            receipt(id: "original", host: "studio", prompt: prompt, block: nil, session: "wrap\u{7f}per")
+        ]
+        let attached = try receipt(id: "original", host: "studio", prompt: prompt, block: nil,
+                                   session: "wrapper", origin: .dispatch)
+        for (request, action) in [(named, NativeModelDispatch.Receipt.start(key)), (model, .check(key))] {
+            for (index, data) in invalid.enumerated() {
+                do {
+                    _ = try await NativeModelDispatch.start(request, endpoint: .defaultLocal, receipt: action) { _, _, _ in data }
+                    XCTFail("Accepted invalid launch reply \(index).")
+                } catch { XCTAssertEqual(error as? NativeModelDispatch.StartError, .unconfirmed) }
+            }
+            let result = try await NativeModelDispatch.start(request, endpoint: .defaultLocal, receipt: action) { _, _, _ in attached }
+            XCTAssertEqual(result.task.sessionId, "wrapper")
+            XCTAssertEqual(result.task.provider, .codex)
+        }
+        let oldReply = try receipt(id: "legacy", host: "studio", prompt: prompt, block: nil)
+        let legacy = try await NativeModelDispatch.start(model, endpoint: .defaultLocal) { _, _, _ in oldReply }
+        XCTAssertEqual(legacy.task.id, "legacy")
+    }
+
     func testLostLocalReplySurvivesRestartAndCanOnlyCheckTheSameHost() async throws {
+        try await checkLostReply(provider: nil)
+    }
+
+    // spec[verify writing.send.reconcile]
+    func testLostProviderReplyChecksOnlyTheOriginalLaunchAfterRestart() async throws {
+        for provider in [ProviderKind.claude, .codex, .antigravity] {
+            try await checkLostReply(provider: provider)
+        }
+    }
+
+    private func checkLostReply(provider: ProviderKind?) async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("pending.json")
@@ -287,62 +688,152 @@ extension ModelPickerTests {
         config.protocolClasses = [ModelDispatchProtocol.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        let features = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#
+        let modelFeatures = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#
+        let features = provider == nil ? modelFeatures : #"{"host":"studio","features":[{"name":"local-dispatch-provider-receipts-v1","levels":[1]}]}"#
+        let selection = provider.map { ["--provider", $0 == .antigravity ? "agy" : $0.rawValue] } ?? ["--choice", "astra"]
+        // The current task can have moved to a different provider since its launch.
+        let incomplete = try receipt(id: "unconfirmed", host: "studio", block: nil)
         let success = try receipt(id: "original", host: "studio")
         var calls = [[String]]()
         func makeStore() -> PoolStore {
-            PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845", "VAPOR_MAC_LOG_PATH": "/dev/null"],
-                      allowConnections: false, connectionModeOverride: .local(.defaultLocal), pendingDispatchesURL: url,
+            PoolStore(session: session, environment: dispatchEnvironment,
+                      allowConnections: false, connectionModeOverride: .local(.defaultLocal), locateRex: { nil }, pendingDispatchesURL: url,
                       runModelCLI: { args, bytes, endpoint in
                 let saved = try XCTUnwrap(PendingDispatchFile.decode(Data(contentsOf: url))?.first)
                 let key = try XCTUnwrap(saved.launchID)
                 XCTAssertEqual(key.count, 32)
                 XCTAssertEqual(saved.hostId, "studio")
+                XCTAssertEqual(saved.provider, provider)
+                XCTAssertEqual(saved.route, provider == nil ? .init(choice: .astra) : nil)
                 XCTAssertEqual(endpoint, .defaultLocal)
                 XCTAssertEqual(bytes, Data("launch".utf8))
-                XCTAssertEqual(args, ["dispatch", "--choice", "astra", "--prompt-stdin", "--json",
+                XCTAssertEqual(args, ["dispatch"] + selection + ["--prompt-stdin", "--json",
                                       "--host", "studio", "--request-id", key] + (calls.isEmpty ? [] : ["--check-receipt"]))
                 calls.append(args)
                 switch calls.count {
                 case 1: throw VaporClientError.requestTimedOut(.localDaemon)
                 case 2: throw VaporClientError.httpError(statusCode: 422, message: "Check denied")
+                case 3: return incomplete
                 default: return success
                 }
             })
         }
-        ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: features)
+        ModelDispatchProtocol.reset(meta: 200, write: 0, metadata: features)
         let original = makeStore()
         original.modelPreference = .init(choice: .astra)
+        original.selectedProvider = provider
         original.dispatchPrompt = "launch"
         await original.dispatchAndWaitForRefresh()
         original.flushPendingDispatches()
         let row = try XCTUnwrap(original.pendingDispatches.pending.first)
+        XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
         XCTAssertEqual(row.retryLabel, "Check launch")
         XCTAssertEqual(row.failureCause, .timedOut)
         XCTAssertEqual(original.daemonTimeouts, 1)
         let reopened = makeStore()
-        for meta in [features.replacingOccurrences(of: "studio", with: "another"),
-                     #"{"host":"studio","features":["dispatch-model-selection"]}"#,
-                     #"{"host":"studio","features":[]}"#] {
-            ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: meta)
+        var incompatible = [features.replacingOccurrences(of: "studio", with: "another"),
+                            #"{"host":"studio","features":["dispatch-model-selection"]}"#,
+                            #"{"host":"studio","features":[]}"#]
+        if provider != nil { incompatible.append(modelFeatures) }
+        incompatible.append(#"{"host":"another","features":[]}"#)
+        let responses = incompatible.map { (200, $0) } + [(404, "{}"), (405, "{}")]
+        for (status, meta) in responses {
+            ModelDispatchProtocol.reset(meta: status, write: 500, metadata: meta)
             await reopened.retryAndWaitForRefresh(row.id)
             XCTAssertEqual(calls.count, 1)
             XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
             XCTAssertEqual(reopened.pendingDispatches.pending.first?.launchID, row.launchID)
+            reopened.flushPendingDispatches()
+            let saved = try XCTUnwrap(PendingDispatchFile.decode(Data(contentsOf: url))?.first)
+            XCTAssertEqual(saved.launchID, row.launchID)
+            XCTAssertEqual(saved.hostId, row.hostId)
+            XCTAssertEqual(saved.provider, row.provider)
+            XCTAssertEqual(saved.route, row.route)
         }
-        ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: features)
+        ModelDispatchProtocol.reset(meta: 200, write: 0, metadata: features)
         await reopened.retryAndWaitForRefresh(row.id)
         XCTAssertEqual(calls.count, 2)
         XCTAssertEqual(reopened.pendingDispatches.pending.first?.failureCause, .unconfirmed)
         XCTAssertTrue(reopened.dispatchPrompt.isEmpty)
         await reopened.retryAndWaitForRefresh(row.id)
         XCTAssertEqual(calls.count, 3)
-        XCTAssertEqual(calls[0], Array(calls[2].dropLast()))
+        XCTAssertEqual(reopened.pendingDispatches.pending.first?.launchID, row.launchID)
+        XCTAssertNil(reopened.lastDispatch)
+        await reopened.retryAndWaitForRefresh(row.id)
+        XCTAssertEqual(calls.count, 4)
+        if let first = calls.first, let last = calls.last { XCTAssertEqual(first, Array(last.dropLast())) }
         XCTAssertTrue(reopened.pendingDispatches.isEmpty)
         XCTAssertEqual(reopened.lastDispatch?.session, "studio:original")
+        XCTAssertEqual(reopened.lastDispatch?.row, row.id)
+        XCTAssertEqual(reopened.lastDispatch?.connection, row.connection)
         XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
         reopened.flushPendingDispatches()
         XCTAssertTrue(makeStore().pendingDispatches.isEmpty)
+    }
+
+    // spec[verify naming.compat.features]
+    func testAReportedHostMismatchCannotReceiveThePromptThroughLegacyDispatch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let providers: [ProviderKind?] = [.claude, nil]
+        for (target, other) in [("studio", "another"), ("caf\u{e9}", "cafe\u{301}")] {
+            let metadata = #"{"host":"\#(other)","features":[]}"#
+            for provider in providers {
+                ModelDispatchProtocol.reset(meta: 200, write: 0, metadata: metadata)
+                let path = folder.appendingPathComponent(UUID().uuidString)
+                let store = PoolStore(
+                    session: session,
+                    environment: dispatchEnvironment,
+                    allowConnections: false, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
+                    pendingDispatchesURL: path.appendingPathComponent("pending.json"),
+                    currentDraftURL: path.appendingPathComponent("draft.json"),
+                    runModelCLI: { _, _, _ in XCTFail("The reply named a different Mac"); return Data() })
+                store.state.selectedHostId = target
+                store.selectedProvider = provider
+                store.dispatchPrompt = "private prompt"
+                await store.dispatchAndWaitForRefresh()
+                XCTAssertEqual(ModelDispatchProtocol.requests.map(\.path), ["/v2/meta"])
+                XCTAssertEqual(store.dispatchPrompt, "private prompt")
+                XCTAssertEqual(store.selectedProvider, provider)
+                XCTAssertTrue(store.pendingDispatches.isEmpty)
+            }
+        }
+    }
+
+    // spec[verify naming.compat.no-feature-list]
+    func testAHostWithoutProviderReceiptsGetsOneLegacyWrite() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let cases: [(Int, String?)] = [(200, nil), (200, "studio"), (404, "studio"), (405, "studio")]
+        for (code, target) in cases {
+            let features = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#
+            ModelDispatchProtocol.reset(meta: code, write: 0, metadata: features)
+            let store = PoolStore(
+                session: session,
+                environment: dispatchEnvironment,
+                allowConnections: false, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
+                runModelCLI: { _, _, _ in XCTFail("The host lacks provider receipts"); return Data() })
+            store.state.selectedHostId = target
+            store.selectedProvider = .claude
+            store.dispatchPrompt = "launch"
+            await store.dispatchAndWaitForRefresh()
+            let writes = ModelDispatchProtocol.requests.filter { $0.method == "POST" }
+            XCTAssertEqual(writes.map(\.path), ["/v1/dispatch"])
+            let request = try JSONDecoder().decode(DispatchRequest.self, from: XCTUnwrap(writes.first).body)
+            XCTAssertEqual(request.provider, .claude)
+            XCTAssertEqual(request.hostId, target)
+            XCTAssertNil(request.route)
+            let row = try XCTUnwrap(store.pendingDispatches.pending.first)
+            XCTAssertEqual(row.provider, .claude)
+            XCTAssertNil(row.launchID)
+            XCTAssertEqual(row.failureCause, .timedOut)
+        }
     }
 
     func testAQueuedDraftOnDiskDoesNotProveItsLaunchIDWasSaved() async throws {
@@ -374,8 +865,10 @@ extension ModelPickerTests {
         let route = SessionModelPreference(choice: .astra)
         let cases: [(String, String?)] = [("", "paired-mac"), (" \n", "paired-mac"), ("task", nil), ("task", "other-mac")]
         for (id, host) in cases {
-            let store = PoolStore(session: session, environment: ["VAPOR_MAC_LOG_PATH": "/dev/null"],
-                                  allowConnections: false, connectionModeOverride: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"))
+            let store = PoolStore(session: session, environment: dispatchEnvironment,
+                                  allowConnections: false,
+                                  connectionModeOverride: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"),
+                                  locateRex: { nil })
             store.state.selectedHostId = "paired-mac"
             store.modelPreference = route
             store.dispatchPrompt = "launch"
@@ -416,8 +909,10 @@ extension ModelPickerTests {
         config.protocolClasses = [ModelDispatchProtocol.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        let store = PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845", "VAPOR_MAC_LOG_PATH": "/dev/null"],
-                              allowConnections: false, connectionModeOverride: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"))
+        let store = PoolStore(session: session, environment: dispatchEnvironment,
+                              allowConnections: false,
+                              connectionModeOverride: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"),
+                              locateRex: { nil })
         store.state.selectedHostId = "paired-mac"
         let choice = SessionModelPreference(choice: .astra, ultra: true)
         store.modelPreference = choice

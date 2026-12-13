@@ -88,7 +88,7 @@ final class SessionTableTests: XCTestCase {
         model.filter = "checklist"
         XCTAssertEqual(SessionTableRow.visible(in: store, model: model)?.map(\.name), ["Release checklist"])
         model.filter = ""
-        model.toggleArchive()
+        model.request(.archive, store: store)
         XCTAssertEqual(SessionTableRow.visible(in: store, model: model)?.map(\.id.session), [archived.id])
     }
 

@@ -423,7 +423,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                 model.togglePin(task, store: store)
             }
         case .toggleArchive:
-            model.toggleArchive()
+            model.request(.archive, store: store)
         case .changeDensity(let delta):
             model.density = model.density.stepped(delta)
         case .showForum:
@@ -431,7 +431,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .showPool:
             model.navigate(pane: .pool, store: store)
         case .showExtensions:
-            model.showSettings(.extensions)
+            model.request(.settings(.extensions), store: store)
         case .openSessionMenu:
             if let task = model.selectedTask(store) {
                 model.compactShowsDetail = false
@@ -462,7 +462,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             // The spoken text goes in before the send.
             store.sendPrompt()
         case .escape:
-            if !model.handleEscape() {
+            if !model.handleEscape(store: store) {
                 // Nothing to back out of: let go of whatever field holds the keyboard.
                 window.makeFirstResponder(nil)
             } else if window.firstResponder is NSTextView, !model.isFilterFocused {

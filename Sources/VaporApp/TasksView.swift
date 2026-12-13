@@ -74,6 +74,7 @@ struct TasksView: View {
                     switch item {
                     case .queued(let pending):
                         QueuedDispatchRow(pending: pending, store: store,
+                                          onEditDraft: { store.editFailedDispatch(ifCurrent: pending) },
                                           onSelect: { store.openMainWindow(selecting: pending.id) })
                             .matchedGeometryEffect(id: item.id, in: rowSpace)
                     case .task(let task, _):

@@ -113,11 +113,11 @@ struct MainWindowView: View {
                         model.showsSessionHistory = false
                     }.padding(.top, model.titlebarHeight)
                         .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
-                } else if viewport == .compact {
+                } else if viewport == .compact && !model.isMissionPane {
                     compactLayout
                         .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: store.state.filteredTasks, width: Float(geo.size.width)))
                 } else {
-                    regularLayout(width: geo.size.width)
+                    regularLayout(width: geo.size.width, compactMission: viewport == .compact)
                 }
 
                 VaporMenuOverlayHost(coordinator: overlayCoordinator)
@@ -190,9 +190,11 @@ struct MainWindowView: View {
                                            minimumGrid: Double(MainWindowMetrics.sidebarWidth)))
     }
 
-    private func regularLayout(width: CGFloat) -> some View {
+    /// Keep the Mission editor at the same position in the SwiftUI tree
+    /// across the breakpoint. Only the sidebar, title, and footer change.
+    private func regularLayout(width: CGFloat, compactMission: Bool) -> some View {
         let panel = showsPanel
-        let expanded = store.expandedPrompt && model.pane == .newSession
+        let expanded = compactMission || (store.expandedPrompt && model.pane == .newSession)
         let grid = expanded ? 0 : gridWidth(width)
         return HStack(spacing: 0) {
             if !expanded {
@@ -215,12 +217,12 @@ struct MainWindowView: View {
                 }
 
                 VStack(spacing: 0) {
-                    detailStrip
+                    if compactMission { compactTopStrip } else { detailStrip }
                     VaporHairline(subtle: true)
                     banners
                     detail
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    hintBar
+                    if compactMission { compactModeBar } else { hintBar }
                 }
                 .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: store.state.filteredTasks, width: Float(width - grid)))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -270,9 +272,7 @@ struct MainWindowView: View {
 
             if model.compactShowsDetail || model.pane == .newSession {
                 Button {
-                    model.closePending()
-                    model.compactShowsDetail = false
-                    model.pane = .sessions
+                    model.request(.list(clearSelection: false), store: store)
                 } label: {
                     HStack(spacing: 4) {
                         VaporGlyphIcon(glyph: .chevronLeft, size: 12)
@@ -380,7 +380,7 @@ struct MainWindowView: View {
                 if store.isConnected {
                     AccountsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true)
                 } else {
-                    DaemonRecoveryView(store: store, onShowSettings: { model.showSettings(.general) })
+                    DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
                 }
             }
             .padding(.horizontal, 12)
@@ -404,14 +404,10 @@ struct MainWindowView: View {
                                   needsYou: store.state.filteredTasks.filter(\.needsYou).count,
                                   questions: store.forumSnapshot.unansweredOwnerQuestions.count) { tab in
             switch tab {
-            case .sessions:
-                model.closePending()
-                model.compactShowsDetail = false
-                model.selection = nil
-                model.pane = .sessions
-            case .pool: model.showPool()
-            case .forum: model.showForum()
-            case .settings: model.showSettings()
+            case .sessions: model.request(.list(clearSelection: true), store: store)
+            case .pool: model.request(.pane(.pool), store: store)
+            case .forum: model.request(.pane(.forum), store: store)
+            case .settings: model.request(.pane(.settings), store: store)
             }
         }
     }
@@ -570,7 +566,7 @@ struct MainWindowView: View {
     }
 
     private var offline: some View {
-        DaemonRecoveryView(store: store, onShowSettings: { model.showSettings(.general) })
+        DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
             .frame(maxWidth: 460, alignment: .leading)
             .padding(.horizontal, MainWindowMetrics.detailPadding - VaporTheme.horizontalMargin)
             .padding(.top, 8)
@@ -770,7 +766,7 @@ struct NewSessionView: View {
             }
             Spacer(minLength: 8)
             Button(store.connectionMode.isLocalLoopback ? "Sync harnesses" : "View harnesses") {
-                model.showSettings(.accounts)
+                model.request(.settings(.accounts), store: store)
                 if store.connectionMode.isLocalLoopback {
                     Task { await store.importLocalAccounts() }
                 }

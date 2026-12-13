@@ -100,7 +100,7 @@ final class SessionActivityProjectionTests: XCTestCase {
         store.state.tasks[0] = original[0]
         XCTAssertNil(store.sessionArrangement)
         XCTAssertTrue(model.layout(store).sessions.isEmpty)
-        model.toggleArchive()
+        model.request(.archive, store: store)
         _ = model.layout(store)
         store.state.tasks[0] = row("one", headline: "Hidden")
         XCTAssertNil(store.sessionArrangement)

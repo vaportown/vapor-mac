@@ -3,6 +3,17 @@
 
 import Foundation
 
+extension ProviderKind {
+    /// A provider name from the session list is not necessarily a CLI argument.
+    public var localLaunchArgument: String? {
+        switch self {
+        case .claude, .codex: rawValue
+        case .antigravity: "agy"
+        case .unknown: nil
+        }
+    }
+}
+
 /// A prompt the person sent that the daemon has not answered for yet. It is listed at once
 /// as "Queued" so dispatch feels instant, and turns into the daemon's session in place: the
 /// row keeps its identity, so the list animates one row changing state instead of one row
@@ -70,6 +81,19 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     }
 
     public var retryLabel: String { recovery.rawValue }
+
+    /// A provider choice and a model preference are separate launch requests.
+    public var canTrackLaunch: Bool {
+        guard let provider else { return route != nil }
+        return route == nil && provider.localLaunchArgument != nil &&
+            connection == RelayConnectionMode.local(.defaultLocal).connectionKey
+    }
+
+    /// Disk recovery, the Check launch button, and the CLI require the same request ID and host.
+    public static func isValidLaunchID(_ id: String, on host: String?) -> Bool {
+        guard let host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return id.utf8.count == 32 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
 
     /// A request and its read-only check share one row while waiting on this host.
     public var launchHelp: String? {
@@ -327,7 +351,7 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         guard !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let index = pending.firstIndex(where: { $0.id == id }),
               !pending[index].isFailed, pending[index].launchID == nil,
-              pending[index].route != nil, pending[index].provider == nil,
+              pending[index].canTrackLaunch,
               pending[index].hostId.map({ $0.utf8.elementsEqual(host.utf8) }) ?? true else { return nil }
         if let guess = pending[index].linkedTask, aliases[guess] == id { aliases[guess] = nil }
         pending[index].linkedTask = nil

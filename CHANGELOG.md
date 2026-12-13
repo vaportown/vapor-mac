@@ -2,6 +2,35 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.28
+
+- Recover a failed prompt with Edit draft. If a launch timed out, review the original destination and the risk of a second session before you choose Send again.
+- On iPhone, the keyboard and composer both show Send. VoiceOver explains when you need to finish typing or wait for your Mac.
+- If this Mac loses the reply after you start a session from the harness list, choose Check launch to look up the original request without opening another Rex pane. This requires a host that records launches by provider.
+- Choose Reuse prompt… on an Antigravity session to put its prompt and client back in the composer.
+- Read the current chapter, latest turn, and live activity together when your local host supplies them. Vapor names sessions from the work in each chapter.
+- Find unanswered sends under Prompts to review. Check launch looks up a previous attempt without sending the prompt again.
+- Keep your draft when an attachment or a destination needs attention. Send and Archive keep their labels in compact windows.
+- Start setup from one pair of controls. If you hide the setup card, you can find or add a harness from the list.
+- On iPhone, follow the selected host through connection recovery and see where to go when a list has no results.
+- Vapor Browser 0.9.1 keeps history searches on your Mac unless you choose a web search. During a handoff, Escape closes the link editor and leaves the handoff open.
+- Vapor checks the Mac and profile before it sends a reset, changes routing, or removes a harness.
+- The session menu keeps each extension action on the Mac and conversation that supplied it.
+- Mac setup installs Vapor 0.7.25 so the host can confirm a Rex launch after losing the reply.
+- Open a notification on iPhone to see its session on the Mac that sent it. If that session is unavailable, Vapor keeps the list open.
+- Keep sessions, saved history, and Mission replies separate when two Macs use the same session ID or have similar names.
+- Recover your prompt if the Vapor CLI fails to start. Vapor returns it to an empty composer or keeps it for retry while you write another draft.
+- Keep scrolling while usage changes. Vapor updates the affected harness without converting the whole list to JSON and back.
+- Keep quota warnings separate across Macs. An earned reset that restores the session leaves the next warning available.
+- Scroll a long session grid while agents work. Vapor reuses rows as they enter view and keeps the full grid available for keyboard and assistive navigation.
+- Keep your place in recent prompts as sessions report progress. Vapor recalculates the document height when content changes size and keeps keyboard navigation on the selected row.
+- Scroll General settings from the right edge of the window. Settings keep the same reading width on a wide display.
+- Scroll through the session grid or menu while sessions update. Vapor keeps nearby rows ready and preserves the space for rows outside the window.
+- Open a session menu after scrolling. The menu follows the selected row or the pointer.
+- Drag the scrollbar at the edge of session history, attachments, and saved passages in the Field. The indicator follows your color and contrast settings.
+- Switch Macs while sending a prompt. The reply stays on the Mac you chose, and a failed prompt stays out of the other Mac’s draft.
+- Open, stop, close, or archive a session from its menu. Vapor checks the selected Mac and session before sending the command.
+
 ## 0.14.27
 
 - On iPhone, keep the saved Sessions view if a replacement file is invalid or you leave the app before the import finishes.

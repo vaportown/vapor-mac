@@ -147,6 +147,9 @@ final class PoolStore {
     @ObservationIgnored private let draftScopes = ActiveDraftScopes()
     @ObservationIgnored private let currentDraftURL: URL?
     @ObservationIgnored private var currentDraftMode: RelayConnectionMode?
+    // A different endpoint can save a new draft to the same local file, even if
+    // an editor keeps the original draft alive until its connection returns.
+    @ObservationIgnored private var draftScopeRevision: UInt64 = 0
     var dispatchPrompt: String {
         get { currentDraft.body.text }
         set { currentDraft.edit(text: newValue) }
@@ -162,8 +165,12 @@ final class PoolStore {
     /// A system file chooser is open: the panel must stay up while the person uses it.
     var attachmentChooser: NSOpenPanel?
     var isChoosingFiles: Bool { attachmentChooser != nil }
+    @ObservationIgnored private var providerChoiceRevision: UInt64 = 0
     /// A targeted action such as “New session with this account” retains its provider.
-    var selectedProvider: ProviderKind?
+    var selectedProvider: ProviderKind? {
+        // Choosing the same provider again can start a different draft.
+        didSet { providerChoiceRevision &+= 1 }
+    }
     @ObservationIgnored private let modelDefaults: UserDefaults?
     var modelPreference: SessionModelPreference {
         didSet {
@@ -249,7 +256,7 @@ final class PoolStore {
     // MARK: - Vapor Cloud Relay (`vapor.town`) State
     var useCloudRelay: Bool {
         didSet {
-            if oldValue != useCloudRelay { harnessConnection &+= 1 }
+            if oldValue != useCloudRelay { connectionGeneration &+= 1 }
             if !hasDaemonURLEnvOverride {
                 UserDefaults.standard.set(useCloudRelay, forKey: Self.useCloudRelayKey)
             }
@@ -258,14 +265,14 @@ final class PoolStore {
     }
     var cloudRelayURLString: String {
         didSet {
-            if oldValue != cloudRelayURLString { harnessConnection &+= 1 }
+            if oldValue != cloudRelayURLString { connectionGeneration &+= 1 }
             UserDefaults.standard.set(cloudRelayURLString, forKey: Self.cloudRelayURLKey)
             refreshDraftScope()
         }
     }
     var cloudToken: String? {
         didSet {
-            if oldValue != cloudToken { harnessConnection &+= 1 }
+            if oldValue != cloudToken { connectionGeneration &+= 1 }
             refreshDraftScope()
         }
     }
@@ -439,8 +446,8 @@ final class PoolStore {
 
     var daemonURLString: String {
         didSet {
-            if oldValue != daemonURLString { harnessConnection &+= 1 }
-            reconcileCompletionAlerts()
+            if oldValue != daemonURLString { connectionGeneration &+= 1 }
+            refreshDraftScope()
             if !hasDaemonURLEnvOverride {
                 UserDefaults.standard.set(daemonURLString, forKey: Self.daemonURLKey)
             }
@@ -464,6 +471,8 @@ final class PoolStore {
     var onBadgeChange: (@MainActor (PoolBadgeState) -> Void)?
     /// Opens the main window, optionally on a pane or on one session. Set by the app.
     @ObservationIgnored var onOpenMainWindow: (@MainActor (MainPane?, String?) -> Void)?
+    /// Commands that may require a confirmation in the main window.
+    @ObservationIgnored var onNavigate: (@MainActor (MainWindowModel.Navigation.Destination) -> Void)?
     /// Opens the welcome window, from Settings.
     @ObservationIgnored var onShowOnboarding: (@MainActor () -> Void)?
 
@@ -494,7 +503,7 @@ final class PoolStore {
         didSet {
             if oldValue != connectionModeOverride {
                 focusRequests &+= 1
-                harnessConnection &+= 1
+                connectionGeneration &+= 1
             }
             refreshDraftScope()
         }
@@ -560,13 +569,15 @@ final class PoolStore {
     }
 
     init(session: URLSession? = nil, environment: [String: String]? = nil, openVerificationURL: ((URL) -> Void)? = nil,
-         allowConnections: Bool = true, storeCloudToken: ((String) throws -> Void)? = nil,
+         allowConnections: Bool = true, loadCloudToken: () -> String? = { KeychainTokenStore().load() },
+         storeCloudToken: ((String) throws -> Void)? = nil,
          linkCloudHost: ((String, DaemonEndpoint) async throws -> Void)? = nil,
          clearCloudToken: (() -> Void)? = nil, unlinkCloudHost: ((String, DaemonEndpoint) async throws -> Void)? = nil,
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
          localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil,
-         pendingDispatchesURL: URL? = nil, relaunchDraftURL: URL? = nil, currentDraftURL: URL? = nil,
+         pendingDispatchesURL: URL? = nil, pendingWriteTarget: DispatchQueue? = nil,
+         relaunchDraftURL: URL? = nil, currentDraftURL: URL? = nil,
          appBuild: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
          launchedAt: Date = Date(), notificationDefaults: UserDefaults = .standard,
          notificationDelivery: any SessionNotificationDelivering = NotificationManager.shared,
@@ -594,7 +605,7 @@ final class PoolStore {
 
         self.cloudRelayURLString = defaults.string(forKey: Self.cloudRelayURLKey)
             ?? RelayConnectionMode.defaultCloudRelayURL.absoluteString
-        self.cloudToken = self.hasDaemonURLEnvOverride ? nil : KeychainTokenStore().load()
+        self.cloudToken = allowConnections && !self.hasDaemonURLEnvOverride ? loadCloudToken() : nil
 
         if let envBrowserURL = env["VAPOR_BROWSER_URL"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !envBrowserURL.isEmpty,
@@ -617,7 +628,7 @@ final class PoolStore {
         self.marks = SessionMarksStore(url: marksURL, recorder: self.recorder)
         self.completionAlerts = SessionCompletionAlerts(file: marksURL?.deletingLastPathComponent().appendingPathComponent("session-completions.json"))
         // Like the marks, only the app as a person runs it is given a file for its unsettled prompts.
-        self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder)
+        self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder, target: pendingWriteTarget)
         self.currentDraftURL = currentDraftURL
         self.relaunchDraftURL = relaunchDraftURL
         self.appBuild = appBuild
@@ -733,15 +744,20 @@ final class PoolStore {
         menuHistoryVisit &+= 1
         summaries.update(store: self)
         reconcileCompletionAlerts()
-        guard let currentDraftURL, currentDraftMode != connectionMode else { return }
+        let mode = connectionMode
+        guard currentDraftMode != mode else { return }
+        currentDraftMode = mode
+        draftScopeRevision &+= 1
+        guard let currentDraftURL else { return }
         speechResumeIn = nil
         speech.sendHandled()
         settleAppliedInsertion()
         if let request = speechInsertion { insertWithoutComposer(request) }
         currentDraft.flush()
-        let mode = connectionMode
-        currentDraftMode = mode
-        currentDraft = draftScopes.draft(for: mode) {
+        // Direct endpoints share the local draft file. Keep one live editor for it
+        // so an old writer cannot replace a newer draft. Pairings have separate files.
+        let scope: RelayConnectionMode = mode.isCloudRelay ? mode : .local(.defaultLocal)
+        currentDraft = draftScopes.draft(for: scope) {
             mode.isCloudRelay ? CurrentPromptDraft(paired: mode, root: currentDraftURL.deletingLastPathComponent())
                 : CurrentPromptDraft(file: currentDraftURL)
         }
@@ -964,7 +980,7 @@ final class PoolStore {
 
     func reconnect(preservingNotice: Bool = false) {
         focusRequests &+= 1
-        harnessConnection &+= 1
+        connectionGeneration &+= 1
         if !preservingNotice {
             dismissNotice()
         }
@@ -1006,10 +1022,17 @@ final class PoolStore {
         start()
     }
 
+    func canSelectHost(_ id: String?) -> Bool {
+        guard let id else { return true }
+        return state.hosts.filter { SessionIdentity.same($0.hostId, id) }.count == 1
+    }
+
     func selectHost(_ hostId: String?) {
         if !SessionIdentity.same(state.selectedHostId, hostId) {
+            connectionGeneration &+= 1
             focusRequests &+= 1
             menuHistoryVisit &+= 1
+            draftScopeRevision &+= 1
         }
         PoolReducer.selectHost(state: &state, hostId: hostId)
     }
@@ -1543,13 +1566,13 @@ final class PoolStore {
             createdAtSecs: UInt64(Date().timeIntervalSince1970)
         )
         let save = enqueueForSending(pending)
-        guard await finishSaving(save) else { return }
+        guard let saved = await finishSaving(save) else { return }
         guard connectionMode == save.mode else {
             pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
             return
         }
         recorder.record(level: .info, event: "dispatch_queued", detail: "row=\(pending.id)")
-        await send(pending)
+        await send(pending, mayRestoreDraft: saved.mayRestoreDraft)
     }
 
     struct QueuedDraft {
@@ -1558,33 +1581,45 @@ final class PoolStore {
         fileprivate let revision: UInt64
         fileprivate let mode: RelayConnectionMode
         fileprivate let menuVisit: UInt64
+        fileprivate let scope: UInt64
+        fileprivate let choice: UInt64
+        fileprivate let preference: SessionModelPreference
+    }
+
+    struct SavedDraft {
+        let mayRestoreDraft: Bool
     }
 
     func enqueueForSending(_ pending: PendingDispatch) -> QueuedDraft {
         let save = QueuedDraft(pending: pending, owner: currentDraft, revision: currentDraft.revision,
-                               mode: connectionMode, menuVisit: menuHistoryVisit)
+                               mode: connectionMode, menuVisit: menuHistoryVisit, scope: draftScopeRevision,
+                               choice: providerChoiceRevision, preference: modelPreference)
         pendingDispatches.enqueue(pending)
         return save
     }
 
-    func finishSaving(_ save: QueuedDraft) async -> Bool {
+    func finishSaving(_ save: QueuedDraft) async -> SavedDraft? {
         let pending = save.pending
         guard await dispatchFile.containsSavedRow(pending) else {
             pendingDispatches.remove(pending.id)
             errorMessage = "Vapor could not save your prompt for sending. It remains in the composer."
-            return false
+            return nil
         }
-        // SwiftUI can show the queued row before the write finishes. Only a saved
-        // handoff that consumes this draft can dismiss the history it came from.
-        if !save.owner.hasMarkedText, save.owner.consume(revision: save.revision), currentDraft === save.owner {
-            selectedProvider = nil
+        // Saving a prompt can overlap an edit, another provider choice, or a
+        // return to the same Mac. Only consume the draft we captured.
+        let consumed = !save.owner.hasMarkedText && save.owner.consume(revision: save.revision)
+            && currentDraft === save.owner
+        let submittedChoice = consumed && providerChoiceRevision == save.choice
+            && selectedProvider == pending.provider && modelPreference == save.preference
+        if submittedChoice { selectedProvider = nil }
+        if consumed {
             if browsingPromptHistory, menuHistoryVisit == save.menuVisit, composerIsIdle,
                connectionMode == save.mode, SessionIdentity.same(dispatchHost, pending.hostId),
                visiblePendingDispatches.contains(where: { $0.id == pending.id }) {
                 browsingPromptHistory = false
             }
         }
-        return true
+        return SavedDraft(mayRestoreDraft: submittedChoice && draftScopeRevision == save.scope)
     }
 
     /// A button for one attempt must never act on a different attempt. A row
@@ -1594,7 +1629,7 @@ final class PoolStore {
         guard row.connection == connectionMode.connectionKey, visiblePendingDispatches.contains(row),
               let pending = pendingDispatches.requeue(row.id, nowSecs: UInt64(Date().timeIntervalSince1970),
                                                       knownSessions: listedSessions(withPrompt: row.prompt)) else { return }
-        await send(pending)
+        await send(pending, mayRestoreDraft: selectedProvider == nil)
     }
 
     /// A recording owns the composer before the first word arrives. A late refusal and
@@ -1609,6 +1644,16 @@ final class PoolStore {
 
     var canFollowDispatchedSession: Bool {
         composerIsIdle && pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).isEmpty
+    }
+
+    @discardableResult
+    func editFailedDispatch(ifCurrent attempt: PendingDispatch) -> Bool {
+        guard let row = visiblePendingDispatches.first(where: { SessionIdentity.same($0.id, attempt.id) }),
+              row == attempt, SessionIdentity.same(row.connection, attempt.connection),
+              SessionIdentity.same(row.hostId, attempt.hostId),
+              row.prompt.utf8.elementsEqual(attempt.prompt.utf8),
+              row.composerText.utf8.elementsEqual(attempt.composerText.utf8) else { return false }
+        return editFailedDispatch(row.id)
     }
 
     /// Moves a failed prompt back into the empty composer and takes its row off the list.
@@ -1631,8 +1676,31 @@ final class PoolStore {
         pendingDispatches.remove(id)
     }
 
-    private func send(_ pending: PendingDispatch) async {
+    private func send(_ pending: PendingDispatch, mayRestoreDraft: Bool) async {
         let destination = client
+        let scope = draftScopeRevision
+        let choice = providerChoiceRevision
+        let revision = currentDraft.revision
+        let preference = modelPreference
+
+        // The all-hosts list can show a refused prompt for another Mac. Only an
+        // explicit Edit may move it to a different destination or a newer draft.
+        // spec[impl writing.send.draft-only]
+        let restoreDraft = { [self, weak owner = currentDraft] (message: String) in
+            guard mayRestoreDraft, owner === currentDraft, draftScopeRevision == scope,
+                  currentDraft.revision == revision, providerChoiceRevision == choice,
+                  selectedProvider == nil, modelPreference == preference,
+                  destination.mode == connectionMode,
+                  let row = pendingDispatches.pending.first(where: { $0.id == pending.id }) else { return }
+            if let host = dispatchHost {
+                // Starting a receipted launch can bind a previously unspecified host.
+                guard SessionIdentity.same(host, row.hostId) else { return }
+            } else {
+                guard pending.hostId == nil, state.hosts.isEmpty else { return }
+            }
+            if editFailedDispatch(pending.id) { errorMessage = message }
+        }
+
         let start = Date()
         var receipt: NativeModelDispatch.Receipt?
         let checking = pending.launchID != nil
@@ -1640,7 +1708,7 @@ final class PoolStore {
             if checking {
                 guard case .local(let endpoint) = destination.mode, endpoint == .defaultLocal,
                       pending.connection == destination.mode.connectionKey, pending.hostId != nil,
-                      pending.provider == nil, pending.route != nil else { throw NativeModelDispatch.StartError.unconfirmed }
+                      pending.canTrackLaunch else { throw NativeModelDispatch.StartError.unconfirmed }
             }
             var target = pending.hostId
             if !pending.attachments.isEmpty, destination.mode.isCloudRelay {
@@ -1659,24 +1727,29 @@ final class PoolStore {
                     // or, with a new draft already in the composer, keep it as a failed row.
                     let message = "Attachments are files on this Mac. Choose this Mac in the Mac picker to send them, or remove them."
                     pendingDispatches.fail(pending.id, message: message)
-                    if editFailedDispatch(pending.id) { errorMessage = message }
+                    restoreDraft(message)
                     return
                 }
                 target = thisMac
             }
             var route: SessionModelPreference?
-            if let selected = pending.route {
+            if pending.route != nil || pending.provider != nil {
                 do {
-                    let plan = try await destination.prepareDispatch(selected, hostId: target)
-                    route = plan.route
+                    let receiptHost: String?
+                    if let selected = pending.route {
+                        (route, receiptHost) = try await destination.prepareDispatch(selected, hostId: target)
+                    } else {
+                        receiptHost = try await destination.providerReceiptHost(hostId: target)
+                        if receiptHost != nil, !pending.canTrackLaunch { throw VaporClientError.invalidResponse }
+                    }
                     guard destination.mode == connectionMode, !Task.isCancelled else { throw CancellationError() }
                     if let id = pending.launchID {
                         guard pendingDispatches.hasQueuedLaunch(pending.id, launchID: id) else { throw CancellationError() }
-                        guard let host = plan.receiptHost, let target, host.utf8.elementsEqual(target.utf8) else {
+                        guard let host = receiptHost, let target, host.utf8.elementsEqual(target.utf8) else {
                             throw NativeModelDispatch.StartError.unconfirmed
                         }
                         receipt = .check(id)
-                    } else if let host = plan.receiptHost {
+                    } else if let host = receiptHost {
                         guard let row = pendingDispatches.beginLaunch(pending.id, on: host),
                               let id = row.launchID else { throw CancellationError() }
                         guard await dispatchFile.containsSavedRow(row) else {
@@ -1699,7 +1772,7 @@ final class PoolStore {
                         return
                     }
                     pendingDispatches.fail(pending.id, message: error.localizedDescription, cause: .refused)
-                    if destination.mode == connectionMode, editFailedDispatch(pending.id) { errorMessage = error.localizedDescription }
+                    restoreDraft(error.localizedDescription)
                     return
                 }
             }
@@ -1712,8 +1785,8 @@ final class PoolStore {
                 route: route
             )
             let resp: DispatchResponse
-            if let route, case .local(let endpoint) = destination.mode {
-                resp = try await NativeModelDispatch.start(req, route: route, endpoint: endpoint,
+            if case .local(let endpoint) = destination.mode, route != nil || receipt != nil {
+                resp = try await NativeModelDispatch.start(req, endpoint: endpoint,
                                                            receipt: receipt, run: runModelCLI)
             } else {
                 guard receipt == nil && !checking else { throw NativeModelDispatch.StartError.unconfirmed }
@@ -1804,12 +1877,12 @@ final class PoolStore {
             }
             let cause = Self.dispatchFailureCause(error)
             pendingDispatches.fail(pending.id, message: message, cause: cause, tasks: state.tasks)
-            if pending.route != nil {
+            if pending.route != nil || receipt != nil {
                 switch error {
                 case is CloudHostLinker.ModelCLIUnavailable, NativeModelDispatch.StartError.insideSession,
                      VaporClientError.httpError(422, _):
                     // No session started. Return the prompt only if the composer is free.
-                    if editFailedDispatch(pending.id) { errorMessage = message }
+                    restoreDraft(message)
                 default:
                     break
                 }
@@ -2493,13 +2566,13 @@ final class PoolStore {
 
     /// A reply for the previous connection can arrive after the person switches back.
     /// An automatic socket retry during a local reset repair keeps the same connection.
-    @ObservationIgnored private var harnessConnection: UInt64 = 0
+    @ObservationIgnored private(set) var connectionGeneration: UInt64 = 0
 
     func harnessReplyCheck(_ selection: HarnessSelection?) -> @MainActor () -> Bool {
-        let generation = harnessConnection
+        let generation = connectionGeneration
         let mode = connectionMode
         return { [weak self] in
-            guard let self, !Task.isCancelled, self.harnessConnection == generation,
+            guard let self, !Task.isCancelled, self.connectionGeneration == generation,
                   self.connectionMode == mode else { return false }
             return selection?.current(in: self.state, mode: mode) ?? true
         }

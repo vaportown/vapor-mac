@@ -61,6 +61,52 @@ final class HarnessReplyTests: XCTestCase {
         return (store, session, AccountActionTarget(row: row, origin: relay, hosts: []))
     }
 
+    // spec[verify ui.action.primary]
+    func testSwitchingMacWaitsForPermissionToLeaveTheEditor() throws {
+        enum Action: CaseIterable { case page, host, account }
+        enum Outcome: CaseIterable { case discard, keep, gone }
+        for action in Action.allCases {
+            for outcome in Outcome.allCases {
+                let (store, session, _) = fixture()
+                defer { session.invalidateAndCancel() }
+                store.state.hosts = ["laptop", "studio"].map {
+                    HostSummary(hostId: $0, name: $0, online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+                }
+                let start: String? = action == .account ? nil : "laptop"
+                store.selectHost(start)
+                store.selectedProvider = .codex
+                let model = MainWindowModel(defaults: nil)
+                model.hasMissionInput = true
+                model.showsMissions = true
+                let url = try XCTUnwrap(URL(string: "vapor://workspace/page?id=forum&plugin_id=%40vapor%2Fforum&host_id=studio"))
+                let handoff = WorkspacePageHandoff(link: try XCTUnwrap(WorkspacePageLink(url)), mode: relay)
+                switch action {
+                case .page: model.request(.page(handoff), store: store)
+                case .host: model.request(.host("studio"), store: store)
+                case .account:
+                    let target = AccountActionTarget(row: store.state.accounts[0], origin: relay, hosts: store.state.hosts)
+                    model.request(.compose(target), store: store)
+                }
+                XCTAssertEqual(store.state.selectedHostId, start)
+                XCTAssertNil(store.workspacePageHandoff)
+                XCTAssertEqual(store.selectedProvider, .codex)
+                let request = try XCTUnwrap(model.pendingNavigation)
+                if outcome == .keep { model.pendingNavigation = nil }
+                if outcome == .gone {
+                    if action == .account { store.state.accounts = [] } else { store.state.hosts.removeLast() }
+                }
+                model.leaveMission(request, store: store)
+                XCTAssertEqual(store.state.selectedHostId, outcome == .discard ? "studio" : start)
+                XCTAssertEqual(store.workspacePageHandoff, outcome == .discard && action == .page ? handoff : nil)
+                XCTAssertEqual(store.selectedProvider, outcome == .discard && action == .account ? .claude : .codex)
+                XCTAssertEqual(model.hasMissionInput, outcome != .discard)
+                if outcome != .discard { XCTAssertTrue(model.showsMissions) }
+                if outcome == .discard && action == .page { XCTAssertEqual(model.pane, .forum) }
+                if outcome == .discard && action == .account { XCTAssertEqual(model.pane, .newSession) }
+            }
+        }
+    }
+
     // spec[verify ui.action.primary] spec[verify vapor-pro.enforce.server]
     func testHoldPaymentErrorCannotDisconnectTheNewLocalPool() async throws {
         let (store, session, target) = fixture()

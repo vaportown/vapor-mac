@@ -328,11 +328,7 @@ struct AccountsSection: View {
                             menuItems.append(VaporMenuItem(id: "compose.\(account.hostIdentity)",
                                 title: "New \(account.provider.displayName) session", subtitle: "Vapor picks an eligible harness.",
                                 glyph: .play, action: {
-                                    guard let current = target.current(in: store.state, mode: store.connectionMode),
-                                          current.readiness.isReady else { return }
-                                    store.selectedProvider = current.provider
-                                    if store.connectionMode.isCloudRelay, let host = target.hostID { store.selectHost(host) }
-                                    store.openMainWindow(pane: .newSession)
+                                    store.onNavigate?(.compose(target))
                                 }))
                         }
                         let isWeeklyExhausted = (account.usage?.weekly?.used ?? 0) >= 9_800

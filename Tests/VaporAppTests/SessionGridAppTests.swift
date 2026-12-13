@@ -134,7 +134,7 @@ final class SessionGridAppTests: XCTestCase {
         // The store models the confirmed host reply used by the menu's archive view.
         s.marks.archive(task)
         XCTAssertTrue(s.state.tasks.contains { $0.id == "grid-0" }, "archive keeps the session")
-        model.toggleArchive()
+        model.request(.archive, store: s)
         XCTAssertEqual(model.layout(s).archived.map(\.id), ["grid-0"])
         XCTAssertEqual(GridMenu.items(task: task, store: s, model: model, section: .archived).map(\.title), ["Unarchive"])
     }
@@ -154,7 +154,7 @@ final class SessionGridAppTests: XCTestCase {
         XCTAssertEqual(model.selection, task.hostIdentity)
         XCTAssertTrue(model.compactShowsDetail)
         s.marks.archive(task)
-        model.toggleArchive()
+        model.request(.archive, store: s)
         XCTAssertFalse(model.compactShowsDetail)
         let archive = GridMenu.assistiveItems(task: task, store: s, model: model, section: .archived, edges: nil)
         XCTAssertEqual(archive.map(\.title), ["Open", "Unarchive"])
@@ -429,7 +429,7 @@ final class SessionGridAppTests: XCTestCase {
         XCTAssertTrue(model.compactShowsDetail)
         XCTAssertEqual(model.panelFocusRequest, .pending("dispatch-a"))
         XCTAssertNil(model.selectedTask(s))
-        XCTAssertTrue(model.handleEscape())
+        XCTAssertTrue(model.handleEscape(store: s))
         XCTAssertFalse(model.compactShowsDetail)
         XCTAssertFalse(model.showsInitialComposer(s, compact: true))
         XCTAssertEqual(s.dispatchPrompt, "A different draft")
@@ -456,7 +456,7 @@ final class SessionGridAppTests: XCTestCase {
             XCTAssertEqual(model.compactShowsDetail, compact)
             XCTAssertEqual(model.panelTask(s)?.hostIdentity, selected.hostIdentity)
             XCTAssertEqual(model.panelFocusRequest, .session(selected.hostIdentity))
-            XCTAssertTrue(model.handleEscape())
+            XCTAssertTrue(model.handleEscape(store: s))
             XCTAssertNil(model.panelSelection)
             XCTAssertNil(model.panelFocusRequest)
         }
@@ -568,6 +568,153 @@ final class SessionGridAppTests: XCTestCase {
         XCTAssertEqual(model.pane, .settings)
     }
 
+    func testDiscardTargetsTheSessionThatReplacedTheQueuedRow() throws {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        let task = try XCTUnwrap(model.drawn(s).first)
+        for resolves in [false, true] {
+            var ledger = PendingDispatchLedger()
+            ledger.enqueue(PendingDispatch(id: "dispatch-open", prompt: task.prompt, composerText: task.prompt,
+                                           project: nil, provider: task.provider, hostId: nil,
+                                           connection: s.connectionMode.connectionKey, createdAtSecs: 1_765_000_000))
+            s.pendingDispatches = ledger
+            model.showsMissions = true
+            model.hasMissionInput = true
+            model.navigate(selecting: "dispatch-open", store: s)
+            let request = try XCTUnwrap(model.pendingNavigation)
+            if resolves {
+                ledger.resolve("dispatch-open", with: task)
+                s.pendingDispatches = ledger
+            } else {
+                s.pendingDispatches = PendingDispatchLedger()
+            }
+            model.leaveMission(request, store: s)
+            XCTAssertEqual(model.showsMissions, !resolves)
+            XCTAssertEqual(model.hasMissionInput, !resolves)
+            XCTAssertEqual(model.selection, resolves ? task.hostIdentity : nil)
+            XCTAssertEqual(model.panelTask(s)?.hostIdentity, resolves ? task.hostIdentity : nil)
+            XCTAssertNil(model.pendingSelection)
+        }
+    }
+
+    func testDiscardExpiresAfterReconnectingToTheSameMac() throws {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        model.showsMissions = true
+        model.hasMissionInput = true
+        model.navigate(pane: .settings, store: s)
+        let request = try XCTUnwrap(model.pendingNavigation)
+        let original = s.connectionModeOverride
+        s.connectionModeOverride = .local(.defaultLocal)
+        s.connectionModeOverride = original
+        model.leaveMission(request, store: s)
+        XCTAssertTrue(model.showsMissions)
+        model.navigate(pane: .settings, store: s)
+        let next = try XCTUnwrap(model.pendingNavigation)
+        s.selectHost("another")
+        s.selectHost(nil)
+        model.leaveMission(next, store: s)
+        XCTAssertTrue(model.showsMissions)
+        XCTAssertTrue(model.hasMissionInput)
+        XCTAssertNil(model.pendingNavigation)
+    }
+
+    func testAReplacedWrapperCannotAcceptDiscardedEdits() throws {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        let task = ArchiveFixture.session()
+        s.state.tasks = [task]
+        model.showsMissions = true
+        model.hasMissionInput = true
+        model.navigate(selecting: task.hostIdentity, store: s)
+        let request = try XCTUnwrap(model.pendingNavigation)
+        s.state.tasks = [ArchiveFixture.session("replacement")]
+        model.leaveMission(request, store: s)
+        XCTAssertTrue(model.showsMissions)
+        XCTAssertTrue(model.hasMissionInput)
+        XCTAssertNil(model.selection)
+    }
+
+    func testGridAndReuseDoNotBypassUnsentMissionText() throws {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        let task = try XCTUnwrap(model.drawn(s).first)
+        s.dispatchPrompt = "Keep my draft"
+        model.showsMissions = true
+        model.hasMissionInput = true
+        GridMenu.open(task, store: s, model: model)
+        XCTAssertNotNil(model.pendingNavigation)
+        XCTAssertNil(model.selection)
+        model.pendingNavigation = nil
+        SessionActions.dispatchAgain(task, store: s, model: model)
+        XCTAssertEqual(s.dispatchPrompt, "Keep my draft")
+        XCTAssertTrue(model.hasMissionInput)
+        model.leaveMission(try XCTUnwrap(model.pendingNavigation), store: s)
+        XCTAssertFalse(model.hasMissionInput)
+        XCTAssertEqual(model.pane, .newSession)
+        XCTAssertNotEqual(s.dispatchPrompt, "Keep my draft")
+    }
+
+    // spec[verify writing.send.draft-only] spec[verify ui.action.primary]
+    func testFailedRowEditsWaitForConsentAndTheSameAttempt() throws {
+        enum Change: CaseIterable { case none, keep, typing, gone, replaced, retried }
+        for change in Change.allCases {
+            let s = store(0)
+            let model = MainWindowModel(defaults: nil)
+            model.showsMissions = true
+            model.hasMissionInput = true
+            let row = PendingDispatch(id: "dispatch-open", prompt: "café", composerText: "café", project: nil,
+                                      provider: .codex, hostId: nil, connection: s.connectionMode.connectionKey,
+                                      createdAtSecs: s.nowSecs, phase: .failed("Offline", .unreachable))
+            s.pendingDispatches.enqueue(row)
+            model.request(.editFailed(row), store: s)
+            let request = try XCTUnwrap(model.pendingNavigation)
+            XCTAssertTrue(s.dispatchPrompt.isEmpty)
+            XCTAssertEqual(s.visiblePendingDispatches, [row])
+            XCTAssertTrue(model.hasMissionInput)
+            switch change {
+            case .none: break
+            case .keep: model.pendingNavigation = nil
+            case .typing: s.dispatchPrompt = "Something else"
+            case .gone: s.pendingDispatches.remove(row.id)
+            case .replaced:
+                s.pendingDispatches.remove(row.id)
+                s.pendingDispatches.enqueue(PendingDispatch(id: row.id, prompt: row.prompt, composerText: "cafe\u{301}",
+                    project: nil, provider: .codex, hostId: nil, connection: row.connection,
+                    createdAtSecs: s.nowSecs, phase: row.phase))
+            case .retried: _ = s.pendingDispatches.requeue(row.id, nowSecs: s.nowSecs + 1, knownSessions: [])
+            }
+            let before = s.visiblePendingDispatches
+            let focus = s.promptFocusRequest
+            model.leaveMission(request, store: s)
+            XCTAssertEqual(model.hasMissionInput, change != .none)
+            XCTAssertEqual(model.showsMissions, change != .none)
+            XCTAssertEqual(model.pane, change == .none ? .newSession : .sessions)
+            XCTAssertEqual(s.promptFocusRequest, focus + (change == .none ? 1 : 0))
+            if change == .none {
+                XCTAssertEqual(s.dispatchPrompt, row.composerText)
+                XCTAssertEqual(s.selectedProvider, .codex)
+            } else {
+                XCTAssertEqual(s.dispatchPrompt, change == .typing ? "Something else" : "")
+                XCTAssertEqual(s.visiblePendingDispatches, before)
+            }
+        }
+    }
+
+    // spec[verify session.archive.list]
+    func testShowArchivedWaitsForMissionConfirmation() throws {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        model.showsMissions = true
+        model.hasMissionInput = true
+        model.request(.archive, store: s)
+        XCTAssertTrue(model.showsMissions)
+        XCTAssertFalse(model.showsArchive)
+        model.leaveMission(try XCTUnwrap(model.pendingNavigation), store: s)
+        XCTAssertFalse(model.showsMissions)
+        XCTAssertTrue(model.showsArchive)
+    }
+
     func testMenuOpensPendingPromptsAndSettingsOverTheWorkspace() throws {
         let s = store()
         var ledger = PendingDispatchLedger()
@@ -604,7 +751,7 @@ final class SessionGridAppTests: XCTestCase {
         for compact in [false, true] {
             let model = MainWindowModel(defaults: nil)
             model.compactLayout = compact
-            model.toggleArchive()
+            model.request(.archive, store: s)
             XCTAssertTrue(model.drawnPending(s).isEmpty)
             model.selectPending(pending.id, pushCompactDetail: true)
             XCTAssertFalse(model.showsArchive)

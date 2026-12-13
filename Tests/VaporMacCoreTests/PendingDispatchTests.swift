@@ -151,6 +151,55 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertEqual(PendingDispatchFile.decode(try PendingDispatchFile.encode([check])), [sent])
     }
 
+    // spec[verify writing.send.reconcile]
+    func testProviderReceiptSurvivesRestartAndNeverAdoptsAnIdenticalPrompt() throws {
+        let connection = RelayConnectionMode.local(.defaultLocal).connectionKey
+        let row = PendingDispatch(id: "dispatch-local", prompt: "same", composerText: "draft", project: "vapor",
+                                  provider: .claude, hostId: nil, connection: connection,
+                                  knownSessions: [], createdAtSecs: 1000)
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(row)
+        let submitted = try XCTUnwrap(ledger.beginLaunch(row.id, on: "studio"))
+        let id = try XCTUnwrap(submitted.launchID)
+        let data = try PendingDispatchFile.encode([submitted])
+        // A reader that knows only model receipts can keep the row, but it must
+        // never offer an Auto launch or check it on the default connection.
+        let document = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try XCTUnwrap(document["rows"] as? [[String: Any]])
+        let archived = try XCTUnwrap(rows.first)
+        XCTAssertNil(archived["provider"])
+        XCTAssertEqual((archived["route"] as? [String: Any])?["choice"] as? String, "auto")
+        XCTAssertTrue((archived["connection"] as? String)?.hasPrefix(RelayConnectionMode.localKeyPrefix) == true)
+        XCTAssertNotEqual(archived["connection"] as? String, connection)
+        let restored = try XCTUnwrap(PendingDispatchFile.decode(data))
+        XCTAssertEqual(restored, [submitted])
+        var reopened = PendingDispatchLedger()
+        reopened.restore(restored, interruptedMessage: "closed")
+        reopened.reconcile(tasks: [task("other", prompt: "same", host: "studio")],
+                           scope: .init(connection: connection, hostCount: 1, sessionsCurrent: true))
+        let check = try XCTUnwrap(reopened.requeue(row.id, nowSecs: 3000))
+        XCTAssertEqual(check.launchID, id)
+        XCTAssertEqual(check.hostId, "studio")
+        XCTAssertEqual(check.provider, .claude)
+        XCTAssertNil(check.route)
+        XCTAssertNil(reopened.beginLaunch(row.id, on: "studio"))
+        reopened.releaseUnsentLaunch(row.id, launchID: id)
+        let unsent = try XCTUnwrap(PendingDispatchFile.decode(PendingDispatchFile.encode(reopened.unsettled))?.first)
+        XCTAssertEqual(unsent.provider, .claude)
+        XCTAssertEqual(unsent.connection, connection)
+        XCTAssertNil(unsent.launchID)
+    }
+
+    // spec[verify writing.send.reconcile]
+    func testProviderReceiptDoesNotClaimAnEndpointQueue() throws {
+        // URLComponents can percent-decode ':' and '#' into the endpoint's host.
+        let connection = "local:http://127.0.0.1:7845#provider=claude"
+        let row = PendingDispatch(id: "dispatch-other", prompt: "keep", composerText: "keep", project: nil,
+                                  provider: .claude, hostId: nil, connection: connection,
+                                  knownSessions: [], createdAtSecs: 1000)
+        XCTAssertEqual(PendingDispatchFile.decode(try PendingDispatchFile.encode([row])), [row])
+    }
+
     func testEnqueueListsNewestFirstAndShowsQueued() {
         var ledger = PendingDispatchLedger()
         ledger.enqueue(queued("first", at: 1))
