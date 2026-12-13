@@ -1,0 +1,2 @@
+- Open a notification on iPhone to see its session on the Mac that sent it. If that session is unavailable, Vapor keeps the list open.
+- Keep sessions, saved history, and Mission replies separate when two Macs use the same session ID or have similar names.

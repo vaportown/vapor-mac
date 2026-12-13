@@ -153,11 +153,11 @@ public struct VaporHostFilterBar: View {
                     onSelect(nil)
                 }
 
-                ForEach(hosts) { host in
+                ForEach(hosts, id: \.identityKey) { host in
                     filterPill(
                         title: host.name,
                         online: host.online,
-                        isSelected: selectedHostId == host.hostId
+                        isSelected: SessionIdentity.same(selectedHostId, host.hostId)
                     ) {
                         onSelect(host.hostId)
                     }

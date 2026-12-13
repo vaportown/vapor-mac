@@ -318,10 +318,10 @@ public enum MissionWire {
 
     public static func validate(_ page: MissionPage, host: String?, after: String?, limit: Int = pageSize) throws {
         let ids = page.missions.map(\.id)
-        guard !page.host.isEmpty, host == nil || page.host == host, ids.count <= limit,
+        guard !page.host.isEmpty, host == nil || SessionIdentity.same(page.host, host), ids.count <= limit,
               Set(ids).count == ids.count, ids == ids.sorted(), ids.allSatisfy(accepts),
               after.map({ cursor in ids.allSatisfy { $0 > cursor } }) ?? true,
-              page.missions.allSatisfy({ $0.host == page.host }) else { throw VaporClientError.invalidResponse }
+              page.missions.allSatisfy({ SessionIdentity.same($0.host, page.host) }) else { throw VaporClientError.invalidResponse }
     }
 }
 
@@ -361,7 +361,7 @@ extension VaporClient {
 
     private func missionResult(_ data: Data, host: String, id: String) throws -> VaporMission {
         let mission = try MissionWire.decode(VaporMission.self, from: data)
-        guard mission.host == host, mission.id == id else { throw VaporClientError.invalidResponse }
+        guard SessionIdentity.same(mission.host, host), mission.id == id else { throw VaporClientError.invalidResponse }
         return mission
     }
 
@@ -390,7 +390,7 @@ extension VaporClient {
         guard MissionWire.accepts(id: id) else { throw VaporClientError.invalidURL }
         let data = try await missionData("/v1/fuel-pools/\(id)", host: host)
         let pool = try MissionWire.decode(MissionFuelPool.self, from: data)
-        guard pool.id == id, pool.host == host, pool.revision > 0, pool.dailyMicrofuel >= 0,
+        guard pool.id == id, SessionIdentity.same(pool.host, host), pool.revision > 0, pool.dailyMicrofuel >= 0,
               pool.weights.count <= 128, pool.weights.allSatisfy({ MissionWire.accepts(id: $0.key) && $0.value > 0 })
         else { throw VaporClientError.invalidResponse }
         return pool
@@ -401,7 +401,7 @@ extension VaporClient {
         let (data, limit) = try await missionPageData("/v1/missions/\(mission)/passes", host: host, after: after)
         var page = try MissionWire.decode(MissionPassPage.self, from: data)
         let ids = page.passes.map(\.id)
-        guard page.host == host, ids.count <= limit, Set(ids).count == ids.count, ids.allSatisfy(MissionWire.accepts),
+        guard SessionIdentity.same(page.host, host), ids.count <= limit, Set(ids).count == ids.count, ids.allSatisfy(MissionWire.accepts),
               page.passes.allSatisfy({ $0.missionId == mission && $0.id != after }) else { throw VaporClientError.invalidResponse }
         page.nextCursor = try page.continuation.next(ids: ids, limit: limit)
         return page
@@ -413,7 +413,7 @@ extension VaporClient {
         let data = try await missionData(path, host: host, query: [URLQueryItem(name: "project", value: project)])
         // Forum uses its own explicit wire keys.
         let reply = try JSONDecoder().decode(Reply.self, from: data)
-        guard reply.host == host, reply.question.id == id, reply.question.project == project else { throw VaporClientError.invalidResponse }
+        guard SessionIdentity.same(reply.host, host), SessionIdentity.same(reply.question.id, id), SessionIdentity.same(reply.question.project, project) else { throw VaporClientError.invalidResponse }
         return reply.question
     }
 
@@ -421,7 +421,7 @@ extension VaporClient {
         struct Reply: Decodable { let host: String; let preferences: MissionRoutePreferences }
         let data = try await missionData("/v1/routing/preferences", host: host)
         let reply = try MissionWire.decode(Reply.self, from: data)
-        guard reply.host == host, reply.preferences.version == 1 else { throw VaporClientError.invalidResponse }
+        guard SessionIdentity.same(reply.host, host), reply.preferences.version == 1 else { throw VaporClientError.invalidResponse }
         return reply.preferences
     }
 
@@ -430,7 +430,7 @@ extension VaporClient {
         let body = try MissionWire.encode(Request(project: project, cwd: cwd, workClass: work))
         let data = try await missionData("/v1/routing/preview", host: host, body: body)
         let reply = try MissionWire.decode(MissionRoutePreview.self, from: data)
-        guard reply.host == host else { throw VaporClientError.invalidResponse }
+        guard SessionIdentity.same(reply.host, host) else { throw VaporClientError.invalidResponse }
         return reply
     }
 }

@@ -10,8 +10,8 @@ public extension TaskRecord {
     /// The host may update state while a sheet is open, or another session may take its place.
     func hasSameArchiveBinding(as other: TaskRecord) -> Bool {
         hostIdentity == other.hostIdentity && createdAtSecs == other.createdAtSecs &&
-        sessionId == other.sessionId && pid == other.pid && rexSession == other.rexSession &&
-        rexWindow == other.rexWindow && rexBlock == other.rexBlock
+        SessionIdentity.same(sessionId, other.sessionId) && pid == other.pid && SessionIdentity.same(rexSession, other.rexSession) &&
+        SessionIdentity.same(rexWindow, other.rexWindow) && SessionIdentity.same(rexBlock, other.rexBlock)
     }
 }
 

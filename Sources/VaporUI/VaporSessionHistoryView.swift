@@ -33,7 +33,7 @@ public struct VaporSessionHistoryView: View {
                 case VaporClientError.httpError(let status, _) where status == 503 || status == 504: temporary = true
                 default: temporary = false
                 }
-                guard temporary, let hostID, hosts.contains(where: { $0.hostId == hostID }) else { throw error }
+                guard temporary, let hostID, hosts.contains(where: { SessionIdentity.same($0.hostId, hostID) }) else { throw error }
                 let replica = try PairedOfflineWorkspace.open(for: client.mode)
                 return try await replica.history(host: hostID, query: query, cursor: before, limit: 25).markedDeviceCopy()
                 #else
@@ -57,7 +57,7 @@ public struct VaporSessionHistoryView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(displayed.title).font(VaporFont.bold(16))
                         if let state = displayed.state { Text(state.displayLabel).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted) }
-                        if browser.page?.previewIds.contains(displayed.id) == true { Text("Large record · abbreviated preview").font(VaporFont.regular(11)) }
+                        if browser.page?.previewIds.contains(where: { SessionIdentity.same($0, displayed.id) }) == true { Text("Large record · abbreviated preview").font(VaporFont.regular(11)) }
                         Text(displayed.prompt).font(VaporFont.reading(14)).textSelection(.enabled)
                         if let headline = displayed.headline, !headline.isEmpty { Text(headline).font(VaporFont.regular(12)) }
                     }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
@@ -66,12 +66,12 @@ public struct VaporSessionHistoryView: View {
                 if requiresHost && hosts.count > 1 {
                     VaporMenuTrigger(id: "history-host", coordinator: menus, items: {
                         hosts.map { host in
-                            VaporMenuItem(id: host.hostId, title: host.name, detail: host.online ? nil : "Offline",
-                                          isSelected: host.hostId == browser.hostID) { browser.selectHost(host.hostId) }
+                            VaporMenuItem(id: host.identityKey, title: host.name, detail: host.online ? nil : "Offline",
+                                          isSelected: SessionIdentity.same(host.hostId, browser.hostID)) { browser.selectHost(host.hostId) }
                         }
                     }) { _, _ in
                         HStack {
-                            Text(hosts.first { $0.hostId == browser.hostID }?.name ?? "Choose a Mac")
+                            Text(hosts.first { SessionIdentity.same($0.hostId, browser.hostID) }?.name ?? "Choose a Mac")
                                 .lineLimit(1)
                             VaporGlyphIcon(glyph: .chevronDown, size: 12)
                         }
@@ -98,7 +98,7 @@ public struct VaporSessionHistoryView: View {
                     }
                     VaporSmoothScrollView {
                         VStack(alignment: .leading, spacing: 4) {
-                            ForEach(page.tasks, id: \.id) { row in
+                            ForEach(page.tasks, id: \.identityKey) { row in
                                 Button { browser.displayed = row } label: {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(row.title.isEmpty ? row.prompt : row.title).lineLimit(2).font(VaporFont.bold(13))

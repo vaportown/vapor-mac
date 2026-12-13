@@ -43,7 +43,8 @@ struct IOSTasksView: View {
     @State private var pendingShareScope: String?
     @Environment(\.scenePhase) private var scenePhase
     private var inspectedTask: TaskRecord? {
-        visibleTasks.first { $0.hostIdentity == store.inspectedTaskIdentity }
+        guard store.sessionSelection.detail != nil else { return nil }
+        return store.sessionSelection.inspected(in: visibleTasks)
     }
 
     @State private var query = ""
@@ -78,7 +79,7 @@ struct IOSTasksView: View {
     }
 
     private var filteredArchive: [CompanionArchivedSession] {
-        archive.entries(in: store).values.filter { store.state.selectedHostId == nil || $0.host == store.state.selectedHostId }
+        archive.entries(in: store).values.filter { store.state.selectedHostId == nil || SessionIdentity.same($0.host, store.state.selectedHostId) }
             .sorted { $0.archivedAt == $1.archivedAt ? $0.id < $1.id : $0.archivedAt > $1.archivedAt }
     }
 
@@ -153,7 +154,7 @@ struct IOSTasksView: View {
                             let edge = rightToLeft ? width - drag.startLocation.x : drag.startLocation.x
                             let inward = rightToLeft ? -drag.translation.width : drag.translation.width
                             if edge <= 24, inward >= 70, inward > abs(drag.translation.height) * 2,
-                               store.inspectedTaskIdentity == task.hostIdentity {
+                               store.sessionSelection.detail?.matches(task) == true {
                                 store.inspectedTaskIdentity = nil
                             }
                         })
@@ -227,10 +228,12 @@ struct IOSTasksView: View {
             Button("OK") { archive.message = nil }
         } message: { Text(archive.message ?? "") }
         .onChange(of: visibleTasks) { _, rows in
-            if let selected = store.inspectedTaskIdentity, !rows.contains(where: { $0.hostIdentity == selected }) { store.inspectedTaskIdentity = nil }
+            if store.sessionSelection.detail != nil, store.sessionSelection.inspected(in: rows) == nil {
+                store.inspectedTaskIdentity = nil
+            }
             openPushedTaskIfReady()
         }
-        .onChange(of: store.pushTaskId) { _, _ in openPushedTaskIfReady() }
+        .onChange(of: store.sessionSelection.pending) { _, _ in openPushedTaskIfReady() }
         .task(id: store.currentDraft.shareDestination) { refreshSharedItems() }
         .onChange(of: scenePhase) { _, phase in if phase == .active { refreshSharedItems() } }
         .onChange(of: showNewTaskSheet) { _, visible in if !visible { refreshSharedItems() } }
@@ -348,6 +351,7 @@ struct IOSTasksView: View {
     private func open(_ task: TaskRecord) {
         showNewTaskSheet = false
         store.selectedTab = .tasks
+        store.sessionSelection.open(task)
         store.inspectedTaskIdentity = task.hostIdentity
     }
 
@@ -492,11 +496,10 @@ struct IOSTasksView: View {
     }
 
     private func openPushedTaskIfReady() {
-        guard let id = store.pushTaskId else { return }
-        let matches = visibleTasks.filter { $0.id == id }
-        guard matches.count == 1, let task = matches.first else { return }
+        guard store.sessionSelection.pending != nil, store.selectedTab == .tasks,
+              store.isSignedIn, !store.state.subscriptionRequired,
+              let task = store.sessionSelection.requested(in: visibleTasks) else { return }
         open(task)
-        store.pushTaskId = nil
     }
 
     private func perform(_ id: String, task: TaskRecord) {
@@ -564,7 +567,7 @@ struct IOSTasksView: View {
     }
 
     private func taskRow(_ task: TaskRecord, card: Bool = false) -> some View {
-        let open = store.inspectedTaskIdentity == task.hostIdentity && store.selectedTab == .tasks
+        let open = store.sessionSelection.detail?.matches(task) == true && store.selectedTab == .tasks
         let highlighted = keyboardSelection == task.hostIdentity || (card && open)
         let target = SessionRowMenuTarget(task, mode: store.client.mode)
         return Button {
@@ -694,7 +697,7 @@ private struct IOSNewTaskSheet: View {
 
     private var availableProjects: [ProjectInfo] {
         guard let selectedHostId else { return store.state.projects }
-        return store.state.projects.filter { $0.hostId == selectedHostId }
+        return store.state.projects.filter { SessionIdentity.same($0.hostId, selectedHostId) }
     }
 
     var body: some View {
@@ -810,7 +813,7 @@ private struct IOSNewTaskSheet: View {
                             chooser("Mac", value: store.state.hostName(for: selectedHostId) ?? (selectedHostId == nil ? "Auto" : "Unavailable")) {
                                 [VaporMenuItem(id: "auto", title: "Auto", isSelected: selectedHostId == nil) { selectedHostId = nil }] +
                                 store.state.hosts.map { host in
-                                    VaporMenuItem(id: host.hostId, title: host.name, detail: host.online ? nil : "Offline", isSelected: selectedHostId == host.hostId) {
+                                    VaporMenuItem(id: "host:" + host.identityKey, title: host.name, detail: host.online ? nil : "Offline", isSelected: SessionIdentity.same(selectedHostId, host.hostId)) {
                                         selectedHostId = host.hostId
                                     }
                                 }
@@ -847,7 +850,7 @@ private struct IOSNewTaskSheet: View {
                     if store.isSignedIn && !store.state.subscriptionRequired {
                         let origin = selectedHostId ?? store.state.selectedHostId ??
                             (store.state.hosts.count == 1 ? store.state.hosts[0].hostId : nil)
-                        let records = origin.map { host in store.state.tasks.filter { $0.hostId == host } } ?? []
+                        let records = origin.map { host in store.state.tasks.filter { SessionIdentity.same($0.hostId, host) } } ?? []
                         VaporComposerHistory(records: records, menus: menus, slot: projectSlot)
                             .id(SessionHistoryScope(client: store.client, hostID: origin, hosts: store.state.hosts))
                     }
@@ -856,7 +859,7 @@ private struct IOSNewTaskSheet: View {
                 }
             }
             .background(VaporTheme.panelBg)
-            .onChange(of: selectedHostId) { _, _ in
+            .onChange(of: selectedHostId.map(SessionIdentity.component)) { _, _ in
                 menus.dismiss()
                 if let selectedProject, !availableProjects.contains(where: { $0.name == selectedProject }) { self.selectedProject = nil }
             }
@@ -920,7 +923,7 @@ private struct IOSNewTaskSheet: View {
         }
     }
     private func projectItems(_ query: String) -> [VaporMenuItem] {
-        let tasks = store.state.tasks.filter { selectedHostId == nil || $0.hostId == selectedHostId }
+        let tasks = store.state.tasks.filter { selectedHostId == nil || SessionIdentity.same($0.hostId, selectedHostId) }
         let rows = ProjectCatalog.choices(projects: availableProjects, recentProjectNames: ProjectCatalog.recentProjectNames(tasks: tasks),
                                           selected: selectedProject, query: query)
         var items = rows.map { row in
@@ -999,7 +1002,7 @@ private struct IOSNewTaskSheet: View {
 
     private func send(_ review: Review) {
         guard canDispatch, store.currentDraft === review.owner, review.owner.revision == review.revision,
-              review.host == destination, review.project == selectedProject,
+              SessionIdentity.same(review.host, destination), review.project == selectedProject,
               review.route == store.modelPreference, review.context == phoneContext else {
             dispatchError = "The draft or destination changed. Review the session and send again."
             return

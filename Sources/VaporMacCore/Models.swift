@@ -1043,11 +1043,37 @@ extension TaskOrigin: Codable {
     }
 }
 
+/// Relay identifiers are opaque UTF-8. Swift strings can compare equal despite
+/// different bytes, and either part of a row key may contain a colon.
+/// spec[impl sync.compat.released-apps+2]
+public enum SessionIdentity {
+    public static func same(_ lhs: String?, _ rhs: String?) -> Bool {
+        switch (lhs, rhs) {
+        case let (a?, b?): a.utf8.elementsEqual(b.utf8)
+        case (nil, nil): true
+        default: false
+        }
+    }
+
+    /// Keep ordinary keys, including local IDs, stable. Reserve % for encoded
+    /// components. Base64 contains neither the prefix nor the separator.
+    public static func component(_ value: String) -> String {
+        if value.utf8.allSatisfy({ $0 < 128 && $0 != 37 && $0 != 58 }) { return value }
+        return "%" + Data(value.utf8).base64EncodedString()
+    }
+
+    static func key(host: String?, id: String) -> String {
+        guard let host else { return component(id) }
+        return component(host) + ":" + component(id)
+    }
+}
+
 // spec[ref sync.compat.released-apps+2]
 public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// Task IDs are only unique per Mac (`task-<secs>-<counter>`); with Cloud Relay the
     /// same ID can arrive from two Macs. Lists, updates and notifications key on this.
-    public var hostIdentity: String { hostId.map { "\($0):\(id)" } ?? id }
+    public var hostIdentity: String { SessionIdentity.key(host: hostId, id: id) }
+    var legacyHostIdentity: String { hostId.map { "\($0):\(id)" } ?? id }
 
     public let id: String
     public let prompt: String
@@ -1770,6 +1796,7 @@ public struct HostSummary: Codable, Equatable, Hashable, Identifiable, Sendable 
     public let activeTasks: Int
 
     public var id: String { hostId }
+    public var identityKey: String { SessionIdentity.component(hostId) }
 
     enum CodingKeys: String, CodingKey {
         case hostId = "host_id"

@@ -191,7 +191,21 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decode(Int.self, forKey: .version)
-        sessions = try c.decodeIfPresent([String: SessionMark].self, forKey: .sessions) ?? [:]
+        let stored = try c.decodeIfPresent([String: SessionMark].self, forKey: .sessions) ?? [:]
+        sessions = [:]
+        // Older keys cannot be split unambiguously. Rebuild from the stored
+        // fields, keeping local marks bare even if they record this Mac.
+        for (key, mark) in stored {
+            let current: String
+            if SessionIdentity.same(key, mark.taskId) {
+                current = SessionIdentity.component(mark.taskId)
+            } else if let host = mark.hostId, SessionIdentity.same(key, "\(host):\(mark.taskId)") {
+                current = SessionIdentity.key(host: host, id: mark.taskId)
+            } else {
+                current = key
+            }
+            guard sessions.updateValue(mark, forKey: current) == nil else { throw CocoaError(.fileReadCorruptFile) }
+        }
         let colours = try c.decodeIfPresent([String: ProjectColour].self, forKey: .projectColours) ?? [:]
         projectColours = colours.filter { ProjectPalette.slots.contains($0.value.slot) }
     }
@@ -212,15 +226,15 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     }
 
     static func sameSession(_ mark: SessionMark, _ task: TaskRecord, localHostId: String?) -> Bool {
-        guard mark.taskId == task.id else { return false }
+        guard SessionIdentity.same(mark.taskId, task.id) else { return false }
         switch (mark.hostId, task.hostId) {
         case (nil, nil): return true
         // A mark written before this Mac's host was known belongs to this Mac.
-        case (nil, let host?): return host == localHostId
+        case (nil, let host?): return SessionIdentity.same(host, localHostId)
         // A bare id from the local daemon is this Mac's session; when this Mac's host is
         // not known yet, the relay's mark is taken as this Mac's.
-        case (let host?, nil): return localHostId.map { $0 == host } ?? true
-        case let (a?, b?): return a == b
+        case (let host?, nil): return localHostId == nil || SessionIdentity.same(localHostId, host)
+        case let (a?, b?): return SessionIdentity.same(a, b)
         }
     }
 
@@ -759,16 +773,23 @@ public enum SessionRowGesture {
 public struct SessionRowMenuTarget: Equatable, Identifiable, Sendable {
     public let id: String
     private let created: UInt64
+    private let wrapper: String?
     private let mode: RelayConnectionMode
 
     public init(_ task: TaskRecord, mode: RelayConnectionMode) {
         id = task.hostIdentity
         created = task.createdAtSecs
+        wrapper = task.sessionId.map(SessionIdentity.component)
         self.mode = mode
     }
 
     public func record(in tasks: [TaskRecord], mode: RelayConnectionMode) -> TaskRecord? {
         guard self.mode == mode else { return nil }
-        return tasks.first { $0.hostIdentity == id && $0.createdAtSecs == created }
+        var match: TaskRecord?
+        for task in tasks where task.hostIdentity == id {
+            guard match == nil, task.createdAtSecs == created, task.sessionId.map(SessionIdentity.component) == wrapper else { return nil }
+            match = task
+        }
+        return match
     }
 }
