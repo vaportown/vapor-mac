@@ -151,7 +151,7 @@ struct IOSAccessRecovery: View {
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     VaporActionLabel(.openSettings, hint: "Open Vapor settings to sign out.")
-                        .button { store.selectedTab = .settings }
+                        .button { store.navigate(.tab(.settings)) }
                         .buttonStyle(.ios(.secondary))
                         .accessibilityIdentifier("ios.access.settings")
                 }

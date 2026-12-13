@@ -21,7 +21,7 @@ struct IOSSettingsView: View {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     IOSGroup {
-                        IOSActionRow(title: "Connected Macs", chevron: true) { store.selectedTab = .hosts }
+                        IOSActionRow(title: "Connected Macs", chevron: true) { store.navigate(.tab(.hosts)) }
                             .accessibilityIdentifier("ios.settings.macs")
                         IOSRowDivider()
                         IOSActionRow(title: "Open reviewed Sessions view", chevron: true) {

@@ -63,6 +63,11 @@ public struct CompanionSessionSelection: Sendable {
         }
     }
 
+    public enum Reader: Sendable { case history, archive }
+    public var reader: Reader? {
+        didSet { if reader != nil { pending = nil } }
+    }
+
     public private(set) var pending: Target?
     public private(set) var detail: Target?
 
@@ -79,6 +84,7 @@ public struct CompanionSessionSelection: Sendable {
     public func inspected(in rows: [TaskRecord]) -> TaskRecord? { detail?.resolve(in: rows) }
 
     public mutating func open(_ row: TaskRecord) {
+        reader = nil
         pending = nil
         detail = Target(host: row.hostId, session: row.id)
     }

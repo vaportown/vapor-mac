@@ -11,7 +11,7 @@ struct IOSHostsView: View {
     var body: some View {
         let choices = store.macChoices
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "Connected Macs", cancelTitle: "Back", onCancel: { store.selectedTab = .settings }) { EmptyView() }
+            IOSSheetHeader(title: "Connected Macs", cancelTitle: "Back", onCancel: { store.navigate(.tab(.settings)) }) { EmptyView() }
             VStack(spacing: 0) {
                 if choices.hosts.isEmpty {
                     IOSListPlaceholder(store: store, state: .init(state: store.state, list: .hosts))

@@ -21,6 +21,15 @@ final class SessionRenderTests: XCTestCase {
 #if DEBUG
     // spec[verify session.grid.layout]
     func testSessionHeadlinesLeaveThePromptAlone() async throws {
+        await checkHeadlineUpdates(size: MainWindowMetrics.compactPreviewSize, showsStatus: false)
+    }
+
+    // spec[verify session.grid.layout]
+    func testSessionHeadlinesLeaveHarnessStatusAlone() async throws {
+        await checkHeadlineUpdates(size: CGSize(width: 1200, height: 780), showsStatus: true)
+    }
+
+    private func checkHeadlineUpdates(size: CGSize, showsStatus: Bool) async {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
         func row(_ headline: String) -> TaskRecord {
@@ -30,7 +39,7 @@ final class SessionRenderTests: XCTestCase {
         let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [row("Starting")])
         let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store))
         host.sizingOptions = []
-        let frame = CGRect(origin: .zero, size: MainWindowMetrics.compactPreviewSize)
+        let frame = CGRect(origin: .zero, size: size)
         let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
@@ -53,6 +62,13 @@ final class SessionRenderTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(measurement.lastEditedBodies, 3)
         XCTAssertEqual(measurement.composerBodies, 0)
+        XCTAssertEqual(measurement.harnessStatusBodies, 0)
+        if showsStatus {
+            guard store.state.accounts.count > 1 else { return XCTFail("Keep the setup state unchanged") }
+            store.state.accounts.removeLast()
+            await settle()
+            XCTAssertGreaterThan(measurement.harnessStatusBodies, 0)
+        }
         store.dispatchPrompt = "Keep this draft"
         await settle()
         XCTAssertGreaterThan(measurement.composerBodies, 0)

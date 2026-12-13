@@ -47,8 +47,9 @@ final class IOSPoolStore {
     var navigation = CompanionNavigation()
     var workspacePageHandoff: WorkspacePageHandoff?
     private var openPageTask: Task<Void, Never>?
-    var selectedTab: CompanionTab = .tasks {
+    private(set) var selectedTab: CompanionTab = .tasks {
         didSet {
+            if sessionSelection.reader != nil { sessionSelection.reader = nil }
             if selectedTab != .tasks { sessionSelection.cancelPending() }
             if oldValue == .pool && selectedTab != .pool { accountVisit = UUID() }
         }
@@ -667,10 +668,20 @@ final class IOSPoolStore {
 
     /// A deliberate choice takes precedence over an older link or a push
     /// whose session has not arrived yet.
-    func cancelPendingNavigation() {
+    private func cancelPendingNavigation() {
         openPageTask?.cancel()
         sessionSelection.cancelPending()
         workspacePageHandoff = nil
+    }
+
+    func showReader(_ reader: CompanionSessionSelection.Reader) {
+        cancelPendingNavigation()
+        sessionSelection.reader = reader
+    }
+
+    func focusSessions() {
+        cancelPendingNavigation()
+        selectedTab = .tasks
     }
 
     func beginMission() {

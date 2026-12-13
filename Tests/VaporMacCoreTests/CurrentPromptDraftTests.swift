@@ -7,6 +7,105 @@ import XCTest
 @MainActor
 // The Linux XCTest discovery thunk can send this stateless case to its main-actor tests.
 final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
+    // spec[verify compose.draft.recover] spec[verify compose.send.observed-revision]
+    func testAChangedSessionsFilterCannotRedirectTheDraft() async throws {
+        let draft = CurrentPromptDraft()
+        draft.prepareDestination(host: "A")
+        draft.edit(text: "Keep this prompt")
+        draft.setDestination(host: "A", project: "Flight")
+        let visit = draft.revision
+        // A push for another Mac closed the sheet. Reopening should reuse this document.
+        draft.prepareDestination(host: "B")
+        XCTAssertEqual(draft.body.destination?.host, "A")
+        XCTAssertEqual(draft.body.destination?.project, "Flight")
+        XCTAssertEqual(draft.revision, visit)
+        draft.setDestination(host: nil, project: nil)
+        draft.prepareDestination(host: "B")
+        XCTAssertNotNil(draft.body.destination, "Auto is a choice.")
+        XCTAssertNil(draft.body.destination?.host)
+        XCTAssertFalse(draft.consume(revision: visit))
+        draft.setDestination(host: "B", project: "Next")
+        XCTAssertEqual(draft.body.text, "Keep this prompt")
+        draft.edit(text: "")
+        draft.prepareDestination(host: "A")
+        XCTAssertEqual(draft.body.destination?.host, "A")
+        XCTAssertNil(draft.body.destination?.project)
+        draft.recoverClearedDraft()
+        XCTAssertEqual(draft.body.destination?.host, "B")
+        XCTAssertEqual(draft.body.destination?.project, "Next")
+        XCTAssertTrue(draft.consume(revision: draft.revision))
+        XCTAssertNil(draft.body.destination)
+        draft.prepareDestination(host: "C")
+        XCTAssertEqual(draft.body.destination?.host, "C")
+        XCTAssertNil(draft.body.destination?.project)
+    }
+
+    func testAPrunedHistoryReceiptCannotReplaceTheChoiceOnABlankDraft() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let draft = CurrentPromptDraft(file: file, writeLimit: 100)
+        draft.prepareDestination(host: "A")
+        XCTAssertTrue(draft.flush())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        for text in ["First", "Second"] {
+            draft.edit(text: text)
+            draft.edit(text: "")
+        }
+        // The older save prunes First and completes while the new target has no writing.
+        draft.setDestination(host: "B", project: "Next")
+        XCTAssertTrue(draft.flush())
+        XCTAssertEqual(draft.body.destination?.host, "B")
+        XCTAssertEqual(draft.body.destination?.project, "Next")
+        draft.setDestination(host: "C", project: nil)
+        XCTAssertTrue(draft.flush())
+        XCTAssertEqual(draft.body.destination?.host, "C")
+        draft.recoverClearedDraft()
+        XCTAssertEqual(draft.body.text, "Second")
+        XCTAssertFalse(draft.hasClearedDraft)
+        XCTAssertEqual(draft.body.destination?.host, "A")
+    }
+
+    func testADraftWithoutADestinationRequiresAChoiceBeforeSending() async throws {
+        let data = Data(#"{"text":"Saved writing","attachments":[]}"#.utf8)
+        let body = try JSONDecoder().decode(PromptDraftBody.self, from: data)
+        XCTAssertNil(body.destination)
+        let draft = CurrentPromptDraft()
+        draft.edit(text: body.text)
+        draft.prepareDestination(host: "B")
+        XCTAssertNil(draft.body.destination)
+        draft.setDestination(host: "é", project: "café")
+        let first = draft.revision
+        draft.setDestination(host: "e\u{301}", project: "cafe\u{301}")
+        XCTAssertNotEqual(draft.revision, first)
+        let chosen = try XCTUnwrap(draft.body.destination)
+        XCTAssertTrue(SessionIdentity.same(chosen.host, "e\u{301}"))
+        XCTAssertTrue(SessionIdentity.same(chosen.project, "cafe\u{301}"))
+    }
+
+    #if canImport(CryptoKit)
+    func testAChosenDestinationReopensWithThePairedDraftAndSharedItem() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://example.test")!, token: "fixture")
+        let draft = CurrentPromptDraft(paired: mode, root: root)
+        draft.prepareDestination(host: "A")
+        draft.setDestination(host: "A", project: "Flight")
+        let inbox = PromptShareInbox(root: root.appendingPathComponent("shares"))
+        let id = try inbox.stage("Shared writing", kind: .text)
+        try PromptShareTransfer.append(id, from: inbox, to: draft)
+        let capture = try XCTUnwrap(ReviewedCapture(kind: .text, data: Data("attachment".utf8)))
+        draft.edit(capture: capture)
+        XCTAssertTrue(draft.flush())
+        let returned = CurrentPromptDraft(paired: mode, root: root)
+        returned.prepareDestination(host: "B")
+        XCTAssertEqual(returned.body.destination?.host, "A")
+        XCTAssertEqual(returned.body.destination?.project, "Flight")
+        XCTAssertEqual(returned.body.text, "Shared writing")
+        XCTAssertEqual(returned.body.capture, capture)
+        XCTAssertEqual(returned.shareDestination, draft.shareDestination)
+    }
+    #endif
+
     // spec[verify writing.send.draft-only]
     func testReplacingADocumentRejectsPendingInputAndKeepsTheOriginalDraft() async {
         let draft = CurrentPromptDraft()

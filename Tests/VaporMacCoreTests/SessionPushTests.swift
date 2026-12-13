@@ -19,6 +19,23 @@ final class SessionPushTests: XCTestCase {
         return try JSONDecoder().decode(PushRoute.self, from: data)
     }
 
+    func testAReaderCannotHideAnIncomingSession() throws {
+        let target = row("Studio")
+        for pane in [CompanionSessionSelection.Reader.history, .archive] {
+            var selection = CompanionSessionSelection()
+            selection.receive(try route("Studio"))
+            selection.reader = pane
+            XCTAssertNil(selection.pending)
+            selection.receive(try route("Studio"))
+            XCTAssertNil(selection.reader)
+            XCTAssertEqual(selection.requested(in: [target])?.hostIdentity, target.hostIdentity)
+            selection.reader = pane
+            selection.open(target)
+            XCTAssertNil(selection.reader)
+            XCTAssertEqual(selection.inspected(in: [target])?.hostIdentity, target.hostIdentity)
+        }
+    }
+
     // spec[verify writing.send.draft-only]
     func testExternalNavigationWaitsForTheMissionEditor() throws {
         let url = try XCTUnwrap(URL(string: "vapor://workspace/page?id=forum&plugin_id=forum&host_id=B"))

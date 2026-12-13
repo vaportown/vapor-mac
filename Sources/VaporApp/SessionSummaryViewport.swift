@@ -255,8 +255,10 @@ final class SessionGridMeasurement {
     var lastEdited: String?
 
     var composerBodies = 0
+    var harnessStatusBodies = 0
 
     func recordComposer() { composerBodies += 1 }
+    func recordHarnessStatus() { harnessStatusBodies += 1 }
 
     func recordBody(_ key: String) {
         cellBodies += 1

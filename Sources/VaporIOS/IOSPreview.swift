@@ -107,18 +107,20 @@ enum IOSPreview {
             store.state.tasks = []
         case .emptyPool:
             store.state.accounts = []
-            store.selectedTab = .pool
+            store.navigate(.tab(.pool))
         case .sessionDetail:
             store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-review"))
         case .terminalDetail:
             store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-build"))
         case .forumInlinePanel, .forumWorkflow, .offlineForumEdit, .offlineForumReopened:
             store.state.selectedHostId = nil
-            store.selectedTab = .forum
+            store.navigate(.tab(.forum))
         case .pool:
-            store.selectedTab = .pool
+            store.navigate(.tab(.pool))
         case .accessRetry, .savedMacs:
             store.accountEmail = "dev@example.test"
+            // Access retry starts with saved writing from a version that omitted the Mac.
+            if scenario == .savedMacs { store.currentDraft.prepareDestination(host: store.state.selectedHostId) }
             store.currentDraft.edit(text: "Review the reconnect test.")
             if scenario == .accessRetry {
                 store.billing = nil
@@ -126,7 +128,7 @@ enum IOSPreview {
             } else {
                 store.state.connection = .reconnecting(attempt: 1, nextRetrySecs: 5)
                 store.cachedSessionsAt = now - 60
-                store.selectedTab = .hosts
+                store.navigate(.tab(.hosts))
             }
         case .subscriptionExpired:
             store.billing = CloudBillingStatus(plan: "free", active: false, subscriptionRequired: true)
@@ -168,6 +170,7 @@ enum IOSPreview {
     /// Exercise the native editor and its recording boundaries without an audio input.
     static func prepareDocument(in draft: CurrentPromptDraft) async {
         guard draft.body.isEmpty else { return }
+        draft.prepareDestination(host: "studio")
         draft.edit(text: "Write the release notes from these recordings.\n\n")
         draft.appendSpeech("We tested the reconnect flow on the train. The prompt stayed in the editor through both tunnels.", id: UUID())
         draft.edit(text: draft.body.text + "\n\nInclude the fix from design review.\n\n")

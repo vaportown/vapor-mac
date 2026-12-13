@@ -10,13 +10,14 @@ import VaporUI
 /// and see every session as a cell.
 /// spec[impl ui.button.group-label]
 struct MainSidebarView: View {
-    @Bindable var store: PoolStore
-    @Bindable var model: MainWindowModel
+    let store: PoolStore
+    let model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
     var isCompact: Bool = false
     let route: PoolStore.PromptRoute
     let composerID: UUID
     let needsSetup: Bool
+    let status: HarnessStatus?
     let showsComposer: Bool
     @FocusState private var filterFocused: Bool
     @State private var readingHeight: CGFloat?
@@ -70,7 +71,7 @@ struct MainSidebarView: View {
                 }
                 .frame(width: geometry.size.width, height: height, alignment: .top)
             }
-            if !isCompact { footer }
+            if let status { footer(status) }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(isCompact ? VaporTheme.panelBg : VaporTheme.footerBg)
@@ -148,7 +149,8 @@ struct MainSidebarView: View {
     // MARK: - Filter
 
     private var filterField: some View {
-        HStack(spacing: 6) {
+        @Bindable var model = model
+        return HStack(spacing: 6) {
             VaporGlyphIcon(glyph: .search, size: 16)
                 .foregroundStyle(filterFocused ? VaporTheme.ink : VaporTheme.inkSubtle)
 
@@ -249,8 +251,10 @@ struct MainSidebarView: View {
 
     // MARK: - Footer
 
-    private var footer: some View {
-        let status = footerStatus
+    private func footer(_ status: HarnessStatus) -> some View {
+#if DEBUG
+        let _ = SessionGridMeasurement.active?.recordHarnessStatus()
+#endif
         return VStack(spacing: 0) {
             VaporHairline(subtle: true)
 
@@ -260,7 +264,7 @@ struct MainSidebarView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(store.statusDotColor)
+                            .fill(status.dot)
                             .frame(width: 6, height: 6)
                         ViewThatFits(in: .horizontal) {
                             Text(status.full).fixedSize()
@@ -345,15 +349,21 @@ struct MainSidebarView: View {
         return items
     }
 
-    /// Accounts in one line while connected; otherwise what the connection is doing. A
-    /// daemon that stopped answering requests in time is named here, since everything
-    /// that asks it to do work will be slow.
-    private var footerStatus: (full: String, readiness: String) {
-        guard store.isConnected, !store.isDaemonAnsweringSlowly else {
-            let subtitle = store.connectionSubtitle
-            return (subtitle, subtitle)
+    /// Keep the grid header and prompt independent of unrelated session events.
+    struct HarnessStatus: Equatable {
+        let full: String
+        let readiness: String
+        let dot: Color
+
+        @MainActor init(store: PoolStore, accounts: [AccountRecord]) {
+            dot = store.statusDotColor
+            if store.isConnected, !store.isDaemonAnsweringSlowly {
+                (full, readiness) = AccountsSummary.lines(accounts: accounts, mentionsReset: false)
+            } else {
+                let subtitle = store.connectionSubtitle
+                (full, readiness) = (subtitle, subtitle)
+            }
         }
-        return AccountsSummary.lines(accounts: store.state.filteredAccounts, mentionsReset: false)
     }
 }
 

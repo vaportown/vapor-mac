@@ -267,9 +267,11 @@ struct MainWindowView: View {
         return HStack(spacing: 0) {
             if !compact || !panel {
                 VStack(spacing: 0) {
+                    let accounts = store.state.filteredAccounts
                     MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator,
                                     isCompact: compact, route: store.promptRoute, composerID: composerID,
-                                    needsSetup: store.state.filteredAccounts.isEmpty,
+                                    needsSetup: accounts.isEmpty,
+                                    status: compact ? nil : .init(store: store, accounts: accounts),
                                     showsComposer: !panel || keepsRecordingEditor)
                     if compact { compactModeBar }
                 }

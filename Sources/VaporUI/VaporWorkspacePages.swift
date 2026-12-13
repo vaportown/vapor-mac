@@ -103,7 +103,11 @@ struct VaporWorkspacePages<Forum: View>: View {
         .coordinateSpace(name: "vaporPanel")
         .onReceive(NotificationCenter.default.publisher(for: .vaporDeviceExtensionsChanged)) { _ in refresh &+= 1 }
         .task(id: source) {
-            guard let client else { return }
+            guard let client else {
+                // Keep a link received during wake until this Mac returns its current pages.
+                discovered = nil
+                return
+            }
             do {
                 let loaded = try await loadCatalog(client)
                 if !Task.isCancelled {
