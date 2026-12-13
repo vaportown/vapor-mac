@@ -1,1 +1,0 @@
-- Harnesses distinguishes busy managed profiles (`in use`), unavailable local logins (`signed out`), and short session cooldowns (`cooldown`) from actual quota limits, and removes the redundant per-row Sync usage button in favor of automatic background sync and the header freshness control.
