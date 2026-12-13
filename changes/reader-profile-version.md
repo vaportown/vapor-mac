@@ -1,0 +1,1 @@
+- Vapor for Mac rejects Sessions reader files with fractional or unsupported format versions before it contacts a host.

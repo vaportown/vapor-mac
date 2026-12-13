@@ -66,14 +66,17 @@ struct PrivateSessionsProfile {
         let reader: Reader
     }
 
+    // spec[impl files.ingest.regular-only]
     static func read(_ url: URL) throws -> Self {
         let data = try ScopedSessionsFile.read(url, maximum: 8192, credential: true)
-        guard PortableViewJSON.accepts(data),
+        // Foundation can round a fractional version to 1 before re-encoding the reader.
+        guard PortableViewJSON.accepts(data, unsignedIntegersOnly: true),
               let shape = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               Set(shape.keys) == ["endpoint", "reader"],
               let readerShape = shape["reader"] as? [String: Any],
               Set(readerShape.keys) == ["version", "host_id", "grant_id", "credential"],
               let envelope = try? JSONDecoder().decode(Envelope.self, from: data),
+              envelope.reader.version == 1,
               let readerJSON = try? JSONEncoder().encode(envelope.reader), readerJSON.count <= 4096
         else { throw ScopedSessionsReaderError.unavailable }
         return Self(endpoint: envelope.endpoint, readerJSON: readerJSON)
