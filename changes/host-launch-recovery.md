@@ -1,1 +1,0 @@
-- Mac setup installs Vapor 0.7.25 so the host can confirm a Rex launch after losing the reply.

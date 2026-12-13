@@ -1,2 +1,0 @@
-- Recover a failed prompt with Edit draft. If a launch timed out, review the original destination and the risk of a second session before you choose Send again.
-- On iPhone, the keyboard and composer both show Send. VoiceOver explains when you need to finish typing or wait for your Mac.

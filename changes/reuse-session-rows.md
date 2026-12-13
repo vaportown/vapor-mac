@@ -1,1 +1,0 @@
-- Scroll a long session grid while agents work. Vapor reuses rows as they enter view and keeps the full grid available for keyboard and assistive navigation.
