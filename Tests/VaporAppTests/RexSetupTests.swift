@@ -431,3 +431,82 @@ final class RexSetupTests: XCTestCase {
         XCTAssertTrue(store.showsSetup)
     }
 }
+
+extension RexSetupTests {
+    /// Lay out the synthetic window without ordering it on screen.
+    @MainActor
+    private func mount<V: View>(_ view: V, width: CGFloat) -> NSWindow {
+        let frame = NSRect(x: 0, y: 0, width: width, height: 620)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        window.contentView = host
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        return window
+    }
+
+    // spec[verify ui.button.group-label]
+    @MainActor
+    func testCompactHeaderFollowsTheDisplayedMacWhileTheArrowSelectionMoves() throws {
+        let now: UInt64 = 1_765_000_000
+        func session(_ host: String, _ title: String, _ project: String, rex: String) -> TaskRecord {
+            TaskRecord(id: "same", prompt: "", title: title, provider: .codex, cwd: "/fixture",
+                       project: project, rexSession: rex, state: .working, headline: "Reading files",
+                       createdAtSecs: now - 1, updatedAtSecs: now, hostId: host)
+        }
+        let displayed = session("caf\u{e9}", "Review the launch notes before sending them to the team", "release", rex: "one")
+        let next = session("cafe\u{301}", "Next", "site", rex: "")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [displayed, next])
+        let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+            model.select(displayed.hostIdentity, store: store, pushCompactDetail: true)
+            // Between an arrow key and the panel update, with no timer in the test.
+            model.selection = next.hostIdentity
+            XCTAssertEqual(model.panelTask(store)?.hostIdentity, displayed.hostIdentity)
+        }
+        let narrowWindow = mount(view, width: MainWindowMetrics.minimumSize.width)
+        defer { withExtendedLifetime(narrowWindow) {} }
+        let narrow = try XCTUnwrap(narrowWindow.contentView)
+        let back = try XCTUnwrap(element(narrow, "vapor.compact.back"))
+        XCTAssertEqual(back.accessibilityLabel?(), "Back to sessions")
+        let backWidth = try XCTUnwrap(back.accessibilityFrame?()).width
+        XCTAssertGreaterThan(backWidth, 40)
+        XCTAssertLessThanOrEqual(backWidth, 72)
+        XCTAssertTrue(containsText(narrow, store.display(displayed).title))
+        XCTAssertFalse(containsText(narrow, store.display(next).title))
+        XCTAssertNotNil(element(narrow, "vapor.compact.rex"))
+        XCTAssertFalse(containsText(narrow, "Project release"), "The chip must yield to the title")
+
+        let changed = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+            model.select(next.hostIdentity, store: store, pushCompactDetail: true)
+        }
+        let wideWindow = mount(changed, width: 560)
+        defer { withExtendedLifetime(wideWindow) {} }
+        let wide = try XCTUnwrap(wideWindow.contentView)
+        XCTAssertTrue(containsText(wide, "Project site"))
+        XCTAssertNil(element(wide, "vapor.compact.rex"))
+    }
+
+    @MainActor
+    func testSettingsTabsAndReadinessFitTheSmallestSplit() throws {
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
+        let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+            model.showSettings(.accounts)
+            model.chosenGridWidth = 300
+        }
+        let width = CGFloat(VaporSurfaceTokens.regularMinPoints)
+        let panel = width - CGFloat(PaneSplit.minimumPanelWidth)
+        let window = mount(view, width: width)
+        let root = try XCTUnwrap(window.contentView)
+        let status = try XCTUnwrap(element(root, "vapor.main.status"))
+        XCTAssertEqual(status.accessibilityLabel?(), "Harnesses and usage")
+        XCTAssertTrue(containsText(root, AccountsSummary.line(accounts: store.state.filteredAccounts, mentionsReset: false)))
+        for section in MainSettingsSection.allCases {
+            let control = try XCTUnwrap(element(root, "vapor.main.settings.\(section.rawValue)"))
+            let frame = try XCTUnwrap(control.accessibilityFrame?())
+            XCTAssertGreaterThan(frame.width, 0)
+            XCTAssertGreaterThanOrEqual(frame.minX - window.frame.minX, panel + VaporTheme.horizontalMargin)
+            XCTAssertLessThanOrEqual(frame.maxX - window.frame.minX, width - VaporTheme.horizontalMargin)
+        }
+    }
+}

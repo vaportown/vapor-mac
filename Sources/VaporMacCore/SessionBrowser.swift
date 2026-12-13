@@ -204,21 +204,27 @@ public enum AccountsSummary {
     /// For example `5 of 6 ready · 5h 82%`: how many accounts can take work, and the
     /// fullest short window among those that can, which is the one that runs out first.
     public static func line(accounts: [AccountRecord], mentionsReset: Bool = true) -> String {
-        guard !accounts.isEmpty else { return "No harnesses yet" }
+        lines(accounts: accounts, mentionsReset: mentionsReset).full
+    }
+
+    /// The narrow version ends before the meter, so it cannot show a partial percentage.
+    public static func lines(accounts: [AccountRecord], mentionsReset: Bool) -> (full: String, readiness: String) {
+        guard !accounts.isEmpty else {
+            let empty = "No harnesses yet"
+            return (empty, empty)
+        }
         let ready = accounts.filter { $0.readiness.isReady }
-        var parts: [String] = []
-        parts.append(
-            ready.count == accounts.count
-                ? "\(accounts.count) ready"
-                : "\(ready.count) of \(accounts.count) ready"
-        )
+        let readiness = ready.count == accounts.count
+            ? "\(accounts.count) ready"
+            : "\(ready.count) of \(accounts.count) ready"
+        var parts = [readiness]
         if let tightest = ready.compactMap({ $0.usage?.fiveHour?.percentUsed }).max() {
             parts.append("5h \(Int(tightest.rounded()))%")
         }
         if mentionsReset, accounts.contains(where: { $0.usage?.earnedResetAvailable == true }) {
             parts.append("reset available")
         }
-        return parts.joined(separator: " · ")
+        return (parts.joined(separator: " · "), readiness)
     }
 
     /// True when something about the accounts wants the person: none can take work, or a

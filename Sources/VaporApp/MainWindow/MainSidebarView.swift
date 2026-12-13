@@ -210,7 +210,8 @@ struct MainSidebarView: View {
     // MARK: - Footer
 
     private var footer: some View {
-        VStack(spacing: 0) {
+        let status = footerStatus
+        return VStack(spacing: 0) {
             VaporHairline(subtle: true)
 
             HStack(spacing: 2) {
@@ -221,18 +222,22 @@ struct MainSidebarView: View {
                         Circle()
                             .fill(store.statusDotColor)
                             .frame(width: 6, height: 6)
-                        Text(footerStatus)
-                            .font(VaporFont.regular(11))
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        ViewThatFits(in: .horizontal) {
+                            Text(status.full).fixedSize()
+                            Text(status.readiness)
+                        }
+                        .font(VaporFont.regular(11))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .lineLimit(1)
                     }
                     .padding(.horizontal, 6)
                     .frame(height: 26)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Harnesses and usage")
+                .help("Harnesses and usage\n\(status.full)")
+                .accessibilityLabel("Harnesses and usage")
+                .accessibilityValue(status.full)
                 .accessibilityIdentifier("vapor.main.status")
 
                 Spacer(minLength: 4)
@@ -302,9 +307,12 @@ struct MainSidebarView: View {
     /// Accounts in one line while connected; otherwise what the connection is doing. A
     /// daemon that stopped answering requests in time is named here, since everything
     /// that asks it to do work will be slow.
-    private var footerStatus: String {
-        guard store.isConnected, !store.isDaemonAnsweringSlowly else { return store.connectionSubtitle }
-        return AccountsSummary.line(accounts: store.state.filteredAccounts, mentionsReset: false)
+    private var footerStatus: (full: String, readiness: String) {
+        guard store.isConnected, !store.isDaemonAnsweringSlowly else {
+            let subtitle = store.connectionSubtitle
+            return (subtitle, subtitle)
+        }
+        return AccountsSummary.lines(accounts: store.state.filteredAccounts, mentionsReset: false)
     }
 }
 

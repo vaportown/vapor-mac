@@ -797,10 +797,20 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
     public let options: [VaporMiniSegmentedOption<ID>]
 
     public var body: some View {
+        // Keep the label and the gap between controls. Give space back
+        // from both sides of each label before a pane would clip the row.
+        ViewThatFits(in: .horizontal) {
+            strip(inset: 8)
+            strip(inset: 5)
+        }
+    }
+
+    private func strip(inset: CGFloat) -> some View {
         HStack(spacing: 2) {
             ForEach(options) { option in
                 SegmentPill(
                     option: option,
+                    inset: inset,
                     isSelected: selection == option.id
                 ) {
                     let previous = selection
@@ -820,6 +830,7 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
 
     private struct SegmentPill: View {
         let option: VaporMiniSegmentedOption<ID>
+        let inset: CGFloat
         let isSelected: Bool
         let action: () -> Void
         @State private var isHovered = false
@@ -838,7 +849,7 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
                         .font(VaporFont.regular(11))
                         .foregroundStyle(foregroundColor)
                 }
-                .padding(.horizontal, 8)
+                .padding(.horizontal, inset)
                 .padding(.vertical, 3.5)
                 .background(
                     isSelected ? VaporTheme.tabActiveBg : (isHovered ? VaporTheme.hoverFill : Color.clear),

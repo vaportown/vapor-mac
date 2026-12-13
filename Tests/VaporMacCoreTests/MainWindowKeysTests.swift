@@ -94,6 +94,33 @@ final class MainWindowKeysTests: XCTestCase {
         XCTAssertNil(intent(keyCode: Keys.returnKey, command: true, context: list))
     }
 
+    // spec[verify ui.action.check-before-repeat]
+    func testSearchingHistoryKeepsCommandReturnAwayFromTheDraft() {
+        for code in [Keys.returnKey, Keys.enterKey] {
+            let history = Keys.Context(pane: .newSession, isTyping: true)
+            XCTAssertNil(intent(keyCode: code, command: true, context: history))
+            XCTAssertNil(intent(keyCode: code, command: true, context: filtering))
+            XCTAssertEqual(intent(keyCode: code, command: true, context: .init(pane: .newSession)), .dispatch)
+        }
+    }
+
+    func testPendingPromptsCanOpenOnlyTheirOwnPanel() {
+        let pending = Keys.Context(pane: .sessions, hasSelection: false, hasPendingSelection: true)
+        let filtered = Keys.Context(pane: .sessions, isTyping: true, isFilterFocused: true,
+                                    hasSelection: false, hasPendingSelection: true)
+        for context in [pending, filtered] {
+            for code in [Keys.returnKey, Keys.enterKey] {
+                XCTAssertEqual(intent(keyCode: code, context: context), .focusPanel)
+                XCTAssertNil(intent(keyCode: code, command: true, context: context))
+            }
+            XCTAssertNil(intent(".", context: context))
+            XCTAssertNil(intent("p", command: true, context: context))
+            XCTAssertNil(intent("R", command: true, shift: true, context: context))
+            XCTAssertNil(intent(keyCode: Keys.deleteKey, command: true, context: context))
+            XCTAssertNil(intent(keyCode: Keys.downArrow, command: true, option: true, context: context))
+        }
+    }
+
     func testListKeysDoNothingOutsideTheSessionsPane() {
         XCTAssertNil(intent("j", context: Keys.Context(pane: .settings)))
         XCTAssertNil(intent(keyCode: Keys.returnKey, context: Keys.Context(pane: .newSession)))

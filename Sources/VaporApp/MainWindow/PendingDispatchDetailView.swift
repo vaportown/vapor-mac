@@ -18,6 +18,7 @@ struct PendingDispatchDetailView: View {
 
     /// The Copy button that last copied something, to confirm it for a moment.
     @State private var copied: String?
+    @FocusState private var hasFocus: Bool
 
     private var tint: Color { QueuedDispatchRow.tint(pending) }
     private var choices: PendingDispatchActions {
@@ -39,6 +40,14 @@ struct PendingDispatchDetailView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .focusable()
+        .focusEffectDisabled()
+        .focused($hasFocus)
+        .onChange(of: model.panelFocusRequest, initial: true) { _, request in
+            guard request == .pending(pending.id) else { return }
+            hasFocus = true
+            model.panelFocusRequest = nil
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.dispatch.pending.detail")
         // Another prompt starts with nothing copied.

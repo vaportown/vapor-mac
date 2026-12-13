@@ -171,9 +171,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private func settleInitialFocus(in window: NSWindow) {
         DispatchQueue.main.async { [weak self, weak window] in
             guard let self, let window, window.isVisible else { return }
-            let showsComposer = self.model.pane == .newSession
-                || (self.model.pane == .sessions && self.store.state.filteredTasks.isEmpty && !self.model.gridHasMissions(self.store))
-            if showsComposer, self.store.isConnected {
+            if self.paneKind == .newSession, self.store.isConnected {
                 self.store.promptFocusRequest &+= 1
             } else if window.firstResponder is NSTextView {
                 window.makeFirstResponder(nil)
@@ -390,7 +388,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                 isTyping: textView?.isEditable == true,
                 isFilterFocused: model.isFilterFocused,
                 isComposerFocused: window.firstResponder is VaporComposerTextView,
-                hasSelection: model.selectedTask(store) != nil
+                hasSelection: model.selectedTask(store) != nil,
+                hasPendingSelection: model.pendingSelection.map { id in
+                    model.drawnPending(store).contains { $0.id == id }
+                } ?? false
             )
         )
         guard let intent else { return event }
@@ -402,8 +403,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         switch model.pane {
         case .mission: return .mission
         case .sessions:
-            // With no sessions the sessions pane shows the composer.
-            return store.state.filteredTasks.isEmpty && !model.gridHasMissions(store) ? .newSession : .sessions
+            return model.showsInitialComposer(store, compact: model.compactLayout) ? .newSession : .sessions
         case .newSession: return .newSession
         case .pool: return .pool
         case .forum: return .forum
@@ -458,9 +458,8 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .moveSelection(let delta):
             model.moveSelection(by: delta, store: store)
         case .focusPanel:
-            model.openPanelNow()
             window.makeFirstResponder(nil)
-            model.panelFocusRequest &+= 1
+            model.openPanelNow(focus: true)
         case .openSelected:
             guard let task = model.selectedTask(store), SessionActions.canOpenInRex(task) else {
                 NSSound.beep()

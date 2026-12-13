@@ -106,7 +106,7 @@ struct MainWindowView: View {
         .onChange(of: model.filter) { _, _ in
             model.syncSelection(store)
         }
-        .onChange(of: store.pendingDispatches.pending.map(\.id)) { _, _ in
+        .onChange(of: store.visiblePendingDispatches.map(\.id)) { _, _ in
             model.syncSelection(store)
         }
         .onChange(of: store.lastDispatch) { _, _ in
@@ -187,7 +187,7 @@ struct MainWindowView: View {
 
     private var showsCompactSessionListRoot: Bool {
         model.pane == .sessions && !model.compactShowsDetail && !keepsRecordingEditor
-            && !(store.isConnected && store.state.filteredTasks.isEmpty && !hasMissionRows)
+            && !model.showsInitialComposer(store, compact: true)
     }
 
     private var compactLayout: some View {
@@ -213,6 +213,7 @@ struct MainWindowView: View {
         .background(VaporTheme.panelBg)
     }
 
+    // spec[impl ui.button.group-label]
     private var compactTopStrip: some View {
         HStack(spacing: 8) {
             Spacer(minLength: max(0, model.windowButtonsInset - 8))
@@ -225,12 +226,12 @@ struct MainWindowView: View {
                 } label: {
                     HStack(spacing: 4) {
                         VaporGlyphIcon(glyph: .chevronLeft, size: 12)
-                        Text("Sessions")
+                        Text("Back")
                             .font(VaporFont.regular(11.5))
                     }
                     .foregroundStyle(VaporTheme.inkMuted)
                     .padding(.horizontal, 7)
-                    .frame(height: 24)
+                    .frame(height: 26)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(VaporTheme.fieldBg)
@@ -241,6 +242,9 @@ struct MainWindowView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
+                .help("Back to sessions")
+                .accessibilityLabel("Back to sessions")
                 .accessibilityIdentifier("vapor.compact.back")
             }
 
@@ -249,35 +253,47 @@ struct MainWindowView: View {
                 stripTitle("Mission")
                 Spacer(minLength: 4)
             case .sessions:
+                // The panel follows the arrows after they rest. Its title and
+                // Rex action must describe the session on screen throughout.
+                let displayed = store.isConnected && model.compactShowsDetail ? model.panelTask(store) : nil
                 if model.compactShowsDetail, let pending = model.panelPending(store) {
                     Text(pending.title)
                         .font(VaporFont.regular(12.5))
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                } else if store.isConnected, model.compactShowsDetail, let task = model.selectedTask(store) {
-                    Text(verbatim: store.display(task).title)
-                        .summaryRow(task)
-                        .summaryDocument(store)
-                        .privacySensitive()
+                } else if let task = displayed {
+                    let title = Text(verbatim: store.display(task).title)
                         .font(VaporFont.regular(12.5))
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if !task.project.isEmpty {
-                        VaporProjectChip(name: task.project, slot: store.marks.slot(for: task.project), maxWidth: 100)
+                    // The full project name is also in Details.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            title
+                            if !task.project.isEmpty {
+                                VaporProjectChip(name: task.project, slot: store.marks.slot(for: task.project), maxWidth: 100)
+                            }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        title
                     }
+                    .summaryRow(task)
+                    .summaryDocument(store)
+                    .privacySensitive()
                 } else {
                     stripTitle(showsComposerInSessions ? "New session" : "Sessions")
                 }
                 Spacer(minLength: 4)
-                if store.isConnected, model.compactShowsDetail, let task = model.selectedTask(store),
-                   SessionActions.canOpenInRex(task)
-                {
+                if let task = displayed, SessionActions.canOpenInRex(task) {
                     Button("Rex") {
                         Task { await store.focusTask(task) }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                    .fixedSize()
+                    .accessibilityLabel("Open in Rex")
+                    .accessibilityIdentifier("vapor.compact.rex")
                 }
             case .newSession:
                 stripTitle("New session")
@@ -353,7 +369,7 @@ struct MainWindowView: View {
     // MARK: - Strip above the detail (shares the title bar)
 
     private var showsComposerInSessions: Bool {
-        model.pane == .sessions && store.isConnected && store.state.filteredTasks.isEmpty && !hasMissionRows
+        model.showsInitialComposer(store, compact: model.compactLayout)
     }
 
     private var detailStrip: some View {

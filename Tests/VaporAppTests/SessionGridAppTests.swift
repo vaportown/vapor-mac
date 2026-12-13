@@ -363,6 +363,151 @@ final class SessionGridAppTests: XCTestCase {
         resume?()
     }
 
+    // spec[verify ui.action.check-before-repeat]
+    func testTheFirstUnansweredPromptIsReachableWithoutSendingTheDraft() {
+        let s = store(0)
+        let model = MainWindowModel(defaults: nil)
+        model.compactLayout = true
+        let host = "caf\u{e9}"
+        s.state.selectedHostId = host
+        s.dispatchPrompt = "A different draft"
+        XCTAssertTrue(model.showsInitialComposer(s, compact: true))
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(PendingDispatch(id: "dispatch-a", prompt: "First", composerText: "First", project: nil,
+                                       provider: .codex, hostId: host, connection: s.connectionMode.connectionKey,
+                                       createdAtSecs: 1_765_000_000))
+        s.pendingDispatches = ledger
+        XCTAssertFalse(model.showsInitialComposer(s, compact: true))
+        XCTAssertTrue(model.showsInitialComposer(s, compact: false), "The split view keeps the editor beside the grid")
+        ledger.fail("dispatch-a", message: "No answer", cause: .timedOut)
+        s.pendingDispatches = ledger
+        model.filter = "no results"
+        XCTAssertFalse(model.showsInitialComposer(s, compact: true), "The filter must stay reachable")
+        model.filter = ""
+        model.moveSelection(by: 1, store: s)
+        XCTAssertEqual(model.pendingSelection, "dispatch-a")
+        XCTAssertFalse(model.compactShowsDetail)
+        XCTAssertFalse(model.showsInitialComposer(s, compact: false))
+        model.openPanelNow(focus: true)
+        XCTAssertTrue(model.compactShowsDetail)
+        XCTAssertEqual(model.panelFocusRequest, .pending("dispatch-a"))
+        XCTAssertNil(model.selectedTask(s))
+        XCTAssertTrue(model.handleEscape())
+        XCTAssertFalse(model.compactShowsDetail)
+        XCTAssertFalse(model.showsInitialComposer(s, compact: true))
+        XCTAssertEqual(s.dispatchPrompt, "A different draft")
+        XCTAssertEqual(s.visiblePendingDispatches.map(\.id), ["dispatch-a"])
+
+        model.selectPending("dispatch-a", pushCompactDetail: true)
+        s.state.selectedHostId = "cafe\u{301}"
+        model.syncSelection(s)
+        XCTAssertNil(model.panelPending(s))
+        XCTAssertFalse(model.compactShowsDetail)
+        XCTAssertTrue(model.showsInitialComposer(s, compact: true))
+    }
+
+    func testReturnPushesOnlyTheSelectedSessionInCompactLayout() throws {
+        let s = store(2)
+        for compact in [true, false] {
+            let model = MainWindowModel(defaults: nil)
+            model.compactLayout = compact
+            model.panelWait = {}
+            model.moveSelection(by: 1, store: s)
+            let selected = try XCTUnwrap(model.selectedTask(s))
+            XCTAssertFalse(model.compactShowsDetail)
+            model.openPanelNow(focus: true)
+            XCTAssertEqual(model.compactShowsDetail, compact)
+            XCTAssertEqual(model.panelTask(s)?.hostIdentity, selected.hostIdentity)
+            XCTAssertEqual(model.panelFocusRequest, .session(selected.hostIdentity))
+            XCTAssertTrue(model.handleEscape())
+            XCTAssertNil(model.panelSelection)
+            XCTAssertNil(model.panelFocusRequest)
+        }
+    }
+
+    // spec[verify session.archive.stop-before-close]
+    func testCompactArrowTargetsTheDisplayedMacForRexAndCommandDelete() throws {
+        let now: UInt64 = 1_765_000_000
+        func row(_ host: String, rex: String) -> TaskRecord {
+            TaskRecord(id: "same", prompt: "", title: host, provider: .codex, cwd: "/fixture",
+                       project: "demo", rexSession: rex, state: .working, headline: "Reading files",
+                       createdAtSecs: now - 1, updatedAtSecs: now, hostId: host)
+        }
+        let outside = row("caf\u{e9}", rex: "")
+        let inside = row("cafe\u{301}", rex: "pane")
+        let s = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [outside, inside])
+        let model = MainWindowModel(defaults: nil)
+        model.compactLayout = true
+        model.panelWait = {}
+        model.select(outside.hostIdentity, store: s, pushCompactDetail: true)
+        let order = model.walkOrder(s)
+        let step = order.first == outside.hostIdentity ? 1 : -1
+        // No suspension between moving and invoking the shortcut.
+        model.moveSelection(by: step, store: s)
+        let target = try XCTUnwrap(model.selectedTask(s))
+        let panel = try XCTUnwrap(model.panelTask(s))
+        XCTAssertEqual(target.hostIdentity, inside.hostIdentity)
+        XCTAssertEqual(panel.hostIdentity, target.hostIdentity)
+        XCTAssertTrue(SessionActions.canOpenInRex(panel))
+        XCTAssertTrue(SessionActions.canOpenInRex(target))
+        let context = MainWindowKeys.Context(pane: .sessions, hasSelection: model.selectedTask(s) != nil)
+        XCTAssertEqual(MainWindowKeys.intent(keyCode: 15, characters: "R", command: true, shift: true,
+                                             option: false, control: false, context: context), .openSelected)
+        XCTAssertEqual(MainWindowKeys.intent(keyCode: MainWindowKeys.deleteKey, characters: "", command: true,
+                                             shift: false, option: false, control: false, context: context), .archiveSelected)
+        XCTAssertEqual(s.currentArchiveSelection(target, origin: s.connectionMode)?.hostIdentity, panel.hostIdentity)
+        model.archive(target, store: s)
+        XCTAssertEqual(s.notice?.primaryAction?.label, "Stop")
+        XCTAssertFalse(s.marks.isArchived(target))
+
+        model.moveSelection(by: -step, store: s, across: true)
+        let returned = try XCTUnwrap(model.selectedTask(s))
+        XCTAssertEqual(returned.hostIdentity, outside.hostIdentity)
+        XCTAssertEqual(model.panelTask(s)?.hostIdentity, returned.hostIdentity)
+        XCTAssertFalse(SessionActions.canOpenInRex(returned))
+    }
+
+    func testArrowsKeepThePanelDelayWhileTheGridIsVisible() throws {
+        let s = store(2)
+        for compact in [false, true] {
+            let model = MainWindowModel(defaults: nil)
+            model.compactLayout = compact
+            model.panelWait = {}
+            let first = try XCTUnwrap(model.drawn(s).first)
+            model.select(first.hostIdentity, store: s, pushCompactDetail: !compact)
+            model.moveSelection(by: 1, store: s)
+            XCTAssertNotEqual(model.selectedTask(s)?.hostIdentity, first.hostIdentity)
+            XCTAssertEqual(model.panelTask(s)?.hostIdentity, first.hostIdentity)
+            model.openPanelNow()
+        }
+    }
+
+    func testMenuPromptFromArchiveReturnsToItsMacOnBack() throws {
+        let s = store(0)
+        s.state.selectedHostId = "desk"
+        var ledger = PendingDispatchLedger()
+        for host in ["desk", "studio"] {
+            ledger.enqueue(PendingDispatch(id: host, prompt: "First", composerText: "First", project: nil,
+                                           provider: .codex, hostId: host, connection: s.connectionMode.connectionKey,
+                                           createdAtSecs: 1_765_000_000))
+        }
+        s.pendingDispatches = ledger
+        let pending = try XCTUnwrap(s.visiblePendingDispatches.first)
+        for compact in [false, true] {
+            let model = MainWindowModel(defaults: nil)
+            model.compactLayout = compact
+            model.toggleArchive()
+            XCTAssertTrue(model.drawnPending(s).isEmpty)
+            model.selectPending(pending.id, pushCompactDetail: true)
+            XCTAssertFalse(model.showsArchive)
+            XCTAssertEqual(model.panelPending(s)?.id, "desk")
+            XCTAssertFalse(model.showsInitialComposer(s, compact: compact))
+            model.closePending()
+            XCTAssertFalse(model.compactShowsDetail)
+            XCTAssertEqual(model.drawnPending(s).map(\.id), ["desk"])
+        }
+    }
+
     func testArrowKeysWalkQueuedAndFailedPromptsWhereTheyAreDrawn() throws {
         let s = store()
         let model = MainWindowModel(defaults: nil)

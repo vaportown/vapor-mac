@@ -119,7 +119,8 @@ struct AccountsSection: View {
         let refresh: Int
     }
     @State private var refresh = 0
-    @State private var pendingForceRemove: (target: AccountActionTarget, activeSessions: UInt32)?
+    @State private var pendingForceRemove: (target: AccountActionTarget, activeSessions: UInt32,
+                                            isCurrent: @MainActor () -> Bool)?
     @State private var hoveredAccount: String?
     @State private var shownDetail: String?
 
@@ -405,10 +406,10 @@ struct AccountsSection: View {
                             isDestructive: true,
                             isDividerBefore: true,
                             action: {
+                                let isCurrent = store.harnessReplyCheck(.init(target: target, peer: nil))
                                 Task {
-                                    if let active = await store.removeAccount(target) {
-                                        pendingForceRemove = (target, active)
-                                    }
+                                    guard isCurrent(), let active = await store.removeAccount(target), isCurrent() else { return }
+                                    pendingForceRemove = (target, active, isCurrent)
                                 }
                             }
                         )
@@ -508,8 +509,7 @@ struct AccountsSection: View {
                 }
             }
 
-            if let pending = pendingForceRemove, pending.target.matches(account),
-               pending.target.current(in: store.state, mode: store.connectionMode) != nil {
+            if let pending = pendingForceRemove, pending.target.matches(account), pending.isCurrent() {
                 HStack(spacing: 8) {
                     Text("\(pending.activeSessions) active lease\(pending.activeSessions == 1 ? "" : "s"). Force remove?")
                         .font(VaporFont.regular(11))
@@ -521,7 +521,10 @@ struct AccountsSection: View {
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     Button("Force remove") {
                         pendingForceRemove = nil
-                        Task { _ = await store.removeAccount(pending.target, force: true) }
+                        Task {
+                            guard pending.isCurrent() else { return }
+                            _ = await store.removeAccount(pending.target, force: true)
+                        }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .destructive, compact: true))
                 }

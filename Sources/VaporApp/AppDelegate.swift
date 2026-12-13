@@ -473,7 +473,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             // While an input method is composing, Return, Escape and the arrows belong to
             // it: they confirm, cancel or move through its candidates.
-            if (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true {
+            let editor = event.window?.firstResponder as? NSTextView
+            if editor?.hasMarkedText() == true {
                 return event
             }
             // Escape pauses listening before it closes a menu or the panel. It never discards.
@@ -487,9 +488,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if self.overlayCoordinator.handleKeyDown(event) {
                 return nil
             }
-            // Command-Return dispatches from anywhere in the panel. With the keyboard in
-            // the prompt the prompt handles it itself; this covers focus being elsewhere
-            // (after Tab, after a menu) so the prompt's ⌘↩ hint is always true.
             let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if modifiers == [.command], event.charactersIgnoringModifiers?.lowercased() == "o" {
                 self.showMainWindow()
@@ -501,7 +499,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             if (event.keyCode == 36 || event.keyCode == 76), modifiers == [.command],
                self.store.page == .pool,
-               !(event.window?.firstResponder is VaporComposerTextView)
+               MainWindowKeys.allowsWindowSend(isTyping: editor?.isEditable == true,
+                                              isComposerFocused: editor is VaporComposerTextView)
             {
                 // The spoken text goes in before the send.
                 self.store.sendPrompt()

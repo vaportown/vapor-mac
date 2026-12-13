@@ -25,19 +25,22 @@ public enum MainWindowKeys {
         public var isFilterFocused: Bool
         public var isComposerFocused: Bool
         public var hasSelection: Bool
+        public var hasPendingSelection: Bool
 
         public init(
             pane: Pane,
             isTyping: Bool = false,
             isFilterFocused: Bool = false,
             isComposerFocused: Bool = false,
-            hasSelection: Bool = true
+            hasSelection: Bool = true,
+            hasPendingSelection: Bool = false
         ) {
             self.pane = pane
             self.isTyping = isTyping
             self.isFilterFocused = isFilterFocused
             self.isComposerFocused = isComposerFocused
             self.hasSelection = hasSelection
+            self.hasPendingSelection = hasPendingSelection
         }
     }
 
@@ -90,6 +93,13 @@ public enum MainWindowKeys {
         }
     }
 
+    // spec[impl ui.action.check-before-repeat]
+    /// After Tab the window may send. The prompt owns its own shortcut, and a
+    /// search field must never send the draft behind it.
+    public static func allowsWindowSend(isTyping: Bool, isComposerFocused: Bool) -> Bool {
+        !isTyping && !isComposerFocused
+    }
+
     /// The meaning of a key press, or `nil` when the key should go on to whatever holds
     /// the keyboard.
     public static func intent(
@@ -125,7 +135,10 @@ public enum MainWindowKeys {
             if key == "p", gridKeys { return .togglePin }
             if key == "f" { return .focusFilter }
             if key == "," { return .showSettings }
-            if isReturn, context.pane == .newSession, !context.isComposerFocused { return .dispatch }
+            if isReturn, context.pane == .newSession, !context.isFilterFocused,
+               allowsWindowSend(isTyping: context.isTyping, isComposerFocused: context.isComposerFocused) {
+                return .dispatch
+            }
             if keyCode == deleteKey, context.pane == .sessions, context.hasSelection, !context.isTyping {
                 return .archiveSelected
             }
@@ -166,7 +179,8 @@ public enum MainWindowKeys {
         case "open_context_menu" where context.hasSelection: return .openSessionMenu
         case "select_next": return .moveSelection(1)
         case "select_prev": return .moveSelection(-1)
-        case "confirm" where context.hasSelection && (mode == "search" || mode == "normal"): return .focusPanel
+        case "confirm" where plain && (context.hasSelection || context.hasPendingSelection)
+            && (mode == "search" || mode == "normal"): return .focusPanel
         default: return nil
         }
     }

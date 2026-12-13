@@ -72,11 +72,12 @@ final class MainWindowModel {
         }
     }
     var settingsSection: MainSettingsSection = .accounts
-    /// The selected cell. The panel follows it: at once for a click, Return, or a session
-    /// opened from elsewhere; after 150 ms without movement for the arrow keys.
+    /// When a grid is visible, the panel follows an arrow after 150 ms without
+    /// movement. Clicks, Return and navigation within compact detail take effect at once.
     var selection: String? {
         didSet {
             guard selection != oldValue else { return }
+            panelFocusRequest = nil
             if selection == nil {
                 panelDelay?.cancel()
                 panelSelection = nil
@@ -86,15 +87,23 @@ final class MainWindowModel {
         }
     }
     /// The queued or failed prompt the panel shows in place of a session (`PendingDispatch.id`).
-    private(set) var pendingSelection: String?
+    private(set) var pendingSelection: String? {
+        didSet {
+            if pendingSelection != oldValue { panelFocusRequest = nil }
+        }
+    }
     /// The grid column's width after the person dragged the divider; nil follows the
     /// window. A drag changes it many times a second: `keepGridWidth` stores it once the
     /// drag ends.
     var chosenGridWidth: Double?
     /// The session the panel shows.
     private(set) var panelSelection: String?
-    /// Return asks the panel to take keyboard focus.
-    var panelFocusRequest = 0
+    /// A compact panel mounts after Return. Only the requested panel can take focus.
+    enum PanelFocus: Equatable {
+        case session(String)
+        case pending(String)
+    }
+    var panelFocusRequest: PanelFocus?
     @ObservationIgnored private var panelDelay: Task<Void, Never>?
     /// The rest the arrow keys wait for before the panel follows (150 ms); tests inject it.
     @ObservationIgnored var panelWait: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(150)) }
@@ -289,6 +298,7 @@ final class MainWindowModel {
     /// Opens a queued or failed prompt in the panel: its full text, its state, and why it
     /// has no session.
     func selectPending(_ id: String, reveal: Bool = false, pushCompactDetail: Bool = false) {
+        showsArchive = false
         revealsSelection = reveal
         selection = nil
         pendingSelection = id
@@ -339,10 +349,21 @@ final class MainWindowModel {
         missionGrid.scope == MissionGridScope(store) && !missionGrid.rows.isEmpty
     }
 
+    /// A pending prompt has its own panel. In a narrow window, keep its list
+    /// reachable even when the current filter hides the last match.
+    func showsInitialComposer(_ store: PoolStore, compact: Bool) -> Bool {
+        guard pane == .sessions, store.isConnected, store.state.filteredTasks.isEmpty,
+              !gridHasMissions(store), panelPending(store) == nil else { return false }
+        return !compact || store.visiblePendingDispatches.isEmpty
+    }
+
     /// Opens the panel on the selected cell without waiting.
-    func openPanelNow() {
+    func openPanelNow(focus: Bool = false) {
         panelDelay?.cancel()
         panelSelection = selection
+        guard focus else { return }
+        panelFocusRequest = selection.map(PanelFocus.session) ?? pendingSelection.map(PanelFocus.pending)
+        if compactLayout, panelFocusRequest != nil { compactShowsDetail = true }
     }
 
     /// Closes the session panel when its session leaves the list or the filter hides it.
@@ -415,7 +436,12 @@ final class MainWindowModel {
         revealsSelection = true
         selection = next
         pane = .sessions
-        // Holding an arrow passes many cells; the panel follows once the selection rests.
+        // Compact detail is the only visible target for Open in Rex and Archive.
+        if compactLayout && compactShowsDetail {
+            openPanelNow()
+            return
+        }
+        // A visible grid can move ahead of its panel while an arrow is held.
         panelDelay?.cancel()
         panelDelay = Task { @MainActor [weak self] in
             guard let wait = self?.panelWait else { return }
