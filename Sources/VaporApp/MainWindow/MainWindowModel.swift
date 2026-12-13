@@ -199,29 +199,29 @@ final class MainWindowModel {
 
     /// Sessions in list order, after the filter.
     func visibleGroups(_ store: PoolStore) -> TaskGroups {
-        VaporAppCoreBridge.shared.sessionGroups(store.state.filteredTasks, query: filter)
+        store.state.visibleSessionGroups(query: filter)
     }
 
     // The menu, grid, and search share one Rust presenter. Retain the grid's
     // arrangement across redraws and keyboard moves, with no summary text in
     // the key or result. Evaluate every input even on hits for Observation.
-    private struct GridInputs: Equatable {
-        let tasks: [TaskRecord]
+    struct GridInputs: Equatable {
+        let revision: SessionListRevision
+        let host: Data?
         let marks: SessionMarks
         let archived: Bool
-        let query: String
+        let query: Data
         let titleRevision: UUID?
     }
-    @ObservationIgnored private var arrangement: (inputs: GridInputs, layout: SessionGridLayout)?
 
     /// Includes local chapter titles alongside matches from the session list.
     func layout(_ store: PoolStore) -> SessionGridLayout {
-        let tasks = store.state.filteredTasks
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
-        let inputs = GridInputs(tasks: tasks, marks: store.marks.marks, archived: showsArchive, query: filter,
+        let inputs = GridInputs(revision: store.state.sessionListRevision, host: store.state.selectedHostId.map { Data($0.utf8) },
+                                marks: store.marks.marks, archived: showsArchive, query: Data(filter.utf8),
                                 titleRevision: query.isEmpty ? nil : store.summaries.titleRevision)
-        if let arrangement, arrangement.inputs == inputs { return arrangement.layout }
-        let all = VaporAppCoreBridge.shared.sessionGroups(tasks, query: "")
+        if let arrangement = store.sessionArrangement, arrangement.inputs == inputs { return arrangement.layout }
+        let all = store.state.visibleSessionGroups(query: "")
         var open = all.needsYou + all.working + all.ready
         var ended = all.done
         if !query.isEmpty {
@@ -230,7 +230,7 @@ final class MainWindowModel {
             ended = SessionGrid.filter(ended, query: query, matched: matched) { store.summaries.chapterTitle($0) }
         }
         let layout = SessionGrid.arrange(open: open, ended: ended, lookup: store.marks.lookup, archived: showsArchive)
-        arrangement = (inputs, layout)
+        store.sessionArrangement = (inputs, layout)
         return layout
     }
 

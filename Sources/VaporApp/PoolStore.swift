@@ -75,8 +75,16 @@ final class PoolStore {
 
     let summaries = SessionSummaryCache()
 
+    // Keep the last layout with its sessions, including while the window is hidden.
+    @ObservationIgnored var sessionArrangement: (inputs: MainWindowModel.GridInputs, layout: SessionGridLayout)?
+
     var state = PoolState() {
         didSet {
+            if let inputs = sessionArrangement?.inputs,
+               inputs.revision != state.sessionListRevision || inputs.host != state.selectedHostId.map({ Data($0.utf8) }) {
+                sessionArrangement = nil
+            }
+            if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
             // Marks made on this Mac record its host, so they never match another Mac's
             // session with the same id. Only the local daemon says which host is this Mac.
             if connectionMode.isLocalLoopback, state.hosts.count == 1,

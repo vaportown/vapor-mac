@@ -27,7 +27,11 @@ final class IOSPoolStore {
         let hosts: [HostSummary]
         let confirmedAt: UInt64
     }
-    var state = PoolState()
+    var state = PoolState() {
+        didSet {
+            if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
+        }
+    }
     var cachedSessionsAt: UInt64?
     private var liveSessionsReceived = false
     private var saveViewsTask: Task<Void, Never>?
@@ -671,6 +675,7 @@ final class IOSPoolStore {
 
     private func receive(_ frame: SurfaceFrame) async {
         let update = feed.apply(frame, state: &state, now: nowSecs)
+        if update.confirmedTasks { VaporAppCoreBridge.shared.discardSessionProjections() }
         if update.needsBaseline { activeConnection?.refresh() }
         if case .httpError(statusCode: 403, _) = update.accessError {
             endPairing(revokeRemote: false)

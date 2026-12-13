@@ -333,7 +333,13 @@ public struct PoolState: Equatable, Sendable {
     public var connection: ConnectionState
     public var accounts: [AccountRecord]
     public var leases: [Lease]
-    public var tasks: [TaskRecord]
+    private var sessionSource: SessionProjectionSource
+    public var tasks: [TaskRecord] {
+        get { sessionSource.rows }
+        set { sessionSource.rows = newValue }
+        _modify { yield &sessionSource.rows }
+    }
+    public var sessionListRevision: SessionListRevision { sessionSource.revision }
     public var projects: [ProjectInfo]
     public var hosts: [HostSummary]
     public var selectedHostId: String?
@@ -363,7 +369,7 @@ public struct PoolState: Equatable, Sendable {
         self.connection = connection
         self.accounts = accounts
         self.leases = leases
-        self.tasks = tasks
+        sessionSource = SessionProjectionSource(rows: tasks)
         self.projects = projects
         self.hosts = hosts
         self.selectedHostId = selectedHostId
@@ -378,6 +384,11 @@ public struct PoolState: Equatable, Sendable {
     public var filteredTasks: [TaskRecord] {
         guard let selectedHostId else { return tasks }
         return tasks.filter { SessionIdentity.same($0.hostId, selectedHostId) }
+    }
+
+    public func visibleSessionGroups(query: String) -> TaskGroups {
+        if selectedHostId == nil { return VaporAppCoreBridge.shared.sessionGroups(sessionSource, query: query) }
+        return VaporAppCoreBridge.shared.sessionGroups(filteredTasks, query: query)
     }
 
     public var filteredAccounts: [AccountRecord] {
@@ -408,7 +419,7 @@ public struct PoolState: Equatable, Sendable {
 
     /// Tasks stopped on a request only a person can answer, oldest request first.
     public var needsYouTasks: [TaskRecord] {
-        VaporAppCoreBridge.shared.sessionGroups(tasks, query: "").needsYou
+        VaporAppCoreBridge.shared.sessionGroups(sessionSource, query: "").needsYou
     }
 
     /// High-level badge state for the menu bar icon.
