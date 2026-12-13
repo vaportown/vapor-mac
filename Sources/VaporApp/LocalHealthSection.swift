@@ -195,6 +195,7 @@ struct LocalHealthContent: View {
     @State private var confirmingStop = false
     @State private var showsDetails = false
     @State private var showsStages = false
+    @State private var showsApprovals = false
     @State private var showsComparison = false
     @Binding private var draft: String?
     @State private var copied = false
@@ -285,10 +286,14 @@ struct LocalHealthContent: View {
         ForEach(attention.prefix(3), id: \.label) { row in
             HealthRow(row: row, warning: true)
         }
-        let measured = current.timing
+        let approval = LocalHealthReport.ApprovalTiming(current, for: target)
+        if let approval { approvalTiming(approval) }
+        let measured = current.timings(includingApprovals: approval == nil)
         let details = current.details
         ForEach(measured.prefix(2), id: \.label) { row in HealthRow(row: row) }
-        if measured.isEmpty { note("No recorded timings to display.") }
+        if measured.isEmpty && approval?.reviewTime == nil && (approval?.intervals.isEmpty ?? true) {
+            note("No recorded timings to display.")
+        }
         let additional = attention.dropFirst(3).count
         let stages = measured.dropFirst(2)
         if additional > 0 || !details.isEmpty || !stages.isEmpty {
@@ -315,6 +320,25 @@ struct LocalHealthContent: View {
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 .accessibilityHint("Review a local draft with these measurements. Nothing is sent.")
                 .accessibilityIdentifier("vapor.health.optimize")
+        }
+    }
+
+    @ViewBuilder private func approvalTiming(_ approval: LocalHealthReport.ApprovalTiming) -> some View {
+        if let row = approval.handoffs {
+            HealthRow(row: row)
+            note("Includes only automatic approvals and handoffs to you in Auto.")
+        }
+        if let row = approval.reviewTime { HealthRow(row: row) }
+        if let row = approval.untimed { HealthRow(row: row) }
+        if !approval.intervals.isEmpty || !approval.observations.isEmpty || approval.reviewTime != nil {
+            expand("Approval details", isOpen: $showsApprovals)
+                .accessibilityIdentifier("vapor.health.approvals")
+            if showsApprovals {
+                note("Review time runs from recognition to handoff or client acceptance. Intervals can overlap and use different samples.")
+                    .accessibilityIdentifier("vapor.health.approvals.intervals")
+                ForEach(approval.intervals, id: \.label) { row in HealthRow(row: row) }
+                ForEach(approval.observations, id: \.label) { row in HealthRow(row: row) }
+            }
         }
     }
 

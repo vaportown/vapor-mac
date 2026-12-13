@@ -77,6 +77,12 @@ struct LocalHealthReport: Decodable {
         let causes: [String: UInt64]?
         let reviewMs, personMs: Distribution
 
+        // Older Health reports have the overall review and person times only.
+        let intervention: Fraction?
+        let oldestReviewAgeSecs, oldestWaitAgeSecs, untimed, answerExpired: UInt64?
+        let autoReviewMs, queueMs, lookupMs, judgeMs, verdictDeliveryMs: Distribution?
+        let verdictToWriteMs, requestToWriteMs, acceptanceMs, withdrawnMs: Distribution?
+
         // Only these labels, never an arbitrary key from the CLI, may enter a draft.
         var reasons: [String] {
             guard let causes else { return [] }
@@ -92,6 +98,71 @@ struct LocalHealthReport: Decodable {
                 guard let count = causes[key], count > 0 else { return nil }
                 return "\(label) (\(count))"
             }
+        }
+    }
+
+    // spec[impl health.review.outcomes] spec[impl health.sample.evidence]
+    struct ApprovalTiming {
+        let handoffs: Row?
+        let reviewTime: Row?
+        let untimed: Row?
+        let observations: [Row]
+        let intervals: [Row]
+
+        init?(_ window: Window, for target: LocalHealthContext.Target) {
+            switch target {
+            case .session, .mac: break
+            case .harness, .mission: return nil
+            }
+            let a = window.approvals
+            guard a.auto <= window.observations, a.review <= window.observations - a.auto,
+                  a.off <= window.observations - a.auto - a.review else { return nil }
+            let total = a.auto + a.review + a.off
+            guard total > 0 else { return nil }
+
+            // The denominator is approved automatically + reached a person in Auto.
+            // Review, Off, and outstanding requests do not belong in the fraction.
+            if let share = a.intervention, let count = share.evidence, let percent = share.percentage,
+               share.denominator == a.autonomy.denominator, share.denominator <= a.auto,
+               share.numerator <= a.reachedPerson,
+               share.denominator - share.numerator == a.autonomy.numerator {
+                handoffs = Row("Handed to you in Auto", "\(count) · \(percent)")
+            } else { handoffs = nil }
+
+            func time(_ title: String, _ value: Distribution?, limit: UInt64) -> Row? {
+                guard let value, value.count <= limit, let timing = value.timing else { return nil }
+                return Row(title, timing)
+            }
+            var status: [Row] = []
+            if let age = a.oldestReviewAgeSecs, let reviewing = a.reviewing, reviewing > 0, reviewing <= total {
+                status.append(Row("Oldest review observation", "\(age) s old"))
+            }
+            if let age = a.oldestWaitAgeSecs, a.waiting > 0, a.waiting <= total {
+                status.append(Row("Oldest wait observation", "\(age) s old"))
+            }
+            if let expired = a.answerExpired, expired > 0, expired <= total {
+                status.append(Row("Expired before Enter", String(expired)))
+            }
+            observations = status
+            let recorded = a.untimed.map { $0 <= total && a.reviewMs.count == total - $0 } ?? true
+            if recorded, let missing = a.untimed, missing > 0 {
+                untimed = Row("Without a review time", "\(missing) of \(total) \(total == 1 ? "request" : "requests")")
+            } else { untimed = nil }
+            let reviews = recorded && a.reviewMs.count <= total ? a.reviewMs.count : 0
+            let stages = [
+                time("Approved in Auto", a.autoReviewMs, limit: min(a.autonomy.numerator, a.auto, a.approved, reviews)),
+                time("Queue", a.queueMs, limit: total),
+                time("Harness lookup", a.lookupMs, limit: total),
+                time("Judge and retries", a.judgeMs, limit: total),
+                time("Verdict delivery", a.verdictDeliveryMs, limit: total),
+                time("Verdict to Enter", a.verdictToWriteMs, limit: total),
+                time("Request to Enter", a.requestToWriteMs, limit: total),
+                time("Client acceptance", a.acceptanceMs, limit: total),
+                time("Request to withdrawal", a.withdrawnMs, limit: min(a.withdrawn, total))
+            ].compactMap { $0 }
+            reviewTime = time("Review time", a.reviewMs, limit: reviews)
+            intervals = stages + [time("Handoff to answer", a.personMs, limit: min(a.reachedPerson, total))].compactMap { $0 }
+            guard handoffs != nil || a.untimed != nil || !observations.isEmpty || !stages.isEmpty else { return nil }
         }
     }
 
@@ -193,9 +264,11 @@ struct LocalHealthReport: Decodable {
             dispatches.firstModelOutputLowerMs.bounded(by: dispatches.firstModelOutputUpperMs)
         }
 
-        var timing: [Row] {
+        var timing: [Row] { timings(includingApprovals: true) }
+
+        func timings(includingApprovals: Bool) -> [Row] {
             let values: [(String, String?)] = [
-                ("Escalation to answer", approvals.personMs.timing),
+                ("Escalation to answer", includingApprovals ? approvals.personMs.timing : nil),
                 ("CLI submission to first token", dispatches.submitToOutputLowerMs?.bounded(by: dispatches.submitToOutputUpperMs)),
                 ("Host receipt to first token", hostLatency),
                 ("Client first token", output.firstTokenMs.timing),
@@ -203,7 +276,7 @@ struct LocalHealthReport: Decodable {
                 ("Dispatch admission", dispatches.admissionMs?.timing),
                 ("Pane startup", dispatches.paneMs?.timing),
                 ("Host receipt to wrapper", dispatches.wrapperMs.timing),
-                ("Review time", approvals.reviewMs.timing),
+                ("Review time", includingApprovals ? approvals.reviewMs.timing : nil),
                 ("Switch to continuation", switches.continuedMs.timing),
                 ("Failed switch", switches.failedMs?.timing),
                 ("Switch selection", switches.selectionMs?.timing),
@@ -272,7 +345,8 @@ struct LocalHealthReport: Decodable {
                 "switch_latency": "Switch to continuation", "switch_failure": "Switch failures",
                 "account_latency": "Verified sign-in change", "account_failure": "Sign-in change failures",
                 "dispatch_admission": "Dispatch admission", "dispatch_wrapper": "Wrapper attachment",
-                "dispatch_failure": "Dispatch failures", "auto_review_failure": "Automatic review errors"
+                "dispatch_failure": "Dispatch failures", "auto_review_failure": "Automatic review errors",
+                "auto_review_latency": "Approved in Auto"
             ]
             let failure = metric.hasSuffix("_failure")
             guard let title = names[metric], perBuild > 0,
