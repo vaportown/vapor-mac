@@ -5,6 +5,68 @@ import Foundation
 import Observation
 import VaporMacCore
 
+public typealias ScopedFuelOpener = @Sendable (URL) async throws -> ScopedFuelReader
+
+/// Keep each reader with its own chart and receipts. A file selection is provisional
+/// until both the opener and the first read succeed in the same visible view.
+@MainActor @Observable
+final class ScopedFuelFileState {
+    private struct SourceFile { let url: URL; let id = UUID() }
+    private var file: SourceFile?
+    private(set) var reader: ScopedFuelReader?
+    private(set) var display = ScopedFuelDisplay()
+    private(set) var sourceError = false
+    var refresh = UUID()
+    var offset = 0
+    var project = ""
+    var comment = ""
+    @ObservationIgnored var work: Task<Void, Never>?
+    @ObservationIgnored private var firstRead: UUID?
+
+    init(reader: ScopedFuelReader?) { self.reader = reader }
+
+    var fileID: UUID? { file?.id }
+    var needsRead: Bool { firstRead != refresh || display.series == nil }
+
+    func choose(_ url: URL) {
+        guard display.canChangeFile else { return }
+        file = SourceFile(url: url)
+        sourceError = false
+    }
+
+    func openFile(using open: ScopedFuelOpener?) async {
+        guard !Task.isCancelled, let current = file, let open else { return }
+        defer { if file?.id == current.id { file = nil } }
+        do {
+            let candidate = try await open(current.url)
+            guard !Task.isCancelled, file?.id == current.id else { return }
+            guard display.canChangeFile else { sourceError = true; return }
+            let next = ScopedFuelDisplay()
+            await next.read(candidate)
+            guard !Task.isCancelled, file?.id == current.id else { return }
+            // A save may have started on the active chart during either await.
+            guard next.phase == .ready, display.canChangeFile else { sourceError = true; return }
+            stop()
+            project = ""
+            offset = 0
+            reader = candidate
+            display = next
+            refresh = UUID()
+            firstRead = refresh
+        } catch {
+            if !Task.isCancelled, file?.id == current.id { sourceError = true }
+        }
+    }
+
+    func stop() {
+        file = nil
+        work?.cancel()
+        work = nil
+        display.stop()
+        comment = ""
+    }
+}
+
 @MainActor @Observable
 final class ScopedFuelDisplay {
     enum Phase: Equatable { case loading, ready, unavailable }
@@ -88,7 +150,9 @@ final class ScopedFuelDisplay {
         saveState = outstanding == nil ? .idle : .uncertain
     }
 
-    @ObservationIgnored private var outstanding: (host: String, request: String)?
+    private var outstanding: (host: String, request: String)?
+    var canChangeFile: Bool { outstanding == nil }
+
     func prepare(field: ScopedFuelField, source: ScopedFuelSource, project: String, comment: String,
                  instance: UUID, layoutRevision: UInt64) async {
         guard !Task.isCancelled, source == self.source, saveState != .preparing, outstanding == nil, let point = selectedPoint,
