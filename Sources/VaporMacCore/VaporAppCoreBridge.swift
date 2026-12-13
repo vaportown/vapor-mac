@@ -251,9 +251,23 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
 
     // MARK: - Lens Management
 
+    // Swift lenses can read the caller's context. Only reuse a device
+    // projection produced without one, on the same runtime and grant set.
+    private var lensRevision = UUID()
+    package var reusableSlotRuntime: UUID? {
+        lock.withLock { customLenses.isEmpty ? lensRevision : nil }
+    }
+
+    // Keep the generation on the runtime. A view that was offscreen at
+    // install time might never have received the change notification.
+    func devicePackageInstalled() {
+        lock.withLock { lensRevision = UUID() }
+    }
+
     public func registerLens(_ lens: VaporSlotLens) {
         lock.lock()
         defer { lock.unlock() }
+        lensRevision = UUID()
         customLenses.removeAll { $0.id == lens.id }
         customLenses.append(lens)
     }
@@ -261,12 +275,14 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     public func unregisterLenses(pluginId: String) {
         lock.lock()
         defer { lock.unlock() }
+        lensRevision = UUID()
         customLenses.removeAll { $0.pluginId == pluginId }
     }
 
     public func resetCustomLenses() {
         lock.lock()
         defer { lock.unlock() }
+        lensRevision = UUID()
         customLenses.removeAll()
     }
 

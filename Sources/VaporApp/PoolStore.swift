@@ -76,24 +76,25 @@ final class PoolStore {
     let summaries = SessionSummaryCache()
 
     // Keep the last layout with its sessions, including while the window is hidden.
-    @ObservationIgnored var sessionArrangement: (inputs: MainWindowModel.GridInputs, layout: SessionGridLayout)?
+    @ObservationIgnored var sessionArrangement: MainWindowModel.GridArrangement?
 
     private func refreshSessionArrangement() {
-        guard let (inputs, layout) = sessionArrangement else { return }
+        guard let arrangement = sessionArrangement else { return }
+        let inputs = arrangement.inputs
         guard !state.subscriptionRequired, inputs.host == state.selectedHostId.map({ Data($0.utf8) }) else {
             sessionArrangement = nil
             return
         }
         guard inputs.revision != state.sessionListRevision else { return }
         guard inputs.query.isEmpty, !inputs.archived, inputs.marksRevision == marks.revision,
-              let refreshed = layout.refreshingActivity(state.filteredTasks, lookup: marks.lookup) else {
+              let refreshed = arrangement.layout.refreshingActivity(state.filteredTasks, lookup: marks.lookup) else {
             sessionArrangement = nil
             return
         }
         let current = MainWindowModel.GridInputs(revision: state.sessionListRevision, host: inputs.host,
                                                 marksRevision: inputs.marksRevision, archived: false,
                                                 query: inputs.query, titleRevision: nil)
-        sessionArrangement = (current, refreshed)
+        arrangement.refresh(inputs: current, layout: refreshed)
     }
 
     var state = PoolState() {

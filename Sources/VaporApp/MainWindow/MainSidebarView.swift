@@ -14,6 +14,7 @@ struct MainSidebarView: View {
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
     var isCompact: Bool = false
+    let connected: Bool
 
     @FocusState private var filterFocused: Bool
 
@@ -37,7 +38,7 @@ struct MainSidebarView: View {
                 .padding(.bottom, 8)
             VaporHairline(subtle: true)
 
-            if store.isConnected {
+            if connected {
                 sessionList
             } else {
                 offlineNote

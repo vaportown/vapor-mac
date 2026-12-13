@@ -198,7 +198,7 @@ struct MainWindowView: View {
         let grid = expanded ? 0 : gridWidth(width)
         return HStack(spacing: 0) {
             if !expanded {
-                MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator)
+                MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator, connected: store.isConnected)
                     .frame(width: panel ? grid : width)
             }
 
@@ -249,7 +249,7 @@ struct MainWindowView: View {
                     store: store,
                     model: model,
                     overlayCoordinator: overlayCoordinator,
-                    isCompact: true
+                    isCompact: true, connected: store.isConnected
                 )
             } else {
                 compactTopStrip
@@ -393,21 +393,34 @@ struct MainWindowView: View {
     }
 
     private var compactModeBar: some View {
-        let selected: VaporSurfaceTab = switch model.pane {
-        case .sessions, .newSession, .mission: .sessions
-        case .pool: .pool
-        case .forum: .forum
-        case .settings: .settings
-        }
-        return VaporSurfaceTabBar(selected: selected,
-                                  sessions: store.state.filteredTasks.filter { $0.state.isActive }.count,
-                                  needsYou: store.state.filteredTasks.filter(\.needsYou).count,
-                                  questions: store.forumSnapshot.unansweredOwnerQuestions.count) { tab in
-            switch tab {
-            case .sessions: model.request(.list(clearSelection: true), store: store)
-            case .pool: model.request(.pane(.pool), store: store)
-            case .forum: model.request(.pane(.forum), store: store)
-            case .settings: model.request(.pane(.settings), store: store)
+        let tasks = store.state.filteredTasks
+        return CompactModeBar(store: store, model: model, sessions: tasks.filter { $0.state.isActive }.count,
+                              needsYou: tasks.filter(\.needsYou).count,
+                              questions: store.forumSnapshot.unansweredOwnerQuestions.count)
+    }
+
+    /// A headline can change without changing a badge or the selected tab.
+    private struct CompactModeBar: View {
+        let store: PoolStore
+        let model: MainWindowModel
+        let sessions: Int
+        let needsYou: Int
+        let questions: Int
+
+        var body: some View {
+            let selected: VaporSurfaceTab = switch model.pane {
+            case .sessions, .newSession, .mission: .sessions
+            case .pool: .pool
+            case .forum: .forum
+            case .settings: .settings
+            }
+            return VaporSurfaceTabBar(selected: selected, sessions: sessions, needsYou: needsYou, questions: questions) { tab in
+                switch tab {
+                case .sessions: model.request(.list(clearSelection: true), store: store)
+                case .pool: model.request(.pane(.pool), store: store)
+                case .forum: model.request(.pane(.forum), store: store)
+                case .settings: model.request(.pane(.settings), store: store)
+                }
             }
         }
     }

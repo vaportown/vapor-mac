@@ -193,3 +193,43 @@ struct SessionProjectionCache {
         return TaskPresentation.rehomeLanding(order.groups(tasks))
     }
 }
+
+extension TaskRecord {
+    /// A row and its extensions consume the original spelling of identifiers,
+    /// paths, prompts, and facet values. Swift treats some distinct UTF-8 sequences as equal.
+    package func sameSurfaceRecord(as other: TaskRecord) -> Bool {
+        self == other && hasSameArchiveBinding(as: other)
+            && SessionIdentity.same(accountId, other.accountId)
+            && SessionIdentity.same(prompt, other.prompt)
+            && SessionIdentity.same(title, other.title)
+            && SessionIdentity.same(project, other.project)
+            && SessionIdentity.same(cwd, other.cwd)
+            && SessionIdentity.same(headline, other.headline)
+            && SessionIdentity.same(model, other.model)
+            && SessionIdentity.same(provider.rawValue, other.provider.rawValue)
+            && SessionIdentity.same(state.rawValue, other.state.rawValue)
+            && SessionIdentity.same(origin?.rawValue, other.origin?.rawValue)
+            && SessionIdentity.same(tier?.rawValue, other.tier?.rawValue)
+            && SessionIdentity.same(attention?.message, other.attention?.message)
+            && SessionIdentity.same(attention?.kind.rawValue, other.attention?.kind.rawValue)
+            && (facets.isEmpty || Self.sameFacet(.object(facets), .object(other.facets)))
+    }
+
+    private static func sameFacet(_ a: JSONValue, _ b: JSONValue) -> Bool {
+        switch (a, b) {
+        case let (.object(lhs), .object(rhs)):
+            return lhs.count == rhs.count && lhs.allSatisfy { key, value in
+                guard let index = rhs.index(forKey: key) else { return false }
+                return SessionIdentity.same(key, rhs[index].key) && sameFacet(value, rhs[index].value)
+            }
+        case let (.array(lhs), .array(rhs)):
+            return lhs.elementsEqual(rhs, by: sameFacet)
+        case let (.string(lhs), .string(rhs)):
+            return SessionIdentity.same(lhs, rhs)
+        case let (.double(lhs), .double(rhs)):
+            return lhs.bitPattern == rhs.bitPattern
+        default:
+            return a == b
+        }
+    }
+}

@@ -8,35 +8,33 @@ import VaporUI
 
 /// Every session as a cell in a grid: Pinned, then open sessions in the order the person
 /// set, then finished ones newest first. A change of state changes a cell's mark, line,
-/// and rim, never its place. Cells have one fixed size per density, so the grid lays out
-/// from the count alone.
+/// and rim, never its place. The density sets a minimum column width and a fixed row
+/// height. Equal columns fill the space between the two margins.
 struct SessionGridView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
 
-    @State private var scrollController = VaporScrollController()
-    @State private var renderWindow = SessionRenderWindow()
-    /// Lets a cell slide between sections (pin, unpin) instead of fading.
-    @Namespace private var cellSpace
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private static let padding: CGFloat = 12
+    fileprivate static let padding: CGFloat = 12
 
     var body: some View {
         GeometryReader { geo in
             let width = max(0, geo.size.width - Self.padding * 2)
             let density = model.compactLayout ? GridDensity.list : model.density.effective(width: Double(width))
             let columns = model.compactLayout ? 1 : model.density.columns(width: Double(width))
-            let layout = model.layout(store)
-            let siblings = store.state.filteredTasks.filter {
-                (store.marks.lookup.mark(for: $0)?.archivedAtMs != nil) == model.showsArchive
+            let rows = model.arrangement(store)
+            let snapshot = store.state
+            let marks = store.marks.lookup
+            let archived = model.showsArchive
+            let siblings = snapshot.filteredTasks.filter {
+                (marks.mark(for: $0)?.archivedAtMs != nil) == archived
             }
-            VStack(spacing: 0) {
-                if let path = store.marks.setAsidePath { setAsideNotice(path) }
-                content(layout: layout, density: density, columns: columns, width: width)
-                    .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: siblings, width: Float(width)))
-            }
+            SessionGridDocument(store: store, model: model, overlayCoordinator: overlayCoordinator, rows: rows,
+                                source: MissionGridScope(store), pending: model.drawnPending(store),
+                                snapshot: PoolState(accounts: snapshot.accounts, leases: snapshot.leases,
+                                                    hosts: snapshot.hosts, selectedHostId: snapshot.selectedHostId),
+                                density: density, columns: columns, width: width)
+                .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: siblings, width: Float(width)))
                 .onAppear { model.gridColumns = columns }
                 .onChange(of: columns) { _, value in model.gridColumns = value }
         }
@@ -46,11 +44,43 @@ struct SessionGridView: View {
         .onAppear { store.marks.noteProjects(in: store.state.filteredTasks) }
     }
 
+    /// Prompts own their controls. Finish their last row with ordinary
+    /// session cells so the reusable grid starts on a column boundary.
+    static func fixedPrefix(count: Int, lastPrompt: Int?, columns: Int) -> Int {
+        let width = max(1, columns)
+        let prefix = lastPrompt.map { ($0 / width + 1) * width } ?? 0
+        return count - prefix > SessionGrid.recentPage ? prefix : count
+    }
+}
+
+private struct SessionGridDocument: View {
+    let store: PoolStore
+    let model: MainWindowModel
+    let overlayCoordinator: VaporOverlayCoordinator
+    let rows: MainWindowModel.GridArrangement
+    let source: MissionGridScope
+    let pending: [PendingDispatch]
+    let snapshot: PoolState
+    let density: GridDensity
+    let columns: Int
+    let width: CGFloat
+
+    @State private var scrollController = VaporScrollController()
+    @State private var renderWindow = SessionRenderWindow()
+    /// Lets a cell slide between sections (pin, unpin) instead of fading.
+    @Namespace private var cellSpace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let path = store.marks.setAsidePath { setAsideNotice(path) }
+            content(layout: rows.layout, density: density, columns: columns, width: width)
+        }
+    }
+
     @ViewBuilder
     private func content(layout: SessionGridLayout, density: GridDensity, columns: Int, width: CGFloat) -> some View {
-        let pending = model.drawnPending(store)
         let grid = model.missionGrid
-        let source = MissionGridScope(store)
         let showMissions = !model.showsArchive && !source.targets.isEmpty && grid.scope == source
         let query = model.filter.trimmingCharacters(in: .whitespacesAndNewlines)
         let missions = showMissions ? grid.rows.filter { query.isEmpty || $0.brief.title.localizedCaseInsensitiveContains(query) || $0.brief.project.localizedCaseInsensitiveContains(query) } : []
@@ -86,7 +116,7 @@ struct SessionGridView: View {
                         }
                     }
                 }
-                .padding(.horizontal, Self.padding)
+                .padding(.horizontal, SessionGridView.padding)
                 .padding(.top, 10)
                 .padding(.bottom, 14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -130,7 +160,8 @@ struct SessionGridView: View {
             if let error = grid.placementError {
                 Text(error).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.warn)
             }
-            LazyVGrid(columns: Array(repeating: SwiftUI.GridItem(.flexible(), spacing: 6), count: columns), spacing: 6) {
+            let column = SwiftUI.GridItem(.flexible(), spacing: CGFloat(GridDensity.gap))
+            LazyVGrid(columns: Array(repeating: column, count: columns), spacing: 6) {
                 ForEach(missions, id: \.gridKey) { mission in
                     let host = isLocal ? nil : store.state.hosts.first { $0.hostId == mission.host }?.name ?? mission.host
                     let manager = mission.activeRunId.flatMap { id in
@@ -216,7 +247,7 @@ struct SessionGridView: View {
         }
         .padding(10)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.calloutBg))
-        .padding(.horizontal, Self.padding)
+        .padding(.horizontal, SessionGridView.padding)
         .padding(.top, 10)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.grid.marks-set-aside")
@@ -248,7 +279,7 @@ struct SessionGridView: View {
                 .dropDestination(for: String.self) { subjects, _ in
                     dropAtEnd(subjects, of: section, count: shown.count)
                 }
-            cells(items: pending.map(GridItem.queued) + shown.map(GridItem.task), section: section, edges: .init(tasks),
+            cells(items: pending.map(GridItem.queued) + shown.map { GridItem.task($0.hostIdentity) }, section: section, edges: .init(tasks),
                   density: density, columns: columns, width: width)
         }
     }
@@ -278,7 +309,8 @@ struct SessionGridView: View {
                         .foregroundStyle(VaporTheme.inkSubtle)
                         .padding(.top, 2)
                         .padding(.leading, 2)
-                    cells(items: group.map(GridItem.task), section: .recent, density: density, columns: columns, width: width)
+                    cells(items: group.map { GridItem.task($0.hostIdentity) }, section: .recent,
+                          density: density, columns: columns, width: width)
                 }
             }
         }
@@ -300,43 +332,36 @@ struct SessionGridView: View {
 
     private enum GridItem: Identifiable {
         case queued(PendingDispatch)
-        case task(TaskRecord)
+        case task(String)
 
         var id: String {
             switch self {
             case .queued(let pending): return "queued:\(pending.id)"
-            case .task(let task): return task.hostIdentity
+            case .task(let id): return id
             }
         }
     }
 
-    /// Prompts own their controls. Finish their last row with ordinary
-    /// session cells so the reusable grid starts on a column boundary.
-    static func fixedPrefix(count: Int, lastPrompt: Int?, columns: Int) -> Int {
-        let width = max(1, columns)
-        let prefix = lastPrompt.map { ($0 / width + 1) * width } ?? 0
-        return count - prefix > SessionGrid.recentPage ? prefix : count
-    }
-
     @ViewBuilder
     private func cells(items: [GridItem], section: GridSection, edges: GridMenu.Edges? = nil, density: GridDensity, columns: Int, width: CGFloat) -> some View {
-        let cellWidth = density.cellWidth.map { CGFloat($0) } ?? width
+        let gaps = CGFloat(columns - 1) * CGFloat(GridDensity.gap)
+        let cellWidth = (width - gaps) / CGFloat(columns)
         let size = CGSize(width: cellWidth, height: CGFloat(density.cellHeight))
-        let rows = (items.count + max(1, columns) - 1) / max(1, columns)
-        let snapshot = store.state
+        let rowCount = (items.count + max(1, columns) - 1) / max(1, columns)
         let accounts = snapshot.accounts
         let leases = snapshot.leases
-        let cell: (TaskRecord, Bool) -> SessionCell = { task, pooled in
-            SessionCell(task: task, identity: task.hostIdentity, store: store, model: model, overlayCoordinator: overlayCoordinator,
-                        section: section, edges: edges, density: density, renderWindow: renderWindow, cellSpace: cellSpace,
-                        accounts: accounts, leases: leases, hostName: snapshot.showsSessionHost ? snapshot.hostName(for: task.hostId) : nil,
-                        pooled: pooled)
+        let cell: (String, Bool) -> SessionCell? = { key, pooled in
+            guard let task = rows[key] else { return nil }
+            return SessionCell(input: .init(task: task), identity: key, store: store, model: model,
+                               overlayCoordinator: overlayCoordinator, section: section, edges: edges, density: density,
+                               renderWindow: renderWindow, cellSpace: cellSpace, accounts: accounts, leases: leases,
+                               hostName: snapshot.showsSessionHost ? snapshot.hostName(for: task.hostId) : nil, pooled: pooled)
         }
         let lastPrompt = items.lastIndex { item in
             if case .queued = item { return true }
             return false
         }
-        let fixed = Self.fixedPrefix(count: items.count, lastPrompt: lastPrompt, columns: columns)
+        let fixed = SessionGridView.fixedPrefix(count: items.count, lastPrompt: lastPrompt, columns: columns)
         VStack(alignment: .leading, spacing: CGFloat(GridDensity.gap)) {
             if fixed > 0 {
                 FixedCellGrid(columns: columns, cell: size, gap: CGFloat(GridDensity.gap)) {
@@ -358,25 +383,26 @@ struct SessionGridView: View {
                                         )
                                     }
                                 )
-                        case .task(let task):
-                            cell(task, false)
-                                .frame(width: size.width, height: size.height)
-                                .summaryRow(task)
+                        case .task(let id):
+                            if let cell = cell(id, false) {
+                                cell.frame(width: size.width, height: size.height)
+                                    .summaryRow(cell.task)
+                            }
                         }
                     }
                 }
             }
             if fixed < items.count {
-                let list = items.dropFirst(fixed).compactMap { item -> TaskRecord? in
-                    guard case .task(let task) = item else { return nil }
-                    return task
+                let list = items.dropFirst(fixed).compactMap { item -> String? in
+                    guard case .task(let id) = item else { return nil }
+                    return id
                 }
-                RecycledSessionRows(tasks: list, size: size, model: model, columns: max(1, columns),
+                RecycledSessionRows(ids: list, size: size, model: model, columns: max(1, columns),
                                     window: renderWindow, overlay: overlayCoordinator) { cell($0, true) }
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(section.title), \(items.count) \(items.count == 1 ? "session" : "sessions"), \(rows) rows of \(max(1, columns))")
+        .accessibilityLabel("\(section.title), \(items.count) \(items.count == 1 ? "session" : "sessions"), \(rowCount) rows of \(max(1, columns))")
     }
 
     // MARK: - Dropping
@@ -469,7 +495,14 @@ struct FixedCellGrid: Layout {
 /// One session: its state mark and title, its project and model, and what it last said or
 /// is waiting for. A click opens it in the panel; a drag moves it.
 struct SessionCell: View {
-    let task: TaskRecord
+    // SwiftUI must replace the action target even when two spellings of
+    // a wrapper or a native conversation compare equal as Swift strings.
+    struct Input: Equatable {
+        let task: TaskRecord
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.task.sameSurfaceRecord(as: rhs.task) }
+    }
+    let input: Input
+    var task: TaskRecord { input.task }
     // Explicit even for Swift strings that compare equal across distinct hosts.
     let identity: String
     let store: PoolStore
@@ -516,6 +549,9 @@ struct SessionCell: View {
     }
 
     var body: some View {
+#if DEBUG
+        let _ = SessionGridMeasurement.active?.recordBody(identity)
+#endif
         let display = store.display(task)
         let keep = pooled || isSelected || isHovering || overlayCoordinator.keyboardContextMenuID == "main.session." + identity
         SessionRenderSlot(window: renderWindow, id: identity, keep: keep) {
@@ -985,13 +1021,13 @@ enum GridMenu {
 /// Reserve the entire document without mounting an empty view for every
 /// offscreen session. The summary and reveal preferences use the full grid.
 private struct RecycledSessionRows: View {
-    let tasks: [TaskRecord]
+    let ids: [String]
     let size: CGSize
     let model: MainWindowModel
     let columns: Int
     let window: SessionRenderWindow
     let overlay: VaporOverlayCoordinator
-    let make: (TaskRecord) -> SessionCell
+    let make: (String) -> SessionCell?
     @State private var band = SessionGridBand()
     @Environment(\.accessibilityEnabled) private var accessibility
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -999,7 +1035,6 @@ private struct RecycledSessionRows: View {
 
     var body: some View {
         let full = accessibility || voiceOver || switchControl
-        let ids = tasks.map(\.hostIdentity)
         let index = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         let menu = overlay.keyboardContextMenuID ?? overlay.activeMenu?.id
         let prefix = "main.session."
@@ -1020,7 +1055,7 @@ private struct RecycledSessionRows: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                MountedSessionRows(tasks: tasks, index: index, grid: grid, band: band, all: full, make: make)
+                MountedSessionRows(index: index, grid: grid, band: band, all: full, make: make)
             }
             .onChange(of: grid, initial: true) { _, grid in
                 window.attach(band, document: grid)
@@ -1030,12 +1065,11 @@ private struct RecycledSessionRows: View {
 }
 
 private struct MountedSessionRows: View {
-    let tasks: [TaskRecord]
     let index: [String: Int]
     let grid: SessionGridBand.Document
     let band: SessionGridBand
     let all: Bool
-    let make: (TaskRecord) -> SessionCell
+    let make: (String) -> SessionCell?
     var body: some View {
         ZStack(alignment: .topLeading) {
             // Keep assistive and keyboard traversal in document order.
@@ -1052,9 +1086,9 @@ private struct MountedSessionRows: View {
     }
 
     @ViewBuilder func row(_ key: String) -> some View {
-        if let position = index[key] {
+        if let position = index[key], let cell = make(key) {
             let origin = grid.rect(position, origin: .zero).origin
-            make(tasks[position])
+            cell
                 .frame(width: grid.size.width, height: grid.size.height)
                 .offset(x: origin.x, y: origin.y)
         }
