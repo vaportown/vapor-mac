@@ -219,6 +219,29 @@ final class DispatchTimeoutTests: XCTestCase {
         XCTAssertFalse(PoolStore.isDaemonTimeout(VaporClientError.httpError(statusCode: 500, message: "")))
     }
 
+    // spec[verify ui.action.check-before-repeat]
+    @MainActor
+    func testStoppingTheConnectionAfterDispatchWarnsBeforeSendingAgain() {
+        let local = RelayConnectionMode.local(.defaultLocal)
+        func actions(_ message: String) -> PendingDispatchActions {
+            let error = VaporClientError.transportFailure(nativeMessage: message, route: .localDaemon)
+            let cause = PoolStore.dispatchFailureCause(error)
+            let row = PendingDispatch(prompt: "Test", composerText: "Test", project: nil, provider: nil,
+                                      hostId: "mac", connection: local.connectionKey, createdAtSecs: 1,
+                                      phase: .failed("No reply", cause))
+            return PendingDispatchActions(row, connection: local, state: PoolState(), canEdit: true)
+        }
+        for message in ["session stopped", "session ended", "connection task stopped"] {
+            let interrupted = actions(message)
+            XCTAssertEqual(interrupted.recovery, .sendAgain, message)
+            XCTAssertEqual(interrupted.inline, .editDraft, message)
+            XCTAssertNotNil(interrupted.repeatWarning, message)
+        }
+        let unavailable = actions("local daemon unavailable")
+        XCTAssertEqual(unavailable.recovery, .retry)
+        XCTAssertNil(unavailable.repeatWarning)
+    }
+
     @MainActor
     func testARelayGatewayTimeoutLeavesTheRowUnansweredAndADropDoesNotCallTheDaemonSlow() async throws {
         let (store, session) = makeStore()
