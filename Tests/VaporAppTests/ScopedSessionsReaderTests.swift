@@ -182,6 +182,7 @@ final class ScopedSessionsReaderTests: XCTestCase {
         XCTAssertEqual(MainWindowModel.scopedSessionsPresentation(defaults: defaults), .unavailable)
     }
 
+    // spec[verify files.ingest.regular-only]
     func testPrivateHelperFileAndEntrypointFailClosed() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
@@ -201,6 +202,10 @@ final class ScopedSessionsReaderTests: XCTestCase {
         XCTAssertThrowsError(try PrivateSessionsProfile.read(link))
         try FileManager.default.setAttributes([.posixPermissions: 0o640], ofItemAtPath: file.path)
         XCTAssertThrowsError(try PrivateSessionsProfile.read(file))
+        for version in ["1.0", "1e0", "1.00000000000000002", "-1", "0", "2", "256"] {
+            try write(payload.replacingOccurrences(of: #""version":1"#, with: #""version":\#(version)"#))
+            XCTAssertThrowsError(try PrivateSessionsProfile.read(file), "Accepted reader version \(version)")
+        }
         for bad in [payload.replacingOccurrences(of: #""version":1"#, with: #""version":1,"version":1"#),
                     payload.replacingOccurrences(of: #""version":1"#, with: #""extra":1,"version":1"#),
                     String(repeating: "x", count: 8193)] {
