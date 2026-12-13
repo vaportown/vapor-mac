@@ -5,8 +5,6 @@ import SwiftUI
 import UniformTypeIdentifiers
 import VaporMacCore
 
-public typealias ScopedFuelOpener = @Sendable (URL) async throws -> ScopedFuelReader
-
 @MainActor
 public struct ScopedFuelView: View {
     let instance: UUID
@@ -55,19 +53,12 @@ private struct ScopedFuelContent: View {
     let open: ScopedFuelOpener?
     let field: ScopedFuelField?
     let restore: (() -> Void)?
-    private struct SourceFile { let url: URL; let id = UUID() }
-    @State private var file: SourceFile?
-    @State private var reader: ScopedFuelReader?
-    @State private var refresh = UUID()
-    @State private var display = ScopedFuelDisplay()
+    @State private var files: ScopedFuelFileState
     @State private var scroll = VaporScrollController()
     @State private var choosing = false
-    @State private var sourceError = false
-    @State private var offset = 0
     @State private var asText = false
-    @State private var project = ""
-    @State private var comment = ""
-    @State private var work: Task<Void, Never>?
+    private var reader: ScopedFuelReader? { files.reader }
+    private var display: ScopedFuelDisplay { files.display }
     @Environment(\.scenePhase) private var scene
 
     init(instance: UUID, revision: UInt64, open: ScopedFuelOpener?, field: ScopedFuelField?, restore: (() -> Void)?, reader: ScopedFuelReader?) {
@@ -76,7 +67,7 @@ private struct ScopedFuelContent: View {
         self.open = open
         self.field = field
         self.restore = restore
-        _reader = State(initialValue: reader)
+        _files = State(initialValue: ScopedFuelFileState(reader: reader))
     }
 
     var body: some View {
@@ -94,17 +85,22 @@ private struct ScopedFuelContent: View {
                         Button(reader == nil ? "Open Fuel view…" : "Change Fuel view…") {
                             choosing = true
                         }
-                            .accessibilityIdentifier("scoped-fuel-open")
+                        .disabled(!display.canChangeFile)
+                        .accessibilityIdentifier("scoped-fuel-open")
                     }
                     if reader != nil {
-                        Button("Refresh") { refresh = UUID() }.accessibilityIdentifier("scoped-fuel-refresh")
+                        Button("Refresh") { files.refresh = UUID() }.accessibilityIdentifier("scoped-fuel-refresh")
                     }
                 }
-                if sourceError || (reader != nil && display.phase == .unavailable) {
+                if files.sourceError, reader != nil {
+                    Text("Couldn’t open that file. The previous Fuel view remains selected.")
+                        .accessibilityIdentifier("scoped-fuel-file-error")
+                }
+                if (files.sourceError && reader == nil) || (reader != nil && display.phase == .unavailable) {
                     Text("Fuel view unavailable.").accessibilityIdentifier("scoped-fuel-state")
                 } else if let series = display.series {
                     data(series)
-                } else if file == nil {
+                } else if reader == nil && files.fileID == nil {
                     Text("Choose a Fuel view approved for this host.")
                 } else {
                     Text("Reading Fuel…").accessibilityIdentifier("scoped-fuel-state")
@@ -118,55 +114,33 @@ private struct ScopedFuelContent: View {
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
         .buttonStyle(VaporActionButtonStyle(compact: true))
         .modifier(ScopedDocumentImporter(enabled: open != nil, choosing: $choosing, contentTypes: [.json, .data]) { url in
-            stop()
-            reader = nil
-            refresh = UUID()
-            offset = 0
-            project = ""
-            display = ScopedFuelDisplay()
-            file = SourceFile(url: url)
-            sourceError = false
+            files.choose(url)
         })
-        .task(id: file?.id) {
-            guard let current = file, let open else { return }
-            do {
-                let candidate = try await open(current.url)
-                guard !Task.isCancelled, file?.id == current.id else { return }
-                reader = candidate
-                refresh = UUID()
-            } catch {
-                if !Task.isCancelled, file?.id == current.id { sourceError = true }
-            }
-        }
-        .task(id: refresh) {
-            guard let reader, scene != .background else { return }
-            await display.read(reader)
+        .task(id: files.fileID) { await files.openFile(using: open) }
+        .task(id: files.refresh) {
+            guard !Task.isCancelled, let reader, scene != .background else { return }
+            let chart = display
+            if files.needsRead { await chart.read(reader) }
             // Fuel v1 has a bounded read and no subscription. Only a visible chart refreshes;
             // the cancelled parent task releases the in-flight request on close or background.
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                await display.read(reader, backgroundRefresh: true)
+                await chart.read(reader, backgroundRefresh: true)
             }
         }
-        .onChange(of: display.selection) { _, _ in comment = "" }
+        .onChange(of: display.selection) { _, _ in files.comment = "" }
         .onChange(of: scene) { _, phase in
-            if phase == .active { refresh = UUID() }
-            if phase == .background { stop(); refresh = UUID() }
+            if phase == .active { files.refresh = UUID() }
+            if phase == .background { files.stop(); files.refresh = UUID() }
         }
-        .onDisappear { stop() }
-    }
-
-    private func stop() {
-        work?.cancel()
-        display.stop()
-        comment = ""
+        .onDisappear { files.stop() }
     }
 
     @ViewBuilder private func data(_ series: ScopedFuelSeries) -> some View {
         Text(series.interval + " UTC").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
         Text(series.quantity).font(VaporFont.bold(15)).accessibilityIdentifier("scoped-fuel-total")
         Button(asText ? "Show chart" : "Show text") { asText.toggle() }
-        ForEach(series.marks.dropFirst(min(offset, (series.marks.count - 1) / 8 * 8)).prefix(8)) { mark in
+        ForEach(series.marks.dropFirst(min(files.offset, (series.marks.count - 1) / 8 * 8)).prefix(8)) { mark in
             Button {
                 display.select(mark)
             } label: {
@@ -194,8 +168,8 @@ private struct ScopedFuelContent: View {
         }
         if series.marks.count > 8 {
             HStack {
-                Button("Previous bins") { offset = max(0, offset - 8) }.disabled(offset == 0)
-                Button("Next bins") { offset += 8 }.disabled(offset + 8 >= series.marks.count)
+                Button("Previous bins") { files.offset = max(0, files.offset - 8) }.disabled(files.offset == 0)
+                Button("Next bins") { files.offset += 8 }.disabled(files.offset + 8 >= series.marks.count)
             }
         }
     }
@@ -207,15 +181,15 @@ private struct ScopedFuelContent: View {
                 if display.saveState == .unavailable { Text("Field preview unavailable. Review the current point again.") }
                 if display.saveState == .saved { Text("Saved to Field.").accessibilityIdentifier("scoped-fuel-saved") }
                 if display.selectedPoint != nil {
-                    TextField("Field project", text: $project)
+                    TextField("Field project", text: $files.project)
                         .accessibilityIdentifier("scoped-fuel-project")
-                    TextField("Comment (optional)", text: $comment, axis: .vertical)
+                    TextField("Comment (optional)", text: $files.comment, axis: .vertical)
                         .lineLimit(1...3).accessibilityIdentifier("scoped-fuel-comment")
                     Button("Review save to Field") {
                         guard let reader else { return }
-                        work = Task { await display.prepare(field: field, source: reader.source, project: project,
-                                                           comment: comment, instance: instance, layoutRevision: revision) }
-                    }.disabled(project.isEmpty || project.utf8.count > 1024 || comment.utf8.count > 4096)
+                        files.work = Task { await display.prepare(field: field, source: reader.source, project: files.project,
+                                                           comment: files.comment, instance: instance, layoutRevision: revision) }
+                    }.disabled(files.project.isEmpty || files.project.utf8.count > 1024 || files.comment.utf8.count > 4096)
                         .accessibilityIdentifier("scoped-fuel-prepare")
                 }
             case .preparing: Text("Preparing Field preview…")
@@ -226,7 +200,7 @@ private struct ScopedFuelContent: View {
                     Text(selected.quantity)
                     if !form.comment.isEmpty { Text(form.comment) }
                     HStack {
-                        Button("Save to Field") { work = Task { await display.save(field: field, requestID: form.request_id) } }
+                        Button("Save to Field") { files.work = Task { await display.save(field: field, requestID: form.request_id) } }
                             .accessibilityIdentifier("scoped-fuel-confirm")
                         Button("Cancel") { display.clearPreview() }
                     }
@@ -235,7 +209,7 @@ private struct ScopedFuelContent: View {
             case .checking: Text("Checking the save…")
             case .uncertain:
                 Text("Save outcome unknown.")
-                Button("Check save status") { work = Task { await display.check(field: field) } }
+                Button("Check save status") { files.work = Task { await display.check(field: field) } }
                     .accessibilityIdentifier("scoped-fuel-check")
             }
         } else if display.selectedPoint != nil {

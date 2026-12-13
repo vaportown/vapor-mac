@@ -64,6 +64,171 @@ private actor DelayedFuelRead {
     func finish(_ data: Data) { continuation?.resume(returning: data); continuation = nil }
 }
 
+// spec[verify ui.action.check-before-repeat]
+@MainActor
+final class ScopedFuelReplacementTests: XCTestCase {
+    private let url = URL(fileURLWithPath: "/fixture/replacement.json")
+
+    private func activeChart() async throws -> ScopedFuelFileState {
+        let source = try ScopedFuelSource(host: "studio", grant: FuelFixture.grant)
+        let reader = ScopedFuelReader(source: source, usesManagedLocalHost: true) { try FuelFixture.series() }
+        let chart = ScopedFuelFileState(reader: reader)
+        await chart.display.read(reader)
+        chart.display.select(try XCTUnwrap(chart.display.series?.marks.first))
+        chart.project = "review"
+        chart.comment = "My note"
+        return chart
+    }
+
+    private func replacement() throws -> ScopedFuelReader {
+        let other = try ScopedFuelSource(host: "office", grant: "f-" + String(repeating: "b", count: 32))
+        return ScopedFuelReader(source: other) { try FuelFixture.series(changed: true) }
+    }
+
+    private func review(_ chart: ScopedFuelFileState, through field: ScopedFuelField) async throws -> String {
+        let source = try XCTUnwrap(chart.reader?.source)
+        await chart.display.prepare(field: field, source: source, project: chart.project, comment: chart.comment,
+                                    instance: UUID(), layoutRevision: 1)
+        return try XCTUnwrap(chart.display.review?.request_id)
+    }
+
+    func testRejectedFileAndFailedFirstReadKeepTheCurrentChart() async throws {
+        for rejectsFile in [true, false] {
+            let chart = try await activeChart()
+            let old = chart.display
+            let original = chart.reader?.mountID
+            let source = try replacement().source
+            chart.choose(url)
+            await chart.openFile { _ in
+                if rejectsFile { throw ScopedSessionsReaderError.unavailable }
+                return ScopedFuelReader(source: source) { throw ScopedSessionsReaderError.unavailable }
+            }
+            XCTAssertTrue(chart.sourceError)
+            XCTAssertTrue(chart.display === old)
+            XCTAssertEqual(chart.display.phase, .ready)
+            XCTAssertEqual(chart.display.selectedPoint?.id, FuelFixture.id(0))
+            XCTAssertEqual(chart.reader?.mountID, original)
+            XCTAssertEqual(chart.project, "review")
+            XCTAssertEqual(chart.comment, "My note")
+        }
+    }
+
+    func testAReplacementCannotLoseTheOnlyStatusKeyOrRepeatTheSave() async throws {
+        let chart = try await activeChart()
+        let owner = FuelWrites(prepared: true)
+        let field = ScopedFuelField { try await owner.send($0, $1) }
+        let request = try await review(chart, through: field)
+        let original = chart.reader?.mountID
+        await chart.display.save(field: field, requestID: request)
+        XCTAssertEqual(chart.display.saveState, .uncertain)
+        for _ in 0..<2 {
+            chart.choose(url)
+            await chart.openFile { _ in
+                XCTFail("The original request needs a status check before changing files")
+                throw ScopedSessionsReaderError.unavailable
+            }
+            XCTAssertEqual(chart.reader?.mountID, original)
+            XCTAssertEqual(chart.display.saveState, .uncertain)
+            await chart.display.check(field: field)
+        }
+        XCTAssertEqual(chart.display.saveState, .saved)
+        let calls = await owner.operations
+        let ids = await owner.requests
+        XCTAssertEqual(calls, ["prepare", "save", "status", "status"])
+        XCTAssertEqual(ids, Array(repeating: request, count: 4))
+        let other = try replacement()
+        chart.choose(url)
+        await chart.openFile { _ in other }
+        XCTAssertEqual(chart.reader?.mountID, other.mountID)
+        XCTAssertEqual(chart.display.saveState, .idle)
+        await chart.display.check(field: field)
+        let finalCalls = await owner.operations
+        XCTAssertEqual(finalCalls, calls)
+    }
+
+    func testPendingReplacementCannotOvertakeASaveDuringItsFirstRead() async throws {
+        let chart = try await activeChart()
+        let old = chart.display
+        let original = chart.reader?.mountID
+        let owner = FuelWrites()
+        let field = ScopedFuelField { try await owner.send($0, $1) }
+        let request = try await review(chart, through: field)
+        let source = try replacement().source
+        chart.choose(url)
+        await chart.openFile { _ in
+            ScopedFuelReader(source: source) {
+                await old.save(field: field, requestID: request)
+                return try FuelFixture.series(changed: true)
+            }
+        }
+        XCTAssertEqual(chart.reader?.mountID, original)
+        XCTAssertEqual(chart.display.saveState, .uncertain)
+        await chart.display.check(field: field)
+        XCTAssertEqual(chart.display.saveState, .saved)
+        let calls = await owner.operations
+        XCTAssertEqual(calls, ["prepare", "save", "status"])
+    }
+
+    func testLateStatusFinishesOnTheOriginalChart() async throws {
+        let chart = try await activeChart()
+        let original = chart.reader?.mountID
+        let owner = FuelWrites()
+        let file = url
+        let field = ScopedFuelField { op, body in
+            if op == .status { await chart.choose(file) }
+            return try await owner.send(op, body)
+        }
+        let request = try await review(chart, through: field)
+        await chart.display.save(field: field, requestID: request)
+        await chart.display.check(field: field)
+        await chart.openFile { _ in
+            XCTFail("A selection made during the status call must be discarded")
+            throw ScopedSessionsReaderError.unavailable
+        }
+        XCTAssertEqual(chart.reader?.mountID, original)
+        XCTAssertEqual(chart.display.saveState, .saved)
+        let ids = await owner.requests
+        XCTAssertEqual(ids, Array(repeating: request, count: 3))
+    }
+
+    func testOnlyTheLatestChoiceCanInstallAReader() async throws {
+        let chart = try await activeChart()
+        let file = url
+        let newer = try replacement()
+        let earlier = try XCTUnwrap(chart.reader)
+        chart.choose(file)
+        await chart.openFile { _ in
+            await chart.choose(file)
+            await chart.openFile { _ in newer }
+            return earlier
+        }
+        XCTAssertEqual(chart.reader?.mountID, newer.mountID)
+        XCTAssertEqual(chart.display.phase, .ready)
+        XCTAssertEqual(chart.display.series?.marks.first?.revision, FuelFixture.revision(2))
+        XCTAssertNil(chart.display.selectedPoint)
+        XCTAssertNil(chart.display.review)
+        XCTAssertFalse(chart.sourceError)
+        XCTAssertEqual(chart.project, "")
+        XCTAssertEqual(chart.comment, "")
+    }
+
+    func testLeavingTheViewDuringTheFirstReadRetiresTheCandidate() async throws {
+        let chart = try await activeChart()
+        let original = chart.reader?.mountID
+        let source = try replacement().source
+        chart.choose(url)
+        await chart.openFile { _ in
+            ScopedFuelReader(source: source) {
+                await chart.stop()
+                return try FuelFixture.series(changed: true)
+            }
+        }
+        XCTAssertEqual(chart.reader?.mountID, original)
+        XCTAssertNil(chart.display.series)
+        XCTAssertFalse(chart.sourceError)
+    }
+}
+
 @MainActor
 final class ScopedFuelTests: XCTestCase {
     // spec[verify files.ingest.regular-only]
