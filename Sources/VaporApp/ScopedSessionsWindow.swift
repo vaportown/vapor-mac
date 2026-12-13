@@ -106,6 +106,32 @@ struct ScopedSessionsWindowContent: View {
         self.layout = layout
     }
 
+    // Opening a form cannot authorize a later write. Check the same Mac again
+    // before each CLI operation, including recovery through the saved receipt.
+    // spec[impl ui.selection.exact-source]
+    static func modelAvailability(
+        on host: String,
+        requirePerson: @MainActor () throws -> Void = { try CloudHostLinker.requirePerson() },
+        fetch: @MainActor () async throws -> DaemonFeatures? = {
+            try await VaporClient(mode: .local(.defaultLocal)).fetchFeatures()
+        }
+    ) async -> ScopedFuelDisclosure.Availability {
+        do {
+            try Task.checkCancellation()
+            try requirePerson()
+            guard let meta = try await fetch(), !Task.isCancelled,
+                  meta.host?.utf8.elementsEqual(host.utf8) == true else { return .unavailable }
+            return meta.features.contains("selection-fuel-mark-disclosure-v1") ? .available : .update
+        } catch { return .unavailable }
+    }
+
+    static let localModelDisclosure = ScopedFuelDisclosure(availability: { await modelAvailability(on: $0) }) { host, operation, body in
+        guard await modelAvailability(on: host) == .available else { throw ScopedSessionsReaderError.unavailable }
+        try Task.checkCancellation()
+        return try await CloudHostLinker.runInstalledCLI(arguments: ["field", "selection", operation.rawValue, "--stdin"],
+                                                          input: body, endpoint: .defaultLocal)
+    }
+
     static let localField = ScopedFuelField { operation, body in
         try await CloudHostLinker.runInstalledCLI(arguments: ["field", "fuel-marks", operation.rawValue, "--stdin"],
                                                   input: body, endpoint: .defaultLocal)
@@ -120,7 +146,7 @@ struct ScopedSessionsWindowContent: View {
             if let selected {
                 ScopedSessionsView(scopeID: selected.id, initialLayout: layout, openFuel: { fuel in
                     try await Task.detached { try ScopedFuelReaders.local(sessions: selected.url, fuel: fuel) }.value
-                }, field: Self.localField) { mount in
+                }, field: Self.localField, disclosure: Self.localModelDisclosure) { mount in
                     try await Self.openProfile(selected.url, mount: mount)
                 }
             } else {

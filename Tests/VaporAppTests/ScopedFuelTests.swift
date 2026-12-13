@@ -230,6 +230,53 @@ final class ScopedFuelReplacementTests: XCTestCase {
 }
 
 @MainActor
+final class ScopedFuelSendReplacementTests: XCTestCase {
+    func testReplacingTheFileCannotOrphanAnUnconfirmedSend() async throws {
+        let owner = FuelDisclosureFixture(expiresAt: 4_000_000_000)
+        let access = ScopedFuelDisclosure { try await owner.operate($0, $1, $2) }
+        let source = try ScopedFuelSource(host: "studio", grant: FuelFixture.grant)
+        let reader = ScopedFuelReader(source: source, usesManagedLocalHost: true) { try FuelFixture.series() }
+        let chart = ScopedFuelFileState(reader: reader)
+        await chart.display.read(reader)
+        let mark = try XCTUnwrap(chart.display.series?.marks.first)
+        chart.display.select(mark)
+        let request = try XCTUnwrap(ScopedFuelDisclosure.Request(source: source, mark: mark, project: "sample", session: "existing"))
+        let preview = try await access.prepare(request)
+        let send = try XCTUnwrap(chart.display.submit(.send(preview), request: request, through: access))
+        let file = URL(fileURLWithPath: "/fixture/replacement.json")
+        chart.choose(file)
+        await send.value
+        chart.choose(file)
+        await chart.openFile { _ in
+            XCTFail("Only the source of the original line can offer its status")
+            throw ScopedSessionsReaderError.unavailable
+        }
+        XCTAssertEqual(chart.reader?.mountID, reader.mountID)
+        XCTAssertEqual(chart.display.delivery?.outcome, .unconfirmed)
+        let other = ScopedFuelDisclosure { _, _, _ in
+            XCTFail("A different account cannot read the receipt")
+            throw ScopedSessionsReaderError.unavailable
+        }
+        XCTAssertNil(chart.display.check(request.receipt, through: other))
+        let status = chart.display.check(request.receipt, through: access)
+        XCTAssertNotNil(status)
+        await status?.value
+        XCTAssertEqual(chart.display.delivery?.outcome, .received(.delivered))
+        let ids = await owner.requests
+        let calls = await owner.operations
+        XCTAssertEqual(ids, Array(repeating: request.id, count: 3))
+        XCTAssertEqual(calls, ["prepare", "confirm", "status"])
+        chart.display.dismiss(request.receipt)
+        let next = ScopedFuelReader(source: source) { try FuelFixture.series() }
+        chart.choose(file)
+        await chart.openFile { _ in next }
+        XCTAssertEqual(chart.reader?.mountID, next.mountID)
+        XCTAssertNil(chart.display.delivery)
+        XCTAssertNil(chart.display.check(request.receipt, through: access))
+    }
+}
+
+@MainActor
 final class ScopedFuelTests: XCTestCase {
     // spec[verify files.ingest.regular-only]
     func testFuelReaderRequiresIndependentFilesWithMatchingHostAndSocketBytes() throws {
@@ -563,6 +610,136 @@ final class ScopedFuelTests: XCTestCase {
         }
         _ = try await waitFor("Review sample", in: host)
         XCTAssertNil(match("More points", host))
+    }
+
+    // spec[verify ui.selection.exact-source]
+    func testDisclosureNeedsLocalSupportBeforeAskingForAProjectOrSession() async throws {
+        let access = ScopedFuelDisclosure { _, _, _ in
+            XCTFail("Opening the form must not send a point or contact a session")
+            throw ScopedSessionsReaderError.unavailable
+        }
+        let source = try ScopedFuelSource(host: "studio", grant: FuelFixture.grant)
+        let chart = ScopedFuelDisplay()
+        await chart.read(ScopedFuelReader(source: source, usesManagedLocalHost: true) { try FuelFixture.series() })
+        chart.select(try XCTUnwrap(chart.series?.marks.first))
+        let root = ScopedFuelDisclosureView(access: access, display: chart, source: source)
+            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
+        let rect = NSRect(x: 0, y: 0, width: 355, height: 540)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: root)
+        window.contentView = host
+        host.frame = rect
+        defer { window.contentView = nil }
+        let open = try await waitFor("scoped-fuel-model-open", in: host)
+        XCTAssertTrue((open as AnyObject).accessibilityPerformPress?() == true)
+        let clock = ContinuousClock(), deadline = clock.now + .seconds(4)
+        while match("scoped-fuel-model-prepare", host) == nil,
+              match("scoped-fuel-model-unavailable", host) == nil, clock.now < deadline {
+            host.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        let preview = match("scoped-fuel-model-prepare", host)
+        let blocked = match("scoped-fuel-model-unavailable", host)
+        XCTAssertTrue(preview != nil || blocked != nil)
+        XCTAssertNil(preview)
+        XCTAssertNotNil(blocked)
+        XCTAssertNil(chart.delivery)
+        XCTAssertFalse(window.isVisible)
+    }
+
+    @MainActor
+    private final class SupportCheck {
+        private(set) var hosts = [String]()
+        private(set) var pending: CheckedContinuation<ScopedFuelDisclosure.Availability, Never>?
+
+        func read(_ host: String) async -> ScopedFuelDisclosure.Availability {
+            hosts.append(host)
+            if hosts.count == 1 { return await withCheckedContinuation { pending = $0 } }
+            return hosts.count == 2 ? .update : .available
+        }
+
+        func finishFirst() {
+            pending?.resume(returning: .available)
+            pending = nil
+        }
+    }
+
+    // spec[verify ui.selection.exact-source]
+    func testCancellingTheHostCheckKeepsALateReplyOutOfTheNextReview() async throws {
+        let check = SupportCheck()
+        defer { check.finishFirst() }
+        let access = ScopedFuelDisclosure(availability: { await check.read($0) }) { _, _, _ in
+            XCTFail("Checking support cannot prepare or send a line")
+            throw ScopedSessionsReaderError.unavailable
+        }
+        let source = try ScopedFuelSource(host: "studio", grant: FuelFixture.grant)
+        let chart = ScopedFuelDisplay()
+        await chart.read(ScopedFuelReader(source: source, usesManagedLocalHost: true) { try FuelFixture.series() })
+        chart.select(try XCTUnwrap(chart.series?.marks.first))
+        let root = ScopedFuelDisclosureView(access: access, display: chart, source: source)
+            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
+        let rect = NSRect(x: 0, y: 0, width: 355, height: 540)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: root)
+        window.contentView = host
+        host.frame = rect
+        defer { window.contentView = nil }
+        func press(_ id: String) async throws {
+            let button = try await waitFor("scoped-fuel-model-" + id, in: host)
+            XCTAssertTrue((button as AnyObject).accessibilityPerformPress?() == true)
+        }
+        try await press("open")
+        _ = try await waitFor("scoped-fuel-model-check-cancel", in: host)
+        let deadline = ContinuousClock.now + .seconds(4)
+        while check.pending == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(16)) }
+        _ = try XCTUnwrap(check.pending)
+        try await press("check-cancel")
+        try await press("open")
+        _ = try await waitFor("scoped-fuel-model-update", in: host)
+        check.finishFirst()
+        await Task.yield()
+        XCTAssertNil(match("scoped-fuel-model-prepare", host))
+        try await press("unavailable")
+        _ = try await waitFor("scoped-fuel-model-prepare", in: host)
+        XCTAssertEqual(check.hosts, ["studio", "studio", "studio"])
+        XCTAssertNil(chart.delivery)
+        XCTAssertFalse(window.isVisible)
+    }
+
+    func testChangingPointsLeavesOnlyTheOriginalModelReceiptAvailable() async throws {
+        let owner = FuelDisclosureFixture(expiresAt: 4_000_000_000)
+        let access = ScopedFuelDisclosure { try await owner.operate($0, $1, $2) }
+        let source = try ScopedFuelSource(host: "studio", grant: FuelFixture.grant)
+        let chart = ScopedFuelDisplay()
+        await chart.read(ScopedFuelReader(source: source, usesManagedLocalHost: true) { try FuelFixture.series() })
+        let point = try XCTUnwrap(chart.series?.marks.first)
+        chart.select(point)
+        let root = ScopedFuelDisclosureView(access: access, display: chart, source: source)
+            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
+        let rect = NSRect(x: 0, y: 0, width: 355, height: 540)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: root)
+        window.contentView = host
+        host.frame = rect
+        defer { window.contentView = nil }
+        _ = try await waitFor("scoped-fuel-model-open", in: host)
+        let request = try XCTUnwrap(ScopedFuelDisclosure.Request(source: source, mark: point, project: "sample", session: "existing"))
+        let preview = try await access.prepare(request)
+        let submission = try XCTUnwrap(chart.submit(.send(preview), request: request, through: access))
+        await submission.value
+        chart.select(try XCTUnwrap(chart.series?.marks.last))
+        _ = try await waitFor("Receipt " + request.id, in: host)
+        XCTAssertNil(match("scoped-fuel-model-confirm", host))
+        XCTAssertNil(match("scoped-fuel-model-open", host))
+        chart.stop()
+        let status = try await waitFor("scoped-fuel-model-status", in: host)
+        XCTAssertTrue((status as AnyObject).accessibilityPerformPress?() == true)
+        _ = try await waitFor("Delivered to the enrolled session.", in: host)
+        let operations = await owner.operations
+        let requests = await owner.requests
+        XCTAssertEqual(operations, ["prepare", "confirm", "status"])
+        XCTAssertEqual(requests, Array(repeating: request.id, count: 3))
+        XCTAssertFalse(window.isVisible)
     }
 
     func testRenderedNativeChartSelectsAnExactPointWithoutAnyWriteCapability() async throws {
