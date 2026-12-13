@@ -85,6 +85,25 @@ final class SurfaceConnectionTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(state.uniqueHost(b))
     }
 
+    func testHTTPFallbackWhileWaitingForTheFirstSocketCanShowSessions() throws {
+        var state = PoolState(), feed = SurfaceFeed()
+        func apply(_ raw: String) throws -> SurfaceUpdate {
+            let frame = try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8))
+            return feed.apply(frame, state: &state, now: 100)
+        }
+        _ = try apply(#"{"kind":"connecting","sequence":1}"#)
+        _ = try apply(#"{"kind":"reconnecting","sequence":2,"attempt":1,"delay_ms":500}"#)
+        XCTAssertTrue(try apply(#"{"kind":"http","sequence":3,"started_sequence":0,"status":200,"resource":"tasks","body":[]}"#).loadedSessionList)
+        XCTAssertTrue(try apply(#"{"kind":"http","sequence":4,"started_sequence":0,"status":200,"resource":"projects","body":[]}"#).confirmedCatalog)
+        XCTAssertEqual(try apply(#"{"kind":"http","sequence":5,"started_sequence":0,"status":200,"resource":"health","body":{"status":"ok","version":"initial"}}"#).daemonVersion, "initial")
+        XCTAssertFalse(state.hasCurrentHosts)
+        _ = try apply(#"{"kind":"connected","sequence":6}"#)
+        _ = try apply(#"{"kind":"reconnecting","sequence":7,"attempt":1,"delay_ms":500}"#)
+        XCTAssertFalse(try apply(#"{"kind":"http","sequence":8,"started_sequence":6,"status":200,"resource":"tasks","body":[]}"#).loadedSessionList)
+        _ = try apply(#"{"kind":"connecting","sequence":9}"#)
+        XCTAssertTrue(try apply(#"{"kind":"http","sequence":10,"started_sequence":7,"status":200,"resource":"tasks","body":[]}"#).loadedSessionList)
+    }
+
     func testAnOldResponseCannotConfirmTheNewCatalogOrVersion() throws {
         var state = PoolState(), feed = SurfaceFeed()
         func apply(_ raw: String) throws -> SurfaceUpdate {

@@ -1419,13 +1419,14 @@ final class PoolStore {
 
     /// One frame from the live connection. Not private so that a test can deliver one.
     func receive(_ frame: SurfaceFrame) {
-        let result = feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
-        if result.needsBaseline { activeConnection?.refresh() }
+        // State observers reconcile pending prompts as soon as the socket opens.
+        // The HTTP list displayed during connection setup cannot identify a match.
         switch frame.change {
-        // The list goes stale while the connection is down; the next whole list renews it.
-        case .connecting, .reconnecting, .stopped: sessionsLoaded = false
+        case .connecting, .connected, .reconnecting, .stopped: sessionsLoaded = false
         default: break
         }
+        let result = feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
+        if result.needsBaseline { activeConnection?.refresh() }
         // A new admitted task frame names a new snapshot even if a removed task
         // reappears with byte-identical values between two UI updates.
         if result.confirmedTasks || result.needsBaseline { sessionListObservation = UUID() }
@@ -1451,7 +1452,9 @@ final class PoolStore {
                 sessionsLoaded = false
                 state = PoolState()
                 handleCloudUnauthorized()
-            case .subscriptionRequired(let url, _): PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
+            case .subscriptionRequired(let url, _):
+                sessionsLoaded = false
+                PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
             default: break
             }
         }
@@ -1500,21 +1503,32 @@ final class PoolStore {
             }()
             // Local vapord answers with this Mac alone; account actions need its host ID to
             // recognize accounts pinned here (`vapor accounts add --host`).
-            async let hostsResult: [HostSummary]? = try? await activeClient.fetchHosts()
+            async let hostsResult: Result<[HostSummary], Error> = {
+                do { return .success(try await activeClient.fetchHosts()) } catch { return .failure(error) }
+            }()
 
             let (tasksRes, projectsRes, healthRes, hosts) = await (tasksResult, projectsResult, healthResult, hostsResult)
             // A manual read can straddle switching away and back to the same endpoint.
             guard !Task.isCancelled, self.activeConnection == nil, self.connectionGeneration == connection,
                   self.connectionMode == activeClient.mode else { return }
 
-            for err in [tasksRes.failureError, projectsRes.failureError, healthRes.failureError].compactMap({ $0 }) {
-                if case VaporClientError.subscriptionRequired(let upgradeURL, _) = err {
-                    PoolReducer.markSubscriptionRequired(state: &self.state, upgradeURL: upgradeURL)
-                } else if case VaporClientError.unauthorized = err, activeClient.mode.isCloudRelay {
+            // An access failure applies to the connection, including successful
+            // siblings in this batch. Do not publish their rows or notifications.
+            let failures = [tasksRes.failureError, projectsRes.failureError, healthRes.failureError, hosts.failureError]
+            for case let error as VaporClientError in failures.compactMap({ $0 }) {
+                switch error {
+                case .subscriptionRequired(let url, _):
+                    self.sessionsLoaded = false
+                    PoolReducer.markSubscriptionRequired(state: &self.state, upgradeURL: url)
+                    return
+                case .unauthorized where activeClient.mode.isCloudRelay, .httpError(statusCode: 403, _) where activeClient.mode.isCloudRelay:
+                    self.sessionsLoaded = false
                     self.handleCloudUnauthorized()
                     return
+                default: break
                 }
             }
+            guard !self.state.subscriptionRequired else { return }
 
             if case .success(let tasks) = tasksRes, self.taskMutationGeneration == startGeneration {
                 PoolReducer.setTasks(state: &self.state, tasks: tasks)
@@ -1533,8 +1547,8 @@ final class PoolStore {
             if case .success(let health) = healthRes {
                 self.daemonVersion = health.version
             }
-            if let hosts {
-                PoolReducer.setHosts(state: &self.state, hosts: hosts)
+            if case .success(let rows) = hosts {
+                PoolReducer.setHosts(state: &self.state, hosts: rows)
             }
         }
     }

@@ -446,6 +446,48 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertEqual(state.escalatedApproval(for: waitingOnPermission)?.summary, "git push")
     }
 
+    func testLookingUpAnApprovalUsesTheSameExactHostAndSessionAsReconnect() {
+        let composed = "caf\u{e9}", decomposed = "cafe\u{301}"
+        var log = SessionActivityLog()
+        log.apply(record(session: composed, state: .escalated), hostId: composed)
+        let intended = SessionKey(hostId: composed, sessionId: composed)
+        XCTAssertNotNil(log.escalated(for: intended))
+        for other in [SessionKey(hostId: composed, sessionId: decomposed), SessionKey(hostId: decomposed, sessionId: composed)] {
+            XCTAssertNil(log.escalated(for: other))
+            XCTAssertTrue(log.entries(for: other).isEmpty)
+        }
+        log.dropOpen(keeping: [SessionKey(hostId: decomposed, sessionId: composed)])
+        XCTAssertNil(log.escalated(for: intended))
+    }
+
+    func testANewSocketRequestSurvivesTheFirstListEvenBeforeTaskAttention() throws {
+        var state = PoolState(), feed = SurfaceFeed()
+        func apply(_ raw: String) throws {
+            _ = feed.apply(try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 2_000)
+        }
+        let sent = record("wrap-1/2", state: .escalated)
+        state.activity.apply(record("wrap-1/1", state: .reviewing), hostId: nil)
+        state.activity.apply(sent, hostId: nil)
+        state.activity.apply(record("wrap-1/3", state: .reviewing), hostId: nil)
+        try apply(#"{"kind":"connected","sequence":3}"#)
+        for (index, approval) in [sent, record("wrap-1/3", state: .escalated), record("wrap-1/4", state: .reviewing)].enumerated() {
+            let event = String(decoding: try JSONEncoder().encode(PoolEvent.approvalUpdated(approval)), as: UTF8.self)
+            try apply(#"{"kind":"event","sequence":\#(index + 4),"body":\#(event)}"#)
+        }
+        let rows = String(decoding: try JSONEncoder().encode([task()]), as: UTF8.self)
+        try apply(#"{"kind":"http","sequence":7,"started_sequence":3,"status":200,"resource":"tasks","body":\#(rows)}"#)
+        XCTAssertEqual(state.activity(for: task()).map(\.id).sorted(), ["approval:wrap-1/2", "approval:wrap-1/3", "approval:wrap-1/4"])
+        let waiting = task(attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000))
+        XCTAssertEqual(state.escalatedApproval(for: waiting)?.approvalId, "wrap-1/3")
+        try apply(#"{"kind":"connected","sequence":8}"#)
+        try apply(#"{"kind":"reconnecting","sequence":9,"attempt":1,"delay_ms":500}"#)
+        try apply(#"{"kind":"http","sequence":10,"started_sequence":9,"status":200,"resource":"tasks","body":\#(rows)}"#)
+        XCTAssertEqual(state.activity(for: task()).count, 3, "an offline fallback cannot settle approvals")
+        try apply(#"{"kind":"connected","sequence":11}"#)
+        try apply(#"{"kind":"http","sequence":12,"started_sequence":11,"status":200,"resource":"tasks","body":\#(rows)}"#)
+        XCTAssertTrue(state.activity(for: task()).isEmpty)
+    }
+
     /// Regression: a request left open across a disconnect never got its final copy and
     /// showed as open forever.
     func testAReconnectDropsRequestsLeftOpenUnlessTheSessionIsWaiting() throws {

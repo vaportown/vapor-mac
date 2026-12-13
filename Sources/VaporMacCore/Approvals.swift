@@ -225,6 +225,12 @@ public struct SessionKey: Equatable, Hashable, Sendable {
         guard let sessionId = task.sessionId, !sessionId.isEmpty else { return nil }
         self.init(hostId: task.hostId, sessionId: sessionId)
     }
+
+    /// A local event can omit the host stamped on its session list entry.
+    fileprivate func matches(_ other: Self) -> Bool {
+        SessionIdentity.same(sessionId, other.sessionId)
+            && (hostId == nil || other.hostId == nil || SessionIdentity.same(hostId, other.hostId))
+    }
 }
 
 /// One row in a session's account of what Vapor did: an approval request, or a move to
@@ -342,9 +348,10 @@ public struct SessionActivityLog: Equatable, Sendable {
     /// host matches any host: the same leniency `PoolReducer` gives task ids.
     func keys(sessionId: String, hostId: String?) -> [SessionKey] {
         let all = Set(approvals.keys).union(switches.keys).union(copies.keys)
-        return all.filter { key in
-            key.sessionId == sessionId && (key.hostId == nil || hostId == nil || key.hostId == hostId)
-        }.sorted { ($0.hostId ?? "") < ($1.hostId ?? "") }
+        let session = SessionKey(hostId: hostId, sessionId: sessionId)
+        return all.filter { $0.matches(session) }.sorted {
+            ($0.hostId ?? "").utf8.lexicographicallyPrecedes(($1.hostId ?? "").utf8)
+        }
     }
 
     /// The session's rows, newest first.
@@ -376,14 +383,16 @@ public struct SessionActivityLog: Equatable, Sendable {
     /// Drops requests that were still open when the connection was lost, unless their
     /// session is waiting on the person now. The daemon does not resend a request's final
     /// copy after a reconnect, so an open copy kept past one would never close.
-    public mutating func dropOpen(keeping waiting: [SessionKey]) {
+    public mutating func dropOpen(keeping waiting: [SessionKey], among candidates: [SessionKey: Set<String>]? = nil) {
         for key in Array(approvals.keys) {
-            let stillWaiting = waiting.contains { other in
-                other.sessionId == key.sessionId
-                    && (other.hostId == nil || key.hostId == nil || other.hostId == key.hostId)
-            }
+            let stillWaiting = waiting.contains { $0.matches(key) }
             guard !stillWaiting, var rows = approvals[key] else { continue }
-            rows = rows.filter { $0.value.state.isFinal }
+            if let candidates {
+                guard let ids = candidates[key] else { continue }
+                rows = rows.filter { $0.value.state.isFinal || !ids.contains($0.key) }
+            } else {
+                rows = rows.filter { $0.value.state.isFinal }
+            }
             approvals[key] = rows.isEmpty ? nil : rows
         }
     }
