@@ -163,6 +163,30 @@ final class ClaimResetHostSafetyTests: XCTestCase {
     }
 
     @MainActor
+    func testBrowserHandoffRequiresExactHarnessAndHostIDs() {
+        let local = "caf\u{e9}", another = "cafe\u{301}"
+        var signIns: [String] = []
+        let actions = PoolStore.LocalResetActions(configure: { false }, restart: { 1 }, signIn: { signIns.append($0) })
+        let (store, session) = makeStore(mode: .local(.defaultLocal), actions: actions)
+        defer { session.invalidateAndCancel() }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.hosts = [HostSummary(hostId: local, name: "Fixture Mac", online: true, lastSeenSecs: 1,
+                                        projectCount: 0, activeTasks: 0)]
+        let old = AccountRecord(id: "claude:" + local, label: "One", provider: .claude, readiness: .ready)
+        let current = AccountRecord(id: "claude:" + another, label: "Two", provider: .claude, readiness: .ready)
+        store.state.accounts = [current]
+        store.openBrowserSignIn(for: old)
+        store.openBrowserSignIn(for: current, hostId: another)
+        XCTAssertTrue(signIns.isEmpty)
+        store.openBrowserSignIn(for: current)
+        XCTAssertEqual(signIns.map { Array($0.utf8) }, [Array(current.id.utf8)])
+        var foreign = AccountRecord(id: current.id, label: "Three", provider: .claude, pinnedHost: another, readiness: .ready)
+        XCTAssertFalse(store.offersBrowserSetup(for: foreign))
+        foreign.hostId = local
+        XCTAssertFalse(store.offersBrowserSetup(for: foreign))
+    }
+
+    @MainActor
     func testLocalEndpointStillRejectsAnotherHostTarget() async {
         ClaimResetProtocol.fixture.reset([("unavailable", "No claim_reset handler loaded")])
         var localEffects: [String] = []

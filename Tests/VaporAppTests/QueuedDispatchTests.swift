@@ -22,6 +22,7 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
         var dispatchCount: Int { lock.withLock { dispatches } }
     }
     static let fixture = Fixture()
+    @MainActor static var beforeDispatchReply: (() -> Void)?
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
@@ -39,9 +40,20 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: body)
-        client?.urlProtocolDidFinishLoading(self)
+        let data = body
+        let respond: @Sendable () -> Void = {
+            self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            self.client?.urlProtocol(self, didLoad: data)
+            self.client?.urlProtocolDidFinishLoading(self)
+        }
+        if path == "/api/relay/v1/dispatch" {
+            Task { @MainActor in
+                Self.beforeDispatchReply?()
+                respond()
+            }
+        } else {
+            respond()
+        }
     }
     override func stopLoading() {}
 }
@@ -191,6 +203,90 @@ final class QueuedDispatchTests: XCTestCase {
     }
 
     @MainActor
+    func testDispatchReplyCannotSelectTheOtherMacOrRemoveItsFilter() async throws {
+        let (store, session) = makeStore(succeeds: true)
+        defer {
+            QueuedDispatchProtocol.beforeDispatchReply = nil
+            session.invalidateAndCancel()
+        }
+        store.state.hosts.append(HostSummary(hostId: "other", name: "Other Mac", online: true,
+                                             lastSeenSecs: 1, projectCount: 0, activeTasks: 0))
+        store.selectHost("host_this_mac")
+        store.state.tasks = [TaskRecord(id: "task-1", prompt: "Other", title: "", provider: .codex, cwd: "/fixture",
+            project: "", rexSession: "", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 1, hostId: "other")]
+        QueuedDispatchProtocol.beforeDispatchReply = { store.selectHost("other") }
+        await store.dispatchAndWaitForRefresh()
+        XCTAssertEqual(store.state.selectedHostId, "other")
+        XCTAssertEqual(Set(store.state.tasks.map(\.hostIdentity)), ["host_this_mac:task-1", "other:task-1"])
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+        XCTAssertNil(store.lastDispatch?.session)
+    }
+
+    @MainActor
+    func testFollowChecksTheHostAgainOnTheNextFrameAndSelectsAcrossAllMacs() async {
+        let (store, session) = makeStore(succeeds: true)
+        defer { session.invalidateAndCancel() }
+        store.state.hosts.append(HostSummary(hostId: "other", name: "Other Mac", online: true,
+                                             lastSeenSecs: 1, projectCount: 0, activeTasks: 0))
+        store.selectHost("host_this_mac")
+        store.state.tasks = [TaskRecord(id: "task-1", prompt: "Other", title: "", provider: .codex, cwd: "/fixture",
+            project: "", rexSession: "", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 1, hostId: "other")]
+        await store.dispatchAndWaitForRefresh()
+        let model = MainWindowModel(defaults: nil)
+        model.pane = .newSession
+        model.filter = "Other"
+        store.selectHost("other")
+        model.followDispatch(store)
+        XCTAssertEqual(model.filter, "Other")
+        XCTAssertNil(model.selection)
+        XCTAssertEqual(model.pane, .newSession)
+        store.selectHost(nil)
+        model.followDispatch(store)
+        XCTAssertEqual(model.filter, "")
+        XCTAssertEqual(model.panelSelection, "host_this_mac:task-1")
+        XCTAssertEqual(model.pane, .sessions)
+    }
+
+    @MainActor
+    func testDispatchCannotResolveToAnotherMacOrRecoverIntoItsDraft() async throws {
+        let (store, session) = makeStore(succeeds: true)
+        defer { session.invalidateAndCancel() }
+        store.state.hosts.append(HostSummary(hostId: "other", name: "Other Mac", online: true,
+                                             lastSeenSecs: 1, projectCount: 0, activeTasks: 0))
+        store.selectHost("other")
+        await store.dispatchAndWaitForRefresh()
+        XCTAssertTrue(store.state.tasks.isEmpty)
+        XCTAssertNil(store.lastDispatch?.session)
+        let row = try XCTUnwrap(store.visiblePendingDispatches.first)
+        XCTAssertEqual(row.failureCause, .unconfirmed)
+        store.selectHost("host_this_mac")
+        await store.retryDispatch(row)
+        store.dismissPendingDispatch(row.id)
+        XCTAssertFalse(store.editFailedDispatch(row.id))
+        XCTAssertTrue(store.dispatchPrompt.isEmpty)
+        XCTAssertEqual(store.pendingDispatches.pending, [row])
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 1)
+        store.selectHost("other")
+        XCTAssertTrue(store.editFailedDispatch(row.id))
+        XCTAssertEqual(store.dispatchPrompt, row.composerText)
+    }
+
+    @MainActor
+    func testFailedDispatchOnHiddenMacKeepsItsOwnDraft() async throws {
+        let (store, session) = makeStore(succeeds: false)
+        defer { session.invalidateAndCancel() }
+        store.state.hosts.append(HostSummary(hostId: "other", name: "Other Mac", online: true,
+                                             lastSeenSecs: 1, projectCount: 0, activeTasks: 0))
+        store.selectHost("host_this_mac")
+        await store.dispatchAndWaitForRefresh()
+        let row = try XCTUnwrap(store.visiblePendingDispatches.first)
+        store.selectHost("other")
+        XCTAssertFalse(store.editFailedDispatch(row.id))
+        XCTAssertTrue(store.dispatchPrompt.isEmpty)
+        XCTAssertEqual(store.pendingDispatches.pending, [row])
+    }
+
+    @MainActor
     func testAcceptedDispatchBecomesTheSessionUnderTheQueuedRowKey() async {
         let (store, session) = makeStore(succeeds: true)
         defer { session.invalidateAndCancel() }
@@ -205,7 +301,7 @@ final class QueuedDispatchTests: XCTestCase {
             XCTAssertTrue(store.pendingDispatches.rowKey(for: task).hasPrefix("dispatch-"),
                           "the session is drawn under its queued row's key, so the row morphs in place")
         }
-        XCTAssertEqual(store.lastDispatchedTaskId, "task-1")
+        XCTAssertEqual(store.lastDispatch?.session, "host_this_mac:task-1")
         XCTAssertFalse(store.isBusy, "dispatch never locks the rest of the panel")
     }
 
@@ -294,7 +390,7 @@ final class QueuedDispatchTests: XCTestCase {
         await store.retryAndWaitForRefresh(row.id)
         window.syncSelection(store)
         XCTAssertTrue(store.pendingDispatches.isEmpty)
-        XCTAssertNil(store.lastDispatchedTaskId)
+        XCTAssertNil(store.lastDispatch?.session)
         XCTAssertEqual(window.pane, .newSession)
         XCTAssertNil(window.pendingSelection)
         XCTAssertTrue(capture.isCapturing)

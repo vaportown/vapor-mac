@@ -109,10 +109,8 @@ struct MainWindowView: View {
         .onChange(of: store.pendingDispatches.pending.map(\.id)) { _, _ in
             model.syncSelection(store)
         }
-        .onChange(of: store.lastDispatchedTaskId) { _, id in
-            guard let id, model.pane == .newSession, store.canFollowDispatchedSession else { return }
-            model.filter = ""
-            model.select(id, store: store, pushCompactDetail: true)
+        .onChange(of: store.lastDispatch) { _, _ in
+            model.followDispatch(store)
         }
         .onChange(of: model.pane) { _, _ in
             overlayCoordinator.dismiss()

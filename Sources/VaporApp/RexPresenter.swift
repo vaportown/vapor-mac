@@ -9,19 +9,21 @@ import VaporMacCore
 /// Puts Rex in front of the person. The store is given one, so a test or a render gives
 /// its own and nothing it does reaches the Rex that is running.
 struct RexPresenter: Sendable {
+    typealias IsCurrent = @MainActor @Sendable () -> Bool
     /// Lets Rex make itself the active app, which macOS allows only when the active app
     /// agrees. Called before the daemon asks Rex to show a session.
     var yieldActivation: @MainActor @Sendable () -> Void
     /// Runs `script` when there is one, then brings Rex forward. Returns the script's
     /// AppleScript error number, or `nil` when it ran or there was none to run.
-    var present: @MainActor @Sendable (_ script: String?) async -> Int?
+    var present: @MainActor @Sendable (_ script: String?, _ isCurrent: IsCurrent) async -> Int?
 
     static let live = RexPresenter(
         yieldActivation: {
             guard let app = NSApp, app.isActive, let rex = runningRex() else { return }
             app.yieldActivation(to: rex)
         },
-        present: { script in
+        present: { script, isCurrent in
+            guard isCurrent() else { return nil }
             var errorCode: Int?
             if let script {
                 // AppleScript waits on Rex, and on a person the first time macOS asks
@@ -32,7 +34,7 @@ struct RexPresenter: Sendable {
                     return errorInfo?[NSAppleScript.errorNumber] as? Int
                 }.value
             }
-            bringForward()
+            if isCurrent() { bringForward() }
             return errorCode
         }
     )

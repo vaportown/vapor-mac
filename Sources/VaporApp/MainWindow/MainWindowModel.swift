@@ -363,6 +363,15 @@ final class MainWindowModel {
         }
     }
 
+    func followDispatch(_ store: PoolStore) {
+        guard pane == .newSession, store.canFollowDispatchedSession, let sent = store.lastDispatch,
+              sent.connection == store.connectionMode.connectionKey,
+              let task = store.state.filteredTasks.first(where: { $0.hostIdentity == sent.session }),
+              store.pendingDispatches.rowKey(for: task) == sent.row else { return }
+        filter = ""
+        select(task.hostIdentity, store: store, pushCompactDetail: true)
+    }
+
     /// Opens a session in the panel. An archived session switches the grid to the
     /// archive, and a finished one far down Recent opens enough pages to show it.
     func select(_ requestedId: String, store: PoolStore? = nil, reveal: Bool = false, pushCompactDetail: Bool = false) {
