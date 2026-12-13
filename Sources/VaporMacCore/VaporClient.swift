@@ -504,12 +504,14 @@ public struct VaporClient: Sendable {
             return (nil, nil)
         }
         let features = try await fetchFeatures(hostId: hostId)
+        if let hostId, let reported = features?.host, !SessionIdentity.same(hostId, reported) {
+            throw VaporClientError.invalidResponse
+        }
         let route = try selection.dispatchRoute(features: features)
         guard case .local(let endpoint) = mode, endpoint == .defaultLocal,
               features?.features.contains("local-dispatch-receipts-v1") == true else { return (route, nil) }
         guard route != nil, let host = features?.host,
-              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              hostId.map({ $0.utf8.elementsEqual(host.utf8) }) ?? true else {
+              !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw VaporClientError.invalidResponse
         }
         return (route, host)
@@ -592,7 +594,7 @@ public struct VaporClient: Sendable {
     /// Older daemons lack this route; they cannot confirm an archive.
     public func archiveSession(_ task: TaskRecord, action: SessionArchiveAction, confirmedHost host: String) async throws -> SessionArchiveOutcome {
         guard !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              task.hostId.map({ $0 == host }) ?? !mode.isCloudRelay else {
+              task.hostId.map({ SessionIdentity.same($0, host) }) ?? !mode.isCloudRelay else {
             throw VaporClientError.invalidURL
         }
         let target = SessionArchiveRequest(task, action: action, host: host)

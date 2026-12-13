@@ -273,7 +273,7 @@ extension ModelPickerTests {
         XCTAssertEqual(calls.count, 3)
         XCTAssertEqual(calls[0], Array(calls[2].dropLast()))
         XCTAssertTrue(reopened.pendingDispatches.isEmpty)
-        XCTAssertEqual(reopened.lastDispatchedTaskId, "original")
+        XCTAssertEqual(reopened.lastDispatch?.session, "studio:original")
         XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
         reopened.flushPendingDispatches()
         XCTAssertTrue(makeStore().pendingDispatches.isEmpty)
@@ -320,7 +320,7 @@ extension ModelPickerTests {
             XCTAssertEqual(row?.composerText, "launch")
             XCTAssertEqual(row?.hostId, "paired-mac")
             XCTAssertEqual(row?.route, route)
-            XCTAssertNil(store.lastDispatchedTaskId)
+            XCTAssertNil(store.lastDispatch?.session)
             XCTAssertEqual(ModelDispatchProtocol.requests.filter { $0.method == "POST" }.count, 1)
         }
     }
