@@ -4,6 +4,28 @@
 import SwiftUI
 import VaporMacCore
 
+#if os(iOS)
+/// Bounds in the writing document. A request disappears when its control closes or loses focus.
+public enum VaporHistoryFrame: PreferenceKey {
+    public enum Control: Sendable { case search, draft, submitted }
+    public static let defaultValue: [Control: CGRect] = [:]
+    public static func reduce(value: inout [Control: CGRect], nextValue: () -> [Control: CGRect]) {
+        value.merge(nextValue()) { _, next in next }
+    }
+}
+
+extension View {
+    func historyFrame(_ control: VaporHistoryFrame.Control) -> some View {
+        background {
+            GeometryReader { geometry in
+                let frame = geometry.frame(in: .named("iosPromptDocument"))
+                Color.clear.preference(key: VaporHistoryFrame.self, value: [control: frame])
+            }
+        }
+    }
+}
+#endif
+
 /// Browsing keeps its own search field and has no binding to the unsent writing.
 public struct VaporComposerHistory: View {
     public typealias Loader = @MainActor (ComposerHistoryFilter, String?) async throws -> ComposerHistoryPage
@@ -21,7 +43,11 @@ public struct VaporComposerHistory: View {
     private let showsHeading: Bool
 
     #if os(iOS)
+    @FocusState private var searching: Bool
     private let controlHeight: CGFloat = 44
+    // Keep room for search, filters, the source hint, and a four-line match
+    // while device search replaces the previous results with a loading hint.
+    private var searchHeight: CGFloat { controlHeight * 6 }
     #else
     private let controlHeight: CGFloat = 28
     #endif
@@ -132,6 +158,9 @@ public struct VaporComposerHistory: View {
                 .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
                 .accessibilityLabel(Text(searchLabel))
                 .accessibilityIdentifier("vapor.composer.history.search")
+                #if os(iOS)
+                .focused($searching)
+                #endif
             HStack(spacing: 12) {
                 VaporMenuTrigger(id: "composer-history-project", coordinator: menus, items: {
                     [VaporMenuItem(id: "all", title: "All projects", isSelected: filter.project == nil) { filter.project = nil }]
@@ -216,6 +245,9 @@ public struct VaporComposerHistory: View {
                         .frame(maxWidth: .infinity, minHeight: controlHeight, alignment: .leading)
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain)
+                     #if os(iOS)
+                     .accessibilityValue(expanded == row.id ? "Expanded" : "Collapsed")
+                     #endif
                      .accessibilityHint(expanded == row.id ? "Collapse excerpt" : "Read the available excerpt")
                     VaporHairline(subtle: true)
                 }
@@ -228,6 +260,12 @@ public struct VaporComposerHistory: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        #if os(iOS)
+        .frame(minHeight: searching ? searchHeight : nil, alignment: .top)
+        .background(alignment: .top) {
+            if searching { Color.clear.frame(height: searchHeight).historyFrame(.search) }
+        }
+        #endif
         .onChange(of: prepare != nil && !local && includeSimilarMeaning, initial: true) { _, enabled in
             filter.similarMeaning = enabled
         }

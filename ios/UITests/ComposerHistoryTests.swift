@@ -22,6 +22,22 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertTrue(control.isHittable, control.identifier)
     }
 
+    // Hittable alone permits a sliver of the button above the tabs.
+    // Do not swipe or hide the keyboard to make the result pass.
+    private func assertVisible(_ control: XCUIElement, in app: XCUIApplication, typing: Bool = false) {
+        let scroll = app.scrollViews.containing(.button, identifier: "ios.prompt.history").firstMatch
+        let keyboard = app.keyboards.firstMatch
+        if typing { XCTAssertTrue(keyboard.waitForExistence(timeout: 5)) }
+        XCTAssertTrue(control.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let frame = control.frame
+        let viewport = scroll.frame.intersection(app.frame)
+        XCTAssertFalse(frame.isEmpty)
+        XCTAssertTrue(viewport.contains(frame), "\(frame) outside \(viewport)")
+        let tabs = app.buttons["vapor.compact.tab.sessions"]
+        XCTAssertLessThanOrEqual(frame.maxY, tabs.frame.minY)
+        if typing { XCTAssertLessThanOrEqual(frame.maxY, keyboard.frame.minY) }
+    }
+
     private func openHistory(in app: XCUIApplication) {
         let history = app.buttons["ios.prompt.history"]
         reveal(history, in: app)
@@ -53,8 +69,16 @@ final class ComposerHistoryTests: XCTestCase {
         search.typeText("realy")
         let match = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Review relay changes")).firstMatch
         XCTAssertTrue(match.waitForExistence(timeout: 6))
+        assertVisible(search, in: app, typing: true)
+        assertVisible(match, in: app, typing: true)
         XCTAssertEqual(editor.value as? String, "Unsent rehearsal note")
         capture("ios-recent-search", in: app)
+        XCTAssertEqual(match.value as? String, "Collapsed")
+        match.tap()
+        let expanded = expectation(for: NSPredicate(format: "value == %@", "Expanded"), evaluatedWith: match)
+        wait(for: [expanded], timeout: 5)
+        XCTAssertEqual(editor.value as? String, "Unsent rehearsal note")
+        XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 
     // spec[verify compose.draft.recover]
@@ -97,7 +121,7 @@ final class ComposerHistoryTests: XCTestCase {
             XCTAssertFalse(use.exists)
             preview.tap()
             XCTAssertNotEqual(editor.value as? String, expected)
-            reveal(use, in: app)
+            assertVisible(use, in: app)
             assertTapTarget(use)
             if expected == original { capture("ios-recent-preview", in: app) }
             use.tap()

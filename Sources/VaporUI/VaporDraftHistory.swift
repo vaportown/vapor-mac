@@ -61,6 +61,9 @@ public struct VaporDraftHistory: View {
                         .buttonStyle(VaporActionButtonStyle())
                         .help("Open in the editor and keep your current draft. Nothing is sent.")
                         .disabled(!canEdit() || draft.hasMarkedText || draft.hasUnfinishedSpeech)
+                        #if os(iOS)
+                        .historyFrame(sent ? .submitted : .draft)
+                        #endif
                     }
                     VaporHairline(subtle: true)
                 }

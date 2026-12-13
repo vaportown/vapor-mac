@@ -1,0 +1,1 @@
+- Search Recent prompts on iPhone with the keyboard open. Preview a match without replacing your draft.
