@@ -1,0 +1,1 @@
+- Place Keep unlocked on the right side of the Keep awake row in the menu bar panel, with a fade and short horizontal glide when Keep awake turns on or off.

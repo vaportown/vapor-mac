@@ -952,13 +952,21 @@ private struct OptionalAccessibilityIdentifier: ViewModifier {
 // MARK: - Custom Matte Toggle Style (Zero Stock Blue)
 
 public struct VaporToggleStyle: ToggleStyle {
-    public init() {}
+    public var expands: Bool
+
+    public init(expands: Bool = true) {
+        self.expands = expands
+    }
+
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public func makeBody(configuration: Configuration) -> some View {
-        HStack {
+        HStack(spacing: 8) {
             configuration.label
-            Spacer()
+            if expands {
+                Spacer()
+            }
             Button {
                 configuration.isOn.toggle()
             } label: {
@@ -978,6 +986,7 @@ public struct VaporToggleStyle: ToggleStyle {
                         .frame(width: 12, height: 12)
                         .padding(2)
                 }
+                .animation(VaporMotion.animation(VaporMotion.toggle, reduceMotion: reduceMotion), value: configuration.isOn)
             }
             .buttonStyle(.plain)
         }
