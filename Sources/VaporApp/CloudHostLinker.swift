@@ -42,9 +42,16 @@ enum CloudHostLinker {
         return try ComposerSearchPreparation(response: response)
     }
 
+    /// Only lookup and launch failures prove that the CLI never received the prompt.
+    struct ModelCLIUnavailable: LocalizedError {
+        var errorDescription: String? {
+            "Vapor couldn’t start the local CLI. Install or update the Vapor CLI on this Mac and retry."
+        }
+    }
+
     static func runModelCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint) async throws -> Data {
         try requirePerson { getenv($0) != nil }
-        let executable = try installedCLI()
+        guard let executable = try? installedCLI() else { throw ModelCLIUnavailable() }
         // The command waits up to 60 seconds for its receipt.
         return try await run(executable: executable, arguments: arguments, input: input, endpoint: endpoint,
                              timeout: .seconds(65), modelDispatch: true)
@@ -53,7 +60,7 @@ enum CloudHostLinker {
     // Match the CLI's local actor boundary even on versions without structured refusals.
     // A background app started by a session can inherit its markers. Never remove them.
     static func requirePerson(hasVariable: (String) -> Bool) throws {
-        if ["VAPOR_SESSION_ID", "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_TOKEN"].contains(where: hasVariable) {
+        if ["VAPOR_SESSION_ID", "VAPOR_ACCOUNT_ID", "VAPOR_TASK_ID", "VAPOR_SESSION_TOKEN"].contains(where: hasVariable) {
             throw NativeModelDispatch.StartError.insideSession
         }
     }
@@ -156,7 +163,9 @@ private final class CloudHostCommand {
                     guard let self else { return }
                     stop(modelDispatch ? VaporClientError.requestTimedOut(.localDaemon) : CloudHostLinker.failure("Connecting this Mac timed out. Try again."))
                 }
-            } catch { stop(error) }
+            } catch {
+                stop(modelDispatch ? CloudHostLinker.ModelCLIUnavailable() : error)
+            }
         }
     }
 
