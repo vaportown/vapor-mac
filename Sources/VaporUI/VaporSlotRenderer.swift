@@ -862,6 +862,21 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
         return VaporViewNode.defaultSlot.sessionVisual(slot, record: task)
     }
 
+    // spec[impl session.grid.activity]
+    // A native avatar takes its status from the current record in node(_:task:).
+    // Storing it here shows the previous status during a read, then refreshes
+    // every row. Keep explicit lens avatars and custom tiles in the projection.
+    private static func projectedNode(_ node: VaporViewNode, slot: VaporSlotId, task: VaporTask) -> VaporViewNode? {
+        let visual = node.sessionVisual(slot, record: task)
+        if case .sessionAvatar = visual {
+            switch node {
+            case .defaultSlot, .iconTile: return nil
+            default: break
+            }
+        }
+        return visual
+    }
+
     // The same lookup governs initial reads and withdrawals. A second
     // spelling of a key can make an already displayed control ambiguous.
     private static func grouped(_ tasks: [VaporTask], selectedHost hostId: String?) -> [String: [VaporTask]] {
@@ -1025,7 +1040,7 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
                         let wire = response[index].value
                         for (name, value) in wire {
                             if let slot = VaporSlotId(rawValue: name), let node = VaporAppCoreBridge.nativeSlot(value, task: task) {
-                                row[slot] = node.sessionVisual(slot, record: task)
+                                row[slot] = projectedNode(node, slot: slot, task: task)
                             }
                         }
                     } else {
@@ -1044,7 +1059,7 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
                             for slot in slots {
                                 guard !Task.isCancelled else { return Batch() }
                                 let node = runtime.evaluateTaskSlot(slot, task: task)
-                                if node != .defaultSlot { row[slot] = node.sessionVisual(slot, record: task) }
+                                if node != .defaultSlot { row[slot] = projectedNode(node, slot: slot, task: task) }
                             }
                             if let digest { result.fallback.rows[key] = Fallback.Entry(digest, task: task, at: time, slots: row) }
                         }

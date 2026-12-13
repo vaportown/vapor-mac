@@ -31,6 +31,21 @@ public struct SessionHistoryRow: Codable, Equatable, Identifiable, Sendable {
     public let state: TaskState?
     enum CodingKeys: String, CodingKey { case id, title, project, prompt, headline, state, updatedAtSecs = "updated_at_secs" }
 
+    public var displayTitle: String {
+        TaskPresentation.sessionTitle(title, prompt: prompt, project: project)
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let fields = try decoder.container(keyedBy: TaskRecord.CodingKeys.self)
+        id = try fields.decode(String.self, forKey: .id)
+        updatedAtSecs = try fields.decode(UInt64.self, forKey: .updatedAtSecs)
+        title = try TaskRecord.automaticTitle(in: fields)
+        project = try fields.decode(String.self, forKey: .project)
+        prompt = try fields.decode(String.self, forKey: .prompt)
+        headline = try fields.decodeIfPresent(String.self, forKey: .headline)
+        state = try fields.decodeIfPresent(TaskState.self, forKey: .state)
+    }
+
     public init(_ record: TaskRecord) {
         id = record.id
         title = record.title

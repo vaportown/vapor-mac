@@ -1209,14 +1209,18 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.facets = facets
     }
 
+    // spec[impl session.title.automatic]
+    // Older hosts can send a manual title in both live and historical records.
+    static func automaticTitle(in container: KeyedDecodingContainer<CodingKeys>) throws -> String {
+        if try container.decodeIfPresent(Bool.self, forKey: .legacyPinnedTitle) == true { return "" }
+        return try container.decode(String.self, forKey: .title)
+    }
+
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         prompt = try container.decode(String.self, forKey: .prompt)
-        // spec[impl session.title.automatic]
-        // Old hosts can send a manual name. Fall back to the session prompt.
-        let manual = try container.decodeIfPresent(Bool.self, forKey: .legacyPinnedTitle)
-        title = manual == true ? "" : try container.decode(String.self, forKey: .title)
+        title = try Self.automaticTitle(in: container)
         provider = try container.decode(ProviderKind.self, forKey: .provider)
         cwd = try container.decode(String.self, forKey: .cwd)
         project = try container.decode(String.self, forKey: .project)

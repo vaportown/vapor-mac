@@ -80,10 +80,29 @@ if [ "$(uname -s)" != "Darwin" ]; then
 fi
 
 TMP_DIR="$(mktemp -d)"
+APP_STAGE=""
+PREVIOUS_APP=""
+app_id() { stat -f '%d:%i' "$1"; }
+clear_app_stage() {
+  [ -n "$APP_STAGE" ] || return 0
+  # Even on interruption, remove only the staged copy or the app we inspected.
+  if [ -n "$PREVIOUS_APP" ]; then
+    current=$(app_id "$APP_STAGE/$APP_NAME") || current=""
+    if [ "$current" != "$PREVIOUS_APP" ] && [ "$current" != "$STAGED_APP" ]; then
+      printf 'The destination changed during installation. Check the item kept at %s\n' "$APP_STAGE/$APP_NAME" >&2
+      APP_STAGE=""
+      return 1
+    fi
+  fi
+  rm -rf -- "$APP_STAGE"
+  APP_STAGE=""
+}
 cleanup() {
   rm -rf "$TMP_DIR"
+  clear_app_stage
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 require_stopped_host() {
   # Switching the binaries also arms an installed daemon's idle restart. Its
@@ -248,20 +267,41 @@ if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
 fi
 
 printf 'Verified SHA-256 (%s)\n' "$ACTUAL_SHA"
-ditto -x -k "${TMP_DIR}/${ARCHIVE}" "${TMP_DIR}/extracted"
-
-if [ ! -d "${TMP_DIR}/extracted/${APP_NAME}" ]; then
-  printf 'error: %s not found in archive\n' "$APP_NAME" >&2
-  exit 1
-fi
-
+# Extract once, on the destination volume. A short copy cannot damage the installed app.
 mkdir -p "$APP_DIR"
-DEST="${APP_DIR%/}/${APP_NAME}"
-if [ -d "$DEST" ]; then
-  rm -rf "$DEST"
+DEST="${APP_DIR%/}/$APP_NAME"
+APP_STAGE=$(mktemp -d "${APP_DIR%/}/.vapor-install.XXXXXXXX")
+ditto -x -k "${TMP_DIR}/${ARCHIVE}" "$APP_STAGE"
+
+require_app() {
+  if [ -L "$1" ] || [ -L "$1/Contents" ] || [ ! -f "$1/Contents/MacOS/Vapor" ] ||
+     [ ! -x "$1/Contents/MacOS/Vapor" ] ||
+     [ "$(plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist")" != town.vapor.mac ]; then
+    printf 'Expected a Vapor app at %s. Check the bundle and try again.\n' "$1" >&2
+    exit 1
+  fi
+}
+require_app "$APP_STAGE/$APP_NAME"
+mode=4 # Darwin RENAME_EXCL
+if [ -e "$DEST" ] || [ -L "$DEST" ]; then
+  STAGED_APP=$(app_id "$APP_STAGE/$APP_NAME")
+  PREVIOUS_APP=$(app_id "$DEST")
+  require_app "$DEST"
+  mode=2 # Darwin RENAME_SWAP
 fi
-ditto "${TMP_DIR}/extracted/${APP_NAME}" "$DEST"
-printf 'Installed %s to %s\n' "$APP_NAME" "$DEST"
+
+# The standalone installer can use Darwin's atomic rename without developer tools.
+# A swap leaves the previous bundle in APP_STAGE for cleanup.
+osascript -l JavaScript - "$APP_STAGE/$APP_NAME" "$DEST" "$mode" <<'JS'
+ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]])
+function run(args) {
+    if ($.renamex_np(args[0], args[1], Number(args[2])) !== 0)
+        throw Error("Could not install Vapor at " + args[1] + ". Try a writable APFS volume.")
+}
+JS
+clear_app_stage
+printf 'Installed Vapor %s at %s\n' "$VERSION" "$DEST"
+printf 'If Vapor is open, finish dictation and save your work, then quit Vapor and reopen it in Finder.\n'
 
 if [ "$WITH_VAPOR" -eq 1 ]; then
   install_host

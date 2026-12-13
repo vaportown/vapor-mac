@@ -180,6 +180,89 @@ esac""")
         self.assertFalse((self.root / "updated").exists())
         self.assertFalse((self.root / "downloaded").exists())
 
+    def install_app(self, success=True, *, race=False, **env):
+        folder = self.root / "My Apps"
+        self.program(self.cmd / "curl", 'echo "fixture  Vapor-1.2.3-macos.zip" > "$4"')
+        self.program(self.cmd / "shasum", "echo fixture")
+        self.program(self.cmd / "ditto", """
+if [ "$1" = -x ]; then app=$4/Vapor.app; else app=$2; fi
+mkdir -p "$app/Contents/MacOS"
+echo '{"CFBundleIdentifier":"town.vapor.mac"}' > "$app/Contents/Info.plist"
+echo replacement > "$app/Contents/MacOS/Vapor"
+chmod +x "$app/Contents/MacOS/Vapor"
+case "$app" in "$HOME/My Apps/"*) exit "${COPY_STATUS:-0}" ;; esac""")
+        # Use the system call on macOS. Exercise the same two outcomes on Linux.
+        if os.uname().sysname != "Darwin":
+            self.program(self.cmd / "plutil", 'grep -q "town.vapor.mac" "$6" && echo town.vapor.mac')
+            self.program(self.cmd / "stat", 'exec /usr/bin/stat -c "%d:%i" "$3"')
+            publish = """
+grep -q renamex_np
+case "$6" in
+  4) test ! -e "$5"; mv "$4" "$5" ;;
+  2) mv "$5" "$4.old"; mv "$4" "$5"; mv "$4.old" "$4" ;;
+  *) exit 1 ;;
+esac"""
+        else:
+            publish = 'exec /usr/bin/osascript "$@"'
+        if race:
+            publish = """
+mv "$5" "$HOME/original"
+mkdir "$5"
+echo keep > "$5/document"
+""" + publish
+        self.program(self.cmd / "osascript", "exit 1" if env.pop("FAIL_SWAP", False) else "set -e\n" + publish)
+        # Match the documented pipe, with a disposable default even if argument parsing fails.
+        script = INSTALL.read_text().replace('APP_DIR="/Applications"', 'APP_DIR="$HOME/default"')
+        result = subprocess.run(["/bin/sh", "-s", "--", "--app-dir", folder, "--version", "1.2.3"],
+                                input=script, env=self.env | env, capture_output=True, text=True)
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+        if not race:
+            self.assertEqual(list(folder.iterdir()), [folder / "Vapor.app"])
+        return result.stdout + result.stderr
+
+    def test_app_failure_keeps_the_whole_previous_bundle(self):
+        self.install_app()
+        binary = self.root / "My Apps/Vapor.app/Contents/MacOS/Vapor"
+        self.program(binary, "echo original")
+        before = binary.read_bytes()
+        self.install_app(False, COPY_STATUS="9")
+        self.assertEqual(binary.read_bytes(), before)
+        self.install_app(False, FAIL_SWAP=True)
+        self.assertEqual(binary.read_bytes(), before)
+
+    def test_app_install_and_replacement_guide_a_manual_relaunch(self):
+        self.install_app()
+        app = self.root / "My Apps/Vapor.app"
+        (app / "old-resource").touch()
+        message = self.install_app()
+        self.assertFalse((app / "old-resource").exists())
+        self.assertEqual((app / "Contents/MacOS/Vapor").read_text(), "replacement\n")
+        self.assertIn("quit Vapor", message)
+        self.assertIn("Finder", message)
+
+    def test_app_preserves_an_unexpected_item_displaced_by_the_swap(self):
+        self.install_app()
+        output = self.install_app(False, race=True)
+        saved, = (self.root / "My Apps").glob(".vapor-install.*/Vapor.app")
+        self.assertEqual((saved / "document").read_text(), "keep\n")
+        self.assertIn(str(saved), output)
+        self.assertNotIn("Installed Vapor", output)
+
+    def test_app_destinations_must_be_bundles_and_not_links(self):
+        folder = self.root / "My Apps"
+        self.install_app()
+        app = folder / "Vapor.app"
+        target = app.rename(self.bin / "linked.app")
+        app.symlink_to(target)
+        self.install_app(False)
+        self.assertTrue(app.is_symlink())
+        app.unlink()
+        target.rename(app)
+        (app / "Contents/Info.plist").write_text('{"CFBundleIdentifier":"another.app"}')
+        (app / "document").touch()
+        self.install_app(False)
+        self.assertTrue((app / "document").is_file())
+
     def test_partial_and_mismatched_destinations_require_reconciliation(self):
         self.binaries(None, "0.7.10")
         self.install(False)

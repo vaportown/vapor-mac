@@ -174,14 +174,17 @@ public enum TaskPresentation {
         return lhs.id < rhs.id
     }
 
-    /// What the row is called: the task's title, else the first line of its prompt, else
-    /// the folder it runs in.
+    /// Prefer the automatic title, then the first prompt line, project, or folder.
     public static func title(_ task: TaskRecord) -> String {
-        let title = task.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        sessionTitle(task.title, prompt: task.prompt, project: task.project, cwd: task.cwd)
+    }
+
+    static func sessionTitle(_ name: String, prompt: String, project: String, cwd: String = "") -> String {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty {
             return title
         }
-        let firstLine = task.prompt
+        let firstLine = prompt
             .split(whereSeparator: \.isNewline)
             .lazy
             .map { $0.trimmingCharacters(in: .whitespaces) }
@@ -189,11 +192,12 @@ public enum TaskPresentation {
         if !firstLine.isEmpty {
             return String(firstLine.prefix(80))
         }
-        let project = task.project.trimmingCharacters(in: .whitespacesAndNewlines)
+        let project = project.trimmingCharacters(in: .whitespacesAndNewlines)
         if !project.isEmpty {
             return project
         }
-        let folder = URL(fileURLWithPath: task.cwd).lastPathComponent
+        // An empty path must not resolve to this app’s working directory.
+        let folder = (cwd as NSString).lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
         return folder.isEmpty ? "Untitled session" : folder
     }
 
