@@ -379,7 +379,12 @@
         {"path": "Sources/VaporMacCore/PoolReducer.swift", "range": {"start": "public var wsEventsURL: URL? {", "end": "components.path = \"/v1/events\""}},
         {"path": "Sources/VaporApp/SetupSection.swift", "range": {"start": "} else if case .observed(enrolled: 0, ready: _) = checklist.harnesses,", "end": ".accessibilityIdentifier(\"vapor.setup.findHarnesses\")"}},
         {"path": "Sources/VaporApp/SetupSection.swift", "range": {"start": "} else if store.localDaemonPath != nil {", "end": "Button(\"Install in Terminal\") { store.installLocalDaemon() }"}},
-        {"path": "Sources/VaporApp/RexInstaller.swift", "range": {"start": "let source = mount.appendingPathComponent(\"Rex.app\")", "end": "try checkSignature(of: staging)"}}
+        {"path": "Sources/VaporApp/RexInstaller.swift", "range": {"start": "let source = mount.appendingPathComponent(\"Rex.app\")", "end": "try checkSignature(of: staging)"}},
+        {"path": "Sources/VaporApp/SetupSection.swift", "range": {"start": "let isNext = checklist.next == step", "end": "if isNext || step == .rex { actions(step, checklist: checklist) }"}},
+        {"path": "Sources/VaporMacCore/RexDistribution.swift", "range": {"start": "public enum SetupStep: String, CaseIterable, Sendable {", "end": "case harness"}},
+        {"path": "Sources/VaporMacCore/RexDistribution.swift", "line": "public var next: SetupStep? { SetupStep.allCases.first { !isDone($0) } }"},
+        {"path": "Tests/VaporMacCoreTests/RexDistributionTests.swift", "range": {"start": "func testChecklistOffersTheNextStepAndGatesDispatchOnRex() {", "end": "XCTAssertEqual(SetupChecklist(serviceReady: false, rexInstalled: true, harnessCount: 1).next, .service)"}},
+        {"path": "Sources/VaporApp/OnboardingWindow.swift", "range": {"start": "card(done: checklist.isDone(.harness), title: checklist.harnesses.title,", "end": "Button(store.accountSyncOperation == nil ? \"Find on this Mac\" : \"Looking…\") {"}}
       ],
       "dependsOn": ["host.release"],
       "targets": [
@@ -399,12 +404,18 @@
         {"path": "README.md", "quote": "from any app, type a prompt", "context": "line"},
         {"path": "README.md", "quote": "in the menu footer to filter", "context": "line"},
         {"path": "README.md", "quote": "No. Quota meters, attention badges", "context": "line"},
-        {"path": "README.md", "quote": "In **Set up**, choose **Start Service**", "context": "line"},
-        {"path": "README.md", "quote": "To launch sessions from the menu bar on macOS", "context": "line"}
+        {"path": "README.md", "quote": "Open `Vapor.app`. If the service", "context": "line"},
+        {"path": "README.md", "quote": "Under **Set up**, choose **Install Rex**", "context": "line"},
+        {"path": "README.md", "quote": "With the service and Rex ready", "context": "line"},
+        {"path": "README.md", "quote": "With the CLI installed by Vapor", "context": "line"},
+        {"path": "README.md", "quote": "export PATH=\"$HOME/.local/bin:$PATH\"", "context": "line"},
+        {"path": "README.md", "quote": "vapor harness import", "context": "line"},
+        {"path": "README.md", "quote": "vapor harness status", "context": "line"},
+        {"path": "README.md", "quote": "Run `vapor claude`, `vapor codex`", "context": "line"}
       ],
       "terms": ["Menu bar composer", "Open App", "send a prompt to Rex"],
       "maxAgeDays": 180,
-      "review": "Compare the labels, shortcuts, and connections in both diagram themes with the Mac handlers and Sparkle configuration. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session. Check the empty and stopped setup states. Follow the signature check and the Finder handoff in RexInstaller."
+      "review": "Compare the labels, shortcuts, and connections in both diagram themes with the Mac handlers and Sparkle configuration. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session. Check which setup button appears with no service, no Rex, or zero harnesses. Compare the welcome window with the menu checklist. Follow the signature check and the Finder handoff in RexInstaller."
     },
     "host.release": {
       "statement": "The Mac app and shell installer select the same host release by default.",

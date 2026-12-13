@@ -68,10 +68,26 @@ Vapor embeds search queries, prompts, and summaries directly with the four-bit E
 
 ## Quickstart
 
-1. Open `Vapor.app`. In **Set up**, choose **Start Service** if the host is stopped. If the list of harnesses is empty, choose **Find on this Mac** to look for local Claude Code, Codex, and Antigravity sign-ins.
-2. To launch sessions from the menu bar on macOS 15 or later, choose **Install Rex**. Vapor verifies the signature before installation. If Finder opens the disk image, drag Rex to `/Applications`. On macOS 14, use the menu for quota meters and run `vapor claude` or `vapor codex` in your terminal.
-3. With Rex installed, press `⌘⇧V` from any app, type a prompt such as `@api Which test covers a duplicate order?`, and press `⌘↩`. Replace `api` with your project name.
+Open `Vapor.app`. If the service is missing, choose **Install in Terminal** to install the CLI and service. If the service is installed but stopped, choose **Start Service**. Sign in to your coding client on this Mac.
+
+**From the menu bar on macOS 15 or later**
+
+1. Under **Set up**, choose **Install Rex** if it’s missing. Vapor verifies the signature before installation. If Finder opens the disk image, drag Rex to `/Applications`.
+2. With the service and Rex ready, look for your subscription. If the list of harnesses is empty, choose **Find on this Mac**. The welcome window can offer this action earlier.
+3. Press `⌘⇧V` from any app, type a prompt such as `@api Which test covers a duplicate order?`, and press `⌘↩`. Replace `api` with your project name.
 4. Click **Open App** (`⌘O`) in the menu footer to filter sessions with `⌘K`. Select the session to read its reply. To jump to its pane in Rex, press `⌘⇧R`.
+
+**From Terminal on macOS 14 or later**
+
+With the CLI installed by Vapor, run these commands to import your sign-ins and check the resulting list. The quota meters and terminal sessions work without Rex.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+vapor harness import
+vapor harness status
+```
+
+Run `vapor claude`, `vapor codex`, or `vapor agy` to start a session with the client you use.
 
 Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser).
 
@@ -155,7 +171,7 @@ Review the project, attachments, and destination before pressing `⌘↩`. If yo
 Archiving can close a session’s Rex pane. If you want a test to keep running, leave the session in the grid. When you’re ready to close it, select the session and press `⌘⌫`.
 
 - If the session is starting or working, Vapor offers **Stop** and leaves the session visible. Choose **Stop** only if you want to interrupt the work. Wait for the session to stop, then request the archive again.
-- If the host asks you to resolve a request or close the original pane in Rex, do that first. Vapor moves the session into **Archived** after the host confirms closure.
+- If the host asks you to resolve a request or close the original pane in Rex, do that first, then press `⌘⌫` again. Vapor moves the session into **Archived** after the host confirms closure.
 
 Press `⌘⇧A` to show archived sessions. Choose **Unarchive** from a cell’s menu to restore its place in the grid. This changes the list on this Mac. The process stays closed.
 

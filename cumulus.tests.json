@@ -120,6 +120,48 @@
       "after": "### Find an earlier prompt",
       "expect": []
     },
+    "setup.action-order": {
+      "path": "Sources/VaporApp/SetupSection.swift",
+      "before": "if isNext || step == .rex",
+      "after": "if !done || step == .rex",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "setup.step-order": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "case service\n    case rex",
+      "after": "case rex\n    case service",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": []
+    },
+    "setup.next": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "SetupStep.allCases.first { !isDone($0) }",
+      "after": "SetupStep.allCases.last { !isDone($0) }",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "setup.welcome": {
+      "path": "Sources/VaporApp/OnboardingWindow.swift",
+      "before": "observed(enrolled: 0, ready: _) = checklist.harnesses",
+      "after": "observed(enrolled: 1, ready: _) = checklist.harnesses",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": []
+    },
+    "docs.setup-order": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "With the service and Rex ready, look",
+      "after": "With the service and Rex ready or missing, look",
+      "expect": ["dispatch.diagram"]
+    },
+    "docs.setup-terminal": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "The quota meters and terminal sessions work without Rex.",
+      "after": "Terminal sessions require Rex.",
+      "expect": ["dispatch.diagram"]
+    },
     "setup.empty-list": {
       "path": "Sources/VaporApp/SetupSection.swift",
       "before": "observed(enrolled: 0, ready: _) = checklist.harnesses",

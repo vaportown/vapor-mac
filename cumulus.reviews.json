@@ -14,8 +14,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Compared both SVG label sets and the README image references with the 0.14.33 panel, keyboard handlers, update feed, and event URL. The two diagrams agree. The 0.7.27 host tries room in a matching tab before an exited pane, with four panes by default. Direct vapor claude and vapor codex runs need no Rex. Checked SetupSection’s stopped and empty states and both signature checks in RexInstaller, including the Finder handoff when Applications is unwritable. All 18 RexSetupTests passed.",
-    "fingerprint": "1d1718ef65ba7fcdf07909a83ea707653c5f4932e826c7a96a26288fc534ce9e"
+    "evidence": "Compared both SVG label sets and the README image references with the 0.14.33 panel, keyboard handlers, update feed, and event URL. The two diagrams agree. The 0.7.27 host tries room in a matching tab before an exited pane, with four panes by default. Direct vapor claude and vapor codex runs need no Rex. Checked SetupSection’s stopped and empty states and both signature checks in RexInstaller, including the Finder handoff when Applications is unwritable. All 18 RexSetupTests passed. RexDistributionTests confirmed that the menu offers service, Rex, and harness actions in that order. The welcome card uses the connected inventory directly. Checked the local CLI path, import, and status against 0.7.27.",
+    "fingerprint": "9068b48671e3b7582ca63c1379ad7da0a1bea7e8fc1accf55b8f6a10f2d7df06"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -86,8 +86,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Checked Vapor for Mac 0.14.33 with the 0.7.27 daemon’s state/archive.rs. Working and launching sessions offer Stop. When a session stops, the person requests Archive again. The host can close an owned pane and can require an original pane to be closed in Rex. The Mac records the local mark after closure and selection checks. Unarchive clears the mark. Five SessionGridAppTests and four CompanionArchiveTests passed, including a changed connection, a host that cannot confirm closure, and a closed session with a saved draft.",
-    "fingerprint": "a774982b918a1218949ce60ea86462122cd903bb4bad819cc871d0f96e4dd5f4"
+    "evidence": "Checked Vapor for Mac 0.14.33 with the 0.7.27 daemon’s state/archive.rs. Working and launching sessions offer Stop. When a session stops, the person requests Archive again. The host can close an owned pane and can require an original pane to be closed in Rex. The Mac records the local mark after closure and selection checks. Unarchive clears the mark. Five SessionGridAppTests and four CompanionArchiveTests passed, including a changed connection, a host that cannot confirm closure, and a closed session with a saved draft. Confirmed that a refused request needs a fresh archive action after the person resolves the outstanding request or pane.",
+    "fingerprint": "912ca4040670bf32f6abe6525d079b23dad73fe34481b921a0f86c7520792a0d"
   },
   "session.prompts": {
     "assessment": "supported",
