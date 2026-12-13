@@ -238,6 +238,50 @@ final class QueuedDispatchTests: XCTestCase {
         XCTAssertTrue(store.pendingDispatches.isEmpty)
     }
 
+    // spec[verify ui.action.check-before-repeat]
+    @MainActor
+    func testAnUnconfirmedDispatchDoesNotRefreshAfterTheRelayDeniesAccess() async throws {
+        for status in [401, 402, 403, nil] as [Int?] {
+            let (store, session) = makeStore(succeeds: true)
+            defer {
+                QueuedDispatchProtocol.beforeDispatchReply = nil
+                session.invalidateAndCancel()
+            }
+            // The fixture replies for host_this_mac. A reply for another Mac
+            // leaves the same uncertainty as an interrupted HTTP response.
+            let host = HostSummary(hostId: "selected", name: "Selected", online: true,
+                                   lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+            store.state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [host])
+            store.selectHost(host.hostId)
+            let frame = try status.map { code in
+                try JSONDecoder().decode(SurfaceFrame.self, from: Data(
+                    #"{"kind":"http","sequence":1,"status":\#(code),"resource":"events","body":null}"#.utf8))
+            }
+            QueuedDispatchProtocol.beforeDispatchReply = {
+                store.dispatchPrompt = "New draft"
+                if let frame { store.receive(frame) }
+            }
+
+            await store.dispatchAndWaitForRefresh()
+
+            XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 1)
+            XCTAssertEqual(store.dispatchPrompt, "New draft")
+            let row = try XCTUnwrap(store.visiblePendingDispatches.first)
+            XCTAssertEqual(row.connection, store.connectionMode.connectionKey)
+            XCTAssertEqual(row.hostId, host.hostId)
+            XCTAssertEqual(row.failureCause, .unconfirmed)
+            XCTAssertEqual(store.state.subscriptionRequired, status == 402)
+            if let status {
+                XCTAssertNil(store.refreshTasksTask, "A \(status) ended delivery before the reply.")
+                XCTAssertNil(PendingDispatchActions(row, connection: store.connectionMode, state: store.state, canEdit: false).recovery)
+            } else {
+                XCTAssertNotNil(store.refreshTasksTask)
+                XCTAssertEqual(PendingDispatchActions(row, connection: store.connectionMode, state: store.state,
+                                                      canEdit: false).recovery, .sendAgain)
+            }
+        }
+    }
+
     @MainActor
     func testDispatchReplyCannotSelectTheOtherMacOrRemoveItsFilter() async throws {
         let (store, session) = makeStore(succeeds: true)

@@ -526,6 +526,7 @@ final class PoolStore {
     private var cloudAuthGeneration = UUID()
     private var cloudCleanupTask: Task<Void, Never>?
     private var cloudExpiryCheck: Task<Void, Never>?
+    @ObservationIgnored private var relayDenials: UInt64 = 0
     private var cloudExpiryOperation: UUID?
     private var lastExpiryCatchUp: Date?
     /// The shown error, when it came from the daemon being unreachable.
@@ -1443,13 +1444,16 @@ final class PoolStore {
         if let error = result.accessError {
             switch error {
             case .unauthorized where connectionMode.isCloudRelay, .httpError(statusCode: 403, _) where connectionMode.isCloudRelay:
+                relayDenials &+= 1
                 // Queued and failed prompts stay until the sign-in is confirmed expired
                 // (`expireCloudSession`): a 401 can be a passing error, and they are also
                 // what is kept on disk.
                 sessionsLoaded = false
                 state = PoolState()
                 handleCloudUnauthorized()
-            case .subscriptionRequired(let url, _): PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
+            case .subscriptionRequired(let url, _):
+                if connectionMode.isCloudRelay { relayDenials &+= 1 }
+                PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
             default: break
             }
         }
@@ -1680,6 +1684,7 @@ final class PoolStore {
 
     private func send(_ pending: PendingDispatch, mayRestoreDraft: Bool) async {
         let destination = client
+        let denialsAtSend = relayDenials
         let scope = draftScopeRevision
         let choice = providerChoiceRevision
         let revision = currentDraft.revision
@@ -1898,8 +1903,12 @@ final class PoolStore {
             } else if Self.isDaemonAnswer(error) {
                 noteDaemonAnswered()
             }
-            // The daemon may have taken the prompt after all: look for its session.
-            if cause.mayStillStart { refreshTasksAndProjects() }
+            // A relay denial can close the stream before this reply arrives.
+            // Keep the row, but don't start separate reads on the denied connection.
+            // spec[impl ui.action.check-before-repeat]
+            if cause.mayStillStart, !destination.mode.isCloudRelay || denialsAtSend == relayDenials {
+                refreshTasksAndProjects()
+            }
         }
     }
 
