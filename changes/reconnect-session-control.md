@@ -1,0 +1,1 @@
+- After a reconnect, Vapor Approve waits for the current Mac and session lists before accepting a change.

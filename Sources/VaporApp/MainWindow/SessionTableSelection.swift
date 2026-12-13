@@ -28,8 +28,8 @@ struct SessionTableSelectionInput: Equatable, Sendable {
 
     @MainActor
     static func host(_ store: PoolStore) -> String? {
-        guard store.allowConnections, store.sessionsCurrent, !store.selectionNeedsSessionList, case .connected(hasInitialSnapshot: true) = store.state.connection,
-              !store.state.subscriptionRequired,
+        guard store.allowConnections, store.sessionsCurrent, !store.selectionNeedsSessionList,
+              store.state.hasCurrentHosts,
               store.connectionMode == .local(.defaultLocal), let host = store.daemonFeatures?.host,
               !host.isEmpty, host.utf8.prefix(257).count <= 256, store.state.hosts.count == 1,
               store.state.hosts[0].online, store.state.hosts[0].hostId.utf8.elementsEqual(host.utf8),

@@ -228,6 +228,80 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertEqual(detail.approvalMount?.subject, subject)
     }
 
+    // spec[verify approval-request.policy.scoped]
+    func testReconnectNeedsTheCurrentHostBeforeAReadOrTapCanReachTheWrapper() async throws {
+        let detail = try approvalDetail(), store = detail.store
+        store.state.hosts = [host()]
+        store.state.tasks = [detail.task]
+        store.sessionsLoaded = true
+        let shown = try XCTUnwrap(detail.approvalMount)
+        func frame(_ values: [String: Any]) throws -> SurfaceFrame {
+            try JSONDecoder().decode(SurfaceFrame.self, from: JSONSerialization.data(withJSONObject: values))
+        }
+        func result<T: Encodable>(_ resource: String, _ value: T, started: Int, finished: Int) throws -> SurfaceFrame {
+            try frame(["kind": "http", "resource": resource, "status": 200, "sequence": finished,
+                       "started_sequence": started, "body": try JSONSerialization.jsonObject(with: JSONEncoder().encode(value))])
+        }
+        let connecting = try frame(["kind": "connecting", "sequence": 5])
+        let connected = try frame(["kind": "connected", "sequence": 6])
+        let snapshot = try result("snapshot", PoolSnapshot(generatedAtSecs: 4, accounts: []), started: 6, finished: 7)
+        let tasks = try result("tasks", [detail.task], started: 6, finished: 8)
+        let stale = try result("hosts", [host()], started: 4, finished: 9)
+        let fresh = try result("hosts", [host()], started: 6, finished: 10)
+        let repeatList = try result("hosts", [host()], started: 10, finished: 11)
+
+        let enabled = try response(revision: 1, enabled: true, applied: true)
+        let disabled = try response(revision: 2, enabled: false, applied: true)
+        let delayed = DelayedRead(), started = expectation(description: "reading the original setting")
+        var reads = 0, writes = 0
+        let model = SessionApprovalModel { args, _, _ in
+            if args[2] == "set" { writes += 1; return disabled }
+            reads += 1
+            if reads == 2 {
+                return await withCheckedContinuation { value in delayed.pending = value; started.fulfill() }
+            }
+            return enabled
+        }
+        model.attach(shown)
+        await model.read(while: { detail.approvalMount == shown })
+        let original = try XCTUnwrap(model.status)
+        let pending = Task { await model.read(while: { detail.approvalMount == shown }) }
+        await fulfillment(of: [started], timeout: 2)
+        store.receive(connecting)
+        store.receive(connected)
+        let retired = store.sessionApprovalRevision
+        XCTAssertNil(detail.approvalMount)
+        store.receive(snapshot)
+        store.receive(tasks)
+        XCTAssertTrue(store.sessionsCurrent && !store.selectionNeedsSessionList)
+        XCTAssertFalse(store.state.hasCurrentHosts)
+        XCTAssertNil(detail.approvalMount, "A session list cannot renew the previous host")
+        XCTAssertEqual(store.sessionApprovalRevision, retired)
+        store.receive(stale)
+        XCTAssertFalse(store.state.hasCurrentHosts)
+        XCTAssertNil(detail.approvalMount, "A host list begun before reconnect cannot restore the control")
+        XCTAssertEqual(store.sessionApprovalRevision, retired)
+
+        store.receive(fresh)
+        let current = detail.approvalMount
+        store.receive(repeatList)
+        delayed.pending?.resume(returning: disabled)
+        await pending.value
+        XCTAssertEqual(model.status, original, "The old read cannot replace the displayed setting")
+        XCTAssertEqual(current?.subject, subject)
+        XCTAssertNotEqual(current, shown)
+        XCTAssertEqual(current?.hostRevision, retired + 1)
+        XCTAssertEqual(detail.approvalMount, current, "Repeating the same host list does not remount the control")
+        await model.change(false, from: original, while: { detail.approvalMount == shown })
+        XCTAssertEqual(writes, 0, "A queued tap must not follow the host across reconnect")
+        model.attach(try XCTUnwrap(current))
+        await model.read(while: { detail.approvalMount == current })
+        await model.change(false, from: try XCTUnwrap(model.status), while: { detail.approvalMount == current })
+        XCTAssertEqual(reads, 3)
+        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(model.status?.enabled, false)
+    }
+
     // spec[verify ui.action.primary]
     func testOffExplainsWhichPermissionSettingsAndRetriesVaporPauses() throws {
         let off = try XCTUnwrap(SessionApprovalStatus.read(try response(revision: 2, enabled: false, applied: true), for: subject))
