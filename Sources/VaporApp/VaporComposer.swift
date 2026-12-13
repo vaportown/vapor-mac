@@ -926,7 +926,7 @@ final class VaporComposerTextView: NSTextView {
 
 /// Layer-backed scroll view around the prompt text view. SwiftUI sizes it to the measured text height
 /// (up to `VaporComposerMetrics.maxTextHeight`); past that the text scrolls here under the matte overlay scroller.
-final class VaporComposerScrollView: NSScrollView {
+final class VaporComposerScrollView: VaporOverlayScrollView {
     let composerTextView: VaporComposerTextView
     /// The text storage owns the layout manager, container and text view, so it is kept alive here.
     private let composerStorage: NSTextStorage
@@ -946,20 +946,8 @@ final class VaporComposerScrollView: NSScrollView {
         composerTextView = VaporComposerTextView(frame: .zero, textContainer: container)
         super.init(frame: .zero)
 
-        contentView = VaporGPUClipView(frame: .zero)
-        wantsLayer = true
-        drawsBackground = false
-        borderType = .noBorder
         focusRingType = .none
-        automaticallyAdjustsContentInsets = false
-        hasVerticalScroller = true
-        hasHorizontalScroller = false
-        autohidesScrollers = true
-        scrollerStyle = .overlay
-        verticalScroller = VaporOverlayScroller()
         verticalScrollElasticity = .none
-        horizontalScrollElasticity = .none
-        usesPredominantAxisScrolling = true
 
         composerTextView.minSize = .zero
         composerTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -973,12 +961,6 @@ final class VaporComposerScrollView: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    /// Always the thin overlay scroller, also when the system prefers legacy scroll bars.
-    override var scrollerStyle: NSScroller.Style {
-        get { .overlay }
-        set { super.scrollerStyle = .overlay }
     }
 
     private var contentFits: Bool {
@@ -1410,7 +1392,7 @@ private struct ComposerChipRow: View {
                         Text("Attachments").font(VaporFont.regular(16))
                         Spacer()
                         Button("Close") { showingFiles = false }.keyboardShortcut(.cancelAction)
-                    }
+                    }.vaporPageMargin()
                     VaporHairline()
                     VaporSmoothScrollView {
                         VStack(alignment: .leading, spacing: 5) {
@@ -1424,11 +1406,11 @@ private struct ComposerChipRow: View {
                                         .accessibilityLabel("Remove " + file.displayName)
                                 }
                             }
-                        }
+                        }.vaporPageMargin()
                     }
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                .padding().frame(minWidth: 280, idealWidth: 420, minHeight: 180, idealHeight: 340)
+                .padding(.vertical, VaporPageMargin.regular.rawValue).frame(minWidth: 280, idealWidth: 420, minHeight: 180, idealHeight: 340)
                 .background(VaporTheme.fieldBg)
             }
         }

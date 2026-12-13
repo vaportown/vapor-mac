@@ -9,6 +9,19 @@ import UIKit
 import QuartzCore
 import SwiftUI
 
+/// Align the header, document, and footer. Apply the margin inside a
+/// scroller so its indicator and drag target stay against the window edge.
+public enum VaporPageMargin: CGFloat {
+    case compact = 12
+    case regular = 16
+}
+
+public extension View {
+    func vaporPageMargin(_ margin: VaporPageMargin = .regular) -> some View {
+        padding(.horizontal, margin.rawValue)
+    }
+}
+
 /// The selected row's frame inside the session list, so the list can keep it in view.
 public struct SelectedSessionFrameKey: PreferenceKey {
     public static let defaultValue: CGRect = .zero
@@ -24,7 +37,7 @@ public struct SelectedSessionFrameKey: PreferenceKey {
 
 @MainActor
 private final class VaporScrollHeightRelay {
-    var onChange: (() -> Void)?
+    var onChange: ((CGFloat) -> Void)?
 }
 
 private struct VaporScrollHeightKey: PreferenceKey {
@@ -68,9 +81,47 @@ private struct VaporScrollDocument<Content: View>: View {
                     Color.clear.preference(key: VaporScrollHeightKey.self, value: proxy.size.height)
                 }
             )
-            .onPreferenceChange(VaporScrollHeightKey.self) { [relay] _ in
-                Task { @MainActor in relay.onChange?() }
+            .onPreferenceChange(VaporScrollHeightKey.self) { [relay] height in
+                Task { @MainActor in relay.onChange?(height) }
             }
+    }
+}
+
+/// Paint at the viewport edge, independently of AppKit's wider hit target.
+enum VaporScrollThumb {
+    static func frame(in bounds: CGRect, knob: CGRect) -> CGRect? {
+        guard bounds.width >= 4, knob.height > 4, !knob.isEmpty else { return nil }
+        let rail = CGRect(x: bounds.maxX - 4, y: knob.minY + 2, width: 4, height: knob.height - 4)
+        let clipped = rail.intersection(bounds)
+        return clipped.isEmpty ? nil : clipped
+    }
+
+    static func frame(in bounds: CGRect, document: CGFloat) -> CGRect? {
+        let height = bounds.height
+        guard bounds.width >= 4, height > 8, document.isFinite, document > height + 2 else { return nil }
+        let track = height - 8
+        let thumb = min(track, max(20, height / document * track))
+        let progress = min(1, max(0, bounds.minY / (document - height)))
+        return CGRect(x: bounds.maxX - 4, y: bounds.minY + 4 + progress * (track - thumb), width: 4, height: thumb)
+    }
+}
+
+/// A gesture extends one deadline. Only the first event schedules the wake-up.
+struct VaporScrollFade {
+    private var deadline: TimeInterval?
+
+    mutating func show(at time: TimeInterval) -> Bool {
+        let start = deadline == nil
+        deadline = time + 0.65
+        return start
+    }
+
+    mutating func remaining(at time: TimeInterval) -> TimeInterval {
+        guard let deadline, deadline > time else {
+            self.deadline = nil
+            return 0
+        }
+        return deadline - time
     }
 }
 
@@ -95,7 +146,7 @@ public final class VaporGPUClipView: NSClipView {
     }
 }
 
-/// Ultra-minimal matte overlay scrollbar matching Zed/Rex aesthetics (zero Aqua chrome).
+/// The system retains the drag target and autohide behavior.
 public final class VaporOverlayScroller: NSScroller {
     override public class var isCompatibleWithOverlayScrollers: Bool { true }
 
@@ -114,17 +165,10 @@ public final class VaporOverlayScroller: NSScroller {
     }
 
     override public func drawKnob() {
-        let knobRect = rect(for: .knob)
-        guard !knobRect.isEmpty, knobRect.height > 4 else { return }
-
-        let insetRect = NSRect(
-            x: knobRect.maxX - 6,
-            y: knobRect.minY + 2,
-            width: 4,
-            height: max(knobRect.height - 4, 16)
-        )
-        let path = NSBezierPath(roundedRect: insetRect, xRadius: 2, yRadius: 2)
-        VaporTheme.inkNSColor.withAlphaComponent(0.24).setFill()
+        guard let thumb = VaporScrollThumb.frame(in: bounds, knob: rect(for: .knob)) else { return }
+        let path = NSBezierPath(roundedRect: thumb, xRadius: 2, yRadius: 2)
+        let contrast = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+        VaporTheme.inkNSColor.withAlphaComponent(contrast ? 0.8 : 0.42).setFill()
         path.fill()
     }
 }
@@ -151,25 +195,13 @@ private struct TopAlignedDocument: Layout {
     }
 }
 
-private final class VaporHostingScrollView<Content: View>: NSScrollView {
-    private let hostingController: NSHostingController<VaporScrollDocument<Content>>
-    private var hostingView: NSView { hostingController.view }
-    private var lastScrollResetToken: Int = 0
-    private let heightRelay = VaporScrollHeightRelay()
-
-    init(rootView: Content, environment: EnvironmentValues, keepsTopVisible: Bool) {
-        self.hostingController = NSHostingController(
-            rootView: VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment,
-                                          keepsTopVisible: keepsTopVisible)
-        )
-        super.init(frame: .zero)
-        heightRelay.onChange = { [weak self] in
-            self?.needsLayout = true
-        }
-
-        let clipView = VaporGPUClipView(frame: .zero)
-        self.contentView = clipView
-
+/// One viewport for hosted documents, editors, and selectable native text.
+/// AppKit can change the system scroller preference while a window is open.
+open class VaporOverlayScrollView: NSScrollView {
+    public override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        contentView = VaporGPUClipView(frame: .zero)
+        automaticallyAdjustsContentInsets = false
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay
         drawsBackground = false
@@ -182,6 +214,44 @@ private final class VaporHostingScrollView<Content: View>: NSScrollView {
         verticalScrollElasticity = .automatic
         horizontalScrollElasticity = .none
         usesPredominantAxisScrolling = true
+    }
+
+    @available(*, unavailable)
+    public required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    public final override var scrollerStyle: NSScroller.Style {
+        get { .overlay }
+        set { super.scrollerStyle = .overlay }
+    }
+}
+
+final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView {
+    private let hostingController: NSHostingController<VaporScrollDocument<Content>>
+    private var hostingView: NSView { hostingController.view }
+    // Only the document or its proposed width can change the fitted
+    // height. Moving the clip bounds and resizing vertically cannot.
+    private var measuredWidth: CGFloat?
+    private(set) var documentMeasurements = 0
+    private var lastScrollResetToken: Int = 0
+    private let heightRelay = VaporScrollHeightRelay()
+
+    init(rootView: Content, environment: EnvironmentValues, keepsTopVisible: Bool) {
+        self.hostingController = NSHostingController(
+            rootView: VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment,
+                                          keepsTopVisible: keepsTopVisible)
+        )
+        super.init(frame: .zero)
+        // This view owns its document frame. Avoid intrinsic, minimum,
+        // and maximum size probes for an unconstrained hosting view.
+        hostingController.sizingOptions = []
+        heightRelay.onChange = { [weak self] height in
+            guard let self, self.measuredWidth != nil,
+                  max(ceil(height), 1) != self.hostingView.frame.height else { return }
+            self.measuredWidth = nil
+            self.needsLayout = true
+        }
 
         hostingView.wantsLayer = true
         hostingView.layerContentsRedrawPolicy = .onSetNeedsDisplay
@@ -196,14 +266,10 @@ private final class VaporHostingScrollView<Content: View>: NSScrollView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override var scrollerStyle: NSScroller.Style {
-        get { .overlay }
-        set { super.scrollerStyle = .overlay }
-    }
-
     func update(rootView: Content, scrollToTopTrigger: Int, environment: EnvironmentValues, keepsTopVisible: Bool) {
         hostingController.rootView = VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment,
                                                         keepsTopVisible: keepsTopVisible)
+        measuredWidth = nil
         // Measured in the layout pass, as on iOS, and never here: this runs inside the
         // outer SwiftUI update, and a document measured from inside it did not present
         // the rows that update added (a search cleared left them blank).
@@ -222,8 +288,10 @@ private final class VaporHostingScrollView<Content: View>: NSScrollView {
     }
 
     private func syncDocumentFrame() {
-        let viewportWidth = max(contentView.bounds.width, bounds.width)
-        guard viewportWidth > 0 else { return }
+        let viewportWidth = contentView.bounds.width
+        guard viewportWidth > 0, viewportWidth.isFinite, measuredWidth != viewportWidth else { return }
+        measuredWidth = viewportWidth
+        documentMeasurements += 1
 
         let fitted = hostingController.sizeThatFits(
             in: NSSize(width: viewportWidth, height: .greatestFiniteMagnitude)
@@ -242,7 +310,7 @@ private final class VaporHostingScrollView<Content: View>: NSScrollView {
 }
 #endif
 
-// MARK: - iOS UIScrollView + Custom 4pt Matte `paperWhite@24%` Indicator
+// MARK: - iPhone scroll view
 
 #if os(iOS)
 private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UIScrollViewDelegate {
@@ -251,7 +319,8 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
     private var lastScrollResetToken: Int = 0
     private let heightRelay = VaporScrollHeightRelay()
     private let indicatorThumbLayer = CALayer()
-    private var hideIndicatorWorkItem: DispatchWorkItem?
+    private var fade = VaporScrollFade()
+    private var fadeTask: Task<Void, Never>?
     private var measuredWidth: CGFloat?
     private var refreshAction: RefreshAction?
 
@@ -275,21 +344,16 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
         hostingView.translatesAutoresizingMaskIntoConstraints = true
         addSubview(hostingView)
 
-        indicatorThumbLayer.backgroundColor = UIColor(
-            red: 0.949,
-            green: 0.949,
-            blue: 0.941,
-            alpha: 0.24
-        ).cgColor
         indicatorThumbLayer.cornerRadius = 2
         indicatorThumbLayer.cornerCurve = .continuous
         indicatorThumbLayer.opacity = 0
         indicatorThumbLayer.zPosition = 999
         layer.addSublayer(indicatorThumbLayer)
 
-        heightRelay.onChange = { [weak self] in
-            self?.measuredWidth = nil
-            self?.setNeedsLayout()
+        heightRelay.onChange = { [weak self] height in
+            guard let self, self.measuredWidth != nil, max(ceil(height), 1) != self.hostingView.frame.height else { return }
+            self.measuredWidth = nil
+            self.setNeedsLayout()
         }
     }
 
@@ -300,6 +364,9 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 
     func update(rootView: Content, scrollToTopTrigger: Int, environment: EnvironmentValues) {
         hostingController.rootView = VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment)
+        let contrast = environment.colorSchemeContrast == .increased
+        let ink = UIColor(VaporTheme.ink).withAlphaComponent(contrast ? 0.8 : 0.42)
+        indicatorThumbLayer.backgroundColor = ink.resolvedColor(with: traitCollection).cgColor
         refreshAction = environment.refresh
         if refreshAction != nil && refreshControl == nil {
             let control = UIRefreshControl()
@@ -348,54 +415,47 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
         }
     }
 
-    private func updateIndicatorGeometry() {
-        let viewportHeight = bounds.height
-        let docHeight = contentSize.height
-        guard viewportHeight > 8, docHeight > viewportHeight + 2 else {
-            indicatorThumbLayer.opacity = 0
-            return
-        }
-
-        let trackHeight = viewportHeight - 8
-        let rawThumbHeight = max(20, (viewportHeight / docHeight) * trackHeight)
-        let maxOffset = max(1, docHeight - viewportHeight)
-        let progress = min(1, max(0, contentOffset.y / maxOffset))
-        let thumbY = contentOffset.y + 4 + progress * max(0, trackHeight - rawThumbHeight)
-
+    @discardableResult
+    private func updateIndicatorGeometry() -> Bool {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        indicatorThumbLayer.frame = CGRect(
-            x: bounds.width - 6,
-            y: thumbY,
-            width: 4,
-            height: rawThumbHeight
-        )
-        CATransaction.commit()
+        defer { CATransaction.commit() }
+        guard let frame = VaporScrollThumb.frame(in: bounds, document: contentSize.height) else {
+            indicatorThumbLayer.opacity = 0
+            return false
+        }
+        if frame != indicatorThumbLayer.frame { indicatorThumbLayer.frame = frame }
+        return true
     }
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        updateIndicatorGeometry()
-        guard contentSize.height > bounds.height + 2 else { return }
-        if indicatorThumbLayer.opacity < 1 {
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.08)
-            indicatorThumbLayer.opacity = 1
-            CATransaction.commit()
+        guard window != nil, updateIndicatorGeometry() else { return }
+        if indicatorThumbLayer.opacity < 1 { showIndicator(true) }
+        guard fade.show(at: CACurrentMediaTime()) else { return }
+        fadeTask = Task { @MainActor [weak self] in
+            while let remaining = self?.fade.remaining(at: CACurrentMediaTime()), remaining > 0 {
+                do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
+            }
+            self?.showIndicator(false)
+            self?.fadeTask = nil
         }
-        scheduleIndicatorFadeOut()
     }
 
-    private func scheduleIndicatorFadeOut() {
-        hideIndicatorWorkItem?.cancel()
-        let item = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            CATransaction.begin()
-            CATransaction.setAnimationDuration(0.24)
-            self.indicatorThumbLayer.opacity = 0
-            CATransaction.commit()
-        }
-        hideIndicatorWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65, execute: item)
+    private func showIndicator(_ visible: Bool) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(UIAccessibility.isReduceMotionEnabled || window == nil)
+        CATransaction.setAnimationDuration(visible ? 0.08 : 0.24)
+        indicatorThumbLayer.opacity = visible ? 1 : 0
+        CATransaction.commit()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window == nil else { return }
+        fadeTask?.cancel()
+        fadeTask = nil
+        fade = VaporScrollFade()
+        showIndicator(false)
     }
 }
 #endif
@@ -441,7 +501,8 @@ public final class VaporScrollController {
     public func scrollTo(y: CGFloat, animated: Bool = true) {
         #if os(macOS)
         guard let scrollView else { return }
-        scrollView.needsLayout = true
+        // Drain pending changes before using the height, without forcing
+        // a new measurement on every arrow key or selection.
         scrollView.layoutSubtreeIfNeeded()
         let clipView = scrollView.contentView
         let docHeight = scrollView.documentView?.bounds.height ?? 0
@@ -449,7 +510,7 @@ public final class VaporScrollController {
         let clampedY = min(max(0, y), maxY)
         let target = NSPoint(x: 0, y: clampedY)
 
-        if animated {
+        if animated && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             NSAnimationContext.runAnimationGroup({ ctx in
                 ctx.duration = 0.18
                 ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
@@ -469,7 +530,7 @@ public final class VaporScrollController {
         scrollView.layoutIfNeeded()
         let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
         let clampedY = min(max(0, y), maxY)
-        scrollView.setContentOffset(CGPoint(x: 0, y: clampedY), animated: animated)
+        scrollView.setContentOffset(CGPoint(x: 0, y: clampedY), animated: animated && !UIAccessibility.isReduceMotionEnabled)
         #endif
     }
 }
@@ -497,8 +558,6 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
         let root = content()
         let scrollView = VaporHostingScrollView(rootView: root, environment: context.environment, keepsTopVisible: keepsTopVisible)
         controller?.scrollView = scrollView
-        scrollView.update(rootView: root, scrollToTopTrigger: scrollToTopTrigger,
-                          environment: context.environment, keepsTopVisible: keepsTopVisible)
         return scrollView
     }
 
@@ -529,7 +588,6 @@ public struct VaporSmoothScrollView<Content: View>: UIViewRepresentable {
         let root = content()
         let scrollView = VaporIOSHostingScrollView(rootView: root, environment: context.environment)
         controller?.scrollView = scrollView
-        scrollView.update(rootView: root, scrollToTopTrigger: scrollToTopTrigger, environment: context.environment)
         return scrollView
     }
 

@@ -13,6 +13,7 @@ struct TasksView: View {
     let sections: [TaskSection]
 
     @State private var showsAllRecent = false
+    @State private var renderWindow = SessionRenderWindow()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Rows moving between Needs you, Working and Ready fly to their new place.
     @Namespace private var rowSpace
@@ -40,7 +41,7 @@ struct TasksView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .summaryDocument(store)
+        .summaryDocument(store, renderWindow: renderWindow)
         // Every arrival, departure, reorder and state change animates on one spring,
         // whether it came from ⌘↩, the daemon's reply, an event or a refresh.
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: rows.flatMap { $0.items.map(\.motionSignature) })
@@ -74,15 +75,19 @@ struct TasksView: View {
                     case .queued(let pending):
                         QueuedDispatchRow(pending: pending, store: store,
                                           onSelect: { store.openMainWindow(selecting: pending.id) })
+                            .matchedGeometryEffect(id: item.id, in: rowSpace)
                     case .task(let task, _):
-                        TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
-                            .summaryRow(task)
+                        SessionRenderSlot(window: renderWindow, id: task.hostIdentity,
+                                          keep: overlayCoordinator.keyboardContextMenuID == "task." + task.id) {
+                            TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
+                                .matchedGeometryEffect(id: item.id, in: rowSpace)
+                        }
+                        .summaryRow(task)
                     }
                 }
                 // The queued row and the session it becomes share this identity: the
                 // content crossfades in place while the row itself stays put.
                 .transition(.opacity)
-                .matchedGeometryEffect(id: item.id, in: rowSpace)
                 .transition(SessionListMotion.row)
             }
         }
@@ -110,7 +115,6 @@ struct TaskRowView: View {
     }
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
-    private var display: SessionDisplay { store.display(task) }
 
     /// A session started outside Rex has no pane the daemon can bring forward.
     private var canFocus: Bool {
@@ -118,6 +122,7 @@ struct TaskRowView: View {
     }
 
     var body: some View {
+        let display = store.display(task)
         let model = TaskModelResolver.resolve(
             task: task,
             leases: store.state.leases,
@@ -125,7 +130,7 @@ struct TaskRowView: View {
         )
         // With more than one Mac in view, the line opens with the Mac the session runs on.
         let hostName = showHostBadge ? store.state.hostName(for: task.hostId) : nil
-        let segments = metaSegments(hostName: hostName, modelLabel: model.shortLabel)
+        let segments = metaSegments(hostName: hostName, modelLabel: model.shortLabel, status: display.status)
         let meta = display.latestTurn != nil || display.showingPreview ? (display.status ?? segments.line) : segments.line
         let reportsLanding = TaskPresentation.landingStatus(task) != nil
         let since = (task.needsYou ? task.attention?.sinceSecs : nil) ?? task.updatedAtSecs
@@ -208,7 +213,7 @@ struct TaskRowView: View {
             .buttonStyle(.plain)
             .help(helpText)
             .accessibilityIdentifier("vapor.task.\(task.id)")
-            .accessibilityLabel(accessibilityText(meta: meta))
+            .accessibilityLabel(accessibilityText(display, meta: meta))
             .accessibilityAction(named: Text(verbatim: dismissHelp)) { performRowAction() }
 
             // spec[impl ui.button.effect] Reserve room for the action so it
@@ -274,9 +279,9 @@ struct TaskRowView: View {
         }
     }
 
-    private func metaSegments(hostName: String?, modelLabel: String?) -> TaskPresentation.MetaSegments {
+    private func metaSegments(hostName: String?, modelLabel: String?, status: String?) -> TaskPresentation.MetaSegments {
         var segments = TaskPresentation.metaSegments(task: task, modelLabel: modelLabel)
-        segments.status = display.status ?? ""
+        segments.status = status ?? ""
         segments.place = [hostName, segments.place]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
@@ -332,7 +337,7 @@ struct TaskRowView: View {
         return lines.joined(separator: "\n")
     }
 
-    private func accessibilityText(meta: String) -> String {
+    private func accessibilityText(_ display: SessionDisplay, meta: String) -> String {
         let state: String = switch mark {
         case .needsYou: "Needs you"
         case .launching: "Launching"

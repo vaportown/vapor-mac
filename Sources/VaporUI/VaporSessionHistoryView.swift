@@ -51,7 +51,7 @@ public struct VaporSessionHistoryView: View {
                 }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
                 Spacer()
                 Text("Session history").font(VaporFont.bold(15))
-            }
+            }.vaporPageMargin()
             if let displayed = browser.displayed {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 10) {
@@ -60,7 +60,7 @@ public struct VaporSessionHistoryView: View {
                         if browser.page?.previewIds.contains(displayed.id) == true { Text("Large record · abbreviated preview").font(VaporFont.regular(11)) }
                         Text(displayed.prompt).font(VaporFont.reading(14)).textSelection(.enabled)
                         if let headline = displayed.headline, !headline.isEmpty { Text(headline).font(VaporFont.regular(12)) }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
                 }
             } else {
                 if requiresHost && hosts.count > 1 {
@@ -76,25 +76,25 @@ public struct VaporSessionHistoryView: View {
                             VaporGlyphIcon(glyph: .chevronDown, size: 12)
                         }
                         .padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
-                    }
+                    }.vaporPageMargin()
                 }
                 HStack {
                     TextField("Search session history", text: $browser.query).textFieldStyle(.plain).onSubmit { browser.search() }
                     Button("Search") { browser.search() }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
                         .help("Search this host. Large records match their stored excerpts.")
                         .disabled(browser.query.utf8.count > 256)
-                }.padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                }.padding(8).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5)).vaporPageMargin()
                 if requiresHost && browser.hostID == nil {
-                    Text("Choose a Mac to browse its session history.")
+                    Text("Choose a Mac to browse its session history.").vaporPageMargin()
                 } else if let error = browser.error {
-                    Text(error).foregroundStyle(VaporTheme.warn)
-                    Button("Retry") { browser.reload() }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
+                    Text(error).foregroundStyle(VaporTheme.warn).vaporPageMargin()
+                    Button("Retry") { browser.reload() }.buttonStyle(VaporActionButtonStyle(variant: .secondary)).vaporPageMargin()
                 } else if let page = browser.page {
                     if page.fromDevice {
-                        Text("Showing history saved on this iPhone.").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                        Text("Showing history saved on this iPhone.").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).vaporPageMargin()
                     }
                     if page.tasks.isEmpty {
-                        Text(page.nextCursor == nil ? "No sessions matched." : "No matches on this page. Continue to search older sessions.")
+                        Text(page.nextCursor == nil ? "No sessions matched." : "No matches on this page. Continue to search older sessions.").vaporPageMargin()
                     }
                     VaporSmoothScrollView {
                         VStack(alignment: .leading, spacing: 4) {
@@ -107,19 +107,19 @@ public struct VaporSessionHistoryView: View {
                                 }.buttonStyle(.plain)
                                 VaporHairline(subtle: true)
                             }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
                     }
                     HStack {
                         if !browser.cursors.isEmpty { Button("Previous page") { browser.cursors.removeLast(); browser.reload() }.buttonStyle(VaporActionButtonStyle(variant: .secondary)) }
                         Spacer()
                         if let next = page.nextCursor { Button("Older sessions") { browser.cursors.append(next); browser.reload() }.buttonStyle(VaporActionButtonStyle(variant: .secondary)) }
-                    }
-                } else { ProgressView("Loading sessions…") }
+                    }.vaporPageMargin()
+                } else { ProgressView("Loading sessions…").vaporPageMargin() }
             }
             Spacer(minLength: 0)
         }
         .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
-        .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(VaporTheme.panelBg)
+        .padding(.vertical, VaporPageMargin.regular.rawValue).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(VaporTheme.panelBg)
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .coordinateSpace(name: "vaporPanel")
         .task(id: browser.revision) {

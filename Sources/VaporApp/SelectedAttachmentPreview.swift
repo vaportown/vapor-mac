@@ -186,6 +186,25 @@ struct SelectedAttachmentSheet: View {
     }
     private var preview: SelectedAttachmentPreview? { loaded?.request == request ? loaded?.preview : nil }
 
+    private var canShowDetails: Bool { preview != nil && attachment.fileRevision != nil && !showingMetadata }
+
+    @ViewBuilder private var previewActions: some View {
+        if request.details {
+            Button("Show preview") { detailsFor = nil }
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                .accessibilityIdentifier("vapor.attachment.preview.content")
+        } else if canShowDetails {
+            Button("File details") { detailsFor = attachment }
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                .accessibilityIdentifier("vapor.attachment.preview.details")
+        }
+        if let remove {
+            Button("Remove attachment", action: remove)
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                .help("Remove this file from the prompt.")
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -199,7 +218,7 @@ struct SelectedAttachmentSheet: View {
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                     .keyboardShortcut(.cancelAction)
                     .accessibilityIdentifier("vapor.attachment.preview.close")
-            }
+            }.vaporPageMargin()
             VaporHairline()
             switch preview {
             case .text(let content, let truncated):
@@ -207,45 +226,38 @@ struct SelectedAttachmentSheet: View {
                     Text(verbatim: content)
                         .font(VaporFont.code(NSFont.systemFontSize, inheriting: .system(.body, design: .monospaced)))
                         .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
                 }
-                if truncated { Text("Showing the first 256 KiB.").font(VaporFont.regular(12)) }
+                if truncated { Text("Showing the first 256 KiB.").font(VaporFont.regular(12)).vaporPageMargin() }
             case .image(let image):
-                Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                Image(decorative: image, scale: 1).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity).vaporPageMargin()
             case .pdf(let page):
                 Image(page, scale: 1, label: Text("First page of " + attachment.displayName))
                     .resizable().scaledToFit()
                     .accessibilityIdentifier("vapor.attachment.preview.pdf")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Text("Page 1").font(VaporFont.regular(12))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity).vaporPageMargin()
+                Text("Page 1").font(VaporFont.regular(12)).vaporPageMargin()
             case .media(let source):
-                SelectedMediaPlayer(source: source)
+                SelectedMediaPlayer(source: source).vaporPageMargin()
             case .metadata(let node):
                 VaporSmoothScrollView {
-                    VaporSlotRenderer(node: node).frame(maxWidth: .infinity, alignment: .leading)
+                    VaporSlotRenderer(node: node).frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
                 }
                 .accessibilityIdentifier("vapor.attachment.preview.metadata")
             case .unavailable(let message):
-                Text(message).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                Text(message).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center).vaporPageMargin()
             case nil:
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            if request.details {
-                Button("Show preview") { detailsFor = nil }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    .accessibilityIdentifier("vapor.attachment.preview.content")
-            } else if preview != nil, attachment.fileRevision != nil, !showingMetadata {
-                Button("File details") { detailsFor = attachment }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    .accessibilityIdentifier("vapor.attachment.preview.details")
-            }
-            if let remove {
-                Button("Remove attachment", action: remove)
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    .help("Remove this file from the prompt.")
+            if canShowDetails || request.details || remove != nil {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { previewActions }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 8) { previewActions }
+                }
+                .vaporPageMargin()
             }
         }
-        .padding(16).frame(minWidth: 280, idealWidth: 520, minHeight: 180, idealHeight: 360)
+        .padding(.vertical, VaporPageMargin.regular.rawValue).frame(minWidth: 280, idealWidth: 520, minHeight: 180, idealHeight: 360)
         .foregroundStyle(VaporTheme.ink).background(VaporTheme.fieldBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.attachment.preview")

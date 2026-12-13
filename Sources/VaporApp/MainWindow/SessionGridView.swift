@@ -16,6 +16,7 @@ struct SessionGridView: View {
     let overlayCoordinator: VaporOverlayCoordinator
 
     @State private var scrollController = VaporScrollController()
+    @State private var renderWindow = SessionRenderWindow()
     /// Lets a cell slide between sections (pin, unpin) instead of fading.
     @Namespace private var cellSpace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -91,7 +92,7 @@ struct SessionGridView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .coordinateSpace(name: "vaporSessionGrid")
-                .summaryDocument(store, grid: .init(archived: model.showsArchive, filtering: filtering))
+                .summaryDocument(store, grid: .init(archived: model.showsArchive, filtering: filtering), renderWindow: renderWindow)
                 .animation(reduceMotion ? nil : SessionListMotion.spring, value: motionSignature(layout))
                 .onPreferenceChange(SelectedSessionFrameKey.self) { rect in
                     // Only after a keyboard move or an open from the menu bar: the grid
@@ -251,7 +252,7 @@ struct SessionGridView: View {
     private func recentSection(_ tasks: [TaskRecord], density: GridDensity, columns: Int, width: CGFloat) -> some View {
         // A failed session drawn as its failed prompt has no second cell here.
         let shown = tasks.prefix(model.recentShown).filter { !store.pendingDispatches.hides($0) }
-        let startOfToday = UInt64(Calendar.current.startOfDay(for: Date(timeIntervalSince1970: TimeInterval(store.nowSecs))).timeIntervalSince1970)
+        let startOfToday = store.startOfTodaySecs
         let days = Dictionary(grouping: shown) { RecentDay.of($0.updatedAtSecs, startOfTodaySecs: startOfToday) }
         VStack(alignment: .leading, spacing: 6) {
             VaporSectionHeader(header(GridSection.recent.title, count: tasks.count)) {
@@ -331,13 +332,10 @@ struct SessionGridView: View {
                         )
                 case .task(let task):
                     SessionCell(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator,
-                                section: section, edges: edges, density: density)
+                                section: section, edges: edges, density: density, renderWindow: renderWindow,
+                                cellSpace: cellSpace)
                         .frame(width: size.width, height: size.height)
                         .summaryRow(task)
-                        .matchedGeometryEffect(id: task.hostIdentity, in: cellSpace, properties: .position)
-                        .dropDestination(for: String.self) { subjects, _ in
-                            drop(subjects, on: task)
-                        }
                 }
             }
         }
@@ -349,12 +347,6 @@ struct SessionGridView: View {
 
     private func task(_ subject: String) -> TaskRecord? {
         store.state.filteredTasks.first { $0.hostIdentity == subject }
-    }
-
-    private func drop(_ subjects: [String], on target: TaskRecord) -> Bool {
-        guard !model.showsArchive, let subject = subjects.first, let dragged = task(subject) else { return false }
-        model.drop(dragged, on: target, store: store)
-        return true
     }
 
     private func dropAtEnd(_ subjects: [String], of section: GridSection, count: Int) -> Bool {
@@ -449,6 +441,8 @@ struct SessionCell: View {
     let section: GridSection
     let edges: GridMenu.Edges?
     let density: GridDensity
+    let renderWindow: SessionRenderWindow
+    let cellSpace: Namespace.ID
 
     @State private var isHovering = false
     @State private var controlChangedAt: Date?
@@ -456,15 +450,8 @@ struct SessionCell: View {
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
     private var isSelected: Bool { model.pane == .sessions && model.selection == task.hostIdentity }
-    private var display: SessionDisplay { store.display(task) }
-    private var title: String { display.title }
     private var control: TaskRowControl? { TaskRowControl.control(for: task) }
     private var showsHoverActions: Bool { isHovering }
-
-    /// The request while one is open, else what the session last reported.
-    private var line: String {
-        display.status ?? ""
-    }
 
     private var modelLabel: String? {
         TaskModelResolver.resolve(task: task, leases: store.state.leases, accounts: store.state.accounts).shortLabel
@@ -475,10 +462,34 @@ struct SessionCell: View {
     }
 
     var body: some View {
+        let display = store.display(task)
+        let keep = isSelected || isHovering || overlayCoordinator.keyboardContextMenuID == "main.session." + task.hostIdentity
+        SessionRenderSlot(window: renderWindow, id: task.hostIdentity, keep: keep) {
+            cell(display)
+                .matchedGeometryEffect(id: task.hostIdentity, in: cellSpace, properties: .position)
+                .dropDestination(for: String.self) { subjects, _ in
+                    guard !model.showsArchive, let subject = subjects.first,
+                          let dragged = store.state.filteredTasks.first(where: { $0.hostIdentity == subject }) else { return false }
+                    model.drop(dragged, on: task, store: store)
+                    return true
+                }
+        }
+        // Keep the drag source mounted when the pointer scrolls the grid.
+        .draggable(task.hostIdentity) {
+            Text(verbatim: display.title)
+                .privacySensitive()
+                .font(VaporFont.regular(12))
+                .foregroundStyle(VaporTheme.ink)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(VaporTheme.tabActiveBg))
+        }
+    }
+
+    private func cell(_ display: SessionDisplay) -> some View {
         Button {
             GridMenu.open(task, store: store, model: model)
         } label: {
-            content
+            content(display)
                 .padding(.horizontal, 10)
                 .padding(.vertical, density == .list ? 7 : 9)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -486,7 +497,7 @@ struct SessionCell: View {
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .topTrailing) { hoverActions }
+        .overlay(alignment: .topTrailing) { hoverActions(title: display.title) }
         .flashOnChange(of: TaskPresentation.changeSignal(for: task), key: store.pendingDispatches.rowKey(for: task),
                        tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
         .background(
@@ -499,17 +510,9 @@ struct SessionCell: View {
         )
         .onHover { isHovering = $0 }
         .onChange(of: control) { _, _ in controlChangedAt = Date() }
-        .draggable(task.hostIdentity) {
-            Text(verbatim: title)
-                .privacySensitive()
-                .font(VaporFont.regular(12))
-                .foregroundStyle(VaporTheme.ink)
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(VaporTheme.tabActiveBg))
-        }
-        .help(helpText)
+        .help(helpText(display))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
+        .accessibilityLabel(accessibilityText(display))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("vapor.grid.cell.\(task.hostIdentity)")
         .modifier(CellActions(task: task, store: store, model: model, section: section, edges: edges))
@@ -523,16 +526,16 @@ struct SessionCell: View {
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(_ display: SessionDisplay) -> some View {
         switch density {
         case .list:
             HStack(alignment: .top, spacing: 8) {
                 markView
                 VStack(alignment: .leading, spacing: 3) {
-                    titleRow(lines: 1)
+                    titleRow(display, lines: 1)
                     HStack(spacing: 6) {
                         chip
-                        lineText(lines: 1)
+                        lineText(display, lines: 1)
                     }
                 }
             }
@@ -540,23 +543,23 @@ struct SessionCell: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .top, spacing: 7) {
                     markView
-                    titleRow(lines: 1)
+                    titleRow(display, lines: 1)
                 }
                 HStack(spacing: 6) {
                     chip
-                    lineText(lines: 1)
+                    lineText(display, lines: 1)
                 }
             }
         case .standard, .large:
             VStack(alignment: .leading, spacing: 6) {
                 HStack(alignment: .top, spacing: 7) {
                     markView
-                    titleRow(lines: 2)
+                    titleRow(display, lines: 2)
                 }
                 HStack(spacing: 6) {
                     chip
                     modelView
-                    if let progress { progressText(progress) }
+                    if let progress = display.progress { progressText(progress) }
                     if let hostName {
                         Text(hostName)
                             .font(VaporFont.regular(10.5))
@@ -570,10 +573,10 @@ struct SessionCell: View {
                         Text(verbatim: latest)
                             .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                             .lineLimit(lines).privacySensitive()
-                        lineText(lines: lines)
+                        lineText(display, lines: lines)
                     }
                 } else {
-                    lineText(lines: density == .large ? 5 : 2)
+                    lineText(display, lines: density == .large ? 5 : 2)
                 }
             }
         }
@@ -587,9 +590,9 @@ struct SessionCell: View {
     }
 
     @ViewBuilder
-    private func titleRow(lines: Int) -> some View {
+    private func titleRow(_ display: SessionDisplay, lines: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(verbatim: title)
+            Text(verbatim: display.title)
                 .privacySensitive()
                 .font(VaporFont.regular(12))
                 .foregroundStyle(VaporTheme.ink)
@@ -599,7 +602,7 @@ struct SessionCell: View {
             if store.marks.isPinned(task), section != .pinned {
                 VaporGlyphIcon(glyph: .pin, size: 10).foregroundStyle(VaporTheme.inkSubtle)
             }
-            if (density == .compact || density == .list), let progress {
+            if (density == .compact || density == .list), let progress = display.progress {
                 progressText(progress).opacity(showsHoverActions ? 0 : 1)
             } else {
                 LiveClock(store: store) { now in
@@ -614,8 +617,6 @@ struct SessionCell: View {
     }
 
     // spec[impl session.grid.activity]
-    private var progress: String? { display.progress }
-
     private func progressText(_ label: String) -> some View {
         Text(verbatim: label)
             .font(VaporFont.regular(10.5))
@@ -647,8 +648,8 @@ struct SessionCell: View {
     }
 
     @ViewBuilder
-    private func lineText(lines: Int) -> some View {
-        if !line.isEmpty {
+    private func lineText(_ display: SessionDisplay, lines: Int) -> some View {
+        if let line = display.status, !line.isEmpty {
             Text(verbatim: line)
                 .font(VaporFont.regular(11))
                 .foregroundStyle(mark == .needsYou ? VaporTheme.ink.opacity(0.88) : (mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted))
@@ -675,7 +676,7 @@ struct SessionCell: View {
     }
 
     @ViewBuilder
-    private var hoverActions: some View {
+    private func hoverActions(title: String) -> some View {
         if showsHoverActions {
             HStack(spacing: 3) {
                 switch density == .list ? nil : control {
@@ -732,20 +733,21 @@ struct SessionCell: View {
         .accessibilityIdentifier("vapor.grid.cell.\(task.hostIdentity).\(id)")
     }
 
-    private var helpText: String {
-        var lines = [title]
-        if let progress { lines.append(progress) }
+    private func helpText(_ display: SessionDisplay) -> String {
+        var lines = [display.title]
+        if let progress = display.progress { lines.append(progress) }
         if display.showingPreview, let latest = display.latestTurn { lines.append(latest) }
-        if !line.isEmpty { lines.append(line) }
+        if let line = display.status, !line.isEmpty { lines.append(line) }
         if !task.project.isEmpty { lines.append(task.project) }
         if !SessionActions.canOpenInRex(task) { lines.append("Running in a terminal outside Rex") }
         return lines.joined(separator: "\n")
     }
 
-    private var accessibilityText: String {
-        [title, task.project.isEmpty ? nil : "project \(task.project)", progress ?? SessionMarkView.spokenState(mark),
-         display.showingPreview ? display.latestTurn : nil, line.isEmpty ? nil : line, modelLabel, store.marks.isPinned(task) ? "pinned" : nil]
+    private func accessibilityText(_ display: SessionDisplay) -> String {
+        [display.title, task.project.isEmpty ? nil : "project \(task.project)", display.progress ?? SessionMarkView.spokenState(mark),
+         display.showingPreview ? display.latestTurn : nil, display.status, modelLabel, store.marks.isPinned(task) ? "pinned" : nil]
             .compactMap { $0 }
+            .filter { !$0.isEmpty }
             .joined(separator: ", ")
     }
 }

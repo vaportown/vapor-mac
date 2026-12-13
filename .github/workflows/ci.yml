@@ -145,6 +145,8 @@ jobs:
         run: python3 scripts/check-app-core-sdk.py --release
 
       - name: Build Vapor (warnings-as-errors) and run native tests
+        env:
+          VAPOR_SCROLL_RECEIPT: ${{ runner.temp }}/scroll-performance.json
         run: bash scripts/check-apple.sh
 
       - name: Check that the launch gate fails when macOS kills an app at exec
@@ -179,6 +181,15 @@ jobs:
         env:
           VLINT_WALK_DIR: ${{ runner.temp }}/speech-service
         run: bash scripts/replay-speech-service.sh "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
+
+      - name: Save display capability and scroll timing
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scroll-performance
+          path: ${{ runner.temp }}/scroll-performance.json
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Save synthetic native Home checkpoints
         if: always()
