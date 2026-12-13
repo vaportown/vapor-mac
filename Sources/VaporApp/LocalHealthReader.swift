@@ -50,8 +50,18 @@ final class LocalHealthReader {
             let data = try await load(target.arguments)
             guard generation == request, !Task.isCancelled else { return }
             let value = try LocalHealthReport.read(data)
-            if let change, value.development.enabled != change {
+            let capture = value.development
+            if let change, capture.enabled != change {
                 throw CocoaError(.fileReadCorruptFile)
+            }
+            // Stop and erase covers every build. Refresh must also reject
+            // a disabled report that lists development measurements.
+            // spec[impl health.development.local]
+            if target == .mac, !capture.enabled {
+                guard capture.current.observations == 0, capture.otherBuildObservations == 0,
+                      capture.previous == nil, capture.comparisons.isEmpty else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
             }
             report = value
             scope = target
