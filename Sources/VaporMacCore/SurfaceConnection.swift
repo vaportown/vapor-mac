@@ -190,13 +190,18 @@ public struct SurfaceFeed: Sendable {
                     state.tasks = merged.tasks
                     update.confirmedTasks = true
                     update.loadedSessionList = true
-                    var listed = NeedsYouNotificationSnapshot(tasks)
+                    // The grid can omit an older session that is waiting for approval.
+                    // Use the complete list and the same event replay as notifications.
+                    let reconcile: Bool
+                    if case .connected = state.connection { reconcile = !unconfirmedApprovals.isEmpty }
+                    else { reconcile = false }
+                    var listed = NeedsYouNotificationSnapshot(tasks, collectingPermissionWaits: reconcile)
                     for entry in taskEvents.entries { listed.apply(entry.event, host: entry.host) }
-                    update.listedNeedsYou = listed
-                    if case .connected = state.connection, !unconfirmedApprovals.isEmpty {
-                        state.dropOpenApprovals(among: unconfirmedApprovals)
+                    if reconcile {
+                        state.activity.dropOpen(keeping: listed.takePermissionWaits(), among: unconfirmedApprovals)
                         unconfirmedApprovals.removeAll()
                     }
+                    update.listedNeedsYou = listed
                 } else { update.needsBaseline = true }
             case .projects(let rows): PoolReducer.setProjects(state: &state, projects: rows); update.confirmedCatalog = true
             case .hosts(let rows):

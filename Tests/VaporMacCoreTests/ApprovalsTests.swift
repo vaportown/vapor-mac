@@ -460,6 +460,46 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertNil(log.escalated(for: intended))
     }
 
+    func testReconnectSeesWaitingSessionsBeyondTheDisplayCapAndReplaysNewerEvents() throws {
+        let wait = TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000)
+        let older = task("task:old", session: "older", attention: wait)
+        let newer = (0..<PoolState.maxTrackedTasks).map { task("later-\($0)", session: "s-\($0)", updatedAt: 2_000 + UInt64($0)) }
+        let rows = String(decoding: try JSONEncoder().encode([older] + newer), as: UTF8.self)
+        func confirmed(after event: PoolEvent?) throws -> Bool {
+            var state = PoolState(), feed = SurfaceFeed()
+            state.activity.apply(record("older/1", session: "older", state: .escalated), hostId: nil)
+            func apply(_ raw: String) throws {
+                _ = feed.apply(try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 3_000)
+            }
+            try apply(#"{"kind":"connected","sequence":3}"#)
+            if let event {
+                let body = String(decoding: try JSONEncoder().encode(event), as: UTF8.self)
+                try apply(#"{"kind":"event","sequence":4,"body":\#(body)}"#)
+            }
+            try apply(#"{"kind":"http","sequence":5,"started_sequence":3,"status":200,"resource":"tasks","body":\#(rows)}"#)
+            XCTAssertEqual(state.tasks.count, PoolState.maxTrackedTasks)
+            XCTAssertFalse(state.tasks.contains { $0.id == older.id })
+            return state.escalatedApproval(for: older) != nil
+        }
+        XCTAssertTrue(try confirmed(after: nil))
+        XCTAssertTrue(try confirmed(after: .taskUpdated(task(older.id, session: "older", updatedAt: 999))))
+        XCTAssertFalse(try confirmed(after: .taskUpdated(task(older.id, session: "older", updatedAt: 1_001))))
+        XCTAssertFalse(try confirmed(after: .taskRemoved(taskId: older.id)))
+    }
+
+    func testNotificationSnapshotRequiresAnExactHostAndUsesTheSameRemovalKey() {
+        var waiting = task("task:old", attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000))
+        waiting.hostId = "caf\u{e9}"
+        let id = NeedsYouReminders.identifier(for: waiting)
+        var snapshot = NeedsYouNotificationSnapshot([waiting])
+        var done = task(waiting.id, updatedAt: 2_000)
+        done.hostId = waiting.hostId
+        XCTAssertNil(snapshot.apply(.taskUpdated(done), host: "cafe\u{301}"))
+        XCTAssertEqual(snapshot.openIdentifiers, [id])
+        XCTAssertEqual(snapshot.apply(.taskRemoved(taskId: waiting.id), host: waiting.hostId), id)
+        XCTAssertTrue(snapshot.openIdentifiers.isEmpty)
+    }
+
     func testANewSocketRequestSurvivesTheFirstListEvenBeforeTaskAttention() throws {
         var state = PoolState(), feed = SurfaceFeed()
         func apply(_ raw: String) throws {

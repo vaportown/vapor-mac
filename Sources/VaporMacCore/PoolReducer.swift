@@ -475,10 +475,10 @@ public struct PoolState: Equatable, Sendable {
 
     /// After a reconnect: drops requests left open across the gap, which get no final copy,
     /// unless their session is waiting on a permission now.
-    public mutating func dropOpenApprovals(among candidates: [SessionKey: Set<String>]? = nil) {
+    public mutating func dropOpenApprovals() {
         activity.dropOpen(keeping: tasks.compactMap { task in
             task.needsYou && task.attention?.kind == .permission ? SessionKey(task: task) : nil
-        }, among: candidates)
+        })
     }
 
     public func accountLabel(for accountId: String, hostId: String? = nil) -> String {

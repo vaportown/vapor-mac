@@ -495,9 +495,22 @@ public struct NeedsYouNotificationSnapshot: Sendable {
         let open: Bool
     }
     private var rows: [String: Row] = [:]
+    // Collect only during the first list after a gap. The notification tracker
+    // does not need session IDs once the approval evidence has been consumed.
+    private var permissionWaits: [String: SessionKey]?
 
     public init(_ tasks: [TaskRecord]) {
+        self.init(tasks, collectingPermissionWaits: false)
+    }
+
+    init(_ tasks: [TaskRecord], collectingPermissionWaits: Bool) {
+        if collectingPermissionWaits { permissionWaits = [:] }
         for task in tasks { update(task, onlyTracked: false) }
+    }
+
+    mutating func takePermissionWaits() -> [SessionKey] {
+        defer { permissionWaits = nil }
+        return permissionWaits.map { Array($0.values) } ?? []
     }
 
     public var openIdentifiers: Set<String> {
@@ -514,11 +527,12 @@ public struct NeedsYouNotificationSnapshot: Sendable {
     public mutating func apply(_ event: PoolEvent, host: String?, onlyTracked: Bool = false) -> String? {
         switch event {
         case .taskUpdated(var task):
-            if let host, let reported = task.hostId, host != reported { return nil }
+            if let host, let reported = task.hostId, !SessionIdentity.same(host, reported) { return nil }
             task.hostId = task.hostId ?? host
             return update(task, onlyTracked: onlyTracked)
         case .taskRemoved(let id):
-            let identifier = "needs_you:" + (host.map { $0 + ":" } ?? "") + id
+            let identifier = "needs_you:" + SessionIdentity.key(host: host, id: id)
+            permissionWaits?[identifier] = nil
             return rows.removeValue(forKey: identifier)?.open == true ? identifier : nil
         default:
             return nil
@@ -531,6 +545,7 @@ public struct NeedsYouNotificationSnapshot: Sendable {
         let previous = rows[identifier]
         guard !onlyTracked || previous != nil,
               task.updatedAtSecs >= (previous?.updated ?? 0) else { return nil }
+        permissionWaits?[identifier] = task.needsYou && task.attention?.kind == .permission ? SessionKey(task: task) : nil
         if onlyTracked && !task.needsYou {
             rows.removeValue(forKey: identifier)
         } else {
