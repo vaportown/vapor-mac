@@ -1,4 +1,4 @@
-<!-- synced from vaportown/.github STYLE.md sha256:1c97cd207063ccaeb3a6c7d7506f99edbd8a6d9d1df51d8e313b533bc2e0541e -->
+<!-- synced from vaportown/.github STYLE.md sha256:36a735f582f1cc7e5b6413c30f0c0a286d14d2324bd148ac33f46f9b740d0a3f -->
 
 # Public writing style
 
@@ -102,8 +102,8 @@ Repository instructions (`AGENTS.md`), CI workflows, and formal specs rely on co
 
 | Internal / backstage leak (avoid in openings) | Over-corrected folksy vagueness (never use) | Builder-to-builder public prose (use) |
 | --- | --- | --- |
-| `NoStaleOriginalStop` / `monotonic integer fences` | *"waits a bit before switching accounts"* | *"confirms the stalled CLI process has exited before starting your backup account"* |
-| `admission ledger` / `unqualified lane` | *"keeps Vapor off it"* | *"holds routing to an account that hit its quota limit"* |
+| `NoStaleOriginalStop` | *"waits a bit before switching"* | *"checks that the replacement is ready, then rechecks the original session before stopping it"* |
+| `admission ledger` / `unqualified lane` | *"keeps Vapor off it"* | *"skips a harness that has reached its quota limit"* |
 | `workspace routing classifier` | *"Auto works out the project"* | *"Auto infers the repository from your prompt"* |
 | `interactive DOM projection` / `JournalBeforeClick` | *"the things on a page that can be clicked"* | *"interactive elements, recording each target before clicking"* |
 | `cooldown window` / `rate-limit settlement` | *"comes back in 44 minutes"* | *"resets in 44m"* |
