@@ -41,9 +41,15 @@ final class TypefaceSettingsTests: XCTestCase {
         try press("code.plexMono")
         let restored = VaporAppearanceModel(defaults: defaults)
         XCTAssertEqual(restored.typography, model.typography)
-        XCTAssertEqual(restored.typography.ui.registeredPostScriptName, "IBMPlexSans-Regular")
-        XCTAssertEqual(restored.typography.reading.registeredPostScriptName, "IBMPlexSerif-Regular")
-        XCTAssertEqual(restored.typography.code.registeredPostScriptName, "IBMPlexMono-Regular")
+        for (face, expected) in [
+            (restored.typography.ui, "IBMPlexSans"),
+            (restored.typography.reading, "IBMPlexSerif-Regular"),
+            (restored.typography.code, "IBMPlexMono"),
+        ] {
+            let name = try XCTUnwrap(face.registeredPostScriptName)
+            XCTAssertEqual(name, expected)
+            XCTAssertEqual(NSFont(name: name, size: 13)?.fontName, expected)
+        }
         try press("ui.host")
         XCTAssertNil(defaults.object(forKey: VaporTextRole.ui.defaultsKey))
         XCTAssertEqual(model.typography.reading, .plexSerif)

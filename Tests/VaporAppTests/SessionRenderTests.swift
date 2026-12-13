@@ -165,6 +165,138 @@ final class SessionRenderTests: XCTestCase {
     }
 #endif
 
+    private func gridButtons(in host: NSView) -> [String: NSObject] {
+        var result: [String: NSObject] = [:]
+        let children = NSSelectorFromString("accessibilityChildren")
+        func visit(_ node: NSObject, depth: Int) {
+            guard depth < 32 else { return }
+            if let id = (node as AnyObject).accessibilityIdentifier?(),
+               id.hasPrefix("vapor.grid.cell.") || id.hasPrefix("vapor.grid.mission.") {
+                result[id] = node
+                return
+            }
+            guard node.responds(to: children),
+                  let items = node.perform(children)?.takeUnretainedValue() as? NSArray else { return }
+            for case let child as NSObject in items { visit(child, depth: depth + 1) }
+        }
+        visit(host, depth: 0)
+        return result
+    }
+
+    // spec[verify mission.grid.section] spec[verify session.grid.layout] spec[verify ui.grid.assistive]
+    func testMixedGridAlignsBothSectionsAndRevealsTheSelectedSession() async throws {
+        _ = NSApplication.shared
+        let now: UInt64 = 1_799_222_400
+        let tasks = SnapshotRenderer.gridTasks(count: 30, nowSecs: now).filter { $0.state != .exited }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        store.state.hosts = [HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: now,
+                                         projectCount: 1, activeTasks: tasks.count)]
+        let model = MainWindowModel(defaults: nil)
+        let page = try missionPage("desk", ids: tasks.prefix(7).map(\.id), running: true)
+        await model.missionGrid.load(MissionGridScope(store)) { _, _ in page }
+        let missions = model.missionGrid.rows
+        let sessions = model.layout(store).sessions
+        guard missions.count == 7, sessions.count > SessionGrid.recentPage else {
+            return XCTFail("Expected two sections with a partial Mission row and recycled sessions.")
+        }
+        XCTAssertEqual(missions.compactMap(\.activeRunId).count, missions.count)
+        let last = try XCTUnwrap(sessions.last)
+        let grid = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: grid)
+        host.sizingOptions = []
+        let frame = CGRect(x: 0, y: 0, width: 390, height: 440)
+        let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func viewport(_ view: NSView) -> VaporOverlayScrollView? {
+            if let scroll = view as? VaporOverlayScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = viewport(child) { return scroll }
+            }
+            return nil
+        }
+        func layout() async {
+            for _ in 0..<8 {
+                host.layoutSubtreeIfNeeded()
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
+        }
+        let missionIDs = missions.map { "vapor.grid.mission." + $0.host + "." + $0.id }
+        let sessionIDs = sessions.map { "vapor.grid.cell." + $0.hostIdentity }
+        let targetID = try XCTUnwrap(sessionIDs.last)
+        for (width, columns) in [(CGFloat(390), 1), (CGFloat(880), 3)] {
+            model.compactLayout = columns == 1
+            window.setContentSize(CGSize(width: width, height: frame.height))
+            await layout()
+            XCTAssertEqual(model.gridColumns, columns)
+            let scroll = try XCTUnwrap(viewport(host))
+            let clip = scroll.contentView
+            let document = try XCTUnwrap(scroll.documentView)
+            let height = document.frame.height
+            let bar = try XCTUnwrap(scroll.verticalScroller as? VaporOverlayScroller)
+            XCTAssertEqual(bar.convert(bar.rect(for: .knob), to: host).maxX, host.bounds.maxX, accuracy: 0.5)
+            let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
+            let gap = CGFloat(GridDensity.gap)
+            func checkRows(_ ids: [String], in buttons: [String: NSObject]) throws {
+                func cell(_ index: Int) throws -> CGRect {
+                    let node = try XCTUnwrap(buttons[ids[index]], "\(ids[index]) at \(width) in \(buttons.count) controls")
+                    return try XCTUnwrap((node as AnyObject).accessibilityFrame?())
+                }
+                let start = try cell(0), end = try cell(columns - 1), next = try cell(columns)
+                XCTAssertEqual(start.minX - bounds.minX, 12, accuracy: 1)
+                XCTAssertEqual(bounds.maxX - end.maxX, 12, accuracy: 1)
+                XCTAssertEqual(start.height, CGFloat((model.compactLayout ? GridDensity.list : model.density).cellHeight), accuracy: 1)
+                XCTAssertEqual(start.minY - next.maxY, gap, accuracy: 1, ids[0])
+                if columns > 1 { XCTAssertEqual(try cell(1).minX - start.maxX, gap, accuracy: 1, ids[0]) }
+            }
+            let top = gridButtons(in: host)
+            try checkRows(missionIDs, in: top)
+            let target = try XCTUnwrap(top[targetID])
+            XCTAssertEqual((target as AnyObject).accessibilityPerformPress?(), true)
+            await layout()
+            XCTAssertEqual(model.selection, last.hostIdentity)
+            XCTAssertGreaterThan(clip.bounds.minY, 0)
+            let bottom = gridButtons(in: host)
+            // Start two rows before the final, possibly incomplete row.
+            let index = (sessionIDs.count - 1) / columns * columns - 2 * columns
+            try checkRows(Array(sessionIDs[index...]), in: bottom)
+            let selected = try XCTUnwrap(bottom[targetID])
+            let rect = try XCTUnwrap((selected as AnyObject).accessibilityFrame?())
+            XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(rect))
+            XCTAssertEqual(document.frame.height, height, accuracy: 1)
+            clip.scroll(to: .zero)
+            scroll.reflectScrolledClipView(clip)
+            await layout()
+            XCTAssertEqual(clip.bounds.minY, 0, accuracy: 1)
+            let button = try XCTUnwrap(gridButtons(in: host)[missionIDs[0]])
+            XCTAssertEqual((button as AnyObject).accessibilityPerformPress?(), true)
+            XCTAssertEqual(model.pane, .mission(missions[0].gridKey))
+            XCTAssertNil(model.selection)
+            XCTAssertTrue(model.handleEscape(store: store))
+        }
+        let index = try XCTUnwrap(tasks.firstIndex(where: \.needsYou))
+        let linked = try XCTUnwrap(missions.firstIndex { $0.activeRunId == tasks[index].id })
+        func needsYou() throws -> Bool {
+            let cell = try XCTUnwrap(gridButtons(in: host)[missionIDs[linked]])
+            let label = try XCTUnwrap((cell as AnyObject).accessibilityLabel?())
+            return label.contains("Needs you")
+        }
+        // A matching run ID from a different Mac must not supply this Mission's status.
+        XCTAssertTrue(try needsYou())
+        store.state.tasks[index].hostId = "other"
+        await layout()
+        XCTAssertFalse(try needsYou())
+        store.state.tasks[index] = tasks[index]
+        await layout()
+        XCTAssertTrue(try needsYou())
+        XCTAssertFalse(window.isVisible)
+        XCTAssertFalse(store.allowConnections)
+    }
+
     // spec[verify session.grid.layout]
     func testGridFillsEachRowAcrossDensityAndWidthChanges() async throws {
         _ = NSApplication.shared
@@ -203,18 +335,10 @@ final class SessionRenderTests: XCTestCase {
                     DispatchQueue.main.async { continuation.resume() }
                 }
             }
-            var rects: [String: CGRect] = [:]
-            func collect(_ item: NSObject, depth: Int = 0) {
-                guard depth < 32 else { return }
-                if let id = (item as AnyObject).accessibilityIdentifier?(), id.hasPrefix("vapor.grid.cell.") {
-                    rects[id] = (item as AnyObject).accessibilityFrame?()
-                } else if let children = (item as AnyObject).accessibilityChildren?() as? [NSObject] {
-                    for child in children { collect(child, depth: depth + 1) }
-                }
-            }
-            collect(host)
+            let buttons = gridButtons(in: host)
             func cell(_ index: Int) throws -> CGRect {
-                try XCTUnwrap(rects["vapor.grid.cell." + rows[index].hostIdentity])
+                let node = try XCTUnwrap(buttons["vapor.grid.cell." + rows[index].hostIdentity])
+                return try XCTUnwrap((node as AnyObject).accessibilityFrame?())
             }
             let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
             // A queued prompt starts the fixed row. The next row reuses cells.

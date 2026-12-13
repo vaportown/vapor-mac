@@ -405,15 +405,42 @@ final class DisplayScrollTests: XCTestCase {
         guard samples.count == cadence.total, cadence.framesPerPass >= 3 * ScrollCadence.headlineUpdates,
               SessionGridMeasurement.active == nil else { return }
         var passes: [[String: Any]] = []
-        for shift in 0...1 {
+        // Then cross the Mission/session boundary. Put the manager sessions
+        // below the measured viewport so each edit changes one visible row.
+        for (shift, missionCount) in [(0, 0), (1, 0), (0, 16)] {
             guard ContinuousClock.now - start < .seconds(30) else { break }
             store.state.tasks = tasks
+            let keyboard = app.isFullKeyboardAccessEnabled
+            if missionCount > 0 {
+                let managers = tasks.suffix(missionCount).map(\.id)
+                store.state.hosts = [HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: now,
+                                                 projectCount: 1, activeTasks: tasks.count)]
+                let page = try missionPage("desk", ids: managers, running: true)
+                await model.missionGrid.load(MissionGridScope(store)) { _, _ in page }
+                guard model.gridHasMissions(store), model.missionGrid.rows.compactMap(\.activeRunId) == managers else { break }
+            }
+            let missions = model.missionGrid.rows.map(\.gridKey.subject)
+            guard missions.count == missionCount else { break }
+            let rows = missions + ids
             scroll.contentView.scroll(to: .zero)
             scroll.reflectScrolledClipView(scroll.contentView)
             let trace = ScrollTrace(frames: cadence.framesPerPass, shift: shift)
-            let trial = ScrollDisplayProbe(scroll: scroll, cadence: cadence, ids: ids) { index, tick in
-                trace.work.lastEdited = ids[index]
-                return probe.changeHeadline(index, tick)
+            let trial = ScrollDisplayProbe(scroll: scroll, cadence: cadence, ids: rows) { index, tick in
+                if index >= missionCount {
+                    trace.work.lastEdited = rows[index]
+                    return probe.changeHeadline(index - missionCount, tick)
+                }
+                // Body counters measure sessions, including a manager mounted for keyboard navigation.
+                let offset = tasks.count - missionCount + index
+                let manager = tasks[offset]
+                guard store.state.tasks[offset] == manager else { return nil }
+                trace.work.lastEdited = ids[offset]
+                let question = TaskAttention(kind: .question, message: "Which build?", sinceSecs: now)
+                store.state.tasks[offset] = TaskRecord(
+                    id: manager.id, prompt: manager.prompt, title: manager.title, provider: manager.provider,
+                    cwd: manager.cwd, project: manager.project, rexSession: manager.rexSession, state: .waiting,
+                    headline: question.message, createdAtSecs: manager.createdAtSecs, updatedAtSecs: now, attention: question)
+                return missions[index]
             }
             trial.trace = trace
             SessionGridMeasurement.active = trace.work
@@ -426,17 +453,33 @@ final class DisplayScrollTests: XCTestCase {
                 deliverAppEvents()
                 try await Task.sleep(for: .milliseconds(25))
             }
-            let indices = trial.updatedRows.compactMap { ids.firstIndex(of: $0) }
+            let indices = trial.updatedRows.compactMap { rows.firstIndex(of: $0) }
             guard trace.valid, trial.visible, window.screen == display, host.bounds.size == size,
                   abs(trial.distance - 1_920) <= 1,
                   Set(trial.updatedRows).count == ScrollCadence.headlineUpdates,
                   model.layout(store).sessions.map(\.hostIdentity) == ids,
-                  passes.isEmpty || passes.first?["rowIndices"] as? [Int] == indices,
-                  let pass = trace.report(intervals: trial.intervals, edits: trial.updateSamples, rows: indices) else { break }
-            passes.append(pass)
-        }
-        if passes.count == 2 {
-            receipt["paired"] = ["control": passes[0], "shifted": passes[1]]
+                  var pass = trace.report(intervals: trial.intervals, edits: trial.updateSamples, rows: indices) else { break }
+            if missionCount == 0 {
+                guard passes.isEmpty || passes.first?["rowIndices"] as? [Int] == indices else { break }
+                passes.append(pass)
+                guard passes.count == 2 else { continue }
+                receipt["paired"] = ["control": passes[0], "shifted": passes[1]]
+            } else {
+                let changed = indices.filter { $0 < missionCount }
+                let waiting = model.missionGrid.rows.indices.filter {
+                    let row = model.missionGrid.rows[$0]
+                    return MissionGrid.manager(row.activeRunId, on: row.host, in: store.state.tasks, local: true)?.needsYou == true
+                }
+                guard !changed.isEmpty, changed.count < indices.count, changed == waiting,
+                      model.gridColumns == 1, model.gridHasMissions(store), keyboard == app.isFullKeyboardAccessEnabled,
+                      model.missionGrid.rows.map(\.gridKey.subject) == missions else { break }
+                pass["missionRows"] = missionCount
+                pass["sessionRows"] = ids.count
+                pass["attentionUpdates"] = changed.count
+                pass["headlineUpdates"] = indices.count - changed.count
+                pass["fullKeyboardAccess"] = keyboard
+                receipt["mixed"] = pass
+            }
             if let data = try? JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]) {
                 try? data.write(to: output, options: .atomic)
             }
