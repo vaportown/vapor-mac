@@ -22,6 +22,20 @@ struct AccountActionTarget {
             let explicit = row.hostId ?? row.pinnedHost
             guard explicit?.isEmpty != true, !mode.isCloudRelay || explicit != nil else { return nil }
             if !mode.isCloudRelay && hosts.count > 1 { return nil }
+            // Older local enrollments carry the daemon's hostname or a
+            // "local" pin. Only a direct snapshot can resolve either alias.
+            if mode.isLocalLoopback, let host = hosts.first {
+                func local(_ value: String?) -> Bool {
+                    guard let value else { return true }
+                    return !value.isEmpty && (SessionIdentity.same(value, host.hostId)
+                        || SessionIdentity.same(value, host.name))
+                }
+                guard !host.hostId.isEmpty, local(row.hostId),
+                      local(row.pinnedHost) || row.pinnedHost == "local" else { return nil }
+                id = host.hostId
+                observed = true
+                return
+            }
             let resolved = explicit ?? hosts.first?.hostId
             if !hosts.isEmpty {
                 guard let resolved, !resolved.isEmpty,
@@ -43,6 +57,11 @@ struct AccountActionTarget {
     }
 
     var hostID: String? { destination?.id }
+
+    var isLocal: Bool {
+        guard origin.isLocalLoopback, let destination else { return false }
+        return destination.observed || destination.id == nil
+    }
 
     func matches(_ account: AccountRecord) -> Bool {
         SessionIdentity.same(account.id, row.id) && account.provider == row.provider
@@ -283,7 +302,10 @@ struct AccountsSection: View {
                     }
                 } else {
                     Button(store.isSyncingUsage ? "Syncing…" : "Sync usage") {
-                        Task { await store.syncUsage(userInitiated: true, hostId: account.hostId ?? account.pinnedHost) }
+                        Task {
+                            guard target.current(in: store.state, mode: store.connectionMode) != nil else { return }
+                            await store.syncUsage(userInitiated: true, hostId: target.hostID)
+                        }
                     }
                     .buttonStyle(.plain)
                     .font(VaporFont.regular(10.5))
@@ -312,11 +334,10 @@ struct AccountsSection: View {
                                     store.openMainWindow(pane: .newSession)
                                 }))
                         }
-                        let accountHostId = account.hostId ?? account.pinnedHost
                         let isWeeklyExhausted = (account.usage?.weekly?.used ?? 0) >= 9_800
                         if account.provider == .claude
                             && (store.localBrowserPath != nil || store.localClaudeResetPath != nil),
-                           store.canManageLocalAccount(hostId: accountHostId) {
+                           target.isLocal {
                             if store.localBrowserPath != nil && store.offersBrowserSetup(for: account) && (!detailed || openBrowserSettings == nil) {
                                 menuItems.append(
                                     VaporMenuItem(
@@ -325,7 +346,7 @@ struct AccountsSection: View {
                                         glyph: .key,
                                         action: {
                                             guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
-                                            store.openBrowserSignIn(for: current)
+                                            store.openBrowserSignIn(for: current, hostId: target.hostID)
                                         }
                                     )
                                 )
@@ -443,7 +464,10 @@ struct AccountsSection: View {
             if detailed, let openBrowserSettings, store.offersBrowserSetup(for: account) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if case .running = store.browserStatus, store.localBrowserPath != nil {
-                        Button("Sign in to claude.ai") { store.openBrowserSignIn(for: account) }
+                        Button("Sign in to claude.ai") {
+                            guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
+                            store.openBrowserSignIn(for: current, hostId: target.hostID)
+                        }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                             .accessibilityIdentifier("vapor.account.webSignIn." + account.id)
                     } else {

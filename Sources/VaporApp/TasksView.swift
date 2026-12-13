@@ -78,7 +78,7 @@ struct TasksView: View {
                             .matchedGeometryEffect(id: item.id, in: rowSpace)
                     case .task(let task, _):
                         SessionRenderSlot(window: renderWindow, id: task.hostIdentity,
-                                          keep: overlayCoordinator.keyboardContextMenuID == "task." + task.id) {
+                                          keep: overlayCoordinator.keyboardContextMenuID == "task." + task.hostIdentity) {
                             TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
                                 .matchedGeometryEffect(id: item.id, in: rowSpace)
                         }
@@ -135,10 +135,6 @@ private struct MenuSessionRow: View {
 
     @Environment(\.vaporSessionSlotProjection) private var slots
 
-    private func handleSlotAction(_ id: String) {
-        SessionActions.handleSlotAction(id, task: task, store: store)
-    }
-
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
 
     /// A session started outside Rex has no pane the daemon can bring forward.
@@ -147,6 +143,7 @@ private struct MenuSessionRow: View {
     }
 
     var body: some View {
+        let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
         let segments = metaSegments(hostName: hostName, modelLabel: modelLabel, status: display.status)
         let meta = display.latestTurn != nil || display.showingPreview ? (display.status ?? segments.line) : segments.line
         let reportsLanding = TaskPresentation.landingStatus(task) != nil
@@ -252,7 +249,7 @@ private struct MenuSessionRow: View {
             isHovering = hovering
         }
         .onChange(of: TaskRowControl.control(for: task)) { _, _ in controlChangedAt = Date() }
-        .vaporContextMenu(id: "task.\(task.id)", coordinator: overlayCoordinator) {
+        .vaporContextMenu(id: "task.\(task.hostIdentity)", coordinator: overlayCoordinator) {
             var items: [VaporMenuItem] = []
             if canFocus {
                 items.append(
@@ -272,10 +269,7 @@ private struct MenuSessionRow: View {
                         id: "copy.\(task.id)",
                         title: copy.name,
                         glyph: copy.glyph,
-                        action: {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(task.prompt, forType: .string)
-                        }
+                        action: { handleSlotAction("session.copy_prompt") }
                     )
                 )
             }

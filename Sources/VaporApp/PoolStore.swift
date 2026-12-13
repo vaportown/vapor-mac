@@ -2299,7 +2299,7 @@ final class PoolStore {
     /// Browser inventory reports profiles and tabs. Signing in is a person action for one local account.
     func offersBrowserSetup(for account: AccountRecord) -> Bool {
         guard usesManagedHostEndpoint, account.provider == .claude, case .connected(hasInitialSnapshot: true) = state.connection,
-              canManageLocalAccount(hostId: account.hostId), canManageLocalAccount(hostId: account.pinnedHost)
+              AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts).isLocal
         else { return false }
         return usesLocalBrowserForSignIn
     }
@@ -2307,9 +2307,7 @@ final class PoolStore {
     private func localBrowserAccount(id: String, hostId: String?) -> AccountRecord? {
         guard canManageLocalAccount(hostId: hostId) else { return nil }
         let candidates = state.accounts.filter { account in
-            let owner = account.hostId ?? account.pinnedHost
-            return SessionIdentity.same(account.id, id) && offersBrowserSetup(for: account)
-                && (hostId == nil || owner == nil || SessionIdentity.same(owner, hostId))
+            SessionIdentity.same(account.id, id) && offersBrowserSetup(for: account)
         }
         return candidates.count == 1 ? candidates[0] : nil
     }
@@ -2317,15 +2315,16 @@ final class PoolStore {
     /// A sign-in notice or Browser completion can arrive after the harness moved.
     private func currentBrowserAccount(_ account: AccountRecord, hostId: String?) -> AccountRecord? {
         guard let current = localBrowserAccount(id: account.id, hostId: hostId),
-              SessionIdentity.same(current.hostId ?? current.pinnedHost, account.hostId ?? account.pinnedHost),
-              SessionIdentity.same(current.pinnedHost, account.pinnedHost) else { return nil }
+              AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts).matches(current)
+        else { return nil }
         return current
     }
 
     func openBrowserSignIn(for account: AccountRecord, hostId: String? = nil) {
         let accountId = account.id
-        let targetHostId = hostId ?? account.hostId ?? account.pinnedHost ?? state.selectedHostId
-            ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+        let target = AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts)
+        let targetHostId = hostId ?? target.hostID ?? state.selectedHostId
+        guard target.current(in: state, mode: connectionMode) != nil else { return }
         guard let current = currentBrowserAccount(account, hostId: targetHostId) else { return }
         if let localResetActions {
             localResetActions.signIn(accountId)
@@ -2370,7 +2369,8 @@ final class PoolStore {
             }
             guard proc.terminationStatus == 0, handoff.completed else { return }
             Task { @MainActor [weak self] in
-                guard let self, self.currentBrowserAccount(account, hostId: targetHostId) != nil else { return }
+                guard let self, target.current(in: self.state, mode: self.connectionMode) != nil,
+                      self.currentBrowserAccount(account, hostId: targetHostId) != nil else { return }
                 self.refreshBrowserStatus()
                 await self.syncUsage(userInitiated: true, hostId: targetHostId)
             }
@@ -2398,10 +2398,10 @@ final class PoolStore {
     }
 
     private func claimedAccountName(_ id: String, hostId: String?) -> String {
-        let local = connectionMode.isLocalLoopback && state.hosts.count == 1 ? state.hosts[0].hostId : nil
         let candidates = state.accounts.filter {
             SessionIdentity.same($0.id, id)
-                && (hostId == nil || SessionIdentity.same($0.hostId ?? $0.pinnedHost ?? local, hostId))
+                && (hostId == nil || SessionIdentity.same(
+                    AccountActionTarget(row: $0, origin: connectionMode, hosts: state.hosts).hostID, hostId))
         }
         guard candidates.count == 1, let account = candidates.first else { return id }
         return "\(account.provider.displayName) \(accountTitle(account))"
@@ -2484,7 +2484,9 @@ final class PoolStore {
                 self.showNotice(VaporNotice(tone: .warning,
                     message: "Sign in to Claude in Vapor Browser, then retry.",
                     primaryAction: VaporNoticeAction(label: "Open Sign-In") { [weak self] in
-                        self?.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
+                        guard let self, self.connectionMode == targetClient.mode,
+                              selection?.current(in: self.state, mode: self.connectionMode) != false else { return }
+                        self.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
                     }, secondaryAction: retry))
             } else if LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason),
                       self.canManageLocalAccount(hostId: targetHostId) {

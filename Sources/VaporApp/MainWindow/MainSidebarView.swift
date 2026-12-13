@@ -346,13 +346,32 @@ struct SessionMarkView: View {
 /// keyboard all offer the same things.
 @MainActor
 enum SessionActions {
-    static func handleSlotAction(_ id: String, task: TaskRecord, store: PoolStore) {
-        switch id {
-        case "session.open": store.openMainWindow(selecting: task.hostIdentity)
-        case "session.copy_prompt" where !task.prompt.isEmpty:
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(task.prompt, forType: .string)
-        default: break
+    // spec[impl session.grid.context-menu+2]
+    /// Capture the connection when the controls are offered. Menu items can outlive the row.
+    static func slotHandler(for task: TaskRecord, store: PoolStore,
+                            copyPrompt: @escaping @MainActor (String) -> Void = SessionActions.copy) -> @MainActor (String) -> Void {
+        let mode = store.connectionMode
+        guard task.hostId != nil || !mode.isCloudRelay else { return { _ in } }
+        // A legacy local row has no host field. The marks track this Mac's ID without
+        // making every cell observe the pool when building its accessibility actions.
+        let host = task.hostId ?? (mode.isLocalLoopback ? store.marks.localHostId : store.state.hosts.first?.hostId)
+        return { [weak store] id in
+            guard let store, store.connectionMode == mode, store.sessionsLoaded else { return }
+            let hosts = store.state.hosts
+            if task.hostId == nil {
+                guard hosts.count <= 1, SessionIdentity.same(host, hosts.first?.hostId) else { return }
+            } else if !hosts.isEmpty && !hosts.contains(where: { SessionIdentity.same(host, $0.hostId) }) {
+                return
+            }
+            guard let current = VaporSessionSlotProjection.actionTarget(task, in: store.state.filteredTasks,
+                                                                         selectedHost: store.state.selectedHostId),
+                  !store.pendingDispatches.hides(current) else { return }
+            switch id {
+            case "session.open": store.openMainWindow(selecting: current.hostIdentity)
+            case "session.copy_prompt" where !current.prompt.isEmpty && current.prompt.utf8.elementsEqual(task.prompt.utf8):
+                copyPrompt(current.prompt)
+            default: break
+            }
         }
     }
 

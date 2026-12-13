@@ -870,6 +870,16 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
         return duplicates.isEmpty ? records : records.filter { !duplicates.contains($0.id) }
     }
 
+    /// An open menu holds a snapshot. Apply the projection's eligibility and binding rules
+    /// again when a person chooses an action, including ambiguous JSON keys on a single Mac.
+    public static func actionTarget(_ task: VaporTask, in tasks: [VaporTask], selectedHost: String?) -> VaporTask? {
+        let key = (task.hostId ?? selectedHost).map(SessionIdentity.component) ?? ""
+        guard let records = grouped(tasks, selectedHost: selectedHost)[key],
+              let current = unambiguous(records).first(where: { SessionIdentity.same($0.id, task.id) }),
+              current.hasSameArchiveBinding(as: task), Source(current) == Source(task) else { return nil }
+        return current
+    }
+
     fileprivate mutating func retain(_ tasks: [VaporTask], selectedHost: String?) {
         guard !sessions.isEmpty else { return }
         var current: [String: Row] = [:]

@@ -282,10 +282,22 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         store.state.accounts = [AccountRecord(id: "claude:fixture", label: "Fixture", provider: .claude, readiness: .ready)]
         store.state.hosts = [HostSummary(hostId: "local-host", name: "Fixture Mac", online: true,
             lastSeenSecs: 1, projectCount: 0, activeTasks: 0)]
-        await store.claimReset(accountId: "claude:fixture", hostId: "local-host")
+        let selected = AccountActionTarget(row: store.state.accounts[0], origin: store.connectionMode, hosts: store.state.hosts)
+        await store.claimReset(selected)
         XCTAssertEqual(signs, 1)
         let openSignIn = try XCTUnwrap(store.notice?.primaryAction)
         let accounts = store.state.accounts
+        store.state.accounts = [AccountRecord(id: accounts[0].id, label: "Replacement", provider: .claude,
+                                              configDir: "/replacement", readiness: .ready)]
+        openSignIn.perform()
+        XCTAssertEqual(signs, 1, "The profile changed while the notice was open.")
+        store.openBrowserSignIn(for: accounts[0])
+        XCTAssertEqual(signs, 1, "A saved action must match the profile path.")
+        store.state.accounts = accounts
+        store.state.selectedHostId = "another-mac"
+        openSignIn.perform()
+        XCTAssertEqual(signs, 1, "The original selection is no longer active.")
+        store.state.selectedHostId = nil
         store.state.accounts = []
         openSignIn.perform()
         XCTAssertEqual(signs, 1, "The account was removed after the notice was presented.")
@@ -336,6 +348,45 @@ final class ClaimResetHostSafetyTests: XCTestCase {
             URLComponents(url: $0.url!, resolvingAgainstBaseURL: false)?.queryItems == [URLQueryItem(name: "host_id", value: "local-host"), URLQueryItem(name: "by", value: "person")]
         })
         XCTAssertNil(store.errorMessage)
+    }
+
+    @MainActor
+    func testLocalEnrollmentPinsUseTheInstallationIDOnlyOnTheDirectConnection() async {
+        let mode = RelayConnectionMode.local(.defaultLocal)
+        let relay = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://example.invalid")!, token: "fixture")
+        var signs = 0
+        let actions = PoolStore.LocalResetActions(configure: { false }, restart: { 1 }, signIn: { _ in signs += 1 })
+        let (store, session) = makeStore(mode: mode, actions: actions)
+        defer { session.invalidateAndCancel() }
+        let host = HostSummary(hostId: "host_install", name: "Studio", online: true, lastSeenSecs: 1,
+                               projectCount: 0, activeTasks: 0)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.hosts = [host]
+        ClaimResetProtocol.fixture.reset([])
+        for pin in ["local", host.name] {
+            let account = AccountRecord(id: "work", label: "Claude", provider: .claude, pinnedHost: pin, readiness: .ready)
+            store.state.accounts = [account]
+            let direct = AccountActionTarget(row: account, origin: mode, hosts: [host])
+            XCTAssertEqual(direct.hostID, host.hostId)
+            XCTAssertNotNil(direct.current(in: store.state, mode: mode))
+            XCTAssertTrue(store.offersBrowserSetup(for: account))
+            store.openBrowserSignIn(for: account)
+            _ = await store.removeAccount(direct)
+            XCTAssertNil(AccountActionTarget(row: account, origin: relay, hosts: [host]).hostID)
+            XCTAssertEqual(AccountActionTarget(row: account, origin: relay, hosts: []).hostID, pin)
+            XCTAssertNil(AccountActionTarget(row: account, origin: mode, hosts: [host, host]).hostID)
+        }
+        XCTAssertEqual(signs, 2)
+        XCTAssertEqual(ClaimResetProtocol.fixture.recordedRequests().map(\.url?.query),
+                       ["host_id=host_install", "host_id=host_install"])
+        let wrong = AccountRecord(id: "work", label: "Claude", provider: .claude, pinnedHost: "local",
+                                  hostId: "other", readiness: .ready)
+        XCTAssertNil(AccountActionTarget(row: wrong, origin: mode, hosts: [host]).hostID)
+        XCTAssertFalse(store.offersBrowserSetup(for: wrong))
+        let foreign = AccountRecord(id: "work", label: "Claude", provider: .claude, pinnedHost: "other",
+                                    hostId: host.hostId, readiness: .ready)
+        XCTAssertNil(AccountActionTarget(row: foreign, origin: mode, hosts: [host]).hostID)
+        XCTAssertFalse(store.offersBrowserSetup(for: foreign))
     }
 
     @MainActor
