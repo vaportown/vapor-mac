@@ -36,7 +36,7 @@ public enum CompanionListPlaceholder: Equatable, Sendable {
     public static func hasOnlineMac(state: PoolState, selectedHostId: String?) -> Bool {
         guard case .connected(true) = state.connection, !state.subscriptionRequired else { return false }
         return state.hosts.contains {
-            $0.online && (selectedHostId == nil || selectedHostId == $0.hostId)
+            $0.online && (selectedHostId == nil || SessionIdentity.same(selectedHostId, $0.hostId))
         }
     }
 }

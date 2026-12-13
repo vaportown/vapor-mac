@@ -86,7 +86,7 @@ public final class CompanionArchiveController {
         guard origin == mode, store.client.mode == mode, !store.state.subscriptionRequired,
               store.state.hasInitialSnapshot, store.canControlArchive,
               store.inspectedTaskIdentity == task.hostIdentity,
-              let host = task.hostId, !host.isEmpty, store.state.hosts.contains(where: { $0.hostId == host && $0.online }),
+              let host = task.hostId, !host.isEmpty, store.state.hosts.contains(where: { SessionIdentity.same($0.hostId, host) && $0.online }),
               let now = store.state.filteredTasks.first(where: {
                   $0.hasSameArchiveBinding(as: task) && $0.updatedAtSecs == task.updatedAtSecs && $0.state == task.state
               }) else { return nil }
@@ -117,7 +117,7 @@ public final class CompanionArchiveController {
             guard revision == generation, current(now, in: store, mode: mode) != nil, !Task.isCancelled else { return }
             let features = try await client.fetchFeatures(hostId: host)
             guard revision == generation, current(now, in: store, mode: mode) != nil, !Task.isCancelled else { return }
-            guard features?.host == host, features?.features.contains("confirmed-session-archive") == true else {
+            guard SessionIdentity.same(features?.host, host), features?.features.contains("confirmed-session-archive") == true else {
                 message = "Update the Vapor daemon on this Mac so it can confirm the archive."
                 return
             }

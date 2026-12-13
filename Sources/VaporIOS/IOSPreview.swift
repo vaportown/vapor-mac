@@ -127,9 +127,9 @@ enum IOSPreview {
             store.state.accounts = []
             store.selectedTab = .pool
         case .sessionDetail:
-            store.pushTaskId = "studio-review"
+            store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-review"))
         case .terminalDetail:
-            store.pushTaskId = "studio-build"
+            store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-build"))
         case .forumInlinePanel, .forumWorkflow, .offlineForumEdit, .offlineForumReopened:
             store.state.selectedHostId = nil
             store.selectedTab = .forum
@@ -199,7 +199,7 @@ enum IOSPreview {
                 }
                 return prompt != nil && SessionFacts.rexPath(task) == "vapor / review" && task.needsYou
             } ?? false
-            valid = store.selectedTab == .tasks && store.inspectedTaskIdentity == id && store.pushTaskId == nil && correctDetails
+            valid = store.selectedTab == .tasks && store.inspectedTaskIdentity == id && store.sessionSelection.pending == nil && correctDetails
         case .onboarding:
             valid = !store.isSignedIn && store.state.accounts.isEmpty && store.errorMessage == nil
         case .tasks, .sessionRowActions, .sessionArchive:

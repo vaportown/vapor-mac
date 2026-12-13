@@ -40,7 +40,7 @@ public actor MissionCommandJournal {
         catch let e as NSError where e.domain == NSCocoaErrorDomain && e.code == NSFileReadNoSuchFileError { return nil }
         let clear = try key.map { try AES.GCM.open(AES.GCM.SealedBox(combined: data), using: $0) } ?? data
         let command = try JSONDecoder().decode(MissionCommand.self, from: clear)
-        guard command.host == host else { throw VaporClientError.invalidResponse }
+        guard SessionIdentity.same(command.host, host) else { throw VaporClientError.invalidResponse }
         return command
     }
 

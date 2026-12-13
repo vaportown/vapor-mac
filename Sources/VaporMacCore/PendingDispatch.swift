@@ -624,7 +624,7 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         pending.filter { row in
             row.linkedTask == nil
                 && (connection == nil || Self.belongs(row, to: connection ?? ""))
-                && (selectedHostId == nil || row.hostId == nil || row.hostId == selectedHostId)
+                && (selectedHostId == nil || row.hostId == nil || SessionIdentity.same(row.hostId, selectedHostId))
         }
     }
 
@@ -669,11 +669,14 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         if row.isFailed {
             guard task.createdAtSecs <= row.sentAtSecs + PendingDispatch.lateSessionWindowSecs + clockToleranceSecs else { return false }
         }
-        if let host = row.hostId, let taskHost = task.hostId, host != taskHost { return false }
+        if let host = row.hostId, let taskHost = task.hostId, !SessionIdentity.same(host, taskHost) { return false }
         guard samePrompt(task.prompt, row.prompt) else { return false }
         if !anyProject, !sameProject(row.project, task.project) { return false }
         // A session listed before the prompt was sent is never its own.
-        if let known = row.knownSessions, known.contains(key) { return false }
+        // A saved request can predate escaped display keys. A legacy match may
+        // exclude a candidate, but must never make a session eligible.
+        if let known = row.knownSessions, !known.isEmpty,
+           known.contains(key) || known.contains(task.legacyHostIdentity) { return false }
         return true
     }
 
@@ -708,7 +711,7 @@ public struct PendingDispatchLedger: Equatable, Sendable {
     /// - The Mac is not in doubt: the row named one, or the connection reaches one.
     static func adoptable(_ row: PendingDispatch, _ task: TaskRecord, key: String, scope: Scope, inFlight: [PendingDispatch]) -> Bool {
         guard row.mayStillStart, row.knownSessions != nil, matches(row, task, key: key, scope: scope) else { return false }
-        guard scope.isLocal || scope.hostCount == 1 || (row.hostId != nil && task.hostId == row.hostId) else { return false }
+        guard scope.isLocal || scope.hostCount == 1 || (row.hostId != nil && SessionIdentity.same(task.hostId, row.hostId)) else { return false }
         return !inFlight.contains { other in
             samePrompt(task.prompt, other.prompt) && Self.sameProject(other.project, row.project)
         }

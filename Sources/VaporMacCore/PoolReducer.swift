@@ -377,17 +377,17 @@ public struct PoolState: Equatable, Sendable {
 
     public var filteredTasks: [TaskRecord] {
         guard let selectedHostId else { return tasks }
-        return tasks.filter { $0.hostId == selectedHostId }
+        return tasks.filter { SessionIdentity.same($0.hostId, selectedHostId) }
     }
 
     public var filteredAccounts: [AccountRecord] {
         guard let selectedHostId else { return accounts }
-        return accounts.filter { ($0.hostId ?? $0.pinnedHost) == selectedHostId }
+        return accounts.filter { SessionIdentity.same($0.hostId ?? $0.pinnedHost, selectedHostId) }
     }
 
     public var filteredProjects: [ProjectInfo] {
         guard let selectedHostId else { return projects }
-        return projects.filter { $0.hostId == selectedHostId }
+        return projects.filter { SessionIdentity.same($0.hostId, selectedHostId) }
     }
 
     /// A selected host already names every row. Show it beside each session
@@ -396,7 +396,7 @@ public struct PoolState: Equatable, Sendable {
 
     public func hostName(for hostId: String?) -> String? {
         guard let hostId, !hostId.isEmpty else { return nil }
-        return hosts.first(where: { $0.hostId == hostId })?.name ?? hostId
+        return hosts.first(where: { SessionIdentity.same($0.hostId, hostId) })?.name ?? hostId
     }
 
     public var hasInitialSnapshot: Bool {
@@ -446,7 +446,7 @@ public struct PoolState: Equatable, Sendable {
     }
 
     public func accountLabel(for accountId: String, hostId: String? = nil) -> String {
-        accounts.first(where: { $0.id == accountId && (hostId == nil || ($0.hostId ?? $0.pinnedHost) == hostId) })?.label ?? accountId
+        accounts.first(where: { $0.id == accountId && (hostId == nil || SessionIdentity.same($0.hostId ?? $0.pinnedHost, hostId)) })?.label ?? accountId
     }
 }
 
@@ -476,13 +476,9 @@ public enum PoolReducer {
         var deduped: [String: TaskRecord] = [:]
         deduped.reserveCapacity(tasks.count)
         for task in tasks {
-            if let existing = deduped[task.hostIdentity] {
-                if task.updatedAtSecs >= existing.updatedAtSecs {
-                    deduped[task.hostIdentity] = task
-                }
-            } else {
-                deduped[task.hostIdentity] = task
-            }
+            let key = task.hostIdentity
+            if let existing = deduped[key], task.updatedAtSecs < existing.updatedAtSecs { continue }
+            deduped[key] = task
         }
         state.tasks = sortAndCapTasks(Array(deduped.values))
     }
@@ -504,19 +500,26 @@ public enum PoolReducer {
     /// Removes a task the person dismissed. Task IDs are only unique per Mac, so the
     /// host must match too: another Mac may have a task with the same ID.
     public static func removeDismissedTask(state: inout PoolState, taskId: String, hostId: String?) {
-        // An exact match first; a row captured before its host was known matches leniently.
-        if let idx = state.tasks.firstIndex(where: { $0.id == taskId && $0.hostId == hostId })
-            ?? state.tasks.firstIndex(where: { sameTask($0, id: taskId, hostId: hostId) }) {
+        if case .found(let idx) = taskMatch(in: state.tasks, id: taskId, hostId: hostId) {
             state.tasks.remove(at: idx)
         }
     }
 
-    /// Matches by host as well as ID when both sides know the host (Cloud Relay); a local
-    /// daemon reports no host, and then the ID alone identifies the task.
-    private static func sameTask(_ task: TaskRecord, id: String, hostId: String?) -> Bool {
-        guard task.id == id else { return false }
-        guard let hostId, let taskHost = task.hostId else { return true }
-        return taskHost == hostId
+    private enum TaskMatch { case found(Int), missing, ambiguous }
+
+    /// Prefer the exact pair, even if an older daemon also supplied a bare ID.
+    /// Only a unique row can supply a missing host on either side.
+    private static func taskMatch(in tasks: [TaskRecord], id: String, hostId: String?) -> TaskMatch {
+        var candidate: Int?
+        var multiple = false
+        for i in tasks.indices where SessionIdentity.same(tasks[i].id, id) {
+            if SessionIdentity.same(tasks[i].hostId, hostId) { return .found(i) }
+            if candidate != nil { multiple = true }
+            candidate = i
+        }
+        guard let candidate else { return .missing }
+        if multiple { return hostId == nil ? .ambiguous : .missing }
+        return hostId == nil || tasks[candidate].hostId == nil ? .found(candidate) : .missing
     }
 
     /// Replaces the connected Mac host list, ordering online hosts first then alphabetically.
@@ -529,11 +532,11 @@ public enum PoolReducer {
             if cmp != .orderedSame {
                 return cmp == .orderedAscending
             }
-            return lhs.hostId < rhs.hostId
+            return lhs.hostId.utf8.lexicographicallyPrecedes(rhs.hostId.utf8)
         }
         if let selected = state.selectedHostId,
            !state.hosts.isEmpty,
-           !state.hosts.contains(where: { $0.hostId == selected }) {
+           !state.hosts.contains(where: { SessionIdentity.same($0.hostId, selected) }) {
             state.selectedHostId = nil
         }
     }
@@ -585,7 +588,10 @@ public enum PoolReducer {
             if lhs.createdAtSecs != rhs.createdAtSecs {
                 return lhs.createdAtSecs > rhs.createdAtSecs
             }
-            return lhs.id < rhs.id
+            if !SessionIdentity.same(lhs.id, rhs.id) {
+                return lhs.id.utf8.lexicographicallyPrecedes(rhs.id.utf8)
+            }
+            return lhs.hostIdentity < rhs.hostIdentity
         }
         guard limit >= 0, sorted.count > limit else {
             return sorted
@@ -603,10 +609,12 @@ public enum PoolReducer {
         if let hostId {
             // A rejected origin must never be applied by the forward-compatible reducer.
             let matches: Bool = switch event {
-            case .snapshot(let snapshot): snapshot.accounts.allSatisfy { $0.hostId == nil || $0.hostId == hostId } && snapshot.leases.allSatisfy { $0.hostId == hostId }
-            case .leaseAcquired(let row): row.hostId == hostId
-            case .accountUpdated(let row): row.hostId == nil || row.hostId == hostId
-            case .taskUpdated(let row): row.hostId == nil || row.hostId == hostId
+            case .snapshot(let snapshot):
+                snapshot.accounts.allSatisfy { $0.hostId == nil || SessionIdentity.same($0.hostId, hostId) }
+                    && snapshot.leases.allSatisfy { SessionIdentity.same($0.hostId, hostId) }
+            case .leaseAcquired(let row): SessionIdentity.same(row.hostId, hostId)
+            case .accountUpdated(let row): row.hostId == nil || SessionIdentity.same(row.hostId, hostId)
+            case .taskUpdated(let row): row.hostId == nil || SessionIdentity.same(row.hostId, hostId)
             default: true
             }
             guard matches else { return [] }
@@ -641,17 +649,20 @@ public enum PoolReducer {
         case .taskUpdated(var task):
             let eventHost = task.hostId ?? hostId
             task.hostId = eventHost
-            let existingIdx = state.tasks.firstIndex(where: { sameTask($0, id: task.id, hostId: eventHost) })
             let previousTask: TaskRecord?
-            if let idx = existingIdx {
+            switch taskMatch(in: state.tasks, id: task.id, hostId: eventHost) {
+            case .found(let idx):
                 guard task.updatedAtSecs >= state.tasks[idx].updatedAtSecs else {
                     return []
                 }
                 previousTask = state.tasks[idx]
+                task.hostId = eventHost ?? state.tasks[idx].hostId
                 state.tasks[idx] = task
-            } else {
+            case .missing:
                 previousTask = nil
                 state.tasks.append(task)
+            case .ambiguous:
+                return []
             }
             state.tasks = sortAndCapTasks(state.tasks)
             let needsYouIntent = state.notificationPolicy.evaluateNeedsYou(
@@ -664,9 +675,7 @@ public enum PoolReducer {
             return needsYouIntent.map { [$0] } ?? []
 
         case .taskRemoved(let taskId):
-            if let idx = state.tasks.firstIndex(where: { sameTask($0, id: taskId, hostId: hostId) }) {
-                state.tasks.remove(at: idx)
-            }
+            removeDismissedTask(state: &state, taskId: taskId, hostId: hostId)
             return []
 
         case .unknown:
@@ -679,7 +688,7 @@ public enum PoolReducer {
             event: event,
             hasInitialSnapshot: hasSnapshot,
             nowSecs: nowSecs,
-            accountLabel: { id in accountsCopy.first(where: { $0.id == id && (hostId == nil || ($0.hostId ?? $0.pinnedHost) == hostId) })?.label ?? id }
+            accountLabel: { id in accountsCopy.first(where: { $0.id == id && (hostId == nil || SessionIdentity.same($0.hostId ?? $0.pinnedHost, hostId)) })?.label ?? id }
         ) {
             return [intent]
         }
@@ -701,9 +710,9 @@ public enum PoolReducer {
         switch event {
         case .snapshot(let snapshot):
             if let hostId {
-                state.accounts.removeAll { ($0.hostId ?? $0.pinnedHost) == hostId }
+                state.accounts.removeAll { SessionIdentity.same($0.hostId ?? $0.pinnedHost, hostId) }
                 state.accounts += snapshot.accounts.map { var row = $0; row.hostId = hostId; return row }
-                state.leases.removeAll { $0.hostId == hostId }
+                state.leases.removeAll { SessionIdentity.same($0.hostId, hostId) }
                 state.leases += snapshot.leases
                 state.metadata.merge(snapshot.metadata) { _, incoming in incoming }
             } else {
@@ -713,30 +722,32 @@ public enum PoolReducer {
             }
 
         case .leaseAcquired(let lease):
-            if let idx = state.leases.firstIndex(where: { $0.token == lease.token && $0.hostId == lease.hostId }) {
+            if let idx = state.leases.firstIndex(where: { $0.token == lease.token && SessionIdentity.same($0.hostId, lease.hostId) }) {
                 state.leases[idx] = lease
             } else {
                 state.leases.append(lease)
             }
 
         case .leaseReleased(let token, let session):
-            state.leases.removeAll { $0.token == token && $0.sessionId == session && (hostId == nil || $0.hostId == hostId) }
+            state.leases.removeAll { $0.token == token && SessionIdentity.same($0.sessionId, session) && (hostId == nil || SessionIdentity.same($0.hostId, hostId)) }
 
         case .accountUpdated(var account):
             if let hostId { account.hostId = hostId }
-            if let idx = state.accounts.firstIndex(where: { $0.hostIdentity == account.hostIdentity }) {
+            if let idx = state.accounts.firstIndex(where: {
+                SessionIdentity.same($0.hostId ?? $0.pinnedHost, account.hostId ?? account.pinnedHost) && $0.id == account.id
+            }) {
                 state.accounts[idx] = account
             } else {
                 state.accounts.append(account)
             }
 
         case .usageObserved(let accountId, _, let usage):
-            if let idx = state.accounts.firstIndex(where: { $0.id == accountId && (hostId == nil || ($0.hostId ?? $0.pinnedHost) == hostId) }) {
+            if let idx = state.accounts.firstIndex(where: { $0.id == accountId && (hostId == nil || SessionIdentity.same($0.hostId ?? $0.pinnedHost, hostId)) }) {
                 state.accounts[idx].usage = usage
             }
 
         case .limitHit(_, let accountId, _, let reason):
-            if let idx = state.accounts.firstIndex(where: { $0.id == accountId && (hostId == nil || ($0.hostId ?? $0.pinnedHost) == hostId) }) {
+            if let idx = state.accounts.firstIndex(where: { $0.id == accountId && (hostId == nil || SessionIdentity.same($0.hostId ?? $0.pinnedHost, hostId)) }) {
                 if case .limited(let existingReset, _) = state.accounts[idx].readiness {
                     state.accounts[idx].readiness = .limited(resetsAtSecs: existingReset, reason: reason)
                 } else {

@@ -110,6 +110,22 @@ final class MobileHapticsTests: XCTestCase {
         XCTAssertFalse(feedback.suppressBanner(try push("b"), state: state, now: 140))
     }
 
+    // spec[verify notification.system.single]
+    func testAnotherMacWithACanonicallyEquivalentNameKeepsItsBanner() throws {
+        let first = "caf\u{e9}", second = "cafe\u{301}"
+        let row = waiting(first)
+        var state = PoolState()
+        state.connection = .connected(hasInitialSnapshot: true)
+        state.tasks = [row]
+        var feedback = baseline(state)
+        XCTAssertTrue(feedback.receive(update(row), state: state, active: true, now: 81))
+        XCTAssertEqual(try Set([push(first), push(second)]).count, 2)
+        XCTAssertFalse(feedback.suppressBanner(try push(second), state: state, now: 82))
+        XCTAssertTrue(feedback.suppressBanner(try push(first), state: state, now: 83))
+        state.tasks = [waiting(second)]
+        XCTAssertFalse(feedback.suppressBanner(try push(first), state: state, now: 84))
+    }
+
     func testUnrelatedPushDataNeverSuppressesNormalDelivery() {
         let metadata = ["eventType": "task_updated", "status": "waiting", "hostId": "a", "taskId": "same"]
         for key in metadata.keys {

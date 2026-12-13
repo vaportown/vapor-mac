@@ -36,9 +36,13 @@ final class IOSPoolStore {
     }
     var workspacePageHandoff: WorkspacePageHandoff?
     private var openPageTask: Task<Void, Never>?
-    var selectedTab: IOSTab = .tasks
-    var inspectedTaskIdentity: String?
-    var pushTaskId: String?
+    var selectedTab: IOSTab = .tasks {
+        didSet { if selectedTab != .tasks { sessionSelection.cancelPending() } }
+    }
+    var sessionSelection = CompanionSessionSelection()
+    var inspectedTaskIdentity: String? {
+        didSet { if inspectedTaskIdentity == nil { sessionSelection.dismiss() } }
+    }
     var nowSecs: UInt64 = UInt64(Date().timeIntervalSince1970)
     var isBusy = false
     var errorMessage: String?
@@ -62,6 +66,8 @@ final class IOSPoolStore {
     var cloudToken: String? {
         didSet {
             guard oldValue != cloudToken else { return }
+            sessionSelection.reset()
+            inspectedTaskIdentity = nil
             currentDraft.flush()
             speechRecoveries.removeAll()
             let mode = client.mode
@@ -345,7 +351,7 @@ final class IOSPoolStore {
         suspendReplica()
         clearConfirmedViews()
         inspectedTaskIdentity = nil
-        pushTaskId = nil
+        sessionSelection.reset()
         guard !isPreview else {
             cloudToken = nil
             billing = nil
@@ -602,9 +608,11 @@ final class IOSPoolStore {
     }
 
     func handlePushRoute(_ route: PushRoute) {
+        guard isSignedIn, !state.subscriptionRequired else { return }
+        inspectedTaskIdentity = nil
+        sessionSelection.receive(route)
         selectedTab = route.destination == .pool ? .pool : .tasks
         state.selectedHostId = route.hostId
-        pushTaskId = route.taskId
         refreshAll()
     }
 
@@ -695,6 +703,7 @@ final class IOSPoolStore {
     }
 
     func selectHost(_ hostId: String?) {
+        sessionSelection.cancelPending()
         PoolReducer.selectHost(state: &state, hostId: hostId)
     }
 

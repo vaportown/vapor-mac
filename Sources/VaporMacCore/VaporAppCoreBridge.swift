@@ -179,7 +179,11 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     /// Keeps relay host identity and forward-compatible task fields when projecting the Rust row order.
     public func sessionGroups(_ tasks: [TaskRecord], query: String, width: Float = 800) -> TaskGroups {
         lock.lock()
-        if let cached = sessionCache, cached.query == query, cached.width == width, cached.tasks == tasks {
+        if let cached = sessionCache, cached.query == query, cached.width == width,
+           cached.tasks.elementsEqual(tasks, by: { previous, current in
+               previous == current && SessionIdentity.same(previous.hostId, current.hostId)
+                   && SessionIdentity.same(previous.id, current.id) && SessionIdentity.same(previous.sessionId, current.sessionId)
+           }) {
             lock.unlock()
             return cached.groups
         }
@@ -212,20 +216,26 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     static func groups(from wire: JSONValue?, tasks: [TaskRecord]) -> TaskGroups? {
         guard let sections = wire?["sections"]?.arrayValue else { return nil }
         var originals: [String: TaskRecord] = [:]
-        for task in tasks { originals[task.hostIdentity] = task }
+        for task in tasks {
+            guard originals.updateValue(task, forKey: task.hostIdentity) == nil else { return nil }
+        }
         var groups = TaskGroups()
+        var buckets: Set<String> = []
         for section in sections {
-            guard let rows = section["rows"]?.arrayValue else { return nil }
+            guard let bucket = section["bucket"]?.stringValue, buckets.insert(bucket).inserted,
+                  let rows = section["rows"]?.arrayValue else { return nil }
             var projected: [TaskRecord] = []
             for row in rows {
-                guard let task = row["task"], let id = task["id"]?.stringValue,
-                      let original = originals[task["host_id"]?.stringValue.map { "\($0):\(id)" } ?? id] else { return nil }
+                guard let task = row["task"], let id = task["id"]?.stringValue else { return nil }
+                let host = task["host_id"]
+                guard host == nil || host == .null || host?.stringValue != nil,
+                      let original = originals.removeValue(forKey: SessionIdentity.key(host: host?.stringValue, id: id)) else { return nil }
                 if !original.project.isEmpty, let label = row["project_label"]?.stringValue, !label.isEmpty {
                     groups.projectLabels[original.project] = label
                 }
                 projected.append(original)
             }
-            switch section["bucket"]?.stringValue {
+            switch bucket {
             case "needs_you": groups.needsYou = projected
             case "working": groups.working = projected
             case "ready": groups.ready = projected
