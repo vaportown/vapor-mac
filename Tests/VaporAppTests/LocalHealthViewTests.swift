@@ -57,6 +57,71 @@ final class LocalHealthViewTests: XCTestCase {
         XCTAssertTrue(store.pendingDispatches.isEmpty)
     }
 
+    // spec[verify writing.send.draft-only]
+    func testAnOptimizationCannotReplaceMissionInputOrBypassALeaveDecision() throws {
+        for workspace in [false, true] {
+            let entry = composer()
+            let store = entry.store
+            let model = entry.model
+            let key = try XCTUnwrap(missionPage("demo", id: "edit").missions.first).gridKey
+            if workspace { model.showsMissions = true } else { model.selectMission(key) }
+            let pane = model.pane
+            let scope = try XCTUnwrap(LocalHealthContext.mission("edit", host: "demo", mode: store.connectionMode,
+                                                                state: store.state, daemonHost: "demo"))
+            let action = entry.handoff(scope, target: .mission("edit"))
+            XCTAssertNil(action.blocked())
+            func remains() {
+                XCTAssertNotNil(action.blocked())
+                XCTAssertFalse(action.open("Review performance"))
+                XCTAssertEqual(model.pane, pane)
+                XCTAssertEqual(model.showsMissions, workspace)
+                XCTAssertTrue(store.currentDraft.body.isEmpty)
+                XCTAssertEqual(store.promptFocusRequest, 0)
+            }
+            model.hasMissionInput = true
+            remains()
+            XCTAssertTrue(model.hasMissionInput)
+            model.request(.pane(.pool), store: store)
+            let pending = try XCTUnwrap(model.pendingNavigation)
+            model.hasMissionInput = false
+            remains()
+            XCTAssertEqual(model.pendingNavigation?.id, pending.id)
+            model.pendingNavigation = nil
+            XCTAssertTrue(action.open("Review performance"))
+            XCTAssertEqual(model.pane, .newSession)
+        }
+    }
+
+    // spec[verify health.development.local]
+    func testAReplacementHostOrMissionCannotInheritAnotherReport() throws {
+        let store = composer().store
+        let a = "caf\u{e9}", b = "cafe\u{301}"
+        func host(_ id: String, online: Bool = true) -> HostSummary {
+            .init(hostId: id, name: "This Mac", online: online, lastSeenSecs: 1, projectCount: 1, activeTasks: 1)
+        }
+        func mission(_ id: String, _ daemon: String) -> LocalHealthContext? {
+            LocalHealthContext.mission(id, host: daemon, mode: store.connectionMode, state: store.state, daemonHost: daemon)
+        }
+        store.state.hosts = [host(a)]
+        store.state.selectedHostId = a
+        let visit = try XCTUnwrap(mission(a, a))
+        XCTAssertNotEqual(visit, mission(b, a))
+        XCTAssertFalse(visit.canOpen(.mission(b), mode: store.connectionMode, state: store.state, daemonHost: a))
+        for rows in [[host(a), host(a)], [host(a), host(a, online: false)], [host(a, online: false), host(b)], [host(b)]] {
+            store.state.hosts = rows
+            XCTAssertNil(mission(a, a))
+            XCTAssertNil(LocalHealthContext.installation(mode: store.connectionMode, state: store.state, daemonHost: a))
+            XCTAssertFalse(visit.canOpen(.mission(a), mode: store.connectionMode, state: store.state, daemonHost: a))
+        }
+        store.state.hosts = [host(b)]
+        store.state.selectedHostId = b
+        XCTAssertNotEqual(visit, mission(a, b))
+        store.state.selectedHostId = nil
+        XCTAssertNil(mission(a, a))
+        store.state.hosts = []
+        XCTAssertNotNil(mission(a, a))
+    }
+
     // spec[verify health.development.local] spec[verify writing.send.draft-only]
     func testOpenChecksOwnershipAgainAndNeverReplacesWritingOrFiles() throws {
         let composer = composer()
@@ -230,9 +295,25 @@ final class LocalHealthViewTests: XCTestCase {
         try await press("scope.mac")
         try await press("optimize")
         XCTAssertNil(element(host, "vapor.health.stop"))
+        func editor(_ view: NSView) -> NSTextView? {
+            if let text = view as? NSTextView, text.isEditable { return text }
+            return view.subviews.lazy.compactMap { editor($0) }.first
+        }
+        let writing = try XCTUnwrap(editor(host))
+        let edited = "Keep this investigation local."
+        writing.insertText(edited, replacementRange: NSRange(location: 0, length: writing.string.utf16.count))
+        await Task.yield()
+        let toggle = try XCTUnwrap(element(host, "vapor.health.disclosure"))
+        _ = toggle.accessibilityPerformPress?()
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(editor(host)?.string, edited)
+        XCTAssertNotNil(element(host, "vapor.health.open"))
+        try await press("cancel")
         try await press("disclosure")
         XCTAssertEqual(calls, [context.targets[0], context.targets[0], context.targets[1], context.targets[1], context.targets[2]].map(\.arguments))
-        XCTAssertNil(element(host, "vapor.health.draft"))
+        XCTAssertNil(editor(host))
+        XCTAssertNil(element(host, "vapor.health.open"))
         try await press("disclosure")
         try await press("scope.harness")
         try await press("optimize")

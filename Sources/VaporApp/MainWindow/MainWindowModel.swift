@@ -655,13 +655,17 @@ final class MainWindowModel {
         guard pendingNavigation == nil else { return }
         if case .host(let id) = destination, SessionIdentity.same(id, store.state.selectedHostId) { return }
         if case .pane(.mission(let key)) = destination, pane == .mission(key), !showsMissions { return }
-        if hasMissionInput && (showsMissions || isMissionPane) {
+        if needsNavigationConfirmation {
             pendingNavigation = Navigation(destination: destination, origin: navigationScope(store),
                                            connectionGeneration: store.connectionGeneration,
                                            previousPane: pane, workspace: showsMissions)
             return
         }
         present(destination, store: store)
+    }
+
+    var needsNavigationConfirmation: Bool {
+        hasMissionInput && (showsMissions || isMissionPane)
     }
 
     var isMissionPane: Bool {

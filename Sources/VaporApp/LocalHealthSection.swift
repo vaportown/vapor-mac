@@ -33,6 +33,9 @@ struct LocalHealthComposer {
             guard context.canOpen(target, mode: store.connectionMode, state: store.state, daemonHost: store.daemonFeatures?.host) else {
                 return "Reconnect to this Mac and reopen Health to use this draft."
             }
+            guard model.pendingNavigation == nil, !model.needsNavigationConfirmation else {
+                return "Finish your changes before leaving this view, or copy the draft."
+            }
             guard DispatchBar.canRecoverDraft(store), !store.speech.isRecordingOpen else {
                 return "Finish editing or dictating in New session first."
             }
@@ -43,10 +46,9 @@ struct LocalHealthComposer {
         }
         return LocalHealthHandoff(blocked: blocked) { text in
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, blocked() == nil else { return false }
+            model.request(.pane(.newSession), store: store)
+            guard model.pendingNavigation == nil, model.pane == .newSession else { return false }
             store.dispatchPrompt = text
-            model.showsMissions = false
-            model.missionSeed = nil
-            model.showNewSession(store: store)
             return true
         }
     }
@@ -86,7 +88,7 @@ struct LocalHealthSection: View {
         var body: some View {
             VStack(alignment: .leading, spacing: 10) {
                 Button {
-                    draft = nil
+                    guard draft == nil else { return }
                     expanded.toggle()
                 } label: {
                     HStack(spacing: 8) {
@@ -101,7 +103,9 @@ struct LocalHealthSection: View {
                     .frame(minHeight: 32).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .disabled(draft != nil)
                 .accessibilityLabel("Health, \(target.label)")
+                .accessibilityHint(draft == nil ? "" : "Finish or cancel the draft to close Health.")
                 .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                 .accessibilityIdentifier("vapor.health.disclosure")
                 if expanded && visible {

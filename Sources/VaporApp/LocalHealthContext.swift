@@ -13,6 +13,15 @@ struct LocalHealthContext: Hashable {
         case harness(String)
         case mission(String)
 
+        // The host looks up the exact bytes passed to the CLI.
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.arguments.elementsEqual(rhs.arguments) { $0.utf8.elementsEqual($1.utf8) }
+        }
+
+        func hash(into hasher: inout Hasher) {
+            for argument in arguments { hasher.combine(Data(argument.utf8)) }
+        }
+
         var label: String {
             switch self {
             case .mac: "This Mac"
@@ -43,13 +52,13 @@ struct LocalHealthContext: Hashable {
     }
 
     let targets: [Target]
-    private let host: String?
+    private let host: Data?
     // A switch can preserve the wrapper and change its account or native conversation.
     private let source: SessionSummaryRequest.Selection?
 
     private init(_ targets: [Target], host: String?, source: SessionSummaryRequest.Selection? = nil) {
         self.targets = targets
-        self.host = host
+        self.host = host.map { Data($0.utf8) }
         self.source = source
     }
 
@@ -57,7 +66,12 @@ struct LocalHealthContext: Hashable {
         guard mode == .local(.defaultLocal) else { return nil }
         if let selected = state.selectedHostId {
             guard let daemonHost, valid(daemonHost), selected.utf8.elementsEqual(daemonHost.utf8),
-                  state.hasInitialSnapshot, state.hosts.contains(where: { $0.hostId == selected && $0.online }) else { return nil }
+                  state.hasInitialSnapshot, !state.hosts.isEmpty else { return nil }
+        }
+        if !state.hosts.isEmpty {
+            guard let daemonHost, valid(daemonHost) else { return nil }
+            let matches = state.hosts.filter { SessionIdentity.same($0.hostId, daemonHost) }
+            guard matches.count == 1, matches.first?.online == true else { return nil }
         }
         return Self([.mac], host: daemonHost)
     }
@@ -87,18 +101,19 @@ struct LocalHealthContext: Hashable {
 
     /// The destination and session may have changed during review.
     func canOpen(_ target: Target, mode: RelayConnectionMode, state: PoolState, daemonHost: String?) -> Bool {
-        guard targets.contains(target), let host, let daemonHost, host.utf8.elementsEqual(daemonHost.utf8),
-              Self.scoped(mode, state, host), state.selectedHostId != nil || state.hosts.count <= 1 else { return false }
+        guard targets.contains(target), let host, let daemonHost, host.elementsEqual(daemonHost.utf8),
+              Self.scoped(mode, state, daemonHost), state.selectedHostId != nil || state.hosts.count <= 1 else { return false }
         guard let source else { return true }
-        return state.tasks.contains { task in
-            task.id == source.taskID && SessionSummaryRequest.Selection(task, host: host) == source
+        let matches = state.tasks.filter { task in
+            task.id == source.taskID && (task.hostId == nil || SessionIdentity.same(task.hostId, daemonHost))
         }
+        guard matches.count == 1, let task = matches.first else { return false }
+        return SessionSummaryRequest.Selection(task, host: daemonHost) == source
     }
 
     private static func scoped(_ mode: RelayConnectionMode, _ state: PoolState, _ host: String) -> Bool {
         valid(host) && state.hasInitialSnapshot && !state.subscriptionRequired
             && installation(mode: mode, state: state, daemonHost: host) != nil
-            && (state.hosts.isEmpty || state.hosts.contains { $0.hostId == host && $0.online })
     }
 
     private static func valid(_ id: String) -> Bool {
