@@ -12,8 +12,8 @@ import XCTest
 final class SessionSlotScopeTests: XCTestCase {
     private func task(_ host: String?, id: String = "same", session: String = "wrapper",
                       account: String = "account", native: String? = "conversation",
-                      headline: String = "Reading files") -> VaporTask {
-        var task = VaporTask(id: id, prompt: "Read this", title: "Review", provider: .codex, cwd: "/work",
+                      headline: String = "Reading files", provider: ProviderKind = .codex) -> VaporTask {
+        var task = VaporTask(id: id, prompt: "Read this", title: "Review", provider: provider, cwd: "/work",
                              project: "app", rexSession: "app", accountId: account, sessionId: session, state: .working,
                              headline: headline, createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
         if let native {
@@ -223,6 +223,39 @@ final class SessionSlotScopeTests: XCTestCase {
         let other = task("café", id: "cafe\u{301}")
         let mismatched = await read([other], host: other.hostId)
         XCTAssertNotEqual(mismatched.node(.sessionRowBadges, task: other), .badgePill(text: "First"))
+    }
+
+    func testAnUnknownProviderCannotInheritControlsThroughASecondSpelling() async {
+        let current = task("studio", native: nil, provider: .unknown("café"))
+        let changed = task("studio", native: nil, provider: .unknown("cafe\u{301}"))
+        let value = await read([current], host: "studio")
+        XCTAssertEqual(value.node(.sessionRowBadges, task: current), .badgePill(text: "Second"))
+        XCTAssertEqual(value.node(.sessionRowBadges, task: changed), .defaultSlot)
+        XCTAssertNil(VaporSessionSlotProjection.actionTarget(current, in: [changed], selectedHost: "studio"))
+    }
+
+    // spec[verify sync.compat.released-apps+2]
+    func testASingleHostKeepsItsExactSelectionAndRejectsAmbiguousIDs() async {
+        let first = task("café")
+        let second = task("café", id: "café")
+        let ambiguous = task("café", id: "cafe\u{301}")
+        let rows = [second, first]
+        let onHost = await read(rows, host: nil)
+        XCTAssertEqual(onHost.node(.sessionRowBadges, task: first), .badgePill(text: "First"))
+        XCTAssertEqual(onHost.node(.sessionRowBadges, task: second), .badgePill(text: "First"))
+        let elsewhere = await read(rows, host: "cafe\u{301}")
+        XCTAssertEqual(elsewhere.node(.sessionRowBadges, task: first), .defaultSlot)
+        let local = await read([task(nil)], host: "café")
+        XCTAssertEqual(local.node(.sessionRowBadges, task: task(nil)), .badgePill(text: "First"))
+
+        let target = VaporSessionSlotProjection.actionTarget
+        XCTAssertNotNil(target(first, rows, first.hostId))
+        XCTAssertNil(target(first, rows, "cafe\u{301}"))
+        XCTAssertNil(target(first, rows, ""))
+        XCTAssertNil(target(task(""), [task("")], nil))
+        XCTAssertNil(target(task(nil), [first, task(nil)], nil))
+        XCTAssertNil(target(second, rows + [ambiguous], first.hostId))
+        XCTAssertNotNil(target(first, rows + [ambiguous], first.hostId))
     }
 
     func testOnlyChangedOrWithdrawnControlsInvalidateAnObservedProjection() async {

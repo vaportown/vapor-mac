@@ -192,14 +192,15 @@ public enum MarkdownLineStyler {
     private static func startsItem(_ prefix: MarkdownLinePrefix, marker: MarkdownLinePrefix.Marker,
                                    units: ArraySlice<UInt16>, state: MarkdownLineState, quoteDepth: Int) -> Bool {
         guard let paragraph = state.paragraph, paragraph == quoteDepth else { return true }
-        var lists = state.lists
-        var closed: MarkdownLineState.ListLevel?
-        while let top = lists.last, top.contentColumn > prefix.indentColumns { closed = lists.removeLast() }
-        if let closed, closed.markerColumn <= prefix.indentColumns, closed.signature == marker.signature { return true }
-        if case .ordered(let number, _, _) = marker, number != 1 { return false }
+        if case .ordered(let number, _, _) = marker, number != 1 {
+            // Content columns increase with nesting. The first one past the
+            // indent is the possible sibling. A rejected marker at the left
+            // edge can stop there without copying and popping every level.
+            guard let sibling = state.lists.first(where: { $0.contentColumn > prefix.indentColumns }) else { return false }
+            return sibling.markerColumn <= prefix.indentColumns && sibling.signature == marker.signature
+        }
         // Inside an open list, an empty item is the start of a nested list being written.
-        let empty = units[prefix.markerEnd...].allSatisfy(ComposeUnits.isWhitespace)
-        return !empty || !state.lists.isEmpty
+        return !state.lists.isEmpty || !units[prefix.markerEnd...].allSatisfy(ComposeUnits.isWhitespace)
     }
 
     /// After a blank line, a line indented less than an open item's text ends that item.
@@ -322,6 +323,10 @@ enum MarkdownInline {
     /// The spans of the text of `units` from `start` to the end of the line.
     static func spans(_ units: ArraySlice<UInt16>, from start: Int, emphasis withEmphasis: Bool = true) -> [MarkdownSpan] {
         guard start < units.endIndex else { return [] }
+        // Plain text needs no escape table, code runs, or delimiter stacks.
+        // Every link and image contains an opening bracket.
+        guard ComposeUnits.next(units, from: start, 0x5B, 0x60, ComposeUnits.objectReplacement) < units.endIndex
+            || (withEmphasis && ComposeUnits.next(units, from: start, 0x2A, 0x5F) < units.endIndex) else { return [] }
         let escaped = escapes(units, from: start)
         var spans: [MarkdownSpan] = []
         let code = codeSpans(units, from: start, escaped: escaped)

@@ -833,7 +833,10 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
         }
 
         static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.provider == rhs.provider && lhs.pid == rhs.pid && lhs.created == rhs.created
+            if case let .unknown(name) = lhs.provider, !name.utf8.elementsEqual(rhs.provider.rawValue.utf8) {
+                return false
+            }
+            return lhs.provider == rhs.provider && lhs.pid == rhs.pid && lhs.created == rhs.created
                 && SessionIdentity.same(lhs.session, rhs.session) && SessionIdentity.same(lhs.account, rhs.account)
                 && lhs.project.utf8.elementsEqual(rhs.project.utf8) && lhs.native == rhs.native
         }
@@ -856,6 +859,15 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
     // spelling of a key can make an already displayed control ambiguous.
     private static func grouped(_ tasks: [VaporTask], selectedHost hostId: String?) -> [String: [VaporTask]] {
         guard hostId?.isEmpty != true else { return [:] }
+        // A single host needs no reconciliation of qualified and local rows.
+        // Keep the original array for the ID ambiguity check.
+        if let first = tasks.first,
+           tasks.allSatisfy({ !$0.id.isEmpty && SessionIdentity.same($0.hostId, first.hostId) }) {
+            if let host = first.hostId {
+                guard !host.isEmpty, hostId == nil || SessionIdentity.same(host, hostId) else { return [:] }
+            }
+            return [(first.hostId ?? hostId).map(SessionIdentity.component) ?? "": tasks]
+        }
         let selected = hostId.map(SessionIdentity.component)
         let hosts = Set(tasks.compactMap { $0.hostId.map(SessionIdentity.component) })
         let named = hosts.isEmpty ? [] : Set(tasks.compactMap { $0.hostId == nil ? nil : $0.id })
@@ -885,7 +897,7 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
         return current
     }
 
-    private static func retain<T>(_ rows: inout [String: T], by source: KeyPath<T, Source>,
+    private static func retain<T>(_ rows: inout [String: T], by source: (T) -> Source,
                                   tasks: [VaporTask], selectedHost: String?) {
         guard !rows.isEmpty else { return }
         var current: [String: T] = [:]
@@ -893,7 +905,7 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
         for records in grouped(tasks, selectedHost: selectedHost).values {
             for task in unambiguous(records) {
                 let key = task.hostIdentity
-                if let row = rows[key], row[keyPath: source] == Source(task) { current[key] = row }
+                if let row = rows[key], source(row) == Source(task) { current[key] = row }
             }
         }
         if current.count != rows.count { rows = current }

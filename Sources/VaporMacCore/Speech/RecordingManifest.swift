@@ -809,7 +809,7 @@ public enum ManifestReplay {
     /// Replays the manifest of recording `identity`, in time linear in its size.
     public static func replay(_ bytes: [UInt8], identity: ManifestIdentity) -> Result {
         let (lines, torn) = split(bytes[...])
-        return assemble(lines: lines, verified: lines.map { verify(bytes[$0.range], identity: identity) }, bytes: bytes[...],
+        return assemble(lines: lines, verified: lines.lazy.map { verify(bytes[$0.range], identity: identity) }, bytes: bytes[...],
                         tornTailBytes: torn, identity: identity)
     }
 
@@ -846,7 +846,7 @@ public enum ManifestReplay {
         ManifestLine.verify(line, identity: identity)
     }
 
-    static func assemble(lines: [Line], verified: [ManifestLine.Verified], bytes: ArraySlice<UInt8>, tornTailBytes: Int,
+    static func assemble(lines: [Line], verified: some Sequence<ManifestLine.Verified>, bytes: ArraySlice<UInt8>, tornTailBytes: Int,
                          identity: ManifestIdentity) -> Result {
         var damage: [ManifestDamage] = []
         var seen: Set<Int> = []
@@ -878,16 +878,23 @@ public enum ManifestReplay {
         if !newer { damage += newerKinds.map { .unreadable(line: $0) } }
         // File order: a sequence number lower than one before it is out of order.
         var highest = -1
+        var inOrder = true
         for item in accepted {
-            if item.sequence < highest { damage.append(.outOfOrder(line: item.line.number, sequence: item.sequence)) }
+            if item.sequence < highest {
+                inOrder = false
+                damage.append(.outOfOrder(line: item.line.number, sequence: item.sequence))
+            }
             highest = max(highest, item.sequence)
         }
-        // Sequence order: keep the first line of each number.
-        let ordered = accepted.enumerated().sorted { ($0.element.sequence, $0.offset) < ($1.element.sequence, $1.offset) }.map(\.element)
+        // Most files arrive in sequence order. When a file needs repair, break
+        // ties by line number so the first entry owns a repeated sequence.
+        if !inOrder {
+            accepted.sort { ($0.sequence, $0.line.number) < ($1.sequence, $1.line.number) }
+        }
         var state = ManifestState()
         var previous: (sequence: Int, range: Range<Int>)?
         var expected = 0
-        for item in ordered {
+        for item in accepted {
             if let previous, previous.sequence == item.sequence {
                 let same = bytes[previous.range].elementsEqual(bytes[item.line.range])
                 damage.append(same ? .duplicate(line: item.line.number, sequence: item.sequence)
