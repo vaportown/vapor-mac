@@ -1,2 +1,0 @@
-- Vapor checks the Mac and profile before it sends a reset, changes routing, or removes a harness.
-- The session menu keeps each extension action on the Mac and conversation that supplied it.

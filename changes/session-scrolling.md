@@ -1,3 +1,0 @@
-- Scroll through the session grid or menu while sessions update. Vapor keeps nearby rows ready and preserves the space for rows outside the window.
-- Open a session menu after scrolling. The menu follows the selected row or the pointer.
-- Drag the scrollbar at the edge of session history, attachments, and saved passages in the Field. The indicator follows your color and contrast settings.
