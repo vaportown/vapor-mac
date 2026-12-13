@@ -36,6 +36,43 @@ final class SmoothScrollLayoutTests: XCTestCase {
         XCTAssertNotEqual(original, request(limit: 50))
     }
 
+    func testOpenHistoryReadsTheHostAgainAfterReconnect() async {
+        @MainActor final class Connection: ObservableObject {
+            @Published var connected = false
+            var reads = 0
+
+            func read(_ filter: ComposerHistoryFilter, cursor: String?) async throws -> ComposerHistoryPage {
+                XCTAssertNil(cursor)
+                reads += 1
+                return filter.available(on: [], limit: 25)
+            }
+        }
+        struct History: View {
+            @ObservedObject var connection: Connection
+            let menus = VaporOverlayCoordinator()
+            var body: some View {
+                VaporComposerHistory(records: [], menus: menus, slot: { _ in nil },
+                                     load: connection.connected ? connection.read : nil)
+            }
+        }
+        _ = NSApplication.shared
+        let connection = Connection()
+        let host = NSHostingView(rootView: History(connection: connection))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 500),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        for (connected, expected) in [(false, 0), (true, 1), (false, 1), (true, 2)] {
+            connection.connected = connected
+            for _ in 0..<20 {
+                host.layoutSubtreeIfNeeded()
+                await Task.yield()
+            }
+            XCTAssertEqual(connection.reads, expected)
+        }
+    }
+
     func testNewSessionKeepsTheEditorAboveLongHistory() async throws {
         _ = NSApplication.shared
         let records = (1...18).map { row in
@@ -44,7 +81,10 @@ final class SmoothScrollLayoutTests: XCTestCase {
                        headline: "", createdAtSecs: 1, updatedAtSecs: UInt64(row))
         }
         let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [], dispatchPrompt: "My draft")
-        let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in model.pane = .newSession }
+        let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+            model.pane = .newSession
+            model.promptLayout = .reading(returnToExpanded: false)
+        }
         let frame = NSRect(origin: .zero, size: MainWindowMetrics.defaultSize)
         let host = NSHostingView(rootView: view)
         host.frame = frame
@@ -59,45 +99,43 @@ final class SmoothScrollLayoutTests: XCTestCase {
             }
             return nil
         }
+        func history(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? VaporOverlayScrollView, !(scroll is VaporComposerScrollView) { return scroll }
+            for child in view.subviews {
+                if let scroll = history(in: child) { return scroll }
+            }
+            return nil
+        }
         func layout() async throws -> (VaporComposerScrollView, NSScrollView) {
             for _ in 0..<20 {
                 host.layoutSubtreeIfNeeded()
                 await Task.yield()
             }
             let editor = try XCTUnwrap(findEditor(in: host))
-            let outer = try XCTUnwrap(editor.superview?.enclosingScrollView)
-            return (editor, outer)
-        }
-        func checkPrompt() async throws {
-            let (editor, outer) = try await layout()
-            let clip = outer.contentView
-            let prompt = editor.convert(editor.bounds, to: clip)
-            XCTAssertEqual(editor.composerTextView.string, "My draft")
-            XCTAssertGreaterThan(prompt.height, 10)
-            XCTAssertGreaterThanOrEqual(prompt.minY, clip.bounds.minY - 1)
-            XCTAssertLessThanOrEqual(prompt.maxY, clip.bounds.maxY + 1)
+            let list = try XCTUnwrap(history(in: host))
+            let input = editor.convert(editor.bounds, to: host)
+            let reading = list.convert(list.bounds, to: host)
+            XCTAssertFalse(editor.isDescendant(of: list))
+            XCTAssertFalse(input.intersects(reading))
+            XCTAssertTrue(host.bounds.insetBy(dx: -1, dy: -1).contains(input))
+            XCTAssertGreaterThan(input.height, 64)
+            XCTAssertEqual(reading.maxX, host.bounds.maxX, accuracy: 0.5)
+            return (editor, list)
         }
 
-        let (_, outer) = try await layout()
+        let (editor, outer) = try await layout()
         let document = try XCTUnwrap(outer.documentView)
         let clip = outer.contentView
+        let start = editor.convert(editor.bounds, to: host)
         let initialHeight = document.frame.height
-        XCTAssertLessThan(initialHeight, clip.bounds.height)
         store.state.tasks = records
-        try await checkPrompt()
+        for _ in 0..<50 where document.frame.height < clip.bounds.height + 201 {
+            _ = try await layout()
+        }
         XCTAssertGreaterThan(document.frame.height, clip.bounds.height + 200)
-
-        // When history arrives, SwiftUI lays out the new content once in the old
-        // AppKit frame before the scroll view can measure the taller document.
-        let editor = try XCTUnwrap(findEditor(in: document))
-        let fullFrame = document.frame
-        document.setFrameSize(NSSize(width: fullFrame.width, height: initialHeight))
-        document.layoutSubtreeIfNeeded()
-        let prompt = editor.convert(editor.bounds, to: document)
-        XCTAssertGreaterThanOrEqual(prompt.minY, 0)
-        XCTAssertLessThanOrEqual(prompt.maxY, initialHeight)
-        document.frame = fullFrame
-        document.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(document.frame.height, initialHeight)
+        XCTAssertEqual(editor.composerTextView.string, "My draft")
+        XCTAssertEqual(editor.convert(editor.bounds, to: host), start)
 
         // Changes to the editor should respect a deliberate scroll into history.
         clip.scroll(to: NSPoint(x: 0, y: 200))
@@ -115,11 +153,11 @@ final class SmoothScrollLayoutTests: XCTestCase {
         XCTAssertEqual(document.frame.height, previousHeight, accuracy: 1)
         XCTAssertEqual(clip.bounds.minY, 200, accuracy: 1)
 
-        store.dispatchPrompt = "My draft"
-        store.expandedPrompt = true
-        try await checkPrompt()
-        store.expandedPrompt = false
-        try await checkPrompt()
+        let (current, list) = try await layout()
+        XCTAssertTrue(current === editor)
+        XCTAssertTrue(list === outer)
+        XCTAssertEqual(editor.convert(editor.bounds, to: host), start)
+        XCTAssertEqual(editor.composerTextView.string, "Keep my place")
     }
 
     func testWrappedContentUsesConstrainedWidthHeightWithoutTopClipping() throws {

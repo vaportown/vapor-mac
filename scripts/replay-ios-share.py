@@ -2,7 +2,7 @@
 # Copyright 2026 XTE Industries LLC
 # SPDX-License-Identifier: FSL-1.1-MIT
 
-"""Capture the actual share service, paired review and reopened editor on replay-ios.sh's device."""
+"""Capture the share and access tests on replay-ios.sh's disposable simulator."""
 import json
 from pathlib import Path
 import shutil
@@ -12,14 +12,28 @@ import tempfile
 
 root = Path(__file__).resolve().parent.parent
 phone, output = sys.argv[1], Path(sys.argv[2])
+journey = sys.argv[3] if len(sys.argv) > 3 else "share"
+journeys = {
+    "writing": ("ComposerHistoryTests", ("ios-recent-search", "ios-recent-preview", "ios-attach-hint")),
+    "access": ("CompanionRecoveryTests", (
+        "ios-access-retry", "ios-settings-retry", "ios-harness-settings", "ios-connected-macs",
+        "ios-switched-sessions", "ios-session-mac-picker", "ios-saved-macs", "ios-pool-owners",
+    )),
+    "share": ("PromptShareTests", ("ios-share-extension", "ios-share-review", "ios-share-restored")),
+}
+# Share the build and simulator. A failed assertion in one journey should not
+# prevent the other suites from running and reporting their own failures.
+selected = list(journeys.values()) if journey == "ci" else [journeys[journey]]
+suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
+checkpoints = [name for _, names in selected for name in names]
 with tempfile.TemporaryDirectory() as temp:
-    result = Path(temp, "share.xcresult")
+    result = Path(temp, journey + ".xcresult")
     images = Path(temp, "attachments")
     attempt = subprocess.run(["xcodebuild", "-quiet", "-onlyUsePackageVersionsFromResolvedFile",
                     "-project", "ios/VaporIOS.xcodeproj", "-scheme", "VaporIOS",
                     "-destination", "id=" + phone, "-derivedDataPath", "dist/ios-Debug",
                     "-resultBundlePath", result, "-parallel-testing-enabled", "NO",
-                    "-only-testing:VaporIOSUITests/PromptShareTests", "ARCHS=arm64",
+                    *suites, "ARCHS=arm64",
                     "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=NO", "test"], cwd=root)
     if attempt.returncode:
         if result.exists():
@@ -28,12 +42,12 @@ with tempfile.TemporaryDirectory() as temp:
             if summary.returncode == 0:
                 for failure in json.loads(summary.stdout).get("testFailures", []):
                     print(failure.get("testName"), failure.get("failureText"), file=sys.stderr)
-            shutil.move(result, output / "failed-share.xcresult")
+            shutil.move(result, output / f"failed-{journey}.xcresult")
         sys.exit(attempt.returncode)
     subprocess.run(["xcrun", "xcresulttool", "export", "attachments", "--path", result,
                     "--output-path", images], check=True)
     records = [a for test in json.loads((images / "manifest.json").read_text()) for a in test["attachments"]]
-    for name in ("ios-share-extension", "ios-share-review", "ios-share-restored"):
+    for name in checkpoints:
         matches = [a for a in records if a["suggestedHumanReadableName"].startswith(name)]
         if len(matches) != 1:
             sys.exit("Expected one screenshot for " + name)

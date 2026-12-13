@@ -164,9 +164,17 @@ public final class VaporOverlayScroller: NSScroller {
         fatalError("init(coder:) has not been implemented")
     }
 
-    override public func draw(_ dirtyRect: NSRect) {
-        drawKnob()
+    // AppKit clips the paint and drag target to the native knob. Align
+    // both by moving the local origin, keeping the frame inside the pane.
+    override public func layout() {
+        super.layout()
+        let knob = rect(for: .knob)
+        guard !knob.isEmpty else { return }
+        let x = knob.maxX - bounds.width
+        if bounds.minX != x { bounds.origin.x = x }
     }
+
+    override public func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
 
     override public func drawKnob() {
         guard let thumb = VaporScrollThumb.frame(in: bounds, knob: rect(for: .knob)) else { return }
@@ -188,7 +196,9 @@ private struct TopAlignedDocument: Layout {
             size.width = max(size.width, fitted.width)
             size.height = max(size.height, fitted.height)
         }
-        if let height = proposal.height { size.height = min(size.height, height) }
+        // A fit asks for the natural height. During layout, occupy the old
+        // frame so SwiftUI cannot center a taller or shorter document in it.
+        if let height = proposal.height, height < .greatestFiniteMagnitude { size.height = height }
         return size
     }
 
@@ -498,7 +508,14 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 @MainActor
 public final class VaporScrollController {
     #if os(macOS)
-    fileprivate weak var scrollView: NSScrollView?
+    private(set) weak var scrollView: NSScrollView?
+    var didAttach: ((NSScrollView) -> Void)?
+
+    func attach(_ view: NSScrollView) {
+        guard view !== scrollView else { return }
+        scrollView = view
+        didAttach?(view)
+    }
     #elseif os(iOS)
     fileprivate weak var scrollView: UIScrollView?
     #endif
@@ -586,7 +603,7 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
     public init(
         scrollToTopTrigger: Int = 0,
         controller: VaporScrollController? = nil,
-        keepsTopVisible: Bool = false,
+        keepsTopVisible: Bool = true,
         @ViewBuilder content: @escaping () -> Content
     ) {
         self.scrollToTopTrigger = scrollToTopTrigger
@@ -598,13 +615,13 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
     public func makeNSView(context: Context) -> NSScrollView {
         let root = content()
         let scrollView = VaporHostingScrollView(rootView: root, environment: context.environment, keepsTopVisible: keepsTopVisible)
-        controller?.scrollView = scrollView
+        controller?.attach(scrollView)
         return scrollView
     }
 
     public func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let scrollView = nsView as? VaporHostingScrollView<Content> else { return }
-        controller?.scrollView = scrollView
+        controller?.attach(scrollView)
         scrollView.update(rootView: content(), scrollToTopTrigger: scrollToTopTrigger,
                           environment: context.environment, keepsTopVisible: keepsTopVisible)
     }

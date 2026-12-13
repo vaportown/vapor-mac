@@ -82,13 +82,15 @@ PY
 xcrun simctl boot "$TASK_DEVICE"
 xcrun simctl bootstatus "$TASK_DEVICE" -b
 xcrun simctl status_bar "$TASK_DEVICE" override --time '9:41' --batteryState charged --batteryLevel 100
-if [[ "${1:-}" == "share" ]]; then
-    python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR"
-    exit 0
-fi
 # The first-use slide-to-type sheet can cover a visible keyboard accessory.
 # Mark it seen on this disposable simulator before the first editor appears.
 xcrun simctl spawn "$TASK_DEVICE" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
+if [[ "${1:-}" == "writing" || "${1:-}" == "share" || "${1:-}" == "access" ]]; then
+    # check-ios.sh selects Metal in a child shell. Keep the same SDK cache for XCTest.
+    source "$ROOT_DIR/scripts/apple-toolchain.sh"
+    python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$1"
+    exit 0
+fi
 xcrun simctl install "$TASK_DEVICE" "$APP_PATH"
 APP_DATA="$(xcrun simctl get_app_container "$TASK_DEVICE" "$BUNDLE_ID" data)"
 CHECKPOINT="$APP_DATA/Documents/preview-checkpoint.json"
@@ -120,6 +122,7 @@ for pair in \
     'mission-pool-update:14-ios-mission-pool-update' \
     'mission-answer-received:15-ios-mission-answer-received' \
     'mission-pass-fuel:19-ios-mission-pass-fuel' \
+    'mission-brief:20-ios-mission-brief' \
     'pool:03-ios-selected-host-pool' \
     'subscription-expired:04-ios-subscription-recovery' \
     'auth-expired:05-ios-sign-in-recovery' \
@@ -151,3 +154,7 @@ PY
     xcrun simctl io "$TASK_DEVICE" screenshot "$OUT_DIR/$checkpoint_name.png"
 done
 echo "iOS preview checkpoints verified; live push delivery remains unqualified."
+if [[ "${1:-}" == "ci" ]]; then
+    source "$ROOT_DIR/scripts/apple-toolchain.sh"
+    python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" ci
+fi

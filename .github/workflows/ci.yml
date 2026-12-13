@@ -250,8 +250,21 @@ jobs:
       - name: Install XcodeGen for the iOS companion
         run: command -v xcodegen >/dev/null || brew install xcodegen
 
-      - name: Build iOS companion and verify APNs configuration
-        run: bash scripts/check-ios.sh
+      - name: Check iPhone setup, writing, and recovery on a disposable simulator
+        env:
+          VLINT_WALK_DIR: ${{ runner.temp }}/ios-preview
+        run: bash scripts/replay-ios.sh ci
+
+      - name: Save synthetic iPhone checkpoints
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ios-preview
+          path: |
+            ${{ runner.temp }}/ios-preview/*.png
+            ${{ runner.temp }}/ios-preview/*.json
+          if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
 
       - name: Save compiled iOS dependencies
         if: github.ref == 'refs/heads/main' && steps.cache-restore.outputs.cache-hit != 'true'

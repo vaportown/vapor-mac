@@ -2,17 +2,20 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import Security
 import SwiftUI
 import VaporMacCore
 import XCTest
 @testable import VaporApp
 
 final class SelectedPDFPreviewTests: XCTestCase {
-    private func executable() throws -> URL {
-        // CliTools' XCTest runner is a different executable. Use the exact sibling
-        // product built from these sources, just as a packaged app uses itself.
-        let product = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("Vapor")
-        return try XCTUnwrap(FileManager.default.isExecutableFile(atPath: product.path) ? product : nil)
+    private func executable() throws -> PDFRenderer {
+        // Only the fixture supplies a code identity directly. A packaged app uses its signed plist.
+        let product = Bundle(for: Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("VaporPDFRenderer")
+        var code: SecStaticCode?
+        XCTAssertEqual(SecStaticCodeCreateWithPath(product as CFURL, [], &code), errSecSuccess)
+        let hash = try XCTUnwrap(PDFRenderer.codeHash(try XCTUnwrap(code)))
+        return PDFRenderer(executable: product, hashes: hash)
     }
 
     private func pdf(password: Bool = false) throws -> Data {
@@ -101,6 +104,46 @@ final class SelectedPDFPreviewTests: XCTestCase {
         try Data("replacement".utf8).write(to: URL(fileURLWithPath: file.path), options: .atomic)
         guard case .unavailable = SelectedAttachmentPreview.read(file, pdfExecutable: tool) else {
             return XCTFail("A replacement file cannot supply a preview or metadata")
+        }
+    }
+
+    func testUntrustedRendererCannotReadSelectedInput() throws {
+        let tool = try executable(), root = try folder()
+        let fixture = try selection(pdf(), in: root)
+        let file = try FileHandle(forReadingFrom: URL(fileURLWithPath: fixture.path))
+        defer { try? file.close() }
+        let absent = root.appendingPathComponent("Missing")
+        let link = root.appendingPathComponent("Link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: tool.executable)
+        let requirement = try XCTUnwrap(tool.prepare()?.requirement)
+        XCTAssertFalse(PDFRenderer.accepts(getpid(), requirement: requirement),
+                       "A different running executable must fail the decoder check")
+        for invalid in [PDFRenderer(executable: absent, hashes: tool.hashes),
+                        PDFRenderer(executable: link, hashes: tool.hashes),
+                        PDFRenderer(executable: tool.executable, hashes: ""),
+                        PDFRenderer(executable: tool.executable, hashes: String(repeating: "0", count: 40)),
+                        PDFRenderer(executable: tool.executable, hashes: tool.hashes + " or always")] {
+            XCTAssertNil(SelectedPDFPreview.read(handle: file, size: .compact, executable: invalid))
+            XCTAssertEqual(try file.offset(), 0)
+            guard case .metadata = SelectedAttachmentPreview.read(fixture, pdfExecutable: invalid) else {
+                return XCTFail("Unverified renderer must fall back to file details")
+            }
+        }
+    }
+
+    func testStreamPreservesACompleteLargePDFAndRejectsAnExtraByte() throws {
+        let tool = try executable(), root = try folder()
+        var document = try pdf()
+        let tail = try XCTUnwrap(document.range(of: Data("startxref".utf8), options: .backwards))
+        document.insert(contentsOf: Data(repeating: 0x20, count: SelectedPDFPreview.byteLimit - document.count), at: tail.lowerBound)
+        let path = root.appendingPathComponent("Large.pdf")
+        for length in [SelectedPDFPreview.byteLimit, SelectedPDFPreview.byteLimit + 1] {
+            try document.write(to: path)
+            let input = try FileHandle(forReadingFrom: path)
+            defer { try? input.close() }
+            let image = SelectedPDFPreview.read(handle: input, size: .compact, executable: tool)
+            XCTAssertEqual(image != nil, length == SelectedPDFPreview.byteLimit)
+            document.append(0x20)
         }
     }
 

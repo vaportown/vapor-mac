@@ -43,16 +43,57 @@ final class ScopedSessionsWindow: NSObject, NSApplicationDelegate, NSWindowDeleg
         self.layout = layout
     }
 
+    /// Read Mac column preferences saved before the grid replaced the editable table.
+    /// The restricted reader has no owner store and never writes preferences.
+    static func savedLayout(defaults: UserDefaults) -> ScopedSessionsLayoutSource {
+        guard let value = defaults.object(forKey: "vapor.sessions.table.columns") else { return .shipped }
+        guard let saved = value as? [String: Any], Set(saved.keys).isSubset(of: ["batch", "hiddenProjectHeading"]),
+              let batch = saved["batch"] as? [String: Any], Set(batch.keys) == ["viewId", "baseRevision", "edits"],
+              batch["viewId"] as? String == "sessions", let revision = batch["baseRevision"] as? NSNumber,
+              CFGetTypeID(revision) != CFBooleanGetTypeID(), revision == NSNumber(value: 1),
+              let edits = batch["edits"] as? [[String: String]], edits.count <= 3 else { return .unavailable }
+
+        func heading(_ value: Any?) -> String? {
+            guard let text = value as? String, text.utf16.count <= 96 else { return nil }
+            for scalar in text.unicodeScalars {
+                switch scalar.value {
+                case 0...31, 127...159, 0x061C, 0x200E...0x200F, 0x2028...0x202E, 0x2066...0x206F: return nil
+                default: break
+                }
+            }
+            let trimmed = text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(.init(charactersIn: "\u{FEFF}")))
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        var labels: [String: String] = [:], hidden = Set<String>()
+        for edit in edits {
+            guard let id = edit["id"], ["session-name", "session-status", "session-project"].contains(id),
+                  labels[id] == nil, !hidden.contains(id) else { return .unavailable }
+            switch edit["op"] {
+            case "renameColumn":
+                guard edit.count == 3, let label = heading(edit["label"]) else { return .unavailable }
+                labels[id] = label
+            case "hideColumn":
+                guard edit.count == 2, id == "session-project" else { return .unavailable }
+                hidden.insert(id)
+            default: return .unavailable
+            }
+        }
+        if let old = saved["hiddenProjectHeading"], hidden.isEmpty || heading(old) == nil { return .unavailable }
+        guard let document = try? ScopedSessionsLayout.personalHeadings(labels, hidden: hidden) else { return .unavailable }
+        return .document(document)
+    }
+
     static func run(_ launch: ScopedSessionsLaunch) {
         let url: URL?
         let layout: ScopedSessionsLayoutSource
         switch launch {
         case .choose:
             url = nil
-            layout = MainWindowModel.scopedSessionsPresentation(defaults: .standard)
+            layout = savedLayout(defaults: .standard)
         case .profile(let file):
             url = file
-            layout = MainWindowModel.scopedSessionsPresentation(defaults: .standard)
+            layout = savedLayout(defaults: .standard)
         case .layout(let profile, let document):
             url = profile
             layout = .file(document)

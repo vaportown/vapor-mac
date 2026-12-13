@@ -34,9 +34,51 @@ struct MainSettingsView: View {
 
             VaporHairline(subtle: true)
 
-            // spec[ref identity.local.not-needed] spec[ref vapor-pro.price.from-billing]
-            HStack(spacing: 12) {
+            account
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 10)
+                .padding(.horizontal, MainWindowMetrics.detailPadding)
+            VaporHairline(subtle: true)
+
+            section
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    // Keep approval above the scrolling sections, including when someone signs in again.
+    // spec[impl ui.empty.next-action] spec[ref identity.local.not-needed] spec[ref vapor-pro.price.from-billing]
+    private var account: some View {
+        HStack(spacing: 10) {
+            if store.isSigningInToCloud {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let auth = store.cloudAuthSession {
+                        Text("Approve this Mac in your browser")
+                            .font(VaporFont.regular(11.5))
+                            .foregroundStyle(VaporTheme.inkMuted)
+                        Text(verbatim: auth.userCode)
+                            .font(VaporFont.bold(15))
+                            .foregroundStyle(VaporTheme.ink)
+                            .accessibilityIdentifier("vapor.settings.cloud.code")
+                    } else {
+                        Text("Starting sign-in…")
+                            .font(VaporFont.regular(12))
+                            .foregroundStyle(VaporTheme.ink)
+                    }
+                }
+                Spacer(minLength: 0)
+                Button("Cancel") {
+                    guard store.isSigningInToCloud else { return }
+                    store.cancelCloudSignIn()
+                }
+                .buttonStyle(VaporActionButtonStyle(compact: true))
+                .fixedSize()
+                .accessibilityLabel("Cancel sign-in")
+                .accessibilityIdentifier("vapor.settings.cloud.cancel")
+            } else {
                 let pro = store.cloudBilling?.isPro == true
+                let recovery = model.settingsSection == .accounts && !store.isConnected && store.connectionMode.isCloudRelay
+                let signIn = !store.isSignedInToCloud && !recovery
                 VStack(alignment: .leading, spacing: 3) {
                     Text("vapor.town account")
                         .font(VaporFont.bold(12))
@@ -44,24 +86,30 @@ struct MainSettingsView: View {
                     Text(pro ? "Manage your devices, invoices, and plan." : CloudBillingStatus.upgradeMessage(for: store.cloudBilling))
                         .font(VaporFont.regular(11.5))
                         .foregroundStyle(VaporTheme.inkMuted)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
-                Button(pro ? "Manage plan" : (store.cloudBilling?.upgradeTitle ?? "Explore Vapor Pro")) {
-                    store.openAccountPortal()
+                VStack(alignment: .trailing, spacing: 6) {
+                    if signIn {
+                        Button("Sign in") {
+                            Task {
+                                guard !store.isSigningInToCloud, !store.isSignedInToCloud else { return }
+                                await store.startCloudSignIn()
+                            }
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                        .accessibilityLabel("Sign in to vapor.town")
+                        .accessibilityIdentifier("vapor.settings.cloud.signIn")
+                    }
+                    Button(pro ? "Manage plan" : (store.cloudBilling?.upgradeTitle ?? "Explore Vapor Pro")) {
+                        store.openAccountPortal()
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: pro || signIn ? .secondary : .accent, compact: true))
+                    .help("Open your vapor.town account in the browser")
+                    .accessibilityIdentifier(pro ? "vapor.settings.cloud.billing" : "vapor.settings.cloud.upgrade")
                 }
-                .buttonStyle(VaporActionButtonStyle(variant: pro ? .secondary : .accent, compact: true))
-                .help("Open your vapor.town account in the browser")
-                .accessibilityIdentifier(pro ? "vapor.settings.cloud.billing" : "vapor.settings.cloud.upgrade")
+                .layoutPriority(1)
             }
-            .padding(.vertical, 10)
-            .padding(.horizontal, MainWindowMetrics.detailPadding)
-            VaporHairline(subtle: true)
-
-            section
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     /// The panel's sections are built to its width; here they sit in a column of the same

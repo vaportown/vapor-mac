@@ -154,6 +154,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // The bundler runs this before publishing a signed build. The kernel has already
             // accepted the signature, entitlements, and provisioning profile to get here, and
             // dyld has loaded every linked framework. Exit before touching AppKit.
+            if Bundle.main.bundleURL.pathExtension == "app", PDFRenderer.installed?.prepare() == nil {
+                FileHandle.standardError.write(Data("Vapor could not verify its PDF renderer.\n".utf8))
+                exit(1)
+            }
             print("Vapor launch check: ok \(LaunchCheck.codeSigningStatus())")
             Foundation.exit(0)
         }
@@ -503,8 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                MainWindowKeys.allowsWindowSend(isTyping: editor?.isEditable == true,
                                               isComposerFocused: editor is VaporComposerTextView)
             {
-                // The spoken text goes in before the send.
-                self.store.sendPrompt()
+                VaporComposerTextView.submit(in: event.window)
                 return nil
             }
             guard event.keyCode == 53 else {

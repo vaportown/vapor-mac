@@ -10,7 +10,8 @@ import sys
 import threading
 
 scenario = runpy.run_path(sys.argv[1])
-handler = scenario["make_vapord_handler"](scenario["ScenarioState"]("active-workspace"))
+state = scenario["ScenarioState"]("active-workspace")
+handler = scenario["make_vapord_handler"](state)
 
 
 class Handler(handler):
@@ -22,6 +23,8 @@ class Handler(handler):
 
 
 class Relay(Handler):
+    launch_read = threading.Event()
+
     def do_GET(self):
         if self.headers.get("Authorization") != "Bearer fixture-only":
             self.send_json({"error": "unauthorized"}, status=401)
@@ -30,7 +33,24 @@ class Relay(Handler):
             self.send_json({"error": "invalid relay prefix"}, status=404)
             return
         self.path = self.path.removeprefix("/api/relay")
+        if self.path == "/v1/tasks" and self.launch_read.is_set():
+            self.send_json({"error": "unauthorized"}, status=401)
+            return
         super().do_GET()
+
+    def do_POST(self):
+        body = self.read_json_body()
+        if self.headers.get("Authorization") != "Bearer fixture-only" or self.path != "/api/relay/v1/dispatch":
+            self.send_json({"error": "unexpected request"}, status=400)
+        elif body == {"prompt": "refuse", "host_id": "desk"}:
+            self.send_json({"error": "unauthorized"}, status=401)
+        elif body == {"prompt": "launch", "host_id": "desk"} and not self.launch_read.is_set():
+            # The host has the complete launch. Trigger a monitor read while withholding its reply.
+            self.launch_read.set()
+            state.broadcast({"type": "snapshot", **state.snapshot_dict()})
+            self.rfile.read(1)  # The SDK closes the in-flight request on revocation.
+        else:
+            self.send_json({"error": "unexpected launch"}, status=400)
 
 
 class TCPServer(ThreadingHTTPServer):

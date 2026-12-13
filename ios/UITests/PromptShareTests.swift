@@ -58,7 +58,7 @@ final class PromptShareTests: XCTestCase {
         let save = app.buttons["vapor.share.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10), app.debugDescription)
         capture("ios-share-extension")
-        XCTAssertGreaterThanOrEqual(save.frame.height, 44)
+        assertTapTarget(save)
         XCTAssertGreaterThan(save.frame.midY, app.frame.midY, "Save \(save.frame), screen \(app.frame)")
         save.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
@@ -68,6 +68,9 @@ final class PromptShareTests: XCTestCase {
         compose.tap()
         let add = app.buttons["vapor.share.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
+        let disclosure = app.staticTexts["Record keeps the mic on when you switch apps or lock the screen."]
+        XCTAssertTrue(disclosure.exists)
+        let reviewHeight = disclosure.frame.height
         capture("ios-share-review")
         add.tap()
         let combined = "original writing\n\nhttps://example.test/" + id
@@ -78,6 +81,9 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, combined)
         XCTAssertFalse(add.exists)
+        XCTAssertTrue(disclosure.exists)
+        XCTAssertEqual(reviewHeight, disclosure.frame.height, accuracy: 0.5,
+                       "Reviewing a link must leave room for the full recording disclosure.")
         capture("ios-share-restored")
     }
 

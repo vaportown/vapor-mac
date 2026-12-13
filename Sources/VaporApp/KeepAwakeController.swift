@@ -79,7 +79,7 @@ final class KeepAwakeController {
         if isKeepUnlockedUnavailable {
             return "macOS could not keep the display on. Turn Keep unlocked off and on to retry."
         }
-        return "Keep the display on and prevent the lock screen while Keep awake is on."
+        return "Keep the display on while this Mac is idle. Your Mac can lock for other reasons."
     }
 
     private func updateAssertion() {

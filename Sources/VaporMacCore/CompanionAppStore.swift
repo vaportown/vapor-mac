@@ -6,12 +6,128 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// One billing request at a time per pairing. A relay denial, a new
+/// pairing, or leaving the foreground invalidates outstanding replies.
+/// spec[impl ui.empty.next-action]
+public struct CompanionAccessCheck: Sendable {
+    public enum Phase: Equatable, Sendable { case idle, checking, denied, unavailable }
+    public enum Action: Equatable, Sendable { case deny, reconnect, keepConnection }
+    public enum Plan: String, Sendable {
+        case checking = "Checking…"
+        case unavailable = "Unavailable"
+        case free = "Free"
+        case pro = "Vapor Pro"
+        case inactive = "Vapor Pro inactive"
+    }
+    public private(set) var phase: Phase = .idle
+    private var request: UUID?
+    private var pushRequest: UUID?
+
+    public init() {}
+
+    /// A missing check is not evidence of a free plan. A relay denial
+    /// also supersedes a previously active subscription.
+    public func plan(_ status: CloudBillingStatus?, blocked: Bool) -> Plan {
+        if phase == .checking { return .checking }
+        guard phase != .unavailable, let status else { return .unavailable }
+        if status.plan == "free" { return .free }
+        if status.plan == "pro", !status.active { return .inactive }
+        return status.isPro && !blocked && phase != .denied ? .pro : .unavailable
+    }
+
+    /// Foreground refresh and APNs can register the same device token concurrently.
+    /// Only the latest reply in this access visit can update the device or deny access.
+    public mutating func beginPushRegistration() -> UUID {
+        let id = UUID()
+        pushRequest = id
+        return id
+    }
+
+    public mutating func finishPushRegistration(_ id: UUID) -> Bool {
+        guard pushRequest == id else { return false }
+        pushRequest = nil
+        return true
+    }
+
+    public mutating func begin() -> UUID? {
+        guard request == nil else { return nil }
+        request = UUID()
+        phase = .checking
+        return request
+    }
+
+    public mutating func finish(_ id: UUID, status: CloudBillingStatus, blocked: Bool) -> Action? {
+        guard id == request else { return nil }
+        guard status.isPro else {
+            deny()
+            return .deny
+        }
+        request = nil
+        pushRequest = nil
+        phase = .idle
+        return blocked ? .reconnect : .keepConnection
+    }
+
+    public mutating func deny() {
+        request = nil
+        pushRequest = nil
+        phase = .denied
+    }
+
+    public mutating func fail(_ id: UUID) -> Bool {
+        guard id == request else { return false }
+        request = nil
+        phase = .unavailable
+        return true
+    }
+}
+
+/// Keep saved Macs available for browsing. Sending and quota actions
+/// require a current list and an unambiguous destination.
+public struct CompanionMacChoices: Sendable {
+    public let hosts: [HostSummary]
+    public let isCurrent: Bool
+    public let hasAmbiguity: Bool
+    private let selectedHostId: String?
+
+    public init(_ state: PoolState) {
+        isCurrent = state.hasCurrentHosts
+        selectedHostId = state.selectedHostId
+        var seen = Set<String>(), duplicates = Set<String>()
+        for host in state.hosts where host.hostId.isEmpty || !seen.insert(host.identityKey).inserted {
+            duplicates.insert(host.identityKey)
+        }
+        hasAmbiguity = !duplicates.isEmpty
+        hosts = duplicates.isEmpty ? state.hosts : state.hosts.filter { !duplicates.contains($0.identityKey) }
+    }
+
+    public func host(_ id: String?) -> HostSummary? {
+        guard let id else { return nil }
+        return hosts.first { SessionIdentity.same($0.hostId, id) }
+    }
+
+    public func permits(_ id: String?) -> Bool {
+        guard isCurrent else { return false }
+        if let id { return host(id)?.online == true }
+        return !hasAmbiguity && hosts.contains(where: \.online)
+    }
+
+    /// Saved names can keep an interrupted editor in place while the relay reconnects.
+    /// Only a fresh list can authorize a read or an interview on the selected Mac.
+    public var permitsMissions: Bool { permits(selectedHostId) }
+
+    public func permitsMissionSession(_ id: String?) -> Bool {
+        guard let id, selectedHostId == nil || SessionIdentity.same(selectedHostId, id) else { return false }
+        return permitsMissions && permits(id)
+    }
+}
+
 /// A missing snapshot says nothing about how many Macs or sessions a person has.
 /// Only offer to start work after seeing an online Mac in the selected scope.
 /// spec[impl ui.empty.next-action]
 public enum CompanionListPlaceholder: Equatable, Sendable {
     public enum List: CaseIterable, Sendable { case sessions, pool, hosts }
-    case accessRequired, disconnected, syncing, unpaired
+    case accessRequired, disconnected, syncing, unpaired, ambiguousMacs
     case offline(canSwitch: Bool)
     case archived, emptySessions, emptyPool
 
@@ -22,10 +138,14 @@ public enum CompanionListPlaceholder: Equatable, Sendable {
         case .connecting, .reconnecting, .connected(false): self = .syncing; return
         case .connected(true): break
         }
-        guard !state.hosts.isEmpty, list != .hosts else { self = .unpaired; return }
+        guard state.hasCurrentHosts else { self = .syncing; return }
+        guard !state.hosts.isEmpty else { self = .unpaired; return }
         if list == .sessions && hasArchive { self = .archived; return }
-        guard Self.hasOnlineMac(state: state, selectedHostId: state.selectedHostId) else {
-            self = .offline(canSwitch: state.hosts.contains(where: \.online))
+        let choices = CompanionMacChoices(state)
+        if choices.hasAmbiguity && choices.host(state.selectedHostId) == nil { self = .ambiguousMacs; return }
+        guard list != .hosts else { self = .unpaired; return }
+        guard choices.permits(state.selectedHostId) else {
+            self = .offline(canSwitch: choices.hosts.contains(where: \.online))
             return
         }
         self = list == .sessions ? .emptySessions : .emptyPool
@@ -34,15 +154,115 @@ public enum CompanionListPlaceholder: Equatable, Sendable {
     /// Restored hosts can say online while the relay reconnects. A
     /// different online Mac cannot stand in for the one the person chose.
     public static func hasOnlineMac(state: PoolState, selectedHostId: String?) -> Bool {
-        guard case .connected(true) = state.connection, !state.subscriptionRequired else { return false }
-        return state.hosts.contains {
-            $0.online && (selectedHostId == nil || SessionIdentity.same(selectedHostId, $0.hostId))
+        CompanionMacChoices(state).permits(selectedHostId)
+    }
+}
+
+/// Keep the destination and the visit that authorized a launch together.
+/// A confirmed send can retire its draft even when the session list has changed.
+/// spec[impl ui.action.primary]
+public struct CompanionLaunchTarget: Sendable {
+    public let host: String?
+    private let visit: UUID
+
+    public init?(host: String?, state: PoolState, visit: UUID) {
+        self.host = host ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+        self.visit = visit
+        guard current(in: state, visit: visit) else { return nil }
+    }
+
+    public func current(in state: PoolState, visit: UUID) -> Bool {
+        self.visit == visit && CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: host)
+    }
+
+    /// With automatic placement, a hostless reply must wait for the relay's session list.
+    public func publish(_ reply: DispatchResponse, to state: inout PoolState, visit: UUID, nowSecs: UInt64) {
+        guard current(in: state, visit: visit), let destination = host ?? reply.task.hostId,
+              state.uniqueHost(destination)?.online == true,
+              reply.confirmsLaunch(on: destination, allowMissingHost: host != nil) else { return }
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(reply.task), nowSecs: nowSecs, hostId: destination)
+    }
+}
+
+/// An iPhone talks to a relay. A hostless account cannot identify which
+/// Mac should receive a command, even when only one Mac is online.
+/// spec[impl ui.action.primary]
+public struct CompanionAccountTarget: Sendable {
+    public enum Action: Sendable { case hold, unhold, claimReset }
+
+    public let host: String
+    private let row: AccountRecord
+    private let selection: String?
+    private let visit: UUID
+
+    public init?(_ row: AccountRecord, state: PoolState, visit: UUID) {
+        guard !row.id.isEmpty, let host = row.hostId ?? row.pinnedHost, !host.isEmpty else { return nil }
+        self.host = host
+        self.row = row
+        self.selection = state.selectedHostId
+        self.visit = visit
+        guard current(in: state, visit: visit) != nil else { return nil }
+    }
+
+    public func current(in state: PoolState, visit: UUID) -> AccountRecord? {
+        guard visit == self.visit, SessionIdentity.same(selection, state.selectedHostId),
+              selection == nil || SessionIdentity.same(selection, host),
+              state.uniqueHost(host)?.online == true else { return nil }
+        var rows = state.accounts.lazy.filter {
+            SessionIdentity.same($0.id, row.id) && SessionIdentity.same($0.hostId ?? $0.pinnedHost, host)
+        }.makeIterator()
+        guard let account = rows.next(), rows.next() == nil, account.provider == row.provider,
+              SessionIdentity.same(account.provider.rawValue, row.provider.rawValue),
+              SessionIdentity.same(account.hostId, row.hostId),
+              SessionIdentity.same(account.pinnedHost, row.pinnedHost),
+              SessionIdentity.same(account.configDir, row.configDir) else { return nil }
+        return account
+    }
+}
+
+/// An HTTP fallback can supply a complete list while the socket is down.
+/// A later row or catalog update can amend that list, never change its date.
+/// spec[impl ui.empty.next-action]
+public struct CompanionSessionSaves: Sendable {
+    public private(set) var receivedTasks = false
+    private var listAt: UInt64?
+
+    public init() {}
+
+    public mutating func resetConnection() { listAt = nil }
+
+    public mutating func confirmedAt(for change: SurfaceFrame.Change, update: SurfaceUpdate, now: UInt64) -> UInt64? {
+        switch change {
+        case .connecting, .connected, .reconnecting, .stopped: resetConnection()
+        default: break
         }
+        if update.needsBaseline { resetConnection(); return nil }
+        // Even a single event supersedes a pending disk read. It cannot
+        // certify other rows that came from disk or a previous connection.
+        if update.confirmedTasks { receivedTasks = true }
+        if update.loadedSessionList { listAt = now }
+        return update.confirmedTasks || update.confirmedCatalog ? listAt : nil
     }
 }
 
 /// Relay errors and device pairing use the same neutral copy on every storefront.
 public enum CompanionStorePolicy {
+    public enum AccessFailure: Equatable, Sendable {
+        case ignore, expirePairing, restrict(URL?), report
+    }
+
+    /// A late reply belongs to the visit that made the request. A Mac can refuse a
+    /// single operation with 403 without revoking this device's pairing.
+    public static func accessFailure(_ error: Error, current: Bool, relayConnection: Bool) -> AccessFailure {
+        guard current else { return .ignore }
+        switch error {
+        case VaporClientError.unauthorized: return .expirePairing
+        case VaporClientError.httpError(statusCode: 403, _) where relayConnection: return .expirePairing
+        case VaporClientError.subscriptionRequired(let url, _): return .restrict(url)
+        default: return .report
+        }
+    }
+
     /// Shown when the signed-in account has no Cloud Relay.
     public static let noAccessMessage = "This vapor.town account doesn't include Cloud Relay."
     /// Shown under the sign-in button. It names no plan, price, or place to buy.

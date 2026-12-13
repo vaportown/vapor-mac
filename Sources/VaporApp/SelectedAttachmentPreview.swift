@@ -7,6 +7,7 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 import VaporMacCore
+import VaporPDFWire
 import VaporUI
 
 /// Reads only an explicitly attached local file, through one descriptor from the revision check through the read.
@@ -30,7 +31,7 @@ enum SelectedAttachmentPreview {
     }
 
     static func read(_ attachment: ComposerAttachment, details: Bool = false, pdfSize: SelectedPDFPreview.Size = .compact,
-                     pdfExecutable: URL? = Bundle.main.executableURL) -> Self {
+                     pdfExecutable: PDFRenderer? = nil) -> Self {
         if attachment.kind == .folder { return .unavailable("Choose a file inside this folder to preview it.") }
         guard let expected = attachment.fileRevision else { return .unavailable("Choose this file again to preview it.") }
         let descriptor = open(attachment.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
@@ -51,7 +52,7 @@ enum SelectedAttachmentPreview {
             var prefix = [UInt8](repeating: 0, count: 5)
             let hasSignature = pread(descriptor, &prefix, prefix.count, 0) == prefix.count && prefix.elementsEqual("%PDF-".utf8)
             if declaredPDF || hasSignature {
-                let image = if hasSignature, expected.bytes <= SelectedPDFPreview.byteLimit, let pdfExecutable {
+                let image = if hasSignature, expected.bytes <= SelectedPDFPreview.byteLimit {
                     SelectedPDFPreview.read(handle: handle, size: pdfSize, executable: pdfExecutable)
                 } else { nil as CGImage? }
                 guard fstat(descriptor, &info) == 0, revision(info) == expected, revision(at: attachment.path) == expected else {
@@ -170,7 +171,7 @@ struct SelectedAttachmentSheet: View {
     var back: (() -> Void)? = nil
     var remove: (() -> Void)? = nil
     let close: () -> Void
-    var pdfExecutable: URL? = Bundle.main.executableURL
+    var pdfExecutable: PDFRenderer? = nil
     @State private var pdfSize: SelectedPDFPreview.Size = .compact
     private struct Request: Equatable {
         let file: ComposerAttachment

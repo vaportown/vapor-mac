@@ -63,12 +63,15 @@ struct NeedsYouForms: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Needs You").font(VaporFont.bold(18))
+                if selected == nil {
+                    Text("Needs you").font(VaporFont.bold(18))
+                } else {
+                    Button("All requests") { selected = nil; clear() }
+                }
                 Spacer()
                 Button("Done") { dismiss() }
             }.vaporPageMargin(.compact)
             if let selected {
-                Button("All requests") { self.selected = nil; clear() }.vaporPageMargin(.compact)
                 NotificationFormView(access: access, notificationID: selected)
             } else if let listed {
                 if listed.items.isEmpty { Text("No open requests on this page.").vaporPageMargin(.compact) }
@@ -81,7 +84,11 @@ struct NeedsYouForms: View {
                                     if let mission = item.mission_id { Text("Mission " + mission).font(VaporFont.regular(11)) }
                                     else if let session = item.session_id { Text(session).font(VaporFont.regular(11)) }
                                 }
-                            }.accessibilityIdentifier("notification-row-" + item.id)
+                                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityIdentifier("notification-row-" + item.id)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin(.compact)
                 }
@@ -98,6 +105,8 @@ struct NeedsYouForms: View {
             }
         }.padding(.vertical, VaporPageMargin.compact.rawValue).frame(minWidth: 280, idealWidth: 440, minHeight: 220, idealHeight: 430)
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
+        .font(VaporFont.regular(13))
+        .buttonStyle(VaporActionButtonStyle())
         .task(id: refresh) {
             guard scene != .background, selected == nil, let list = access.list else { return }
             let key = refresh

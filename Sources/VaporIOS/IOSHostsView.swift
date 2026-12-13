@@ -9,22 +9,26 @@ struct IOSHostsView: View {
     let store: IOSPoolStore
 
     var body: some View {
+        let choices = store.macChoices
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "Connected Macs", cancelTitle: "Back", onCancel: { store.selectedTab = .settings }) { EmptyView() }
+            IOSSheetHeader(title: "Connected Macs", cancelTitle: "Back", onCancel: { store.navigate(.tab(.settings)) }) { EmptyView() }
             VStack(spacing: 0) {
-                if store.state.hosts.isEmpty {
+                if choices.hosts.isEmpty {
                     IOSListPlaceholder(store: store, state: .init(state: store.state, list: .hosts))
                 } else {
                     VaporSmoothScrollView {
                         VStack(alignment: .leading, spacing: 0) {
-                            ForEach(store.state.hosts) { host in
+                            ForEach(choices.hosts, id: \.identityKey) { host in
+                                let selected = SessionIdentity.same(host.hostId, store.state.selectedHostId)
                                 Button {
-                                    store.selectHost(host.hostId)
-                                    store.selectedTab = .tasks
+                                    store.showSessions(on: host)
                                 } label: {
-                                    hostRow(host)
+                                    hostRow(host, current: choices.isCurrent, selected: selected)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityIdentifier("ios.host." + host.identityKey)
+                                .accessibilityAddTraits(selected ? .isSelected : [])
+                                .accessibilityHint("Show sessions on this Mac.")
                                 VaporHairline(subtle: true)
                             }
                         }.padding(IOSMetric.gutter)
@@ -40,22 +44,25 @@ struct IOSHostsView: View {
         .background(VaporTheme.panelBg)
     }
 
-    private func hostRow(_ host: HostSummary) -> some View {
-        HStack(spacing: 12) {
+    private func hostRow(_ host: HostSummary, current: Bool, selected: Bool) -> some View {
+        let online = current && host.online
+        return HStack(spacing: 12) {
             ZStack {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(VaporTheme.fieldBg)
                     .frame(width: 34, height: 34)
                 Image(systemName: "desktopcomputer")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(host.online ? VaporTheme.ink : VaporTheme.inkSubtle)
+                    .foregroundStyle(online ? VaporTheme.ink : VaporTheme.inkSubtle)
             }
 
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(host.online ? VaporTheme.ok : VaporTheme.inactiveInk)
-                        .frame(width: 7, height: 7)
+                    if current {
+                        Circle()
+                            .fill(online ? VaporTheme.ok : VaporTheme.inactiveInk)
+                            .frame(width: 7, height: 7)
+                    }
                     Text(host.name)
                         .font(IOSType.headline)
                         .foregroundStyle(VaporTheme.ink)
@@ -67,10 +74,17 @@ struct IOSHostsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            Text(host.online ? "Online" : VaporTheme.relativeTime(since: host.lastSeenSecs, nowSecs: store.nowSecs))
-                .font(IOSType.meta)
-                .monospacedDigit()
-                .foregroundStyle(host.online ? VaporTheme.ok : VaporTheme.inkMuted)
+            if selected {
+                VaporGlyphIcon(glyph: .check, size: 12).foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
+            }
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(!current ? "Saved" : (online ? "Online" : "Offline"))
+                if current && !online && host.lastSeenSecs > 0 {
+                    Text(VaporTheme.relativeTime(since: host.lastSeenSecs, nowSecs: store.nowSecs)).monospacedDigit()
+                }
+            }
+            .font(IOSType.meta)
+            .foregroundStyle(online ? VaporTheme.ok : VaporTheme.inkMuted)
         }
         .padding(.vertical, 10)
         .frame(minHeight: IOSMetric.touch)

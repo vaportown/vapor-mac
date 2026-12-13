@@ -51,6 +51,13 @@ final class SessionBrowserTests: XCTestCase {
         }
         XCTAssertEqual(SessionFacts.distinctPrompt(longer, title: SessionDisplay(longer).title), longer.prompt)
         XCTAssertEqual(SessionFacts.distinctPrompt(named, title: "Reconnect after a timeout"), named.prompt)
+        let source = "    **Cafe\u{301}**\n\n- item \n"
+        let code = task("code", prompt: source)
+        XCTAssertTrue(SessionFacts.hasPrompt(code))
+        XCTAssertFalse(SessionFacts.hasPrompt(task("blank", prompt: "  \t\n")))
+        let shown = SessionFacts.distinctPrompt(code, title: source.precomposedStringWithCanonicalMapping)
+        XCTAssertTrue(shown?.utf8.elementsEqual(source.utf8) == true)
+        XCTAssertTrue(ComposerPrompt.aimed(code.prompt, at: "app").utf8.elementsEqual(("@app " + source).utf8))
     }
 
     func testRexActionsRequireAPaneOrSessionAndIgnoreAnOrphanWindow() {

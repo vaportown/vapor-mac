@@ -160,7 +160,7 @@ struct SetupServiceActions: View {
 
     var body: some View {
         if !store.usesManagedHostEndpoint {
-            Button("Reconnect") { store.reconnect() }
+            Button("Reconnect") { store.retryTransport() }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 .accessibilityIdentifier("vapor.setup.reconnect")
         } else if store.localDaemonPath != nil {
@@ -170,7 +170,7 @@ struct SetupServiceActions: View {
         } else {
             Button("Install in Terminal") { store.installLocalDaemon() }
                 .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-            Button("Recheck") { store.reconnect() }
+            Button("Recheck") { store.retryTransport() }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         }
     }

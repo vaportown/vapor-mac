@@ -70,7 +70,7 @@ struct SpeechControlButton: View {
                 if control.phase == .failed, VaporFontRegistry.isRegularAvailable {
                     VaporGlyphIcon(glyph: .warning, size: 14)
                 } else {
-                    VaporActionLabel(.dictate, at: .compactToolbar).content(iconSize: 14)
+                    VaporGlyphIcon(glyph: .mic, size: VaporFontRegistry.isRegularAvailable ? 22 : 17)
                 }
             }
                 .font(VaporFont.regular(11))
@@ -86,7 +86,6 @@ struct SpeechControlButton: View {
         .buttonStyle(.plain)
         .disabled(!isEnabled || control.phase == .processing)
         .onHover { isHovered = $0 }
-        .help(SpeechControlWords.idleTooltip)
         .modifier(SpeechAccessibility(control: control, now: now))
     }
 
@@ -103,7 +102,7 @@ struct SpeechControlButton: View {
                         .trim(from: 0, to: CGFloat(min(1, max(0.04, level))))
                         .stroke(VaporTheme.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    VaporGlyphIcon(glyph: .pause, size: 11)
+                    VaporGlyphIcon(glyph: .pause, size: 22)
                         .foregroundStyle(VaporTheme.ink)
                 }
                 .frame(width: Self.diameter - 6, height: Self.diameter - 6)
@@ -125,7 +124,7 @@ struct SpeechControlButton: View {
     private func starting(at now: Date) -> some View {
         Button(action: onPress) {
             HStack(spacing: 6) {
-                VaporGlyphIcon(glyph: .mic, size: 13)
+                VaporGlyphIcon(glyph: .mic, size: 22)
                 Text(SpeechControlWords.starting)
                     .font(VaporFont.regular(11.5))
             }
@@ -162,7 +161,7 @@ struct SpeechControlButton: View {
                 .foregroundStyle(VaporTheme.inkMuted)
                 .accessibilityHidden(true)
             Button(action: onFinish) {
-                VaporGlyphIcon(glyph: .check, size: 13)
+                VaporGlyphIcon(glyph: .check, size: 22)
                     .foregroundStyle(VaporTheme.inkMuted)
                     .frame(width: 24, height: 24)
                     .contentShape(Rectangle())

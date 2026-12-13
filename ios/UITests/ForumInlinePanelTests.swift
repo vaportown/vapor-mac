@@ -12,7 +12,7 @@ final class ForumInlinePanelTests: XCTestCase {
         app.launch()
         let toggle = app.buttons["vapor.forum.inlinePanel.source"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-        XCTAssertGreaterThanOrEqual(toggle.frame.height, 44)
+        assertTapTarget(toggle)
         XCTAssertTrue(app.staticTexts["Passed"].exists)
         let card = XCTAttachment(screenshot: app.screenshot())
         card.name = "forum-native-panel"

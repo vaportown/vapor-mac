@@ -57,15 +57,16 @@ struct SavedFuelPoints: View {
                 Text("Saved Fuel points").font(VaporFont.bold(18))
                 Spacer()
                 Button("Done") { dismiss() }
-            }
-            Text(project).foregroundStyle(VaporTheme.secondaryInk)
+            }.vaporPageMargin()
+            Text(project).foregroundStyle(VaporTheme.secondaryInk).vaporPageMargin()
             TextField("Find a saved point or comment", text: $query)
                 .onChange(of: query) { _, _ in before = nil; reload() }
-            if removalUnconfirmed { Text("Could not confirm removal. Check the current list.") }
+                .vaporPageMargin()
+            if removalUnconfirmed { Text("Could not confirm removal. Check the current list.").vaporPageMargin() }
             if let page = selection.page {
                 // spec[impl field.browse.per-host]
                 // The host filters each batch separately. Later pages can contain matches.
-                if page.items.isEmpty { Text("No matching Fuel points on this page.") }
+                if page.items.isEmpty { Text("No matching Fuel points on this page.").vaporPageMargin() }
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(page.items) { point in
@@ -78,26 +79,27 @@ struct SavedFuelPoints: View {
                                 Button("Forget point…") { removalUnconfirmed = false; selection.review(point.id) }
                             }
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
                 }
                 if let point = selection.selected {
-                    Text("Forget this saved Fuel point?").font(VaporFont.bold(14))
-                    Text(project + " · " + point.interval + " UTC · " + point.quantity)
+                    Text("Forget this saved Fuel point?").font(VaporFont.bold(14)).vaporPageMargin()
+                    Text(project + " · " + point.interval + " UTC · " + point.quantity).vaporPageMargin()
                     HStack {
                         Button("Cancel") { selection.review(nil) }
                         Button("Forget point", role: .destructive, action: removeReviewedPoint)
                             .buttonStyle(VaporActionButtonStyle(variant: .destructive, compact: true))
                             .disabled(removing).accessibilityIdentifier("saved-fuel-confirm-forget")
-                    }
+                    }.vaporPageMargin()
                 }
                 HStack {
                     if before != nil { Button("First page") { before = nil; reload() } }
                     if let next = page.next_before { Button("More points") { before = next; reload() } }
-                }
-            } else { Text(unavailable ? "Saved Fuel points unavailable." : "Reading saved points…") }
+                }.vaporPageMargin()
+            } else { Text(unavailable ? "Saved Fuel points unavailable." : "Reading saved points…").vaporPageMargin() }
         }
         .buttonStyle(VaporActionButtonStyle(compact: true))
-        .padding(16).frame(minWidth: 300, idealWidth: 480, minHeight: 210, idealHeight: 480)
+        .padding(.vertical, VaporPageMargin.regular.rawValue)
+        .frame(minWidth: 300, idealWidth: 480, minHeight: 210, idealHeight: 480)
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
         .task(id: refresh) {
             guard scene != .background, query.utf8.count <= 256 else { selection.replace(with: nil); unavailable = true; return }

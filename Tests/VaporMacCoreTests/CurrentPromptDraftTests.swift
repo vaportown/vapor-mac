@@ -7,6 +7,209 @@ import XCTest
 @MainActor
 // The Linux XCTest discovery thunk can send this stateless case to its main-actor tests.
 final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
+    // spec[verify compose.draft.recover] spec[verify compose.send.observed-revision]
+    func testAChangedSessionsFilterCannotRedirectTheDraft() async throws {
+        let draft = CurrentPromptDraft()
+        draft.prepareDestination(host: "A")
+        draft.edit(text: "Keep this prompt")
+        draft.setDestination(host: "A", project: "Flight")
+        let visit = draft.revision
+        // A push for another Mac closed the sheet. Reopening should reuse this document.
+        draft.prepareDestination(host: "B")
+        XCTAssertEqual(draft.body.destination?.host, "A")
+        XCTAssertEqual(draft.body.destination?.project, "Flight")
+        XCTAssertEqual(draft.revision, visit)
+        draft.setDestination(host: nil, project: nil)
+        draft.prepareDestination(host: "B")
+        XCTAssertNotNil(draft.body.destination, "Auto is a choice.")
+        XCTAssertNil(draft.body.destination?.host)
+        XCTAssertFalse(draft.consume(revision: visit))
+        draft.setDestination(host: "B", project: "Next")
+        XCTAssertEqual(draft.body.text, "Keep this prompt")
+        draft.edit(text: "")
+        draft.prepareDestination(host: "A")
+        XCTAssertEqual(draft.body.destination?.host, "A")
+        XCTAssertNil(draft.body.destination?.project)
+        draft.recoverClearedDraft()
+        XCTAssertEqual(draft.body.destination?.host, "B")
+        XCTAssertEqual(draft.body.destination?.project, "Next")
+        XCTAssertTrue(draft.consume(revision: draft.revision))
+        XCTAssertNil(draft.body.destination)
+        draft.prepareDestination(host: "C")
+        XCTAssertEqual(draft.body.destination?.host, "C")
+        XCTAssertNil(draft.body.destination?.project)
+    }
+
+    func testAPrunedHistoryReceiptCannotReplaceTheChoiceOnABlankDraft() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let draft = CurrentPromptDraft(file: file, writeLimit: 100)
+        draft.prepareDestination(host: "A")
+        XCTAssertTrue(draft.flush())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        for text in ["First", "Second"] {
+            draft.edit(text: text)
+            draft.edit(text: "")
+        }
+        // The older save prunes First and completes while the new target has no writing.
+        draft.setDestination(host: "B", project: "Next")
+        XCTAssertTrue(draft.flush())
+        XCTAssertEqual(draft.body.destination?.host, "B")
+        XCTAssertEqual(draft.body.destination?.project, "Next")
+        draft.setDestination(host: "C", project: nil)
+        XCTAssertTrue(draft.flush())
+        XCTAssertEqual(draft.body.destination?.host, "C")
+        draft.recoverClearedDraft()
+        XCTAssertEqual(draft.body.text, "Second")
+        XCTAssertFalse(draft.hasClearedDraft)
+        XCTAssertEqual(draft.body.destination?.host, "A")
+    }
+
+    func testADraftWithoutADestinationRequiresAChoiceBeforeSending() async throws {
+        let data = Data(#"{"text":"Saved writing","attachments":[]}"#.utf8)
+        let body = try JSONDecoder().decode(PromptDraftBody.self, from: data)
+        XCTAssertNil(body.destination)
+        let draft = CurrentPromptDraft()
+        draft.edit(text: body.text)
+        draft.prepareDestination(host: "B")
+        XCTAssertNil(draft.body.destination)
+        draft.setDestination(host: "é", project: "café")
+        let first = draft.revision
+        draft.setDestination(host: "e\u{301}", project: "cafe\u{301}")
+        XCTAssertNotEqual(draft.revision, first)
+        let chosen = try XCTUnwrap(draft.body.destination)
+        XCTAssertTrue(SessionIdentity.same(chosen.host, "e\u{301}"))
+        XCTAssertTrue(SessionIdentity.same(chosen.project, "cafe\u{301}"))
+    }
+
+    #if canImport(CryptoKit)
+    func testAChosenDestinationReopensWithThePairedDraftAndSharedItem() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://example.test")!, token: "fixture")
+        let draft = CurrentPromptDraft(paired: mode, root: root)
+        draft.prepareDestination(host: "A")
+        draft.setDestination(host: "A", project: "Flight")
+        let inbox = PromptShareInbox(root: root.appendingPathComponent("shares"))
+        let id = try inbox.stage("Shared writing", kind: .text)
+        try PromptShareTransfer.append(id, from: inbox, to: draft)
+        let capture = try XCTUnwrap(ReviewedCapture(kind: .text, data: Data("attachment".utf8)))
+        draft.edit(capture: capture)
+        XCTAssertTrue(draft.flush())
+        let returned = CurrentPromptDraft(paired: mode, root: root)
+        returned.prepareDestination(host: "B")
+        XCTAssertEqual(returned.body.destination?.host, "A")
+        XCTAssertEqual(returned.body.destination?.project, "Flight")
+        XCTAssertEqual(returned.body.text, "Shared writing")
+        XCTAssertEqual(returned.body.capture, capture)
+        XCTAssertEqual(returned.shareDestination, draft.shareDestination)
+    }
+    #endif
+
+    // spec[verify writing.send.draft-only]
+    func testReplacingADocumentRejectsPendingInputAndKeepsTheOriginalDraft() async {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "Previous")
+        draft.edit(attachments: [ComposerAttachment(kind: .file, path: "/tmp/previous.txt")])
+        let previous = draft.body, initial = draft.editorState
+        let editor = UUID(), take = UUID()
+        draft.compositionChanged(editor, active: true)
+        XCTAssertFalse(draft.replaceDocument(text: "Different"))
+        draft.compositionChanged(editor, active: false)
+        draft.beginSpeech(take, at: nil)
+        XCTAssertFalse(draft.replaceDocument(text: "Different"))
+        draft.endSpeech(take)
+        XCTAssertEqual(draft.body, previous)
+        XCTAssertEqual(draft.editorState.documentID, initial.documentID)
+        XCTAssertTrue(draft.replaceDocument(text: "Different"))
+        XCTAssertNotEqual(draft.editorState.documentID, initial.documentID)
+        XCTAssertFalse(draft.restoreEditorState(initial, replacing: draft.editorState))
+        XCTAssertTrue(draft.body.attachments.isEmpty)
+        draft.recoverClearedDraft()
+        XCTAssertEqual(draft.body, previous)
+    }
+
+    func testRecentPromptsNeverReplacesAnUncommittedWord() async {
+        for sent in [false, true] {
+            let draft = CurrentPromptDraft()
+            draft.edit(text: "A previous prompt")
+            if sent {
+                XCTAssertTrue(draft.consume(revision: draft.revision))
+            } else {
+                draft.edit(text: "")
+            }
+            draft.edit(text: "Keep writing")
+            let editor = UUID(), before = draft.revision
+            draft.compositionChanged(editor, active: true)
+            if sent { draft.restoreSubmittedDraft() } else { draft.recoverClearedDraft() }
+            XCTAssertEqual(draft.body.text, "Keep writing")
+            XCTAssertEqual(draft.revision, before)
+            draft.compositionChanged(editor, active: false)
+            if sent { draft.restoreSubmittedDraft() } else { draft.recoverClearedDraft() }
+            XCTAssertEqual(draft.body.text, "A previous prompt")
+            draft.recoverClearedDraft()
+            XCTAssertEqual(draft.body.text, "Keep writing")
+        }
+    }
+
+    func testBrowsingIsReadOnlyAndUsingThePreviewKeepsTheCurrentWriting() async throws {
+        for kind in CurrentPromptDraft.Previous.allCases {
+            let draft = CurrentPromptDraft()
+            let file = ComposerAttachment(kind: .image, path: "/fixture/photo.png", displayName: "photo.png")
+            draft.edit(text: "  next\n\n")
+            draft.edit(attachments: [file])
+            if kind == .unsent {
+                draft.checkpointBeforeReplacement()
+                draft.edit(attachments: [])
+            } else {
+                XCTAssertTrue(draft.consume(revision: draft.revision))
+            }
+            draft.edit(text: "continue 👋")
+            let before = draft.revision
+            let preview = try XCTUnwrap(draft.previous(kind))
+            XCTAssertEqual(draft.revision, before)
+            XCTAssertEqual(draft.body.text, "continue 👋")
+            XCTAssertFalse(CurrentPromptDraft().use(preview))
+            XCTAssertTrue(draft.use(preview))
+            XCTAssertEqual(draft.body.text, "  next\n\n")
+            XCTAssertEqual(draft.body.attachments, [file])
+            XCTAssertEqual(draft.previous(.unsent)?.body.text, "continue 👋")
+            XCTAssertFalse(draft.use(preview))
+            XCTAssertFalse(draft.consume(revision: before))
+        }
+    }
+
+    func testClearingEquivalentSpellingsKeepsTheLastBytesAndFileReference() async throws {
+        let draft = CurrentPromptDraft()
+        let typed = ["é", "e\u{301}"]
+        for text in typed {
+            draft.edit(text: text)
+            draft.edit(text: "")
+            let preview = try XCTUnwrap(draft.previous(.unsent))
+            XCTAssertEqual(Array(preview.body.text.utf8), Array(text.utf8))
+        }
+        for name in typed {
+            let path = "/fixture/" + name
+            draft.edit(attachments: [ComposerAttachment(id: "file", kind: .file, path: path)])
+            draft.edit(attachments: [])
+            let preview = try XCTUnwrap(draft.previous(.unsent))
+            let actual = try XCTUnwrap(preview.body.attachments.first)
+            XCTAssertEqual(Array(actual.path.utf8), Array(path.utf8))
+        }
+    }
+
+    func testHistoryRejectsAChangedPreviewEvenIfTheUnicodeLooksIdentical() async throws {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "é")
+        XCTAssertTrue(draft.consume(revision: draft.revision))
+        let preview = try XCTUnwrap(draft.previous(.submitted))
+        draft.edit(text: "e\u{301}")
+        XCTAssertTrue(draft.consume(revision: draft.revision))
+        draft.edit(text: "work in progress")
+        XCTAssertFalse(draft.use(preview))
+        XCTAssertEqual(draft.body.text, "work in progress")
+    }
+
     func testRelaunchKeepsMarkdownAndReferencesAndEarlierWipes() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

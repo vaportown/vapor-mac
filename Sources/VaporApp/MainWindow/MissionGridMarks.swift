@@ -72,9 +72,15 @@ struct MissionGridMarks: Codable {
         let data: Data
         do { data = try Data(contentsOf: url) }
         catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError { return Self() }
-        let saved = try JSONDecoder().decode(Self.self, from: data)
+        var saved = try JSONDecoder().decode(Self.self, from: data)
         guard saved.version == 1, saved.marks.values.allSatisfy({ FractionalKey.isValid($0.gridKey) }) else {
             throw CocoaError(.fileReadCorruptFile)
+        }
+        for (subject, mark) in saved.marks where subject.hasPrefix("mission/") {
+            let key = MissionGridKey.placement(subject)
+            guard key != subject else { continue }
+            if saved.marks[key] == nil { saved.marks[key] = mark }
+            saved.marks.removeValue(forKey: subject)
         }
         return saved
     }

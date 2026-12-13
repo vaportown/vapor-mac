@@ -205,15 +205,41 @@ extension View {
     }
 }
 
+// The active pane owns this projection. A budget or status update can
+// rebuild its controls while the Workflow references stay unchanged.
+@MainActor
+final class WorkflowReferences {
+    let owner = UUID()
+    private var source: MarkdownSource?
+    private var links: [String] = []
+
+    func read(_ next: MarkdownSource, using resolve: (String) -> [String]) -> [String] {
+        if source != next {
+            source = next
+            links = resolve(next.text)
+        }
+        return links
+    }
+
+    func clear() {
+        source = nil
+        links = []
+    }
+}
+
 public struct PublicWorkflowLinks: View {
     @Environment(WorkflowNavigation.self) private var navigation: WorkflowNavigation?
-    @State private var owner = UUID()
-    private let links: [String]
+    @State private var references = WorkflowReferences()
 
-    public init(text: String) { links = PublicWorkflowSelection.links(in: text) }
+    // The SDK bounds references in bytes, including the surrounding text.
+    private let source: MarkdownSource
+
+    public init(text: String) { source = MarkdownSource(text: text) }
 
     public var body: some View {
         if let navigation {
+            let owner = references.owner
+            let links = references.read(source, using: PublicWorkflowSelection.links(in:))
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(links, id: \.self) { link in
                     Button {
@@ -231,7 +257,10 @@ public struct PublicWorkflowLinks: View {
                 }
             }
             .onChange(of: links) { _, links in navigation.reconcile(owner: owner, links: links) }
-            .onDisappear { navigation.reconcile(owner: owner, links: []) }
+            .onDisappear {
+                references.clear()
+                navigation.reconcile(owner: owner, links: [])
+            }
         }
     }
 }

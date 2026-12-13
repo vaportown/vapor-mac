@@ -10,106 +10,138 @@ import VaporUI
 /// and see every session as a cell.
 /// spec[impl ui.button.group-label]
 struct MainSidebarView: View {
-    @Bindable var store: PoolStore
-    @Bindable var model: MainWindowModel
+    let store: PoolStore
+    let model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
     var isCompact: Bool = false
-    let connected: Bool
-
+    let route: PoolStore.PromptRoute
+    let composerID: UUID
+    let needsSetup: Bool
+    let status: HarnessStatus?
+    let showsComposer: Bool
     @FocusState private var filterFocused: Bool
+    @State private var readingHeight: CGFloat?
+    @State private var dragStart: CGFloat?
+
+    private var history: Bool {
+        if case .reading = model.promptLayout { return showsComposer }
+        return false
+    }
+    private var writing: Bool { showsComposer && model.promptLayout != .grid }
 
     var body: some View {
         VStack(spacing: 0) {
             titleStrip
-            HStack(spacing: 16) {
-                Button("Missions") { model.request(.missions, store: store) }
-                .accessibilityIdentifier("vapor.main.missions")
-
-                Button("Session table") { model.request(.table, store: store) }
-                    .accessibilityIdentifier("vapor.main.sessionTable")
-                Spacer()
+            if showsComposer, let notice = store.notice {
+                MainNoticeBar(notice: notice) { store.dismissNotice() }
             }
-            .buttonStyle(.plain)
-            .font(VaporFont.regular(12))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
-            filterField
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
-            VaporHairline(subtle: true)
-
-            if connected {
-                sessionList
-            } else {
-                offlineNote
+            GeometryReader { geometry in
+                let height = geometry.size.height
+                let lower = historyHeight(in: height)
+                VStack(spacing: 0) {
+                    if showsComposer && (!model.showsArchive || model.pane == .newSession) {
+                        DispatchBar(store: store, overlayCoordinator: overlayCoordinator, style: .field,
+                                    expanded: writing, showingHistory: history, toggleHistory: toggleHistory,
+                                    toggleExpansion: toggleExpansion, composerID: composerID, displayedRoute: route)
+                            .frame(height: writing ? max(0, height - lower - 10) : nil)
+                            .padding(.bottom, 10)
+                    }
+                    if history {
+                        VStack(spacing: 0) {
+                            divider(height: height, lower: lower)
+                            VaporSmoothScrollView(keepsTopVisible: true) {
+                                ComposerHistoryHostView(store: store, menus: overlayCoordinator, close: toggleHistory)
+                                    .vaporPageMargin()
+                                    .padding(.bottom, 16)
+                            }
+                            .accessibilityIdentifier("vapor.prompt.reading")
+                        }
+                        .frame(height: lower)
+                    } else if !writing {
+                        if !route.connected {
+                            VaporSmoothScrollView {
+                                DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
+                            }
+                        } else {
+                            if showsComposer, needsSetup { noAccounts.padding(.horizontal, 12).padding(.bottom, 8) }
+                            VaporHairline(subtle: true)
+                            sessionList
+                        }
+                    }
+                }
+                .frame(width: geometry.size.width, height: height, alignment: .top)
             }
-
-            if !isCompact {
-                footer
-            }
+            if let status { footer(status) }
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(isCompact ? VaporTheme.panelBg : VaporTheme.footerBg)
     }
 
-    // MARK: - Title strip (shares the title bar with the window buttons)
+    private func toggleExpansion() {
+        model.request(.write(writing ? .grid : .expanded), store: store)
+    }
+
+    private func toggleHistory() {
+        model.request(.write(model.promptLayout.togglingHistory), store: store)
+    }
+
+    private func historyHeight(in height: CGFloat) -> CGFloat {
+        guard history else { return 0 }
+        return min(max(0, height - 176), max(136, readingHeight ?? (height * 0.55).rounded()))
+    }
+
+    private func divider(height: CGFloat, lower: CGFloat) -> some View {
+        Capsule()
+            .fill(VaporTheme.rule)
+            .frame(width: 44, height: 4)
+            .frame(maxWidth: .infinity, minHeight: 14)
+            .contentShape(Rectangle())
+            .onHover { inside in
+                if inside { NSCursor.resizeUpDown.set() } else { NSCursor.arrow.set() }
+            }
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { drag in
+                    let start = dragStart ?? lower
+                    dragStart = start
+                    readingHeight = min(height - 176, max(136, start - drag.translation.height))
+                }
+                .onEnded { _ in dragStart = nil })
+            .onTapGesture(count: 2) { readingHeight = nil }
+            .accessibilityElement()
+            .accessibilityLabel("Recent prompts height")
+            .accessibilityValue("\(Int(lower)) points")
+            .accessibilityAdjustableAction { direction in readingHeight = lower + (direction == .increment ? 30 : -30) }
+            .accessibilityIdentifier("vapor.prompt.divider")
+    }
+
+    // MARK: - Title strip
 
     private var titleStrip: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 10) {
             Spacer(minLength: model.windowButtonsInset)
-
             if model.showsArchive {
-                Button {
-                    model.request(.archive, store: store)
-                } label: {
-                    HStack(spacing: 4) {
-                        VaporGlyphIcon(glyph: .chevronLeft, size: 12)
-                        Text("Back")
-                            .font(VaporFont.regular(11.5))
-                    }
-                    .foregroundStyle(VaporTheme.ink)
-                    .padding(.horizontal, 7)
-                    .frame(height: 24)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(VaporTheme.tabActiveBg))
-                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                Button("Back to sessions") { model.request(.archive, store: store) }
+                    .accessibilityValue("\(archivedCount) archived")
+                    .accessibilityIdentifier("vapor.grid.archive.back")
+            } else if !writing {
+                if showsComposer {
+                    Button("Missions") { model.request(.missions, store: store) }
+                        .accessibilityIdentifier("vapor.main.missions")
+                } else {
+                    Button("New session") { model.request(.pane(.newSession), store: store) }
+                        .accessibilityIdentifier("vapor.main.new")
                 }
-                .buttonStyle(.plain)
-                .help(VaporShortcut.showArchived.labelling("Back to sessions"))
-                .accessibilityLabel("Back to sessions")
-                .accessibilityValue("\(archivedCount) archived")
-                .accessibilityIdentifier("vapor.grid.archive.back")
-            } else {
-                Button("Archived") { model.request(.archive, store: store) }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    .fixedSize()
-                    .help(VaporShortcut.showArchived.labelling("Show archived"))
-                    .accessibilityLabel("Show archived")
-                    .accessibilityIdentifier("vapor.grid.archive")
             }
-
-            Button {
-                model.request(.pane(.newSession), store: store)
-            } label: {
-                Text("New session")
-                    .font(VaporFont.regular(11.5))
-                    .foregroundStyle(model.pane == .newSession ? VaporTheme.ink : VaporTheme.ink.opacity(0.88))
-                    .padding(.horizontal, 8)
-                    .frame(height: 24)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(model.pane == .newSession ? VaporTheme.tabActiveBg : VaporTheme.fieldBg)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            if !writing && route.connected {
+                filterField
+                    .frame(maxWidth: 210)
+                    .help(VaporShortcut.filter.labelling("Filter sessions"))
             }
-            .buttonStyle(.plain)
-            .help(VaporShortcut.newSession.labelling("New session"))
-            .accessibilityIdentifier("vapor.main.new")
+            if isCompact { workspaceMenu }
         }
-        .padding(.trailing, 10)
+        .font(VaporFont.regular(12))
+        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+        .padding(.trailing, 12)
         .frame(height: model.titlebarHeight)
         .background(WindowDragArea())
     }
@@ -117,11 +149,13 @@ struct MainSidebarView: View {
     // MARK: - Filter
 
     private var filterField: some View {
-        HStack(spacing: 6) {
-            VaporGlyphIcon(glyph: .search, size: 12)
+        @Bindable var model = model
+        return HStack(spacing: 6) {
+            VaporGlyphIcon(glyph: .search, size: 16)
                 .foregroundStyle(filterFocused ? VaporTheme.ink : VaporTheme.inkSubtle)
 
-            TextField("Filter sessions", text: $model.filter)
+            TextField("Filter", text: $model.filter)
+                .accessibilityLabel("Filter sessions")
                 .textFieldStyle(.plain)
                 .font(VaporFont.regular(12))
                 .foregroundStyle(VaporTheme.ink)
@@ -132,22 +166,17 @@ struct MainSidebarView: View {
                 Button {
                     model.filter = ""
                 } label: {
-                    VaporGlyphIcon(glyph: .close, size: 11)
+                    VaporGlyphIcon(glyph: .close, size: 16)
                         .foregroundStyle(VaporTheme.inkMuted)
-                        .frame(width: 18, height: 18)
+                        .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help("Clear filter (Esc)")
                 .accessibilityLabel("Clear filter")
-            } else if !filterFocused {
-                VaporKeycapGroup(VaporShortcut.filter)
-                    .fixedSize()
-                    .opacity(0.7)
-                    .accessibilityHidden(true)
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.leading, 8)
         .frame(height: 28)
         .background(
             RoundedRectangle(cornerRadius: 6.5, style: .continuous)
@@ -189,25 +218,43 @@ struct MainSidebarView: View {
         store.state.filteredTasks.filter { store.marks.isArchived($0) }.count
     }
 
-    private var offlineNote: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(store.connectionSubtitle)
-                .font(VaporFont.regular(12))
-                .foregroundStyle(VaporTheme.inkMuted)
-            Text("Sessions appear here once Vapor is connected.")
-                .font(VaporFont.regular(11))
-                .foregroundStyle(VaporTheme.inkSubtle)
-                .fixedSize(horizontal: false, vertical: true)
+    private var noAccounts: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("No harnesses on this host")
+                    .font(VaporFont.regular(12.5))
+                    .foregroundStyle(VaporTheme.ink)
+                Text(store.connectionMode.isLocalLoopback
+                     ? "Find your Claude Code, Codex, and Antigravity logins on this Mac."
+                     : "Sync harnesses in Vapor on the Mac that runs your sessions.")
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            Button(store.connectionMode.isLocalLoopback ? "Sync harnesses" : "View harnesses") {
+                model.request(.settings(.accounts), store: store)
+                if store.connectionMode.isLocalLoopback {
+                    Task { await store.importLocalAccounts() }
+                }
+            }
+            .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+            .disabled(store.accountSyncOperation != nil || store.verifyingAccount != nil)
+            .accessibilityIdentifier("vapor.main.new.syncAccounts")
         }
         .padding(.horizontal, 14)
-        .padding(.top, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.vertical, 11)
+        .background(shape.fill(VaporTheme.fieldBg))
+        .overlay(shape.strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5))
     }
 
     // MARK: - Footer
 
-    private var footer: some View {
-        let status = footerStatus
+    private func footer(_ status: HarnessStatus) -> some View {
+#if DEBUG
+        let _ = SessionGridMeasurement.active?.recordHarnessStatus()
+#endif
         return VStack(spacing: 0) {
             VaporHairline(subtle: true)
 
@@ -217,7 +264,7 @@ struct MainSidebarView: View {
                 } label: {
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(store.statusDotColor)
+                            .fill(status.dot)
                             .frame(width: 6, height: 6)
                         ViewThatFits(in: .horizontal) {
                             Text(status.full).fixedSize()
@@ -228,7 +275,7 @@ struct MainSidebarView: View {
                         .lineLimit(1)
                     }
                     .padding(.horizontal, 6)
-                    .frame(height: 26)
+                    .frame(height: 28)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -239,53 +286,19 @@ struct MainSidebarView: View {
 
                 Spacer(minLength: 4)
 
-                Button {
-                    model.request(.pane(model.pane == .forum ? .sessions : .forum), store: store)
-                } label: {
-                    ZStack(alignment: .topTrailing) {
-                        VaporGlyphIcon(glyph: .forum, size: 14)
-                            .foregroundStyle(model.pane == .forum ? VaporTheme.ink : VaporTheme.inkMuted)
-                        if !store.forumSnapshot.unansweredOwnerQuestions.isEmpty {
-                            Circle()
-                                .fill(VaporTheme.warn)
-                                .frame(width: 5.5, height: 5.5)
-                                .offset(x: 3, y: -2)
-                        }
+                let count = store.forumSnapshot.unansweredOwnerQuestions.count
+                if count > 0 {
+                    Button(count == 1 ? "1 question" : "\(count) questions") {
+                        model.request(.pane(.forum), store: store)
                     }
+                    .font(VaporFont.regular(12))
+                    .foregroundStyle(VaporTheme.warn)
+                    .frame(minHeight: 28)
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("vapor.main.questions")
                 }
-                .buttonStyle(VaporToolButtonStyle())
-                .help(VaporShortcut.forum.labelling("Forum"))
-                .accessibilityLabel("Forum")
-                .accessibilityValue(VaporSurfaceTab.forum.badge(questions: store.forumSnapshot.unansweredOwnerQuestions.count).description)
-                .accessibilityAddTraits(model.pane == .forum ? .isSelected : [])
-                .accessibilityIdentifier("vapor.main.forum")
 
-                Button { model.request(.history, store: store) } label: {
-                    VaporGlyphIcon(glyph: .history, size: 14).frame(width: 26, height: 26)
-                }.buttonStyle(VaporToolButtonStyle()).help("Session history").accessibilityLabel("Session history")
-
-
-                Button {
-                    Task { await store.openVaporBrowser() }
-                } label: {
-                    VaporGlyphIcon(glyph: .globe, size: 14)
-                }
-                .buttonStyle(VaporToolButtonStyle())
-                .disabled(store.isOpeningBrowser)
-                .help(VaporShortcut.browser.labelling("Open VaporBrowser"))
-                .accessibilityLabel("Open VaporBrowser")
-                .accessibilityIdentifier("vapor.main.browser")
-
-                Button {
-                    model.request(.pane(model.pane == .settings ? .sessions : .settings), store: store)
-                } label: {
-                    VaporGlyphIcon(glyph: .gear, size: 14.5)
-                        .foregroundStyle(model.pane == .settings ? VaporTheme.ink : VaporTheme.inkMuted)
-                }
-                .buttonStyle(VaporToolButtonStyle())
-                .help(VaporShortcut.settings.labelling("Settings"))
-                .accessibilityLabel("Settings")
-                .accessibilityIdentifier("vapor.main.settings")
+                workspaceMenu
             }
             .padding(.leading, 8)
             .padding(.trailing, 6)
@@ -293,15 +306,64 @@ struct MainSidebarView: View {
         }
     }
 
-    /// Accounts in one line while connected; otherwise what the connection is doing. A
-    /// daemon that stopped answering requests in time is named here, since everything
-    /// that asks it to do work will be slow.
-    private var footerStatus: (full: String, readiness: String) {
-        guard store.isConnected, !store.isDaemonAnsweringSlowly else {
-            let subtitle = store.connectionSubtitle
-            return (subtitle, subtitle)
+    private var workspaceMenu: some View {
+        VaporMenuTrigger(id: "workspace", coordinator: overlayCoordinator, minWidth: 210, alignment: .trailing,
+                         accessibilityId: "vapor.main.workspace", items: workspaceItems) { _, _ in
+            HStack(spacing: 5) {
+                if !isCompact { Text("Workspace").font(VaporFont.regular(12)) }
+                VaporGlyphIcon(glyph: isCompact ? .ellipsis : .chevronDown, size: 18)
+            }
+            .padding(.horizontal, 6)
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
         }
-        return AccountsSummary.lines(accounts: store.state.filteredAccounts, mentionsReset: false)
+        .accessibilityLabel("Workspace")
+        .help("Workspace")
+    }
+
+    private func workspaceItems() -> [VaporMenuItem] {
+        var items = [
+            VaporMenuItem(id: "questions", title: "Forum", detail: VaporShortcut.forum.symbols, glyph: .forum,
+                          accessibilityId: "vapor.main.forum") { model.request(.pane(.forum), store: store) },
+            VaporMenuItem(id: "history", title: "Session history", glyph: .history) { model.request(.history, store: store) },
+            VaporMenuItem(id: "archive", title: model.showsArchive ? "Back to sessions" : "Archived",
+                          detail: VaporShortcut.showArchived.symbols, glyph: .archive, accessibilityId: "vapor.grid.archive") {
+                model.request(.archive, store: store)
+            },
+        ]
+        if !showsComposer || writing {
+            items.insert(VaporMenuItem(id: "missions", title: "Missions", accessibilityId: "vapor.main.missions") {
+                model.request(.missions, store: store)
+            }, at: 0)
+        }
+        if !store.isOpeningBrowser {
+            items.append(VaporMenuItem(id: "browser", title: "Vapor Browser", detail: VaporShortcut.browser.symbols,
+                                       glyph: .globe, isDividerBefore: true, accessibilityId: "vapor.main.browser") {
+                Task { await store.openVaporBrowser() }
+            })
+        }
+        items.append(VaporMenuItem(id: "settings", title: "Settings", detail: VaporShortcut.settings.symbols,
+                                   glyph: .gear, accessibilityId: "vapor.main.settings") {
+            model.request(.pane(.settings), store: store)
+        })
+        return items
+    }
+
+    /// Keep the grid header and prompt independent of unrelated session events.
+    struct HarnessStatus: Equatable {
+        let full: String
+        let readiness: String
+        let dot: Color
+
+        @MainActor init(store: PoolStore, accounts: [AccountRecord]) {
+            dot = store.statusDotColor
+            if store.isConnected, !store.isDaemonAnsweringSlowly {
+                (full, readiness) = AccountsSummary.lines(accounts: accounts, mentionsReset: false)
+            } else {
+                let subtitle = store.connectionSubtitle
+                (full, readiness) = (subtitle, subtitle)
+            }
+        }
     }
 }
 
@@ -396,16 +458,43 @@ enum SessionActions {
     static func reusePrompt(_ task: TaskRecord, store: PoolStore, model: MainWindowModel) {
         let known = store.state.filteredProjects.contains(where: { $0.name == task.project })
         let replacement = ComposerPrompt.aimed(task.prompt, at: known ? task.project : nil)
-        if !store.dispatchPrompt.utf8.elementsEqual(replacement.utf8) || !store.composerAttachments.isEmpty {
-            store.currentDraft.checkpointBeforeReplacement()
-            store.dispatchPrompt = replacement
-            store.composerAttachments = []
-        }
+        guard store.currentDraft.replaceDocument(text: replacement) else { return }
         store.selectedProvider = DispatchBar.providers.contains(task.provider) ? task.provider : nil
         model.showNewSession(store: store)
     }
 
     static func menuItems(task: TaskRecord, store: PoolStore, model: MainWindowModel) -> [VaporMenuItem] {
+        // An open menu keeps its original actions even when the detail behind it changes.
+        // A new headline may arrive. A different session, prompt, or folder revokes the menu.
+        let generation = store.connectionGeneration
+        let mode = store.connectionMode
+        let host = task.hostId ?? store.state.hosts.first?.hostId
+        func current() -> TaskRecord? {
+            guard generation == store.connectionGeneration, mode == store.connectionMode,
+                  store.sessionsLoaded, !store.state.subscriptionRequired,
+                  model.pane == .sessions, !model.sessionsCovered, !model.compactLayout || model.compactShowsDetail,
+                  SessionIdentity.same(model.panelSelection, task.hostIdentity) else { return nil }
+            if task.hostId == nil {
+                guard !mode.isCloudRelay, store.state.hosts.count <= 1,
+                      SessionIdentity.same(host, store.state.hosts.first?.hostId) else { return nil }
+            } else if mode.isCloudRelay || !store.state.hosts.isEmpty {
+                guard store.state.uniqueHost(host) != nil else { return nil }
+            }
+            guard let row = VaporSessionSlotProjection.actionTarget(task, in: store.state.filteredTasks,
+                                                                     selectedHost: store.state.selectedHostId),
+                  !store.pendingDispatches.hides(row), GridMenu.Target(task: row) == GridMenu.Target(task: task),
+                  row.cwd.utf8.elementsEqual(task.cwd.utf8) else { return nil }
+            return row
+        }
+        func request(_ perform: @escaping @MainActor (TaskRecord) async -> Void) -> @MainActor () -> Void {
+            {
+                guard current() != nil else { return }
+                Task {
+                    guard let row = current(), !mode.isCloudRelay || store.state.uniqueHost(host)?.online == true else { return }
+                    await perform(row)
+                }
+            }
+        }
         var items: [VaporMenuItem] = []
         if canOpenInRex(task) {
             items.append(VaporMenuItem(
@@ -413,7 +502,7 @@ enum SessionActions {
                 title: "Open in Rex",
                 detail: VaporShortcut.openInRex.symbols,
                 glyph: .external,
-                action: { Task { await store.focusTask(task) } }
+                action: request { await store.focusTask($0) }
             ))
         }
         let pinned = store.marks.isPinned(task)
@@ -422,7 +511,10 @@ enum SessionActions {
             title: pinned ? "Unpin" : "Pin",
             detail: VaporShortcut.pin.symbols,
             glyph: .pin,
-            action: { model.togglePin(task, store: store) }
+            action: {
+                guard let row = current(), store.marks.isPinned(row) == pinned else { return }
+                model.togglePin(row, store: store)
+            }
         ))
         if !task.prompt.isEmpty {
             items.append(VaporMenuItem(
@@ -430,13 +522,13 @@ enum SessionActions {
                 title: "Copy prompt",
                 glyph: .copy,
                 isDividerBefore: true,
-                action: { copy(task.prompt) }
+                action: { if let row = current() { copy(row.prompt) } }
             ))
             items.append(VaporMenuItem(
                 id: "again.\(task.id)",
                 title: "Reuse prompt…",
                 glyph: .edit,
-                action: { dispatchAgain(task, store: store, model: model) }
+                action: { if let row = current() { dispatchAgain(row, store: store, model: model) } }
             ))
         }
         items.append(VaporMenuItem(
@@ -444,7 +536,7 @@ enum SessionActions {
             title: "Show in Finder",
             glyph: .folder,
             isDividerBefore: task.prompt.isEmpty,
-            action: { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: task.cwd) }
+            action: { if let row = current() { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: row.cwd) } }
         ))
         switch TaskRowControl.control(for: task) {
         case .stop:
@@ -453,7 +545,7 @@ enum SessionActions {
                 title: "Stop",
                 glyph: .stop,
                 isDividerBefore: true,
-                action: { Task { await store.stopTask(task) } }
+                action: request { await store.stopTask($0) }
             ))
         case .close:
             items.append(VaporMenuItem(
@@ -461,7 +553,7 @@ enum SessionActions {
                 title: "Close in Rex",
                 glyph: .close,
                 isDividerBefore: true,
-                action: { Task { await store.closeTask(task) } }
+                action: request { await store.closeTask($0) }
             ))
         case nil:
             break
@@ -473,7 +565,10 @@ enum SessionActions {
             detail: archived ? nil : VaporShortcut.archive.symbols,
             glyph: .archive,
             isDividerBefore: TaskRowControl.control(for: task) == nil,
-            action: { archived ? model.unarchive(task, store: store) : model.archive(task, store: store) }
+            action: {
+                guard let row = current(), store.marks.isArchived(row) == archived else { return }
+                archived ? model.unarchive(row, store: store) : model.archive(row, store: store)
+            }
         ))
         return items
     }

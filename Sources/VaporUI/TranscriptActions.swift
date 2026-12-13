@@ -16,7 +16,7 @@ public struct TranscriptActions: View {
     #if os(iOS)
     private let side: CGFloat = 44
     #else
-    private let side: CGFloat = 24
+    private let side: CGFloat = 28
     #endif
 
     public init(draft: CurrentPromptDraft, recording: UUID?) {
@@ -65,9 +65,10 @@ public struct TranscriptActions: View {
             let next = items[index].id
             VaporHaptics.selectionChanged(from: selected ?? items.last?.id, to: next)
             selected = next
-        } label: { VaporGlyphIcon(glyph: glyph, size: 13) }
+        } label: { VaporGlyphIcon(glyph: glyph, size: side >= 44 ? 18 : 16) }
         .buttonStyle(VaporToolButtonStyle(side: side))
         .accessibilityLabel(title)
+        .help(title)
         .disabled(!items.indices.contains(index))
     }
 

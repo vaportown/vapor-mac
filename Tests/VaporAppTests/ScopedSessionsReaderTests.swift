@@ -149,6 +149,32 @@ final class ScopedSessionsReaderTests: XCTestCase {
         await newer.value
     }
 
+    func testLegacyHeadingsFailClosedWithoutRewritingThePreference() throws {
+        let suite = "test.vapor.layout." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let key = "vapor.sessions.table.columns"
+        func apply(_ edits: [[String: String]], revision: NSNumber = 1) -> ScopedSessionsLayoutSource {
+            defaults.set(["batch": ["viewId": "sessions", "baseRevision": revision, "edits": edits] as [String: Any]], forKey: key)
+            let saved = defaults.object(forKey: key) as? NSDictionary
+            let result = ScopedSessionsWindow.savedLayout(defaults: defaults)
+            XCTAssertEqual(defaults.object(forKey: key) as? NSDictionary, saved)
+            return result
+        }
+        func rename(_ text: String) -> [String: String] {
+            ["op": "renameColumn", "id": "session-name", "label": text]
+        }
+        let full = String(repeating: "🍒", count: 48)
+        XCTAssertNotEqual(apply([rename(full)]), .unavailable)
+        for invalid in [full + "x", "", " \u{FEFF} ", "a\u{061C}b", "a\u{2066}b", "a\u{007F}b"] {
+            XCTAssertEqual(apply([rename(invalid)]), .unavailable)
+        }
+        XCTAssertEqual(apply([rename("A"), rename("B")]), .unavailable)
+        XCTAssertEqual(apply([["op": "hideColumn", "id": "session-name"]]), .unavailable)
+        XCTAssertEqual(apply([], revision: 2), .unavailable)
+        XCTAssertEqual(apply([], revision: true), .unavailable)
+    }
+
     func testPreviousPersonalHeadingsAndAtomicPortableLayoutReplacement() async throws {
         let suite = "test.vapor.layout." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -160,7 +186,7 @@ final class ScopedSessionsReaderTests: XCTestCase {
         ]
         defaults.set(preference, forKey: "vapor.sessions.table.columns")
         let presentation = ScopedSessionsPresentation()
-        await presentation.replace(with: MainWindowModel.scopedSessionsPresentation(defaults: defaults))
+        await presentation.replace(with: ScopedSessionsWindow.savedLayout(defaults: defaults))
         let personal = try XCTUnwrap(presentation.layout)
         XCTAssertEqual(personal.columns.map(\.label), ["Conversation", "Status"])
         let valid = try JSONEncoder().encode(personal)
@@ -179,7 +205,7 @@ final class ScopedSessionsReaderTests: XCTestCase {
         XCTAssertTrue(presentation.isShipped)
         XCTAssertFalse(presentation.rejected)
         defaults.set(["batch": ["baseRevision": 2]], forKey: "vapor.sessions.table.columns")
-        XCTAssertEqual(MainWindowModel.scopedSessionsPresentation(defaults: defaults), .unavailable)
+        XCTAssertEqual(ScopedSessionsWindow.savedLayout(defaults: defaults), .unavailable)
     }
 
     // spec[verify files.ingest.regular-only]

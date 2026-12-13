@@ -113,6 +113,55 @@ struct IOSAccessBanner: View {
     }
 }
 
+struct IOSAccessRefresh: View {
+    let store: IOSPoolStore
+    var inSettings = false
+
+    var body: some View {
+        VaporActionLabel(.refresh, target: "Cloud Relay access", hint: "Check whether you can use Cloud Relay.",
+                         disabledReason: store.accessCheck.phase == .checking ? "Checking Cloud Relay access…" : nil)
+            .button { Task { await store.recheckAccess() } }
+            .buttonStyle(.ios(inSettings ? .secondary : .primary))
+            .accessibilityIdentifier(inSettings ? "ios.settings.refresh" : "ios.access.refresh")
+    }
+}
+
+extension CompanionAccessCheck {
+    var recoveryMessage: String {
+        switch phase {
+        case .idle, .denied: CompanionStorePolicy.noAccessMessage
+        case .checking: "Checking Cloud Relay access…"
+        case .unavailable: "Vapor couldn't check Cloud Relay access. Check your connection and try again."
+        }
+    }
+}
+
+/// spec[impl ui.empty.next-action]
+struct IOSAccessRecovery: View {
+    let store: IOSPoolStore
+    var offersSettings = true
+
+    var body: some View {
+        if store.state.subscriptionRequired {
+            VaporStatusCard(title: "Cloud Relay access", message: store.accessCheck.recoveryMessage) {
+                IOSAccessRefresh(store: store)
+                if offersSettings {
+                    Text("To switch logins, sign out in Settings.")
+                        .font(IOSType.meta)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    VaporActionLabel(.openSettings, hint: "Open Vapor settings to sign out.")
+                        .button { store.navigate(.tab(.settings)) }
+                        .buttonStyle(.ios(.secondary))
+                        .accessibilityIdentifier("ios.access.settings")
+                }
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier(store.accessCheck.phase == .unavailable ? "ios.access.unavailable" : "ios.accessBanner")
+        }
+    }
+}
+
 /// Blocks the app while this version is below vapor.town's `minSupported` for `vapor-ios`.
 struct IOSUpdateRequiredView: View {
     var body: some View {

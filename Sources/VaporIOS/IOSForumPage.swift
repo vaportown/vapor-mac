@@ -10,24 +10,48 @@ struct IOSForumPage: View {
     @State private var snapshot = ForumSnapshot()
     @State private var hostSnapshot: ForumSnapshot?
     @State private var selection: String?
+    @State private var selectedQuestion: String?
+    @State private var lastReply: ForumReplyReceipt?
+    @State private var readID = UUID()
+    @State private var writeID: UUID?
     @State private var filter = ""
     @State private var failure: String?
+    @State private var firstRead = ForumReadState.loading
     @State private var cachedAt: Date?
     @State private var suspended = false
+    @State private var hostDenied = false
     @State private var pending: UInt64 = 0
     @State private var showingNewThread = false
     @State private var title = ""
     @State private var bodyText = ""
     @State private var creating = false
     private struct SavedForum: Codable, Sendable { let snapshot: ForumSnapshot; let confirmedAt: Date }
-    private func cacheName(_ host: String?) -> String { host.map { "forum:host:" + $0 } ?? "forum:all" }
-    private var scope: ForumConnection { .init(mode: store.client.mode, hostId: store.state.selectedHostId) }
+    private func cacheName(_ host: String) -> String { "forum:host:" + host }
+    private var scope: ForumConnection { store.forumSelection.scope(mode: store.client.mode) }
+    private var showingReplica: Bool { scope.hostId == nil && hostSnapshot == nil && cachedAt != nil }
+    private var readerHost: String? { showingReplica ? nil : store.forumSelection.remoteHost }
+    private var hasAccess: Bool { !suspended && !store.isPreview && store.isSignedIn && !store.state.subscriptionRequired }
+    private var readerClient: VaporClient? {
+        guard hasAccess, !hostDenied, showingReplica || readerHost != nil else { return nil }
+        return store.client
+    }
     private func current(_ target: ForumConnection) -> Bool {
-        !Task.isCancelled && !suspended && !store.isPreview && !store.state.subscriptionRequired && target == scope
+        !Task.isCancelled && hasAccess && target == scope
+    }
+
+    // A saved host snapshot and a confirmed account sync can both be empty.
+    // spec[impl ui.empty.next-action]
+    private var readState: ForumReadState {
+        if store.isPreview { return .ready }
+        guard hasAccess else { return .restricted }
+        if cachedAt != nil || hostSnapshot != nil { return .ready }
+        // A list can arrive with several Macs and leave the selected host unchanged.
+        if firstRead == .disconnected && !store.state.hosts.isEmpty { return .chooseMac }
+        return firstRead
     }
 
     private var canStartThread: Bool {
-        scope.hostId == nil && cachedAt != nil && !store.state.subscriptionRequired
+        showingReplica && readState == .ready
     }
 
     private var threadFieldBackground: some View {
@@ -43,37 +67,37 @@ struct IOSForumPage: View {
                     IOSIconButton(glyph: .add, label: "New thread", tint: VaporTheme.accent) { showingNewThread = true }
                 }
             }
-            if let cachedAt {
+            if let cachedAt, readState == .ready {
                 Text("Last saved " + cachedAt.formatted(date: .abbreviated, time: .shortened))
                     .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
                     .padding(.horizontal, IOSMetric.gutter).padding(.top, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if pending > 0 {
+            if pending > 0, readState == .ready {
                 Text("Changes saved on this device. Waiting to sync.")
                     .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
                     .padding(.horizontal, IOSMetric.gutter).padding(.top, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if let failure {
+            if let failure, readState == .ready {
                 HStack(spacing: 10) {
                     Text(failure).font(IOSType.meta).foregroundStyle(VaporTheme.warn)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Retry") { Task { await refresh(scope) } }.buttonStyle(.ios(.secondary, compact: true))
+                    Button("Retry") { [scope] in Task { await refresh(scope) } }.buttonStyle(.ios(.secondary, compact: true))
                 }
                 .padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8)
             }
             if canStartThread, showingNewThread {
                 VStack(alignment: .leading, spacing: 10) {
                     TextField("", text: $title, prompt: Text("Thread title").foregroundStyle(VaporTheme.inkSubtle))
-                        .padding(12).background(threadFieldBackground)
+                        .padding(12).background(threadFieldBackground).disabled(creating)
                     TextField("", text: $bodyText, prompt: Text("Opening post").foregroundStyle(VaporTheme.inkSubtle), axis: .vertical)
                         .lineLimit(3...8)
-                        .padding(12).background(threadFieldBackground)
+                        .padding(12).background(threadFieldBackground).disabled(creating)
                     HStack(spacing: 10) {
                         Button("Cancel") { showingNewThread = false }
                             .buttonStyle(.ios(.secondary)).disabled(creating)
-                        Button("Post") { Task { await createThread() } }
+                        Button("Post") { [scope] in Task { await createThread(on: scope) } }
                             .buttonStyle(.ios(.primary))
                             .disabled(creating || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
@@ -83,24 +107,18 @@ struct IOSForumPage: View {
                 VaporHairline()
             }
             VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $selection, filter: $filter,
-                client: store.isPreview ? nil : store.client, hostId: scope.hostId,
+                selectedQuestion: $selectedQuestion, client: readerClient, hostId: readerHost,
                 handoff: Binding(get: { store.workspacePageHandoff }, set: { store.workspacePageHandoff = $0 }),
-                onAnswerQuestion: { question, answer, keep in
-                    await submit(hasRecord: { $0.questions.contains { $0.id == question.id } },
-                        local: { try await $0.answer(question: question.id, text: answer, keep: keep) },
-                        online: { client, host in
-                            _ = try await client.answerForumQuestion(questionId: question.id,
-                                payload: ForumAnswerRequest(answer: answer, keepDecision: keep), hostId: host)
-                        })
-                }, onPostReply: { thread, text in
-                    await submit(hasRecord: { $0.threads.contains { $0.id == thread.id } },
-                        local: { _ = try await $0.post(project: thread.project, thread: thread.id, body: text) },
-                        online: { client, host in
-                            _ = try await client.createForumPost(ForumPostRequest(threadId: thread.id, bodyMd: text), hostId: host)
-                        })
+                lastReply: lastReply,
+                readState: readState, onRetry: { [scope] in await refresh(scope) },
+                onAnswerQuestion: { [scope] question, answer, keep in
+                    await submit(.answer(question, .init(answer: answer, keepDecision: keep)), to: scope)
+                }, onPostReply: { [scope] thread, text in
+                    await submit(.reply(thread, text), to: scope)
                 })
-                .environment(\.vaporBlobSource, store.isPreview ? nil : VaporBlobSource(client: store.client, hostId: scope.hostId))
+                .environment(\.vaporBlobSource, readerClient.map { VaporBlobSource(client: $0, hostId: readerHost) })
                 .id(scope)
+                .id(hostDenied)
         }
         .task(id: scope) {
             suspended = false
@@ -135,13 +153,14 @@ struct IOSForumPage: View {
                 return
             }
             #endif
-            let target = scope
-            if let cache = store.confirmedCache, let saved = await cache.load(SavedForum.self, name: cacheName(target.hostId)), current(target) {
-                snapshot = saved.snapshot
+            let target = scope, read = readID
+            if let host = store.forumSelection.remoteHost, let cache = store.confirmedCache,
+               let saved = await cache.load(SavedForum.self, name: cacheName(host)), current(target), readID == read {
+                display(saved.snapshot)
                 hostSnapshot = saved.snapshot
                 cachedAt = saved.confirmedAt
             }
-            await refresh(target)
+            if readID == read { await refresh(target) }
         }
         .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceSuspended).receive(on: RunLoop.main)) { note in
             guard fromCurrentReplica(note) else { return }
@@ -151,16 +170,14 @@ struct IOSForumPage: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceChanged).receive(on: RunLoop.main)) { note in
             guard fromCurrentReplica(note) else { return }
-            let target = scope
+            let target = scope, read = readID
             guard let sender = note.object as? PairedOfflineWorkspace else { return }
             Task {
-                guard let status = try? await sender.status(), status.confirmedAt != nil, scope == target else { return }
+                guard let status = try? await sender.status(), status.confirmedAt != nil,
+                      scope == target, read == readID else { return }
                 suspended = false
                 _ = await readReplica(target)
             }
-        }
-        .onChange(of: store.state.subscriptionRequired) { _, required in
-            if required { clear() } else { Task { await refresh(scope) } }
         }
     }
 
@@ -195,10 +212,15 @@ struct IOSForumPage: View {
     }
 
     private func clear() {
+        readID = UUID()
+        writeID = nil
+        lastReply = nil
         snapshot = ForumSnapshot()
         hostSnapshot = nil
         selection = nil
+        selectedQuestion = nil
         filter = ""
+        firstRead = .loading
         failure = nil
         cachedAt = nil
         pending = 0
@@ -208,82 +230,143 @@ struct IOSForumPage: View {
         creating = false
     }
 
+    private func handleForumDenial(_ error: Error) -> Bool {
+        if case VaporClientError.httpError(statusCode: 403, _) = error {
+            // Keep the pairing and other Macs. Only a fresh host read may restore this view.
+            if let host = store.forumSelection.remoteHost {
+                store.confirmedCache?.clear(name: cacheName(host))
+            }
+            clear()
+            hostDenied = true
+            firstRead = .failed(error.companionDescription)
+            return true
+        }
+        guard store.handleReadAccessError(error) else { return false }
+        clear()
+        return true
+    }
+
+    private func display(_ next: ForumSnapshot) {
+        if let id = selection, let thread = snapshot.threads.first(where: { SessionIdentity.same($0.id, id) }),
+           !next.containsThread(thread) { selection = nil }
+        if let id = selectedQuestion, let question = snapshot.questions.first(where: { SessionIdentity.same($0.id, id) }),
+           !next.questions.contains(where: {
+               SessionIdentity.same($0.id, id) && SessionIdentity.same($0.project, question.project)
+                   && SessionIdentity.same($0.question, question.question)
+           }) { selectedQuestion = nil }
+        snapshot = next
+    }
+
     @discardableResult
     private func readReplica(_ target: ForumConnection) async -> Bool {
-        guard current(target), let replica = try? PairedOfflineWorkspace.open(for: target.mode),
+        let read = readID
+        guard current(target), !hostDenied, let replica = try? PairedOfflineWorkspace.open(for: target.mode),
               let status = try? await replica.status(), let confirmed = status.confirmedAt,
-              let local = try? await replica.forum(), current(target) else { return false }
+              let local = try? await replica.forum(), current(target), read == readID else { return false }
         pending = status.pending
         if target.hostId == nil {
-            snapshot = local
+            hostSnapshot = nil
+            display(local)
             cachedAt = confirmed
         } else if let hostSnapshot {
-            snapshot = hostSnapshot.mergingPairedForum(local)
+            display(hostSnapshot.mergingPairedForum(local))
         }
         return true
     }
 
     private func refresh(_ target: ForumConnection) async {
         guard current(target) else { return }
-        if await readReplica(target), target.hostId == nil {
+        firstRead = .loading
+        let read = UUID()
+        readID = read
+        let paired = await readReplica(target)
+        guard current(target), readID == read else { return }
+        if paired, target.hostId == nil {
             failure = nil
             return
         }
+        guard let host = store.forumSelection.remoteHost else {
+            firstRead = .disconnected
+            return
+        }
         let client = store.client
+        let visit = store.accountVisit
         do {
-            let loaded = try await client.fetchForumSnapshot(hostId: target.hostId)
-            guard current(target) else { return }
-            snapshot = loaded
+            let loaded = try await client.fetchForumSnapshot(hostId: host)
+            guard current(target), readID == read else { return }
+            guard visit == store.accountVisit else { firstRead = .disconnected; return }
+            hostDenied = false
+            display(loaded)
             hostSnapshot = loaded
             cachedAt = nil
-            store.confirmedCache?.save(SavedForum(snapshot: loaded, confirmedAt: Date()), name: cacheName(target.hostId))
+            store.confirmedCache?.save(SavedForum(snapshot: loaded, confirmedAt: Date()), name: cacheName(host))
             _ = await readReplica(target)
-            if current(target) { failure = nil }
+            if current(target), readID == read { failure = nil }
         } catch {
-            guard current(target) else { return }
-            if store.handleReadAccessError(error) { clear() }
-            failure = error.companionDescription
+            guard current(target), readID == read else { return }
+            guard visit == store.accountVisit else { firstRead = .disconnected; return }
+            if handleForumDenial(error) { return }
+            if readState == .ready { failure = error.companionDescription }
+            else { firstRead = .failed(error.companionDescription) }
         }
     }
 
-    private func submit(hasRecord: (ForumSnapshot) -> Bool, local: (PairedOfflineWorkspace) async throws -> Void,
-                        online: (VaporClient, String?) async throws -> Void) async -> Bool {
-        let target = scope
-        guard current(target) else { return false }
+    private func submit(_ write: CompanionForumWrite, to target: ForumConnection) async -> Bool {
+        guard current(target), writeID == nil, write.matches(snapshot) else { return false }
+        let id = UUID()
+        writeID = id
+        defer { if writeID == id { writeID = nil } }
         let client = store.client
+        let visit = store.accountVisit
         do {
+            let receipt: ForumReplyReceipt?
             if let replica = try? PairedOfflineWorkspace.open(for: target.mode),
-               let data = try? await replica.forum(), current(target), hasRecord(data) {
-                try await local(replica)
+               case let (true, localReply) = try await replica.saveIfPresent(write) {
+                guard current(target), writeID == id else { return false }
+                receipt = localReply
+                failure = nil
                 _ = await readReplica(target)
             } else {
-                guard current(target), cachedAt == nil else {
+                guard current(target), writeID == id, visit == store.accountVisit,
+                      let host = store.forumSelection.remoteHost, store.state.uniqueHost(host)?.online == true,
+                      cachedAt == nil, let hostSnapshot, write.matches(hostSnapshot), write.matches(snapshot) else {
                     throw CocoaError(.fileReadNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Reconnect to this host to load this discussion before posting."])
                 }
-                try await online(client, target.hostId)
-                if current(target) { await refresh(target) }
+                receipt = try await write.send(using: client, host: host)
+                guard current(target), writeID == id, visit == store.accountVisit else { return false }
+                await refresh(target)
             }
-            return current(target)
+            // The post was confirmed before refresh. A switch or access refusal retires the write.
+            guard current(target), writeID == id else { return false }
+            lastReply = receipt
+            return true
         } catch {
-            if current(target) { failure = error.companionDescription }
+            guard current(target), writeID == id, visit == store.accountVisit else { return false }
+            if !handleForumDenial(error) { failure = error.companionDescription }
             return false
         }
     }
 
-    private func createThread() async {
-        let target = scope
-        guard current(target), target.hostId == nil, !creating else { return }
+    private func createThread(on target: ForumConnection) async {
+        guard current(target), canStartThread, target.hostId == nil, writeID == nil else { return }
+        let id = UUID()
+        writeID = id
         creating = true
-        defer { if current(target) { creating = false } }
+        defer {
+            if writeID == id {
+                writeID = nil
+                creating = false
+            }
+        }
         do {
             let replica = try PairedOfflineWorkspace.open(for: target.mode)
             _ = try await replica.post(project: "", thread: nil, title: title, body: bodyText)
-            guard current(target) else { return }
+            guard current(target), writeID == id else { return }
             showingNewThread = false
             title = ""
             bodyText = ""
             failure = nil
             await readReplica(target)
-        } catch { if current(target) { failure = error.companionDescription } }
+        } catch { if current(target), writeID == id { failure = error.companionDescription } }
     }
 }

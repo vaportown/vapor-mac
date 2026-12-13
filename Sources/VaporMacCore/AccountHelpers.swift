@@ -304,7 +304,7 @@ public enum AccountDisplayFormatter {
 public enum LocalDaemonDiscovery {
     /// The `vapor`/`vapord` release this app installs. Its tag is immutable, so the
     /// installer script and the checksummed archive it fetches can't change under users.
-    public static let pinnedRelease = "v0.7.26"
+    public static let pinnedRelease = "v0.7.27"
 
     /// The packaged app and the public installer use the same host checks. An unbundled
     /// development executable can retrieve its own released installer before running it.
@@ -358,7 +358,9 @@ public enum LocalDaemonDiscovery {
         let current = HostVersion(version)
         if needsAccountDiscoveryUpdate(version) {
             let feature: String
-            if current?.meets((0, 7, 25)) == true {
+            if current?.meets((0, 7, 26)) == true {
+                feature = "count approvals under the mode in use"
+            } else if current?.meets((0, 7, 25)) == true {
                 feature = "match Codex usage notices to the right harness"
             } else if current?.meets((0, 7, 24)) == true {
                 feature = "recover a session after choosing its provider"
@@ -888,10 +890,51 @@ public struct TaskModelDescriptor: Equatable, Hashable, Sendable {
 
 /// Resolves a task's model size schematic from `task.model`, `task.tier`, active `Lease`, or account frontier state.
 public enum TaskModelResolver {
+    // Skip unrelated IDs with String equality, then confirm UTF-8 on every match.
+    // A second matching row makes the detail ambiguous regardless of list order.
+    // spec[impl sync.compat.released-apps+2]
+    private static func only<Row>(_ rows: [Row], where matches: (Row) -> Bool) -> Row? {
+        var found: Int?
+        for i in rows.indices where matches(rows[i]) {
+            guard found == nil else { return nil }
+            found = i
+        }
+        return found.map { rows[$0] }
+    }
+
+    private static func sameProvider(_ a: ProviderKind, _ b: ProviderKind) -> Bool {
+        a == b && a.rawValue.utf8.elementsEqual(b.rawValue.utf8)
+    }
+
+    /// A direct daemon may omit the Mac on a session or its harness. A relay cannot.
+    public static func account(for task: TaskRecord, in accounts: [AccountRecord], relay: Bool) -> AccountRecord? {
+        guard let id = task.accountId, !id.isEmpty, task.hostId?.isEmpty != true, !relay || task.hostId != nil else { return nil }
+        let row = only(accounts) { account in
+            guard account.id == id, account.id.utf8.elementsEqual(id.utf8) else { return false }
+            let host = account.hostId ?? account.pinnedHost
+            if !relay, task.hostId == nil || host == nil || (account.hostId == nil && host == "local") { return true }
+            return SessionIdentity.same(host, task.hostId)
+        }
+        guard let row, sameProvider(row.provider, task.provider) else { return nil }
+        return row
+    }
+
+    private static func leaseTier(for task: TaskRecord, in leases: [Lease], relay: Bool) -> ModelTier? {
+        guard let id = task.sessionId, !id.isEmpty, task.hostId?.isEmpty != true, !relay || task.hostId != nil else { return nil }
+        let row = only(leases) { lease in
+            lease.sessionId == id && lease.sessionId.utf8.elementsEqual(id.utf8)
+                && (task.hostId == nil || SessionIdentity.same(lease.hostId, task.hostId))
+        }
+        guard let row, sameProvider(row.provider, task.provider),
+              task.accountId == nil || SessionIdentity.same(row.accountId, task.accountId) else { return nil }
+        return row.tier
+    }
+
     public static func resolve(
         task: TaskRecord,
         leases: [Lease] = [],
-        accounts: [AccountRecord] = []
+        accounts: [AccountRecord] = [],
+        relay: Bool = false
     ) -> TaskModelDescriptor {
         if let model = task.model?.trimmingCharacters(in: .whitespacesAndNewlines),
            !model.isEmpty,
@@ -899,23 +942,13 @@ public enum TaskModelResolver {
             return parsed
         }
 
-        let leaseTier = task.sessionId.flatMap { sid in
-            leases.first(where: { $0.sessionId == sid && (task.hostId == nil || $0.hostId == task.hostId) })?.tier
-        }
-        if let effectiveTier = task.tier ?? leaseTier {
-            if let hinted = scanTextForKnownFamily(task.prompt + " " + task.headline, provider: task.provider) {
-                return hinted
-            }
-            return descriptor(for: effectiveTier, provider: task.provider)
-        }
-
         if let hinted = scanTextForKnownFamily(task.prompt + " " + task.headline, provider: task.provider) {
             return hinted
         }
-
-        if let accountId = task.accountId,
-           let account = accounts.first(where: { $0.id == accountId && (task.hostId == nil || ($0.hostId ?? $0.pinnedHost) == task.hostId) }),
-           account.activeFrontierSessions > 0 {
+        if let tier = task.tier ?? leaseTier(for: task, in: leases, relay: relay) {
+            return descriptor(for: tier, provider: task.provider)
+        }
+        if let row = account(for: task, in: accounts, relay: relay), row.activeFrontierSessions > 0 {
             return descriptor(for: .frontier, provider: task.provider)
         }
 

@@ -186,6 +186,15 @@ final class NotificationFormTests: XCTestCase {
             return recipient.perform(selector)?.takeUnretainedValue() as? String
         }.joined(separator: " ")
         XCTAssertTrue(witness.contains("fixture-mission"))
+        let cancel = try await control("notification-form-cancel", in: hosting)
+        let initial = try await control("notification-form-confirm", in: hosting)
+        let sendFrame = try XCTUnwrap((initial as AnyObject).accessibilityFrame?())
+        let cancelFrame = try XCTUnwrap((cancel as AnyObject).accessibilityFrame?())
+        XCTAssertEqual(cancelFrame.midY, sendFrame.midY, accuracy: 1)
+        XCTAssertLessThanOrEqual(cancelFrame.maxX, sendFrame.minX)
+        XCTAssertTrue((cancel as AnyObject).accessibilityPerformPress?() == true)
+        let choose = try await control("notification-form-choose", in: hosting)
+        XCTAssertTrue((choose as AnyObject).accessibilityPerformPress?() == true)
         let before = await fixture.writes
         XCTAssertEqual(before, [])
         let confirm = try await control("notification-form-confirm", in: hosting)

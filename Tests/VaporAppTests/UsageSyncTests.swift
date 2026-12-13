@@ -3,7 +3,7 @@
 
 import Foundation
 import XCTest
-import VaporMacCore
+@testable import VaporMacCore
 @testable import VaporApp
 
 private final class UsageSyncProtocol: URLProtocol, @unchecked Sendable {
@@ -138,6 +138,45 @@ final class UsageSyncTests: XCTestCase {
     }
 
     @MainActor
+    func testUsageRequiresOneExactOnlineRelayHostAndANewListAfterReconnect() async {
+        UsageSyncProtocol.fixture.reset(body: Data("{}".utf8))
+        let (store, session) = makeStore()
+        defer { session.invalidateAndCancel() }
+        let first = "caf\u{e9}", second = "cafe\u{301}"
+        store.state.hosts = [hostSummary(first, online: false), hostSummary(second), hostSummary(""),
+                             hostSummary("dupe"), hostSummary("dupe", online: false)]
+        for id in ["dupe", "", "gone", first] {
+            await store.syncUsage(userInitiated: true, hostId: id)
+        }
+        store.state.awaitingHosts = true
+        await store.syncUsage()
+        await store.syncUsage(userInitiated: true, hostId: second)
+        store.state.awaitingHosts = false
+        store.state.subscriptionRequired = true
+        await store.syncUsage()
+        XCTAssertTrue(UsageSyncProtocol.fixture.recorded().isEmpty)
+        store.state.subscriptionRequired = false
+        await store.syncUsage()
+        XCTAssertEqual(UsageSyncProtocol.fixture.recorded().compactMap { host($0).map { Array($0.utf8) } }, [Array(second.utf8)])
+        XCTAssertEqual(UsageSyncProtocol.fixture.recorded().count, 1)
+    }
+
+    @MainActor
+    func testAllHostsRefreshRechecksTheRemainingMacsAfterEachReply() async throws {
+        UsageSyncProtocol.fixture.reset(body: Data("{}".utf8), hold: true)
+        let (store, session) = makeStore()
+        defer { session.invalidateAndCancel() }
+        store.state.hosts = [hostSummary("a"), hostSummary("b"), hostSummary("c"), hostSummary("d")]
+        let refresh = Task { await store.syncUsage() }
+        try await waitForRequests(1)
+        store.state.hosts = [hostSummary("a"), hostSummary("b", online: false), hostSummary("c"), hostSummary("c"), hostSummary("d")]
+        UsageSyncProtocol.fixture.release()
+        await refresh.value
+        XCTAssertEqual(UsageSyncProtocol.fixture.recorded().map(host), ["a", "d"])
+        XCTAssertFalse(store.isSyncingUsage)
+    }
+
+    @MainActor
     func testSubscriptionFailureUsesCloudRecoveryState() async {
         UsageSyncProtocol.fixture.reset(status: 402, body: Data("{\"error\":\"subscription_required\",\"upgrade_url\":\"https://vapor.town/pricing\"}".utf8))
         let (store, session) = makeStore()
@@ -246,6 +285,9 @@ final class UsageSyncTests: XCTestCase {
         let mode = mode ?? .cloudRelay(baseURL: URL(string: "https://vapor.town/api/relay")!, token: "fixture-token")
         let store = PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845", "VAPOR_MAC_LOG_PATH": "/dev/null"],
             allowConnections: allowConnections, connectionModeOverride: mode)
+        if mode.isCloudRelay {
+            store.state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [hostSummary("a"), hostSummary("b")])
+        }
         return (store, session)
     }
 

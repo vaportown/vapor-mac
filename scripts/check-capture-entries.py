@@ -119,11 +119,11 @@ FAMILIES = {
          # Telemetry's official-build check looks for XCTest, so tests never send.
          "Sources/VaporMacCore/Telemetry/OfficialBuild.swift"},
     ),
-    # Launch arguments. The app's four flags are read in the delegate; two stores read the
-    # arguments for a render or journey's file location.
+    # The delegate reads app flags. The PDF worker accepts only the internal
+    # page flag and a size. Two stores read a render or journey file location.
     "launch arguments": (
         ["CommandLine", "_NSGetArgv", "NSProcessInfo", "argv", "argc", "NSArgumentDomain"],
-        {DELEGATE, MARKS, DISPATCH},
+        {DELEGATE, MARKS, DISPATCH, "Sources/VaporPDFRenderer/main.swift"},
     ),
     # Environment variables: the C calls, and `ProcessInfo` with `.environment` in one file.
     # Each reader picks a file location, a test window, or a server address; the names are
@@ -143,7 +143,7 @@ FAMILIES = {
     # recording: they hold window, onboarding, shortcut, permission, and model settings.
     "defaults": (
         ["UserDefaults", "NSUserDefaults", "AppStorage", "CFPreferences"],
-        {DELEGATE, "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
+        {DELEGATE, "Sources/VaporApp/ScopedSessionsWindow.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
@@ -350,7 +350,8 @@ DEFAULTS_KEY = re.compile(rb'(?:forKey(?:Path)?\s*:|forKeys\s*:|AppStorage\(|CFP
                           rb'|(dictionaryRepresentation|persistentDomain|volatileDomain)')
 DEFAULTS_KEYS = {
     "Sources/VaporApp/AppDelegate.swift": {"OnboardingPolicy.completedKey", "dictionaryRepresentation"},
-    "Sources/VaporApp/MainWindow/MainWindowModel.swift": {"Self.densityKey", "Self.gridWidthKey", "Self.tableColumnsKey"},
+    "Sources/VaporApp/MainWindow/MainWindowModel.swift": {"Self.densityKey", "Self.gridWidthKey"},
+    "Sources/VaporApp/ScopedSessionsWindow.swift": {'"vapor.sessions.table.columns"'},
     "Sources/VaporApp/MainWindow/WindowDragArea.swift": {'"AppleActionOnDoubleClick"'},
     "Sources/VaporApp/NotificationLaunch.swift": {"key"},
     "Sources/VaporApp/OnboardingWindow.swift": {"OnboardingPolicy.completedKey"},
@@ -405,7 +406,7 @@ MAC_PLIST_KEYS = {
     "CFBundleTypeRole", "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "LSMinimumSystemVersion",
     "LSUIElement", "NSAppleEventsUsageDescription", "NSHighResolutionCapable", "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
     "SUEnableAutomaticChecks", "SUFeedURL", "SUPublicEDKey", "VaporOfficialBuild", "VaporTerminalDictationProtocol",
-    "UTExportedTypeDeclarations", "UTTypeIdentifier", "UTTypeConformsTo", "UTTypeDescription",
+    "UTExportedTypeDeclarations", "UTTypeIdentifier", "UTTypeConformsTo", "UTTypeDescription", "VaporPDFRendererHashes",
 }
 PHONE_PLIST_KEYS = {
     "BGTaskSchedulerPermittedIdentifiers", "CFBundleDevelopmentRegion", "CFBundleExecutable", "CFBundleIdentifier",
@@ -442,9 +443,10 @@ CAPTURE_SYMBOL = re.compile(
 RUNTIME_LOOKUP = re.compile(r"^_(?:dlsym|dlopen|NSClassFromString|NSSelectorFromString|NSProtocolFromString|objc_getClass"
                             r"|objc_getRequiredClass|objc_getMetaClass|objc_lookUpClass)$")
 MAIN_EXECUTABLE = "Contents/MacOS/Vapor"
+PDF_EXECUTABLE = "Contents/MacOS/VaporPDFRenderer"
 SPEECH_EXECUTABLE = "Contents/XPCServices/VaporSpeech.xpc/Contents/MacOS/VaporSpeech"
 SYMBOL_LABEL = "capture symbols"
-# The two executables' lists are both pinned, so neither grows unnoticed. Until chunked capture
+# The renderer imports no capture symbols. Until chunked capture
 # is switched on, push-to-talk captures in the app (the main executable's list); the speech
 # service holds the recorder that captures once the switch is on (`SpeechServiceRecorders`), so
 # its executable imports the engine's two, and its list is checked against the service's own
@@ -453,6 +455,7 @@ SYMBOL_LABEL = "capture symbols"
 # `XPCServices` folders hold must be listed here; an unlisted one fails. Other Mach-O files
 # (frameworks, libraries, and the separately released helpers) are held to none unless listed.
 CAPTURE_SYMBOLS = {
+    PDF_EXECUTABLE: set(),
     SPEECH_EXECUTABLE: {"_AVAudioEngineConfigurationChangeNotification", "_OBJC_CLASS_$_AVAudioEngine"},
     MAIN_EXECUTABLE: {
         "_AVAudioEngineConfigurationChangeNotification",
@@ -478,7 +481,7 @@ for _framework in ("Contents/Frameworks/Sparkle.framework", "Contents/Helpers/Va
     for _file, _symbols in SPARKLE_LOOKUPS.items():
         CAPTURE_SYMBOLS[f"{_framework}/{_file}"] = _symbols
 # The executables that must be in every bundle, and the folders whose executables must be listed.
-REQUIRED_EXECUTABLES = {MAIN_EXECUTABLE, SPEECH_EXECUTABLE}
+REQUIRED_EXECUTABLES = {MAIN_EXECUTABLE, SPEECH_EXECUTABLE, PDF_EXECUTABLE}
 OWN_EXECUTABLE = re.compile(r"^Contents/(?:MacOS/[^/]+|XPCServices/[^/]+\.xpc/Contents/MacOS/[^/]+)$")
 
 WORD_BYTE = re.compile(rb"[A-Za-z0-9_]")
@@ -696,7 +699,7 @@ def scan_symbols(listings):
     """What differs from the pinned capture symbols in `nm -u -j` listings, by file."""
     if isinstance(listings, str):
         # The main executable's listing, beside a speech service that imports its pinned set.
-        listings = {MAIN_EXECUTABLE: listings, SPEECH_EXECUTABLE: "\n".join(sorted(CAPTURE_SYMBOLS[SPEECH_EXECUTABLE]))}
+        listings = {MAIN_EXECUTABLE: listings, PDF_EXECUTABLE: "", SPEECH_EXECUTABLE: "\n".join(sorted(CAPTURE_SYMBOLS[SPEECH_EXECUTABLE]))}
     problems = []
     for name in sorted(REQUIRED_EXECUTABLES - set(listings)):
         problems.append(f"{SYMBOL_LABEL}: {name} is not in the bundle")

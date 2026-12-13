@@ -115,7 +115,7 @@ struct TaskRowView: View {
         let model = TaskModelResolver.resolve(
             task: task,
             leases: store.state.leases,
-            accounts: store.state.accounts
+            accounts: store.state.accounts, relay: store.connectionMode.isCloudRelay
         )
         // With more than one Mac in view, the line opens with the Mac the session runs on.
         let hostName = showHostBadge ? store.state.hostName(for: task.hostId) : nil

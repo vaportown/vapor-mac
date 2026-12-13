@@ -14,6 +14,7 @@ struct ForumThreadReader: View {
     let hostId: String?
     let scroll: VaporScrollController
     let postActions: (@MainActor (ForumPost) -> AnyView)?
+    let lastReply: ForumReplyReceipt?
 
     @State private var index = 0
     @State private var trail: [ForumThreadPreview.Cursor?] = []
@@ -29,7 +30,7 @@ struct ForumThreadReader: View {
             if let client, client.canReadForumThread(thread, hostId: hostId),
                pages.isEmpty || snapshot.posts.count >= 200 || snapshot.threads.count >= 100
                 || thread.updatedAt > (pages.last?.last?.createdAt ?? 0) {
-                Button("Read host pages") { move(to: [nil]) }
+                FieldPageButton("Read host pages") { move(to: [nil]) }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     .accessibilityIdentifier("vapor.forum.hostPages")
             }
@@ -57,6 +58,7 @@ struct ForumThreadReader: View {
             if page + 1 < pages.count {
                 next(footer: true) { move(to: page + 1) }
             }
+            confirmation(visible: pages.isEmpty ? [] : pages[page].map(\.id))
         } else if let client {
             VStack(alignment: .leading, spacing: 10) {
                 Button("Saved posts") { move(to: []) }
@@ -76,7 +78,8 @@ struct ForumThreadReader: View {
                     ForEach(preview.posts) { segment in
                         card(author: segment.author) {
                             Text(verbatim: segment.body)
-                                .font(VaporFont.reading(12)).lineSpacing(3)
+                                .font(VaporFont.reading(13)).lineSpacing(3)
+                                .textSelection(.enabled)
                                 .foregroundStyle(VaporTheme.ink)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
@@ -109,6 +112,16 @@ struct ForumThreadReader: View {
                     if !Task.isCancelled && request == trail { failed = true }
                 }
             }
+            confirmation(visible: preview?.posts.map(\.id) ?? [])
+        }
+    }
+
+    @ViewBuilder private func confirmation(visible: [String]) -> some View {
+        if lastReply?.needsNotice(in: thread, visible: visible) == true {
+            Text("Reply posted")
+                .font(VaporFont.regular(12))
+                .foregroundStyle(VaporTheme.ok)
+                .accessibilityIdentifier("vapor.forum.replyPosted")
         }
     }
 
@@ -125,13 +138,13 @@ struct ForumThreadReader: View {
     }
 
     private func previous(_ action: @escaping () -> Void) -> some View {
-        Button("Previous", action: action)
+        FieldPageButton("Previous", action: action)
             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             .accessibilityIdentifier("vapor.forum.previous")
     }
 
     private func next(footer: Bool = false, _ action: @escaping () -> Void) -> some View {
-        Button("Next", action: action)
+        FieldPageButton("Next", action: action)
             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             .accessibilityIdentifier(footer ? "vapor.forum.nextBelow" : "vapor.forum.next")
     }

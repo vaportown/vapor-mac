@@ -11,6 +11,19 @@ public struct FieldSubject: Hashable, Sendable {
     public let host: String?
     public let project: String
 
+    // spec[impl field.forum.discussions]
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.kind == rhs.kind && SessionIdentity.same(lhs.id, rhs.id)
+            && SessionIdentity.same(lhs.host, rhs.host) && SessionIdentity.same(lhs.project, rhs.project)
+    }
+
+    public func hash(into hasher: inout Hasher) {
+        hasher.combine(kind)
+        hasher.combine(Data(id.utf8))
+        hasher.combine(host.map { Data($0.utf8) })
+        hasher.combine(Data(project.utf8))
+    }
+
     public init(kind: Kind, id: String, host: String?, project: String) {
         self.kind = kind
         self.id = id
@@ -32,7 +45,8 @@ public struct FieldSubject: Hashable, Sendable {
               let host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         guard mode.isLocalLoopback || (mode.isCloudRelay && mode.bearerToken != nil) else { return false }
         return projects.filter { row in
-            row.name == project && (row.hostId == host || mode.isLocalLoopback && row.hostId == nil)
+            SessionIdentity.same(row.name, project) &&
+                (SessionIdentity.same(row.hostId, host) || mode.isLocalLoopback && row.hostId == nil)
         }.count == 1
     }
 
@@ -41,7 +55,7 @@ public struct FieldSubject: Hashable, Sendable {
         guard permits(client.mode, projects: projects), let host else { throw VaporClientError.invalidResponse }
         if client.mode.isLocalLoopback {
             let hosts = try await client.fetchHosts()
-            guard hosts.count == 1, hosts[0].hostId == host else { throw VaporClientError.invalidResponse }
+            guard hosts.count == 1, SessionIdentity.same(hosts[0].hostId, host) else { throw VaporClientError.invalidResponse }
         }
         try Task.checkCancellation()
         let request = try client.buildForumSnapshotRequest(project: project, hostId: host)
@@ -56,15 +70,18 @@ public struct FieldSubject: Hashable, Sendable {
     public func projectPage(_ snapshot: ForumSnapshot) -> ForumSnapshot? {
         let threads = Set(snapshot.threads.map(\.id))
         guard threads.count == snapshot.threads.count,
-              snapshot.threads.allSatisfy({ $0.project == project }),
-              snapshot.posts.allSatisfy({ $0.project == project }),
-              snapshot.tasks.allSatisfy({ $0.project == project }),
-              snapshot.questions.allSatisfy({ $0.project == project }),
-              snapshot.decisions.allSatisfy({ $0.project == project }) else { return nil }
+              snapshot.threads.allSatisfy({ SessionIdentity.same($0.project, project) }),
+              snapshot.posts.allSatisfy({ SessionIdentity.same($0.project, project) }),
+              snapshot.tasks.allSatisfy({ SessionIdentity.same($0.project, project) }),
+              snapshot.questions.allSatisfy({ SessionIdentity.same($0.project, project) }),
+              snapshot.decisions.allSatisfy({ SessionIdentity.same($0.project, project) }) else { return nil }
         // The reader independently pages its newest threads and oldest posts. A post
         // whose thread is outside this page has no visible thread to attach to.
         var page = snapshot
-        page.posts.removeAll { !threads.contains($0.threadId) }
+        page.posts.removeAll { post in
+            guard let index = threads.firstIndex(of: post.threadId) else { return true }
+            return !SessionIdentity.same(threads[index], post.threadId)
+        }
         return page
     }
 }

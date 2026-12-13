@@ -21,12 +21,15 @@ struct IOSSettingsView: View {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     IOSGroup {
-                        IOSActionRow(title: "Connected Macs", chevron: true) { store.selectedTab = .hosts }
+                        IOSActionRow(title: "Connected Macs", chevron: true) { store.navigate(.tab(.hosts)) }
+                            .accessibilityIdentifier("ios.settings.macs")
                         IOSRowDivider()
                         IOSActionRow(title: "Open reviewed Sessions view", chevron: true) {
-                            if store.isPreview || IOSPlaceMonitor.shared.rules.isEmpty { openReviewedSessions() }
+                            guard !store.isPreview else { return }
+                            if IOSPlaceMonitor.shared.rules.isEmpty { openReviewedSessions() }
                             else { confirmLeave = true }
                         }
+                        .disabled(store.isPreview)
                         .confirmationDialog("Remove place reminders and open reviewed Sessions?",
                                             isPresented: $confirmLeave, titleVisibility: .visible) {
                             Button("Remove reminders and continue", role: .destructive, action: openReviewedSessions)
@@ -38,22 +41,29 @@ struct IOSSettingsView: View {
                     IOSGroup(title: "vapor.town account") {
                         IOSValueRow(label: "Email", value: store.accountEmail ?? store.billing?.email ?? "Signed in")
                         IOSRowDivider()
-                        let isPro = store.billing?.isPro == true
-                        IOSValueRow(label: "Plan",
-                                    value: isPro ? "Vapor Pro" : (store.billing?.plan.capitalized ?? "Free"),
-                                    tint: isPro ? VaporTheme.ok : VaporTheme.warn)
-                        if store.billing != nil, !isPro {
+                        let plan = store.accessCheck.plan(store.billing, blocked: store.state.subscriptionRequired)
+                        IOSValueRow(label: "Plan", value: plan.rawValue,
+                                    tint: plan == .pro ? VaporTheme.ok : VaporTheme.inkMuted)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Plan")
+                            .accessibilityValue(plan.rawValue)
+                            .accessibilityIdentifier("ios.settings.planStatus")
+                        if store.state.subscriptionRequired || plan == .unavailable {
                             IOSRowDivider()
-                            Text(CompanionStorePolicy.noAccessMessage)
-                                .font(IOSType.meta)
-                                .foregroundStyle(VaporTheme.inkMuted)
-                                .padding(14)
+                            if store.state.subscriptionRequired {
+                                Text(store.accessCheck.recoveryMessage)
+                                    .font(IOSType.meta)
+                                    .foregroundStyle(VaporTheme.inkMuted)
+                                    .padding(14)
+                            }
+                            IOSAccessRefresh(store: store, inSettings: true)
+                                .padding(.horizontal, 14).padding(.bottom, 12)
                         }
                         IOSAccountPortalLink(store: store, inSettings: true)
                     }
 
                     IOSGroup(title: "Appearance") {
-                        VaporAppearancePicker().padding(14)
+                        VaporAppearancePicker().fixedSize(horizontal: false, vertical: true).padding(14)
                     }
 
                     // spec[impl ui.surfaces.shared]
@@ -91,9 +101,11 @@ struct IOSSettingsView: View {
                         }
                         IOSRowDivider()
                         IOSActionRow(title: store.registeredDevice == nil ? "Register for notifications" : "Refresh registration") {
+                            guard !store.isPreview else { return }
                             onRequestPushRegister()
                             Task { await store.registerPushTokenIfReady() }
                         }
+                        .disabled(store.isPreview)
                     }
 
                     if !store.isPreview {
@@ -144,6 +156,7 @@ struct IOSSettingsView: View {
 
                     Button("Delete vapor.town account") { store.beginAccountDeletion() }
                         .buttonStyle(.ios(.destructive))
+                        .disabled(store.isPreview)
                         .accessibilityIdentifier("ios.settings.deleteAccount")
                 }
                 .padding(IOSMetric.gutter)

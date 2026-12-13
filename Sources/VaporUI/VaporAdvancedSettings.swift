@@ -16,28 +16,64 @@ public struct VaporAdvancedSettings<Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button {
-                expanded.toggle()
-            } label: {
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("Advanced").font(VaporFont.regular(14)).foregroundStyle(VaporTheme.ink)
-                        Text(detail).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer()
-                    VaporGlyphIcon(glyph: expanded ? .chevronDown : .chevronRight, size: 14)
-                        .foregroundStyle(VaporTheme.inkMuted).accessibilityHidden(true)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
-            .accessibilityIdentifier("vapor.settings.advanced")
+        VaporDisclosure("Advanced", detail: detail, expanded: $expanded, stacked: true,
+                        identifier: "vapor.settings.advanced", content: content)
+    }
+}
+
+/// A compact summary stays visible when its controls are collapsed.
+struct VaporDisclosure<Content: View>: View {
+    let title: String
+    let detail: String?
+    @Binding var expanded: Bool
+    let stacked: Bool
+    let identifier: String?
+    @ViewBuilder let content: () -> Content
+
+    init(_ title: String, detail: String? = nil, expanded: Binding<Bool>, stacked: Bool = false,
+         identifier: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.detail = detail
+        _expanded = expanded
+        self.stacked = stacked
+        self.identifier = identifier
+        self.content = content
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let identifier { control.accessibilityIdentifier(identifier) } else { control }
             if expanded { content() }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var control: some View {
+        Button {
+            expanded.toggle()
+        } label: {
+            HStack(spacing: 10) {
+                let labels = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3))
+                    : AnyLayout(HStackLayout(spacing: 10))
+                labels {
+                    Text(verbatim: title).font(stacked ? VaporFont.regular(14) : VaporFont.bold(13)).foregroundStyle(VaporTheme.ink)
+                    if let detail {
+                        Text(verbatim: detail).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+                VaporGlyphIcon(glyph: expanded ? .chevronDown : .chevronRight, size: 14)
+                    .foregroundStyle(VaporTheme.inkMuted).accessibilityHidden(true)
+            }
+            #if os(iOS)
+            .frame(minHeight: 44)
+            #else
+            .frame(minHeight: stacked ? 44 : 26)
+            #endif
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
     }
 }

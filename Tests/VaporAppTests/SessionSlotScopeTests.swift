@@ -296,23 +296,34 @@ final class SessionSlotScopeTests: XCTestCase {
         XCTAssertEqual(changes.withLock { $0 }, 3)
     }
 
-    func testASecondSpellingRetiresThePublishedControlBeforeTheNextRead() async {
+    func testASecondSpellingRetiresThePublishedControlBeforeTheNextRead() async throws {
         let original = task("studio", id: "café")
         let duplicate = task("studio", id: "cafe\u{301}")
-        let value = await read([original], host: "studio")
+        let sibling = task("studio")
+        let initial = [original, sibling]
+        let value = await read(initial, host: "studio")
+        let cached = await VaporSessionSlotProjection.batch(tasks: initial, hostId: "studio", remote: true,
+                                                           runtime: VaporAppCoreBridge(), previous: .init()) { _, _, _ in nil }
+        let kept = try XCTUnwrap(cached.fallback.rows[sibling.hostIdentity])
+        XCTAssertNotNil(cached.fallback.rows[original.hostIdentity])
         func request(_ rows: [VaporTask]) -> SessionSlotLoader.Request {
             .init(input: .init(records: rows, mode: nil, host: "studio"), grants: 0)
         }
         let publication = SessionSlotLoader.Publication()
-        let first = request([original])
+        let first = request(initial)
         let ticket = publication.begin(first)
-        publication.publish(value, ticket: ticket)
+        publication.publish(value, ticket: ticket, fallback: cached.fallback)
         XCTAssertEqual(publication.visible(first).node(.sessionRowBadges, task: original), .badgePill(text: "Second"))
-        let changed = request([original, duplicate])
+        let changed = request([original, duplicate, sibling])
         XCTAssertEqual(publication.visible(changed).node(.sessionRowBadges, task: original), .defaultSlot)
-        _ = publication.begin(changed)
+        let next = publication.start(changed)
+        XCTAssertNil(next.previous.rows[original.hostIdentity])
+        XCTAssertTrue(next.previous.rows[sibling.hostIdentity] === kept)
+        XCTAssertEqual(publication.visible(changed).node(.sessionRowBadges, task: sibling), .badgePill(text: "Second"))
         XCTAssertEqual(publication.visible(changed).node(.sessionRowBadges, task: original), .defaultSlot)
         XCTAssertEqual(publication.visible(changed).node(.sessionRowBadges, task: duplicate), .defaultSlot)
+        XCTAssertNil(publication.start(first).previous.rows[original.hostIdentity])
+        XCTAssertEqual(publication.visible(first).node(.sessionRowBadges, task: original), .defaultSlot)
     }
 
     func testObserverRestartsOnAnExactHostOrSessionChange() {

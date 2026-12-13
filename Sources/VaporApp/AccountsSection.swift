@@ -63,6 +63,14 @@ struct AccountActionTarget {
         return destination.observed || destination.id == nil
     }
 
+    /// A direct connection can manage legacy local profiles without a host list.
+    /// An offline owner may use a verified peer, never its own cached availability.
+    func canUseHost(in state: PoolState) -> Bool {
+        guard !state.subscriptionRequired, destination != nil else { return false }
+        if !origin.isCloudRelay, state.hosts.isEmpty { return true }
+        return state.uniqueHost(hostID)?.online == true
+    }
+
     func matches(_ account: AccountRecord) -> Bool {
         SessionIdentity.same(account.id, row.id) && account.provider == row.provider
             && SessionIdentity.same(account.hostId, row.hostId)
@@ -92,14 +100,83 @@ extension PoolState {
         var fallback: (AccountRecord, HostSummary)?
         for candidate in accounts where candidate.provider == .claude && SessionIdentity.same(candidate.id, account.id) {
             guard let id = candidate.hostId, !id.isEmpty, !SessionIdentity.same(id, owner) else { continue }
-            let matches = hosts.filter { SessionIdentity.same($0.hostId, id) }
-            guard matches.count == 1, let host = matches.first, host.online,
+            guard let host = uniqueHost(id), host.online,
                   accounts.filter({ SessionIdentity.same($0.hostId ?? $0.pinnedHost, id)
                       && SessionIdentity.same($0.id, account.id) }).count == 1 else { continue }
             if candidate.usage?.earnedResetAvailable == true { return (candidate, host) }
             if fallback == nil { fallback = (candidate, host) }
         }
         return fallback
+    }
+}
+
+/// The panel, Settings, and snapshots use the same menu. Only live views run commands.
+@MainActor
+enum HarnessMenu {
+    enum Action {
+        case compose
+        case signIn
+        case reset(via: AccountActionTarget?)
+        case routing(hold: Bool)
+        case remove
+    }
+
+    static func hasCommands(_ target: AccountActionTarget, in state: PoolState) -> Bool {
+        target.canUseHost(in: state) || (needsResetCheck(target.row) && state.resetSibling(for: target.row) != nil)
+    }
+
+    private static func needsResetCheck(_ account: AccountRecord) -> Bool {
+        account.provider == .claude && (account.usage?.weekly?.used ?? 0) >= 9_800 && account.usage?.earnedResetAvailable != true
+    }
+
+    static func items(
+        for target: AccountActionTarget, in store: PoolStore, showsBrowserSettings: Bool = false,
+        perform: @escaping @MainActor (Action) -> Void
+    ) -> [VaporMenuItem] {
+        guard let account = target.current(in: store.state, mode: store.connectionMode) else { return [] }
+        let available = target.canUseHost(in: store.state)
+        var items: [VaporMenuItem] = []
+        if available, AccountAvailability.isReady(account, now: store.nowSecs), DispatchBar.providers.contains(account.provider) {
+            items.append(VaporMenuItem(
+                id: "compose.\(account.hostIdentity)", title: "New \(account.provider.displayName) session",
+                detail: "Vapor picks an eligible harness.", glyph: .play, action: { perform(.compose) }
+            ))
+        }
+
+        let checkReset = needsResetCheck(account)
+        if available, account.provider == .claude, target.isLocal, store.localBrowserPath != nil || store.localClaudeResetPath != nil {
+            if !showsBrowserSettings, store.localBrowserPath != nil, store.offersBrowserSetup(for: account) {
+                items.append(VaporMenuItem(
+                    id: "signin-reset.\(account.id)", title: "Sign in to claude.ai…", glyph: .key, action: { perform(.signIn) }
+                ))
+            }
+            if checkReset {
+                items.append(VaporMenuItem(
+                    id: "check-reset.\(account.id)", title: "Check for reset", glyph: .refresh,
+                    action: { perform(.reset(via: nil)) }
+                ))
+            }
+        } else if checkReset, let (sibling, host) = store.state.resetSibling(for: account) {
+            let peer = AccountActionTarget(row: sibling, origin: store.connectionMode, hosts: store.state.hosts)
+            let title = sibling.usage?.earnedResetAvailable == true ? "Claim reset via \(host.name)" : "Check reset via \(host.name)"
+            items.append(VaporMenuItem(
+                id: "sibling-reset.\(sibling.hostIdentity)", title: title, glyph: .refresh,
+                action: { perform(.reset(via: peer)) }
+            ))
+        }
+
+        guard available else { return items }
+        let held = account.readiness.isHeld
+        items.append(VaporMenuItem(
+            id: held ? "unhold.\(account.id)" : "hold.\(account.id)", title: held ? "Resume routing" : "Pause routing",
+            glyph: held ? .play : .pause, action: { perform(.routing(hold: !held)) }
+        ))
+        items.append(VaporMenuItem(
+            id: "remove.\(account.id)", title: "Remove harness",
+            subtitle: AccountDisplayFormatter.isSystemLogin(account.label) ? "CLI" : nil,
+            glyph: .trash, isDestructive: true, isDividerBefore: true, action: { perform(.remove) }
+        ))
+        return items
     }
 }
 
@@ -146,6 +223,7 @@ struct AccountsSection: View {
         let read: RunwayRead? = if (detailed || accounts.contains(where: { $0.provider == .antigravity || $0.provider == .codex })), case .local(let endpoint) = store.connectionMode, endpoint.isLocalLoopback {
             RunwayRead(endpoint: endpoint, meters: TrailRunways.meters(in: accounts), discovery: store.accountDiscoveryRevision, refresh: refresh)
         } else { nil }
+        let canSync = store.canSyncUsage
         let readyCount = accounts.filter { AccountAvailability.isReady($0, now: store.nowSecs) }.count
 
         VStack(alignment: .leading, spacing: 0) {
@@ -180,8 +258,8 @@ struct AccountsSection: View {
                                         .foregroundStyle(VaporTheme.inkMuted)
                                 }
                                 .buttonStyle(.plain)
-                                .disabled(store.isSyncingUsage)
-                                .help("Usage syncs automatically · Click to sync now")
+                                .disabled(!canSync)
+                                .help(canSync ? "Sync usage" : "Usage syncs automatically")
                                 .accessibilityIdentifier("vapor.accounts.freshness")
                             }
                         }
@@ -218,8 +296,31 @@ struct AccountsSection: View {
             }
             shownDetail = hoveredAccount
         }
+        .onChange(of: MacHostFilter(store.state)) { _, _ in
+            if overlayCoordinator.activeMenu?.id.hasPrefix("account.") == true { overlayCoordinator.dismiss() }
+        }
         .task(id: read) {
             if let read { await store.refreshTrailRunways(for: read.meters) }
+        }
+    }
+
+    private func perform(_ action: HarnessMenu.Action, on target: AccountActionTarget) {
+        switch action {
+        case .compose:
+            store.onNavigate?(.compose(target))
+        case .signIn:
+            guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
+            store.openBrowserSignIn(for: current, hostId: target.hostID)
+        case .reset(let peer):
+            Task { await store.claimReset(target, via: peer) }
+        case .routing(let hold):
+            Task { await store.updateRouting(target, hold: hold) }
+        case .remove:
+            let isCurrent = store.harnessReplyCheck(.init(target: target, peer: nil))
+            Task {
+                guard isCurrent(), let active = await store.removeAccount(target), isCurrent() else { return }
+                pendingForceRemove = (target, active, isCurrent)
+            }
         }
     }
 
@@ -229,7 +330,6 @@ struct AccountsSection: View {
         let login = store.connectionMode.isLocalLoopback ? store.trailRunways.nativeLogin(for: account, at: store.nowSecs) : nil
         let title = store.accountTitle(account)
         let usedUp = AccountPresentation.isUsedUp(account, now: store.nowSecs)
-        let isSystemSource = AccountDisplayFormatter.isSystemLogin(account.label)
 
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .center, spacing: 7) {
@@ -270,7 +370,7 @@ struct AccountsSection: View {
                     .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
                     .disabled(store.verifyingAccount != nil || store.accountSyncOperation != nil)
                     .accessibilityIdentifier("vapor.account.verify.\(account.hostIdentity)")
-                } else if account.usage?.earnedResetAvailable == true {
+                } else if account.usage?.earnedResetAvailable == true, target.canUseHost(in: store.state) {
                     HStack(spacing: 6) {
                         if !detailed, let usage = account.usage, let window = usage.weekly ?? usage.fiveHour {
                             LiveClock(store: store) { now in
@@ -310,96 +410,11 @@ struct AccountsSection: View {
                     alignment: .trailing,
                     accessibilityId: "vapor.account.menu.\(account.hostIdentity)",
                     items: {
-                        var menuItems: [VaporMenuItem] = []
-                        if account.readiness.isReady, !AccountAvailability.ordinaryQuotaExhausted(account, now: store.nowSecs),
-                           DispatchBar.providers.contains(account.provider) {
-                            menuItems.append(VaporMenuItem(id: "compose.\(account.hostIdentity)",
-                                title: "New \(account.provider.displayName) session", subtitle: "Vapor picks an eligible harness.",
-                                glyph: .play, action: {
-                                    store.onNavigate?(.compose(target))
-                                }))
+                        let generation = store.connectionGeneration
+                        return HarnessMenu.items(for: target, in: store, showsBrowserSettings: detailed && openBrowserSettings != nil) {
+                            guard store.connectionGeneration == generation else { return }
+                            perform($0, on: target)
                         }
-                        let isWeeklyExhausted = (account.usage?.weekly?.used ?? 0) >= 9_800
-                        if account.provider == .claude
-                            && (store.localBrowserPath != nil || store.localClaudeResetPath != nil),
-                           target.isLocal {
-                            if store.localBrowserPath != nil && store.offersBrowserSetup(for: account) && (!detailed || openBrowserSettings == nil) {
-                                menuItems.append(
-                                    VaporMenuItem(
-                                        id: "signin-reset.\(account.id)",
-                                        title: "Sign in to claude.ai…",
-                                        glyph: .key,
-                                        action: {
-                                            guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
-                                            store.openBrowserSignIn(for: current, hostId: target.hostID)
-                                        }
-                                    )
-                                )
-                            }
-                            if isWeeklyExhausted && account.usage?.earnedResetAvailable != true {
-                                menuItems.append(
-                                    VaporMenuItem(
-                                        id: "check-reset.\(account.id)",
-                                        title: "Check for reset",
-                                        glyph: .refresh,
-                                        action: {
-                                            Task { await store.claimReset(target) }
-                                        }
-                                    )
-                                )
-                            }
-                        } else if account.provider == .claude,
-                                  isWeeklyExhausted,
-                                  account.usage?.earnedResetAvailable != true {
-                            if let (sibling, host) = store.state.resetSibling(for: account) {
-                                let peer = AccountActionTarget(row: sibling, origin: store.connectionMode, hosts: store.state.hosts)
-                                let hostName = host.name
-                                let title = sibling.usage?.earnedResetAvailable == true
-                                    ? "Claim reset via \(hostName)"
-                                    : "Check reset via \(hostName)"
-                                menuItems.append(
-                                    VaporMenuItem(
-                                        id: "sibling-reset.\(sibling.hostIdentity)",
-                                        title: title,
-                                        glyph: .refresh,
-                                        action: {
-                                            Task { await store.claimReset(target, via: peer) }
-                                        }
-                                    )
-                                )
-                            }
-                        }
-                        let pauseItem: VaporMenuItem = account.readiness.isHeld
-                            ? VaporMenuItem(
-                                id: "unhold.\(account.id)",
-                                title: "Resume routing",
-                                glyph: .play,
-                                action: { Task { await store.updateRouting(target, hold: false) } }
-                            )
-                            : VaporMenuItem(
-                                id: "hold.\(account.id)",
-                                title: "Pause routing",
-                                glyph: .pause,
-                                action: { Task { await store.updateRouting(target, hold: true) } }
-                            )
-                        let removeItem = VaporMenuItem(
-                            id: "remove.\(account.id)",
-                            title: "Remove harness",
-                            subtitle: isSystemSource ? "CLI" : nil,
-                            glyph: .trash,
-                            isDestructive: true,
-                            isDividerBefore: true,
-                            action: {
-                                let isCurrent = store.harnessReplyCheck(.init(target: target, peer: nil))
-                                Task {
-                                    guard isCurrent(), let active = await store.removeAccount(target), isCurrent() else { return }
-                                    pendingForceRemove = (target, active, isCurrent)
-                                }
-                            }
-                        )
-                        menuItems.append(pauseItem)
-                        menuItems.append(removeItem)
-                        return menuItems
                     }
                 ) { isOpen, isHovered in
                     VaporGlyphIcon(glyph: .ellipsis, size: 14.5)
@@ -412,6 +427,8 @@ struct AccountsSection: View {
                         .contentShape(RoundedRectangle(cornerRadius: 5.5, style: .continuous))
                 }
                 .fixedSize()
+                .accessibilityLabel("Manage \(title)")
+                .disabled(!HarnessMenu.hasCommands(target, in: store.state))
             }
             .contentShape(Rectangle())
             .onHover { inside in

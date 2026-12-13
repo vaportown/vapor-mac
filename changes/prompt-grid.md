@@ -1,0 +1,11 @@
+- Write above the session grid. Choose **Expand prompt** for more room. Open **Recent prompts** to read an earlier prompt or recover a draft without losing your place. Drag the divider to resize the reading area.
+- Use **+** to attach files. Hover over a prompt or menu bar control to see what it does. Vapor checks the destination before sending paths to files on your Mac.
+- The grid replaces the session table. Open **Workspace** for archived sessions, session history, and settings.
+- Read formatted prompts on Mac and iPhone. Choose **Show original** to see the source. **Copy** keeps the original spaces and line breaks.
+- Choose **Draft Mission brief…** in a session to turn its prompt into a brief you can review. Vapor asks before you leave unsaved edits.
+- Resume a Mission brief or a comment in the Field after reconnecting. Vapor checks the Mac and the source before showing your draft.
+- On iPhone, an unsent draft keeps its Mac and project. Choose a destination for a draft saved before this update.
+- When several Macs are connected, choose one to send with a specific model or Ultra. To let Vapor choose a Mac, use **Auto** with **Ultra** off.
+- Retry a failed Forum read on Mac or iPhone. Replies stay with the Mac and project you chose.
+- Sign in at the top of Settings on Mac. On iPhone, check Cloud Relay access from Sessions, Pool, or Connected Macs.
+- Mac setup installs Vapor 0.7.27. If a launch loses its reply, check Sessions before sending again. On this Mac, use **Check launch** when offered.

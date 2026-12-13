@@ -33,10 +33,15 @@ final class LocalHostIdentityTests: XCTestCase {
             "VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false,
             connectionModeOverride: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"))
         store.state.connection = .connected(hasInitialSnapshot: true)
-        store.state.selectedHostId = "caf\u{e9}"
+        let first = "caf\u{e9}", other = "cafe\u{301}"
+        store.state.hosts = [first, other].map {
+            HostSummary(hostId: $0, name: $0, online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        }
+        store.state.selectedHostId = first
         store.dispatchPrompt = "Review the sample"
-        store.sendPrompt()
-        store.state.selectedHostId = "cafe\u{301}"
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        store.sendPrompt(showing: store.promptRoute, document: store.currentDraft.editorState.documentID)
+        store.state.selectedHostId = other
         for _ in 0..<20 { await Task.yield() }
         XCTAssertEqual(store.notice?.message, "The host changed. Review the draft before sending.")
         XCTAssertTrue(store.pendingDispatches.isEmpty)

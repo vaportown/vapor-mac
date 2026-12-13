@@ -7,7 +7,7 @@ import VaporMacCore
 
 /// Shared synthetic ledger projection for the real Mac and iPhone Mission detail views.
 public struct MissionJourneyView: View {
-    public enum Scene { case detail, recovery, poolUpdate, answerReceived, passFuel }
+    public enum Scene { case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief }
     let scene: Scene
     let report: (Bool) -> Void
     @State private var model: MissionWorkspaceModel
@@ -17,7 +17,14 @@ public struct MissionJourneyView: View {
         self.report = report
         let client = VaporClient(mode: .local(.defaultLocal))
         let model = MissionWorkspaceModel(client: client, host: "studio")
-        let payload = scene == .answerReceived ? #"""
+        let release = #"""
+        {"id":"release-notes","host":"studio","revision":9,"status":"active","pending_wake":false,"balance_microfuel":240000000,
+         "brief":{"title":"Publish the weekly build log","project":"Guides","cwd":"/work/guides","work_class":"taste",
+          "instructions":"Review the changes since the previous release and write a short guide to the new features.\n\n## Check the release\n\n1. Run `git log --oneline` in each project.\n2. Match **each change** with a release note.\n3. Test the installation steps on a new workspace.\n   - [x] Confirm the version.\n   - [ ] Verify the first launch.\n\n## Write the guide\n\nExplain who should update and what to try first. Link the relevant step from the [setup guide](https://example.invalid/setup).\n\n> Ask in the Field if a change needs an owner decision.\n\n| Project | Check |\n| --- | --- |\n| Desktop | Open a saved workspace |\n| Mobile | Continue the same session |\n\n```sh\ncargo test --workspace\n```",
+          "daily_microfuel":120000000,"capacity_microfuel":240000000,"estimate_microfuel":40000000,
+          "wake":{"kind":"event","key":"release.ready"}},"goals":[]}
+        """#
+        let payload = scene == .longBrief ? release : scene == .answerReceived ? #"""
         {"id":"guide","host":"studio","revision":5,"status":"active","balance_microfuel":-99965278,"pending_wake":false,
          "brief":{"title":"Keep the synth guide playable","instructions":"Review the opening sound in the guide.","project":"sample",
           "cwd":"/work/sample","work_class":"taste","daily_microfuel":200000000,"capacity_microfuel":400000000,"estimate_microfuel":200000000,
@@ -37,9 +44,13 @@ public struct MissionJourneyView: View {
             model.rows = [mission]
             model.loaded = true
             model.screen = .detail
-            model.question = try JSONDecoder().decode(ForumQuestion.self, from: Data(question.utf8))
+            if scene != .longBrief {
+                model.question = try JSONDecoder().decode(ForumQuestion.self, from: Data(question.utf8))
+            }
             switch scene {
+            case .longBrief: break
             case .detail:
+                model.showingBudget = true
                 let pool = #"{"id":"release","host":"studio","revision":3,"daily_microfuel":60000000,"weights":{"onboarding":2,"guides":1}}"#
                 model.fuelPool = try MissionWire.decode(MissionFuelPool.self, from: Data(pool.utf8))
             case .recovery:
@@ -75,20 +86,27 @@ public struct MissionJourneyView: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
+            #if os(iOS)
             HStack { Text("Missions").font(VaporFont.bold(15)); Spacer(); Text("Mac Studio").font(VaporFont.regular(12)) }
+                .vaporPageMargin().padding(.vertical, 10)
+            #endif
             if scene == .passFuel, let mission = model.current {
                 VStack(alignment: .leading, spacing: 8) {
                     MissionPassHistory(model: model, mission: mission)
-                }.font(VaporFont.regular(13))
+                }.font(VaporFont.regular(13)).vaporPageMargin().padding(.vertical, 12)
             } else {
-                MissionPageView(journey: model)
+                MissionPageView(journey: model, fromGrid: scene == .longBrief)
             }
-        }.padding(14).background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink).allowsHitTesting(scene == .passFuel)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink).allowsHitTesting(scene == .passFuel)
             .onAppear {
                 let consistent = model.current?.brief.wake.questionId == model.question?.id && model.question?.project == model.current?.brief.project
                 let valid: Bool
                 switch scene {
+                case .longBrief:
+                    valid = model.current?.brief.wake.signalKey == "release.ready" && model.question == nil
                 case .detail: valid = model.pending == nil && model.fuelPool?.weights[model.current?.id ?? ""] == 2
                 case .recovery: valid = model.pending?.missionId == model.current?.id && model.pending?.expectedRevision == 7
                 case .poolUpdate: valid = model.pending == nil && model.fuelPool == nil && model.alert?.contains("vapor mission pool") == true
@@ -99,7 +117,7 @@ public struct MissionJourneyView: View {
                     valid = model.current.map { MissionWorkspaceModel.state($0, question: model.linkedQuestion) } == "Forum answer received"
                         && model.linkedQuestion?.answer == "Lantern" && model.current?.pendingWake == false
                 }
-                report(consistent && valid)
+                report((scene == .longBrief || consistent) && valid)
             }
     }
 }

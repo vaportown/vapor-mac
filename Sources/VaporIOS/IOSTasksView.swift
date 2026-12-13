@@ -28,17 +28,26 @@ struct IOSTasksView: View {
 
     @State private var fieldVisible = false
     @State private var rowMenu: SessionRowMenuTarget?
-    @State private var showHistory = false
-    @State private var showArchive = false
     @State private var restoreMenu: CompanionArchivedSession?
     @State private var archiveAfterMenu: (TaskRecord, RelayConnectionMode)?
     @State private var archive: CompanionArchiveController
-    @State private var showMissions = false
+    private var mission: UUID? { store.navigation.mission }
     @State private var missionSeed: TaskRecord?
-    private var missionsOnline: Bool {
-        if case .connected(true) = store.state.connection { return !store.state.subscriptionRequired }
-        return false
+    @State private var missionHasInput = false
+    @State private var departure: MissionDeparture?
+    @State private var openingInterview: UUID?
+    private enum Destination { case back, open(CompanionNavigation.Destination), interview(TaskRecord) }
+    private struct MissionDeparture {
+        let visit: UUID
+        let accountVisit: UUID
+        let scope: ForumConnection
+        let destination: Destination
     }
+    private var missionScope: ForumConnection {
+        ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId,
+                        online: missionsOnline)
+    }
+    private var missionsOnline: Bool { store.macChoices.permitsMissions }
     @State private var showNewTaskSheet = false
     @State private var pendingShareScope: String?
     @Environment(\.scenePhase) private var scenePhase
@@ -58,9 +67,9 @@ struct IOSTasksView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pool, Forum and Settings, shown beside the session list when the window is wide.
-    let otherPane: (IOSTab) -> AnyView
+    let otherPane: (CompanionTab) -> AnyView
 
-    init(store: IOSPoolStore, otherPane: @escaping (IOSTab) -> AnyView = { _ in AnyView(EmptyView()) }) {
+    init(store: IOSPoolStore, otherPane: @escaping (CompanionTab) -> AnyView = { _ in AnyView(EmptyView()) }) {
         self.store = store
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview {
@@ -97,7 +106,7 @@ struct IOSTasksView: View {
         let entries = filteredArchive
         let records = CompanionArchivedSession.records(for: entries, among: store.state.filteredTasks)
         return VStack(spacing: 0) {
-            IOSSheetHeader(title: "Archived sessions", cancelTitle: "Back", onCancel: { showArchive = false }) { EmptyView() }
+            IOSSheetHeader(title: "Archived sessions", cancelTitle: "Back", onCancel: { store.sessionSelection.reader = nil }) { EmptyView() }
             if entries.isEmpty {
                 Text("No archived sessions.").font(IOSType.body).padding()
             } else {
@@ -136,12 +145,12 @@ struct IOSTasksView: View {
             let width = geometry.size.width
             let regular = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(width)) == .regular
             Group {
-                if showArchive {
+                if store.sessionSelection.reader == .archive {
                     archivedSessions(width: width)
-                } else if showMissions {
+                } else if mission != nil {
                     missionsPane
-                } else if showHistory {
-                    VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) { showHistory = false }
+                } else if store.sessionSelection.reader == .history {
+                    VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) { store.sessionSelection.reader = nil }
                         .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
                 } else if regular {
                     regularLayout(width: width)
@@ -179,6 +188,9 @@ struct IOSTasksView: View {
             if current == nil { rowMenu = nil }
         }
         .onChange(of: store.selectedTab) { _, _ in rowMenu = nil }
+        .onChange(of: mission) { _, visit in
+            if visit == nil { clearMissionEditor() }
+        }
         .coordinateSpace(name: "vaporPanel")
         .task(id: colourScope) {
             let scope = colourScope
@@ -252,7 +264,7 @@ struct IOSTasksView: View {
 
     /// What the right side shows. With nothing open the session grid fills the width.
     private enum RegularPanel: Equatable {
-        case pane(IOSTab)
+        case pane(CompanionTab)
         case newSession
         case session(String)
         case none
@@ -305,7 +317,7 @@ struct IOSTasksView: View {
     private var missionsPane: some View {
         VStack(spacing: 0) {
             IOSHeader(title: "Missions", leading: {
-                IOSBackButton { showMissions = false; missionSeed = nil }
+                IOSBackButton { requestDeparture(.back) }
                     .padding(.leading, -10)
             }, trailing: {
                 if let name = store.state.hostName(for: store.state.selectedHostId) {
@@ -313,22 +325,86 @@ struct IOSTasksView: View {
                         .padding(.trailing, 10)
                 }
             })
-            VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
+            VaporMissionWorkspace(client: store.client, hosts: store.macChoices.hosts, host: store.state.selectedHostId,
                                   projects: store.state.projects, online: missionsOnline, allowFieldReads: !store.isPreview,
-                                  seed: missionSeed, close: { showMissions = false; missionSeed = nil }) { task in
-                Task {
-                    do {
-                        _ = try await store.client.focusTask(id: task.id, hostId: task.hostId)
-                    } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
-                        // The host skipped this request for a later one. The session still opens here.
-                    } catch {
-                        store.errorMessage = error.companionDescription
-                        return
-                    }
-                    open(task)
-                    showMissions = false
+                                  seed: missionSeed, close: { requestDeparture(.back) }) { task in
+                requestDeparture(.interview(task))
+            }
+                .disabled(openingInterview != nil)
+        }
+        .onPreferenceChange(VaporMissionHasInput.self) { missionHasInput = $0 }
+        .onChange(of: missionsOnline) { _, _ in disarmMissionActions() }
+        .onChange(of: store.navigation.requested, initial: true) { _, _ in
+            guard store.navigation.requested != nil, let next = store.navigation.takeRequest() else { return }
+            requestDeparture(.open(next))
+        }
+        .alert("Discard unsaved edits?", isPresented: Binding(
+            get: { departure != nil }, set: { if !$0 { departure = nil } }
+        ), presenting: departure) { request in
+            Button("Keep editing", role: .cancel) {}
+            Button("Discard edits", role: .destructive) { leaveMission(request) }
+        }
+    }
+
+    private func requestDeparture(_ destination: Destination) {
+        guard let mission, departure == nil else { return }
+        if case .interview(let task) = destination, !store.macChoices.permitsMissionSession(task.hostId) { return }
+        let choice = MissionDeparture(visit: mission, accountVisit: store.accountVisit, scope: missionScope, destination: destination)
+        if missionHasInput && openingInterview == nil { departure = choice }
+        else { leaveMission(choice) }
+    }
+
+    private func disarmMissionActions() {
+        guard mission != nil else { return }
+        store.navigation.invalidateDecision()
+        departure = nil
+        openingInterview = nil
+    }
+
+    private func closeMission() {
+        store.navigation.endMission()
+        clearMissionEditor()
+    }
+
+    private func clearMissionEditor() {
+        missionSeed = nil
+        missionHasInput = false
+        openingInterview = nil
+        departure = nil
+    }
+
+    private func leaveMission(_ request: MissionDeparture) {
+        guard mission == request.visit, missionScope == request.scope else { return }
+        switch request.destination {
+        case .back: closeMission()
+        case .open(let destination):
+            guard store.accountVisit == request.accountVisit else { return }
+            closeMission()
+            store.navigate(destination)
+        case .interview(let task):
+            guard openingInterview == nil, store.accountVisit == request.accountVisit,
+                  store.macChoices.permitsMissionSession(task.hostId) else { return }
+            openingInterview = request.visit
+            Task {
+                defer { if openingInterview == request.visit { openingInterview = nil } }
+                @MainActor func current() -> Bool {
+                    !Task.isCancelled && mission == request.visit && openingInterview == request.visit
+                        && missionScope == request.scope && store.isSignedIn
+                        && store.accountVisit == request.accountVisit && store.macChoices.permitsMissionSession(task.hostId)
                 }
-            }.id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
+                guard current() else { return }
+                do {
+                    _ = try await store.client.focusTask(id: task.id, hostId: task.hostId)
+                } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
+                    // A later request owns the host's focus. The session can still open here.
+                } catch {
+                    store.handleActionError(error, current: current())
+                    return
+                }
+                guard current() else { return }
+                closeMission()
+                open(task)
+            }
         }
     }
 
@@ -337,27 +413,31 @@ struct IOSTasksView: View {
         return VaporFieldDetail(subject: FieldSubject(task, mode: mode, hosts: store.state.hosts), client: !store.isPreview && missionsOnline ? store.client : nil,
                                 projects: store.state.projects) {
             GeometryReader { pane in
-                IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
-                                   closeTitle: closeTitle, projectSlot: projectSlot(task.project),
+                IOSSessionDetail(task: task, hostName: store.state.hostName(for: task.hostId),
+                                   projectSlot: projectSlot(task.project),
                                    archiveBusy: archive.busy,
                                    onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
-                                   onMission: { missionSeed = task; showMissions = true },
-                                   onClose: { store.inspectedTaskIdentity = nil })
+                                   onMission: { missionSeed = task; store.beginMission() })
                     .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: visibleTasks, width: Float(pane.size.width)))
             }
+        }
+        .recordHeader { field in
+            IOSSheetHeader(title: "Session", cancelTitle: closeTitle, onCancel: {
+                store.inspectedTaskIdentity = nil
+            }) { field }
         }
     }
 
     /// Opens a session in the panel, leaving any other pane.
     private func open(_ task: TaskRecord) {
+        store.focusSessions()
         showNewTaskSheet = false
-        store.selectedTab = .tasks
         store.sessionSelection.open(task)
         store.inspectedTaskIdentity = task.hostIdentity
     }
 
     private func startNewSession() {
-        store.selectedTab = .tasks
+        store.focusSessions()
         showNewTaskSheet = true
     }
 
@@ -374,13 +454,13 @@ struct IOSTasksView: View {
         return VStack(spacing: 0) {
             IOSHeader("Sessions") {
                 if hasArchive && placeholder != .archived {
-                    IOSIconButton(glyph: .archive, label: "Archived sessions") { showArchive = true }
+                    IOSIconButton(glyph: .archive, label: "Archived sessions") { store.showReader(.archive) }
                 }
                 if placeholder != .unpaired && placeholder != .accessRequired {
                     connectionPill.padding(.trailing, 2)
                 }
-                IOSIconButton(glyph: .sparkle, label: "Missions") { missionSeed = nil; showMissions = true }
-                IOSIconButton(glyph: .history, label: "Session history") { showHistory = true }
+                IOSIconButton(glyph: .sparkle, label: "Missions") { missionSeed = nil; store.beginMission() }
+                IOSIconButton(glyph: .history, label: "Session history") { store.showReader(.history) }
                 if placeholder != .emptySessions {
                     IOSIconButton(glyph: .add, label: "New session", tint: VaporTheme.accent) { startNewSession() }
                 }
@@ -404,10 +484,12 @@ struct IOSTasksView: View {
                     .padding(.vertical, 8)
                 }
 
-                if store.state.hosts.count > 1 {
+                let choices = store.macChoices
+                if store.state.hosts.count > 1 && !choices.hosts.isEmpty {
                     VaporHostFilterBar(
-                        hosts: store.state.hosts,
-                        selectedHostId: store.state.selectedHostId
+                        hosts: choices.hosts,
+                        selectedHostId: store.state.selectedHostId,
+                        showsAvailability: choices.isCurrent
                     ) { hostId in
                         store.selectHost(hostId)
                     }
@@ -416,7 +498,7 @@ struct IOSTasksView: View {
 
                 if let placeholder {
                     IOSListPlaceholder(store: store, state: placeholder, startSession: startNewSession,
-                                       openArchive: { showArchive = true })
+                                       openArchive: { store.showReader(.archive) })
                 } else {
                     let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: query, width: Float(width))
                     let columns = Self.gridColumns(width: width)
@@ -486,10 +568,10 @@ struct IOSTasksView: View {
         case .openSessionMenu: menus.keyboardContextMenuID = selected?.hostIdentity
         case .focusFilter: searching = true
         case .newSession: startNewSession()
-        case .showSessions: store.inspectedTaskIdentity = nil
-        case .showPool: store.selectedTab = .pool
-        case .showForum: store.selectedTab = .forum
-        case .showSettings, .showExtensions: store.selectedTab = .settings
+        case .showSessions: store.navigate(.tab(.tasks))
+        case .showPool: store.navigate(.tab(.pool))
+        case .showForum: store.navigate(.tab(.forum))
+        case .showSettings, .showExtensions: store.navigate(.tab(.settings))
         case .escape where searching: searching = false
         default: return .ignored
         }
@@ -497,7 +579,7 @@ struct IOSTasksView: View {
     }
 
     private func openPushedTaskIfReady() {
-        guard store.sessionSelection.pending != nil, store.selectedTab == .tasks,
+        guard mission == nil, store.sessionSelection.pending != nil, store.selectedTab == .tasks,
               store.isSignedIn, !store.state.subscriptionRequired,
               let task = store.sessionSelection.requested(in: visibleTasks) else { return }
         open(task)
@@ -616,6 +698,12 @@ struct IOSTasksView: View {
         let color: Color
         let label: String
         switch store.state.connection {
+        case .connected(true) where !store.state.hasCurrentHosts:
+            color = VaporTheme.warn
+            label = "Syncing"
+        case .connected(true) where store.state.uniqueHost(store.state.selectedHostId)?.online == false:
+            color = VaporTheme.inactiveInk
+            label = "Offline"
         case .connected(true):
             color = VaporTheme.ok
             label = "Live"
@@ -666,17 +754,38 @@ private struct IOSNewTaskSheet: View {
     private var voiceBusy: Bool { recording.id != nil || finishingTake != nil }
     @State private var sheetActive = true
     @State private var modelAvailable = NativeSpeechBackend.isAvailable()
-    @State private var selectedHostId: String?
-    @State private var selectedProject: String?
+    private var selectedHostId: String? { store.currentDraft.body.destination?.host }
+    private var selectedProject: String? { store.currentDraft.body.destination?.project }
     @State private var sending = false
     @State private var dispatchError: String?
+    @State private var showsHistory = false
+    @State private var historyReturn = 0
+    @State private var showsAttachments = false
+    @State private var attachmentVisit = UUID()
     @State private var attachmentLoading = false
     @State private var phoneContext: String?
     @State private var pendingReview: Review?
 
+    // Switching away and back must not revive a picker or a review. Typing in
+    // the same document, however, should not interrupt an attachment import.
+    private struct AttachmentScope: Hashable {
+        let visit: UUID
+        let document: UUID
+        let selection: String?
+        let host: String?
+    }
+
+    private var attachmentScope: AttachmentScope {
+        AttachmentScope(visit: attachmentVisit, document: store.currentDraft.editorState.documentID,
+                        selection: selectedHostId.map(SessionIdentity.component),
+                        host: store.macChoices.host(destination)?.identityKey)
+    }
+
     private struct Review: Identifiable {
         let id = UUID()
         let owner: CurrentPromptDraft
+        let scope: AttachmentScope
+        let accountVisit: UUID
         let revision: UInt64
         let host: String?
         let hostName: String
@@ -703,15 +812,20 @@ private struct IOSNewTaskSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: onClose) {
+            IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: {
+                sheetActive = false
+                endAttachmentVisit()
+                onClose()
+            }) {
                 let send = sendAction
                 let primary = VaporAction.primary([(.send, send.isEnabled)])
                 send.button(perform: dispatch)
+                    .accessibilityIdentifier("ios.prompt.send")
                     .buttonStyle(.ios(primary == .send ? .primary : .secondary))
                     .keyboardShortcut(.return, modifiers: .command)
             }
             GeometryReader { geometry in
-                VaporSmoothScrollView {
+                VaporSmoothScrollView(scrollToTopTrigger: historyReturn) {
                     VStack(alignment: .leading, spacing: 12) {
                     #if DEBUG && targetEnvironment(simulator)
                     if store.isPreview, !store.currentDraft.hadSavedState, let id = IOSPreviewScenario.shareTestID {
@@ -730,13 +844,20 @@ private struct IOSNewTaskSheet: View {
                     VaporSessionSlot(.composerTextTransforms, onAction: { action in
                         if let transform = ComposerTextTransform(rawValue: action) {
                             let replacement = transform.apply(to: prompt)
-                            if replacement != prompt { store.currentDraft.checkpointBeforeReplacement(); prompt = replacement }
+                            if !replacement.utf8.elementsEqual(prompt.utf8) { store.currentDraft.checkpointBeforeReplacement(); prompt = replacement }
                         }
                     })
                     VaporFormGroup {
-                        HStack {
-                            VaporSectionHeader("Prompt")
-                            Spacer()
+                        HStack(spacing: 4) {
+                            IOSIconButton(glyph: showsAttachments ? .close : .add,
+                                          label: showsAttachments ? "Close attachment options" : "Add attachment") {
+                                if showsAttachments { endAttachmentVisit() }
+                                else { showsAttachments = true }
+                            }
+                            .accessibilityIdentifier("ios.prompt.attach")
+                            .accessibilityHint(showsAttachments ? "Keeps the items you added." : "Choose a photo, file, or phone context to review.")
+                            .disabled(sending || attachmentLoading || (!showsAttachments && phoneContext != nil && store.currentDraft.body.capture != nil))
+                            Spacer(minLength: 0)
                             IOSMediaPreviewButton()
                                 .disabled(voiceBusy)
                             Button(expanded ? "Collapse" : "Expand") { expanded.toggle() }
@@ -775,34 +896,13 @@ private struct IOSNewTaskSheet: View {
                             }
                         voiceControls
                         TranscriptActions(draft: store.currentDraft, recording: recording.id ?? finishingTake)
+                        attachmentOptions
                     }
 
-                    VaporFormGroup("Attach") {
-                        IOSCapture(draft: store.currentDraft, loading: $attachmentLoading)
-                        if let phoneContext {
-                            Text(verbatim: phoneContext).font(IOSType.body).privacySensitive()
-                            Button("Remove phone context") { self.phoneContext = nil }.buttonStyle(.ios(.secondary))
-                        } else {
-                            IOSPhoneContext { phoneContext = $0 }
-                        }
-                        if needsReview && destination == nil {
-                            Text("Choose one Mac below to send this session.").font(IOSType.meta)
-                        }
-                    }
-                    .disabled(sending || store.isPreview)
-
-                    if !store.currentDraft.hasUnfinishedSpeech, store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
-                        Button("Restore submitted prompt") { store.currentDraft.restoreSubmittedDraft() }
-                            .buttonStyle(.ios(.secondary))
-                    }
-                    if !store.currentDraft.hasUnfinishedSpeech, store.currentDraft.hasClearedDraft {
-                        VaporActionLabel(.restoreDraft).button { store.currentDraft.recoverClearedDraft() }
-                            .buttonStyle(.ios(.secondary))
-                    }
                     if store.currentDraft.storageUnavailable { Text("Draft recovery is unavailable on this device. Copy your prompt before leaving.").font(IOSType.meta) }
                     if let dispatchError { Text(dispatchError).font(IOSType.body).foregroundStyle(VaporTheme.ink) }
                     if store.state.subscriptionRequired {
-                        IOSAccessBanner()
+                        IOSAccessRecovery(store: store, offersSettings: false)
                     } else if !hasOnlineDestination {
                         Text(verbatim: destinationHelp)
                             .font(IOSType.meta)
@@ -810,12 +910,24 @@ private struct IOSNewTaskSheet: View {
                     }
                     if !expanded {
                     VaporFormGroup("Target") {
-                        if !store.state.hosts.isEmpty {
-                            chooser("Mac", value: store.state.hostName(for: selectedHostId) ?? (selectedHostId == nil ? "Auto" : "Unavailable")) {
-                                [VaporMenuItem(id: "auto", title: "Auto", isSelected: selectedHostId == nil) { selectedHostId = nil }] +
-                                store.state.hosts.map { host in
-                                    VaporMenuItem(id: "host:" + host.identityKey, title: host.name, detail: host.online ? nil : "Offline", isSelected: SessionIdentity.same(selectedHostId, host.hostId)) {
-                                        selectedHostId = host.hostId
+                        let choices = store.macChoices
+                        if !choices.hosts.isEmpty {
+                            let scope = attachmentScope
+                            let chosen = store.currentDraft.body.destination != nil
+                            let name = choices.host(selectedHostId)?.name ?? (selectedHostId == nil ? "Auto" : "Unavailable")
+                            chooser("Mac", value: chosen ? name : "Choose a Mac", accessibilityId: "ios.target.mac") {
+                                [VaporMenuItem(id: "auto", title: "Auto", isSelected: chosen && selectedHostId == nil,
+                                               accessibilityId: "ios.target.auto") {
+                                    if sheetActive && scope == attachmentScope { selectDestination(nil) }
+                                }] +
+                                choices.hosts.map { host in
+                                    VaporMenuItem(id: "host:" + host.identityKey, title: host.name,
+                                                  detail: choices.isCurrent ? (host.online ? nil : "Offline") : "Saved",
+                                                  isSelected: SessionIdentity.same(selectedHostId, host.hostId),
+                                                  accessibilityId: "ios.target.host." + host.identityKey) {
+                                        guard sheetActive, scope == attachmentScope,
+                                              store.macChoices.host(host.hostId) != nil else { return }
+                                        selectDestination(host.hostId)
                                     }
                                 }
                             }
@@ -823,13 +935,16 @@ private struct IOSNewTaskSheet: View {
                         chooser("Project", value: selectedProject ?? "Auto", search: VaporMenuSearch(
                             placeholder: "Find a project", emptyText: "No matching projects", items: projectItems
                         )) { projectItems("") }
+                        .disabled(store.currentDraft.body.destination == nil)
                         Button {
                             let destination = store.client
-                            let host = selectedHostId ?? (store.state.hosts.count == 1 ? store.state.hosts[0].hostId : nil)
+                            let host = self.destination
                             menus.showModelPicker(preference: Binding(get: { store.modelPreference }, set: { store.modelPreference = $0 })) {
-                                guard !store.isPreview, let host else { return nil }
+                                guard !store.isPreview, let host, store.macChoices.permits(host) else { return nil }
                                 do {
                                     let meta = try await destination.fetchFeatures(hostId: host)
+                                    guard SessionIdentity.same(host, self.destination), store.macChoices.permits(host),
+                                          destination.mode == store.client.mode else { return nil }
                                     return meta?.features.contains("dispatch-model-selection") == true
                                 } catch { return nil }
                             }
@@ -841,28 +956,31 @@ private struct IOSNewTaskSheet: View {
                                     VaporProviderIcon(provider: provider, size: 16, tint: VaporTheme.providerColor(provider))
                                 }
                                 Text(store.modelPreference.label).foregroundStyle(VaporTheme.inkMuted)
-                                VaporGlyphIcon(glyph: .chevronDown, size: 12)
+                                VaporGlyphIcon(glyph: .chevronDown, size: IOSMetric.iconSize(.chevronDown)).accessibilityHidden(true)
                             }.font(IOSType.body).frame(minHeight: IOSMetric.touch).contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .keyboardShortcut("/", modifiers: .command)
                         .accessibilityIdentifier("vapor.dispatch.model")
                     }
-                    if store.isSignedIn && !store.state.subscriptionRequired {
-                        let origin = selectedHostId ?? store.state.selectedHostId ??
-                            (store.state.hosts.count == 1 ? store.state.hosts[0].hostId : nil)
-                        let records = origin.map { host in store.state.tasks.filter { SessionIdentity.same($0.hostId, host) } } ?? []
-                        VaporComposerHistory(records: records, menus: menus, slot: projectSlot)
-                            .id(SessionHistoryScope(client: store.client, hostID: origin, hosts: store.state.hosts))
-                    }
+                    recentPrompts
                     }
                     }.padding(IOSMetric.gutter)
                 }
             }
             .background(VaporTheme.panelBg)
+            .onChange(of: store.macChoices.hosts.map(\.identityKey)) { _, _ in menus.dismiss() }
+            .onChange(of: store.macChoices.isCurrent) { _, _ in menus.dismiss() }
+            .onChange(of: store.currentDraft.editorState.documentID) { _, _ in
+                clearPhoneContext()
+                if showsHistory {
+                    showsHistory = false
+                    historyReturn += 1
+                }
+            }
+            .onChange(of: attachmentScope.host) { _, _ in clearPhoneContext() }
             .onChange(of: selectedHostId.map(SessionIdentity.component)) { _, _ in
                 menus.dismiss()
-                if let selectedProject, !availableProjects.contains(where: { $0.name == selectedProject }) { self.selectedProject = nil }
             }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
@@ -873,8 +991,7 @@ private struct IOSNewTaskSheet: View {
                 }
             }
             .onChange(of: ObjectIdentifier(store.currentDraft)) { _, _ in
-                pendingReview = nil
-                phoneContext = nil
+                clearPhoneContext()
                 speechStatus = ""
                 stopMicrophone()
             }
@@ -889,7 +1006,8 @@ private struct IOSNewTaskSheet: View {
             .onAppear {
                 sheetActive = true
                 if !initializedHost {
-                    selectedHostId = store.state.selectedHostId
+                    let sole = store.state.hosts.count == 1 ? store.state.hosts.first?.hostId : nil
+                    store.currentDraft.prepareDestination(host: store.state.selectedHostId ?? sole)
                     initializedHost = true
                 }
             }
@@ -923,24 +1041,123 @@ private struct IOSNewTaskSheet: View {
                   secondaryButton: .cancel())
         }
     }
+
+    private func selectDestination(_ host: String?) {
+        guard store.currentDraft.body.destination == nil || !SessionIdentity.same(host, selectedHostId) else { return }
+        clearPhoneContext()
+        store.currentDraft.setDestination(host: host, project: selectedProject)
+    }
+
+    private func endAttachmentVisit() {
+        attachmentVisit = UUID()
+        showsAttachments = false
+        attachmentLoading = false
+        pendingReview = nil
+    }
+
+    private func clearPhoneContext() {
+        endAttachmentVisit()
+        phoneContext = nil
+    }
+
+    @ViewBuilder private var attachmentOptions: some View {
+        let owner = store.currentDraft
+        let scope = attachmentScope
+        let current = { owner === store.currentDraft && scope == attachmentScope }
+        if showsAttachments || owner.body.capture != nil {
+            IOSCapture(draft: owner, loading: Binding(get: { attachmentLoading }, set: {
+                if current() { attachmentLoading = $0 }
+            }), stillCurrent: { current() && !store.isPreview && !sending })
+                .id(scope)
+                .disabled(sending || store.isPreview)
+        }
+        if let phoneContext {
+            Text(verbatim: phoneContext).font(IOSType.body).privacySensitive()
+            Button("Remove phone context") { self.phoneContext = nil }
+                .buttonStyle(.ios(.secondary))
+                .disabled(sending)
+        } else if showsAttachments {
+            IOSPhoneContext(isPreview: store.isPreview, hasDestination: scope.host != nil, stillCurrent: current) { value in
+                guard current(), !sending else { return }
+                phoneContext = value
+                endAttachmentVisit()
+            }
+            .id(scope)
+            .disabled(sending || attachmentLoading)
+        }
+        if needsReview && destination == nil {
+            Text("Choose a Mac to send this session.").font(IOSType.meta)
+        }
+    }
+
+    // spec[impl compose.draft.recover]
+    @ViewBuilder private var recentPrompts: some View {
+        Button {
+            showsHistory.toggle()
+        } label: {
+            HStack {
+                Text("Recent prompts").font(IOSType.body)
+                Spacer()
+                VaporGlyphIcon(glyph: showsHistory ? .chevronDown : .chevronRight, size: IOSMetric.iconSize(.chevronDown))
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: IOSMetric.touch)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("ios.prompt.history")
+        .accessibilityValue(showsHistory ? "Expanded" : "Collapsed")
+        .accessibilityHint("Review saved drafts and past prompts without sending.")
+        if showsHistory {
+            let owner = store.currentDraft
+            let scope = attachmentScope
+            VaporDraftHistory(draft: owner, canEdit: {
+                sheetActive && showsHistory && !expanded && !sending && !attachmentLoading && !voiceBusy
+                    && owner === store.currentDraft && scope == attachmentScope
+            })
+            let canBrowse = store.isSignedIn && !store.state.subscriptionRequired
+            if canBrowse, let origin = store.macChoices.host(destination)?.hostId {
+                let records = store.state.tasks.filter { SessionIdentity.same($0.hostId, origin) }
+                VaporComposerHistory(records: records, menus: menus, slot: projectSlot, showsHeading: false)
+                    .id(SessionHistoryScope(client: store.client, hostID: origin, hosts: store.state.hosts))
+            } else if canBrowse, !store.macChoices.hosts.isEmpty {
+                Text("Choose a Mac to see its past prompts.").font(IOSType.meta)
+            } else if !owner.hasClearedDraft && !owner.canRestoreSubmitted {
+                Text("No saved drafts on this device.").font(IOSType.meta)
+            }
+        }
+    }
+
     private func projectItems(_ query: String) -> [VaporMenuItem] {
         let tasks = store.state.tasks.filter { selectedHostId == nil || SessionIdentity.same($0.hostId, selectedHostId) }
         let rows = ProjectCatalog.choices(projects: availableProjects, recentProjectNames: ProjectCatalog.recentProjectNames(tasks: tasks),
                                           selected: selectedProject, query: query)
+        let scope = attachmentScope
         var items = rows.map { row in
-            VaporMenuItem(id: row.id, title: row.name, detail: row.detail, isSelected: row.name == selectedProject) { selectedProject = row.name }
+            VaporMenuItem(id: "project:" + SessionIdentity.component(row.id), title: row.name,
+                          detail: row.detail, isSelected: SessionIdentity.same(row.name, selectedProject)) {
+                guard sheetActive, scope == attachmentScope, store.currentDraft.body.destination != nil,
+                      availableProjects.contains(where: { SessionIdentity.same($0.name, row.name) }) else { return }
+                store.currentDraft.setDestination(host: selectedHostId, project: row.name)
+            }
         }
-        if query.isEmpty { items.insert(VaporMenuItem(id: "auto", title: "Auto", isSelected: selectedProject == nil) { selectedProject = nil }, at: 0) }
+        if query.isEmpty {
+            items.insert(VaporMenuItem(id: "auto", title: "Auto", isSelected: selectedProject == nil) {
+                guard sheetActive, scope == attachmentScope, store.currentDraft.body.destination != nil else { return }
+                store.currentDraft.setDestination(host: selectedHostId, project: nil)
+            }, at: 0)
+        }
         return items
     }
 
-    private func chooser(_ title: String, value: String, search: VaporMenuSearch? = nil, items: @escaping () -> [VaporMenuItem]) -> some View {
-        VaporMenuTrigger(id: title, coordinator: menus, search: search, items: items) { _, _ in
+    private func chooser(_ title: String, value: String, accessibilityId: String? = nil, search: VaporMenuSearch? = nil,
+                         items: @escaping () -> [VaporMenuItem]) -> some View {
+        VaporMenuTrigger(id: title, coordinator: menus, accessibilityId: accessibilityId, search: search, items: items) { _, _ in
             HStack {
                 Text(title)
                 Spacer()
                 Text(value).foregroundStyle(VaporTheme.inkMuted)
-                VaporGlyphIcon(glyph: .chevronDown, size: 12)
+                VaporGlyphIcon(glyph: .chevronDown, size: IOSMetric.iconSize(.chevronDown)).accessibilityHidden(true)
             }.font(IOSType.body).frame(minHeight: IOSMetric.touch).contentShape(Rectangle())
         }
     }
@@ -963,13 +1180,34 @@ private struct IOSNewTaskSheet: View {
     private var destination: String? {
         selectedHostId ?? (store.state.hosts.count == 1 ? store.state.hosts.first?.hostId : nil)
     }
+    private var projectAvailable: Bool {
+        guard let selectedProject else { return true }
+        let choices = store.macChoices
+        return availableProjects.contains {
+            SessionIdentity.same($0.name, selectedProject) &&
+                (selectedHostId != nil || choices.host($0.hostId)?.online == true)
+        }
+    }
+    private var modelDestinationHelp: String? {
+        destination == nil ? store.modelPreference.relayHostRequirement : nil
+    }
     private var hasOnlineDestination: Bool {
-        CompanionListPlaceholder.hasOnlineMac(state: store.state, selectedHostId: destination)
+        store.currentDraft.body.destination != nil && projectAvailable && modelDestinationHelp == nil &&
+            CompanionListPlaceholder.hasOnlineMac(state: store.state, selectedHostId: destination)
     }
     private var destinationHelp: String {
         if store.state.subscriptionRequired { return "Restore access before sending." }
-        guard store.state.hasInitialSnapshot else { return "Wait for Vapor to reconnect to your Mac." }
-        return store.state.hosts.contains(where: \.online)
+        let choices = store.macChoices
+        guard choices.isCurrent else { return "Wait for Vapor to reconnect to your Mac." }
+        if store.currentDraft.body.destination == nil, !choices.hosts.isEmpty {
+            return "Choose a Mac or Auto for this draft."
+        }
+        if choices.hasAmbiguity && choices.hosts.isEmpty { return "Refresh Connected Macs in Settings before sending." }
+        if choices.permits(destination) {
+            if !projectAvailable { return "Choose an available project or Auto before sending." }
+            if let modelDestinationHelp { return modelDestinationHelp }
+        }
+        return choices.hosts.contains(where: \.online)
             ? "Choose an online Mac before sending." : "Open Vapor on your Mac before sending."
     }
     private var sendDisabledReason: String? {
@@ -990,7 +1228,8 @@ private struct IOSNewTaskSheet: View {
 
     private func dispatch() {
         guard canDispatch else { return }
-        let review = Review(owner: store.currentDraft, revision: store.currentDraft.revision,
+        let review = Review(owner: store.currentDraft, scope: attachmentScope,
+                            accountVisit: store.accountVisit, revision: store.currentDraft.revision,
                             host: destination, hostName: store.state.hostName(for: destination) ?? "Mac",
                             project: selectedProject, route: store.modelPreference,
                             context: phoneContext, capture: store.currentDraft.body.capture)
@@ -1001,10 +1240,16 @@ private struct IOSNewTaskSheet: View {
         }
     }
 
+    private func stillCurrent(_ review: Review) -> Bool {
+        sheetActive && scenePhase == .active && store.currentDraft === review.owner
+            && review.scope == attachmentScope && review.accountVisit == store.accountVisit
+            && review.owner.revision == review.revision && SessionIdentity.same(review.host, destination)
+            && projectAvailable && SessionIdentity.same(review.project, selectedProject) && review.route == store.modelPreference
+            && SessionIdentity.same(review.context, phoneContext)
+    }
+
     private func send(_ review: Review) {
-        guard canDispatch, store.currentDraft === review.owner, review.owner.revision == review.revision,
-              SessionIdentity.same(review.host, destination), review.project == selectedProject,
-              review.route == store.modelPreference, review.context == phoneContext else {
+        guard canDispatch, stillCurrent(review) else {
             dispatchError = "The draft or destination changed. Review the session and send again."
             return
         }
@@ -1014,12 +1259,16 @@ private struct IOSNewTaskSheet: View {
         Task {
             defer { sending = false }
             if await store.dispatchTask(prompt: draft, project: review.project, hostId: review.host, route: review.route,
-                                        capture: review.capture, context: review.context, owner: review.owner, revision: review.revision) {
-                if store.currentDraft === review.owner, review.owner.consume(revision: review.revision) {
-                    phoneContext = nil
+                                        capture: review.capture, context: review.context, owner: review.owner, revision: review.revision,
+                                        stillCurrent: { stillCurrent(review) }) {
+                let close = stillCurrent(review)
+                guard store.currentDraft === review.owner, !review.owner.hasMarkedText,
+                      review.owner.consume(revision: review.revision) else { return }
+                if close {
+                    clearPhoneContext()
                     onClose()
                 }
-            } else {
+            } else if stillCurrent(review) {
                 dispatchError = store.errorMessage ?? "Check the session list before sending this prompt again."
             }
         }
@@ -1031,7 +1280,7 @@ private struct IOSNewTaskSheet: View {
             HStack(spacing: 8) {
                 if recording.mode != .handsFree {
                     HStack(spacing: 6) {
-                        VaporGlyphIcon(glyph: .mic)
+                        VaporGlyphIcon(glyph: .mic, size: IOSMetric.iconSize(.mic)).accessibilityHidden(true)
                         Text(recording.mode == .hold ? "Release to insert" : "Hold to dictate")
                     }
                     .font(IOSType.meta)
@@ -1040,7 +1289,10 @@ private struct IOSNewTaskSheet: View {
                     .background(VaporTheme.calloutBg, in: RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous))
                     .contentShape(Rectangle())
                     .onLongPressGesture(minimumDuration: .infinity, maximumDistance: 40, perform: {}, onPressingChanged: holdMicrophone)
+                    .accessibilityElement(children: .combine)
                     .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(recording.mode == .hold ? "Stop dictation" : "Hold to dictate")
+                    .accessibilityHint(recording.mode == .hold ? "Inserts the words in the draft." : "Double-tap to start and again to stop.")
                     .accessibilityAction { holdMicrophone(recording.mode != .hold) }
                     .disabled(finishingTake != nil)
                 }
@@ -1067,7 +1319,7 @@ private struct IOSNewTaskSheet: View {
                             Text(finishingTake == nil ? "Record" : "Finishing…")
                         }
                     }
-                        .buttonStyle(.ios(.primary))
+                        .buttonStyle(.ios(.secondary))
                         .accessibilityHint("Keeps recording when you lock the screen or switch apps. Tap Stop to finish.")
                         .accessibilityIdentifier("vapor.prompt.record")
                         .disabled(finishingTake != nil)
@@ -1081,6 +1333,7 @@ private struct IOSNewTaskSheet: View {
                      ? (recording.startedAt == nil ? "Waiting for microphone access…" : "Recording continues in other apps until you tap Stop.")
                      : "Record keeps the mic on when you switch apps or lock the screen.")
                     .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         } else {
             Button("Download speech model (632 MB)") { Task { await installSpeech() } }
@@ -1117,6 +1370,7 @@ private struct IOSNewTaskSheet: View {
         speechStatus = ""
         let owner = store.currentDraft
         Task {
+            guard sheetActive, owner === store.currentDraft, recording.id == request else { return }
             let allowed = await AVAudioApplication.requestRecordPermission()
             guard recording.id == request else { return }
             guard sheetActive, owner === store.currentDraft,
@@ -1205,16 +1459,14 @@ private struct IOSNewTaskSheet: View {
 
 // MARK: - Task Detail & Rex Handoff Sheet
 
-private struct IOSTaskDetailSheet: View {
+private struct IOSSessionDetail: View {
     let task: TaskRecord
     let hostName: String?
-    var closeTitle = "Back"
     var projectSlot: Int?
     let archiveBusy: Bool
     let onArchive: () -> Void
     let onMission: () -> Void
 
-    let onClose: () -> Void
     @State private var copiedSession = false
 
     private var mac: String { hostName ?? task.hostId ?? "your Mac" }
@@ -1231,86 +1483,89 @@ private struct IOSTaskDetailSheet: View {
 
     var body: some View {
         let display = SessionDisplay(task)
-        VStack(spacing: 0) {
-            IOSSheetHeader(title: "Session", cancelTitle: closeTitle, onCancel: onClose) { EmptyView() }
-            VaporSmoothScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(spacing: 12) {
-                        VaporSessionSlot(.sessionDetailHeaderVisual, task: task) {
-                            VaporProviderBadge(provider: task.provider)
-                        }
-                        VStack(alignment: .leading, spacing: 6) {
+        let hasPrompt = SessionFacts.hasPrompt(task)
+        let distinctPrompt = SessionFacts.distinctPrompt(task, title: display.title)
+        VaporSmoothScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 12) {
+                    VaporSessionSlot(.sessionDetailHeaderVisual, task: task) {
+                        VaporProviderBadge(provider: task.provider)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if hasPrompt && distinctPrompt == nil {
+                            VaporSubmittedPrompt(task.prompt, isTitle: true) { UIPasteboard.general.string = $0 }
+                                .id(task.hostIdentity)
+                        } else {
                             Text(verbatim: display.title)
                                 .textSelection(.enabled)
                                 .accessibilityAddTraits(.isHeader)
                                 .font(IOSType.headline)
                                 .foregroundStyle(VaporTheme.ink)
-                            HStack(spacing: 6) {
-                                if !task.project.isEmpty { VaporProjectChip(name: task.project, slot: projectSlot) }
-                                VaporMonoChip(text: display.activity ?? task.state.displayLabel)
-                                if let hostName {
-                                    VaporHostBadge(name: hostName)
-                                }
+                        }
+                        HStack(spacing: 6) {
+                            if !task.project.isEmpty { VaporProjectChip(name: task.project, slot: projectSlot) }
+                            VaporMonoChip(text: display.activity ?? task.state.displayLabel)
+                            if let hostName {
+                                VaporHostBadge(name: hostName)
                             }
                         }
-                    }
-
-                    VaporSessionSlot(.sessionDetailAttentionCard, task: task) {
-                        if let status = display.status, status != task.state.displayLabel {
-                            IOSGroup(title: "Status") {
-                                Text(verbatim: status)
-                                    .font(IOSType.body)
-                                    .foregroundStyle(VaporTheme.ink)
-                                    .padding(14)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }
-                    VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: { id in
-                        if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
-                    })
-
-                    if let prompt = SessionFacts.distinctPrompt(task, title: display.title) {
-                        IOSGroup(title: "Prompt") {
-                            detailText(prompt)
-                        }
-                    }
-
-                    if let path = SessionFacts.rexPath(task) {
-                        IOSGroup(title: "Rex session") {
-                            detailText(path)
-                            IOSRowDivider()
-                            IOSActionRow(title: copiedSession ? "Copied" : "Copy session info") {
-                                UIPasteboard.general.string = "\(mac) / \(path)"
-                                copiedSession = true
-                            }
-                        }
-                        Text("In Rex, connect to \(mac) and select this session.")
-                            .fixedSize(horizontal: false, vertical: true)
-                            .font(IOSType.meta)
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .padding(.horizontal, 4)
-                    } else if task.isTerminalSession {
-                        Text("This session runs in a terminal on \(mac).")
-                            .fixedSize(horizontal: false, vertical: true)
-                            .font(IOSType.meta)
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .padding(.horizontal, 4)
-                    }
-
-                    VaporSessionSlot(.sessionDetailFooter, task: task, onAction: { id in
-                        if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
-                    })
-                    VStack(spacing: 10) {
-                        Button("Make this a Mission", action: onMission).buttonStyle(.ios(.secondary, fill: true))
-                        VaporActionLabel(.archive, target: "session").button(perform: onArchive)
-                            .buttonStyle(.ios(.secondary, fill: true))
-                            .disabled(archiveBusy)
                     }
                 }
-                .padding(IOSMetric.gutter)
+
+                VaporSessionSlot(.sessionDetailAttentionCard, task: task) {
+                    if let status = display.status, status != task.state.displayLabel {
+                        IOSGroup(title: "Status") {
+                            Text(verbatim: status)
+                                .font(IOSType.body)
+                                .foregroundStyle(VaporTheme.ink)
+                                .padding(14)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: { id in
+                    if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
+                })
+
+                if let distinctPrompt {
+                    VaporSubmittedPrompt(distinctPrompt) { UIPasteboard.general.string = $0 }
+                        .id(task.hostIdentity)
+                }
+
+                if let path = SessionFacts.rexPath(task) {
+                    IOSGroup(title: "Rex session") {
+                        detailText(path)
+                        IOSRowDivider()
+                        IOSActionRow(title: copiedSession ? "Copied" : "Copy session info") {
+                            UIPasteboard.general.string = "\(mac) / \(path)"
+                            copiedSession = true
+                        }
+                    }
+                    Text("In Rex, connect to \(mac) and select this session.")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .font(IOSType.meta)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .padding(.horizontal, 4)
+                } else if task.isTerminalSession {
+                    Text("This session runs in a terminal on \(mac).")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .font(IOSType.meta)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .padding(.horizontal, 4)
+                }
+
+                VaporSessionSlot(.sessionDetailFooter, task: task, onAction: { id in
+                    if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
+                })
+                VStack(spacing: 10) {
+                    VaporSubmittedPrompt.draftBrief(hasPrompt: hasPrompt, action: onMission)
+                        .buttonStyle(.ios(.secondary, fill: true))
+                    VaporActionLabel(.archive, target: "session").button(perform: onArchive)
+                        .buttonStyle(.ios(.secondary, fill: true))
+                        .disabled(archiveBusy)
+                }
             }
-            .background(VaporTheme.panelBg)
+            .padding(IOSMetric.gutter)
         }
         .background(VaporTheme.panelBg)
     }

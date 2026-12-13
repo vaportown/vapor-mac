@@ -11,8 +11,33 @@ public struct PromptDraftBody: Codable, Equatable, Sendable {
     var segments: [TranscriptSegment]?
     public var attachments: [ComposerAttachment] = []
     public var capture: ReviewedCapture?
+
+    /// An absent destination predates the picker. A chosen Auto destination has a nil host.
+    public struct Destination: Codable, Equatable, Sendable {
+        public let host: String?
+        public let project: String?
+
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            SessionIdentity.same(lhs.host, rhs.host) && SessionIdentity.same(lhs.project, rhs.project)
+        }
+    }
+    public fileprivate(set) var destination: Destination?
     public var isEmpty: Bool { text.isEmpty && attachments.isEmpty && capture == nil }
     public init() {}
+
+    /// Swift String equality folds equivalent spellings. Recovery must keep the bytes
+    /// the editor received, including the offsets of recorded words and file paths.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        guard lhs.text.utf8.elementsEqual(rhs.text.utf8), lhs.capture == rhs.capture, lhs.destination == rhs.destination,
+              lhs.segments == rhs.segments, lhs.attachments == rhs.attachments else { return false }
+        for (a, b) in zip(lhs.segments ?? [], rhs.segments ?? []) {
+            if let old = a.original, let new = b.original, !old.utf8.elementsEqual(new.utf8) { return false }
+        }
+        return zip(lhs.attachments, rhs.attachments).allSatisfy { a, b in
+            a.path.utf8.elementsEqual(b.path.utf8) && a.displayName.utf8.elementsEqual(b.displayName.utf8)
+                && a.id.utf8.elementsEqual(b.id.utf8)
+        }
+    }
 }
 
 private struct DraftEntries: Codable, Sendable {
@@ -185,6 +210,33 @@ public final class CurrentPromptDraft {
     private var submitted: PromptDraftBody?
     public var canRestoreSubmitted: Bool { submitted != nil }
     public var hasClearedDraft: Bool { !entries.cleared.isEmpty }
+
+    /// Local recovery is separate from the host's sent-prompt index.
+    public enum Previous: CaseIterable, Sendable { case unsent, submitted }
+
+    public struct Preview: Sendable {
+        fileprivate let document: UUID
+        fileprivate let revision: UInt64
+        fileprivate let kind: Previous
+        public let body: PromptDraftBody
+    }
+
+    public func previous(_ kind: Previous) -> Preview? {
+        let candidate = kind == .unsent ? entries.cleared.last : submitted
+        return candidate.map { Preview(document: documentID, revision: revision, kind: kind, body: $0) }
+    }
+
+    /// A stale click must not replace newer writing, even with the same visible text.
+    @discardableResult
+    public func use(_ preview: Preview) -> Bool {
+        guard !hasMarkedText, !hasUnfinishedSpeech,
+              documentID == preview.document, revision == preview.revision else { return false }
+        switch preview.kind {
+        case .unsent: recoverClearedDraft()
+        case .submitted: restoreSubmittedDraft()
+        }
+        return true
+    }
     public private(set) var hadSavedState = false
 
     public init(file: URL? = nil) {
@@ -278,6 +330,21 @@ public final class CurrentPromptDraft {
         deliveredAt = next
     }
 
+    /// A notification can change the Sessions filter while the person is away.
+    /// Use it to start a blank prompt. Saved writing keeps its own destination.
+    // spec[impl compose.draft.recover] spec[impl compose.send.observed-revision]
+    public func prepareDestination(host: String?) {
+        guard body.isEmpty, !hasMarkedText, !hasUnfinishedSpeech else { return }
+        setDestination(host: host, project: nil)
+    }
+
+    public func setDestination(host: String?, project: String?) {
+        let target = PromptDraftBody.Destination(host: host, project: project)
+        guard body.destination != target else { return }
+        entries.body.destination = target
+        if !body.isEmpty { persist() }
+    }
+
     public func edit(capture: ReviewedCapture?) {
         guard body.capture != capture else { return }
         lastDictation = nil
@@ -302,7 +369,7 @@ public final class CurrentPromptDraft {
     }
 
     private func edit(_ next: PromptDraftBody, dictating: Bool = false) {
-        guard body != next || !body.text.utf8.elementsEqual(next.text.utf8) else { return }
+        guard body != next else { return }
         entries.recoveryStart = nil
         if (next.isEmpty || (next.text.isEmpty && !body.text.isEmpty)), !body.isEmpty {
             if entries.cleared.last != body { entries.cleared.append(body) }
@@ -330,13 +397,28 @@ public final class CurrentPromptDraft {
     }
 
     public func restoreSubmittedDraft() {
-        guard !hasUnfinishedSpeech, let submitted else { return }
-        beginNewDocument()
-        if !body.isEmpty, entries.cleared.last != body { entries.cleared.append(body) }
+        guard !hasMarkedText, !hasUnfinishedSpeech, let submitted else { return }
         self.submitted = nil
+        replaceDocument(submitted)
+    }
+
+    /// A prompt opened from another view starts a document. Pending drops
+    /// and native undo belong to the document the person was editing.
+    public func replaceDocument(text: String, attachments: [ComposerAttachment] = []) -> Bool {
+        guard !hasMarkedText, !hasUnfinishedSpeech, !text.isEmpty || !attachments.isEmpty else { return false }
+        var next = PromptDraftBody()
+        next.text = text
+        next.attachments = attachments
+        replaceDocument(next)
+        return true
+    }
+
+    private func replaceDocument(_ next: PromptDraftBody) {
+        beginNewDocument()
+        if !body.isEmpty, body != next, entries.cleared.last != body { entries.cleared.append(body) }
         entries.recoveryStart = nil
         entries.beforeDeletion = nil
-        entries.body = submitted
+        entries.body = next
         lastDictation = nil
         persist()
     }
@@ -378,7 +460,7 @@ public final class CurrentPromptDraft {
 
     /// Keep anything written in the meantime available when switching back.
     public func recoverClearedDraft() {
-        guard !hasUnfinishedSpeech, let cleared = entries.cleared.popLast() else { return }
+        guard !hasMarkedText, !hasUnfinishedSpeech, let cleared = entries.cleared.popLast() else { return }
         beginNewDocument()
         lastDictation = nil
         let anchor = entries.recoveryStart.flatMap { entries.cleared.indices.contains($0) ? $0 : nil }
@@ -392,6 +474,14 @@ public final class CurrentPromptDraft {
         persist()
     }
 
+    /// Saving can prune recovery history. A blank prompt can change its target
+    /// without a new disk write, so a receipt must never replace the editor body.
+    private func adoptHistory(_ retained: DraftEntries?) {
+        guard let retained else { return }
+        entries.cleared = retained.cleared
+        entries.recoveryStart = retained.recoveryStart
+    }
+
     private func persist(preservingSpeechSend: Bool = false) {
         revision &+= 1
         if !preservingSpeechSend { lastNonSpeechRevision = revision }
@@ -399,7 +489,7 @@ public final class CurrentPromptDraft {
         writer?.save(entries) { [weak self] saved, retained in
             Task { @MainActor in
                 guard let self, self.revision == edited else { return }
-                if let retained { self.entries = retained }
+                self.adoptHistory(retained)
                 self.storageUnavailable = !saved
                 if saved { self.acknowledgeRetriedSpeech() }
             }
@@ -411,7 +501,7 @@ public final class CurrentPromptDraft {
         guard let writer else { return !storageUnavailable }
         if storageUnavailable && hasFailedSpeechSave { persist(preservingSpeechSend: true) }
         let receipt = writer.flush()
-        if let retained = receipt.retained { entries = retained }
+        adoptHistory(receipt.retained)
         storageUnavailable = !receipt.saved
         if receipt.saved { acknowledgeRetriedSpeech() }
         return receipt.saved

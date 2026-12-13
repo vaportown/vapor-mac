@@ -13,8 +13,7 @@ final class MissionPassFuelTests: XCTestCase {
         let high = app.buttons["vapor.mission.pass-fuel.fuel-5"]
         XCTAssertTrue(high.waitForExistence(timeout: 8))
         XCTAssertTrue(high.label.contains("Percentile 100 among 5"))
-        XCTAssertGreaterThanOrEqual(high.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(high.frame.height, 44)
+        assertTapTarget(high)
         high.tap()
         let detail = app.staticTexts["vapor.mission.fuel-comparison"]
         XCTAssertTrue(detail.waitForExistence(timeout: 4))

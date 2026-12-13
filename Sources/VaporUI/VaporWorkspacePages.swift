@@ -11,7 +11,15 @@ struct VaporWorkspacePages<Forum: View>: View {
     @Binding var handoff: WorkspacePageHandoff?
     @ViewBuilder let forum: (InstalledWorkspacePage, WorkspacePageCatalog.Origin) -> Forum
 
-    @State private var menus = VaporOverlayCoordinator()
+    init(client: VaporClient?, hostId: String?, handoff: Binding<WorkspacePageHandoff?>,
+         @ViewBuilder forum: @escaping (InstalledWorkspacePage, WorkspacePageCatalog.Origin) -> Forum) {
+        self.client = client
+        self.hostId = hostId
+        self._handoff = handoff
+        self.forum = forum
+    }
+
+    private var menu = VaporPageMenu("workspace-pages")
     @State private var catalog = WorkspacePageCatalog.bundled
     @State private var selected: InstalledWorkspacePage = .forum
     @State private var refresh = 0
@@ -51,7 +59,7 @@ struct VaporWorkspacePages<Forum: View>: View {
             }
             if pages.count > 1 {
                 HStack {
-                    VaporMenuTrigger(id: "workspace-pages", coordinator: menus, accessibilityId: "vapor.workspace.pages", items: {
+                    VaporMenuTrigger(id: menu.id, coordinator: menu.coordinator, accessibilityId: "vapor.workspace.pages", items: {
                         pages.map { entry in
                             VaporMenuItem(id: entry.id, title: entry.title, subtitle: entry.pluginId, isSelected: entry.id == page.id) {
                                 selected = entry
@@ -89,11 +97,17 @@ struct VaporWorkspacePages<Forum: View>: View {
             } else { ProgressView().controlSize(.small).padding(16) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay { VaporMenuOverlayHost(coordinator: menus) }
+        .overlay { menu.overlay }
+        .onDisappear { menu.dismiss() }
+        .onChange(of: pages) { _, _ in menu.dismiss() }
         .coordinateSpace(name: "vaporPanel")
         .onReceive(NotificationCenter.default.publisher(for: .vaporDeviceExtensionsChanged)) { _ in refresh &+= 1 }
         .task(id: source) {
-            guard let client else { return }
+            guard let client else {
+                // Keep a link received during wake until this Mac returns its current pages.
+                discovered = nil
+                return
+            }
             do {
                 let loaded = try await loadCatalog(client)
                 if !Task.isCancelled {

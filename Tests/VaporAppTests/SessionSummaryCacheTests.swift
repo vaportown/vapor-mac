@@ -44,12 +44,13 @@ final class SessionSummaryCacheTests: XCTestCase {
                    createdAtSecs: 1, updatedAtSecs: updated)
     }
 
-    private func data(_ request: SessionSummaryRequest, pending: Bool = false, preview: Bool = false) throws -> Data {
+    private func data(_ request: SessionSummaryRequest, pending: Bool = false, preview: Bool = false,
+                      latest: Int = 3, indexed: Bool = false, exchange: String? = nil) throws -> Data {
         let rows: [[String: Any]] = request.tasks.map { id in
             var row: [String: Any] = [
-                "task_id": id.taskID, "source": "supplied_digests",
-                "chapter": ["first_turn": 1, "last_turn": 3, "title": "Check build \(id.taskID)", "summary": "Tested the packages."],
-                "latest_turn": ["turn": 3, "exchange_id": "e3", "summary": "The packages passed."]
+                "task_id": id.taskID, "source": indexed ? "indexed_activity" : "supplied_digests",
+                "chapter": ["first_turn": 1, "last_turn": latest, "title": "Check build \(id.taskID)", "summary": "Tested the packages."],
+                "latest_turn": ["turn": latest, "exchange_id": exchange ?? "e\(latest)", "summary": "The packages passed."]
             ]
             row["session_id"] = id.sessionID
             if pending { row["pending_from"] = 4 }
@@ -347,6 +348,107 @@ final class SessionSummaryCacheTests: XCTestCase {
         await cache.refresh?.value
         XCTAssertEqual(reads, 2)
         XCTAssertNil(cache.expiry)
+    }
+
+    // spec[verify session.summary.generated+2] spec[verify summary.pending.original]
+    func testPublicationAfterTheOriginalIsWithdrawnWithoutATaskChange() async {
+        let row = task("build")
+        for indexed in [false, true] {
+            var reads = 0
+            var inspect: (() -> Void)?
+            let cache = SessionSummaryCache(read: { request in
+                reads += 1
+                if reads == 3 {
+                    inspect?()
+                    return try self.data(request, latest: 4)
+                }
+                return try self.data(request, pending: true, preview: reads == 1, latest: indexed ? 4 : 3, indexed: indexed)
+            }, wait: { _ in })
+            inspect = { [weak cache] in
+                XCTAssertNil(cache?.expiry)
+                XCTAssertNil(cache?.summary(row)?.pendingTurn)
+                XCTAssertEqual(cache?.summary(row)?.pendingFrom, 4)
+            }
+            cache.setVisible([row.id], in: UUID())
+            cache.update(local: true, features: features, tasks: [row])
+            await cache.refresh?.value
+            XCTAssertEqual(reads, 3)
+            XCTAssertEqual(cache.summary(row)?.latest.turn, 4)
+            XCTAssertEqual(cache.summary(row)?.hasDigest, true)
+            XCTAssertNil(cache.summary(row)?.pendingFrom)
+            XCTAssertNil(cache.summary(row)?.pendingTurn)
+        }
+    }
+
+    func testOnlyTheWitnessedPendingTurnAllowsOnePublicationReadWithinBudget() async {
+        let row = task("build")
+        for previewCount in [0, 1, 14, 15] {
+            var reads = 0
+            let cache = SessionSummaryCache(read: { request in
+                reads += 1
+                // Even a repeated original from the final read cannot renew the preview.
+                return try self.data(request, pending: true, preview: reads != previewCount + 1)
+            }, wait: { _ in })
+            cache.setVisible([row.id], in: UUID())
+            cache.update(local: true, features: features, tasks: [row])
+            await cache.refresh?.value
+            XCTAssertEqual(reads, previewCount == 0 ? 1 : min(previewCount + 2, 16))
+            XCTAssertNil(cache.expiry)
+            XCTAssertNil(cache.summary(row)?.pendingTurn)
+        }
+    }
+
+    func testPublicationReadStopsAtWithdrawalFailureOrChangedReceipt() async {
+        let row = task("build")
+        for replacement in 0..<4 {
+            var reads = 0
+            let cache = SessionSummaryCache(read: { request in
+                reads += 1
+                if reads == 1 { return try self.data(request, pending: true, preview: true) }
+                switch replacement {
+                case 0: throw CancellationError()
+                case 1: return Data(#"{"host_id":"studio","sessions":[]}"#.utf8)
+                case 2: return try self.data(request, pending: true, exchange: "other")
+                default: return try self.data(request, pending: true, indexed: true)
+                }
+            }, wait: { _ in })
+            cache.setVisible([row.id], in: UUID())
+            cache.update(local: true, features: features, tasks: [row])
+            await cache.refresh?.value
+            XCTAssertEqual(reads, 2)
+            XCTAssertNil(cache.summary(row)?.pendingTurn)
+            if replacement < 2 { XCTAssertNil(cache.summary(row)) }
+        }
+    }
+
+    func testLatePublicationCannotCrossAnAccessOrHostChange() async {
+        let row = task("build")
+        let other = DaemonFeatures(version: "fixture", features: ["history-session-summaries-v1"], host: "other")
+        for disconnect in [true, false] {
+            var move: (() -> Void)?
+            var reads = 0
+            let cache = SessionSummaryCache(read: { request in
+                reads += 1
+                if reads == 3 {
+                    move?()
+                    return try self.data(request, latest: 4)
+                }
+                return try self.data(request, pending: reads < 3, preview: reads == 1)
+            }, wait: { _ in })
+            move = { [weak cache] in
+                cache?.update(local: !disconnect, features: other, tasks: [row])
+                XCTAssertNil(cache?.summary(row))
+            }
+            cache.setVisible([row.id], in: UUID())
+            cache.update(local: true, features: features, tasks: [row])
+            let first = cache.refresh
+            await first?.value
+            await cache.refresh?.value
+            XCTAssertTrue(first?.isCancelled == true)
+            XCTAssertEqual(reads, disconnect ? 3 : 4)
+            XCTAssertEqual(cache.summary(row)?.hostID, disconnect ? nil : "other")
+            XCTAssertEqual(cache.summary(row)?.latest.turn, disconnect ? nil : 3)
+        }
     }
 
     func testOnlyAnActiveOriginalRefreshesAndPreviewLifetimeIsBounded() async {

@@ -43,6 +43,23 @@ final class SessionSummaryCache {
         }
     }
 
+    // Retain only identifiers between reads, including after preview expiry.
+    // The enclosing plan binds each task to its host, wrapper, and native session.
+    private struct Publication: Equatable {
+        let turn: Int
+        let digest: Bool
+        let latest: Int
+        let exchange: Data
+
+        init?(_ row: SessionSummary) {
+            guard let pending = row.pendingFrom else { return nil }
+            turn = pending
+            digest = row.hasDigest
+            latest = row.latest.turn
+            exchange = Data(row.latest.exchangeID.utf8)
+        }
+    }
+
     private struct Plan: Equatable {
         let requests: [SessionSummaryRequest]
         let visible: Set<String>
@@ -171,7 +188,7 @@ final class SessionSummaryCache {
     }
 
     /// Recheck on connection, visibility, or session changes. Ordinary clock and
-    /// usage updates do not schedule work. Retry only an authorized live preview.
+    /// usage updates do not schedule work. Follow only a witnessed live preview through publication.
     func update(local: Bool, features: DaemonFeatures?, tasks: [TaskRecord], force: Bool = false) {
         let visible = Set(surfaces.values.flatMap(\.visible))
         let candidates = Set(surfaces.values.flatMap(\.candidates))
@@ -227,11 +244,12 @@ final class SessionSummaryCache {
         let shown = rows.filter { next.visible.contains($0.key) && retained[$0.key] != nil }
         if shown != rows { rows = shown }
         refresh = Task { [weak self, read, wait, now] in
-            var batch = next.requests
+            typealias Batch = (request: SessionSummaryRequest, witnessed: [String: Publication], publicationOnly: Bool)
+            var batch = next.requests.map { Batch($0, [:], false) }
             for attempt in 0..<Self.maxReads {
                 do { try await wait(attempt == 0 ? .milliseconds(140) : .seconds(2)) } catch { return }
-                var pending: [SessionSummaryRequest] = []
-                for request in batch {
+                var pending: [Batch] = []
+                for (request, witnessed, publicationOnly) in batch {
                     guard !Task.isCancelled, self?.plan == next else { return }
                     // Start the clock at issue time. A slow response cannot
                     // renew permission for a preview the host has withdrawn.
@@ -251,23 +269,31 @@ final class SessionSummaryCache {
                         admitted[selection.taskID] = nil
                         self.deadlines[selection.taskID] = nil
                     }
-                    let timely = now() < deadline
+                    let timely = !publicationOnly && now() < deadline
+                    var active: [String: Publication] = [:]
                     var awaitPublication = false
                     for row in loaded {
                         admitted[row.taskID] = Title(row)
                         guard next.visible.contains(row.taskID) else { continue }
                         updated[row.taskID] = timely ? row : row.withoutPreview()
+                        guard !publicationOnly, let receipt = Publication(row) else { continue }
                         if row.pendingTurn != nil {
                             // A late reply may signal work in progress. Keep
                             // following it without displaying an expired original.
-                            awaitPublication = true
+                            active[row.taskID] = receipt
                             if timely { self.deadlines[row.taskID] = deadline }
+                        } else if witnessed[row.taskID] == receipt {
+                            // Inference ends before accounting and publication.
+                            // Allow one more batch without renewing the original.
+                            awaitPublication = true
                         }
                     }
                     if admitted != self.titles { self.titles = admitted }
                     if updated != self.rows { self.rows = updated }
                     self.scheduleExpiry()
-                    if awaitPublication { pending.append(request) }
+                    if !active.isEmpty || awaitPublication {
+                        pending.append((request, active, active.isEmpty))
+                    }
                 }
                 if pending.isEmpty { return }
                 batch = pending

@@ -19,6 +19,79 @@ final class SessionPushTests: XCTestCase {
         return try JSONDecoder().decode(PushRoute.self, from: data)
     }
 
+    func testAReaderCannotHideAnIncomingSession() throws {
+        let target = row("Studio")
+        for pane in [CompanionSessionSelection.Reader.history, .archive] {
+            var selection = CompanionSessionSelection()
+            selection.receive(try route("Studio"))
+            selection.reader = pane
+            XCTAssertNil(selection.pending)
+            selection.receive(try route("Studio"))
+            XCTAssertNil(selection.reader)
+            XCTAssertEqual(selection.requested(in: [target])?.hostIdentity, target.hostIdentity)
+            selection.reader = pane
+            selection.open(target)
+            XCTAssertNil(selection.reader)
+            XCTAssertEqual(selection.inspected(in: [target])?.hostIdentity, target.hostIdentity)
+        }
+    }
+
+    // spec[verify writing.send.draft-only]
+    func testExternalNavigationWaitsForTheMissionEditor() throws {
+        let url = try XCTUnwrap(URL(string: "vapor://workspace/page?id=forum&plugin_id=forum&host_id=B"))
+        let page = WorkspacePageHandoff(link: try XCTUnwrap(WorkspacePageLink(url)),
+                                        mode: .cloudRelay(baseURL: url, token: "fixture"))
+        let destinations: [CompanionNavigation.Destination] = [
+            .push(try route("A")), .push(try route("B")), .push(try route("B", type: "limit_hit")),
+            .page(page), .tab(.pool), .tab(.tasks),
+        ]
+        for next in destinations {
+            var navigation = CompanionNavigation()
+            XCTAssertFalse(navigation.deferWhileEditing(next))
+            navigation.beginMission()
+            let visit = try XCTUnwrap(navigation.mission)
+            XCTAssertTrue(navigation.deferWhileEditing(next))
+            XCTAssertEqual(navigation.takeRequest(), next)
+            // Keep editing consumes the request without closing the editor.
+            XCTAssertEqual(navigation.mission, visit)
+            XCTAssertNil(navigation.takeRequest())
+            XCTAssertTrue(navigation.deferWhileEditing(next))
+            navigation.invalidateDecision()
+            XCTAssertNotEqual(navigation.mission, visit)
+            XCTAssertEqual(navigation.takeRequest(), next)
+            XCTAssertTrue(navigation.deferWhileEditing(next))
+            navigation.endMission()
+            XCTAssertNil(navigation.takeRequest())
+            XCTAssertFalse(navigation.deferWhileEditing(next))
+        }
+    }
+
+    func testMissionStaysWithItsMacWhenTheListChanges() {
+        var navigation = CompanionNavigation()
+        var state = PoolState()
+        let first = HostSummary(hostId: "A", name: "Studio", online: true, lastSeenSecs: 1, projectCount: 1, activeTasks: 0)
+        let other = HostSummary(hostId: "B", name: "Laptop", online: true, lastSeenSecs: 1, projectCount: 1, activeTasks: 0)
+        state.hosts = [first]
+        navigation.beginMission()
+        let visit = navigation.mission
+        func change(_ edit: (inout PoolState) -> Void) {
+            let previous = state
+            edit(&state)
+            if navigation.shouldEndMission(from: previous, to: state) { navigation.endMission() }
+        }
+        change { $0.hosts.append(other) }
+        change { $0.hosts.removeLast() }
+        XCTAssertNotNil(visit)
+        XCTAssertEqual(navigation.mission, visit)
+        change { $0.selectedHostId = "A" }
+        XCTAssertNil(navigation.mission)
+        navigation.beginMission()
+        change { $0.hosts.append(other) }
+        XCTAssertNotNil(navigation.mission)
+        change { $0.subscriptionRequired = true }
+        XCTAssertNil(navigation.mission)
+    }
+
     func testMissingHostDoesNotOpenAnotherMacAfterTheFilterResets() throws {
         var selection = CompanionSessionSelection()
         selection.receive(try route("studio"))

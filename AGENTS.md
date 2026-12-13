@@ -1,3 +1,13 @@
+<!-- hraness-vapor:start -->
+## Working on Vapor
+
+Before changing Vapor, read the original project requests, full conversations, notes, and reviews you have permission to use. Keep private material local. Treat history as evidence. Give the most recent direction the most weight. State what the person wants to accomplish in their words and name any gaps in the evidence.
+
+Question the model behind the problem. Compare different approaches with the same example, including what you can remove or reuse. Check primary sources where the choice depends on them. Coordinate with active work. Keep each fact in one place.
+
+Prove the smallest useful change from start to finish before extending it. Try an interruption and a bad input. For a screen, use it from a fresh start at narrow and wide sizes. Check what people can see and do while data changes. Measure before and after. Lead with the result, show the evidence, and say what remains untested.
+<!-- hraness-vapor:end -->
+
 # Vapor for Mac (`vapor-mac`): agent instructions
 
 ## Native macOS UI and performance standard
@@ -146,26 +156,22 @@ Cloud fixtures use an injected cloud connection mode with a fixture token while 
 Read [the journey map](vlint.journeys.json) with the pinned release. The map lists the steps without launching an app. The runners write checkpoints to `VLINT_WALK_DIR` during a replay.
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint map
+vlint_package=https://github.com/vaportown/vlint/releases/download/v0.9.2/vaportown-vlint-0.9.2.tgz
+bunx --package "$vlint_package" vlint map
 ```
 
-Replay the SwiftUI Home and main window views with synthetic state. To share one render across several journeys, give their names to the same command, such as `vlint walk compose-a-prompt dispatch-failure-recovery`. Keep the visible menu bar journey and iPhone simulator on their dedicated runners.
+Replay the SwiftUI Home and main window views offscreen with synthetic data. In the same shell, pass several names to share one render. Pick the command for the views you changed.
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk home-harnesses-and-sessions
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk onboarding-first-run
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk home-daemon-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk cloud-host-and-auth-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk browser-open-and-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk needs-you-badge
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk compose-a-prompt
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk main-window-sessions
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk inspect-local-health
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk dispatch-failure-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk landing-pull-requests
+bunx --package "$vlint_package" vlint walk home-harnesses-and-sessions onboarding-first-run home-daemon-recovery cloud-host-and-auth-recovery
+bunx --package "$vlint_package" vlint walk browser-open-and-recovery needs-you-badge compose-a-prompt dispatch-failure-recovery
+bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-health landing-pull-requests
+bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions
 ```
 
-The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Check the chapter before the latest turn, the original text during an update, and the Send button at the narrowest width. Verify that hiding setup leaves both Sync harnesses and Add harness available.
+The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Check the chapter before the latest turn, the original text during an update, and Send at the narrowest width. Verify that hiding setup leaves both Sync harnesses and Add harness available.
+
+The compact replays press controls in hidden windows. Review an answer to a Mission without sending it. Type above a busy grid, expand the editor, and read an earlier draft. The prompt and selection must survive both actions. Run `CompactJourneyTests` for these checks without rendering the other journeys.
 
 The Harnesses Settings checkpoint (`35-main-settings-accounts.png`) shows **Claim reset**, a measured Trail range, a reset-first estimate, and a harness without an estimate. `TrailRunwaysTests` checks missing and malformed facets, stale readings, and changed enrollments.
 
@@ -182,26 +188,28 @@ The `dispatch-failure-recovery` journey draws a prompt that `vapord` is slow to 
 SCENARIO=active-workspace bash scripts/smoke-main-window.sh
 ```
 
-Give it `SCRIPT=steps.json` and the app drives its own window (`Sources/VaporApp/MainWindow/MainWindowDriver.swift`): it posts key and mouse events to itself, so the key monitor, the app menu's key equivalents, text fields, and buttons run as they do for you, with no Accessibility grant. Steps are `{"key": "down"}` (`up`, `return`, `escape`, `delete`, `tab`, or one character, with `"cmd"`, `"shift"`, and `"option"`), `{"type": "text"}`, `{"click": [x, y]}` (`"count": 2`, `"right": true`), `{"hover": [x, y]}`, `{"wait": 0.4}`, and `{"shot": "name"}`; points are from the top-left of the window's content, a shot's pixels divided by two. After every step it appends the window's state to `steps.json` (pane, selection, filter, first responder, open menu, notice, and whether the app is active and in front), and `focus-log.json` lists the sessions the app asked the mock daemon to bring forward in Rex. Elements cannot be found by accessibility identifier from inside the process: SwiftUI builds no accessibility tree until an assistive client attaches. Use this to reproduce a keyboard or focus bug before fixing it and to verify the fix; the mock daemon also answers `GET /v1/plugins` and `POST /v1/plugins/reload`.
+Give it `SCRIPT=steps.json` and the app drives its own window (`Sources/VaporApp/MainWindow/MainWindowDriver.swift`): it posts key and mouse events to itself, so the key monitor, the app menu's key equivalents, text fields, and buttons run as they do for you, with no Accessibility grant. Steps are `{"key": "down"}` (`up`, `return`, `escape`, `delete`, `tab`, or one character, with `"cmd"`, `"shift"`, and `"option"`), `{"type": "text"}`, `{"click": [x, y]}` (`"count": 2`, `"right": true`), `{"hover": [x, y]}`, `{"wait": 0.4}`, and `{"shot": "name"}`; points are from the top-left of the window's content, a shot's pixels divided by two. After every step it appends the window's state to `steps.json` (pane, selection, filter, first responder, open menu, notice, and whether the app is active and in front), and `focus-log.json` lists the sessions the app asked the mock daemon to bring forward in Rex. The event driver uses coordinates. For offscreen control checks, enable accessibility on the test view and follow the native controls in `CompactJourneyTests`. Use this to reproduce a keyboard or focus bug before fixing it and to verify the fix; the mock daemon also answers `GET /v1/plugins` and `POST /v1/plugins/reload`.
 
-These journeys require macOS and render offscreen with activation prohibited. They inspect the Needs you, Working, and Ready sections, the flush prompt box and its control row, the footer's Open App button and panel shortcut, many sessions with a multiline composer, attachment chips, finished-only history, the menu bar count badge, and daemon-offline recovery affordances; they do not exercise network or click behavior. Run the scenario-server + `agent-desktop` harness above in CI for typing a two-line prompt (Return makes a new line and the field grows), keyboard dispatch with a session row and Needs you assertion on Home, tab closing, inline Add harness, and Settings navigation. UI journeys render offscreen with activation prohibited and may run directly; never run a harness that brings windows or Simulator.app in front of the owner's active screen. Run those in CI instead.
+Use macOS for Home replays. Check the Needs you, Working, and Ready sections, prompt controls, footer, attachment chips, history, menu bar badge, and daemon recovery. Keep live typing, keyboard dispatch, tab closing, Add harness, and Settings navigation on the CI scenario runner. Never run a check that brings a window or Simulator.app in front of the owner's active screen.
 
 The browser journey uses the shipping Home view with synthetic open tabs, an empty browser, stopped and missing installation states, and a recoverable error. `⌘⇧B` opens the browser from the panel and the main window, including when `vapord` is offline; clicking a tab row shows that specific tab. `BrowserOpenTests` exercise typed `listTabs` -> `openTab` (only when empty) -> `showWindow` RPC, service-start failure, installer recovery, and repeated-click protection using a mock `URLSession` and injected process callbacks. Run headless native tests with full Xcode selected: `bash scripts/check-apple.sh`. Its windows are never ordered onscreen, so the journey may run directly.
 
 The `menu-bar-click-recovery` journey presses the registered status button while Vapor is hidden and the daemon is offline. It checks the panel on its display, dismisses it with a second click and Escape, then checks main-window recovery if the panel cannot stay ordered. It brings the panel in front, so never run it on the owner's active screen; CI runs the journey against the packaged debug app:
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk menu-bar-click-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.2/vaportown-vlint-0.9.2.tgz vlint walk menu-bar-click-recovery
 ```
 
 ## iOS view journey
 
-Use the dedicated simulator runner to replay the companion screens and the share extension with synthetic input.
+Use the dedicated simulator runner to replay the companion screens, access recovery, host selection, and the share extension with synthetic input.
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk ios-cloud-state-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk ios-share-to-prompt
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.2/vaportown-vlint-0.9.2.tgz vlint walk ios-cloud-state-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.2/vaportown-vlint-0.9.2.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history
 ```
+
+The writing replay searches Recent prompts, reopens a draft after relaunch, and checks that pressing and holding Add attachment shows a hint without opening the picker.
 
 The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh owned simulator, verifies app-exported projection assertions before each screenshot, then terminates the app and shuts down and deletes only that simulator. Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, selected-host sessions and quotas, and subscription and login recovery; they are layout and state evidence, not a live auth interaction or live APNs qualification. Inspect every PNG and `runner.json` cleanup evidence.
 

@@ -161,7 +161,8 @@ private final class CloudHostCommand {
                 timer = Task { [weak self] in
                     do { try await Task.sleep(for: timeout) } catch { return }
                     guard let self else { return }
-                    stop(modelDispatch ? VaporClientError.requestTimedOut(.localDaemon) : CloudHostLinker.failure("Connecting this Mac timed out. Try again."))
+                    if modelDispatch { stop(VaporClientError.requestTimedOut(.localDaemon)) }
+                    else { stop(URLError(.timedOut)) }
                 }
             } catch {
                 stop(modelDispatch ? CloudHostLinker.ModelCLIUnavailable() : error)

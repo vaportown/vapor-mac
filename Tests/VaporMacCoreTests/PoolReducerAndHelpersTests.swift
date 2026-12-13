@@ -781,6 +781,57 @@ final class PoolReducerAndHelpersTests: XCTestCase {
         XCTAssertEqual(TaskModelResolver.resolve(task: task, accounts: [otherHost]).weight, .standard)
     }
 
+    // spec[verify sync.compat.released-apps+2]
+    func testSessionDetailsAndBadgesNeverBorrowAnotherMacsHarness() {
+        let first = "caf\u{e9}", second = "cafe\u{301}"
+        func task(_ host: String?, provider: ProviderKind = .claude) -> TaskRecord {
+            TaskRecord(id: "review", prompt: "Review", title: "Review", provider: provider, cwd: "/fixture",
+                       project: "fixture", rexSession: "fixture", accountId: first, sessionId: first,
+                       state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
+        }
+        func row(_ host: String?, _ name: String, id: String? = nil, provider: ProviderKind = .claude) -> AccountRecord {
+            AccountRecord(id: id ?? first, label: name, provider: provider, hostId: host,
+                          readiness: .ready, activeFrontierSessions: 1)
+        }
+        let current = task(first)
+        let work = row(first, "Work"), elsewhere = row(second, "Elsewhere")
+        let wrongProvider = row(first, "Other provider", provider: .codex)
+        for rows in [[elsewhere], [row("other", "Other Mac")], [wrongProvider], [row(first, "Alias", id: second)],
+                     [row(nil, "Unqualified")], [work, work]] {
+            XCTAssertNil(TaskModelResolver.account(for: current, in: rows, relay: true))
+            XCTAssertEqual(TaskModelResolver.resolve(task: current, accounts: rows, relay: true).weight, .standard)
+        }
+        XCTAssertEqual(TaskModelResolver.account(for: current, in: [elsewhere, work], relay: true)?.label, "Work")
+        XCTAssertEqual(TaskModelResolver.resolve(task: current, accounts: [elsewhere, work], relay: true).weight, .heavy)
+        XCTAssertNil(TaskModelResolver.account(for: task(nil), in: [work], relay: true))
+        XCTAssertNil(TaskModelResolver.account(for: task(""), in: [row("", "Empty")], relay: true))
+        XCTAssertNil(TaskModelResolver.account(for: task(nil), in: [work, elsewhere], relay: false))
+        XCTAssertEqual(TaskModelResolver.account(for: task(nil), in: [work], relay: false)?.label, "Work")
+        XCTAssertEqual(TaskModelResolver.account(for: current, in: [row(nil, "Local")], relay: false)?.label, "Local")
+        XCTAssertNil(TaskModelResolver.account(for: task(first, provider: .unknown(first)),
+                                               in: [row(first, "Alias", provider: .unknown(second))], relay: true))
+    }
+
+    func testLeaseHintNeedsOneMatchingSessionProviderAndHarness() {
+        let first = "caf\u{e9}", second = "cafe\u{301}"
+        var task = TaskRecord(id: "review", prompt: "Review", title: "Review", provider: .claude, cwd: "/fixture",
+                              project: "fixture", rexSession: "fixture", accountId: first, sessionId: first,
+                              state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: first)
+        func lease(_ host: String, session: String? = nil, account: String? = nil, provider: ProviderKind = .claude) -> Lease {
+            Lease(token: 1, sessionId: session ?? first, hostId: host, accountId: account ?? first,
+                  provider: provider, tier: .frontier, acquiredAtSecs: 1, expiresAtSecs: 30)
+        }
+        let exact = lease(first)
+        for rows in [[lease(second)], [lease(first, session: second)], [lease(first, account: second)],
+                     [lease(first, provider: .codex)], [exact, exact]] {
+            XCTAssertEqual(TaskModelResolver.resolve(task: task, leases: rows, relay: true).weight, .standard)
+        }
+        XCTAssertEqual(TaskModelResolver.resolve(task: task, leases: [lease(second), exact], relay: true).weight, .heavy)
+        task.hostId = nil
+        XCTAssertEqual(TaskModelResolver.resolve(task: task, leases: [exact], relay: true).weight, .standard)
+        XCTAssertEqual(TaskModelResolver.resolve(task: task, leases: [exact]).weight, .heavy)
+    }
+
     func testTaskModelResolverWeightsAndFamilies() {
         let now: UInt64 = 1_765_001_000
         let opusTask = TaskRecord(

@@ -121,6 +121,43 @@ final class SessionGridAppTests: XCTestCase {
         return SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: SnapshotRenderer.gridTasks(count: count, nowSecs: now))
     }
 
+    // spec[verify session.grid.context-menu+2] spec[verify writing.send.draft-only]
+    func testOpenDetailMenuKeepsItsOriginalSessionAndPrompt() throws {
+        enum Change: CaseIterable {
+            case activity, prompt, account, provider, native, folder, ambiguous, left, switchedBack, accessLost
+        }
+        func row(_ change: Change? = nil) -> TaskRecord {
+            let original = "caf\u{e9}", equivalent = "cafe\u{301}"
+            return TaskRecord(id: "one", prompt: change == .prompt ? equivalent : original, title: "",
+                provider: change == .provider ? .claude : .codex,
+                cwd: "/" + (change == .folder ? equivalent : original), project: "fixture", rexSession: "one",
+                accountId: change == .account ? equivalent : original, sessionId: "wrapper", state: .working,
+                headline: change == .activity ? "Editing files" : "Reading files", createdAtSecs: 1,
+                updatedAtSecs: change == .activity ? 3 : 2, hostId: "desk",
+                facets: ["vapor.native_session": .object(["id": .string(change == .native ? equivalent : original)])])
+        }
+        for change in Change.allCases {
+            let s = store(0), model = MainWindowModel(defaults: nil), original = row()
+            s.state.tasks = [original]
+            s.dispatchPrompt = "Keep writing"
+            model.select(original.hostIdentity, store: s)
+            let menu = SessionActions.menuItems(task: original, store: s, model: model)
+            switch change {
+            case .ambiguous: s.state.tasks.append(row(.account))
+            case .left: model.request(.list(clearSelection: true), store: s)
+            case .switchedBack: s.selectHost("desk"); s.selectHost(nil)
+            case .accessLost: s.state.subscriptionRequired = true
+            default: s.state.tasks = [row(change)]
+            }
+            try XCTUnwrap(menu.first { $0.id == "pin.one" }).action()
+            try XCTUnwrap(menu.first { $0.id == "again.one" }).action()
+            let valid = change == .activity
+            XCTAssertEqual(s.marks.isPinned(original), valid, "\(change)")
+            XCTAssertEqual(s.dispatchPrompt, valid ? original.prompt : "Keep writing", "\(change)")
+            XCTAssertEqual(model.pane, valid ? .newSession : .sessions, "\(change)")
+        }
+    }
+
     // spec[verify session.grid.context-menu+2] spec[verify session.archive.list]
     func testTheCellMenuAndTheArchiveMenu() throws {
         let s = store()
@@ -200,6 +237,53 @@ final class SessionGridAppTests: XCTestCase {
         return PoolStore(session: session,
             environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:9", "VAPOR_MAC_LOG_PATH": "/dev/null"],
             allowConnections: true, marksURL: root.appendingPathComponent("marks.json"))
+    }
+
+    // spec[verify field.forum.discussions] spec[verify session.archive.reversible+2]
+    func testArchiveAndUnarchiveKeepThePanelThatOwnsAnUnsentPassage() async throws {
+        let s = controlStore()
+        s.state.tasks = SnapshotRenderer.gridTasks(count: 12, nowSecs: 1_765_000_000)
+        let task = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-11" })
+        let model = MainWindowModel(defaults: nil)
+        model.compactLayout = true
+        model.select(task.hostIdentity, store: s, pushCompactDetail: true)
+        let passage = UUID()
+        // An edit can begin after the host receives the archive request.
+        ArchiveFixture.beforeArchiveReply = { model.fieldDrafts = [passage] }
+        defer { ArchiveFixture.beforeArchiveReply = nil }
+        let archived = expectation(description: "Archive confirmed")
+        withObservationTracking { _ = s.marks.isArchived(task) } onChange: { archived.fulfill() }
+        model.archive(task, store: s)
+        await fulfillment(of: [archived], timeout: 2)
+        model.syncSelection(s)
+        XCTAssertTrue(s.marks.isArchived(task))
+        XCTAssertTrue(model.showsArchive)
+        XCTAssertEqual(model.fieldDrafts, [passage])
+        XCTAssertEqual(model.panelSelection, task.hostIdentity)
+        XCTAssertTrue(model.compactShowsDetail)
+
+        model.unarchive(task, store: s)
+        model.syncSelection(s)
+        XCTAssertFalse(s.marks.isArchived(task))
+        XCTAssertFalse(model.showsArchive)
+        XCTAssertEqual(model.panelSelection, task.hostIdentity)
+        XCTAssertTrue(model.compactShowsDetail)
+        XCTAssertTrue(model.handleEscape(store: s))
+        XCTAssertNotNil(model.pendingNavigation)
+    }
+
+    func testUnarchiveWithoutADraftReturnsToTheCompactList() throws {
+        let s = store()
+        let task = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-2" })
+        let model = MainWindowModel(defaults: nil)
+        model.compactLayout = true
+        s.marks.archive(task)
+        model.select(task.hostIdentity, store: s, pushCompactDetail: true)
+        XCTAssertTrue(model.showsArchive && model.compactShowsDetail)
+        model.unarchive(task, store: s)
+        XCTAssertFalse(s.marks.isArchived(task))
+        XCTAssertNil(model.panelSelection)
+        XCTAssertFalse(model.compactShowsDetail)
     }
 
     func testStopReplyMustDescribeTheRequestedWrapper() async {
@@ -525,7 +609,7 @@ final class SessionGridAppTests: XCTestCase {
         let first = try XCTUnwrap(model.drawn(s).first)
         let second = try XCTUnwrap(model.drawn(s).last)
         XCTAssertNotEqual(first.hostIdentity, second.hostIdentity)
-        for cover in [\MainWindowModel.showsMissions, \.showsSessionHistory, \.showsSessionTable] {
+        for cover in [\MainWindowModel.showsMissions, \.showsSessionHistory] {
             model.select(first.hostIdentity, store: s)
             model[keyPath: cover] = true
             model.navigate(store: s)

@@ -1,0 +1,183 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import SwiftUI
+import XCTest
+import VaporMacCore
+@testable import VaporApp
+
+@MainActor
+final class HomeComposerTests: XCTestCase {
+    // spec[verify compose.editor.round-trip]
+    func testWritingAboveLiveWorkCanExpandAndReadWithoutLosingSelection() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let now: UInt64 = 1_765_000_000
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool,
+                                               tasks: SnapshotRenderer.gridTasks(count: 8, nowSecs: now))
+        store.dispatchPrompt = "Review the invitation"
+        store.dispatchPrompt = ""
+        store.dispatchPrompt = "Today 👋\nDo the receipts add up?"
+        let writing = store.currentDraft.body
+        var mounted: MainWindowModel?
+        let root = SnapshotRenderer.makeMainWindow(store: store) { model, _ in mounted = model }
+        let model = try XCTUnwrap(mounted)
+        let size = MainWindowMetrics.defaultSize
+        let frame = NSRect(origin: .zero, size: size)
+        let hosting = NSHostingView(rootView: root.environment(\.accessibilityEnabled, true))
+        hosting.frame = frame
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = hosting
+        func settle() {
+            hosting.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            hosting.layoutSubtreeIfNeeded()
+        }
+        func element(_ host: NSView, _ id: String) -> AnyObject? {
+            var seen = Set<ObjectIdentifier>()
+            @MainActor func visit(_ node: NSObject) -> NSObject? {
+                guard seen.count < 512, seen.insert(ObjectIdentifier(node)).inserted else { return nil }
+                if (node as AnyObject).accessibilityIdentifier?() == id { return node }
+                for name in ["accessibilityChildrenInNavigationOrder", "accessibilityChildren"] {
+                    let selector = NSSelectorFromString(name)
+                    guard node.responds(to: selector),
+                          let children = node.perform(selector)?.takeUnretainedValue() as? NSArray else { continue }
+                    for case let child as NSObject in children {
+                        if let found = visit(child) { return found }
+                    }
+                }
+                return nil
+            }
+            host.layoutSubtreeIfNeeded()
+            return visit(host)
+        }
+
+        func search(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            for child in view.subviews {
+                if let field = search(in: child) { return field }
+            }
+            return nil
+        }
+        func press(_ id: String) throws {
+            let target = try XCTUnwrap(element(hosting, id), id)
+            XCTAssertEqual(target.accessibilityPerformPress?(), true, id)
+            settle()
+        }
+        func capture(_ name: String) throws {
+            guard let folder = ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] else { return }
+            let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
+            let bitmap = try XCTUnwrap(hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds))
+            hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
+            try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
+        }
+
+        func editors(_ v: NSView) -> [VaporComposerTextView] {
+            if let editor = v as? VaporComposerTextView { return [editor] }
+            return v.subviews.flatMap { editors($0) }
+        }
+
+        settle()
+        try capture("writing-home")
+        XCTAssertNil(element(hosting, "vapor.main.sessionTable"))
+        XCTAssertNil(element(hosting, "vapor.composer.history.useDraft"))
+        XCTAssertNotNil(element(hosting, "vapor.prompt.expand"))
+        XCTAssertNotNil(element(hosting, "vapor.prompt.history"))
+        XCTAssertEqual(editors(hosting).count, 1)
+        let editor = try XCTUnwrap(editors(hosting).first)
+        let selection = (writing.text as NSString).range(of: "receipts")
+        editor.setSelectedRange(selection)
+        let originalHeight = try XCTUnwrap(editor.enclosingScrollView).bounds.height
+        try press("vapor.prompt.expand")
+        XCTAssertTrue(editors(hosting).first === editor)
+        XCTAssertEqual(editor.selectedRange(), selection)
+        XCTAssertGreaterThan(try XCTUnwrap(editor.enclosingScrollView).bounds.height, originalHeight + 64)
+        try capture("writing-expanded")
+        try press("vapor.prompt.history")
+        try press("vapor.composer.history.draft")
+        XCTAssertEqual(store.currentDraft.body, writing)
+        XCTAssertEqual(editor.selectedRange(), selection)
+        let historySearch = try XCTUnwrap(search(in: hosting))
+        XCTAssertTrue(window.makeFirstResponder(historySearch))
+        XCTAssertNotNil(historySearch.currentEditor())
+        XCTAssertTrue(window.makeFirstResponder(editor))
+        XCTAssertEqual(editor.selectedRange(), selection)
+        try capture("writing-history")
+        for width: CGFloat in [1440, 620, 619, 390, MainWindowMetrics.minimumSize.width, size.width] {
+            let height: CGFloat = width < 620 ? MainWindowMetrics.minimumSize.height : size.height
+            window.setContentSize(NSSize(width: width, height: height))
+            settle()
+            XCTAssertEqual(editors(hosting).count, 1, "width \(width)")
+            XCTAssertTrue(editors(hosting).first === editor, "width \(width)")
+            XCTAssertEqual(editor.selectedRange(), selection, "width \(width)")
+            let box = try XCTUnwrap(editor.enclosingScrollView)
+            let rect = box.convert(box.bounds, to: hosting)
+            XCTAssertTrue(hosting.bounds.insetBy(dx: -1, dy: -1).contains(rect), "width \(width), \(rect)")
+            XCTAssertGreaterThan(rect.height, 40)
+            for id in ["vapor.prompt.history", "vapor.prompt.expand", "vapor.dispatch.attach", "vapor.dispatch.dictate"] {
+                let item = try XCTUnwrap(element(hosting, id), id)
+                let frame = try XCTUnwrap(item.accessibilityFrame?(), id)
+                XCTAssertGreaterThanOrEqual(frame.width, 28, id)
+                XCTAssertGreaterThanOrEqual(frame.height, 28, id)
+                XCTAssertTrue(window.frame.insetBy(dx: -1, dy: -1).contains(frame), "\(id) width \(width), \(frame)")
+            }
+            try capture("writing-history-\(Int(width))")
+        }
+        try press("vapor.composer.history.useDraft")
+        XCTAssertEqual(store.dispatchPrompt, "Review the invitation")
+        XCTAssertEqual(store.currentDraft.previous(.unsent)?.body, writing)
+        XCTAssertNil(store.lastDispatch)
+        XCTAssertTrue(store.visiblePendingDispatches.isEmpty)
+        try press("vapor.prompt.expand")
+        XCTAssertTrue(editors(hosting).first === editor)
+        XCTAssertEqual(store.dispatchPrompt, "Review the invitation")
+        for width: CGFloat in [MainWindowMetrics.minimumSize.width, size.width] {
+            window.setContentSize(NSSize(width: width, height: size.height))
+            settle()
+            XCTAssertNotNil(element(hosting, "vapor.main.workspace"), "width \(width)")
+            model.request(.filter, store: store)
+            settle()
+            let field = try XCTUnwrap(search(in: hosting), "width \(width)")
+            XCTAssertGreaterThan(field.bounds.width, 48)
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let input = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            input.selectAll(nil)
+            input.insertText("receipts", replacementRange: input.selectedRange())
+            settle()
+            XCTAssertEqual(model.filter, "receipts")
+            XCTAssertTrue(model.drawn(store).isEmpty)
+            XCTAssertTrue(window.makeFirstResponder(nil))
+            model.filter = ""
+            settle()
+            XCTAssertEqual(store.dispatchPrompt, "Review the invitation")
+            try capture("writing-filter-\(Int(width))")
+        }
+    }
+
+    func testWritingFromAnotherPaneWaitsForFieldConfirmationAndRestoresThePreviousSize() throws {
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
+        let model = MainWindowModel(defaults: nil)
+        model.fieldDrafts = [UUID()]
+        model.request(.write(.expanded), store: store)
+        XCTAssertEqual(model.promptLayout, .grid)
+        let request = try XCTUnwrap(model.pendingNavigation)
+        model.fieldDrafts = [UUID()]
+        model.leaveMission(request, store: store)
+        XCTAssertEqual(model.promptLayout, .grid)
+        model.request(.write(.expanded), store: store)
+        model.leaveMission(try XCTUnwrap(model.pendingNavigation), store: store)
+        model.fieldDrafts = []
+        XCTAssertEqual(model.promptLayout, .expanded)
+        model.request(.write(.reading(returnToExpanded: true)), store: store)
+        XCTAssertTrue(model.handleEscape(store: store))
+        XCTAssertEqual(model.promptLayout, .expanded)
+        XCTAssertTrue(model.handleEscape(store: store))
+        XCTAssertEqual(model.promptLayout, .grid)
+        model.request(.write(.reading(returnToExpanded: false)), store: store)
+        model.request(.filter, store: store)
+        XCTAssertEqual(model.promptLayout, .grid)
+    }
+}

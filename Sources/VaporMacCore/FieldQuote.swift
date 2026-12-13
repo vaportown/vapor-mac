@@ -7,6 +7,12 @@ import Foundation
 
 public struct FieldQuoteSource: Encodable, Equatable, Sendable {
     public let hostId, project, threadId, postId, bodySHA256: String
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        SessionIdentity.same(lhs.hostId, rhs.hostId) && SessionIdentity.same(lhs.project, rhs.project)
+            && lhs.threadId == rhs.threadId && lhs.postId == rhs.postId && lhs.bodySHA256 == rhs.bodySHA256
+    }
+
     enum CodingKeys: String, CodingKey {
         case hostId = "host_id", project, threadId = "thread_id", postId = "post_id", bodySHA256 = "body_sha256"
     }
@@ -88,7 +94,8 @@ public struct SavedForumQuote: Codable, Equatable, Sendable, Identifiable {
     public func selectedRange(post: ForumPost, subject: FieldSubject, revision: String) -> NSRange? {
         let s = selection
         guard let current = FieldQuoteSource(post: post, subject: subject), current.bodySHA256 == s.bodySHA256,
-              s.hostId == current.hostId, s.project == current.project, s.threadId == post.threadId, s.postId == post.id,
+              SessionIdentity.same(s.hostId, current.hostId), SessionIdentity.same(s.project, current.project),
+              SessionIdentity.same(s.threadId, post.threadId), SessionIdentity.same(s.postId, post.id),
               s.sourceRevision == revision, s.startUTF8 >= 0, s.startUTF8 < s.endUTF8,
               s.endUTF8 <= post.bodyMd.utf8.count, s.endUTF8 - s.startUTF8 <= 4096 else { return nil }
         let bytes = post.bodyMd.utf8

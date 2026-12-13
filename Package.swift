@@ -15,8 +15,8 @@ var nativeFrameworks: [Target] = []
 // SwiftPM caches manifest evaluation without tracking files read by the manifest.
 nativeFrameworks = [
     .binaryTarget(name: "CVaporAppCore",
-                  url: "https://github.com/vaportown/vapor/releases/download/v0.7.26/VaporAppCore.xcframework.zip",
-                  checksum: "3084f43a322d4145f0934c2d32695f52de620615bee29153335d5f8705727c76"),
+                  url: "https://github.com/vaportown/vapor/releases/download/v0.7.27/VaporAppCore.xcframework.zip",
+                  checksum: "966c1bcb849aec43c648e43229770bb04c600f892ccdc10868b2ac0e7bd97e3d"),
     // The SDK includes its qualified SQLite engine. A separate system link can claim its symbols first.
     .target(name: "VaporCoreBindings", dependencies: ["CVaporAppCore"])
 ]
@@ -102,6 +102,10 @@ targets.append(
 targets.append(.target(name: "VaporSpeechXPC", dependencies: ["VaporSpeechCore"]))
 targets.append(.executableTarget(name: "VaporSpeech", dependencies: ["VaporSpeechXPC"]))
 products.append(.executable(name: "VaporSpeech", targets: ["VaporSpeech"]))
+// The page decoder loads Core Graphics without starting the app or loading the SDK.
+targets.append(.target(name: "VaporPDFWire"))
+targets.append(.executableTarget(name: "VaporPDFRenderer", dependencies: ["VaporPDFWire"]))
+products.append(.executable(name: "VaporPDFRenderer", targets: ["VaporPDFRenderer"]))
 targets.append(
     .executableTarget(
         name: "VaporApp",
@@ -111,7 +115,8 @@ targets.append(
             "VaporUI",
             "VaporSpeechXPC",
             "VaporSpeech",
-            .product(name: "VaporUISelections", package: "vapor-ui"),
+            "VaporPDFWire",
+            "VaporPDFRenderer",
             .product(name: "Sparkle", package: "Sparkle"),
         ],
         exclude: [

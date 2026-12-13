@@ -70,7 +70,8 @@ private struct IOSOwnerWindow: View {
     private var acceptsInput: Bool {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, let scenario = IOSPreviewScenario.current,
-           [.sessionRowActions, .sessionArchive, .missionPassFuel, .forumInlinePanel, .forumWorkflow, .transcriptDocument].contains(scenario) {
+           [.sessionRowActions, .sessionArchive, .missionPassFuel, .forumInlinePanel, .forumWorkflow,
+            .transcriptDocument, .accessRetry, .savedMacs].contains(scenario) {
             return true
         }
         #endif
@@ -88,6 +89,9 @@ private struct IOSOwnerWindow: View {
             }
         }
         .modifier(IOSWindowTooltips())
+        .onChange(of: store.updateRequired || !store.isSignedIn) { _, restricted in
+            if restricted { store.navigation.endMission() }
+        }
         .alert("Mission reminder", isPresented: Binding(
             get: { !store.isPreview && store.isSignedIn && IOSPlaceMonitor.shared.commandResult != nil },
             set: { if !$0 { IOSPlaceMonitor.shared.commandResult = nil } }
@@ -155,26 +159,22 @@ private struct IOSOwnerWindow: View {
             GeometryReader { geometry in
                 // Wide (iPad, a wide window): the Mac window's layout, the session list with
                 // Pool, Forum or Settings beside it. Narrow: one tab at a time.
-                if VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(geometry.size.width)) == .regular {
+                if store.navigation.mission != nil || store.selectedTab == .tasks ||
+                    VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(geometry.size.width)) == .regular {
                     tasksView
                 } else {
-                    switch store.selectedTab {
-                    case .tasks: tasksView
-                    default: pane(store.selectedTab)
-                    }
+                    pane(store.selectedTab)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
             IOSTabBar(selected: selected, sessions: store.state.filteredTasks.filter { $0.state.isActive }.count,
                        needsYou: store.state.filteredTasks.filter(\.needsYou).count) { tab in
-                switch tab {
-                case .sessions:
-                    // Sessions again closes the open session, as on the Mac.
-                    if store.selectedTab == .tasks { store.inspectedTaskIdentity = nil }
-                    store.selectedTab = .tasks
-                case .pool: store.selectedTab = .pool
-                case .forum: store.selectedTab = .forum
-                case .settings: store.selectedTab = .settings
+                let destination: CompanionTab = switch tab {
+                case .sessions: .tasks
+                case .pool: .pool
+                case .forum: .forum
+                case .settings: .settings
                 }
+                store.navigate(.tab(destination))
             }
         }
         .background(VaporTheme.panelBg)
@@ -193,12 +193,12 @@ private struct IOSOwnerWindow: View {
     }
 
     @ViewBuilder
-    private func pane(_ tab: IOSTab) -> some View {
+    private func pane(_ tab: CompanionTab) -> some View {
         switch tab {
         case .tasks: EmptyView()
         case .pool: IOSPoolView(store: store)
         case .hosts: IOSHostsView(store: store)
-        case .forum: IOSForumPage(store: store).id(store.state.selectedHostId)
+        case .forum: IOSForumPage(store: store).id(store.forumSelection.visit)
         case .settings:
             IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister, openReviewedSessions: openReviewedSessions)
         }

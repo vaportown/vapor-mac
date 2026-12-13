@@ -48,7 +48,7 @@ public struct VaporMissionCell: View {
                         Text(result).font(VaporFont.regular(11)).lineLimit(density == .large ? 5 : 2)
                     }
                     Spacer(minLength: 0)
-                    Text("Fuel available " + MissionFuel.format(mission.balanceMicrofuel) + " · Daily " + MissionFuel.format(mission.brief.dailyMicrofuel))
+                    Text(MissionWorkspaceModel.fuelBalance(mission.balanceMicrofuel) + " · Daily " + MissionFuel.format(mission.brief.dailyMicrofuel))
                         .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
                 }
             }

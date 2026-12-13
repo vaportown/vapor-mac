@@ -8,44 +8,44 @@
   "browser.shortcut": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At 94dabf1 the panel, main window, View menu, and key catalog route Command-Shift-B to openVaporBrowser. MainWindowKeysTests and KeyChordTests passed. The Foundation handler selected the browser only for that chord over six panes, 16 focus combinations, 16 modifier combinations, and four letters. The code shows an empty browser opening vapor.town and distinct startup and installer branches. The replay map describes those states. No window was opened. PoolStore.startInstalledBrowser invokes the service starter. The four shortcut expectations match their image, action, and openVaporBrowser branch.",
-    "fingerprint": "59cc0e2781a4ac17fd8e031fc143aab38dedd3d5c8534681292b95003cc292f4"
+    "evidence": "At b74be10 plus the Mac changes for host 0.7.26, the panel, window, and View menu pass Command-Shift-B to openVaporBrowser. All 12 MainWindowKeysTests, six KeyChordTests, and ten BrowserOpenTests passed. The replay shows separate tab and close controls, an empty list, service startup, and the install and copy actions. The mocked opener creates a tab only after an empty list.",
+    "fingerprint": "73f6be11d5f37ae09ff908ace981d0312222429aa54c7ea3f0b8a4edf7e12bc3"
   },
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Verified both SVGs and the text alternative at the 0.7.26 host pin. PanelShortcut defaults to ⌘⇧V. AppDelegate handles ⌘O and ⌘↩, and the composer handles ⌘↩ inside its editor. Both diagrams show Sparkle, the daemon port 7845, and /v1/events. At 09db94e the dispatcher checks for space with a default limit of four panes before reuse. The terminal path can start without Rex. Usage, reset times, and session load inform the default choice.",
-    "fingerprint": "41a318eb7057dcc9f1ea827d33b8a3e36379f9da37e77a72f08912c0817599fa"
+    "evidence": "Checked both SVGs and the README text against PanelShortcut, AppDelegate, DispatchBar, and VaporComposer. Command-Shift-V opens the panel and Command-O opens the window. Command-Return checks both the displayed destination and draft ID before the Rex launch. A stale Send action left the replacement draft intact in both layouts. Sparkle, port 7845, and /v1/events match. At Vapor v0.7.27 (9cbb130), dispatch.rs checks room in a matching tab before reuse and defaults to four panes. The CLI can launch without Rex.",
+    "fingerprint": "b64ae687c16124760681d1940e651cee0ef83898ec4b97662c9c8f30f6572cc4"
   },
   "fuel.paired": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At 94dabf1 the fallback recognizes Missions from 0.7.0. VaporMissionWorkspace shows the daily fuel and each weight. The paired fuel fallback and Cloud Relay’s supportsCompletePoolWeights at vaportown/vaportown 886427b accepted the same stable releases and build metadata from 0.7.2 and rejected prereleases across 4,992 inputs. Vapor d63828e lists both mission pool and mission share. No live host was contacted. The Mac and iPhone notices match the 409 response at 886427b. A Swift fixture ran readFuelShares against four synthetic outcomes. A refusal kept the Mission open and cleared previous weights. Removing the reset broke three cases.",
-    "fingerprint": "0e745682848c058bc18a2b974bc99f7163f7901b048bfd4da62403a946097fb1"
+    "evidence": "With host 0.7.26 pinned, the fallback accepts Missions from 0.7.0. Both Swift checks matched Cloud Relay at vaportown/vaportown f3e97fc across 18 version inputs. Stable 0.7.2 and build metadata pass. Prereleases fail. The share controls show daily fuel and weights. A failed refresh clears the weights. All 21 MissionRecoveryTests passed. The Mac update notice names vapor mission pool and vapor mission share, present in vapor cc1bb8e7. The iPhone map uses the same preview state.",
+    "fingerprint": "d2f00059e6d1076794bb7571a68d429fc94e64111ce2f7872e1ccf4ebc9ee87c"
   },
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "With the 0.7.26 installer, eight temporary homes covered all combinations of --with-vapor, --start-new-host, and a service file. Stub downloads showed app-only installs skip the host and a service file blocks a new host. The only daemon install call came from a fresh host with both flags. All 11 installer tests passed, including interrupted downloads.",
-    "fingerprint": "b71c831aad65c4386eefce7249cb6670f504225f593ce8eedcf2cfe5727f4df8"
+    "evidence": "At the v0.7.27 pin, eight temporary homes exercised all combinations of --with-vapor, --start-new-host, and a service file with stubbed downloads. Only a fresh host with both flags ran daemon install. App-only mode skipped the host, and a service file blocked a fresh install. All 11 installer tests passed.",
+    "fingerprint": "dbea1ca56161440cf2001a1459d71dcd68fab77394b7b52e112e3da738995033"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At the Mac pins for Vapor 0.7.26 (09db94e), the installer and LocalDaemonDiscovery select v0.7.26. The fresh install fixture received VAPOR_VERSION=v0.7.26. The Swift onboarding test ran its temporary command with --host-only --vapor-version v0.7.26 and verified the fallback and startup arguments.",
-    "fingerprint": "f61644f970c4603d24ba615f2d919ac0ddd8c8ba7b6dea574dbf7212ce394bc5"
+    "evidence": "At the Vapor v0.7.27 pin (9cbb130), scripts/install.sh and LocalDaemonDiscovery select the same version. The temporary installation received VAPOR_VERSION=v0.7.27. The Swift onboarding test exercised both launch modes with --host-only --vapor-version v0.7.27, including the fallback and the fresh host flag.",
+    "fingerprint": "7ebeec109b1ece5202e771436db6d2b1f01662d2b9830833b7f491e0ddb151bc"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "The local Mac action uses installLocalDaemon and the bundled script through TerminalLauncher. The 0.7.26 installer tests passed all 11 cases, including a loaded service, a running process, an occupied port, and preserving a matching or newer pair. The Swift onboarding and daemon tests cover updates from 0.7.25, local builds, pending work, and the separate advice for remote endpoints.",
-    "fingerprint": "4becf89590dd732e98a73ce7d25afda78bb71ca4549ddc63bfb755be592c57eb"
+    "evidence": "The local update action and installLocalDaemon use the bundled installer through TerminalLauncher. The 11 tests against the v0.7.27 installer covered a loaded service, running process, occupied port, interrupted download, and equal or newer pairs. The onboarding and daemon tests distinguish a stopped host, pending work, and remote endpoints.",
+    "fingerprint": "f51a35c39b8a61d624fe4ced697869b7c8de032eba24c96a96e0083af39c3fdc"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "vlint 0.9.1 map and map --summary list 22 journeys across four commands. All 14 documented walks select their recorded runners. I traced VLINT_WALK_DIR through replay-home.sh to --render-snapshots, through the menu runner to VAPOR_MAC_MENU_BAR_JOURNEY, and through the iOS runner to simctl and the share export. The Home runner includes the six Health steps. The map has 148 steps with 147 image references and 143 distinct images.",
-    "fingerprint": "1e5f8351dafe99e675fc2ced95900b1c0f103bbecaa3399f18f1b8ed1e4bceb3"
+    "evidence": "With the 0.7.27 SDK, vlint 0.9.2 map and map --summary list 26 journeys, six commands, 166 steps, 164 image references, and 160 distinct images. The documented commands match the registered runners. Traced VLINT_WALK_DIR through the Home, menu, and iPhone scripts. SnapshotRenderer+Compact waits for the device search results and verifies Search prompts in the expanded editor. replay-ios.sh and replay-ios-share.py collect 14 named writing, access, and sharing checkpoints. The offline runner supplies 23 separate views. The Swift 6 UI test sources typecheck with the Simulator SDK.",
+    "fingerprint": "4da5f4bf2f75af324262b7e4d00a5bbec5d83e0a5e73abdfbe46d3a84b53ade3"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -56,20 +56,20 @@
   "reset.recovery": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "In the Mac changes based on 932b701, PoolStore and the offscreen renderer use resetSignInMessage. The 12-recovery-claim-reset-signin.png checkpoint shows the Vapor Browser warning with Open Sign-In and Retry. vlint 0.9.1 captured all 39 steps of onboarding-first-run, recovery-actionable-errors, and main-window-sessions with synthetic state. All 16 ClaimResetHostSafetyTests and eight HarnessReplyTests passed, including host selection and retry checks. No live sign-in or claim ran.",
-    "fingerprint": "97afb55570c9e8ddbae9d34d271c2948058a74451c9a77f8166edff9b9027d48"
+    "evidence": "At the 0.7.27 SDK pin, SnapshotRenderer and PoolStore use resetSignInMessage with Open Sign-In and Retry. The renderer disables connections, uses a synthetic Rex command, and supplies empty actions. The offscreen replay showed both buttons in 12-recovery-claim-reset-signin.png. All 17 ClaimResetHostSafetyTests and ten HarnessReplyTests passed with synthetic data.",
+    "fingerprint": "6ba793bbb08a9841c83e32fca259c499e9fe6fd179d4489fff649085ee9a9319"
   },
   "reset.request": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At 932b701 both Mac controls call claimReset with the selected harness. PoolStore marks the request as a person’s and shows Reset claimed for submitted and restored. A Swift fixture exercised 288 menu combinations and 64 requests built in memory. Changing the 98% threshold broke six cases. Reversing the requester mark broke 64. No request reached a host. The Settings replay showed Claim reset on the Claude row. Trail showed the weekly estimate in hours, a quota due to reset first, and a harness without an estimate. All three ClaimResetRequestTests passed using fixture replies.",
-    "fingerprint": "d3a643328f914116c796c9b62c6caa254b6717d0f7b27a5f8b0cb92145164d7f"
+    "evidence": "With host 0.7.26 pinned, HarnessMenu checks Claude weekly usage at 9,800 basis points without an offer. The offer button and menu call the same person-initiated claim. The handler rechecks the selected host and response before showing success for submitted or restored. The replay shows Claim reset, the Settings tab order, and three Trail estimate states. All three ClaimResetRequestTests, 17 ClaimResetHostSafetyTests, and three TrailRunwaysTests passed with synthetic inputs.",
+    "fingerprint": "88e7286070c803457b8879cb9fca0a3aa0a9414d729814d8c5f5d3f2fa8dd2f9"
   },
   "reset.sign-in": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At 932b701 the local menu opens Vapor Browser with the harness ID and https://claude.ai/settings/usage. PoolStore asks the person to choose Return to agent. A Swift fixture ran the sign-in guard against 48 combinations of provider, host, connection, and browser availability. Ignoring the local browser requirement broke one case. No sign-in ran. The offscreen onboarding replay showed the full Sign in to claude.ai…, Pause routing, and Remove harness labels.",
-    "fingerprint": "d4f0f254b3a2039a00b60720004b0cb379d74e218b1979ec7d3a1021ecc44c37"
+    "evidence": "With host 0.7.26 pinned, the onboarding menu replay uses HarnessMenu.items and shows New Claude session, Sign in to claude.ai…, Pause routing, and Remove harness. PoolStore requires the current local Claude enrollment and browser. Its launch arguments name the usage URL and Return to agent. All ten HarnessReplyTests passed with synthetic input. No provider sign-in ran.",
+    "fingerprint": "93110735f35c4c8218c34d8181a2ba017e0b98e3b1ad59f9f8a02e356dab67b1"
   },
   "review.scope": {
     "assessment": "supported",
@@ -80,7 +80,7 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At Vapor v0.7.26 (09db94e), swap.rs checks replacement readiness, original progress, and transcript changes before switching. The original progress and handoff PTY cases passed. Both Claude Code and Codex readers cap public turns at 20 and can point to the original transcript. The Codex oversized record case passed. is_limit_state accepts only Claude Code and Codex, and fresh_limit accepts only Codex. Verified the same pane, privacy guidance, and Antigravity exception in the README.",
-    "fingerprint": "394d21d76bc3394e646ec943f4298f0fcea00740ab856e8191e77fd037418f60"
+    "evidence": "At v0.7.27 (9cbb130), swap.rs checks the replacement and then the original, input generation, and transcript progress before changing the pane destination. is_limit_state accepts Claude Code and Codex. Only Codex uses fresh_limit. Claude and Codex filter public turns, keep up to 20, and can include the source path. Verified the README privacy warning, terminal output, and Antigravity exception.",
+    "fingerprint": "9191306336fd1b0fa16cedef91b56ab80c32d5c349d7af0e2706eb17786ee1ab"
   }
 }

@@ -1,0 +1,172 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+#if DEBUG
+import AppKit
+import os
+import SwiftUI
+import VaporMacCore
+import VaporUI
+
+extension SnapshotRenderer {
+    static func renderCompact(to folder: URL, baseNow: UInt64) throws -> [String] {
+        let review = folder.appendingPathComponent("compact-answer-review.png")
+        try renderAnswerReview(to: review)
+        return try [review.path] + renderPromptHistory(in: folder, baseNow: baseNow)
+    }
+
+    // spec[verify notification.inbox.always] spec[verify ui.action.primary]
+    private static func renderAnswerReview(to url: URL) throws {
+        let request = try JSONDecoder().decode(NotificationFormRecord.self, from: Data(#"""
+        {"id":"ntf_preview","title":"Publish the preview build?","body":"The signed build is ready for the test team.",
+         "state":"open","updated":"2026-12-11T09:00:00.000Z","mission_id":"preview-build",
+         "request":{"answer_path":"mailbox","actions":[{"id":"approve","label":"Approve"},{"id":"decline","label":"Decline"}]}}
+        """#.utf8))
+        let page = try JSONDecoder().decode(NotificationFormList.self, from: Data(#"""
+        {"needs_you":1,"items":[{"id":"ntf_preview","title":"Publish the preview build?",
+         "mission_id":"preview-build","updated":"2026-12-11T09:00:00.000Z"}]}
+        """#.utf8))
+        let attempted = OSAllocatedUnfairLock(initialState: false)
+        let access = NotificationFormAccess(host: "studio", mountID: "review", surface: "mac",
+            receiptKey: { _ in String(repeating: "a", count: 32) },
+            list: { _ in page }, show: { id in
+                guard id == request.id else { throw CocoaError(.fileNoSuchFile) }
+                return request
+            }, answer: { _, _ in
+                attempted.withLock { $0 = true }
+                throw CocoaError(.userCancelled)
+            })
+        let view = NeedsYouForms(access: access)
+            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
+        try renderPNG(view: view, to: url, size: CGSize(width: 320, height: 440)) { host in
+            for id in ["notification-row-" + request.id, "notification-form-approve"] {
+                let button = try element(in: host, id: id)
+                guard button.accessibilityPerformPress?() == true else { throw failure(id) }
+            }
+            _ = try element(in: host, text: request.title, inScroll: true)
+            _ = try element(in: host, text: "Review answer", inScroll: true)
+            _ = try element(in: host, text: "Approve", inScroll: true)
+            _ = try element(in: host, id: "notification-form-recipient", text: "Answer to Mission preview-build", inScroll: true)
+            _ = try element(in: host, id: "notification-form-confirm", text: "Send answer", inScroll: true)
+            _ = try element(in: host, text: "Cancel", inScroll: true)
+        }
+        guard !attempted.withLock({ $0 }) else { throw failure("Review sent an answer") }
+    }
+
+    // spec[verify compose.editor.round-trip] spec[verify writing.send.draft-only]
+    private static func renderPromptHistory(in folder: URL, baseNow: UInt64) throws -> [String] {
+        let sessions = folder.appendingPathComponent("compact-prompt-sessions.png")
+        let expanded = folder.appendingPathComponent("compact-prompt-expanded.png")
+        let history = folder.appendingPathComponent("compact-prompt-history.png")
+        let size = MainWindowMetrics.minimumSize
+        let store = makeStore(nowSecs: baseNow, page: .pool, tasks: gridTasks(count: 12, nowSecs: baseNow))
+        let earlier = "Check the release notes."
+        store.dispatchPrompt = earlier
+        store.dispatchPrompt = ""
+        var model: MainWindowModel?
+        let view = makeMainWindow(store: store) { state, _ in model = state }
+            .environment(\.accessibilityEnabled, true)
+        guard let model, let first = model.layout(store).sessions.first else { throw failure("Missing sessions") }
+
+        try renderPNG(view: view, to: history, size: size) { host in
+            @MainActor func editors(in view: NSView) -> [VaporComposerTextView] {
+                if let editor = view as? VaporComposerTextView { return [editor] }
+                return view.subviews.flatMap { editors(in: $0) }
+            }
+            guard let editor = editors(in: host).first, let scroll = editor.enclosingScrollView else {
+                throw failure("Missing prompt editor")
+            }
+            let draft = "Check the build logs.\nExplain the first failure."
+            editor.insertText(draft, replacementRange: NSRange(location: 0, length: 0))
+            let selection = (draft as NSString).range(of: "first failure")
+            editor.setSelectedRange(selection)
+
+            @MainActor func checkDraft() throws {
+                _ = try element(in: host, id: "vapor.dispatch.send")
+                let active = editors(in: host)
+                guard active.count == 1, active.first === editor, editor.string == draft, store.dispatchPrompt == draft,
+                      editor.selectedRange() == selection, store.lastDispatch == nil, store.visiblePendingDispatches.isEmpty
+                else { throw failure("Reading changed the draft, selection, or dispatch state") }
+            }
+            _ = try element(in: host, id: "vapor.grid.cell." + first.hostIdentity, inScroll: true)
+            try checkDraft()
+            guard model.promptLayout == .grid, visibleTextField(in: host, placeholder: "Filter") != nil else {
+                throw failure("Missing session filter above the grid")
+            }
+            let height = scroll.bounds.height
+            try writePNG(host, to: sessions, size: size)
+
+            let expand = try element(in: host, id: "vapor.prompt.expand", text: "Expand prompt")
+            guard expand.accessibilityPerformPress?() == true else { throw failure("Expand prompt") }
+            _ = try element(in: host, id: "vapor.prompt.expand", text: "Collapse prompt")
+            guard model.pane == .newSession, model.promptLayout == .expanded, scroll.bounds.height > height + 64 else {
+                throw failure("Expanding did not give the editor more space")
+            }
+            try checkDraft()
+            try writePNG(host, to: expanded, size: size)
+
+            for id in ["vapor.prompt.history", "vapor.composer.history.draft"] {
+                let button = try element(in: host, id: id, inScroll: id.hasSuffix(".draft"))
+                guard button.accessibilityPerformPress?() == true else { throw failure(id) }
+            }
+            _ = try element(in: host, id: "vapor.composer.history.useDraft", text: "Use draft", inScroll: true)
+            // Local search finishes asynchronously. Wait for results before capturing the preview.
+            _ = try element(in: host, text: "From sessions available on this device", inScroll: true)
+            let preview = try element(in: host, id: "vapor.composer.history.draft", inScroll: true)
+            guard preview.accessibilityLabel?()?.contains(earlier) == true else { throw failure("Missing earlier draft") }
+            guard visibleTextField(in: host, placeholder: "Search prompts") != nil else {
+                throw failure("Missing visible prompt search field")
+            }
+            guard model.promptLayout == .reading(returnToExpanded: true), model.pane == .newSession else {
+                throw failure("Recent prompts replaced the editor")
+            }
+            try checkDraft()
+        }
+        return [sessions.path, expanded.path, history.path]
+    }
+
+    private static func failure(_ message: String) -> NSError {
+        NSError(domain: "VaporSnapshotRenderer", code: 4, userInfo: [NSLocalizedDescriptionKey: message])
+    }
+
+    private static func element(in host: NSView, id: String? = nil, text: String? = nil, inScroll: Bool = false) throws -> AnyObject {
+        guard let window = host.window, !window.isVisible else { throw failure("Expected an offscreen window") }
+        @MainActor func insideScroll(_ frame: NSRect, in view: NSView) -> Bool {
+            if let scroll = view as? NSScrollView {
+                let clip = scroll.contentView
+                let rect = window.convertToScreen(clip.convert(clip.visibleRect, to: nil))
+                if rect.insetBy(dx: -1, dy: -1).contains(frame) { return true }
+            }
+            return view.subviews.contains { insideScroll(frame, in: $0) }
+        }
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        repeat {
+            host.layoutSubtreeIfNeeded()
+            var seen = Set<ObjectIdentifier>()
+            @MainActor func find(_ item: NSObject) -> AnyObject? {
+                guard seen.count < 512, seen.insert(ObjectIdentifier(item)).inserted else { return nil }
+                let node = item as AnyObject
+                @MainActor func value(_ key: Selector) -> String? {
+                    item.responds(to: key) ? item.perform(key)?.takeUnretainedValue() as? String : nil
+                }
+                if id == nil || value(#selector(NSView.accessibilityIdentifier)) == id,
+                   text == nil || value(#selector(NSView.accessibilityLabel)) == text || value(#selector(NSView.accessibilityValue)) == text,
+                   let frame = node.accessibilityFrame?(), !frame.isEmpty,
+                   id?.hasPrefix("vapor.prompt.") != true || (frame.width >= 28 && frame.height >= 28),
+                   window.frame.insetBy(dx: -1, dy: -1).contains(frame),
+                   !inScroll || insideScroll(frame, in: host) { return node }
+                // AppKit may include scroller parts that cannot bridge to a Swift array.
+                for key in [#selector(NSView.accessibilityChildrenInNavigationOrder), #selector(NSView.accessibilityChildren)] {
+                    guard item.responds(to: key), let children = item.perform(key)?.takeUnretainedValue() as? NSArray else { continue }
+                    for case let child as NSObject in children { if let hit = find(child) { return hit } }
+                }
+                return nil
+            }
+            if let hit = find(host) { return hit }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        } while ContinuousClock.now < deadline
+        throw failure("Expected visible control or text: " + (id ?? text ?? ""))
+    }
+}
+#endif

@@ -20,10 +20,9 @@ import XCTest
 ///   {"op":"quit"}
 @MainActor
 final class VaporDriver: XCTestCase {
-    private var app: XCUIApplication!
+    private lazy var app = XCUIApplication()
 
     override func setUpWithError() throws {
-        app = XCUIApplication()
         continueAfterFailure = true
         executionTimeAllowance = 4 * 60 * 60
     }

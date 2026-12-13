@@ -101,6 +101,18 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
         }
     }
 
+    /// An interrupted editor may keep edits hidden and ask for fresh evidence.
+    /// A denial, a changed record, or an invalid response ends recovery.
+    package static func canRetryDraftRead(_ error: any Error) -> Bool {
+        switch error {
+        case let failure as VaporClientError where failure.isTemporaryTransportFailure: true
+        case VaporClientError.httpError(let code, _): [408, 429, 502, 503, 504].contains(code)
+        case let failure as URLError:
+            [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost].contains(failure.code)
+        default: false
+        }
+    }
+
     /// The Rust transport distinguishes a deadline from a failure to connect.
     /// Once sending starts, a lost or oversized reply leaves the outcome unknown.
     static let nativeTimeoutMessage = "HTTP request timed out"
@@ -401,11 +413,12 @@ public struct VaporClient: Sendable {
         return try buildRequest(method: "GET", path: "/v1/forum/threads", queryItems: query)
     }
 
-    public func buildForumPostCreateRequest(_ payload: ForumPostRequest, hostId: String? = nil) throws -> URLRequest {
+    public func buildForumPostCreateRequest(_ payload: ForumPostRequest, hostId: String? = nil,
+                                            project: String? = nil) throws -> URLRequest {
         try buildRequest(
             method: "POST",
             path: "/v1/forum/posts",
-            queryItems: hostQuery(hostId),
+            queryItems: hostQuery(hostId) + (project.map { [URLQueryItem(name: "project", value: $0)] } ?? []),
             body: JSONEncoder().encode(payload)
         )
     }
@@ -499,8 +512,8 @@ public struct VaporClient: Sendable {
         if mode.isCloudRelay, hostId == nil {
             // “All Macs” lets the relay place a normal automatic session. An explicit
             // request needs one identity for both capability discovery and the write.
-            guard selection == SessionModelPreference() else {
-                throw VaporClientError.httpError(statusCode: 422, message: "Choose a Mac host for this model selection.")
+            if let requirement = selection.relayHostRequirement {
+                throw VaporClientError.httpError(statusCode: 422, message: requirement)
             }
             return (nil, nil)
         }
@@ -870,8 +883,9 @@ public struct VaporClient: Sendable {
                                      body: JSONEncoder().encode(confirmed))
     }
 
-    public func createForumPost(_ payload: ForumPostRequest, hostId: String? = nil) async throws -> ForumPost {
-        try await executeDecoded(buildForumPostCreateRequest(payload, hostId: hostId))
+    public func createForumPost(_ payload: ForumPostRequest, hostId: String? = nil,
+                                project: String? = nil) async throws -> ForumPost {
+        try await executeDecoded(buildForumPostCreateRequest(payload, hostId: hostId, project: project))
     }
 
     public func answerForumQuestion(

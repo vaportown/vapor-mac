@@ -118,6 +118,13 @@ public struct ForumQuestion: Codable, Equatable, Hashable, Identifiable, Sendabl
     public let createdAt: UInt64
     public let updatedAt: UInt64
     public var isUnansweredOwnerQuestion: Bool { responder == "owner" && answer == nil }
+
+    /// The host may redact the stored answer. Match the question it accepted.
+    public func confirmsAnswer(to original: ForumQuestion) -> Bool {
+        SessionIdentity.same(project, original.project) && SessionIdentity.same(id, original.id)
+            && SessionIdentity.same(question, original.question) && answer?.isEmpty == false
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, project, question, author, answer, responder = "audience", answeredBy = "answered_by"
         case keptDecisionId = "promoted_decision_id", createdAt = "created_at_secs", updatedAt = "updated_at_secs"
@@ -193,6 +200,13 @@ public struct ForumClaim: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let fence: UInt64
 }
 
+/// An empty snapshot describes a Forum only after its destination confirms a read.
+/// spec[impl ui.empty.next-action]
+public enum ForumReadState: Equatable, Sendable {
+    case loading, ready, chooseMac, disconnected, restricted
+    case failed(String)
+}
+
 public struct ForumSnapshot: Codable, Equatable, Hashable, Sendable {
     public var tasks: [ForumClaim]
     public var threads: [ForumThread]
@@ -225,10 +239,56 @@ public struct ForumConnection: Hashable, Sendable {
     public let mode: RelayConnectionMode
     public let hostId: String?
     public let online: Bool
+    // Host IDs on the wire can be byte-distinct even when Swift strings compare equal.
+    private let hostKey: Data?
+    private let visit: UInt64
 
-    public init(mode: RelayConnectionMode, hostId: String?, online: Bool = true) {
+    public init(mode: RelayConnectionMode, hostId: String?, online: Bool = true, visit: UInt64 = 0) {
         self.mode = mode
         self.hostId = hostId
         self.online = online
+        hostKey = hostId.map { Data($0.utf8) }
+        self.visit = visit
+    }
+}
+
+/// Retain the coordinates of a confirmed reply without keeping its text.
+public struct ForumReplyReceipt: Sendable {
+    private let project: Data
+    private let threadID: Data
+    private let postID: Data
+
+    public init(_ post: ForumPost) {
+        project = Data(post.project.utf8)
+        threadID = Data(post.threadId.utf8)
+        postID = Data(post.id.utf8)
+    }
+
+    init(thread: ForumThread, id: String) {
+        project = Data(thread.project.utf8)
+        threadID = Data(thread.id.utf8)
+        postID = Data(id.utf8)
+    }
+
+    public func needsNotice(in thread: ForumThread, visible: [String]) -> Bool {
+        project.elementsEqual(thread.project.utf8) && threadID.elementsEqual(thread.id.utf8)
+            && !visible.contains { postID.elementsEqual($0.utf8) }
+    }
+}
+
+/// Confirm that the destination shown when the person chose to send is
+/// present in the snapshot used for the write.
+extension ForumSnapshot {
+    public func containsThread(_ thread: ForumThread) -> Bool {
+        threads.contains {
+            $0.id.utf8.elementsEqual(thread.id.utf8) && $0.project.utf8.elementsEqual(thread.project.utf8)
+        }
+    }
+
+    public func containsOpenQuestion(_ question: ForumQuestion) -> Bool {
+        questions.contains {
+            $0.id.utf8.elementsEqual(question.id.utf8) && $0.project.utf8.elementsEqual(question.project.utf8)
+                && $0.question.utf8.elementsEqual(question.question.utf8) && ($0.answer?.isEmpty ?? true)
+        }
     }
 }

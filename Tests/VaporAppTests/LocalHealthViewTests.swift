@@ -46,7 +46,9 @@ final class LocalHealthViewTests: XCTestCase {
         XCTAssertFalse(composer.handoff(scope, target: .mission("different")).open("Wrong scope"))
         XCTAssertTrue(composer.model.showsMissions)
         let edited = "Look into these waits.\nKeep my edits.  "
+        let document = store.currentDraft.editorState.documentID
         XCTAssertTrue(action.open(edited))
+        XCTAssertNotEqual(store.currentDraft.editorState.documentID, document)
         XCTAssertFalse(action.open("Second click"))
         XCTAssertEqual(composer.model.pane, .newSession)
         XCTAssertFalse(composer.model.showsMissions)

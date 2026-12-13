@@ -259,15 +259,7 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
             defaultContent()
 
         case .sessionAvatar(let id, let size, let status):
-            ZStack(alignment: .bottomTrailing) {
-                VaporEntityAvatar(.session, id: id, size: CGFloat(size))
-                Circle().fill(VaporTaskMarkView.dotColor(for: status))
-                    .frame(width: size * 0.34, height: size * 0.34)
-                    .overlay(Circle().strokeBorder(VaporTheme.panelBg, lineWidth: 1.25))
-                    .offset(x: 1.5, y: 1.5)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(VaporTaskMarkView.spokenState(status))
+            VaporSlotRenderer<EmptyView>.sessionAvatar(id: id, size: size, status: status)
 
         case .iconTile(let sha256, let sizePt, let cornerRadiusPt, let statusMark, let wraps, let glyph, let accent, let child):
             VaporIconTileView(
@@ -468,6 +460,21 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
         case .err: return VaporTheme.err
         case .rexBlue: return VaporTheme.rexBlue
         }
+    }
+}
+
+extension VaporSlotRenderer where DefaultContent == EmptyView {
+    /// Build the pattern from the ID bytes before SwiftUI compares the views.
+    package static func sessionAvatar(id: String, size: Double, status: TaskMark) -> some View {
+        ZStack(alignment: .bottomTrailing) {
+            VaporEntityAvatar(.session, id: id, size: CGFloat(size))
+            Circle().fill(VaporTaskMarkView.dotColor(for: status))
+                .frame(width: size * 0.34, height: size * 0.34)
+                .overlay(Circle().strokeBorder(VaporTheme.panelBg, lineWidth: 1.25))
+                .offset(x: 1.5, y: 1.5)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(VaporTaskMarkView.spokenState(status))
     }
 }
 
@@ -897,22 +904,22 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
         return current
     }
 
-    private static func retain<T>(_ rows: inout [String: T], by source: (T) -> Source,
-                                  tasks: [VaporTask], selectedHost: String?) {
-        guard !rows.isEmpty else { return }
-        var current: [String: T] = [:]
-        current.reserveCapacity(rows.count)
+    fileprivate static func sources(_ tasks: [VaporTask], selectedHost: String?) -> [String: Source] {
+        var current: [String: Source] = [:]
+        current.reserveCapacity(tasks.count)
         for records in grouped(tasks, selectedHost: selectedHost).values {
-            for task in unambiguous(records) {
-                let key = task.hostIdentity
-                if let row = rows[key], source(row) == Source(task) { current[key] = row }
-            }
+            for task in unambiguous(records) { current[task.hostIdentity] = Source(task) }
         }
-        if current.count != rows.count { rows = current }
+        return current
     }
 
-    fileprivate mutating func retain(_ tasks: [VaporTask], selectedHost: String?) {
-        Self.retain(&sessions, by: \.source, tasks: tasks, selectedHost: selectedHost)
+    private static func retain<T>(_ rows: inout [String: T], by source: (T) -> Source,
+                                  matching sources: [String: Source]) {
+        for (key, row) in rows where sources[key] != source(row) { rows[key] = nil }
+    }
+
+    fileprivate mutating func retain(_ sources: [String: Source]) {
+        Self.retain(&sessions, by: \.source, matching: sources)
     }
 
     // A single named Mac can supply the draft's actions without an
@@ -949,13 +956,13 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
         var hosts: Set<Data?> = []
         var rows: [String: Entry] = [:]
 
-        mutating func retain(_ tasks: [VaporTask], selectedHost: String?) {
+        fileprivate mutating func retain(_ tasks: [VaporTask], matching sources: [String: Source]) {
             guard !rows.isEmpty else { return }
             guard hosts == Set(tasks.map { $0.hostId.map { Data($0.utf8) } }) else {
                 self = Fallback()
                 return
             }
-            VaporSessionSlotProjection.retain(&rows, by: \.source, tasks: tasks, selectedHost: selectedHost)
+            VaporSessionSlotProjection.retain(&rows, by: \.source, matching: sources)
         }
     }
 
@@ -1092,7 +1099,21 @@ struct SessionSlotLoader: ViewModifier {
     struct Request: Equatable {
         let input: Input
         let grants: Int
-        var draftHost: String? { VaporSessionSlotProjection.draftHost(input.records, selected: input.host) }
+        let draftHost: String?
+        fileprivate let sources: [String: VaporSessionSlotProjection.Source]
+
+        init(input: Input, grants: Int) {
+            self.input = input
+            self.grants = grants
+            // Visibility and the replacement read use the same records.
+            // A new request checks every binding again, including duplicates.
+            draftHost = VaporSessionSlotProjection.draftHost(input.records, selected: input.host)
+            sources = VaporSessionSlotProjection.sources(input.records, selectedHost: input.host)
+        }
+
+        static func == (lhs: Request, rhs: Request) -> Bool {
+            lhs.grants == rhs.grants && lhs.input == rhs.input
+        }
     }
 
     /// A ticket change or a warm lens result does not change the controls.
@@ -1118,7 +1139,7 @@ struct SessionSlotLoader: ViewModifier {
             // Subscribe before the first read establishes its scope.
             var current = value
             guard matches(request) else { return .init() }
-            current.retain(request.input.records, selectedHost: request.input.host)
+            current.retain(request.sources)
             return current
         }
 
@@ -1130,7 +1151,7 @@ struct SessionSlotLoader: ViewModifier {
             // Another update may supersede this read before it can publish.
             // Keep eligible rows from the last completed read across that gap.
             if matches(request) {
-                fallback.retain(request.input.records, selectedHost: request.input.host)
+                fallback.retain(request.input.records, matching: request.sources)
             } else {
                 fallback = VaporSessionSlotProjection.Fallback()
             }

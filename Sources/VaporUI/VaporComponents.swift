@@ -125,15 +125,18 @@ public struct VaporHostBadge: View {
 public struct VaporHostFilterBar: View {
     public let hosts: [HostSummary]
     public let selectedHostId: String?
+    private let showsAvailability: Bool
     public let onSelect: (String?) -> Void
 
     public init(
         hosts: [HostSummary],
         selectedHostId: String?,
+        showsAvailability: Bool = true,
         onSelect: @escaping (String?) -> Void
     ) {
         self.hosts = hosts
         self.selectedHostId = selectedHostId
+        self.showsAvailability = showsAvailability
         self.onSelect = onSelect
     }
 
@@ -156,7 +159,7 @@ public struct VaporHostFilterBar: View {
                 ForEach(hosts, id: \.identityKey) { host in
                     filterPill(
                         title: host.name,
-                        online: host.online,
+                        online: showsAvailability ? host.online : nil,
                         isSelected: SessionIdentity.same(selectedHostId, host.hostId)
                     ) {
                         onSelect(host.hostId)
