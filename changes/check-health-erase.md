@@ -1,1 +1,0 @@
-- Health asks you to refresh if Vapor reports measurements after you choose Stop and erase.

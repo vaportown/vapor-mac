@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.30
+
+- Health asks you to refresh if Vapor reports measurements after you choose Stop and erase.
+- Harnesses distinguishes busy managed profiles (`in use`), unavailable local logins (`signed out`), and short session cooldowns (`cooldown`) from actual quota limits, and removes the redundant per-row Sync usage button in favor of automatic background sync and the header freshness control.
+- After a reconnect, Vapor Approve waits for the current Mac and session lists before accepting a change.
+- On the managed Mac host, select an approved Fuel point and review the exact line, target session, provider, model, and payer before sending it. Check the host receipt for an uncertain delivery.
+
 ## 0.14.29
 
 - Open a session or a queued prompt with Return in a narrow window. The title and Open in Rex follow the displayed session.
