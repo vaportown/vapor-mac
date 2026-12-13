@@ -192,10 +192,15 @@ public struct VaporIconTileView: View {
                     .fill(VaporTheme.fieldBg)
                     .frame(width: sizePt, height: sizePt)
                     .overlay {
-                        Text(fallbackGlyph ?? VaporGlyph.sparkle.rawValue)
-                            .font(VaporFont.hostRegular(sizePt * 0.72))
-                            .foregroundStyle(tint)
-                            .accessibilityHidden(true)
+                        Group {
+                            if let fallbackGlyph {
+                                Text(fallbackGlyph).font(VaporFont.hostRegular(sizePt * 0.72))
+                            } else {
+                                VaporGlyphIcon(glyph: .sparkle, size: sizePt * 0.72)
+                            }
+                        }
+                        .foregroundStyle(tint)
+                        .accessibilityHidden(true)
                     }
                     .overlay(shape.strokeBorder(tint.opacity(0.36), lineWidth: 0.5))
             }

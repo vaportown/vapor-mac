@@ -75,7 +75,7 @@ public enum VaporFont {
 /// The icon set, drawn from the bundled OpenMono Nerd font so every icon shares one weight
 /// and grid. Codicons throughout; an Octicon only where Codicons has no equivalent. Every
 /// code point here is verified present in the bundled font.
-public enum VaporGlyph: String, Sendable {
+public enum VaporGlyph: String, Sendable, CaseIterable {
     // Navigation and chrome
     case gear = "\u{EB51}"         // cod-settings_gear: settings
     case search = "\u{EA6D}"       // cod-search
@@ -126,15 +126,73 @@ public enum VaporGlyph: String, Sendable {
     case sparkle = "\u{EC10}"      // cod-sparkle: Bonsai / local ML
 }
 
+extension VaporGlyph {
+    /// A system font has no matching glyph at these private-use code points.
+    var fallbackSymbol: String {
+        switch self {
+        case .gear: "gearshape"
+        case .search: "magnifyingglass"
+        case .send: "arrow.up"
+        case .refresh: "arrow.clockwise"
+        case .folder: "folder"
+        case .branch: "arrow.triangle.branch"
+        case .stateWorking: "circle.fill"
+        case .stateLaunching: "circle.dotted"
+        case .stateReady: "circle"
+        case .add: "plus"
+        case .ellipsis: "ellipsis"
+        case .check: "checkmark"
+        case .close: "xmark"
+        case .chevronDown: "chevron.down"
+        case .chevronRight: "chevron.right"
+        case .chevronLeft: "chevron.left"
+        case .key: "key"
+        case .pause: "pause.fill"
+        case .stop: "stop.fill"
+        case .play: "play.fill"
+        case .trash: "trash"
+        case .warning: "exclamationmark.triangle"
+        case .error: "xmark.circle"
+        case .pass: "checkmark.circle"
+        case .info: "info.circle"
+        case .terminal: "terminal"
+        case .external: "arrow.up.right.square"
+        case .copy: "doc.on.doc"
+        case .file: "doc"
+        case .image: "photo"
+        case .paperclip: "paperclip"
+        case .globe: "globe"
+        case .history: "clock.arrow.circlepath"
+        case .edit: "pencil"
+        case .pin: "pin"
+        case .archive: "archivebox"
+        case .plug: "puzzlepiece.extension"
+        case .window: "macwindow"
+        case .mic: "mic"
+        case .forum: "bubble.left.and.bubble.right"
+        case .pulse: "waveform.path.ecg"
+        case .server: "server.rack"
+        case .sparkle: "sparkles"
+        }
+    }
+}
+
 public struct VaporGlyphIcon: View {
     public init(glyph: VaporGlyph, size: CGFloat = 13) { self.glyph = glyph; self.size = size }
     public let glyph: VaporGlyph
     var size: CGFloat = 13
 
     public var body: some View {
-        Text(glyph.rawValue)
-            .font(VaporFont.hostRegular(size))
-            .lineLimit(1)
+        if VaporFontRegistry.isRegularAvailable {
+            Text(glyph.rawValue)
+                .font(.custom(VaporFontRegistry.regularPostScriptName, size: size))
+                .lineLimit(1)
+        } else {
+            Image(systemName: glyph.fallbackSymbol)
+                .resizable()
+                .scaledToFit()
+                .frame(width: size, height: size)
+        }
     }
 }
 
@@ -191,10 +249,12 @@ public enum VaporTheme {
     public static var ink: Color { current.ink }
     /// Opaque secondary text, paired with the authored palette surfaces.
     static var secondaryInk: Color { current.secondaryInk }
-    /// Calm secondary ink (ink @ 66%)
-    public static var inkMuted: Color { ink.opacity(0.66) }
-    /// Placeholder / micro-label ink (ink @ 40%)
-    public static var inkSubtle: Color { ink.opacity(0.40) }
+    /// Use for supporting labels, hints, placeholders, and actionable icons.
+    public static var inkMuted: Color { secondaryInk }
+    /// Compatibility spelling for supporting content. Prefer inkMuted for new labels.
+    public static var inkSubtle: Color { inkMuted }
+    /// Reserved for disabled controls and decorative marks.
+    public static var inactiveInk: Color { current.inactiveInk }
 
     // MARK: - Semantic Accents
 
@@ -610,7 +670,7 @@ public struct VaporToolButtonStyle: ButtonStyle {
         }
 
         private var foregroundColor: Color {
-            guard isEnabled else { return VaporTheme.inkSubtle }
+            guard isEnabled else { return VaporTheme.inactiveInk }
             return (isHovered || configuration.isPressed) ? VaporTheme.ink : VaporTheme.inkMuted
         }
 
@@ -693,8 +753,7 @@ public struct VaporActionButtonStyle: ButtonStyle {
         }
 
         private var foregroundColor: Color {
-            // Muting the foreground once keeps the action readable while disabled.
-            guard isEnabled else { return VaporTheme.inkMuted }
+            guard isEnabled else { return VaporTheme.inactiveInk }
             switch variant {
             case .inverted:
                 return VaporTheme.panelBg
@@ -910,13 +969,12 @@ public struct VaporToggleStyle: ToggleStyle {
                                 )
                         )
                     Circle()
-                        .fill(isEnabled ? VaporTheme.ink : VaporTheme.inkSubtle)
+                        .fill(isEnabled ? VaporTheme.ink : VaporTheme.inactiveInk)
                         .frame(width: 12, height: 12)
                         .padding(2)
                 }
             }
             .buttonStyle(.plain)
-            .opacity(isEnabled ? 1.0 : 0.45)
         }
     }
 

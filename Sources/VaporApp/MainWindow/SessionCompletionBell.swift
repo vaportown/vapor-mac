@@ -33,7 +33,7 @@ struct SessionCompletionBell: View {
         } label: {
             Image(systemName: enabled ? "bell.fill" : "bell")
                 .font(.system(size: 13, weight: .regular))
-                .foregroundStyle(scope == nil ? VaporTheme.inkSubtle : (enabled ? VaporTheme.ink : VaporTheme.inkMuted))
+                .foregroundStyle(scope == nil ? VaporTheme.inactiveInk : (enabled ? VaporTheme.ink : VaporTheme.inkMuted))
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }

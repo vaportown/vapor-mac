@@ -152,7 +152,7 @@ private struct QueuedSpinner: View {
     var body: some View {
         ZStack {
             Circle()
-                .stroke(VaporTheme.inkSubtle.opacity(0.35), lineWidth: 1.3)
+                .stroke(VaporTheme.inactiveInk.opacity(0.35), lineWidth: 1.3)
             Circle()
                 .trim(from: 0, to: 0.28)
                 .stroke(VaporTheme.accent, style: StrokeStyle(lineWidth: 1.6, lineCap: .round))

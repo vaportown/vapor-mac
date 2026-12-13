@@ -50,7 +50,7 @@ struct IOSButtonStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
         configuration.label
             .font(variant == .ghost ? IOSType.body : IOSType.bodyBold)
-            .foregroundStyle(isEnabled ? foreground : VaporTheme.inkSubtle)
+            .foregroundStyle(isEnabled ? foreground : VaporTheme.inactiveInk)
             .padding(.horizontal, variant == .ghost ? 8 : 14)
             .frame(minHeight: compact ? 36 : IOSMetric.touch)
             .frame(maxWidth: fill ? .infinity : nil)

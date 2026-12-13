@@ -82,6 +82,62 @@ final class SpeechStoreTests: XCTestCase {
         XCTAssertTrue(capture?.isCapturing == true)
     }
 
+    // spec[verify ui.action.primary] spec[verify ui.button.effect]
+    func testNarrowPromptToolsStayTogetherAndLeaveRoomForRecordingAndSend() async throws {
+        store.selectedProvider = .antigravity
+        store.dispatchPrompt = "Review the build"
+        func controls(width: CGFloat) throws -> [String: CGRect] {
+            let bar = DispatchBar(store: store, overlayCoordinator: VaporOverlayCoordinator())
+                .environment(\.accessibilityEnabled, true)
+                .dynamicTypeSize(.accessibility3)
+            let host = NSHostingView(rootView: bar)
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 400),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            host.layoutSubtreeIfNeeded()
+            var frames = [String: CGRect]()
+            func collect(_ item: NSObject, _ depth: Int = 0) {
+                guard depth < 32 else { return }
+                if let id = (item as AnyObject).accessibilityIdentifier?(), id.hasPrefix("vapor.dispatch."),
+                   let frame = (item as AnyObject).accessibilityFrame?() {
+                    frames[id] = frame
+                } else if let children = (item as AnyObject).accessibilityChildren?() as? [NSObject] {
+                    for child in children { collect(child, depth + 1) }
+                }
+            }
+            collect(host)
+            let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
+            for id in ["model", "attach", "dictate", "send"] + (store.speech.phase == .paused ? ["speech.done"] : []) {
+                let frame = try XCTUnwrap(frames["vapor.dispatch." + id], id)
+                XCTAssertGreaterThan(frame.width, 0, id)
+                XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(frame), "\(id) \(frame) in \(bounds)")
+            }
+            return frames
+        }
+        for width: CGFloat in [232, 410] {
+            let idle = try controls(width: width)
+            let mic = try XCTUnwrap(idle["vapor.dispatch.dictate"])
+            let attach = try XCTUnwrap(idle["vapor.dispatch.attach"])
+            XCTAssertLessThanOrEqual(mic.height, DispatchBar.controlHeight + 1)
+            XCTAssertEqual(mic.midY, attach.midY, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(mic.minX, attach.maxX)
+            XCTAssertLessThanOrEqual(mic.minX - attach.maxX, 8)
+        }
+        startListening()
+        _ = try controls(width: 232)
+        keys[first] = false
+        store.enforceSpeechOwner()
+        await settle()
+        XCTAssertEqual(store.speech.phase, .paused)
+        let paused = try controls(width: 232)
+        let done = try XCTUnwrap(paused["vapor.dispatch.speech.done"])
+        let send = try XCTUnwrap(paused["vapor.dispatch.send"])
+        XCTAssertFalse(done.intersects(send))
+    }
+
     func testOfflineTransitionKeepsTheNewSessionRecordingMounted() async throws {
         try await checkRecordingOwner(in: .newSession) { store.state.connection = .disconnected }
     }

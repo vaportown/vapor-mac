@@ -22,6 +22,10 @@ struct DispatchBar: View {
     static let providers: [ProviderKind] = [.claude, .codex, .antigravity]
     /// The height of every control in the row under the prompt.
     static let controlHeight: CGFloat = 26
+    private static let promptMarkWidth: CGFloat = 12
+    private static let promptGap: CGFloat = 7
+    /// Match the first glyph, including TextKit's padding inside the text container.
+    static let promptTextLeading = promptMarkWidth + promptGap + VaporComposerMetrics.lineFragmentPadding
 
     @Bindable var store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
@@ -91,7 +95,7 @@ struct DispatchBar: View {
                     .font(VaporFont.regular(11.5))
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 19)
+                    .padding(.leading, Self.promptTextLeading)
             }
             if store.speech.phase == .listening, !store.speech.isHold,
                store.speechComposerID == composerID || store.speech.continuesInBackground {
@@ -144,8 +148,10 @@ struct DispatchBar: View {
     }
 
     private var promptRow: some View {
-        HStack(alignment: .top, spacing: 7) {
-            VaporGlyphIcon(glyph: .chevronRight, size: 12)
+        HStack(alignment: .top, spacing: Self.promptGap) {
+            VaporGlyphIcon(glyph: .chevronRight, size: Self.promptMarkWidth)
+                .fixedSize()
+                .frame(width: Self.promptMarkWidth)
                 .foregroundStyle(isPromptFocused || canDispatch ? VaporTheme.accent : VaporTheme.inkSubtle)
                 .padding(.top, 2)
 
@@ -161,6 +167,7 @@ struct DispatchBar: View {
                 onSubmit: { submitDispatch() },
                 onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
                 expandedHeight: expandedHeight,
+                trailingInset: VaporTheme.horizontalMargin,
                 beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement,
                 speech: composerSpeech
             )
@@ -170,26 +177,48 @@ struct DispatchBar: View {
     }
 
     // spec[impl ui.button.effect] spec[impl ui.action.primary]
-    /// Keep the model and Send readable. The shortcut goes first, then the
-    /// recording and send controls move together to a second line.
+    /// Hide the shortcut before wrapping. Keep idle tools beside the microphone.
+    /// A recording or access hint needs that space for the clock and controls.
     private var controlRow: some View {
         ViewThatFits(in: .horizontal) {
             if isConnected { controlLine(shortcut: true) }
             controlLine(shortcut: false)
-            VStack(spacing: 6) {
-                HStack(spacing: 4) {
-                    destination
-                    Spacer(minLength: 4)
-                    promptTools
+            if store.speech.isRecordingOpen || store.speechHint != nil {
+                VStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        destination
+                        Spacer(minLength: 4)
+                        promptTools
+                    }
+                    HStack(spacing: 4) {
+                        speechControl
+                        Spacer(minLength: 4)
+                        sendButton
+                    }
                 }
-                HStack(spacing: 4) {
-                    speechControl
-                    Spacer(minLength: 4)
-                    sendButton
-                }
+            } else {
+                wrappedTools(sendBesideModel: false)
+                // Text labels can take the full row when the icon font is unavailable.
+                wrappedTools(sendBesideModel: true)
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private func wrappedTools(sendBesideModel: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                destination
+                Spacer(minLength: 4)
+                if sendBesideModel { sendButton }
+            }
+            HStack(spacing: 4) {
+                promptTools
+                speechControl.fixedSize()
+                Spacer(minLength: 4)
+                if !sendBesideModel { sendButton }
+            }
+        }
     }
 
     private func controlLine(shortcut: Bool) -> some View {

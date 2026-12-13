@@ -1,0 +1,1 @@
+- Read labels, hints, and placeholders in each palette’s text colors on Mac and iPhone. Disabled controls keep a dimmer tint.

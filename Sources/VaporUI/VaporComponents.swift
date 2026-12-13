@@ -98,7 +98,7 @@ public struct VaporHostBadge: View {
         HStack(spacing: 4) {
             if let online {
                 Circle()
-                    .fill(online ? VaporTheme.ok : VaporTheme.inkSubtle)
+                    .fill(online ? VaporTheme.ok : VaporTheme.inactiveInk)
                     .frame(width: 5.5, height: 5.5)
             }
             Text(name)
@@ -182,7 +182,7 @@ public struct VaporHostFilterBar: View {
             HStack(spacing: 5) {
                 if let online {
                     Circle()
-                        .fill(online ? VaporTheme.ok : VaporTheme.inkSubtle)
+                        .fill(online ? VaporTheme.ok : VaporTheme.inactiveInk)
                         .frame(width: 6, height: 6)
                 }
                 Text(title)
