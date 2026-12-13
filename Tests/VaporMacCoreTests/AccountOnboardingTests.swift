@@ -135,7 +135,13 @@ final class AccountOnboardingTests: XCTestCase {
             XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("attachments from a paired iPhone") == true, version)
         }
-        for version in ["0.7.24", "0.7.24+build.1", "0.7.25"] {
+        for version in ["0.7.24", "0.7.24+build.1", "0.7.25-rc.1", "0.7.25-local.1.gabcdef"] {
+            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
+            let advice = LocalDaemonDiscovery.updateMessage(for: version)
+            XCTAssertTrue(advice?.contains("recover a session after choosing its provider") == true, version)
+            XCTAssertTrue(advice?.contains("Finish active sessions and jobs") == true, version)
+        }
+        for version in ["0.7.25", "0.7.25+build.1", "0.7.26"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: version), version)
         }
@@ -161,10 +167,10 @@ final class AccountOnboardingTests: XCTestCase {
         process.standardOutput = output
         XCTAssertEqual(try runToExit(process), 0)
         XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
-                       "--host-only\n--vapor-version\nv0.7.24\n")
+                       "--host-only\n--vapor-version\nv0.7.25\n")
         let fallback = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: nil)
         XCTAssertTrue(fallback.contains("vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"))
-        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.24"))
+        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.25"))
         let update = LocalDaemonDiscovery.installScript(updating: true)
         XCTAssertTrue(update.contains(LocalDaemonDiscovery.installCommand))
         XCTAssertTrue(update.contains("After stopping the local host"))

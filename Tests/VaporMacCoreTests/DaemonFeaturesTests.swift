@@ -33,7 +33,9 @@ final class DaemonFeaturesTests: XCTestCase {
         for (version, canUpgrade) in [("0.7.14", true), ("0.7.18", true), ("0.7.19", true),
                                      ("0.7.20", true), ("0.7.21-rc.1", true), ("0.7.21", true),
                                      ("0.7.22-rc.1", true), ("0.7.22", true), ("0.7.23", true),
-                                     ("0.7.24-rc.1", true), ("0.7.24", false), ("0.7.25", false)] {
+                                     ("0.7.24-rc.1", true), ("0.7.24", true), ("0.7.24+build.1", true),
+                                     ("0.7.25-rc.1", true), ("0.7.25-local.1.gabcdef", true),
+                                     ("0.7.25", false), ("0.7.25+build.1", false), ("0.7.26", false)] {
             for (features, missing) in [([turn, quotes], "Field"), ([turn, origin], "Field"), ([quotes, origin], "Turn-completion"), ([turn, quotes, origin], "Reviewed Sessions")] {
                 let partial = DaemonFeatures(version: version, features: features)
                 let set = DaemonCapabilitySet(healthVersion: version, features: partial)
