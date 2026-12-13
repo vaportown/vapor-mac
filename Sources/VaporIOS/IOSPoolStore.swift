@@ -708,7 +708,8 @@ final class IOSPoolStore {
         owner: CurrentPromptDraft,
         revision: UInt64
     ) async -> Bool {
-        guard currentDraft === owner, revision == owner.revision, ComposerPrompt.canSubmit(text: prompt, attachments: []) else { return false }
+        guard currentDraft === owner, revision == owner.revision, ComposerPrompt.canSubmit(text: prompt, attachments: []),
+              CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: hostId) else { return false }
 
         let target = client
         beginBusy()
@@ -724,7 +725,7 @@ final class IOSPoolStore {
                 selected = try await target.routeForDispatch(route, hostId: host)
             }
             guard !Task.isCancelled, target.mode == client.mode, currentDraft === owner,
-                  owner.revision == revision else { return false }
+                  owner.revision == revision, CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: host) else { return false }
             let body = prompt + (context.map { "\n\nPhone context\n" + $0 } ?? "")
             let req = DispatchRequest(prompt: body, project: project, hostId: host, route: selected, capture: capture)
             let resp = try await target.dispatchTask(req)
@@ -741,23 +742,26 @@ final class IOSPoolStore {
     }
 
     func probeNow() async {
+        let selection = state.selectedHostId
+        guard CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: selection) else { return }
+        let target = client
         beginBusy()
         defer { endBusy() }
         // "All Macs" probes every online Mac; the relay would otherwise pick one.
-        let targets: [String?] = state.selectedHostId.map { [$0] } ?? {
-            let online = state.hosts.filter(\.online).map { Optional($0.hostId) }
-            return online.isEmpty ? [nil] : online
-        }()
+        let targets = selection.map { [$0] } ?? state.hosts.filter(\.online).map(\.hostId)
         var firstError: Error?
         for hostId in targets {
+            guard !Task.isCancelled, target.mode == client.mode, selection == state.selectedHostId else { return }
+            guard CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: hostId) else { continue }
             do {
-                try await client.probeNow(hostId: hostId)
+                try await target.probeNow(hostId: hostId)
             } catch {
                 firstError = firstError ?? error
                 if case VaporClientError.unauthorized = error { break }
                 if case VaporClientError.subscriptionRequired = error { break }
             }
         }
+        guard !Task.isCancelled, target.mode == client.mode else { return }
         refreshAll()
         if let firstError {
             handleActionError(firstError)

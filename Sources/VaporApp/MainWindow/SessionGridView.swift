@@ -53,19 +53,23 @@ struct SessionGridView: View {
         let showMissions = !model.showsArchive && !source.targets.isEmpty && grid.scope == source
         let query = model.filter.trimmingCharacters(in: .whitespacesAndNewlines)
         let missions = showMissions ? grid.rows.filter { query.isEmpty || $0.brief.title.localizedCaseInsensitiveContains(query) || $0.brief.project.localizedCaseInsensitiveContains(query) } : []
-        if layout.isEmpty && pending.isEmpty && missions.isEmpty && !showMissions {
+        // Keep the viewport mounted for zero matches. A correction can match a
+        // title that has no words in common with the original prompt.
+        if !filtering && layout.isEmpty && pending.isEmpty && missions.isEmpty && !showMissions {
             emptyState
         } else {
             VaporSmoothScrollView(controller: scrollController) {
                 VStack(alignment: .leading, spacing: 10) {
-                    if model.showsArchive {
+                    if model.showsArchive && layout.isEmpty {
+                        emptyState
+                    } else if model.showsArchive {
                         section(.archived, tasks: Array(layout.archived.prefix(model.archiveShown)), total: layout.archived.count,
                                 pending: [], density: density, columns: columns, width: width)
                     } else {
                         if showMissions {
                             missionSection(missions, columns: columns, density: density)
                         }
-                        if layout.isEmpty && pending.isEmpty && missions.isEmpty && grid.more.isEmpty && !grid.failed {
+                        if layout.isEmpty && pending.isEmpty && missions.isEmpty && (!showMissions || (grid.more.isEmpty && !grid.failed)) {
                             emptyState
                         }
                         if !layout.pinned.isEmpty {
@@ -87,6 +91,7 @@ struct SessionGridView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .coordinateSpace(name: "vaporSessionGrid")
+                .summaryDocument(store, grid: .init(archived: model.showsArchive, filtering: filtering))
                 .animation(reduceMotion ? nil : SessionListMotion.spring, value: motionSignature(layout))
                 .onPreferenceChange(SelectedSessionFrameKey.self) { rect in
                     // Only after a keyboard move or an open from the menu bar: the grid
@@ -187,7 +192,7 @@ struct SessionGridView: View {
             VaporGlyphIcon(glyph: .warning, size: 12)
                 .foregroundStyle(VaporTheme.warn)
             VStack(alignment: .leading, spacing: 3) {
-                Text("Your pins, order, and names could not be read, so the grid started fresh.")
+                Text("Vapor couldn’t read your pins and session order. The grid opened with the default order.")
                     .font(VaporFont.regular(11.5))
                     .foregroundStyle(VaporTheme.ink)
                 Text("The old file is kept at \((path as NSString).abbreviatingWithTildeInPath).")
@@ -237,7 +242,7 @@ struct SessionGridView: View {
                 .dropDestination(for: String.self) { subjects, _ in
                     dropAtEnd(subjects, of: section, count: shown.count)
                 }
-            cells(items: pending.map(GridItem.queued) + shown.map(GridItem.task), section: section,
+            cells(items: pending.map(GridItem.queued) + shown.map(GridItem.task), section: section, edges: .init(tasks),
                   density: density, columns: columns, width: width)
         }
     }
@@ -300,9 +305,9 @@ struct SessionGridView: View {
     }
 
     /// One `ForEach` keyed by subject inside a fixed-cell layout: a cell that moves to
-    /// another row keeps its identity (hover, rename focus, and its mark's animation), and
+    /// another row keeps its identity (hover and its mark's animation), and
     /// a new session shifts the others without rebuilding them.
-    private func cells(items: [GridItem], section: GridSection, density: GridDensity, columns: Int, width: CGFloat) -> some View {
+    private func cells(items: [GridItem], section: GridSection, edges: GridMenu.Edges? = nil, density: GridDensity, columns: Int, width: CGFloat) -> some View {
         let cellWidth = density.cellWidth.map { CGFloat($0) } ?? width
         let size = CGSize(width: cellWidth, height: CGFloat(density.cellHeight))
         let rows = (items.count + max(1, columns) - 1) / max(1, columns)
@@ -326,8 +331,9 @@ struct SessionGridView: View {
                         )
                 case .task(let task):
                     SessionCell(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator,
-                                section: section, density: density)
+                                section: section, edges: edges, density: density)
                         .frame(width: size.width, height: size.height)
+                        .summaryRow(task)
                         .matchedGeometryEffect(id: task.hostIdentity, in: cellSpace, properties: .position)
                         .dropDestination(for: String.self) { subjects, _ in
                             drop(subjects, on: task)
@@ -369,8 +375,13 @@ struct SessionGridView: View {
                 .lineLimit(2)
             Text(emptyDetail)
                 .font(VaporFont.regular(11))
-                .foregroundStyle(VaporTheme.inkSubtle)
+                .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
+            if !filtering, !model.showsArchive, !store.state.filteredTasks.isEmpty {
+                Button("Show archived") { model.toggleArchive() }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .help(VaporShortcut.showArchived.labelling("Show archived"))
+            }
         }
         .padding(.horizontal, 14)
         .padding(.top, 14)
@@ -378,20 +389,22 @@ struct SessionGridView: View {
         .accessibilityIdentifier("vapor.main.sessions.empty")
     }
 
+    private var filtering: Bool { !model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     private var emptyTitle: String {
-        if !model.filter.isEmpty { return "No sessions match “\(model.filter)”" }
+        if filtering { return "No matching sessions" }
         if model.showsArchive { return "Nothing archived" }
         return store.state.filteredTasks.isEmpty ? "No sessions yet" : "Every session is archived"
     }
 
     private var emptyDetail: String {
-        if !model.filter.isEmpty {
-            return "The filter looks at names, prompts, projects, folders and what a session last said."
+        if filtering {
+            return "Try a project name, a folder, or a few words from a prompt."
         }
         if model.showsArchive { return "Archive a session from its menu to keep it here, out of the grid." }
         return store.state.filteredTasks.isEmpty
-            ? "Start one with New session, or run vapor claude or vapor codex in any terminal."
-            : "\(VaporShortcut.showArchived.labelling("Show archived")) lists them."
+            ? "Send a prompt from New session or start a session in your terminal. Follow its progress here."
+            : "Open the archive to read or restore a session."
     }
 }
 
@@ -434,25 +447,23 @@ struct SessionCell: View {
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
     let section: GridSection
+    let edges: GridMenu.Edges?
     let density: GridDensity
 
     @State private var isHovering = false
     @State private var controlChangedAt: Date?
-    @FocusState private var renameFocused: Bool
     @Environment(\.vaporSessionSlotProjection) private var slots
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
     private var isSelected: Bool { model.pane == .sessions && model.selection == task.hostIdentity }
-    private var isRenaming: Bool { model.renameInCell && model.renamingTaskId == task.hostIdentity }
-    private var title: String { store.marks.title(for: task) }
+    private var display: SessionDisplay { store.display(task) }
+    private var title: String { display.title }
     private var control: TaskRowControl? { TaskRowControl.control(for: task) }
-    private var showsHoverActions: Bool {
-        isHovering && !isRenaming
-    }
+    private var showsHoverActions: Bool { isHovering }
 
     /// The request while one is open, else what the session last reported.
     private var line: String {
-        TaskPresentation.statusText(task) ?? TaskPresentation.oneLine(task.headline)
+        display.status ?? ""
     }
 
     private var modelLabel: String? {
@@ -460,12 +471,12 @@ struct SessionCell: View {
     }
 
     private var hostName: String? {
-        store.state.hosts.count > 1 && store.state.selectedHostId == nil ? store.state.hostName(for: task.hostId) : nil
+        store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil
     }
 
     var body: some View {
         Button {
-            model.select(task.hostIdentity, store: store, pushCompactDetail: model.compactLayout)
+            GridMenu.open(task, store: store, model: model)
         } label: {
             content
                 .padding(.horizontal, 10)
@@ -489,7 +500,8 @@ struct SessionCell: View {
         .onHover { isHovering = $0 }
         .onChange(of: control) { _, _ in controlChangedAt = Date() }
         .draggable(task.hostIdentity) {
-            Text(title)
+            Text(verbatim: title)
+                .privacySensitive()
                 .font(VaporFont.regular(12))
                 .foregroundStyle(VaporTheme.ink)
                 .padding(8)
@@ -500,7 +512,7 @@ struct SessionCell: View {
         .accessibilityLabel(accessibilityText)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("vapor.grid.cell.\(task.hostIdentity)")
-        .modifier(CellActions(task: task, store: store, model: model, section: section))
+        .modifier(CellActions(task: task, store: store, model: model, section: section, edges: edges))
         .vaporContextMenu(id: "main.session.\(task.hostIdentity)", coordinator: overlayCoordinator, minWidth: 180) {
             let defaults = GridMenu.items(task: task, store: store, model: model, section: section)
             if model.showsArchive { return defaults }
@@ -544,6 +556,7 @@ struct SessionCell: View {
                 HStack(spacing: 6) {
                     chip
                     modelView
+                    if let progress { progressText(progress) }
                     if let hostName {
                         Text(hostName)
                             .font(VaporFont.regular(10.5))
@@ -551,7 +564,17 @@ struct SessionCell: View {
                             .lineLimit(1)
                     }
                 }
-                lineText(lines: density == .large ? 5 : 2)
+                if display.showingPreview, let latest = display.latestTurn {
+                    let lines = density == .large ? 2 : 1
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(verbatim: latest)
+                            .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                            .lineLimit(lines).privacySensitive()
+                        lineText(lines: lines)
+                    }
+                } else {
+                    lineText(lines: density == .large ? 5 : 2)
+                }
             }
         }
     }
@@ -566,40 +589,39 @@ struct SessionCell: View {
     @ViewBuilder
     private func titleRow(lines: Int) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if isRenaming {
-                TextField("Session name", text: $model.renameDraft)
-                    .textFieldStyle(.plain)
-                    .font(VaporFont.regular(12))
-                    .foregroundStyle(VaporTheme.ink)
-                    .focused($renameFocused)
-                    .onSubmit { model.commitRename(store: store) }
-                    .onAppear { renameFocused = true }
-                    .onChange(of: renameFocused) { _, focused in
-                        if !focused, isRenaming { model.commitRename(store: store) }
-                    }
-                    .padding(.horizontal, 4)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(VaporTheme.fieldBg))
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(VaporTheme.focusRing, lineWidth: 1))
-                    .accessibilityIdentifier("vapor.grid.rename")
-            } else {
-                Text(title)
-                    .font(VaporFont.regular(12))
-                    .foregroundStyle(VaporTheme.ink)
-                    .lineLimit(lines)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            Text(verbatim: title)
+                .privacySensitive()
+                .font(VaporFont.regular(12))
+                .foregroundStyle(VaporTheme.ink)
+                .lineLimit(lines)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
             if store.marks.isPinned(task), section != .pinned {
                 VaporGlyphIcon(glyph: .pin, size: 10).foregroundStyle(VaporTheme.inkSubtle)
             }
-            LiveClock(store: store) { now in
-                Text(VaporTheme.relativeTime(since: since, nowSecs: now))
-                    .font(VaporFont.regular(10.5))
-                    .monospacedDigit()
-                    .foregroundStyle(mark == .needsYou ? VaporTheme.warn : VaporTheme.inkSubtle)
-                    .opacity(showsHoverActions ? 0 : 1)
+            if (density == .compact || density == .list), let progress {
+                progressText(progress).opacity(showsHoverActions ? 0 : 1)
+            } else {
+                LiveClock(store: store) { now in
+                    Text(VaporTheme.relativeTime(since: since, nowSecs: now))
+                        .font(VaporFont.regular(10.5))
+                        .monospacedDigit()
+                        .foregroundStyle(mark == .needsYou ? VaporTheme.warn : VaporTheme.inkSubtle)
+                        .opacity(showsHoverActions ? 0 : 1)
+                }
             }
         }
+    }
+
+    // spec[impl session.grid.activity]
+    private var progress: String? { display.progress }
+
+    private func progressText(_ label: String) -> some View {
+        Text(verbatim: label)
+            .font(VaporFont.regular(10.5))
+            .foregroundStyle(VaporTheme.inkMuted)
+            .lineLimit(1)
+            .layoutPriority(1)
     }
 
     private var since: UInt64 { (task.needsYou ? task.attention?.sinceSecs : nil) ?? task.updatedAtSecs }
@@ -627,12 +649,14 @@ struct SessionCell: View {
     @ViewBuilder
     private func lineText(lines: Int) -> some View {
         if !line.isEmpty {
-            Text(line)
+            Text(verbatim: line)
                 .font(VaporFont.regular(11))
                 .foregroundStyle(mark == .needsYou ? VaporTheme.ink.opacity(0.88) : (mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted))
                 .lineLimit(lines)
                 .truncationMode(.tail)
                 .lineSpacing(1.5)
+                .modifier(SummaryShimmer(active: display.showingPreview))
+                .privacySensitive()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -656,12 +680,12 @@ struct SessionCell: View {
             HStack(spacing: 3) {
                 switch density == .list ? nil : control {
                 case .stop:
-                    hoverButton(.stop, help: "Stop", label: "Stop \(title)", id: "stop") {
+                    hoverButton(nil, help: "Stop", label: "Stop \(title)", id: "stop") {
                         guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
                         Task { await store.stopTask(task) }
                     }
                 case .close:
-                    hoverButton(.close, help: "Close in Rex", label: "Close \(title)", id: "close") {
+                    hoverButton(nil, help: "Close in Rex", label: "Close \(title)", id: "close") {
                         guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
                         Task { await store.closeTask(task) }
                     }
@@ -682,14 +706,25 @@ struct SessionCell: View {
         }
     }
 
-    private func hoverButton(_ glyph: VaporGlyph, help: String, label: String, id: String,
+    private func hoverButton(_ glyph: VaporGlyph?, help: String, label: String, id: String,
                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VaporGlyphIcon(glyph: glyph, size: 12)
-                .foregroundStyle(VaporTheme.ink)
-                .frame(width: 24, height: 24)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(VaporTheme.fieldBg))
-                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            Group {
+                if let glyph {
+                    VaporGlyphIcon(glyph: glyph, size: 12)
+                        .foregroundStyle(VaporTheme.ink)
+                        .frame(width: 24, height: 24)
+                } else {
+                    Text(verbatim: help)
+                        .font(VaporFont.regular(11))
+                        .foregroundStyle(VaporTheme.err)
+                        .padding(.horizontal, 7)
+                        .frame(minHeight: 24)
+                        .fixedSize()
+                }
+            }
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(VaporTheme.fieldBg))
+            .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
         }
         .buttonStyle(.plain)
         .help(help)
@@ -699,6 +734,8 @@ struct SessionCell: View {
 
     private var helpText: String {
         var lines = [title]
+        if let progress { lines.append(progress) }
+        if display.showingPreview, let latest = display.latestTurn { lines.append(latest) }
         if !line.isEmpty { lines.append(line) }
         if !task.project.isEmpty { lines.append(task.project) }
         if !SessionActions.canOpenInRex(task) { lines.append("Running in a terminal outside Rex") }
@@ -706,8 +743,8 @@ struct SessionCell: View {
     }
 
     private var accessibilityText: String {
-        [title, task.project.isEmpty ? nil : "project \(task.project)", SessionMarkView.spokenState(mark),
-         line.isEmpty ? nil : line, modelLabel, store.marks.isPinned(task) ? "pinned" : nil]
+        [title, task.project.isEmpty ? nil : "project \(task.project)", progress ?? SessionMarkView.spokenState(mark),
+         display.showingPreview ? display.latestTurn : nil, line.isEmpty ? nil : line, modelLabel, store.marks.isPinned(task) ? "pinned" : nil]
             .compactMap { $0 }
             .joined(separator: ", ")
     }
@@ -721,27 +758,18 @@ private struct CellActions: ViewModifier {
     let model: MainWindowModel
     let section: GridSection
 
+    let edges: GridMenu.Edges?
+
     func body(content: Content) -> some View {
+        let cell = content.accessibilityActions {
+            ForEach(GridMenu.assistiveItems(task: task, store: store, model: model, section: section, edges: edges)) { item in
+                Button(action: item.action) { Text(verbatim: item.title) }
+            }
+        }
         if model.showsArchive {
-            content
-                .accessibilityAction(named: "Open") { model.select(task.hostIdentity, store: store) }
-                .accessibilityAction(named: "Unarchive") { model.unarchive(task, store: store) }
+            cell
         } else {
-            content
-                .accessibilityAction(named: "Open") { model.select(task.hostIdentity, store: store) }
-                .accessibilityAction(named: "Open in Rex") {
-                    guard SessionActions.canOpenInRex(task) else { return }
-                    Task { await store.focusTask(task) }
-                }
-                .accessibilityAction(named: "Rename") { model.beginRename(task, store: store, inCell: true) }
-                .accessibilityAction(named: store.marks.isPinned(task) ? "Unpin" : "Pin") { model.togglePin(task, store: store) }
-                .accessibilityAction(named: "Archive") { model.archive(task, store: store) }
-                .accessibilityAction(named: "Move earlier") { model.step(task, by: -1, store: store) }
-                .accessibilityAction(named: "Move later") { model.step(task, by: 1, store: store) }
-                .accessibilityAction(named: "Copy Prompt") {
-                    if !task.prompt.isEmpty { SessionActions.copy(task.prompt) }
-                }
-                .modifier(ControlAction(task: task, store: store))
+            cell.modifier(ControlAction(task: task, store: store))
         }
     }
 }
@@ -762,18 +790,39 @@ private struct ControlAction: ViewModifier {
 
 /// A cell's context menu. In the archive the only action is Unarchive.
 @MainActor
-/// spec[impl session.grid.context-menu]
+/// spec[impl session.grid.context-menu+2]
 enum GridMenu {
-    static func items(task: TaskRecord, store: PoolStore, model: MainWindowModel, section: GridSection) -> [VaporMenuItem] {
+    /// The section already knows its boundaries. Rebuilding the whole layout
+    /// for each cell's accessibility actions would make drawing quadratic.
+    struct Edges {
+        let first: String?
+        let last: String?
+
+        init(_ tasks: [TaskRecord]) {
+            first = tasks.first?.hostIdentity
+            last = tasks.last?.hostIdentity
+        }
+    }
+
+    static func open(_ task: TaskRecord, store: PoolStore, model: MainWindowModel) {
+        model.select(task.hostIdentity, store: store, pushCompactDetail: model.compactLayout)
+    }
+
+    static func assistiveItems(task: TaskRecord, store: PoolStore, model: MainWindowModel,
+                               section: GridSection, edges: Edges?) -> [VaporMenuItem] {
+        let select = VaporMenuItem(id: "select.\(task.id)", title: "Open",
+                                   action: { open(task, store: store, model: model) })
+        return [select] + items(task: task, store: store, model: model, section: section, edges: edges)
+    }
+
+    static func items(task: TaskRecord, store: PoolStore, model: MainWindowModel,
+                      section: GridSection, edges: Edges? = nil) -> [VaporMenuItem] {
         if model.showsArchive {
             return [VaporMenuItem(id: "unarchive.\(task.id)", title: "Unarchive", glyph: .refresh,
                                   accessibilityId: "vapor.grid.menu.unarchive",
                                   action: { model.unarchive(task, store: store) })]
         }
-        var items: [VaporMenuItem] = [
-            VaporMenuItem(id: "rename.\(task.id)", title: "Rename…", glyph: .edit,
-                          action: { model.beginRename(task, store: store, inCell: true) }),
-        ]
+        var items: [VaporMenuItem] = []
         if SessionActions.canOpenInRex(task) {
             items.append(VaporMenuItem(id: "open.\(task.id)", title: "Open in Rex", detail: VaporShortcut.openInRex.symbols, glyph: .external,
                                        action: { Task { await store.focusTask(task) } }))
@@ -785,21 +834,21 @@ enum GridMenu {
                                    accessibilityId: "vapor.grid.menu.archive",
                                    action: { model.archive(task, store: store) }))
         if section.isOrderedByPerson {
-            let earlier = model.canStep(task, by: -1, store: store)
-            let later = model.canStep(task, by: 1, store: store)
+            let earlier = edges.map { $0.first != task.hostIdentity } ?? model.canStep(task, by: -1, store: store)
+            let later = edges.map { $0.last != task.hostIdentity } ?? model.canStep(task, by: 1, store: store)
             // Move to Start is left out so the menu fits without scrolling; dragging
             // and the keyboard cover it.
             if earlier {
-                items.append(VaporMenuItem(id: "earlier.\(task.id)", title: "Move Earlier", detail: VaporShortcut.moveEarlier.symbols, isDividerBefore: true,
+                items.append(VaporMenuItem(id: "earlier.\(task.id)", title: "Move earlier", detail: VaporShortcut.moveEarlier.symbols, isDividerBefore: true,
                                            action: { model.step(task, by: -1, store: store) }))
             }
             if later {
-                items.append(VaporMenuItem(id: "later.\(task.id)", title: "Move Later", detail: VaporShortcut.moveLater.symbols, isDividerBefore: !earlier,
+                items.append(VaporMenuItem(id: "later.\(task.id)", title: "Move later", detail: VaporShortcut.moveLater.symbols, isDividerBefore: !earlier,
                                            action: { model.step(task, by: 1, store: store) }))
             }
         }
         if !task.prompt.isEmpty {
-            items.append(VaporMenuItem(id: "copy.\(task.id)", title: "Copy Prompt", glyph: .copy, isDividerBefore: true,
+            items.append(VaporMenuItem(id: "copy.\(task.id)", title: "Copy prompt", glyph: .copy, isDividerBefore: true,
                                        action: { SessionActions.copy(task.prompt) }))
         }
         return items

@@ -390,6 +390,10 @@ public struct PoolState: Equatable, Sendable {
         return projects.filter { $0.hostId == selectedHostId }
     }
 
+    /// A selected host already names every row. Show it beside each session
+    /// only when the list can contain sessions from more than one host.
+    public var showsSessionHost: Bool { hosts.count > 1 && selectedHostId == nil }
+
     public func hostName(for hostId: String?) -> String? {
         guard let hostId, !hostId.isEmpty else { return nil }
         return hosts.first(where: { $0.hostId == hostId })?.name ?? hostId

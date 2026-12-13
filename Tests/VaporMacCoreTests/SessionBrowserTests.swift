@@ -42,6 +42,39 @@ final class SessionBrowserTests: XCTestCase {
         )
     }
 
+    func testDetailOnlyRepeatsAHeadingWhenTheActualPromptDiffers() {
+        let named = task("named", title: "Review relay", prompt: "Review relay")
+        let fallback = task("fallback", prompt: "Run the tests")
+        let longer = task("long", prompt: "Run the tests\nThen capture the first failure")
+        for row in [named, fallback, task("empty", prompt: "  ")] {
+            XCTAssertNil(SessionFacts.distinctPrompt(row, title: SessionDisplay(row).title))
+        }
+        XCTAssertEqual(SessionFacts.distinctPrompt(longer, title: SessionDisplay(longer).title), longer.prompt)
+        XCTAssertEqual(SessionFacts.distinctPrompt(named, title: "Reconnect after a timeout"), named.prompt)
+    }
+
+    func testRexActionsRequireAPaneOrSessionAndIgnoreAnOrphanWindow() {
+        let external = task("terminal", rexSession: "", origin: .terminal)
+        XCTAssertNil(SessionFacts.rexPath(external))
+        XCTAssertFalse(SessionFacts.hasRex(external))
+        func row(session: String = "", block: String? = nil) -> TaskRecord {
+            TaskRecord(id: "row", prompt: "", title: "", provider: .claude, cwd: "/sample",
+                       project: "sample", rexSession: session, rexWindow: "review", rexBlock: block,
+                       state: .working, headline: "", createdAtSecs: 5, updatedAtSecs: 10)
+        }
+        XCTAssertNil(SessionFacts.rexPath(row()))
+        XCTAssertNil(SessionFacts.rexPath(row(session: "  ", block: "\n")))
+        XCTAssertEqual(SessionFacts.rexPath(row(block: "pane")), "review / pane")
+        XCTAssertEqual(SessionFacts.rexPath(row(session: "sample", block: "pane")), "sample / review / pane")
+        XCTAssertNil(SessionFacts.rowLocation(row(), showingProject: true))
+        XCTAssertNil(SessionFacts.rowLocation(task("bare"), showingProject: true))
+        XCTAssertNil(SessionFacts.rowLocation(task("opaque", rexSession: "session:opaque"), showingProject: true))
+        XCTAssertEqual(SessionFacts.rowLocation(row(session: "sample"), showingProject: true), "review")
+        XCTAssertEqual(SessionFacts.rowLocation(row(session: "sample"), showingProject: false), "sample / review")
+        XCTAssertEqual(SessionFacts.rowLocation(row(session: "build"), showingProject: true), "build / review")
+        XCTAssertEqual(SessionFacts.rowLocation(task("opaque", rexSession: "session:opaque"), showingProject: false), "acme-api")
+    }
+
     func testRepeatedTaskIDsOnTwoHostsKeepTheirOwnSelectionAndProjection() {
         var a = task("same", state: .working)
         var b = task("same", state: .waiting)
@@ -138,15 +171,15 @@ final class SessionBrowserTests: XCTestCase {
         )
     }
 
-    func testDaemonVersionGatesRenaming() {
-        XCTAssertFalse(DaemonCapabilities.supportsRename(version: nil))
-        XCTAssertFalse(DaemonCapabilities.supportsRename(version: "0.4.0"))
-        XCTAssertFalse(DaemonCapabilities.supportsRename(version: "0.3.1-scenario"))
-        XCTAssertFalse(DaemonCapabilities.supportsRename(version: "garbage"))
-        XCTAssertTrue(DaemonCapabilities.supportsRename(version: "0.5.0"))
-        XCTAssertTrue(DaemonCapabilities.supportsRename(version: "0.5.0-rc1"))
-        XCTAssertTrue(DaemonCapabilities.supportsRename(version: "0.10.2"))
-        XCTAssertTrue(DaemonCapabilities.supportsRename(version: "1.0.0"))
+    func testVersionGateParsesMajorMinorAndReleaseCandidates() {
+        XCTAssertFalse(DaemonCapabilities.isAtLeast(nil, major: 0, minor: 5))
+        XCTAssertFalse(DaemonCapabilities.isAtLeast("0.4.0", major: 0, minor: 5))
+        XCTAssertFalse(DaemonCapabilities.isAtLeast("0.3.1-scenario", major: 0, minor: 5))
+        XCTAssertFalse(DaemonCapabilities.isAtLeast("garbage", major: 0, minor: 5))
+        XCTAssertTrue(DaemonCapabilities.isAtLeast("0.5.0", major: 0, minor: 5))
+        XCTAssertTrue(DaemonCapabilities.isAtLeast("0.5.0-rc1", major: 0, minor: 5))
+        XCTAssertTrue(DaemonCapabilities.isAtLeast("0.10.2", major: 0, minor: 5))
+        XCTAssertTrue(DaemonCapabilities.isAtLeast("1.0.0", major: 0, minor: 5))
     }
 
     func testFactsLeaveOutWhatIsEmptyAndShortenTheHomeFolder() {

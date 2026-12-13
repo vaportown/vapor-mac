@@ -104,10 +104,6 @@ final class MainWindowModel {
     /// In `Compact` (`< 620pt`) single-column mode, tracks whether a session's detail view is pushed onto the root list.
     var compactShowsDetail = false
 
-    /// The session whose name is being edited in place, and the text so far.
-    var renamingTaskId: String?
-    var renameDraft = ""
-
     /// Height of the strip that shares the title bar, and the room the window buttons
     /// take at its leading edge. Measured from the real window.
     var titlebarHeight: CGFloat = 38
@@ -125,8 +121,6 @@ final class MainWindowModel {
     }
     /// Columns the grid drew last, so up and down move a row.
     var gridColumns = 1
-    /// The rename was started from a cell's menu, so the cell holds the field.
-    var renameInCell = false
     /// The window is narrower than the two-column layout: the grid is one column of rows
     /// and a session pushes over it.
     var compactLayout = false
@@ -208,8 +202,7 @@ final class MainWindowModel {
         VaporAppCoreBridge.shared.sessionGroups(store.state.filteredTasks, query: filter)
     }
 
-    /// Every session placed in the grid, after the filter. A title the person typed on
-    /// this Mac matches the filter too.
+    /// Includes local chapter titles alongside matches from the session list.
     func layout(_ store: PoolStore) -> SessionGridLayout {
         let tasks = store.state.filteredTasks
         let all = VaporAppCoreBridge.shared.sessionGroups(tasks, query: "")
@@ -218,8 +211,8 @@ final class MainWindowModel {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             let matched = Set(SessionBrowser.ordered(visibleGroups(store)).map(\.hostIdentity))
-            open = SessionGrid.filter(open, query: query, matched: matched, lookup: store.marks.lookup)
-            ended = SessionGrid.filter(ended, query: query, matched: matched, lookup: store.marks.lookup)
+            open = SessionGrid.filter(open, query: query, matched: matched) { store.summaries.chapterTitle($0) }
+            ended = SessionGrid.filter(ended, query: query, matched: matched) { store.summaries.chapterTitle($0) }
         }
         return SessionGrid.arrange(open: open, ended: ended, lookup: store.marks.lookup, archived: showsArchive)
     }
@@ -279,7 +272,6 @@ final class MainWindowModel {
     /// Opens a queued or failed prompt in the panel: its full text, its state, and why it
     /// has no session.
     func selectPending(_ id: String, pushCompactDetail: Bool = false) {
-        if renamingTaskId != nil { cancelRename() }
         selection = nil
         pendingSelection = id
         pane = .sessions
@@ -295,7 +287,6 @@ final class MainWindowModel {
     }
 
     func selectMission(_ key: MissionGridKey) {
-        cancelRename()
         panelDelay?.cancel()
         selection = nil
         pendingSelection = nil
@@ -353,9 +344,6 @@ final class MainWindowModel {
         } else if !filter.isEmpty, !drawn(store).contains(where: { $0.hostIdentity == current }) {
             selection = nil
         }
-        if let renamingTaskId, !store.state.filteredTasks.contains(where: { $0.hostIdentity == renamingTaskId }) {
-            cancelRename()
-        }
     }
 
     /// Opens a session in the panel. An archived session switches the grid to the
@@ -363,9 +351,6 @@ final class MainWindowModel {
     func select(_ requestedId: String, store: PoolStore? = nil, reveal: Bool = false, pushCompactDetail: Bool = false) {
         let matches = store?.state.filteredTasks.filter { $0.id == requestedId || $0.hostIdentity == requestedId } ?? []
         let id = matches.count == 1 ? matches[0].hostIdentity : requestedId
-        if renamingTaskId != nil, renamingTaskId != id {
-            cancelRename()
-        }
         if let store, let task = matches.first(where: { $0.hostIdentity == id }) {
             let archived = store.marks.isArchived(task)
             if archived != showsArchive {
@@ -398,7 +383,6 @@ final class MainWindowModel {
         let current = pendingSelection ?? selection
         guard let next = SessionBrowser.move(selection: current, by: step, among: walkOrder(store)), next != current else { return }
         revealsSelection = true
-        if renamingTaskId != nil { cancelRename() }
         if store.visiblePendingDispatches.contains(where: { $0.id == next }) {
             panelDelay?.cancel()
             selectPending(next)
@@ -456,7 +440,6 @@ final class MainWindowModel {
         store.archive(task) { [weak self] in
             guard let self else { return }
             if self.selection == task.hostIdentity { self.selection = nil }
-            if self.renamingTaskId == task.hostIdentity { self.cancelRename() }
         }
     }
 
@@ -466,7 +449,6 @@ final class MainWindowModel {
     }
 
     func toggleArchive() {
-        cancelRename()
         compactShowsDetail = false
         showsArchive.toggle()
         pendingSelection = nil
@@ -475,7 +457,6 @@ final class MainWindowModel {
     }
 
     func showNewSession(store: PoolStore) {
-        cancelRename()
         pendingSelection = nil
         compactShowsDetail = false
         pane = .newSession
@@ -483,19 +464,16 @@ final class MainWindowModel {
     }
 
     func showForum() {
-        cancelRename()
         compactShowsDetail = false
         pane = .forum
     }
 
     func showPool() {
-        cancelRename()
         compactShowsDetail = false
         pane = .pool
     }
 
     func showSettings(_ section: MainSettingsSection? = nil) {
-        cancelRename()
         compactShowsDetail = false
         if let section {
             settingsSection = section
@@ -507,62 +485,16 @@ final class MainWindowModel {
     /// back to the list, where its arrows and Return work.
     func focusFilter() {
         showsSessionTable = false
-        cancelRename()
         compactShowsDetail = false
         pane = .sessions
         filterFocusRequest &+= 1
     }
 
-    /// Starts editing a session's title: in its cell when asked from the cell's menu,
-    /// otherwise in the panel's header.
-    func beginRename(_ task: TaskRecord, store: PoolStore, inCell: Bool = false) {
-        pane = .sessions
-        if !inCell {
-            // The header holds the field, so the panel shows this session now, even
-            // within the arrow keys' delay.
-            selection = task.hostIdentity
-            openPanelNow()
-        }
-        renameInCell = inCell
-        renameDraft = store.marks.title(for: task)
-        renamingTaskId = task.hostIdentity
-    }
-
-    func cancelRename() {
-        renamingTaskId = nil
-        renameDraft = ""
-        renameInCell = false
-    }
-
-    /// Keeps the typed title on this Mac. An emptied field hands the title back to the
-    /// automatic one; an unchanged one changes nothing.
-    func commitRename(store: PoolStore) {
-        guard let id = renamingTaskId,
-              let task = store.state.tasks.first(where: { $0.hostIdentity == id })
-        else {
-            cancelRename()
-            return
-        }
-        let draft = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        cancelRename()
-        if draft.isEmpty {
-            if store.marks.personTitle(for: task) != nil { store.marks.setTitle(task, to: nil) }
-            return
-        }
-        guard draft != store.marks.title(for: task) else { return }
-        store.marks.setTitle(task, to: draft)
-    }
-
-    /// Escape backs out of the innermost thing: an edit, then a side pane, then the
-    /// session panel, then the filter, then the archive.
+    /// Escape leaves the innermost panel first, then the filter and archive.
     /// A side pane goes first: leaving New session or Settings should not also clear a
     /// filter typed earlier.
     /// Returns false when there was nothing to back out of.
     func handleEscape() -> Bool {
-        if renamingTaskId != nil {
-            cancelRename()
-            return true
-        }
         if compactShowsDetail {
             compactShowsDetail = false
             if case .mission = pane { pane = .sessions }

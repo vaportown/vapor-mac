@@ -91,13 +91,14 @@ final class SessionGridAppTests: XCTestCase {
         return SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: SnapshotRenderer.gridTasks(count: count, nowSecs: now))
     }
 
-    // spec[verify session.grid.context-menu] spec[verify session.archive.list]
+    // spec[verify session.grid.context-menu+2] spec[verify session.archive.list]
     func testTheCellMenuAndTheArchiveMenu() throws {
         let s = store()
         let model = MainWindowModel(defaults: nil)
         let task = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-0" })
         let titles = GridMenu.items(task: task, store: s, model: model, section: .sessions).map(\.title)
-        for wanted in ["Rename…", "Open in Rex", "Pin", "Archive"] { XCTAssertTrue(titles.contains(wanted), wanted) }
+        for wanted in ["Open in Rex", "Pin", "Archive"] { XCTAssertTrue(titles.contains(wanted), wanted) }
+        XCTAssertFalse(titles.contains { $0.contains("Rename") })
         XCTAssertFalse(titles.contains { $0.localizedCaseInsensitiveContains("dismiss") })
 
         // The store models the confirmed host reply used by the menu's archive view.
@@ -106,6 +107,45 @@ final class SessionGridAppTests: XCTestCase {
         model.toggleArchive()
         XCTAssertEqual(model.layout(s).archived.map(\.id), ["grid-0"])
         XCTAssertEqual(GridMenu.items(task: task, store: s, model: model, section: .archived).map(\.title), ["Unarchive"])
+    }
+
+    // spec[verify ui.grid.assistive]
+    func testVoiceOverOpensCompactDetailAndOffersOnlyAvailableActions() throws {
+        let now: UInt64 = 1_765_000_000
+        let task = TaskRecord(id: "solo", prompt: "", title: "", provider: .codex, cwd: "/example",
+                              project: "demo", rexSession: "", state: .working, headline: "Reading files",
+                              createdAtSecs: now - 1, updatedAtSecs: now)
+        let s = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [task])
+        let model = MainWindowModel(defaults: nil)
+        model.compactLayout = true
+        let active = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: .init([task]))
+        XCTAssertEqual(active.map(\.title), ["Open", "Pin", "Archive"])
+        try XCTUnwrap(active.first).action()
+        XCTAssertEqual(model.selection, task.hostIdentity)
+        XCTAssertTrue(model.compactShowsDetail)
+        s.marks.archive(task)
+        model.toggleArchive()
+        XCTAssertFalse(model.compactShowsDetail)
+        let archive = GridMenu.assistiveItems(task: task, store: s, model: model, section: .archived, edges: nil)
+        XCTAssertEqual(archive.map(\.title), ["Open", "Unarchive"])
+        try XCTUnwrap(archive.first).action()
+        XCTAssertTrue(model.compactShowsDetail)
+        model.compactLayout = false
+        model.compactShowsDetail = false
+        try XCTUnwrap(archive.first).action()
+        XCTAssertFalse(model.compactShowsDetail)
+    }
+
+    func testAssistiveAndPointerMenusAgreeAtReorderBoundaries() {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        let tasks = model.layout(s).sessions
+        XCTAssertGreaterThan(tasks.count, 1)
+        for task in tasks {
+            let menu = GridMenu.items(task: task, store: s, model: model, section: .sessions)
+            let actions = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: .init(tasks))
+            XCTAssertEqual(actions.dropFirst().map(\.id), menu.map(\.id))
+        }
     }
 
     func testArchiveLeavesAWorkingSessionVisibleAndOffersStop() throws {
@@ -208,10 +248,10 @@ final class SessionGridAppTests: XCTestCase {
         for _ in 0..<50 where model.panelSelection != second { await Task.yield() }
         XCTAssertEqual(model.panelSelection, second)
 
-        // Command-R right after an arrow shows the field in the panel at once.
+        // Return right after an arrow opens the selected panel at once.
         model.moveSelection(by: 1, store: s, across: true)
         let third = try XCTUnwrap(model.selectedTask(s))
-        model.beginRename(third, store: s)
+        model.openPanelNow()
         XCTAssertEqual(model.panelSelection, third.hostIdentity)
 
         model.selection = nil

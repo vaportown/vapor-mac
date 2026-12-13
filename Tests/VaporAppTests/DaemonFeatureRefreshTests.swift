@@ -95,7 +95,7 @@ final class DaemonFeatureRefreshTests: XCTestCase {
             XCTAssertNil(store.daemonUpdateMessage, endpoint)
             if store.connectionMode.isLocalLoopback {
                 XCTAssertEqual(store.daemonCapabilities.features, incomplete, endpoint)
-                XCTAssertTrue(store.daemonCapabilities.supports(.rename), endpoint)
+                XCTAssertTrue(store.daemonCapabilities.supports(.accountDiscovery), endpoint)
             }
             store.installLocalDaemon(updating: "0.7.19", launchScript: capture)
             store.installLocalDaemon(launchScript: capture)

@@ -93,8 +93,7 @@ final class PerfBudgetTests: XCTestCase {
         for n in 0..<600 {
             marks.sessions["h\(n % 3):s\(n)"] = SessionMark(
                 taskId: "s\(n)", hostId: "h\(n % 3)", pinned: n % 50 == 0,
-                gridKey: FractionalKey.between(nil, nil) + String(n % 7 + 1),
-                title: n % 3 == 0 ? PersonTitle(text: "named \(n)", setAtMs: 1) : nil)
+                gridKey: FractionalKey.between(nil, nil) + String(n % 7 + 1))
         }
         // Built once, as the app's store builds it once per change of marks.
         let lookup = SessionMarks.Lookup(marks)
@@ -102,21 +101,24 @@ final class PerfBudgetTests: XCTestCase {
         let ended = tasks.filter { $0.state == TaskState.exited }
         let clock = ContinuousClock()
         var samplesMs: [Double] = []
-        var named = 0
+        var matchedMarks = 0
+        let titles = Dictionary(uniqueKeysWithValues: tasks.enumerated().compactMap { index, task in
+            index % 3 == 0 ? (task.id, "named \(index)") : nil
+        })
         for i in 0..<101 {
             let elapsed = clock.measure {
-                let shown = SessionGrid.filter(open, query: i % 2 == 0 ? "" : "named", matched: [], lookup: lookup)
+                let shown = SessionGrid.filter(open, query: i % 2 == 0 ? "" : "named", matched: []) { titles[$0.id] }
                 _ = SessionGrid.arrange(open: shown, ended: ended, lookup: lookup, archived: false)
                 // What each drawn cell reads: its title, pin, and archive state.
                 for task in tasks {
-                    if lookup.title(for: task) != nil { named += 1 }
+                    if lookup.mark(for: task) != nil { matchedMarks += 1 }
                     _ = lookup.isPinned(task)
                     _ = lookup.isArchived(task)
                 }
             }
             samplesMs.append(Double(elapsed.components.seconds) * 1_000 + Double(elapsed.components.attoseconds) / 1e15)
         }
-        XCTAssertEqual(named, 101 * 10, "sessions with bare ids find marks stored under this Mac's host")
+        XCTAssertEqual(matchedMarks, 101 * 10, "sessions with bare ids find marks stored under this Mac's host")
         samplesMs.sort()
         let p99 = samplesMs[Int(Double(samplesMs.count) * 0.99)]
         print(String(format: "PERF_METRIC grid_arrange_ms_p99=%.2f", p99))

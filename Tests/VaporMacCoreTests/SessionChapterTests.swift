@@ -61,6 +61,31 @@ final class SessionChapterTests: XCTestCase {
         XCTAssertThrowsError(try request.read(JSONSerialization.data(withJSONObject: object)))
     }
 
+    // spec[verify session.timeline.chapter-reader] spec[verify session.summary.generated+2]
+    func testExpandingCurrentChapterKeepsTheLatestTurnSeparateAndShowsItOnce() throws {
+        var request = try XCTUnwrap(SessionChapterRequest(task: task(), features: features, local: true))
+        request.expand = 3
+        var body = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("supplied_digests")) as? [String: Any])
+        var chapters = try XCTUnwrap(body["chapters"] as? [[String: Any]])
+        chapters[0]["turns"] = nil
+        chapters[1]["title"] = "Release checks"
+        chapters[1]["last_turn"] = 4
+        chapters[1]["turns"] = [["turn": 3, "exchange_id": "e3", "summary": "Checked the archive."],
+                                ["turn": 4, "exchange_id": "e4", "summary": "Updated the release notes."]]
+        body["chapters"] = chapters
+        body["latest_turn"] = nil
+        body["pending_from"] = 5
+        body["pending_turn"] = ["turn": 5, "exchange_id": "e5", "request": "Check the signature.", "response": "It matches."]
+        let page = try XCTUnwrap(request.read(JSONSerialization.data(withJSONObject: body)))
+        let current = try XCTUnwrap(page.current)
+        XCTAssertEqual(current.title, "Release checks")
+        XCTAssertEqual(page.expandedTurns(for: current).map(\.turn), [3])
+        XCTAssertEqual(page.latestTurn?.summary, "Updated the release notes.")
+        XCTAssertEqual(page.pendingTurn?.request, "Check the signature.")
+        body["pending_from"] = 6
+        XCTAssertThrowsError(try request.read(JSONSerialization.data(withJSONObject: body)))
+    }
+
     func testOnlyTheRequestedChapterExpandsAndEveryTurnAppearsOnce() throws {
         var request = try XCTUnwrap(SessionChapterRequest(task: task(), features: features, local: true))
         let valid = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("supplied_digests")) as? [String: Any])

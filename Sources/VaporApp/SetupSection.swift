@@ -135,12 +135,13 @@ struct SetupSection: View {
                     Button("Open Harnesses", action: openHarnesses)
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                         .accessibilityIdentifier("vapor.setup.reviewHarnesses")
-                } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses {
-                    Button(store.accountSyncOperation == nil ? "Find on This Mac" : "Looking…") {
+                } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses,
+                          inSettings || !store.isInlineAddExpanded {
+                    Button(store.accountSyncOperation == nil ? "Find on this Mac" : "Looking…") {
                         Task { await store.findSetupHarnesses() }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                    .disabled(store.accountSyncOperation != nil)
+                    .disabled(store.accountSyncOperation != nil || store.verifyingAccount != nil)
                     .accessibilityIdentifier("vapor.setup.findHarnesses")
                     Button("Add harness") {
                         store.isInlineAddExpanded = true

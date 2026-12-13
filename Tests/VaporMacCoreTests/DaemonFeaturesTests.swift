@@ -89,11 +89,9 @@ final class DaemonFeaturesTests: XCTestCase {
     func testOldDaemonsFallBackToTheirHealthVersion() throws {
         // No /v2/meta at all (404): version thresholds decide.
         let old = DaemonCapabilitySet(healthVersion: "0.6.4", features: nil)
-        XCTAssertTrue(old.supports(.rename))
         XCTAssertFalse(old.supports(.accountDiscovery))
         XCTAssertTrue(old.needsUpdate)
         XCTAssertEqual(old.updateMessage, LocalDaemonDiscovery.updateMessage(for: "0.6.4"))
-        XCTAssertFalse(DaemonCapabilitySet(healthVersion: "0.4.0", features: nil).supports(.rename))
         let pinned = DaemonCapabilitySet(healthVersion: String(LocalDaemonDiscovery.pinnedRelease.dropFirst()), features: nil)
         XCTAssertTrue(pinned.supports(.busyDispatch))
         XCTAssertFalse(pinned.needsUpdate)

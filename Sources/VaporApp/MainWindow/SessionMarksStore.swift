@@ -5,9 +5,8 @@ import Foundation
 import Observation
 import VaporMacCore
 
-/// The grid's marks for this Mac: pin, order, archive, the person's titles, and project
-/// colours. Kept in `session-marks.json` (see `SessionMarksFile.location`), never sent to
-/// the daemon, so nothing here can end, rename on the host, or delete a session.
+/// The grid's pin, order, archive state, and project colours stay on this Mac.
+/// See SessionMarksFile.location for the path.
 ///
 /// This file is a stopgap: slice 13.4 replaces it with synced rows in the daemon's store.
 /// Until then, two app processes may share it (a build from source beside the installed app).
@@ -96,25 +95,11 @@ final class SessionMarksStore {
 
     // MARK: - Reading
 
-    func title(for task: TaskRecord) -> String { lookup.title(for: task) ?? TaskPresentation.title(task) }
-    func personTitle(for task: TaskRecord) -> String? { lookup.title(for: task) }
-    func hasPersonTitle(_ task: TaskRecord) -> Bool { lookup.title(for: task) != nil || task.hasPinnedTitle }
     func isArchived(_ task: TaskRecord) -> Bool { lookup.isArchived(task) }
     func isPinned(_ task: TaskRecord) -> Bool { lookup.isPinned(task) }
     func slot(for project: String) -> Int? { project.isEmpty ? nil : marks.projectColours[project]?.slot }
 
     // MARK: - Changing
-
-    /// Sets the person's title, or with `nil` hands the title back to the automatic one.
-    func setTitle(_ task: TaskRecord, to text: String?) {
-        let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stamp = nowMs
-        change(event: "session_titled", detail: task.hostIdentity) {
-            $0.update(task, nowMs: stamp) {
-                $0.title = trimmed.flatMap { $0.isEmpty ? nil : PersonTitle(text: String($0.prefix(200)), setAtMs: stamp) }
-            }
-        }
-    }
 
     /// spec[impl session.archive.reversible+2]
     /// Records a confirmed archive and preserves the session's position for Unarchive.

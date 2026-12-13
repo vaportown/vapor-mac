@@ -28,6 +28,21 @@
           "image": "01-home-accounts-first.png"
         },
         {
+          "action": "Open the menu while sessions are active.",
+          "expect": "The prompt stays above the session list, and the footer stays within the panel.",
+          "image": "02-home-with-active-sessions.png"
+        },
+        {
+          "action": "Compare sessions using different models.",
+          "expect": "The model and project appear beside each session when space permits.",
+          "image": "16-active-sessions-model-tiers.png"
+        },
+        {
+          "action": "Inspect the details for each harness.",
+          "expect": "Each card identifies its harness and shows the available usage information.",
+          "image": "23-harness-hover-cards.png"
+        },
+        {
           "action": "Show two sessions waiting on the person, two running and one ready.",
           "expect": "Needs you is the first section, amber, with the oldest request on top; each row is two lines and says the kind of request and its text. Working and Ready follow, then Harnesses. The footer holds Open App, a text button with no icon, and on the right the keys that open the panel from any app, Command-Shift-V unless the person recorded others. It has no status dot and no Settings cog: Settings are in the app window.",
           "image": "17-home-needs-you.png"
@@ -59,7 +74,7 @@
       "steps": [
         {
           "action": "Expand the earlier chapter in session details.",
-          "expect": "The two earlier turn summaries are indented. The current chapter, latest turn and pending turn remain visible.",
+          "expect": "The current chapter appears above the latest turn. Summarizing turn 4 keeps both the original request and response visible. The earlier chapter expands to show its two turns.",
           "image": "session-chapters-expanded.png"
         }
       ],
@@ -69,6 +84,12 @@
       ],
       "sources": [
         "Sources/VaporApp/MainWindow/SessionChapterPanel.swift",
+        "Sources/VaporApp/SessionSummaryCache.swift",
+        "Sources/VaporApp/SessionSummaryViewport.swift",
+        "Sources/VaporApp/SummaryShimmer.swift",
+        "Sources/VaporMacCore/SessionSummary.swift",
+        "Tests/VaporAppTests/SessionSummaryCacheTests.swift",
+        "Tests/VaporMacCoreTests/SessionSummaryTests.swift",
         "Sources/VaporMacCore/SessionChapters.swift",
         "Tests/VaporMacCoreTests/SessionChapterTests.swift"
       ]
@@ -114,7 +135,7 @@
       "steps": [
         {
           "action": "Open Home while vapord is disconnected.",
-          "expect": "Dispatch is disabled and the Home view explains the connection problem with a local daemon start action.",
+          "expect": "Send is disabled. Home explains the connection problem and offers to start the local service.",
           "image": "07-home-offline.png"
         },
         {
@@ -215,6 +236,16 @@
           "image": "21-composer-attachments.png"
         },
         {
+          "action": "Add an image to a long prompt.",
+          "expect": "The prompt scrolls in its field. The attachment and Send button remain reachable.",
+          "image": "22-composer-long-prompt-attachment.png"
+        },
+        {
+          "action": "Open the model picker beside the prompt.",
+          "expect": "The menu marks the current choice, groups models by tier, and offers Done.",
+          "image": "09-custom-provider-menu-open.png"
+        },
+        {
           "action": "Paste three screenshots.",
           "expect": "Three chips read Image, each with a picture icon and a remove button, on one line beside the Command-Return hint.",
           "image": "24-composer-three-images.png"
@@ -262,8 +293,43 @@
         },
         {
           "action": "Connect to a fresh vapord with zero harnesses.",
-          "expect": "Home identifies Claude Code, Codex, and Antigravity as discoverable providers. Sync harnesses and Add harness are available below the composer.",
+          "expect": "Find on this Mac and Add harness appear once in the setup card. There is no second empty harness list.",
           "image": "11-onboarding-empty-pool.png"
+        },
+        {
+          "action": "Choose Add harness in setup.",
+          "expect": "The inline form offers a client picker and Sign in. The setup card does not repeat the actions.",
+          "image": "11a-first-harness-setup.png"
+        },
+        {
+          "action": "Close the form and hide setup before adding the first harness.",
+          "expect": "The empty harness list offers Sync harnesses and Add harness.",
+          "image": "11b-first-harness-hidden.png"
+        },
+        {
+          "action": "Open Add harness.",
+          "expect": "The view offers a provider choice and a way back to the pool.",
+          "image": "04-add-harness.png"
+        },
+        {
+          "action": "Open the welcome window.",
+          "expect": "The welcome page introduces sending prompts, monitoring usage, and seeing when a session needs you.",
+          "image": "60-onboarding-0-welcome.png"
+        },
+        {
+          "action": "Continue to setup.",
+          "expect": "The page shows which components are available and how to finish setup.",
+          "image": "60-onboarding-1-install.png"
+        },
+        {
+          "action": "Review permissions.",
+          "expect": "The page explains which actions need permission before asking for it.",
+          "image": "60-onboarding-2-permissions.png"
+        },
+        {
+          "action": "Finish setup.",
+          "expect": "The page explains how to open the menu and send a first prompt.",
+          "image": "60-onboarding-3-try-it.png"
         },
         {
           "action": "Expand the inline Add harness flow at the bottom of Harnesses.",
@@ -366,12 +432,12 @@
       ]
     },
     "browser-open-and-recovery": {
-      "title": "Open VaporBrowser from the menu bar and recover its local service",
+      "title": "Open Vapor Browser from the menu bar and recover its local service",
       "start": "macOS 14+ and full Xcode. Real Home views use synthetic browser and harness state without Keychain, network, service installation or ordered windows. BrowserOpenTests separately verify the actual typed RPC and recovery behavior.",
       "steps": [
         {
           "action": "Open the Vapor menu with existing browser tabs.",
-          "expect": "Each tab title is a show action separate from its close button. The footer has no browser button; Command-Shift-B opens VaporBrowser.",
+          "expect": "Each tab has a title to show it and a button to close it. Command-Shift-B opens Vapor Browser.",
           "image": "12-browser-existing-tabs.png"
         },
         {
@@ -381,11 +447,11 @@
         },
         {
           "action": "Stop an installed local browser daemon.",
-          "expect": "The stopped state offers Start Daemon while Command-Shift-B can start the installed service and show its window.",
+          "expect": "The stopped state offers Start Vapor Browser while Command-Shift-B can start the installed service and show its window.",
           "image": "14-browser-stopped.png"
         },
         {
-          "action": "Open Vapor on a Mac without VaporBrowser installed.",
+          "action": "Open Vapor on a Mac without Vapor Browser installed.",
           "expect": "Install Vapor Browser is visible; Command-Shift-B follows the same installer path and gives the next step.",
           "image": "15-browser-missing.png"
         },
@@ -412,7 +478,7 @@
       ]
     },
     "main-window-sessions": {
-      "title": "Read, find, rename and open sessions in the main window",
+      "title": "Read, find, and open sessions in the main window",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions; nothing is ordered on screen and no daemon is contacted. SessionBrowserTests, SessionGridTests and MainWindowKeysTests cover filtering, the grid's order, selection and the keyboard; clicks, typing and the hand-off to Rex need the scenario harness or a live run.",
       "steps": [
         {
@@ -442,17 +508,17 @@
         },
         {
           "action": "Open the menu in the panel header.",
-          "expect": "Open in Rex with Command-Shift-R, Rename, Use Automatic Name (only for a name the person chose), Pin, Copy Prompt, Dispatch Again, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.",
+          "expect": "Open in Rex with Command-Shift-R, Pin, Copy prompt, Reuse prompt, Show in Finder, Stop and Archive, in a custom menu that stays inside the window.",
           "image": "40-main-session-menu.png"
         },
         {
-          "action": "Press Command-R on the selected session.",
-          "expect": "The name in the panel header becomes a focused field holding the current name; Return keeps the new name on this Mac and Escape leaves it as it was.",
-          "image": "41-main-rename.png"
+          "action": "Open a session with a completed chapter and a new turn in progress.",
+          "expect": "The header and cell share the chapter title. The latest turn appears beneath the longer chapter summary, with Editing files visible separately.",
+          "image": "41-main-summary.png"
         },
         {
           "action": "Press Command-N.",
-          "expect": "The right side becomes New session: one prompt box with the client picker, attach, dictate and send, under a line that says Vapor picks the project from the prompt and that @project names it. The footer lists Command-Shift-C for dictation. The session list stays where it was.",
+          "expect": "New session has one prompt field. The empty composer explains how @project selects a project and how to open a session in Rex.",
           "image": "33-main-new-session.png"
         },
         {
@@ -479,6 +545,11 @@
           "action": "Choose Extensions.",
           "expect": "Each loaded extension shows what it handles; a built-in one is marked with Customize to write an editable local copy, a failing one shows its last error in red, and Open Folder and Reload are at the top.",
           "image": "36-main-settings-extensions.png"
+        },
+        {
+          "action": "Open General in Settings.",
+          "expect": "The selected section stays visible beside the connection and startup controls.",
+          "image": "37-main-settings-general.png"
         },
         {
           "action": "Lose the daemon while the window is open.",
@@ -548,7 +619,7 @@
       ]
     },
     "session-grid": {
-      "title": "Arrange sessions in the grid: pin, move, archive, rename and change cell size",
+      "title": "Pin, move, archive, and resize session cells",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers order, moves, sections, colours and the marks file; MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
       "steps": [
         {
@@ -562,7 +633,7 @@
           "image": "71-grid-one.png"
         },
         {
-          "action": "Open the window with twelve sessions in twelve projects, two of them pinned, one archived pair, and one named by the person.",
+          "action": "Open the window with twelve sessions in twelve projects, two of them pinned, one archived pair, and three with chapter summaries.",
           "expect": "Pinned holds the two pinned cells in the person's order; Sessions holds the rest, newest first apart from the one moved by hand. Each project chip has its own colour beside its written name, from the eight-colour palette in the order the projects were first seen. The archived pair is absent.",
           "image": "72-grid-twelve.png"
         },
@@ -578,12 +649,12 @@
         },
         {
           "action": "Right-click a cell.",
-          "expect": "Rename, Open in Rex with Command-Shift-R, Pin, Archive, Move Earlier, Move Later and Copy Prompt, in a custom menu that fits without scrolling.",
+          "expect": "Open in Rex with Command-Shift-R, Pin, Archive, Move Earlier, Move Later and Copy prompt, in a custom menu that fits without scrolling.",
           "image": "75-grid-context-menu.png"
         },
         {
-          "action": "Click the archive button beside New session (tooltip Show archived).",
-          "expect": "The grid shows only archived sessions, newest archived first, 24 at a time, and a back button reads Archived with the count. Command-Delete unarchives the selected one, as the Session menu says.",
+          "action": "Click Archived beside New session.",
+          "expect": "The grid lists archived sessions and their count, newest first, 24 at a time. Back returns to sessions. Command-Delete unarchives the selection.",
           "image": "76-grid-archive.png"
         },
         {
@@ -597,9 +668,24 @@
           "image": "78-grid-compact-cells.png"
         },
         {
-          "action": "Press Command-plus to the largest size and choose Rename from a cell's menu.",
-          "expect": "Large cells; the name in the cell becomes a focused field holding the current name.",
-          "image": "79-grid-large-cells-rename.png"
+          "action": "Press Command-plus until the largest cells appear.",
+          "expect": "The release session has an automatic chapter title, Reading files, and its last result. Preview an import shows the original answer while it is being summarized.",
+          "image": "79-grid-large-summary.png"
+        },
+        {
+          "action": "Open the menu bar with the same sessions.",
+          "expect": "The menu and grid use the same chapter titles and turn summaries. An active summary keeps the preview readable.",
+          "image": "79-menu-session-summaries.png"
+        },
+        {
+          "action": "Hover over each session in the compact menu.",
+          "expect": "The working pane offers Stop, the idle pane offers Close in Rex, and the terminal session offers Archive. Each action has a visible label beside its row.",
+          "image": "79-menu-session-actions.png"
+        },
+        {
+          "action": "Narrow the composer with Antigravity selected.",
+          "expect": "The selected client and Send remain legible. Attachment and dictation controls fit beside the prompt.",
+          "image": "79-grid-narrow-composer.png"
         },
         {
           "action": "Shrink the window to its minimum size.",
@@ -645,28 +731,38 @@
         },
         {
           "action": "Click the timed-out cell.",
-          "expect": "The cell is selected and shows Retry, Edit, and Dismiss in place of its time. The panel on the right shows No answer yet and when the prompt was sent, the whole error with Copy error, one paragraph saying vapord is running and slow, that the session may open late, that this row then turns into it, and that Retry can leave two sessions. Below are Retry, Edit, Dismiss, Open Settings, and Copy diagnostics, then the whole prompt with Copy, then Project, Client, and Sent. The footer hints are esc Close and Command-N New session.",
+          "expect": "The selected cell leaves the actions to the panel. Edit draft comes first and is prominent. The warning beside Send again names this Mac and explains that another session can spend more fuel. The panel also offers Copy error, Dismiss, Open settings, and Copy diagnostics.",
           "image": "86-dispatch-no-answer-panel.png"
         },
         {
           "action": "Click the refused cell.",
-          "expect": "The panel shows Couldn't start, the whole reason on three lines, a line saying nothing opened, and Retry, Edit, and Dismiss only: no warning about a second session, and no Settings or diagnostics buttons.",
+          "expect": "The panel gives the reason and offers Edit draft, Retry, and Dismiss. Retry sends the original prompt.",
           "image": "87-dispatch-refused-panel.png"
         },
         {
           "action": "Quit Vapor while a prompt is queued, open it four minutes later, switch to list rows, send another prompt and click it after 42 seconds.",
-          "expect": "The prompt from before the relaunch is listed again in amber: Vapor quit before an answer, the session may open late. The new prompt's row is selected and its panel says Queued, taking longer than usual, and that vapord has not answered this request yet. A queued prompt has no Retry, Edit, or Dismiss.",
+          "expect": "The recovered prompt warns that a session may open late. The newer prompt shows Queued and explains the delay without offering another send.",
           "image": "88-dispatch-queued-panel.png"
         },
         {
           "action": "Leave an unanswered prompt for 20 minutes with Vapor connected, then click it.",
-          "expect": "The cell is red with the failed mark and reads No answer in 15 minutes, no session opened. The panel shows No session opened, the error, and one paragraph saying no session opened in the 15 minutes after the prompt was sent, so it did not start, and that Retry sends it again. Nothing warns about a second session.",
+          "expect": "The panel says Launch unconfirmed. It explains that Vapor found no match and warns the person to check Rex before sending again.",
           "image": "92-dispatch-no-session-opened.png"
         },
         {
           "action": "Send the same prompt twice, let both requests time out, and click the newer one once a single session with that prompt is listed.",
-          "expect": "Both prompts stay as amber cells beside the session, each reading No answer yet, a listed session may be this one. Neither is taken away, because either prompt may have opened the session. The panel says a listed session has this prompt and may be this one, that Vapor cannot tell, to look at that session before retrying, and that Retry leaves two sessions if that one is this prompt's. Retry, Edit, and Dismiss are offered.",
+          "expect": "Both prompts stay beside the possible match. The panel advises reviewing the listed session to avoid starting a second one.",
           "image": "93-dispatch-may-be-listed.png"
+        },
+        {
+          "action": "Open an unconfirmed prompt with a saved launch request.",
+          "expect": "Check launch looks up the request without opening another pane. The panel warns that sending an edited prompt can open another session.",
+          "image": "98-dispatch-check-launch.png"
+        },
+        {
+          "action": "Open a recovered prompt whose original connection is unknown.",
+          "expect": "The panel offers Edit draft and Dismiss. The person can recover the prompt without sending it on a different connection.",
+          "image": "99-dispatch-unknown-connection.png"
         },
         {
           "action": "Drag the line between the grid and the panel left to 420 points, then click a session.",
@@ -675,7 +771,7 @@
         },
         {
           "action": "Open the menu bar panel in the same state, with one more prompt sent 14 seconds ago.",
-          "expect": "The three prompts are rows under Working, whose count is 3: the queued prompt and two working sessions. The queued row reads taking longer than usual and counts 14s. The footer says vapord is answering slowly, in amber, where the panel shortcut usually is.",
+          "expect": "Prompts to review contains the two failed requests. Working counts the queued prompt and two working sessions. The footer reports the slow response.",
           "image": "90-menu-bar-dispatch-no-answer.png"
         },
         {
@@ -690,6 +786,10 @@
       ],
       "sources": [
         "Sources/VaporMacCore/PendingDispatch.swift",
+        "Sources/VaporUI/VaporActionLabel.swift",
+        "Sources/VaporApp/PendingDispatchActions.swift",
+        "Tests/VaporAppTests/VaporActionLabelTests.swift",
+        "Tests/VaporAppTests/QueuedDispatchTests.swift",
         "Sources/VaporMacCore/PendingDispatchFile.swift",
         "Sources/VaporMacCore/PaneSplit.swift",
         "Sources/VaporMacCore/VaporClient.swift",
@@ -719,7 +819,7 @@
       "steps": [
         {
           "action": "Right-click a row in the menu bar list.",
-          "expect": "Open in Rex with the hint Option-click, Rename, Copy Prompt and Archive.",
+          "expect": "Open in Rex with the hint Option-click, Copy prompt, and Archive.",
           "image": "82-menu-bar-row-menu.png"
         },
         {
@@ -760,22 +860,42 @@
         },
         {
           "action": "Show work on the selected Mac Studio with another host offline.",
-          "expect": "Two Studio sessions appear with host context; the other host remains available in the picker.",
+          "expect": "One Studio session needs a reply. The other shows Running commands. The offline Mac remains available in the picker.",
           "image": "02-ios-multi-host-tasks.png"
         },
         {
+          "action": "Sign in with no Macs connected.",
+          "expect": "Sessions explains how to sign in on a Mac to connect it.",
+          "image": "02a-ios-no-macs.png"
+        },
+        {
+          "action": "Choose an offline Mac while another Mac is online.",
+          "expect": "The page points to the Mac filter and keeps the selected Mac until the person changes it.",
+          "image": "02b-ios-offline-mac.png"
+        },
+        {
+          "action": "Choose an online Mac with no sessions.",
+          "expect": "A single New session action appears next to an explanation of how to follow work.",
+          "image": "02c-ios-empty-sessions.png"
+        },
+        {
           "action": "Open the Mac Studio session from a notification.",
-          "expect": "Its prompt, selected Mac, Rex session, and Back to sessions action fit the compact detail page.",
+          "expect": "The question, prompt, selected Mac, Rex session, and Back action fit the compact detail page.",
           "image": "07-ios-session-detail.png"
         },
         {
+          "action": "Open a terminal session whose short prompt is its automatic title.",
+          "expect": "The title appears once. Running commands and the Mac are visible. A terminal note replaces the Rex instructions and copy action.",
+          "image": "07a-ios-terminal-detail.png"
+        },
+        {
           "action": "Open New session on the selected Mac with an empty prompt and a fresh speech cache.",
-          "expect": "Hold to dictate is available before downloading a model. The microphone stays idle, the selected Mac is visible, and Dispatch stays disabled until a prompt is entered.",
+          "expect": "Hold to dictate is available before downloading a model. The microphone stays idle, the selected Mac is visible, and Send stays disabled until a prompt is ready.",
           "image": "08-ios-voice-composer.png"
         },
         {
           "action": "Focus the empty prompt on an iPhone.",
-          "expect": "The live keyboard accessory offers Esc, Undo, Redo, vertical caret movement, Voice and Dispatch. Dispatch remains disabled until text is entered.",
+          "expect": "The keyboard offers Esc, Undo, Redo, vertical caret movement, Voice, and Send. Both Send controls stay disabled on the empty prompt. VoiceOver names the action and explains that the prompt needs text.",
           "image": "09-ios-composer-keyboard.png"
         },
         {
@@ -797,6 +917,11 @@
           "action": "Open Pool for Mac Studio when both hosts share a profile name.",
           "expect": "Only the selected host's harness and its quota windows appear.",
           "image": "03-ios-selected-host-pool.png"
+        },
+        {
+          "action": "Open Pool with an online Mac and no harnesses.",
+          "expect": "The page explains that adding a harness on the Mac makes usage and quota visible here.",
+          "image": "03a-ios-empty-pool.png"
         },
         {
           "action": "Expire the subscription using the production reducer transition.",

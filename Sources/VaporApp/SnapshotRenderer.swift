@@ -35,7 +35,7 @@ enum SnapshotRenderer {
                 )
                 return AnyView(makeRoot(store: store))
             }),
-            ("02-home-with-active-tasks.png", {
+            ("02-home-with-active-sessions.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
                     page: .pool,
@@ -44,7 +44,7 @@ enum SnapshotRenderer {
                 )
                 return AnyView(makeRoot(store: store))
             }),
-            ("04-add-account.png", {
+            ("04-add-harness.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
                     page: .addAccount,
@@ -183,6 +183,16 @@ enum SnapshotRenderer {
                 store.state.accounts = []
                 return AnyView(makeRoot(store: store))
             }),
+            ("11a-first-harness-setup.png", {
+                let store = MarketingRenderer.makeStore(nowSecs: baseNow, accounts: [], tasks: [], browserTabs: [])
+                store.isInlineAddExpanded = true
+                return AnyView(makeRoot(store: store))
+            }),
+            ("11b-first-harness-hidden.png", {
+                let store = MarketingRenderer.makeStore(nowSecs: baseNow, accounts: [], tasks: [], browserTabs: [])
+                store.isSetupHidden = true
+                return AnyView(makeRoot(store: store))
+            }),
             ("52-onboarding-update-daemon.png", {
                 let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [], daemonVersion: "0.6.4")
                 store.state.accounts = []
@@ -250,7 +260,7 @@ enum SnapshotRenderer {
                 store.isInlineAddExpanded = true
                 return AnyView(makeRoot(store: store))
             }),
-            ("16-active-tasks-model-tiers.png", {
+            ("16-active-sessions-model-tiers.png", {
                 let tierTasks = [
                     TaskRecord(
                         id: "tier-heavy-claude",
@@ -378,7 +388,7 @@ enum SnapshotRenderer {
             ("26-composer-fourteen-images.png", {
                 AnyView(makeRoot(store: pastedImagesStore(count: 14, nowSecs: baseNow)))
             }),
-            ("23-account-hover-cards.png", {
+            ("23-harness-hover-cards.png", {
                 AnyView(VStack(alignment: .leading, spacing: 10) {
                     ForEach(sampleAccounts(nowSecs: baseNow), id: \.id) { account in
                         AccountHoverCard(account: account, title: account.label, plan: nil, now: baseNow)
@@ -543,14 +553,18 @@ enum SnapshotRenderer {
             return "\(inContent ? "content" : "chrome"):\(type(of: view))"
         }
         let mid = model.titlebarHeight / 2
+        // The project chip occupies the right strip. Probe the sidebar spacer
+        // between the window buttons and Archived, then the field below Missions.
+        let sidebarSpacer = model.windowButtonsInset + 64
+        let filterCenter = model.titlebarHeight + 39
         let lines = [
             "titlebar_height=\(model.titlebarHeight)",
             "window_buttons_inset=\(model.windowButtonsInset)",
             "frame=\(Int(bounds.width))x\(Int(bounds.height))",
             "hit_new_session=\(hit(size.width / 2 - 60, fromTop: mid))",
             "hit_title=\(hit(size.width / 2 + 80, fromTop: mid))",
-            "hit_empty_strip=\(hit(size.width / 2 + 330, fromTop: mid))",
-            "hit_filter=\(hit(120, fromTop: model.titlebarHeight + 14))",
+            "hit_empty_strip=\(hit(sidebarSpacer, fromTop: mid))",
+            "hit_filter=\(hit(120, fromTop: filterCenter))",
         ]
         let textURL = dirURL.appendingPathComponent("42-main-window-chrome.txt")
         try lines.joined(separator: "\n").appending("\n").write(to: textURL, atomically: true, encoding: .utf8)
@@ -603,14 +617,37 @@ enum SnapshotRenderer {
                 rexBlock: "blk-31",
                 accountId: "claude:work",
                 state: .working,
-                headline: "Editing Sources/VaporMacCore/PoolReducer.swift",
+                headline: "Editing files",
                 createdAtSecs: nowSecs - 1_260,
                 updatedAtSecs: nowSecs - 14,
                 tier: .frontier,
-                model: "claude-opus-4-6",
-                titlePinned: true
+                model: "claude-opus-4-6"
             ),
         ]
+    }
+
+    static func chapterExample() -> WindowSpec {
+        let size = NSSize(width: 440, height: 500)
+        return ("session-chapters-expanded.png", size, {
+            // Render the production list in the expanded state. All prose is synthetic.
+            let projection = #"""
+            {"host_id":"demo","task_id":"demo-task","trail_session_id":"demo-trail","source":"supplied_digests",
+             "chapters":[{"first_turn":1,"last_turn":2,"title":"Baseline samples","summary":"Compared the two baseline samples.",
+                         "turns":[{"exchange_id":"e1","turn":1,"summary":"Measured the first sample."},
+                                  {"exchange_id":"e2","turn":2,"summary":"Repeated the measurement."}]},
+                        {"first_turn":3,"last_turn":3,"title":"Release checks","summary":"The release uses a signed archive. Its checksum needs to match the published package."}],
+             "latest_turn":{"exchange_id":"e3","turn":3,"summary":"Verified the package checksum."},"pending_from":4,
+             "pending_turn":{"turn":4,"exchange_id":"e4","request":"Check the signature too.","response":"The signature matches the release key."}}
+            """#
+            guard let page = try? JSONDecoder().decode(SessionChapters.self, from: Data(projection.utf8)) else {
+                preconditionFailure("Invalid chapter snapshot")
+            }
+            // Supply the same finite width as the session reader. A zero-width
+            // size probe can wrap every character and enlarge the offscreen window.
+            return AnyView(SessionChapterList(result: page, expanded: .constant(1), preview: page.pendingTurn)
+                .padding(18).frame(width: size.width, height: size.height, alignment: .topLeading)
+                .foregroundStyle(VaporTheme.ink).background(VaporTheme.fieldBg).preferredColorScheme(.dark))
+        })
     }
 
     private static func mainWindowSpecs(baseNow: UInt64) -> [WindowSpec] {
@@ -786,23 +823,7 @@ enum SnapshotRenderer {
                 return AnyView(VaporSessionHistoryView(hosts: [], hostID: nil, requiresHost: false, load: { _, _, _ in page }, close: {})
                     .preferredColorScheme(.dark))
             }),
-            ("session-chapters-expanded.png", NSSize(width: 400, height: 360), {
-                // Render the production list in the expanded state. All prose is synthetic.
-                let projection = #"""
-                {"host_id":"demo","task_id":"demo-task","trail_session_id":"demo-trail","source":"supplied_digests",
-                 "chapters":[{"first_turn":1,"last_turn":2,"summary":"Compared the two baseline samples.",
-                             "turns":[{"exchange_id":"e1","turn":1,"summary":"Measured the first sample."},
-                                      {"exchange_id":"e2","turn":2,"summary":"Repeated the measurement."}]},
-                            {"first_turn":3,"last_turn":3,"summary":"Started checking the release."}],
-                 "latest_turn":{"exchange_id":"e3","turn":3,"summary":"Verified the package checksum."},"pending_from":4}
-                """#
-                guard let page = try? JSONDecoder().decode(SessionChapters.self, from: Data(projection.utf8)) else {
-                    preconditionFailure("Invalid chapter snapshot")
-                }
-                return AnyView(SessionChapterList(result: page, expanded: .constant(1))
-                    .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .foregroundStyle(VaporTheme.ink).background(VaporTheme.fieldBg).preferredColorScheme(.dark))
-            }),
+            chapterExample(),
             ("composer-prompt-history.png", NSSize(width: 410, height: 470), {
                 let records = [
                     ("mix", "studio", "Find the room microphone track from the rehearsal and compare its timing with the close microphone."),
@@ -857,11 +878,12 @@ enum SnapshotRenderer {
                 let link = "https://vapor.town/workflows/review-a-change?rev=\(revision)#step-summarize"
                 return AnyView(PublicWorkflowView(link: link))
             }),
-            ("41-main-rename.png", size, {
+            ("41-main-summary.png", size, {
                 let s = store(mainWindowTasks(nowSecs: baseNow))
+                installChapterExamples(in: s)
                 return makeMainWindow(store: s) { model, _ in
                     if let task = s.state.tasks.first(where: { $0.id == "task-long" }) {
-                        model.beginRename(task, store: s)
+                        model.select(task.hostIdentity, store: s, reveal: true)
                     }
                 }
             }),
@@ -1011,7 +1033,7 @@ enum SnapshotRenderer {
         let store = PoolStore(environment: environment, allowConnections: false,
             storeCloudToken: { _ in }, linkCloudHost: { _, _ in }, clearCloudToken: {}, unlinkCloudHost: { _, _ in },
             findBrowserExecutable: { nil }, startBrowserService: { _ in }, installBrowser: {}, connectionModeOverride: mode,
-            marksURL: nil)
+            locateRex: { URL(fileURLWithPath: "/Applications/Rex.app") }, marksURL: nil)
         store.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(nowSecs)))
         store.nowSecs = nowSecs
         store.page = page
@@ -1299,7 +1321,6 @@ enum SnapshotRenderer {
                 id: "antigravity:local",
                 label: "Antigravity (local)",
                 provider: .antigravity,
-                pinnedHost: "HRANESS1",
                 configDir: "/home/dev/.gemini/antigravity-cli",
                 readiness: .ready,
                 usage: UsageSnapshot(

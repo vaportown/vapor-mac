@@ -539,9 +539,6 @@ final class WireContractTests: XCTestCase {
             let focusTaskResponse: FocusTaskResponse
             let projectInfo: ProjectInfo
             let poolEvents: [String: PoolEvent]
-            let renamedTaskRecord: TaskRecord
-            let renameTaskRequest: RenameTaskRequest
-            let unpinTaskRequest: RenameTaskRequest
             let pluginInfos: [PluginInfo]
 
             enum CodingKeys: String, CodingKey {
@@ -554,9 +551,6 @@ final class WireContractTests: XCTestCase {
                 case focusTaskResponse = "focus_task_response"
                 case projectInfo = "project_info"
                 case poolEvents = "pool_events"
-                case renamedTaskRecord = "renamed_task_record"
-                case renameTaskRequest = "rename_task_request"
-                case unpinTaskRequest = "unpin_task_request"
                 case pluginInfos = "plugin_infos"
             }
         }
@@ -792,12 +786,16 @@ final class WireContractTests: XCTestCase {
             .usageObserved(accountId: "claude:work", provider: .claude, usage: workUsage)
         )
 
-        // 7. 0.5.0 rename and plugin_infos wire contracts
-        XCTAssertEqual(fixture.renamedTaskRecord.title, "Router lint cleanup")
-        XCTAssertEqual(fixture.renamedTaskRecord.titlePinned, true)
-        XCTAssertTrue(fixture.renamedTaskRecord.hasPinnedTitle)
-        XCTAssertEqual(fixture.renameTaskRequest, RenameTaskRequest(title: "Router lint cleanup"))
-        XCTAssertEqual(fixture.unpinTaskRequest, RenameTaskRequest(title: nil))
+        // spec[verify session.title.automatic]
+        var old = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(expectedTask)) as? [String: Any])
+        old["title_pinned"] = true
+        old["title"] = "An old manual title"
+        let decoded = try JSONDecoder().decode(TaskRecord.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertNotEqual(TaskPresentation.title(decoded), "An old manual title")
+        let encoded = String(decoding: try JSONEncoder().encode(decoded), as: UTF8.self)
+        XCTAssertFalse(encoded.contains("title_pinned"))
+        XCTAssertFalse(encoded.contains("An old manual title"))
+
         XCTAssertEqual(
             fixture.pluginInfos,
             [

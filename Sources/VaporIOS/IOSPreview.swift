@@ -10,6 +10,10 @@ import VaporUI
 enum IOSPreviewScenario: String, CaseIterable {
     case onboarding
     case tasks
+    case noMacs = "no-macs"
+    case offlineMac = "offline-mac"
+    case emptySessions = "empty-sessions"
+    case emptyPool = "empty-pool"
     case sessionRowActions = "session-row-actions"
     case sessionArchive = "session-archive"
     case missionDetail = "mission-detail"
@@ -18,6 +22,7 @@ enum IOSPreviewScenario: String, CaseIterable {
     case missionAnswerReceived = "mission-answer-received"
     case missionPassFuel = "mission-pass-fuel"
     case sessionDetail = "session-detail"
+    case terminalDetail = "terminal-detail"
     case voiceComposer = "voice-composer"
     case transcriptDocument = "transcript-document"
     case composerKeyboard = "composer-keyboard"
@@ -62,9 +67,12 @@ enum IOSPreview {
         guard let editor = focusedEditor, editor.isFirstResponder,
               let row = editor.inputAccessoryView as? UIStackView, row.window != nil else { return false }
         let tools = row.arrangedSubviews.compactMap { $0 as? UIButton }
+        guard tools.count == 7 else { return false }
         let labels = tools.compactMap(\.accessibilityLabel)
-        return labels == ["Hide keyboard", "Undo edit", "Redo edit", "Move up one line", "Move down one line", "Hold to dictate", "Dispatch session"]
+        return labels == ["Hide keyboard", "Undo edit", "Redo edit", "Move up one line", "Move down one line", "Hold to dictate", "Send prompt"]
             && tools[5].isEnabled && !tools[6].isEnabled
+            && tools[6].title(for: .normal) == VaporAction.send.style.label
+            && tools[6].accessibilityHint == "Write a prompt."
     }
 
     static let now: UInt64 = 1_765_000_600
@@ -84,14 +92,17 @@ enum IOSPreview {
         }
         store.cloudToken = "fixture-only"
         store.billing = CloudBillingStatus(email: "dev@example.test", plan: "pro", active: true)
+        let question = scenario == .tasks || scenario == .pool || scenario == .sessionDetail
         store.state = PoolState(
             connection: .connected(hasInitialSnapshot: true),
             accounts: [account(host: "studio"), account(host: "laptop")],
             tasks: [
                 task(id: "studio-review", host: "studio", title: "Review relay changes", state: scenario == .sessionArchive ? .idle : .waiting,
-                     headline: "Waiting for your input on the relay review."),
+                     headline: "Should I test a reconnect after a timeout?",
+                     prompt: scenario == .sessionDetail ? "Check whether reconnecting can send a relay request twice." : nil,
+                     question: question),
                 task(id: "studio-build", host: "studio", title: "Build iOS companion", state: .working,
-                     headline: "Checking the shared client and notification routes."),
+                     headline: "Running commands", terminal: scenario == .terminalDetail),
                 task(id: "laptop-docs", host: "laptop", title: "Update documentation", state: .idle, headline: "Ready"),
             ],
             projects: [
@@ -105,8 +116,20 @@ enum IOSPreview {
             selectedHostId: "studio", metadata: ["preview": "synthetic"], lastSnapshotAtSecs: now
         )
         switch scenario {
+        case .noMacs:
+            store.state = PoolState(connection: .connected(hasInitialSnapshot: true))
+        case .offlineMac:
+            store.state.tasks = []
+            store.state.selectedHostId = "laptop"
+        case .emptySessions:
+            store.state.tasks = []
+        case .emptyPool:
+            store.state.accounts = []
+            store.selectedTab = .pool
         case .sessionDetail:
             store.pushTaskId = "studio-review"
+        case .terminalDetail:
+            store.pushTaskId = "studio-build"
         case .forumInlinePanel, .forumWorkflow, .offlineForumEdit, .offlineForumReopened:
             store.state.selectedHostId = nil
             store.selectedTab = .forum
@@ -140,6 +163,18 @@ enum IOSPreview {
         guard let scenario = IOSPreviewScenario.current else { return }
         let valid: Bool
         switch scenario {
+        case .noMacs:
+            valid = store.isSignedIn && store.state.hosts.isEmpty && store.selectedTab == .tasks
+                && CompanionListPlaceholder(state: store.state, list: .sessions) == .unpaired
+        case .offlineMac:
+            valid = store.state.filteredTasks.isEmpty && store.selectedTab == .tasks && store.state.selectedHostId == "laptop"
+                && CompanionListPlaceholder(state: store.state, list: .sessions) == .offline(canSwitch: true)
+        case .emptySessions:
+            valid = store.state.filteredTasks.isEmpty && store.selectedTab == .tasks
+                && CompanionListPlaceholder(state: store.state, list: .sessions) == .emptySessions
+        case .emptyPool:
+            valid = store.state.filteredAccounts.isEmpty && store.selectedTab == .pool
+                && CompanionListPlaceholder(state: store.state, list: .pool) == .emptyPool
         case .missionDetail, .missionRecovery, .missionPoolUpdate, .missionAnswerReceived, .missionPassFuel:
             guard let missionReady else { return }
             valid = missionReady && store.selectedTab == .tasks && store.state.selectedHostId == "studio"
@@ -152,15 +187,28 @@ enum IOSPreview {
         case .voiceComposer, .transcriptDocument:
             guard let voiceComposerReady else { return }
             valid = voiceComposerReady && store.isSignedIn && store.state.selectedHostId == "studio"
-        case .sessionDetail:
-            valid = store.selectedTab == .tasks && store.inspectedTaskIdentity == "studio:studio-review" && store.pushTaskId == nil
+        case .sessionDetail, .terminalDetail:
+            let terminal = scenario == .terminalDetail
+            let id = terminal ? "studio:studio-build" : "studio:studio-review"
+            let row = store.state.filteredTasks.first { $0.hostIdentity == id }
+            let correctDetails = row.map { task in
+                let prompt = SessionFacts.distinctPrompt(task, title: SessionDisplay(task).title)
+                if terminal {
+                    return prompt == nil && SessionFacts.rexPath(task) == nil && task.isTerminalSession
+                        && SessionDisplay(task).activity == "Running commands"
+                }
+                return prompt != nil && SessionFacts.rexPath(task) == "vapor / review" && task.needsYou
+            } ?? false
+            valid = store.selectedTab == .tasks && store.inspectedTaskIdentity == id && store.pushTaskId == nil && correctDetails
         case .onboarding:
             valid = !store.isSignedIn && store.state.accounts.isEmpty && store.errorMessage == nil
         case .tasks, .sessionRowActions, .sessionArchive:
             valid = store.isSignedIn && store.billing?.isPro == true && store.state.hosts.count == 2
                 && store.state.filteredTasks.count == 2 && store.state.filteredTasks.allSatisfy { $0.hostId == "studio" }
+                && (scenario != .tasks || store.state.filteredTasks.filter(\.needsYou).map(\.id) == ["studio-review"])
         case .pool:
             valid = store.isSignedIn && store.selectedTab == .pool && store.state.accounts.count == 2
+                && store.state.filteredTasks.filter(\.needsYou).map(\.id) == ["studio-review"]
                 && store.state.filteredAccounts.count == 1 && store.state.filteredAccounts.first?.hostId == "studio"
         case .subscriptionExpired:
             valid = store.isSignedIn && store.state.subscriptionRequired && store.state.accounts.isEmpty
@@ -198,10 +246,13 @@ enum IOSPreview {
             activeSessions: host == "studio" ? 2 : 0)
     }
 
-    private static func task(id: String, host: String, title: String, state: TaskState, headline: String) -> TaskRecord {
-        TaskRecord(id: id, prompt: title, title: title, provider: .codex, cwd: "/home/dev/src/vapor", project: "vapor",
-            rexSession: "vapor", rexWindow: "review", state: state, headline: headline,
-            createdAtSecs: now - 600, updatedAtSecs: now - 30, hostId: host)
+    private static func task(id: String, host: String, title: String, state: TaskState, headline: String,
+                             prompt: String? = nil, question: Bool = false, terminal: Bool = false) -> TaskRecord {
+        TaskRecord(id: id, prompt: prompt ?? title, title: title, provider: .codex, cwd: "/home/dev/src/vapor", project: "vapor",
+            rexSession: terminal ? "" : "vapor", rexWindow: terminal ? nil : "review", state: state, headline: headline,
+            createdAtSecs: now - 600, updatedAtSecs: now - 30, hostId: host,
+            attention: question ? TaskAttention(kind: .question, message: headline, sinceSecs: now - 30) : nil,
+            origin: terminal ? .terminal : nil)
     }
 }
 

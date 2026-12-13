@@ -15,7 +15,7 @@ extension PoolStore {
     }
 
     func retryAndWaitForRefresh(_ id: String) async {
-        await retryDispatch(id)
+        if let row = pendingDispatches.pending.first(where: { $0.id == id }) { await retryDispatch(row) }
         await refreshTasksTask?.value
     }
 }
