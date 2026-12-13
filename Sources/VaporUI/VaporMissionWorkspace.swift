@@ -4,6 +4,21 @@
 import SwiftUI
 import VaporMacCore
 
+#if os(macOS)
+/// The Mac can offer local diagnostics for a Mission it owns.
+public struct VaporMissionHealth: Sendable {
+    let content: @MainActor @Sendable (VaporMission) -> AnyView?
+
+    public init(_ content: @escaping @MainActor @Sendable (VaporMission) -> AnyView?) {
+        self.content = content
+    }
+}
+
+public extension EnvironmentValues {
+    @Entry var vaporMissionHealth: VaporMissionHealth? = nil
+}
+#endif
+
 public struct VaporMissionWorkspace: View {
     private let client: VaporClient
     private let hosts: [HostSummary]
@@ -76,6 +91,9 @@ struct MissionPageView: View {
     var frozen = false
     @State private var menus = VaporOverlayCoordinator()
     @Environment(\.scenePhase) private var scenePhase
+    #if os(macOS)
+    @Environment(\.vaporMissionHealth) private var health
+    #endif
 
     init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void) {
         self.fieldClient = allowFieldReads ? client : nil
@@ -222,6 +240,9 @@ struct MissionPageView: View {
         Text(m.brief.cwd).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
         Text("Fuel available  " + MissionFuel.format(m.balanceMicrofuel)).font(VaporFont.bold(15))
         Text("Daily " + MissionFuel.format(m.brief.dailyMicrofuel) + "  ·  Cap " + MissionFuel.format(m.brief.capacityMicrofuel) + "  ·  Per pass " + MissionFuel.format(m.brief.estimateMicrofuel))
+        #if os(macOS)
+        health?.content(m)
+        #endif
         if let seed = m.brief.sourceTaskId { Text("Source session  " + seed).textSelection(.enabled) }
         if let spare = m.brief.spareCapacity {
             Text("Spare capacity only · protect " + MissionFuel.format(spare.interactiveReserveMicrofuel) + " fuel · reset within " + String(spare.withinSecs) + "s")

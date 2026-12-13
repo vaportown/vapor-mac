@@ -49,6 +49,9 @@ struct SessionDetailView: View {
                         accountLabel: { store.state.accountLabel(for: $0, hostId: task.hostId) }
                     )
                 }
+                if let context = store.sessionHealth(task) {
+                    LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen)
+                }
                 if !trimmedPrompt.isEmpty {
                     promptBlock
                 }

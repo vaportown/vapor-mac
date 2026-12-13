@@ -1,0 +1,326 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import SwiftUI
+import VaporMacCore
+import XCTest
+@testable import VaporApp
+
+private final class HealthNoNetwork: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        XCTFail("Health opened a network request while moving a draft")
+        client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+    }
+    override func stopLoading() {}
+}
+
+@MainActor
+final class LocalHealthViewTests: XCTestCase {
+    private func composer() -> LocalHealthComposer {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HealthNoNetwork.self]
+        let store = PoolStore(session: URLSession(configuration: configuration),
+                              environment: ["VAPOR_DAEMON_URL": DaemonEndpoint.defaultLocal.rawString,
+                                            "VAPOR_MAC_LOG_PATH": "/dev/null", "VAPOR_MAC_STATE_PATH": "/dev/null"],
+                              allowConnections: false, connectionModeOverride: .local(.defaultLocal))
+        store.daemonFeatures = DaemonFeatures(version: "fixture", features: [], host: "demo")
+        let here = HostSummary(hostId: "demo", name: "This Mac", online: true, lastSeenSecs: 1, projectCount: 1, activeTasks: 1)
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [here])
+        return LocalHealthComposer(store: store, model: MainWindowModel(defaults: nil))
+    }
+
+    // spec[verify health.development.local] spec[verify writing.send.draft-only]
+    func testOpeningAnEditedDraftLeavesTheMissionAndWaitsForSend() throws {
+        let composer = composer()
+        let store = composer.store
+        composer.model.showsMissions = true
+        store.selectedProvider = .codex
+        let scope = try XCTUnwrap(LocalHealthContext.mission("internal", host: "demo", mode: store.connectionMode,
+                                                             state: store.state, daemonHost: "demo"))
+        let action = composer.handoff(scope, target: .mission("internal"))
+        XCTAssertNil(action.blocked())
+        XCTAssertFalse(action.open(" \n"))
+        XCTAssertFalse(composer.handoff(scope, target: .mission("different")).open("Wrong scope"))
+        XCTAssertTrue(composer.model.showsMissions)
+        let edited = "Look into these waits.\nKeep my edits.  "
+        XCTAssertTrue(action.open(edited))
+        XCTAssertFalse(action.open("Second click"))
+        XCTAssertEqual(composer.model.pane, .newSession)
+        XCTAssertFalse(composer.model.showsMissions)
+        XCTAssertEqual(store.dispatchPrompt, edited)
+        XCTAssertEqual(store.selectedProvider, .codex)
+        XCTAssertEqual(store.promptFocusRequest, 1)
+        XCTAssertTrue(store.composerAttachments.isEmpty)
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+    }
+
+    // spec[verify writing.send.draft-only]
+    func testAnOptimizationCannotReplaceMissionInputOrBypassALeaveDecision() throws {
+        for workspace in [false, true] {
+            let entry = composer()
+            let store = entry.store
+            let model = entry.model
+            let key = try XCTUnwrap(missionPage("demo", id: "edit").missions.first).gridKey
+            if workspace { model.showsMissions = true } else { model.selectMission(key) }
+            let pane = model.pane
+            let scope = try XCTUnwrap(LocalHealthContext.mission("edit", host: "demo", mode: store.connectionMode,
+                                                                state: store.state, daemonHost: "demo"))
+            let action = entry.handoff(scope, target: .mission("edit"))
+            XCTAssertNil(action.blocked())
+            func remains() {
+                XCTAssertNotNil(action.blocked())
+                XCTAssertFalse(action.open("Review performance"))
+                XCTAssertEqual(model.pane, pane)
+                XCTAssertEqual(model.showsMissions, workspace)
+                XCTAssertTrue(store.currentDraft.body.isEmpty)
+                XCTAssertEqual(store.promptFocusRequest, 0)
+            }
+            model.hasMissionInput = true
+            remains()
+            XCTAssertTrue(model.hasMissionInput)
+            model.request(.pane(.pool), store: store)
+            let pending = try XCTUnwrap(model.pendingNavigation)
+            model.hasMissionInput = false
+            remains()
+            XCTAssertEqual(model.pendingNavigation?.id, pending.id)
+            model.pendingNavigation = nil
+            XCTAssertTrue(action.open("Review performance"))
+            XCTAssertEqual(model.pane, .newSession)
+        }
+    }
+
+    // spec[verify health.development.local]
+    func testAReplacementHostOrMissionCannotInheritAnotherReport() throws {
+        let store = composer().store
+        let a = "caf\u{e9}", b = "cafe\u{301}"
+        func host(_ id: String, online: Bool = true) -> HostSummary {
+            .init(hostId: id, name: "This Mac", online: online, lastSeenSecs: 1, projectCount: 1, activeTasks: 1)
+        }
+        func mission(_ id: String, _ daemon: String) -> LocalHealthContext? {
+            LocalHealthContext.mission(id, host: daemon, mode: store.connectionMode, state: store.state, daemonHost: daemon)
+        }
+        store.state.hosts = [host(a)]
+        store.state.selectedHostId = a
+        let visit = try XCTUnwrap(mission(a, a))
+        XCTAssertNotEqual(visit, mission(b, a))
+        XCTAssertFalse(visit.canOpen(.mission(b), mode: store.connectionMode, state: store.state, daemonHost: a))
+        for rows in [[host(a), host(a)], [host(a), host(a, online: false)], [host(a, online: false), host(b)], [host(b)]] {
+            store.state.hosts = rows
+            XCTAssertNil(mission(a, a))
+            XCTAssertNil(LocalHealthContext.installation(mode: store.connectionMode, state: store.state, daemonHost: a))
+            XCTAssertFalse(visit.canOpen(.mission(a), mode: store.connectionMode, state: store.state, daemonHost: a))
+        }
+        store.state.hosts = [host(b)]
+        store.state.selectedHostId = b
+        XCTAssertNotEqual(visit, mission(a, b))
+        store.state.selectedHostId = nil
+        XCTAssertNil(mission(a, a))
+        store.state.hosts = []
+        XCTAssertNotNil(mission(a, a))
+    }
+
+    // spec[verify health.development.local] spec[verify writing.send.draft-only]
+    func testOpenChecksOwnershipAgainAndNeverReplacesWritingOrFiles() throws {
+        let composer = composer()
+        let store = composer.store
+        store.state.tasks = [TaskRecord(id: "row", prompt: "Private", title: "", provider: .codex, cwd: "/example",
+                                        project: "Example", rexSession: "main", accountId: "codex:a", sessionId: "session",
+                                        state: .working, headline: "Reading files", createdAtSecs: 1, updatedAtSecs: 2)]
+        let scope = try XCTUnwrap(store.sessionHealth(store.state.tasks[0]))
+        let action = composer.handoff(scope, target: .harness("codex:a"))
+        XCTAssertNil(action.blocked())
+        func blocked() {
+            let old = store.currentDraft.body
+            XCTAssertNotNil(action.blocked())
+            XCTAssertFalse(action.open("Health"))
+            XCTAssertEqual(old, store.currentDraft.body)
+        }
+        store.dispatchPrompt = "Keep writing"
+        blocked()
+        store.dispatchPrompt = ""
+        store.composerAttachments = [.init(kind: .file, path: "/example/Sample.swift")]
+        blocked()
+        store.composerAttachments = []
+        let editor = UUID()
+        store.currentDraft.compositionChanged(editor, active: true)
+        blocked()
+        store.currentDraft.compositionChanged(editor, active: false)
+        store.state.selectedHostId = "remote"
+        blocked()
+        store.state.selectedHostId = nil
+        store.state.connection = .connected(hasInitialSnapshot: false)
+        blocked()
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.connectionModeOverride = .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "synthetic")
+        blocked()
+        store.connectionModeOverride = .local(.defaultLocal)
+        XCTAssertNil(action.blocked())
+        store.state.hosts.append(.init(hostId: "other", name: "Other Mac", online: true,
+                                       lastSeenSecs: 1, projectCount: 1, activeTasks: 1))
+        blocked()
+        store.state.selectedHostId = "demo"
+        XCTAssertNil(action.blocked())
+        store.state.tasks[0].facets["vapor.native_session"] = .object([
+            "provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")
+        ])
+        blocked()
+        store.state.tasks = []
+        blocked()
+        XCTAssertEqual(store.promptFocusRequest, 0)
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+    }
+
+    private func element(_ item: NSObject, _ id: String, depth: Int = 0) -> AnyObject? {
+        guard depth < 24 else { return nil }
+        if (item as AnyObject).accessibilityIdentifier?() == id { return item }
+        let selector = NSSelectorFromString("accessibilityChildren")
+        guard item.responds(to: selector),
+              let children = item.perform(selector)?.takeUnretainedValue() as? NSArray else { return nil }
+        for case let child as NSObject in children {
+            if let found = element(child, id, depth: depth + 1) { return found }
+        }
+        return nil
+    }
+
+    // spec[verify health.development.local]
+    func testGeneralSettingsReadsOnDemandAndAsksBeforeErasing() async throws {
+        _ = NSApplication.shared
+        let context = try XCTUnwrap(LocalHealthContext.installation(
+            mode: .local(.defaultLocal), state: PoolState(), daemonHost: "demo"))
+        let on = LocalHealthExample.data
+        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: on) as? [String: Any])
+        var development = try XCTUnwrap(json["development"] as? [String: Any])
+        development["enabled"] = false
+        json["development"] = development
+        let off = try JSONSerialization.data(withJSONObject: json)
+        let status = ["health", "--json"]
+        let start = ["health", "development", "on"]
+        let stop = ["health", "development", "off"]
+        var enabled = false
+        var calls = [[String]]()
+        let section = LocalHealthSection(context: context, visible: true, managesInstallation: true) { args in
+            calls.append(args)
+            if args == status { return enabled ? on : off }
+            XCTAssertEqual(args, enabled ? stop : start)
+            enabled.toggle()
+            return Data()
+        }
+        let host = NSHostingView(rootView: section.environment(\.accessibilityEnabled, true))
+        let frame = NSRect(x: 0, y: 0, width: 360, height: 790)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+        func waitFor(_ id: String) async throws -> AnyObject {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while element(host, id) == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+                host.layoutSubtreeIfNeeded()
+            }
+            return try XCTUnwrap(element(host, id), id)
+        }
+        func press(_ action: String) async throws {
+            let button = try await waitFor("vapor.health." + action)
+            XCTAssertEqual(button.accessibilityPerformPress?(), true, action)
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+        }
+        XCTAssertTrue(calls.isEmpty)
+        try await press("disclosure")
+        _ = try await waitFor("vapor.health.enable")
+        XCTAssertEqual(calls, [status])
+        XCTAssertNotNil(element(host, "vapor.settings.systemReadings"))
+        try await press("enable")
+        try await press("stop")
+        try await press("keep")
+        XCTAssertEqual(calls, [status, start, status])
+        try await press("stop")
+        try await press("erase")
+        _ = try await waitFor("vapor.health.enable")
+        XCTAssertEqual(calls, [status, start, status, stop, status])
+        XCTAssertFalse(enabled)
+    }
+
+    // spec[verify health.development.local] spec[verify health.measurement.content]
+    func testReadOnlyDisclosureRetryScopeAndDraft() async throws {
+        _ = NSApplication.shared
+        let task = TaskRecord(id: "row", prompt: "Private", title: "", provider: .codex, cwd: "/example",
+                              project: "Example", rexSession: "main", accountId: "codex:a", sessionId: "session",
+                              state: .working, headline: "Reading files", createdAtSecs: 1, updatedAtSecs: 2)
+        let state = PoolState(connection: .connected(hasInitialSnapshot: true))
+        let context = try XCTUnwrap(LocalHealthContext.session(task, mode: .local(.defaultLocal), state: state, daemonHost: "demo"))
+        var calls = [[String]]()
+        let section = LocalHealthSection(context: context, visible: true) { args in
+            calls.append(args)
+            if calls.count == 1 { throw CocoaError(.fileReadUnknown) }
+            return LocalHealthExample.data
+        }
+        let destination = composer()
+        destination.store.state.tasks = [task]
+        let host = NSHostingView(rootView: section.environment(\.localHealthComposer, destination)
+            .environment(\.accessibilityEnabled, true))
+        let frame = NSRect(x: 0, y: 0, width: 380, height: 740)
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        host.frame = frame
+        host.layoutSubtreeIfNeeded()
+
+        func press(_ action: String) async throws {
+            let id = "vapor.health." + action
+            let deadline = ContinuousClock.now + .seconds(2)
+            while element(host, id) == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let button = try XCTUnwrap(element(host, id), id)
+            XCTAssertEqual(button.accessibilityPerformPress?(), true, id)
+            await Task.yield()
+            host.layoutSubtreeIfNeeded()
+        }
+        XCTAssertTrue(calls.isEmpty)
+        try await press("disclosure")
+        try await press("retry")
+        try await press("optimize")
+        try await press("cancel")
+        XCTAssertTrue(destination.store.currentDraft.body.isEmpty)
+        XCTAssertEqual(calls, [context.targets[0].arguments, context.targets[0].arguments])
+        try await press("scope.harness")
+        try await press("refresh")
+        try await press("scope.mac")
+        try await press("optimize")
+        XCTAssertNil(element(host, "vapor.health.stop"))
+        func editor(_ view: NSView) -> NSTextView? {
+            if let text = view as? NSTextView, text.isEditable { return text }
+            return view.subviews.lazy.compactMap { editor($0) }.first
+        }
+        let writing = try XCTUnwrap(editor(host))
+        let edited = "Keep this investigation local."
+        writing.insertText(edited, replacementRange: NSRange(location: 0, length: writing.string.utf16.count))
+        await Task.yield()
+        let toggle = try XCTUnwrap(element(host, "vapor.health.disclosure"))
+        _ = toggle.accessibilityPerformPress?()
+        await Task.yield()
+        host.layoutSubtreeIfNeeded()
+        XCTAssertEqual(editor(host)?.string, edited)
+        XCTAssertNotNil(element(host, "vapor.health.open"))
+        try await press("cancel")
+        try await press("disclosure")
+        XCTAssertEqual(calls, [context.targets[0], context.targets[0], context.targets[1], context.targets[1], context.targets[2]].map(\.arguments))
+        XCTAssertNil(editor(host))
+        XCTAssertNil(element(host, "vapor.health.open"))
+        try await press("disclosure")
+        try await press("scope.harness")
+        try await press("optimize")
+        try await press("open")
+        let report = try LocalHealthReport.read(LocalHealthExample.data)
+        XCTAssertEqual(destination.store.dispatchPrompt, report.draft(for: .harness("codex:a")))
+        XCTAssertEqual(destination.model.pane, .newSession)
+        XCTAssertTrue(destination.store.pendingDispatches.isEmpty)
+    }
+}

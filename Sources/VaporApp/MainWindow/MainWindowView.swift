@@ -152,6 +152,12 @@ struct MainWindowView: View {
         .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil, hostId: store.state.selectedHostId)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
         .environment(\.vaporSavedFuelAccess, fuelFieldAccess)
+        .environment(\.localHealthComposer, LocalHealthComposer(store: store, model: model))
+        .environment(\.vaporMissionHealth, VaporMissionHealth { [store] mission in
+            guard let context = LocalHealthContext.mission(mission.id, host: mission.host, mode: store.connectionMode,
+                                                           state: store.state, daemonHost: store.daemonFeatures?.host) else { return nil }
+            return AnyView(LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen))
+        })
         .environment(\.vaporBlobSource, store.allowConnections && store.isConnected ? VaporBlobSource(client: store.client, hostId: store.state.selectedHostId) : nil)
         .ignoresSafeArea()
         .onAppear { model.syncSelection(store) }

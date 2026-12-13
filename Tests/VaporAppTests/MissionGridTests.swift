@@ -8,7 +8,7 @@ import VaporUI
 import XCTest
 @testable import VaporApp
 
-private func missionPage(_ host: String, id: String, next: String? = nil) throws -> MissionPage {
+func missionPage(_ host: String, id: String, next: String? = nil) throws -> MissionPage {
     try missionPage(host, ids: [id], next: next)
 }
 
