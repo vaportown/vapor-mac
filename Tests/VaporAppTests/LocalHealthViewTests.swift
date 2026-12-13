@@ -185,6 +185,62 @@ final class LocalHealthViewTests: XCTestCase {
         return nil
     }
 
+    // spec[verify health.development.local] spec[verify health.review.outcomes]
+    func testApprovalCoverageBeforeOptInAndWithoutApprovalObservations() async throws {
+        _ = NSApplication.shared
+        let data = try DisabledHealthHistory.empty.report()
+        let off = try LocalHealthReport.read(data)
+        typealias Object = [String: Any]
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? Object)
+        var development = try XCTUnwrap(root["development"] as? Object)
+        development["enabled"] = true
+        root["development"] = development
+        let empty = try LocalHealthReport.read(JSONSerialization.data(withJSONObject: root))
+        var current = try XCTUnwrap(development["current"] as? Object)
+        var switches = try XCTUnwrap(current["switches"] as? Object)
+        switches["continued"] = 1
+        current["switches"] = switches
+        current["observations"] = 1
+        development["current"] = current
+        root["development"] = development
+        let switched = try LocalHealthReport.read(JSONSerialization.data(withJSONObject: root))
+        let measured = try LocalHealthReport.read(LocalHealthExample.data)
+
+        func check(_ report: LocalHealthReport, _ target: LocalHealthContext.Target,
+                   settings: Bool = false, visible: Bool) async throws {
+            let change: ((Bool) -> Void)? = settings ? { _ in XCTFail("Reading the note changed capture") } : nil
+            let content = LocalHealthContent(report: report, target: target, changeCapture: change) {
+                XCTFail("Reading the note requested a refresh")
+            }
+            let host = NSHostingView(rootView: content.environment(\.accessibilityEnabled, true))
+            let frame = NSRect(x: 0, y: 0, width: 340, height: 900)
+            let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            host.frame = frame
+            host.layoutSubtreeIfNeeded()
+            let deadline = ContinuousClock.now + .seconds(2)
+            while element(host, "vapor.health.refresh") == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+                host.layoutSubtreeIfNeeded()
+            }
+            XCTAssertNotNil(element(host, "vapor.health.refresh"))
+            XCTAssertEqual(element(host, "vapor.health.approvalCoverage") != nil, visible, target.label)
+            XCTAssertEqual(element(host, "vapor.health.enable") != nil, settings && !report.development.enabled)
+            XCTAssertFalse(window.isVisible)
+        }
+        try await check(off, .mac, settings: true, visible: true)
+        try await check(off, .session("selected"), visible: false)
+        for target in [LocalHealthContext.Target.session("selected"), .mac] {
+            try await check(empty, target, visible: true)
+            try await check(switched, target, visible: true)
+            try await check(measured, target, visible: false)
+        }
+        try await check(empty, .harness("a"), visible: false)
+        try await check(switched, .mission("m"), visible: false)
+    }
+
     // spec[verify health.development.local]
     func testGeneralSettingsReadsOnDemandAndAsksBeforeErasing() async throws {
         _ = NSApplication.shared

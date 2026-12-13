@@ -215,6 +215,24 @@ struct LocalHealthContent: View {
     private var development: LocalHealthReport.Development { report.development }
     private var current: LocalHealthReport.Window { development.current }
 
+    // A running session cannot join a later period of capture. The report
+    // describes this build, so it cannot tell us when a session started.
+    // spec[impl health.development.local] spec[impl health.review.outcomes]
+    private var explainCoverage: Bool {
+        switch target {
+        case .session, .mac:
+            let approvals = current.approvals
+            return approvals.auto == 0 && approvals.review == 0 && approvals.off == 0
+        case .harness, .mission:
+            return false
+        }
+    }
+
+    private var approvalCoverage: some View {
+        note("Vapor measures approvals in sessions you start after turning on measurements. Earlier sessions can stay open.")
+            .accessibilityIdentifier("vapor.health.approvalCoverage")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
@@ -230,6 +248,7 @@ struct LocalHealthContent: View {
                 Text("Development measurements are off").font(VaporFont.bold(13))
                 if let changeCapture {
                     note("Measure delays, approvals, and harness switches on this Mac. Vapor keeps up to 8,192 observations here. Each read or write removes observations older than seven days.")
+                    approvalCoverage
                     Button("Turn on measurements") { changeCapture(true) }
                         .buttonStyle(VaporActionButtonStyle(compact: true))
                         .accessibilityIdentifier("vapor.health.enable")
@@ -240,9 +259,12 @@ struct LocalHealthContent: View {
                 note("Last 7 days · \(current.observations) \(current.observations == 1 ? "observation" : "observations") · \(current.build)")
                 if report.hasEvidence {
                     evidence
+                } else if explainCoverage {
+                    note("No measurements match this scope and build.")
                 } else {
                     note("No measurements match this scope and build. Refresh after a request in this scope finishes.")
                 }
+                if explainCoverage { approvalCoverage }
                 if let previous = development.previous {
                     comparison(previous)
                 }
