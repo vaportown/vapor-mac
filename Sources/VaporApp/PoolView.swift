@@ -10,6 +10,7 @@ struct PoolView: View {
     @Bindable var store: PoolStore
     let keepAwake: KeepAwakeController
     let overlayCoordinator: VaporOverlayCoordinator
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var homeScrollController = VaporScrollController()
     /// The first-run telemetry notice, once counted as seen, stays until the person closes it.
     @State private var keepsTelemetryNotice = false
@@ -121,69 +122,72 @@ struct PoolView: View {
             let enabled = Binding(
                 get: { keepAwake.isEnabled },
                 set: { keepAwake.setEnabled($0) })
-            Toggle(isOn: enabled) {
-                HStack(spacing: 8) {
-                    Text("Keep awake")
-                        .foregroundStyle(VaporTheme.ink)
-                    if keepAwake.isUnavailable {
-                        Text("Unavailable")
-                            .foregroundStyle(VaporTheme.warn)
-                    }
-                }
-                .font(VaporFont.regular(11))
-                .contentShape(Rectangle())
-                .onTapGesture { enabled.wrappedValue.toggle() }
-            }
-            .toggleStyle(VaporToggleStyle())
-            .padding(.horizontal, VaporTheme.horizontalMargin)
-            .frame(height: VaporTheme.bottomBarHeight)
-            .background(VaporTheme.footerBg)
-            .accessibilityRepresentation {
-                let control = Toggle("Keep awake", isOn: enabled)
-                    .accessibilityHint(keepAwake.help)
-                    .accessibilityIdentifier("vapor.footer.keepAwake")
-                if keepAwake.isUnavailable {
-                    control.accessibilityValue("On, unavailable")
-                } else {
-                    control
-                }
-            }
-            .help(keepAwake.help)
-
-            if keepAwake.isEnabled {
-                VaporHairline()
-                let keepUnlocked = Binding(
-                    get: { keepAwake.isKeepUnlockedEnabled },
-                    set: { keepAwake.setKeepUnlockedEnabled($0) })
-                Toggle(isOn: keepUnlocked) {
-                    HStack(spacing: 8) {
-                        Text("Keep unlocked")
+            let keepUnlocked = Binding(
+                get: { keepAwake.isKeepUnlockedEnabled },
+                set: { keepAwake.setKeepUnlockedEnabled($0) })
+            HStack(spacing: 8) {
+                Toggle(isOn: enabled) {
+                    HStack(spacing: 6) {
+                        Text("Keep awake")
                             .foregroundStyle(VaporTheme.ink)
-                        if keepAwake.isKeepUnlockedUnavailable {
+                        if keepAwake.isUnavailable {
                             Text("Unavailable")
                                 .foregroundStyle(VaporTheme.warn)
                         }
                     }
                     .font(VaporFont.regular(11))
                     .contentShape(Rectangle())
-                    .onTapGesture { keepUnlocked.wrappedValue.toggle() }
+                    .onTapGesture { enabled.wrappedValue.toggle() }
                 }
-                .toggleStyle(VaporToggleStyle())
-                .padding(.horizontal, VaporTheme.horizontalMargin)
-                .frame(height: VaporTheme.bottomBarHeight)
-                .background(VaporTheme.footerBg)
+                .toggleStyle(VaporToggleStyle(expands: false))
                 .accessibilityRepresentation {
-                    let control = Toggle("Keep unlocked", isOn: keepUnlocked)
-                        .accessibilityHint(keepAwake.keepUnlockedHelp)
-                        .accessibilityIdentifier("vapor.footer.keepUnlocked")
-                    if keepAwake.isKeepUnlockedUnavailable {
+                    let control = Toggle("Keep awake", isOn: enabled)
+                        .accessibilityHint(keepAwake.help)
+                        .accessibilityIdentifier("vapor.footer.keepAwake")
+                    if keepAwake.isUnavailable {
                         control.accessibilityValue("On, unavailable")
                     } else {
                         control
                     }
                 }
-                .help(keepAwake.keepUnlockedHelp)
+                .help(keepAwake.help)
+
+                Spacer(minLength: 8)
+
+                if keepAwake.isEnabled {
+                    Toggle(isOn: keepUnlocked) {
+                        HStack(spacing: 6) {
+                            Text("Keep unlocked")
+                                .foregroundStyle(VaporTheme.ink)
+                            if keepAwake.isKeepUnlockedUnavailable {
+                                Text("Unavailable")
+                                    .foregroundStyle(VaporTheme.warn)
+                            }
+                        }
+                        .font(VaporFont.regular(11))
+                        .contentShape(Rectangle())
+                        .onTapGesture { keepUnlocked.wrappedValue.toggle() }
+                    }
+                    .toggleStyle(VaporToggleStyle(expands: false))
+                    .accessibilityRepresentation {
+                        let control = Toggle("Keep unlocked", isOn: keepUnlocked)
+                            .accessibilityHint(keepAwake.keepUnlockedHelp)
+                            .accessibilityIdentifier("vapor.footer.keepUnlocked")
+                        if keepAwake.isKeepUnlockedUnavailable {
+                            control.accessibilityValue("On, unavailable")
+                        } else {
+                            control
+                        }
+                    }
+                    .help(keepAwake.keepUnlockedHelp)
+                    .transition(VaporMotion.inlineReveal(edge: .trailing, reduceMotion: reduceMotion))
+                }
             }
+            .padding(.horizontal, VaporTheme.horizontalMargin)
+            .frame(height: VaporTheme.bottomBarHeight)
+            .background(VaporTheme.footerBg)
+            .clipped()
+            .animation(VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion), value: keepAwake.isEnabled)
 
             VaporHairline()
             HStack(spacing: 12) {

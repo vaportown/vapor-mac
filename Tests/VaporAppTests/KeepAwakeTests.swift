@@ -211,6 +211,20 @@ final class KeepAwakeTests: XCTestCase {
         XCTAssertNil(properties(displayID))
     }
 
+    private func waitForElementCount(
+        _ expected: Int,
+        identifier: String,
+        in window: NSWindow,
+        timeout: TimeInterval = 0.6
+    ) throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if try elements(identifier, in: window).count == expected { return }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        XCTAssertEqual(try elements(identifier, in: window).count, expected, identifier)
+    }
+
     func testKeepUnlockedSwitchAppearsOnlyWhenKeepAwakeIsEnabled() throws {
         let controller = KeepAwakeController(defaults: nil)
         controller.start()
@@ -227,7 +241,9 @@ final class KeepAwakeTests: XCTestCase {
         let awakeFrame = try XCTUnwrap(awake.accessibilityFrame?())
         let unlockedFrame = try XCTUnwrap(unlocked.accessibilityFrame?())
         let openFrame = try XCTUnwrap(open.accessibilityFrame?())
-        XCTAssertGreaterThanOrEqual(awakeFrame.minY, unlockedFrame.maxY)
+        XCTAssertGreaterThanOrEqual(unlockedFrame.minX, awakeFrame.maxX)
+        XCTAssertLessThan(abs(awakeFrame.midY - unlockedFrame.midY), 4)
+        XCTAssertGreaterThanOrEqual(awakeFrame.minY, openFrame.maxY)
         XCTAssertGreaterThanOrEqual(unlockedFrame.minY, openFrame.maxY)
 
         // Toggle Keep unlocked on via accessibility press.
@@ -240,12 +256,23 @@ final class KeepAwakeTests: XCTestCase {
         // Turning Keep awake off hides Keep unlocked and releases the display assertion.
         XCTAssertEqual(awake.accessibilityPerformPress?(), true)
         XCTAssertNil(properties(displayID))
-        XCTAssertEqual(try elements("vapor.footer.keepUnlocked", in: window).count, 0)
+        try waitForElementCount(0, identifier: "vapor.footer.keepUnlocked", in: window)
 
         // Turning Keep awake back on shows Keep unlocked again.
         let awakeOff = try element("vapor.footer.keepAwake", in: window)
         XCTAssertEqual(awakeOff.accessibilityPerformPress?(), true)
-        XCTAssertEqual(try elements("vapor.footer.keepUnlocked", in: window).count, 1)
+        try waitForElementCount(1, identifier: "vapor.footer.keepUnlocked", in: window)
+    }
+
+    func testVaporMotionSuppressesAnimationWhenReduceMotionIsEnabled() {
+        XCTAssertNotNil(VaporMotion.animation(VaporMotion.micro, reduceMotion: false))
+        XCTAssertNotNil(VaporMotion.animation(VaporMotion.toggle, reduceMotion: false))
+        XCTAssertNotNil(VaporMotion.animation(VaporMotion.reveal, reduceMotion: false))
+        XCTAssertNotNil(VaporMotion.animation(VaporMotion.layout, reduceMotion: false))
+        XCTAssertNil(VaporMotion.animation(VaporMotion.micro, reduceMotion: true))
+        XCTAssertNil(VaporMotion.animation(VaporMotion.toggle, reduceMotion: true))
+        XCTAssertNil(VaporMotion.animation(VaporMotion.reveal, reduceMotion: true))
+        XCTAssertNil(VaporMotion.animation(VaporMotion.layout, reduceMotion: true))
     }
 
     func testRefusedDisplayRequestReportsUnavailableWithoutBreakingKeepAwake() throws {
