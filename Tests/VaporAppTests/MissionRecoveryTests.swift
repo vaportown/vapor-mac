@@ -168,6 +168,22 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class MissionRecoveryTests: XCTestCase {
+    func testLeavingAPristineMissionDoesNotAskToDiscardAnything() {
+        let client = VaporClient(mode: .local(.defaultLocal), session: URLSession.shared)
+        let model = MissionWorkspaceModel(client: client, host: "studio")
+        model.edit(nil, seed: nil, project: nil)
+        XCTAssertFalse(model.hasUnsentInput)
+        model.draft.title = "Save a recording"
+        XCTAssertTrue(model.hasUnsentInput)
+        model.draft.title = ""
+        XCTAssertFalse(model.hasUnsentInput)
+        model.screen = .detail
+        model.answer = "Choose the second option"
+        XCTAssertTrue(model.hasUnsentInput)
+        model.answer = ""
+        XCTAssertFalse(model.hasUnsentInput)
+    }
+
     func testOpeningAGridMissionReadsTheNamedRecordAndKeepsTheHostsPendingCommand() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

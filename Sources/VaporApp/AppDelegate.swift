@@ -236,13 +236,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func openPage(_ link: WorkspacePageLink) {
         openPageTask?.cancel()
         let client = store.client
+        let generation = store.connectionGeneration
         openPageTask = Task { @MainActor [weak self] in
             guard let self, self.store.allowConnections, !self.store.state.subscriptionRequired,
                   await client.canOpenWorkspaceLink(link, knownHosts: self.store.state.hosts),
-                  !Task.isCancelled, client.mode == self.store.client.mode, !self.store.state.subscriptionRequired else { return }
-            if let host = link.hostID { self.store.selectHost(host) }
-            self.store.workspacePageHandoff = WorkspacePageHandoff(link: link, mode: client.mode)
-            self.showMainWindow(pane: .forum)
+                  !Task.isCancelled, generation == self.store.connectionGeneration,
+                  client.mode == self.store.client.mode, !self.store.state.subscriptionRequired else { return }
+            self.navigate(.page(WorkspacePageHandoff(link: link, mode: client.mode)))
         }
     }
 
@@ -391,6 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onOpenMainWindow = { [weak self] pane, taskId in
             self?.showMainWindow(pane: pane, selecting: taskId)
         }
+        store.onNavigate = { [weak self] in self?.navigate($0) }
         store.onShowOnboarding = { [weak self] in self?.showOnboarding() }
         store.start()
 
@@ -473,7 +474,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             // While an input method is composing, Return, Escape and the arrows belong to
             // it: they confirm, cancel or move through its candidates.
-            if (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true {
+            let editor = event.window?.firstResponder as? NSTextView
+            if editor?.hasMarkedText() == true {
                 return event
             }
             // Escape pauses listening before it closes a menu or the panel. It never discards.
@@ -487,9 +489,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if self.overlayCoordinator.handleKeyDown(event) {
                 return nil
             }
-            // Command-Return dispatches from anywhere in the panel. With the keyboard in
-            // the prompt the prompt handles it itself; this covers focus being elsewhere
-            // (after Tab, after a menu) so the prompt's ⌘↩ hint is always true.
             let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if modifiers == [.command], event.charactersIgnoringModifiers?.lowercased() == "o" {
                 self.showMainWindow()
@@ -501,7 +500,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             if (event.keyCode == 36 || event.keyCode == 76), modifiers == [.command],
                self.store.page == .pool,
-               !(event.window?.firstResponder is VaporComposerTextView)
+               MainWindowKeys.allowsWindowSend(isTyping: editor?.isEditable == true,
+                                              isComposerFocused: editor is VaporComposerTextView)
             {
                 // The spoken text goes in before the send.
                 self.store.sendPrompt()
@@ -567,6 +567,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         onboarding?.show()
     }
 
+    private func navigate(_ destination: MainWindowModel.Navigation.Destination) {
+        if case .host(let host) = destination {
+            // Switching the menu filter alone should leave the window in the background.
+            guard let model = mainWindowController?.model else {
+                if store.canSelectHost(host) { store.selectHost(host) }
+                return
+            }
+            model.request(destination, store: store)
+            if model.pendingNavigation != nil { showMainWindow() }
+            return
+        }
+        showMainWindow()
+        mainWindowController?.model.request(destination, store: store)
+    }
+
     private func showMainWindow(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
         if !NSApp.isActive,
            let front = NSWorkspace.shared.frontmostApplication,
@@ -618,7 +633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func menuFocusFilter(_ sender: Any?) {
         showMainWindow()
-        mainWindowController?.model.focusFilter()
+        mainWindowController?.model.request(.filter, store: store)
     }
 
     @objc func menuOpenBrowser(_ sender: Any?) {
@@ -664,23 +679,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private var selectedSessionInMainWindow: TaskRecord? {
-        guard let controller = mainWindowController, controller.isKey, !controller.model.showsSessionTable,
-              controller.model.pane == .sessions else {
-            return nil
-        }
+    private func selectedSession(for command: MainWindowController.SessionCommand) -> TaskRecord? {
+        guard let controller = mainWindowController, controller.canPerform(command) else { return nil }
         return controller.model.selectedTask(store)
     }
 
     @objc func menuOpenSelected(_ sender: Any?) {
-        guard let task = selectedSessionInMainWindow, SessionActions.canOpenInRex(task) else { return }
+        guard let task = selectedSession(for: .open) else { return }
         Task { await store.focusTask(task) }
     }
 
     /// Archive keeps the session and its record; it only leaves the live grid. In the
     /// archive view the same item unarchives.
     @objc func menuArchiveSelected(_ sender: Any?) {
-        guard let task = selectedSessionInMainWindow, let model = mainWindowController?.model else { return }
+        guard let task = selectedSession(for: .archive), let model = mainWindowController?.model else { return }
         if model.showsArchive {
             model.unarchive(task, store: store)
         } else {
@@ -689,20 +701,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func menuPinSelected(_ sender: Any?) {
-        guard let task = selectedSessionInMainWindow, let model = mainWindowController?.model else { return }
+        guard let task = selectedSession(for: .pin), let model = mainWindowController?.model else { return }
         model.togglePin(task, store: store)
     }
 
     @objc func menuToggleArchive(_ sender: Any?) {
-        mainWindowController?.model.toggleArchive()
+        guard mainWindowController?.canChangeGrid == true else { return }
+        mainWindowController?.model.request(.archive, store: store)
     }
 
     @objc func menuLargerCells(_ sender: Any?) {
+        guard mainWindowController?.canChangeGrid == true else { return }
         guard let model = mainWindowController?.model else { return }
         model.density = model.density.stepped(1)
     }
 
     @objc func menuSmallerCells(_ sender: Any?) {
+        guard mainWindowController?.canChangeGrid == true else { return }
         guard let model = mainWindowController?.model else { return }
         model.density = model.density.stepped(-1)
     }

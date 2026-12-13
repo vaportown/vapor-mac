@@ -100,6 +100,7 @@ struct MissionPageView: View {
     var body: some View {
         let subject = model.screen == .detail ? model.current.map(FieldSubject.init) : nil
         VaporFieldDetail(subject: subject, client: fieldClient, projects: projects) { workspace }
+            .preference(key: VaporMissionHasInput.self, value: model.hasUnsentInput)
     }
 
     private var workspace: some View {
@@ -485,4 +486,10 @@ private func missionWakeLabel(_ wake: MissionWake) -> String {
 @MainActor
 private func action(_ label: String, primary: Bool = false, _ body: @escaping () -> Void) -> some View {
     Button(label, action: body).buttonStyle(VaporActionButtonStyle(variant: primary ? .accent : .secondary))
+}
+
+/// Pass only the presence of unsaved input to the enclosing window.
+public struct VaporMissionHasInput: PreferenceKey {
+    public static let defaultValue = false
+    public static func reduce(value: inout Bool, nextValue: () -> Bool) { value = nextValue() || value }
 }

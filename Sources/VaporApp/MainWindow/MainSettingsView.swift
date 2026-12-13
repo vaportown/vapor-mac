@@ -24,11 +24,13 @@ struct MainSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VaporMiniSegmented(selection: $model.settingsSection, options: options)
-                .fixedSize()
-                .padding(.horizontal, MainWindowMetrics.detailPadding)
-                .padding(.top, 12)
-                .padding(.bottom, 10)
+            let tabs = VaporMiniSegmented(selection: $model.settingsSection, options: options)
+            ViewThatFits(in: .horizontal) {
+                tabs.padding(.horizontal, MainWindowMetrics.detailPadding)
+                tabs.padding(.horizontal, VaporTheme.horizontalMargin)
+            }
+            .padding(.top, 12)
+            .padding(.bottom, 10)
 
             VaporHairline(subtle: true)
 

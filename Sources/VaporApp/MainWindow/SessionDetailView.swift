@@ -71,7 +71,11 @@ struct SessionDetailView: View {
         .focusable()
         .focusEffectDisabled()
         .focused($hasFocus)
-        .onChange(of: model.panelFocusRequest) { _, _ in hasFocus = true }
+        .onChange(of: model.panelFocusRequest, initial: true) { _, request in
+            guard request == .session(task.hostIdentity) else { return }
+            hasFocus = true
+            model.panelFocusRequest = nil
+        }
         .accessibilityIdentifier("vapor.panel.body")
         // A different session starts folded and uncopied.
         .id(task.hostIdentity)

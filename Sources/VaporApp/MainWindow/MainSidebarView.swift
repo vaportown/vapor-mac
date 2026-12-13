@@ -21,13 +21,10 @@ struct MainSidebarView: View {
         VStack(spacing: 0) {
             titleStrip
             HStack(spacing: 16) {
-                Button("Missions") {
-                    model.missionSeed = nil
-                    model.showsMissions = true
-                }
+                Button("Missions") { model.request(.missions, store: store) }
                 .accessibilityIdentifier("vapor.main.missions")
 
-                Button("Session table") { model.showsSessionTable = true }
+                Button("Session table") { model.request(.table, store: store) }
                     .accessibilityIdentifier("vapor.main.sessionTable")
                 Spacer()
             }
@@ -62,7 +59,7 @@ struct MainSidebarView: View {
 
             if model.showsArchive {
                 Button {
-                    model.toggleArchive()
+                    model.request(.archive, store: store)
                 } label: {
                     HStack(spacing: 4) {
                         VaporGlyphIcon(glyph: .chevronLeft, size: 12)
@@ -81,7 +78,7 @@ struct MainSidebarView: View {
                 .accessibilityValue("\(archivedCount) archived")
                 .accessibilityIdentifier("vapor.grid.archive.back")
             } else {
-                Button("Archived") { model.toggleArchive() }
+                Button("Archived") { model.request(.archive, store: store) }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     .fixedSize()
                     .help(VaporShortcut.showArchived.labelling("Show archived"))
@@ -90,7 +87,7 @@ struct MainSidebarView: View {
             }
 
             Button {
-                model.showNewSession(store: store)
+                model.request(.pane(.newSession), store: store)
             } label: {
                 Text("New session")
                     .font(VaporFont.regular(11.5))
@@ -161,20 +158,19 @@ struct MainSidebarView: View {
         )
         .contentShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
         .onTapGesture {
-            if model.pane != .sessions {
-                model.pane = .sessions
-            }
-            filterFocused = true
+            if !filterFocused { model.request(.filter, store: store) }
         }
-        .onChange(of: model.filterFocusRequest) { _, _ in
-            filterFocused = true
+        .onChange(of: model.filterFocusRequest, initial: true) { _, request in
+            if model.consumeFilterFocus(request) { filterFocused = true }
         }
         .onChange(of: filterFocused) { _, focused in
-            model.isFilterFocused = focused
             if focused, model.pane != .sessions {
-                model.pane = .sessions
+                model.request(.filter, store: store)
+                if model.pendingNavigation != nil { filterFocused = false }
             }
+            model.isFilterFocused = focused && model.pane == .sessions
         }
+        .onDisappear { model.isFilterFocused = false }
         .onChange(of: model.pane) { _, pane in
             if pane != .sessions, filterFocused {
                 filterFocused = false
@@ -210,39 +206,40 @@ struct MainSidebarView: View {
     // MARK: - Footer
 
     private var footer: some View {
-        VStack(spacing: 0) {
+        let status = footerStatus
+        return VStack(spacing: 0) {
             VaporHairline(subtle: true)
 
             HStack(spacing: 2) {
                 Button {
-                    model.showSettings(.accounts)
+                    model.request(.settings(.accounts), store: store)
                 } label: {
                     HStack(spacing: 6) {
                         Circle()
                             .fill(store.statusDotColor)
                             .frame(width: 6, height: 6)
-                        Text(footerStatus)
-                            .font(VaporFont.regular(11))
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        ViewThatFits(in: .horizontal) {
+                            Text(status.full).fixedSize()
+                            Text(status.readiness)
+                        }
+                        .font(VaporFont.regular(11))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .lineLimit(1)
                     }
                     .padding(.horizontal, 6)
                     .frame(height: 26)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Harnesses and usage")
+                .help("Harnesses and usage\n\(status.full)")
+                .accessibilityLabel("Harnesses and usage")
+                .accessibilityValue(status.full)
                 .accessibilityIdentifier("vapor.main.status")
 
                 Spacer(minLength: 4)
 
                 Button {
-                    if model.pane == .forum {
-                        model.pane = .sessions
-                    } else {
-                        model.showForum()
-                    }
+                    model.request(.pane(model.pane == .forum ? .sessions : .forum), store: store)
                 } label: {
                     ZStack(alignment: .topTrailing) {
                         VaporGlyphIcon(glyph: .forum, size: 14)
@@ -262,7 +259,7 @@ struct MainSidebarView: View {
                 .accessibilityAddTraits(model.pane == .forum ? .isSelected : [])
                 .accessibilityIdentifier("vapor.main.forum")
 
-                Button { model.showsSessionHistory = true } label: {
+                Button { model.request(.history, store: store) } label: {
                     VaporGlyphIcon(glyph: .history, size: 14).frame(width: 26, height: 26)
                 }.buttonStyle(VaporToolButtonStyle()).help("Session history").accessibilityLabel("Session history")
 
@@ -279,11 +276,7 @@ struct MainSidebarView: View {
                 .accessibilityIdentifier("vapor.main.browser")
 
                 Button {
-                    if model.pane == .settings {
-                        model.pane = .sessions
-                    } else {
-                        model.showSettings()
-                    }
+                    model.request(.pane(model.pane == .settings ? .sessions : .settings), store: store)
                 } label: {
                     VaporGlyphIcon(glyph: .gear, size: 14.5)
                         .foregroundStyle(model.pane == .settings ? VaporTheme.ink : VaporTheme.inkMuted)
@@ -302,9 +295,12 @@ struct MainSidebarView: View {
     /// Accounts in one line while connected; otherwise what the connection is doing. A
     /// daemon that stopped answering requests in time is named here, since everything
     /// that asks it to do work will be slow.
-    private var footerStatus: String {
-        guard store.isConnected, !store.isDaemonAnsweringSlowly else { return store.connectionSubtitle }
-        return AccountsSummary.line(accounts: store.state.filteredAccounts, mentionsReset: false)
+    private var footerStatus: (full: String, readiness: String) {
+        guard store.isConnected, !store.isDaemonAnsweringSlowly else {
+            let subtitle = store.connectionSubtitle
+            return (subtitle, subtitle)
+        }
+        return AccountsSummary.lines(accounts: store.state.filteredAccounts, mentionsReset: false)
     }
 }
 
@@ -393,6 +389,10 @@ enum SessionActions {
             store.showNotice(VaporNotice(tone: .warning, message: "Finish editing your current prompt before reusing this one."))
             return
         }
+        model.request(.reuse(task), store: store)
+    }
+
+    static func reusePrompt(_ task: TaskRecord, store: PoolStore, model: MainWindowModel) {
         let known = store.state.filteredProjects.contains(where: { $0.name == task.project })
         let replacement = ComposerPrompt.aimed(task.prompt, at: known ? task.project : nil)
         if !store.dispatchPrompt.utf8.elementsEqual(replacement.utf8) || !store.composerAttachments.isEmpty {

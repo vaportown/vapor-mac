@@ -45,12 +45,12 @@ extension SnapshotRenderer {
             }),
             ("76-grid-archive.png", wide, {
                 let s = store(twelve, marks: twelveMarks)
-                return makeMainWindow(store: s) { model, _ in model.toggleArchive() }
+                return makeMainWindow(store: s) { model, _ in model.request(.archive, store: s) }
             }),
             ("77-grid-archive-menu.png", wide, {
                 let s = store(twelve, marks: twelveMarks)
                 return makeMainWindow(store: s) { model, coordinator in
-                    model.toggleArchive()
+                    model.request(.archive, store: s)
                     guard let task = model.layout(s).archived.first else { return }
                     coordinator.open(id: "main.session.\(task.hostIdentity)", anchorRect: CGRect(x: 160, y: 150, width: 1, height: 1),
                                      minWidth: 180, items: GridMenu.items(task: task, store: s, model: model, section: .archived))

@@ -264,6 +264,7 @@ struct QueuedDispatchRow: View {
     /// Drawn as a grid cell: the row fills the cell and takes its shape and rim.
     var isCell = false
     var isSelected = false
+    let onEditDraft: () -> Void
     /// A click on the row. Nil leaves the row unclickable.
     var onSelect: (() -> Void)?
     @State private var isHovering = false
@@ -386,7 +387,7 @@ struct QueuedDispatchRow: View {
                 case .checkLaunch:
                     Task { await store.retryDispatch(pending) }
                 case .editDraft:
-                    if store.editFailedDispatch(pending.id), isCell { store.openMainWindow(pane: .newSession) }
+                    onEditDraft()
                 default:
                     onSelect?()
                 }

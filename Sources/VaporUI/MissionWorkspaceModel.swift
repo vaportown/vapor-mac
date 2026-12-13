@@ -39,6 +39,11 @@ final class MissionWorkspaceModel {
             else if draft.workClass != oldValue.workClass { preview = nil }
         }
     }
+    private var editorOrigin: MissionDraft?
+    var hasUnsentInput: Bool {
+        (screen == .editor && draft != editorOrigin) || !answer.isEmpty
+            || !eventId.isEmpty || !notes.isEmpty || !grant.isEmpty
+    }
     private(set) var listCursor: String?
     private(set) var passCursor: String?
     private(set) var nextList: String?
@@ -229,6 +234,7 @@ final class MissionWorkspaceModel {
         clearInteraction()
         current = record
         draft = MissionDraft(record: record, seed: seed, project: project)
+        editorOrigin = draft
         screen = .editor
         alert = nil
     }
@@ -336,7 +342,7 @@ final class MissionWorkspaceModel {
     }
 }
 
-struct MissionDraft {
+struct MissionDraft: Equatable {
     var title: String
     var instructions: String
     var project: String

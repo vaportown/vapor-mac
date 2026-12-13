@@ -422,7 +422,7 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(model.layout(store).pinned.map(\.id), [last.id])
         store.marks.archive(last)
         XCTAssertTrue(model.layout(store).pinned.isEmpty)
-        model.toggleArchive()
+        model.request(.archive, store: store)
         XCTAssertEqual(model.layout(store).archived.map(\.id), [last.id])
         store.state.tasks.removeAll()
         XCTAssertTrue(model.layout(store).isEmpty)

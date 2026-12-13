@@ -138,7 +138,7 @@ struct SessionGridView: View {
                     }
                     VaporMissionCell(mission, host: host, density: density, selected: model.pane == .mission(mission.gridKey),
                                      pinned: grid.isPinned(mission.gridKey), managerModel: manager?.model, needsYou: manager?.needsYou == true) {
-                        model.selectMission(mission.gridKey)
+                        model.request(.pane(.mission(mission.gridKey)), store: store)
                     }
                     .draggable(MissionGridDrag(window: actionScope, subject: mission.gridKey.subject))
                     .dropDestination(for: MissionGridDrag.self) { dragged, _ in
@@ -346,7 +346,8 @@ struct SessionGridView: View {
                             QueuedDispatchRow(pending: pending, store: store, verticalPadding: 8,
                                               metaLines: Self.pendingLines(density), isCell: true,
                                               isSelected: model.pane == .sessions && model.pendingSelection == pending.id,
-                                              onSelect: { model.selectPending(pending.id, pushCompactDetail: model.compactLayout) })
+                                              onEditDraft: { model.request(.editFailed(pending), store: store) },
+                                              onSelect: { model.request(.row(.pending(pending), fromMenu: false, reveal: false), store: store) })
                                 .frame(width: size.width, height: size.height, alignment: .topLeading)
                                 // Like a session's cell, so an arrow key that lands here scrolls it into view.
                                 .background(
@@ -405,7 +406,7 @@ struct SessionGridView: View {
                 .foregroundStyle(VaporTheme.inkMuted)
                 .fixedSize(horizontal: false, vertical: true)
             if !filtering, !model.showsArchive, !store.state.filteredTasks.isEmpty {
-                Button("Show archived") { model.toggleArchive() }
+                Button("Show archived") { model.request(.archive, store: store) }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     .help(VaporShortcut.showArchived.labelling("Show archived"))
             }
@@ -904,7 +905,7 @@ enum GridMenu {
 
     static func open(_ task: TaskRecord, store: PoolStore, model: MainWindowModel, reveal: Bool = false) {
         guard isCurrent(task, store: store, model: model) else { return }
-        model.select(task.hostIdentity, store: store, reveal: reveal, pushCompactDetail: model.compactLayout)
+        model.request(.row(.session(task), fromMenu: false, reveal: reveal), store: store)
     }
 
     static func perform(_ control: TaskRowControl, task: TaskRecord, store: PoolStore, model: MainWindowModel) {

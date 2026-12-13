@@ -776,7 +776,7 @@
         },
         {
           "action": "Shrink the main window to its minimum size and open the timed-out prompt.",
-          "expect": "The detail replaces the list with a Sessions back button and the prompt's first line. The error, the paragraph, and the five buttons wrap inside the width; the prompt scrolls below them.",
+          "expect": "The header shows Back and the first line of the prompt. Back returns to sessions. The error, the paragraph, and the five buttons fit the window. The prompt scrolls below them.",
           "image": "91-dispatch-narrow-detail.png"
         }
       ],

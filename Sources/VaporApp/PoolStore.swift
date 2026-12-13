@@ -256,6 +256,7 @@ final class PoolStore {
     // MARK: - Vapor Cloud Relay (`vapor.town`) State
     var useCloudRelay: Bool {
         didSet {
+            if oldValue != useCloudRelay { connectionGeneration &+= 1 }
             if !hasDaemonURLEnvOverride {
                 UserDefaults.standard.set(useCloudRelay, forKey: Self.useCloudRelayKey)
             }
@@ -264,11 +265,17 @@ final class PoolStore {
     }
     var cloudRelayURLString: String {
         didSet {
+            if oldValue != cloudRelayURLString { connectionGeneration &+= 1 }
             UserDefaults.standard.set(cloudRelayURLString, forKey: Self.cloudRelayURLKey)
             refreshDraftScope()
         }
     }
-    var cloudToken: String? { didSet { refreshDraftScope() } }
+    var cloudToken: String? {
+        didSet {
+            if oldValue != cloudToken { connectionGeneration &+= 1 }
+            refreshDraftScope()
+        }
+    }
     var cloudBilling: CloudBillingStatus?
     @ObservationIgnored private var awaitingPortalReturn = false
     var cloudAuthSession: DeviceAuthStartResponse?
@@ -282,8 +289,20 @@ final class PoolStore {
         return !cloudToken.isEmpty
     }
 
+    /// Only the send that started during this visit can return the menu to Sessions.
+    @ObservationIgnored private var menuHistoryVisit: UInt64 = 0
+    var browsingPromptHistory = false {
+        didSet { if !browsingPromptHistory { menuHistoryVisit &+= 1 } }
+    }
+
+    func browsePromptHistory() {
+        menuHistoryVisit &+= 1
+        browsingPromptHistory = true
+    }
+
     var isPopoverOpen = false {
         didSet {
+            if !isPopoverOpen { browsingPromptHistory = false }
             NotificationManager.shared.isPopoverOpen = isPopoverOpen
             surfaceVisibilityChanged(opened: isPopoverOpen)
         }
@@ -427,6 +446,7 @@ final class PoolStore {
 
     var daemonURLString: String {
         didSet {
+            if oldValue != daemonURLString { connectionGeneration &+= 1 }
             refreshDraftScope()
             if !hasDaemonURLEnvOverride {
                 UserDefaults.standard.set(daemonURLString, forKey: Self.daemonURLKey)
@@ -451,6 +471,8 @@ final class PoolStore {
     var onBadgeChange: (@MainActor (PoolBadgeState) -> Void)?
     /// Opens the main window, optionally on a pane or on one session. Set by the app.
     @ObservationIgnored var onOpenMainWindow: (@MainActor (MainPane?, String?) -> Void)?
+    /// Commands that may require a confirmation in the main window.
+    @ObservationIgnored var onNavigate: (@MainActor (MainWindowModel.Navigation.Destination) -> Void)?
     /// Opens the welcome window, from Settings.
     @ObservationIgnored var onShowOnboarding: (@MainActor () -> Void)?
 
@@ -479,7 +501,10 @@ final class PoolStore {
     @ObservationIgnored var archivingSessions = Set<String>()
     @ObservationIgnored var connectionModeOverride: RelayConnectionMode? {
         didSet {
-            if oldValue != connectionModeOverride { focusRequests &+= 1 }
+            if oldValue != connectionModeOverride {
+                focusRequests &+= 1
+                connectionGeneration &+= 1
+            }
             refreshDraftScope()
         }
     }
@@ -716,6 +741,7 @@ final class PoolStore {
     }
 
     private func refreshDraftScope() {
+        menuHistoryVisit &+= 1
         summaries.update(store: self)
         reconcileCompletionAlerts()
         let mode = connectionMode
@@ -954,6 +980,7 @@ final class PoolStore {
 
     func reconnect(preservingNotice: Bool = false) {
         focusRequests &+= 1
+        connectionGeneration &+= 1
         if !preservingNotice {
             dismissNotice()
         }
@@ -995,9 +1022,16 @@ final class PoolStore {
         start()
     }
 
+    func canSelectHost(_ id: String?) -> Bool {
+        guard let id else { return true }
+        return state.hosts.filter { SessionIdentity.same($0.hostId, id) }.count == 1
+    }
+
     func selectHost(_ hostId: String?) {
         if !SessionIdentity.same(state.selectedHostId, hostId) {
+            connectionGeneration &+= 1
             focusRequests &+= 1
+            menuHistoryVisit &+= 1
             draftScopeRevision &+= 1
         }
         PoolReducer.selectHost(state: &state, hostId: hostId)
@@ -1513,16 +1547,11 @@ final class PoolStore {
         TelemetryController.shared.record(.featureUsed(.dispatch))
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
         if explainMissingRexIfNeeded() { return }
-        let draftOwner = currentDraft
-        let originalMode = connectionMode
-        let scope = draftScopeRevision
-        let choice = providerChoiceRevision
-        let revision = draftOwner.revision
+        let revision = currentDraft.revision
         guard submittingDraftRevisions.insert(revision).inserted else { return }
         defer { submittingDraftRevisions.remove(revision) }
         let prompt = ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments)
         let target = sendTarget
-        let preference = modelPreference
         let pending = PendingDispatch(
             prompt: prompt,
             composerText: dispatchPrompt,
@@ -1536,23 +1565,61 @@ final class PoolStore {
             knownSessions: listedSessions(withPrompt: prompt),
             createdAtSecs: UInt64(Date().timeIntervalSince1970)
         )
-        pendingDispatches.enqueue(pending)
-        guard await dispatchFile.containsSavedRow(pending) else {
-            pendingDispatches.remove(pending.id)
-            errorMessage = "Vapor could not save your prompt for sending. It remains in the composer."
-            return
-        }
-        // A provider choice can change while the queue is saving, even without a text edit.
-        let consumed = draftOwner.consume(revision: revision)
-        let submittedChoice = consumed && currentDraft === draftOwner && providerChoiceRevision == choice
-            && selectedProvider == target.provider && modelPreference == preference
-        if submittedChoice { selectedProvider = nil }
-        guard connectionMode == originalMode else {
+        let save = enqueueForSending(pending)
+        guard let saved = await finishSaving(save) else { return }
+        guard connectionMode == save.mode else {
             pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
             return
         }
         recorder.record(level: .info, event: "dispatch_queued", detail: "row=\(pending.id)")
-        await send(pending, mayRestoreDraft: submittedChoice && draftScopeRevision == scope)
+        await send(pending, mayRestoreDraft: saved.mayRestoreDraft)
+    }
+
+    struct QueuedDraft {
+        fileprivate let pending: PendingDispatch
+        fileprivate let owner: CurrentPromptDraft
+        fileprivate let revision: UInt64
+        fileprivate let mode: RelayConnectionMode
+        fileprivate let menuVisit: UInt64
+        fileprivate let scope: UInt64
+        fileprivate let choice: UInt64
+        fileprivate let preference: SessionModelPreference
+    }
+
+    struct SavedDraft {
+        let mayRestoreDraft: Bool
+    }
+
+    func enqueueForSending(_ pending: PendingDispatch) -> QueuedDraft {
+        let save = QueuedDraft(pending: pending, owner: currentDraft, revision: currentDraft.revision,
+                               mode: connectionMode, menuVisit: menuHistoryVisit, scope: draftScopeRevision,
+                               choice: providerChoiceRevision, preference: modelPreference)
+        pendingDispatches.enqueue(pending)
+        return save
+    }
+
+    func finishSaving(_ save: QueuedDraft) async -> SavedDraft? {
+        let pending = save.pending
+        guard await dispatchFile.containsSavedRow(pending) else {
+            pendingDispatches.remove(pending.id)
+            errorMessage = "Vapor could not save your prompt for sending. It remains in the composer."
+            return nil
+        }
+        // Saving a prompt can overlap an edit, another provider choice, or a
+        // return to the same Mac. Only consume the draft we captured.
+        let consumed = !save.owner.hasMarkedText && save.owner.consume(revision: save.revision)
+            && currentDraft === save.owner
+        let submittedChoice = consumed && providerChoiceRevision == save.choice
+            && selectedProvider == pending.provider && modelPreference == save.preference
+        if submittedChoice { selectedProvider = nil }
+        if consumed {
+            if browsingPromptHistory, menuHistoryVisit == save.menuVisit, composerIsIdle,
+               connectionMode == save.mode, SessionIdentity.same(dispatchHost, pending.hostId),
+               visiblePendingDispatches.contains(where: { $0.id == pending.id }) {
+                browsingPromptHistory = false
+            }
+        }
+        return SavedDraft(mayRestoreDraft: submittedChoice && draftScopeRevision == save.scope)
     }
 
     /// A button for one attempt must never act on a different attempt. A row
@@ -1577,6 +1644,16 @@ final class PoolStore {
 
     var canFollowDispatchedSession: Bool {
         composerIsIdle && pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).isEmpty
+    }
+
+    @discardableResult
+    func editFailedDispatch(ifCurrent attempt: PendingDispatch) -> Bool {
+        guard let row = visiblePendingDispatches.first(where: { SessionIdentity.same($0.id, attempt.id) }),
+              row == attempt, SessionIdentity.same(row.connection, attempt.connection),
+              SessionIdentity.same(row.hostId, attempt.hostId),
+              row.prompt.utf8.elementsEqual(attempt.prompt.utf8),
+              row.composerText.utf8.elementsEqual(attempt.composerText.utf8) else { return false }
+        return editFailedDispatch(row.id)
     }
 
     /// Moves a failed prompt back into the empty composer and takes its row off the list.
@@ -2474,7 +2551,7 @@ final class PoolStore {
         return "\(account.provider.displayName) \(accountTitle(account))"
     }
 
-    struct ResetSelection {
+    struct HarnessSelection {
         let target: AccountActionTarget
         let peer: AccountActionTarget?
 
@@ -2487,34 +2564,48 @@ final class PoolStore {
         }
     }
 
+    /// A reply for the previous connection can arrive after the person switches back.
+    /// An automatic socket retry during a local reset repair keeps the same connection.
+    @ObservationIgnored private(set) var connectionGeneration: UInt64 = 0
+
+    func harnessReplyCheck(_ selection: HarnessSelection?) -> @MainActor () -> Bool {
+        let generation = connectionGeneration
+        let mode = connectionMode
+        return { [weak self] in
+            guard let self, !Task.isCancelled, self.connectionGeneration == generation,
+                  self.connectionMode == mode else { return false }
+            return selection?.current(in: self.state, mode: mode) ?? true
+        }
+    }
+
     func claimReset(_ target: AccountActionTarget, via peer: AccountActionTarget? = nil) async {
-        let selection = ResetSelection(target: target, peer: peer)
+        let selection = HarnessSelection(target: target, peer: peer)
         await claimReset(accountId: target.row.id, hostId: (peer ?? target).hostID, selection: selection)
     }
 
-    func claimReset(accountId: String, hostId: String? = nil, selection: ResetSelection? = nil) async {
-        guard !Task.isCancelled, selection?.current(in: state, mode: connectionMode) != false else { return }
+    func claimReset(accountId: String, hostId: String? = nil, selection: HarnessSelection? = nil) async {
+        let isCurrent = harnessReplyCheck(selection)
+        guard isCurrent() else { return }
         let start = Date()
         let targetHostId = hostId ?? state.selectedHostId
         let targetClient = client
         let browserHostId = targetHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
         let browserAccount = localBrowserAccount(id: accountId, hostId: browserHostId)
-        await performBusyAction(eventName: "claim_reset", failure: "Couldn't claim the reset") { [self] in
+        await performBusyAction(eventName: "claim_reset", failure: "Couldn't claim the reset", isCurrent: isCurrent) { [self] in
             var resp = try await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person)
+            guard isCurrent() else { return }
             guard SessionIdentity.same(resp.accountId, accountId) else { throw VaporClientError.invalidResponse }
 
             // Repair only the daemon that owns this captured local target.
-            if self.connectionMode == targetClient.mode, self.canManageLocalAccount(hostId: targetHostId),
-               !Task.isCancelled, selection?.current(in: self.state, mode: self.connectionMode) != false,
+            if self.canManageLocalAccount(hostId: targetHostId),
                (LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason)
                 || (resp.status == "unavailable" && LocalPluginDiscovery.inspectManifest(
                     atPath: LocalPluginDiscovery.claudeResetManifestPath(homeDir: NSHomeDirectory())).needsRepair)) {
                 _ = self.ensureBuiltInPluginsConfigured()
                 let status = await self.restartResetDaemon()
-                if status == 0 {
+                if status == 0, isCurrent() {
                     try? await Task.sleep(for: .milliseconds(1200))
-                    if self.connectionMode == targetClient.mode, self.canManageLocalAccount(hostId: targetHostId),
-                       !Task.isCancelled, selection?.current(in: self.state, mode: self.connectionMode) != false,
+                    if isCurrent(), self.canManageLocalAccount(hostId: targetHostId),
                        let retry = try? await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person) {
                         guard SessionIdentity.same(retry.accountId, accountId) else { throw VaporClientError.invalidResponse }
                         resp = retry
@@ -2522,14 +2613,13 @@ final class PoolStore {
                 }
             }
 
+            guard isCurrent() else { return }
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             self.recorder.record(level: .info, event: "claim_reset",
                 detail: "account=\(accountId) status=\(resp.status)", ms: elapsedMs)
-            guard self.connectionMode == targetClient.mode, !Task.isCancelled,
-                  selection?.current(in: self.state, mode: self.connectionMode) != false else { return }
             let retry = VaporNoticeAction(label: "Retry") { [weak self] in
                 Task {
-                    guard let self, self.connectionMode == targetClient.mode else { return }
+                    guard let self, isCurrent() else { return }
                     await self.claimReset(accountId: accountId, hostId: targetHostId, selection: selection)
                 }
             }
@@ -2540,7 +2630,7 @@ final class PoolStore {
                     let delaySecs: Double = resp.status == "submitted" ? 2.5 : 0.2
                     Task { @MainActor [weak self] in
                         try? await Task.sleep(for: .seconds(delaySecs))
-                        guard let self, self.connectionMode == targetClient.mode else { return }
+                        guard let self, isCurrent() else { return }
                         await self.syncUsage(userInitiated: false, hostId: nil)
                     }
                 }
@@ -2551,8 +2641,7 @@ final class PoolStore {
                 self.showNotice(VaporNotice(tone: .warning,
                     message: "Sign in to Claude in Vapor Browser, then retry.",
                     primaryAction: VaporNoticeAction(label: "Open Sign-In") { [weak self] in
-                        guard let self, self.connectionMode == targetClient.mode,
-                              selection?.current(in: self.state, mode: self.connectionMode) != false else { return }
+                        guard let self, isCurrent() else { return }
                         self.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
                     }, secondaryAction: retry))
             } else if LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason),
@@ -2560,10 +2649,10 @@ final class PoolStore {
                 self.showNotice(VaporNotice(tone: .warning,
                     message: "Restart vapord so it loads the built-in Claude Reset plugin.",
                     primaryAction: VaporNoticeAction(label: "Start Daemon") { [weak self] in
-                        guard let self, self.connectionMode == targetClient.mode,
-                              self.canManageLocalAccount(hostId: targetHostId),
-                              selection?.current(in: self.state, mode: self.connectionMode) != false else { return }
-                        Task { await self.startLocalDaemon() }
+                        Task {
+                            guard let self, isCurrent(), self.canManageLocalAccount(hostId: targetHostId) else { return }
+                            await self.startLocalDaemon()
+                        }
                     }, secondaryAction: retry))
             } else {
                 let claimURL = resp.claimUrl.flatMap { raw -> URL? in
@@ -2575,7 +2664,10 @@ final class PoolStore {
                     message: resp.reason.flatMap { $0.isEmpty ? nil : $0 }
                         ?? "Reset could not be claimed (\(resp.status)).",
                     primaryAction: claimURL.map { url in
-                        VaporNoticeAction(label: "Open Claude Usage") { NSWorkspace.shared.open(url) }
+                        VaporNoticeAction(label: "Open Claude Usage") {
+                            guard isCurrent() else { return }
+                            NSWorkspace.shared.open(url)
+                        }
                     }, secondaryAction: retry))
             }
         }
@@ -2690,32 +2782,35 @@ final class PoolStore {
     func updateRouting(_ target: AccountActionTarget, hold: Bool) async {
         guard !Task.isCancelled, let current = target.current(in: state, mode: connectionMode),
               current.readiness.isHeld != hold else { return }
-        if hold { await holdAccount(id: current.id, hostId: target.hostID) }
-        else { await unholdAccount(id: current.id, hostId: target.hostID) }
+        let selection = HarnessSelection(target: target, peer: nil)
+        if hold { await holdAccount(id: current.id, hostId: target.hostID, selection: selection) }
+        else { await unholdAccount(id: current.id, hostId: target.hostID, selection: selection) }
     }
 
-    func holdAccount(id: String, reason: String? = "Held from Vapor menu bar", hostId: String? = nil) async {
-        await performBusyAction(failure: "Couldn't pause routing to this harness") {
+    func holdAccount(id: String, reason: String? = "Held from Vapor menu bar", hostId: String? = nil,
+                     selection: HarnessSelection? = nil) async {
+        await performBusyAction(failure: "Couldn't pause routing to this harness", isCurrent: harnessReplyCheck(selection)) {
             try await self.client.holdAccount(id: id, reason: reason, hostId: hostId ?? self.state.selectedHostId)
         }
     }
 
-    func unholdAccount(id: String, hostId: String? = nil) async {
-        await performBusyAction(failure: "Couldn't resume routing to this harness") {
+    func unholdAccount(id: String, hostId: String? = nil, selection: HarnessSelection? = nil) async {
+        await performBusyAction(failure: "Couldn't resume routing to this harness", isCurrent: harnessReplyCheck(selection)) {
             try await self.client.unholdAccount(id: id, hostId: hostId ?? self.state.selectedHostId)
         }
     }
 
     /// Returns active session count when `vapord` replies with `409 Conflict`, or `nil` on success.
     func removeAccount(_ target: AccountActionTarget, force: Bool = false) async -> UInt32? {
-        guard !Task.isCancelled, let current = target.current(in: state, mode: connectionMode) else { return nil }
+        let isCurrent = harnessReplyCheck(.init(target: target, peer: nil))
+        guard isCurrent() else { return nil }
         beginBusy()
         defer { endBusy() }
 
         do {
-            _ = try await client.removeAccount(id: current.id, force: force, hostId: target.hostID)
+            _ = try await client.removeAccount(id: target.row.id, force: force, hostId: target.hostID)
             return nil
-        } catch where Task.isCancelled || target.current(in: state, mode: connectionMode) == nil {
+        } catch where !isCurrent() {
             return nil
         } catch VaporClientError.conflict(let activeSessions) {
             return activeSessions
@@ -2730,18 +2825,29 @@ final class PoolStore {
     }
 
     func addAccount(record: AccountRecord) async -> Bool {
+        guard !Task.isCancelled else { return false }
         guard connectionMode.isLocalLoopback else {
             errorMessage = "Add harnesses on the Mac that owns them."
             return false
         }
+        // A new harness has no row to recheck. A reused local endpoint can report another Mac.
+        let sameConnection = harnessReplyCheck(nil)
+        let host = state.hosts.first?.hostId
+        @MainActor func isCurrent() -> Bool {
+            sameConnection() && state.hosts.count <= 1 && SessionIdentity.same(host, state.hosts.first?.hostId)
+        }
+        guard isCurrent() else { return false }
         let targetClient = client
         beginBusy()
         defer { endBusy() }
 
         do {
             try await targetClient.addAccount(record)
+            guard isCurrent() else { return false }
             try? await targetClient.probeNow()
-            return true
+            return isCurrent()
+        } catch where !isCurrent() {
+            return false
         } catch VaporClientError.subscriptionRequired(let upgradeURL, let message) {
             PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
             errorMessage = message ?? VaporClientError.subscriptionRequired(upgradeURL: upgradeURL, message: message).localizedDescription
@@ -3163,12 +3269,16 @@ final class PoolStore {
     private func performBusyAction(
         eventName: String? = nil,
         failure: String? = nil,
+        isCurrent: @MainActor () -> Bool = { true },
         _ work: @escaping () async throws -> Void
     ) async {
+        guard isCurrent() else { return }
         beginBusy()
         defer { endBusy() }
         do {
             try await work()
+        } catch where !isCurrent() {
+            return
         } catch VaporClientError.subscriptionRequired(let upgradeURL, let message) {
             PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
             errorMessage = message ?? VaporClientError.subscriptionRequired(upgradeURL: upgradeURL, message: message).localizedDescription

@@ -6,6 +6,55 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+/// The exit choice has its own row. It never covers the edited text.
+struct MissionNavigationPrompt: ViewModifier {
+    let store: PoolStore
+    let model: MainWindowModel
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            content
+                .disabled(model.pendingNavigation != nil)
+                .accessibilityHidden(model.pendingNavigation != nil)
+                .onPreferenceChange(VaporMissionHasInput.self) { model.hasMissionInput = $0 }
+            if let navigation = model.pendingNavigation {
+                VaporHairline()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { message.fixedSize(); Spacer(minLength: 0); actions(navigation) }
+                    VStack(alignment: .leading, spacing: 8) { message; actions(navigation) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, VaporTheme.horizontalMargin)
+                .padding(.vertical, 10)
+                .background(VaporTheme.warn.opacity(0.10))
+                .accessibilityElement(children: .contain)
+            }
+        }
+    }
+
+    private var message: some View {
+        Text("Leave this Mission and discard unsaved edits?")
+            .font(VaporFont.regular(12))
+            .foregroundStyle(VaporTheme.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func actions(_ navigation: MainWindowModel.Navigation) -> some View {
+        HStack(spacing: 8) {
+            Button("Keep editing") {
+                if model.pendingNavigation?.id == navigation.id { model.pendingNavigation = nil }
+            }
+            .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("vapor.mission.keepEditing")
+            Button("Discard edits") { model.leaveMission(navigation, store: store) }
+                .buttonStyle(VaporActionButtonStyle(variant: .destructive))
+                .accessibilityIdentifier("vapor.mission.discardEdits")
+        }
+        .fixedSize()
+    }
+}
+
 /// The main window: the session grid, with the session panel (or another pane) on the right
 /// when one is open (`Regular >= 620pt`), or a single-column stack (`Compact < 620pt == iOS`).
 struct MainWindowView: View {
@@ -49,7 +98,7 @@ struct MainWindowView: View {
                 if model.showsMissions {
                     VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
                                           projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired, allowFieldReads: store.allowConnections,
-                                          seed: model.missionSeed, close: { model.showsMissions = false; model.missionSeed = nil }) { task in
+                                          seed: model.missionSeed, close: { model.request(.closeMissions, store: store) }) { task in
                         Task { await store.focusTask(task) }
                     }.padding(.top, model.titlebarHeight)
                         .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
@@ -64,11 +113,11 @@ struct MainWindowView: View {
                         model.showsSessionHistory = false
                     }.padding(.top, model.titlebarHeight)
                         .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
-                } else if viewport == .compact {
+                } else if viewport == .compact && !model.isMissionPane {
                     compactLayout
                         .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: store.state.filteredTasks, width: Float(geo.size.width)))
                 } else {
-                    regularLayout(width: geo.size.width)
+                    regularLayout(width: geo.size.width, compactMission: viewport == .compact)
                 }
 
                 VaporMenuOverlayHost(coordinator: overlayCoordinator)
@@ -80,6 +129,7 @@ struct MainWindowView: View {
             .onAppear { model.compactLayout = viewport == .compact }
             .onChange(of: viewport == .compact) { _, compact in model.compactLayout = compact }
         }
+        .modifier(MissionNavigationPrompt(store: store, model: model))
         .publicWorkflowNavigation()
         .coordinateSpace(name: "vaporPanel")
         .frame(
@@ -106,7 +156,7 @@ struct MainWindowView: View {
         .onChange(of: model.filter) { _, _ in
             model.syncSelection(store)
         }
-        .onChange(of: store.pendingDispatches.pending.map(\.id)) { _, _ in
+        .onChange(of: store.visiblePendingDispatches.map(\.id)) { _, _ in
             model.syncSelection(store)
         }
         .onChange(of: store.lastDispatch) { _, _ in
@@ -140,9 +190,11 @@ struct MainWindowView: View {
                                            minimumGrid: Double(MainWindowMetrics.sidebarWidth)))
     }
 
-    private func regularLayout(width: CGFloat) -> some View {
+    /// Keep the Mission editor at the same position in the SwiftUI tree
+    /// across the breakpoint. Only the sidebar, title, and footer change.
+    private func regularLayout(width: CGFloat, compactMission: Bool) -> some View {
         let panel = showsPanel
-        let expanded = store.expandedPrompt && model.pane == .newSession
+        let expanded = compactMission || (store.expandedPrompt && model.pane == .newSession)
         let grid = expanded ? 0 : gridWidth(width)
         return HStack(spacing: 0) {
             if !expanded {
@@ -165,12 +217,12 @@ struct MainWindowView: View {
                 }
 
                 VStack(spacing: 0) {
-                    detailStrip
+                    if compactMission { compactTopStrip } else { detailStrip }
                     VaporHairline(subtle: true)
                     banners
                     detail
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    hintBar
+                    if compactMission { compactModeBar } else { hintBar }
                 }
                 .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: store.state.filteredTasks, width: Float(width - grid)))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -187,7 +239,7 @@ struct MainWindowView: View {
 
     private var showsCompactSessionListRoot: Bool {
         model.pane == .sessions && !model.compactShowsDetail && !keepsRecordingEditor
-            && !(store.isConnected && store.state.filteredTasks.isEmpty && !hasMissionRows)
+            && !model.showsInitialComposer(store, compact: true)
     }
 
     private var compactLayout: some View {
@@ -213,24 +265,23 @@ struct MainWindowView: View {
         .background(VaporTheme.panelBg)
     }
 
+    // spec[impl ui.button.group-label]
     private var compactTopStrip: some View {
         HStack(spacing: 8) {
             Spacer(minLength: max(0, model.windowButtonsInset - 8))
 
             if model.compactShowsDetail || model.pane == .newSession {
                 Button {
-                    model.closePending()
-                    model.compactShowsDetail = false
-                    model.pane = .sessions
+                    model.request(.list(clearSelection: false), store: store)
                 } label: {
                     HStack(spacing: 4) {
                         VaporGlyphIcon(glyph: .chevronLeft, size: 12)
-                        Text("Sessions")
+                        Text("Back")
                             .font(VaporFont.regular(11.5))
                     }
                     .foregroundStyle(VaporTheme.inkMuted)
                     .padding(.horizontal, 7)
-                    .frame(height: 24)
+                    .frame(height: 26)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(VaporTheme.fieldBg)
@@ -241,6 +292,9 @@ struct MainWindowView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
+                .help("Back to sessions")
+                .accessibilityLabel("Back to sessions")
                 .accessibilityIdentifier("vapor.compact.back")
             }
 
@@ -249,35 +303,47 @@ struct MainWindowView: View {
                 stripTitle("Mission")
                 Spacer(minLength: 4)
             case .sessions:
+                // The panel follows the arrows after they rest. Its title and
+                // Rex action must describe the session on screen throughout.
+                let displayed = store.isConnected && model.compactShowsDetail ? model.panelTask(store) : nil
                 if model.compactShowsDetail, let pending = model.panelPending(store) {
                     Text(pending.title)
                         .font(VaporFont.regular(12.5))
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                } else if store.isConnected, model.compactShowsDetail, let task = model.selectedTask(store) {
-                    Text(verbatim: store.display(task).title)
-                        .summaryRow(task)
-                        .summaryDocument(store)
-                        .privacySensitive()
+                } else if let task = displayed {
+                    let title = Text(verbatim: store.display(task).title)
                         .font(VaporFont.regular(12.5))
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if !task.project.isEmpty {
-                        VaporProjectChip(name: task.project, slot: store.marks.slot(for: task.project), maxWidth: 100)
+                    // The full project name is also in Details.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            title
+                            if !task.project.isEmpty {
+                                VaporProjectChip(name: task.project, slot: store.marks.slot(for: task.project), maxWidth: 100)
+                            }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        title
                     }
+                    .summaryRow(task)
+                    .summaryDocument(store)
+                    .privacySensitive()
                 } else {
                     stripTitle(showsComposerInSessions ? "New session" : "Sessions")
                 }
                 Spacer(minLength: 4)
-                if store.isConnected, model.compactShowsDetail, let task = model.selectedTask(store),
-                   SessionActions.canOpenInRex(task)
-                {
+                if let task = displayed, SessionActions.canOpenInRex(task) {
                     Button("Rex") {
                         Task { await store.focusTask(task) }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                    .fixedSize()
+                    .accessibilityLabel("Open in Rex")
+                    .accessibilityIdentifier("vapor.compact.rex")
                 }
             case .newSession:
                 stripTitle("New session")
@@ -314,7 +380,7 @@ struct MainWindowView: View {
                 if store.isConnected {
                     AccountsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true)
                 } else {
-                    DaemonRecoveryView(store: store, onShowSettings: { model.showSettings(.general) })
+                    DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
                 }
             }
             .padding(.horizontal, 12)
@@ -338,14 +404,10 @@ struct MainWindowView: View {
                                   needsYou: store.state.filteredTasks.filter(\.needsYou).count,
                                   questions: store.forumSnapshot.unansweredOwnerQuestions.count) { tab in
             switch tab {
-            case .sessions:
-                model.closePending()
-                model.compactShowsDetail = false
-                model.selection = nil
-                model.pane = .sessions
-            case .pool: model.showPool()
-            case .forum: model.showForum()
-            case .settings: model.showSettings()
+            case .sessions: model.request(.list(clearSelection: true), store: store)
+            case .pool: model.request(.pane(.pool), store: store)
+            case .forum: model.request(.pane(.forum), store: store)
+            case .settings: model.request(.pane(.settings), store: store)
             }
         }
     }
@@ -353,7 +415,7 @@ struct MainWindowView: View {
     // MARK: - Strip above the detail (shares the title bar)
 
     private var showsComposerInSessions: Bool {
-        model.pane == .sessions && store.isConnected && store.state.filteredTasks.isEmpty && !hasMissionRows
+        model.showsInitialComposer(store, compact: model.compactLayout)
     }
 
     private var detailStrip: some View {
@@ -426,8 +488,7 @@ struct MainWindowView: View {
                 VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: key.host,
                                       projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired, allowFieldReads: store.allowConnections,
                                       seed: nil, initialMission: key.id, changed: model.refreshMissions, close: {
-                    model.pane = .sessions
-                    model.compactShowsDetail = false
+                    model.request(.closeMissions, store: store)
                 }) { task in Task { await store.focusTask(task) } }
                 .id(key)
             } else {
@@ -505,7 +566,7 @@ struct MainWindowView: View {
     }
 
     private var offline: some View {
-        DaemonRecoveryView(store: store, onShowSettings: { model.showSettings(.general) })
+        DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
             .frame(maxWidth: 460, alignment: .leading)
             .padding(.horizontal, MainWindowMetrics.detailPadding - VaporTheme.horizontalMargin)
             .padding(.top, 8)
@@ -705,7 +766,7 @@ struct NewSessionView: View {
             }
             Spacer(minLength: 8)
             Button(store.connectionMode.isLocalLoopback ? "Sync harnesses" : "View harnesses") {
-                model.showSettings(.accounts)
+                model.request(.settings(.accounts), store: store)
                 if store.connectionMode.isLocalLoopback {
                     Task { await store.importLocalAccounts() }
                 }

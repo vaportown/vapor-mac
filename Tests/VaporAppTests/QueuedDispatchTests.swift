@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 import VaporMacCore
 import VaporUI
@@ -444,6 +445,128 @@ final class QueuedDispatchTests: XCTestCase {
                        "the failed prompt is kept, not lost behind the new draft")
     }
 
+    // spec[verify writing.send.draft-only]
+    @MainActor
+    func testMenuShowsTheSavedRowAfterRenderingTheQueuedRowWithTheOriginalDraft() async throws {
+        _ = NSApplication.shared
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (store, session) = makeStore(succeeds: false, file: directory.appendingPathComponent("queue"))
+        defer { store.flushPendingDispatches(); session.invalidateAndCancel() }
+        store.dispatchPrompt = ""
+        let frame = NSRect(x: 0, y: 0, width: 320, height: 60)
+        let view = NSHostingView(rootView: Color.clear.modifier(MenuPromptHistoryChanges(store: store)))
+        let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = view
+        func draw() async {
+            for _ in 0..<8 {
+                view.layoutSubtreeIfNeeded()
+                await Task.yield()
+            }
+        }
+        await draw()
+        store.dispatchPrompt = "Check the build"
+        await draw()
+        XCTAssertTrue(store.browsingPromptHistory)
+        let row = menuRow(store, host: "host_this_mac")
+        let save = store.enqueueForSending(row)
+        await draw()
+        XCTAssertEqual(store.visiblePendingDispatches.map(\.id), [row.id])
+        XCTAssertFalse(store.dispatchPrompt.isEmpty)
+        XCTAssertTrue(store.browsingPromptHistory)
+        let saved = await store.finishSaving(save)
+        XCTAssertNotNil(saved)
+        await draw()
+        XCTAssertTrue(store.dispatchPrompt.isEmpty)
+        XCTAssertFalse(store.browsingPromptHistory)
+        store.pendingDispatches.fail(row.id, message: "Offline")
+        await draw()
+        XCTAssertTrue(try XCTUnwrap(store.visiblePendingDispatches.first).isFailed)
+        XCTAssertFalse(store.browsingPromptHistory)
+
+        // Returning to a previous Mac can reveal that same row while reading history.
+        store.selectHost("other")
+        await draw()
+        XCTAssertTrue(store.visiblePendingDispatches.isEmpty)
+        store.browsingPromptHistory = true
+        store.selectHost("host_this_mac")
+        await draw()
+        XCTAssertEqual(store.visiblePendingDispatches.map(\.id), [row.id])
+        XCTAssertTrue(store.browsingPromptHistory)
+    }
+
+    // spec[verify writing.send.draft-only]
+    @MainActor
+    func testSavingLeavesEveryNewProviderChoiceInPlace() async {
+        for provider: ProviderKind in [.codex, .claude] {
+            let (store, session) = makeStore(succeeds: false)
+            defer { session.invalidateAndCancel() }
+            store.selectedProvider = .codex
+            let row = PendingDispatch(prompt: store.dispatchPrompt, composerText: store.dispatchPrompt,
+                                      project: nil, provider: .codex, hostId: "host_this_mac",
+                                      connection: store.connectionMode.connectionKey, createdAtSecs: store.nowSecs)
+            let save = store.enqueueForSending(row)
+            store.selectedProvider = provider
+            let saved = await store.finishSaving(save)
+            XCTAssertEqual(saved?.mayRestoreDraft, false)
+            XCTAssertTrue(store.dispatchPrompt.isEmpty)
+            XCTAssertEqual(store.selectedProvider, provider)
+        }
+    }
+
+    @MainActor
+    private func menuRow(_ store: PoolStore, host: String) -> PendingDispatch {
+        PendingDispatch(prompt: store.dispatchPrompt, composerText: store.dispatchPrompt,
+                        project: nil, provider: nil, hostId: host,
+                        connection: store.connectionMode.connectionKey, createdAtSecs: store.nowSecs)
+    }
+
+    // spec[verify writing.send.draft-only]
+    @MainActor
+    func testSavingCannotCloseANewerDraftHistoryVisitOrAnotherMac() async {
+        enum Change: CaseIterable { case typed, erased, reopened, host }
+        for change in Change.allCases {
+            let (store, session) = makeStore(succeeds: false)
+            defer { session.invalidateAndCancel() }
+            store.selectHost("café")
+            store.browsingPromptHistory = true
+            let save = store.enqueueForSending(menuRow(store, host: "café"))
+            switch change {
+            case .typed: store.dispatchPrompt = "New draft"
+            case .erased: store.dispatchPrompt = ""
+            case .reopened:
+                store.browsingPromptHistory = false
+                store.browsingPromptHistory = true
+            case .host: store.selectHost("cafe\u{301}")
+            }
+            let saved = await store.finishSaving(save)
+            XCTAssertNotNil(saved)
+            XCTAssertEqual(store.dispatchPrompt, change == .typed ? "New draft" : "")
+            XCTAssertTrue(store.browsingPromptHistory, "\(change)")
+        }
+    }
+
+    @MainActor
+    func testMenuRevealsQueuedBeforeTheReplyAndLeavesANewerVisitOpenOnRefusal() async {
+        let (store, session) = makeStore(succeeds: false)
+        defer { QueuedDispatchProtocol.beforeDispatchReply = nil; session.invalidateAndCancel() }
+        store.browsingPromptHistory = true
+        var sawQueued = false
+        QueuedDispatchProtocol.beforeDispatchReply = {
+            sawQueued = true
+            XCTAssertTrue(store.dispatchPrompt.isEmpty)
+            XCTAssertEqual(store.visiblePendingDispatches.first?.phase, .queued)
+            XCTAssertFalse(store.browsingPromptHistory)
+            store.browsingPromptHistory = true
+        }
+        await store.dispatchAndWaitForRefresh()
+        XCTAssertTrue(sawQueued)
+        XCTAssertTrue(store.visiblePendingDispatches.first?.isFailed == true)
+        XCTAssertTrue(store.browsingPromptHistory)
+    }
+
     @MainActor
     func testFailedQueueWriteLeavesTheEditablePromptAndSendsNothing() async throws {
         let obstruction = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -451,7 +574,10 @@ final class QueuedDispatchTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: obstruction) }
         let (store, session) = makeStore(succeeds: true, file: obstruction.appendingPathComponent("queue"))
         defer { session.invalidateAndCancel() }
+        store.browsingPromptHistory = true
         await store.dispatchTask()
+        XCTAssertTrue(store.browsingPromptHistory)
+        XCTAssertEqual(store.notice?.tone, .error)
         XCTAssertEqual(store.dispatchPrompt, "fix the flaky test")
         XCTAssertTrue(store.pendingDispatches.isEmpty)
         XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
