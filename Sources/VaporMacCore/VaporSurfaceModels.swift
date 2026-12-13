@@ -220,6 +220,10 @@ public struct VaporPluginDocument: Equatable, Sendable {
     }
 }
 
+extension VaporSlotId {
+    var drawsSessionAvatar: Bool { self == .sessionRowLeadingVisual || self == .sessionDetailHeaderVisual }
+}
+
 /// Declarative Tier-1 / Tier-3 UI node tree produced by `vapor-app-core` slot presenters and plugins.
 public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
     /// Renders the host surface's native built-in view for this slot (used inside `:around` lenses).
@@ -306,13 +310,18 @@ public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
     /// Older bundled runtimes return a built-in icon around the native mark. Keep the native
     /// identity tile in that slot even when the older runtime names an image from a past title.
     public func sessionVisual(_ slot: VaporSlotId, record: VaporTask) -> Self {
-        guard slot == .sessionRowLeadingVisual || slot == .sessionDetailHeaderVisual else { return self }
+        guard slot.drawsSessionAvatar else { return self }
         let standardSize: Double = slot == .sessionRowLeadingVisual ? 18 : 20
         let status = TaskPresentation.mark(for: record)
         let avatar = Self.sessionAvatar(id: record.id, size: standardSize, status: status)
         switch self {
         case .defaultSlot: return avatar
-        case let .iconTile(sha, size, radius, mark, wraps, glyph, accent, child):
+        case let .iconTile(sha, size, radius, supplied, wraps, glyph, accent, content):
+            // A wire tile around the native slot follows the session. A lens
+            // can also supply a fixed status, or deliberately omit its badge.
+            let followsSession = wraps && supplied == nil && content == .defaultSlot
+            let mark = followsSession ? status : supplied
+            let child = followsSession ? nil : content
             // A custom presenter can use the very same stored image and still supply its
             // own shape, status or colors. Match the composition shipped by the old clients.
             if wraps, child == nil, size == standardSize, radius == standardSize / 4, mark == status {
@@ -330,9 +339,9 @@ public indirect enum VaporViewNode: Codable, Equatable, Hashable, Sendable {
                     #endif
                 }
             }
-            guard let child else { return self }
+            guard followsSession || child != nil else { return self }
             return .iconTile(sha256: sha, sizePt: size, cornerRadiusPt: radius, statusMark: mark, wrapsDefaultSlot: wraps,
-                             fallbackGlyph: glyph, accentHex: accent, child: child.sessionVisual(slot, record: record))
+                             fallbackGlyph: glyph, accentHex: accent, child: child?.sessionVisual(slot, record: record))
         case let .stack(axis, spacing, children):
             return .stack(axis: axis, spacingPt: spacing, children: children.map { $0.sessionVisual(slot, record: record) })
         case .sectionList(let sections):
