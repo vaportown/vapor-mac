@@ -247,7 +247,7 @@ struct AccountsSection: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
 
-                    readinessLabel(account.readiness, usedUp: usedUp, showsText: !hasUsage)
+                    readinessLabel(account, usedUp: usedUp, hasUsage: hasUsage)
 
                     if account.activeSessions > 0 {
                         Text("\(account.activeSessions) active")
@@ -300,17 +300,6 @@ struct AccountsSection: View {
                         .opacity(account.readiness.isHeld ? 0.45 : 1.0)
                         .fixedSize()
                     }
-                } else {
-                    Button(store.isSyncingUsage ? "Syncing…" : "Sync usage") {
-                        Task {
-                            guard target.current(in: store.state, mode: store.connectionMode) != nil else { return }
-                            await store.syncUsage(userInitiated: true, hostId: target.hostID)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .font(VaporFont.regular(10.5))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .disabled(store.isSyncingUsage)
                 }
 
                 VaporMenuTrigger(
@@ -533,49 +522,31 @@ struct AccountsSection: View {
         .accessibilityIdentifier("vapor.account.row.\(account.id)")
     }
 
-    /// Status dot, plus a word when the row has no usage meters to say the same thing.
-    private func readinessLabel(_ readiness: AccountReadiness, usedUp: Bool, showsText: Bool = true) -> some View {
-        var color: Color = switch readiness {
-        case .ready: VaporTheme.ok
-        case .limited: VaporTheme.warn
-        case .held: VaporTheme.inkSubtle
-        case .signedOut: VaporTheme.err
-        case .unknown: VaporTheme.inkSubtle
-        }
-        if usedUp, !readiness.isHeld, readiness != .signedOut { color = VaporTheme.err }
-        let dot = color
-
-        func labelText(_ now: UInt64) -> String? {
-            switch readiness {
-            case .ready:
-                return nil
-            case .limited(let resetsAtSecs, _):
-                if let resetsAtSecs {
-                    return DurationFormatter.formatResetCountdown(resetsAtSecs: resetsAtSecs, nowSecs: now)
-                }
-                return "limited"
-            case .held:
-                return "paused"
-            case .signedOut:
-                return "signed out"
-            case .unknown:
-                return "unverified"
+    /// Status dot, plus a semantic label when needed.
+    private func readinessLabel(_ account: AccountRecord, usedUp: Bool, hasUsage: Bool) -> some View {
+        LiveClock(store: store) { now in
+            let badge = AccountPresentation.readinessBadge(
+                for: account,
+                usedUp: usedUp,
+                hasUsage: hasUsage,
+                now: now
+            )
+            let dot: Color = switch badge.tone {
+            case .ok: VaporTheme.ok
+            case .warn: VaporTheme.warn
+            case .err: VaporTheme.err
+            case .subtle: VaporTheme.inkSubtle
             }
-        }
-
-        return HStack(spacing: 4) {
-            Circle()
-                .fill(dot)
-                .frame(width: 5, height: 5)
-            if showsText || readiness.isHeld || readiness == .signedOut {
-                LiveClock(store: store) { now in
-                    if let text = labelText(now) {
-                        Text(text)
-                            .font(VaporFont.regular(10.5))
-                            .monospacedDigit()
-                            .foregroundStyle(dot)
-                            .lineLimit(1)
-                    }
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(dot)
+                    .frame(width: 5, height: 5)
+                if let text = badge.text {
+                    Text(text)
+                        .font(VaporFont.regular(10.5))
+                        .monospacedDigit()
+                        .foregroundStyle(dot)
+                        .lineLimit(1)
                 }
             }
         }

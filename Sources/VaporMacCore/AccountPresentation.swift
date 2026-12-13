@@ -57,4 +57,78 @@ public enum AccountPresentation {
         let value = ProfileLoginPlan.extractDiscoveredIdentity(profileDir: configDir ?? homeDirectory, provider: .claude)
         return value?.contains("@") == true ? value : nil
     }
+
+    public struct ReadinessBadge: Equatable, Sendable {
+        public enum Tone: Equatable, Sendable {
+            case ok
+            case warn
+            case err
+            case subtle
+        }
+
+        public let tone: Tone
+        public let text: String?
+
+        public init(tone: Tone, text: String?) {
+            self.tone = tone
+            self.text = text
+        }
+    }
+
+    /// Semantic status dot and label for an account row. Distinguishes busy managed
+    /// seats, unavailable local logins, and short session cooldowns from actual quota limits.
+    public static func readinessBadge(
+        for account: AccountRecord,
+        usedUp: Bool,
+        hasUsage: Bool,
+        now: UInt64
+    ) -> ReadinessBadge {
+        switch account.readiness {
+        case .ready:
+            return ReadinessBadge(tone: usedUp ? .err : .ok, text: nil)
+        case .held:
+            return ReadinessBadge(tone: .subtle, text: "paused")
+        case .signedOut:
+            return ReadinessBadge(tone: .err, text: "signed out")
+        case .unknown:
+            return ReadinessBadge(tone: .subtle, text: hasUsage ? nil : "unverified")
+        case .limited(let resetsAtSecs, let reason):
+            if let managed = AccountAvailability.managedReason(for: account) {
+                switch managed {
+                case "busy":
+                    return ReadinessBadge(
+                        tone: .subtle,
+                        text: account.activeSessions > 0 ? nil : "in use"
+                    )
+                case "signed_out":
+                    return ReadinessBadge(tone: .err, text: "signed out")
+                case "qualification_expired":
+                    return ReadinessBadge(tone: .warn, text: "verify")
+                default:
+                    break
+                }
+            }
+            if reason == "Local login unavailable" {
+                return ReadinessBadge(tone: .err, text: "signed out")
+            }
+            if reason == "Usage limit reached in a session", !usedUp {
+                let text: String
+                if let resetsAtSecs, resetsAtSecs > now {
+                    text = "cooldown " + DurationFormatter.formatResetCountdown(resetsAtSecs: resetsAtSecs, nowSecs: now)
+                } else {
+                    text = "cooldown"
+                }
+                return ReadinessBadge(tone: .warn, text: text)
+            }
+            let text: String?
+            if hasUsage {
+                text = nil
+            } else if let resetsAtSecs, resetsAtSecs > now {
+                text = DurationFormatter.formatResetCountdown(resetsAtSecs: resetsAtSecs, nowSecs: now)
+            } else {
+                text = "limited"
+            }
+            return ReadinessBadge(tone: usedUp ? .err : .warn, text: text)
+        }
+    }
 }
