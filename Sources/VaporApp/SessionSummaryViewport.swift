@@ -14,6 +14,12 @@ final class SessionRenderWindow {
     @ObservationIgnored private var coverage = CGRect.zero
     @ObservationIgnored private var heights: [String: CGFloat] = [:]
 
+    private let keyboardNavigation: @MainActor () -> Bool
+
+    init(keyboardNavigation: @escaping @MainActor () -> Bool = { NSApp?.isFullKeyboardAccessEnabled == true }) {
+        self.keyboardNavigation = keyboardNavigation
+    }
+
     private subscript(row id: String) -> CGFloat? { heights[id] }
 
     func placeholder(_ id: String) -> CGFloat? {
@@ -22,7 +28,18 @@ final class SessionRenderWindow {
     }
 
     func update(frames: [String: CGRect], clip: CGRect, changed: Bool) {
-        guard !clip.isEmpty, changed || !coverage.contains(clip) else { return }
+        guard !clip.isEmpty else { return }
+        // Keyboard navigation is independent of VoiceOver and Switch Control.
+        // AppKit does not publish changes to this setting through KVO. Read it
+        // when the window regains focus and when its visible area changes.
+        if keyboardNavigation() {
+            coverage = .zero
+            for id in Array(heights.keys) {
+                withMutation(keyPath: \.[row: id]) { heights[id] = nil }
+            }
+            return
+        }
+        guard changed || !coverage.contains(clip) else { return }
         coverage = clip.insetBy(dx: 0, dy: -clip.height * 0.5)
         let buffered = clip.insetBy(dx: 0, dy: -clip.height)
         var next: [String: CGFloat] = [:]
@@ -129,6 +146,7 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             notifications.removeObserver(self)
             if let window {
                 notifications.addObserver(self, selector: #selector(focused), name: NSWindow.didBecomeKeyNotification, object: window)
+                notifications.addObserver(self, selector: #selector(changed), name: NSApplication.didBecomeActiveNotification, object: nil)
                 notifications.addObserver(self, selector: #selector(changed), name: NSWindow.didChangeOcclusionStateNotification, object: window)
                 notifications.addObserver(self, selector: #selector(changed), name: NSWindow.didResizeNotification, object: window)
                 if let clip = enclosingScrollView?.contentView {

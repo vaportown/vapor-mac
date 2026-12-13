@@ -24,7 +24,7 @@ final class SessionRenderTests: XCTestCase {
         let tasks = SnapshotRenderer.gridTasks(count: 100, nowSecs: now)
         let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
         XCTAssertFalse(store.allowConnections)
-        let band = SessionRenderWindow()
+        let band = SessionRenderWindow(keyboardNavigation: { false })
         let content = VaporSmoothScrollView {
             VStack(spacing: 0) {
                 ForEach(tasks, id: \.hostIdentity) { task in
@@ -120,7 +120,7 @@ final class SessionRenderTests: XCTestCase {
     // spec[verify ui.grid.assistive]
     func testOffscreenRowsKeepTheirSizeAndMountForSelectionOrAccessibility() {
         _ = NSApplication.shared
-        let window = SessionRenderWindow()
+        let window = SessionRenderWindow(keyboardNavigation: { false })
         let frame = CGRect(x: 0, y: 1_000, width: 200, height: 46)
         window.update(frames: ["row": frame], clip: CGRect(x: 0, y: 0, width: 200, height: 240), changed: true)
         func height(keep: Bool = false, accessible: Bool = false) -> CGFloat {
@@ -139,8 +139,27 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(height(), 58)
     }
 
+    // spec[verify ui.grid.assistive]
+    func testKeyboardNavigationKeepsAllTabTargetsEvenWhenTheViewportDidNotMove() {
+        final class Setting { var enabled = false }
+        let setting = Setting()
+        let window = SessionRenderWindow(keyboardNavigation: { setting.enabled })
+        let clip = CGRect(x: 0, y: 0, width: 200, height: 200)
+        let frames = ["offscreen": CGRect(x: 0, y: 1_000, width: 200, height: 48)]
+        window.update(frames: frames, clip: clip, changed: true)
+        XCTAssertEqual(window.placeholder("offscreen"), 48)
+        setting.enabled = true
+        window.update(frames: frames, clip: clip, changed: false)
+        XCTAssertNil(window.placeholder("offscreen"))
+        window.update(frames: frames, clip: clip.offsetBy(dx: 0, dy: 400), changed: false)
+        XCTAssertNil(window.placeholder("offscreen"))
+        setting.enabled = false
+        window.update(frames: frames, clip: clip, changed: false)
+        XCTAssertEqual(window.placeholder("offscreen"), 48)
+    }
+
     func testScrollWindowKeepsNearbyRowsAndInvalidatesGeometry() {
-        let window = SessionRenderWindow()
+        let window = SessionRenderWindow(keyboardNavigation: { false })
         var frames: [String: CGRect] = [:]
         for index in 0..<200 {
             frames["row-\(index)"] = CGRect(x: 0, y: index * 40, width: 200, height: 40)
