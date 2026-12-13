@@ -1,2 +1,0 @@
-- Mac setup installs Vapor 0.7.26. Codex usage notices follow the harness that received them, and Vapor checks the destination before changing a harness.
-- Vapor Browser 0.9.2 installs setup instructions in the configuration folder that each coding agent uses.

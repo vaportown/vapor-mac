@@ -1,1 +1,0 @@
-- If Cloud Relay denies access during a send, Vapor for Mac skips the session refresh for that prompt. On iPhone, an interrupted reply leaves the access notice in place.

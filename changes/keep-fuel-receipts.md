@@ -1,1 +1,0 @@
-- On Mac, keep your Fuel chart open if a replacement file fails to load. Check the outcome of a pending Field save before switching charts.

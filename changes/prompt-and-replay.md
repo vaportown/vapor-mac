@@ -1,3 +1,0 @@
-- Vapor skips unused formatting work while you type a long prompt or continue a nested list.
-- Reopen a recording without sorting pieces that arrived in order. During repair, the first entry for each piece keeps its place.
-- Session controls follow the exact provider that supplied them. A provider with a different identifier must supply its own controls.
