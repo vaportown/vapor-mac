@@ -142,18 +142,15 @@ struct SpeechControlButton: View {
     }
 
     private func paused(at now: Date) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button(action: onPress) {
-                HStack(spacing: 6) {
-                    VaporGlyphIcon(glyph: .mic, size: 13)
-                    Text("Resume")
-                        .font(VaporFont.bold(11.5))
-                }
-                .foregroundStyle(VaporTheme.panelBg)
-                .padding(.horizontal, 11)
-                .frame(height: Self.diameter)
-                .background(Capsule().fill(VaporTheme.accent))
-                .contentShape(Capsule())
+                Text("Resume")
+                    .font(VaporFont.bold(11.5))
+                    .foregroundStyle(VaporTheme.panelBg)
+                    .padding(.horizontal, 6)
+                    .frame(height: Self.diameter)
+                    .background(Capsule().fill(VaporTheme.accent))
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .disabled(!isEnabled)
@@ -175,6 +172,8 @@ struct SpeechControlButton: View {
             .accessibilityLabel("Done")
             .accessibilityIdentifier("vapor.dispatch.speech.done")
         }
+        // Let the prompt wrap its tools before it shortens the action or the clock.
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var level: Float {

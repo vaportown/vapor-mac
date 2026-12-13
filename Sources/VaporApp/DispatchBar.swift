@@ -114,7 +114,7 @@ struct DispatchBar: View {
                 }
             }
             TranscriptActions(draft: store.currentDraft, recording: store.activeTranscript)
-            controlRow
+            controlRow(speech: store.speech)
         }
         .padding(.horizontal, VaporTheme.horizontalMargin)
         .padding(.top, 10)
@@ -179,11 +179,11 @@ struct DispatchBar: View {
     // spec[impl ui.button.effect] spec[impl ui.action.primary]
     /// Hide the shortcut before wrapping. Keep idle tools beside the microphone.
     /// A recording or access hint needs that space for the clock and controls.
-    private var controlRow: some View {
+    func controlRow(speech: SpeechControl) -> some View {
         ViewThatFits(in: .horizontal) {
-            if isConnected { controlLine(shortcut: true) }
-            controlLine(shortcut: false)
-            if store.speech.isRecordingOpen || store.speechHint != nil {
+            if isConnected { controlLine(shortcut: true, speech: speech) }
+            controlLine(shortcut: false, speech: speech)
+            if speech.isRecordingOpen || store.speechHint != nil {
                 VStack(spacing: 6) {
                     HStack(spacing: 4) {
                         destination
@@ -191,21 +191,21 @@ struct DispatchBar: View {
                         promptTools
                     }
                     HStack(spacing: 4) {
-                        speechControl
-                        Spacer(minLength: 4)
+                        speechControl(speech)
+                        Spacer(minLength: 0)
                         sendButton
                     }
                 }
             } else {
-                wrappedTools(sendBesideModel: false)
+                wrappedTools(sendBesideModel: false, speech: speech)
                 // Text labels can take the full row when the icon font is unavailable.
-                wrappedTools(sendBesideModel: true)
+                wrappedTools(sendBesideModel: true, speech: speech)
             }
         }
         .frame(maxWidth: .infinity)
     }
 
-    private func wrappedTools(sendBesideModel: Bool) -> some View {
+    private func wrappedTools(sendBesideModel: Bool, speech: SpeechControl) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
                 destination
@@ -214,19 +214,19 @@ struct DispatchBar: View {
             }
             HStack(spacing: 4) {
                 promptTools
-                speechControl.fixedSize()
+                speechControl(speech).fixedSize()
                 Spacer(minLength: 4)
                 if !sendBesideModel { sendButton }
             }
         }
     }
 
-    private func controlLine(shortcut: Bool) -> some View {
+    private func controlLine(shortcut: Bool, speech: SpeechControl) -> some View {
         HStack(spacing: 4) {
             destination
             Spacer(minLength: 4)
             promptTools
-            speechControl
+            speechControl(speech)
             if shortcut {
                 VaporKeycapGroup(VaporShortcut.dispatch)
                     .fixedSize()
@@ -277,9 +277,9 @@ struct DispatchBar: View {
         .fixedSize()
     }
 
-    private var speechControl: some View {
+    private func speechControl(_ speech: SpeechControl) -> some View {
         SpeechControlButton(
-            control: store.speech,
+            control: speech,
             hint: store.speechHint,
             levels: store.dictationLevels,
             isEnabled: true,

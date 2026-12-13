@@ -6,6 +6,7 @@ import SwiftUI
 import XCTest
 import VaporML
 import VaporMacCore
+@testable import VaporUI
 @testable import VaporSpeechCore
 @testable import VaporApp
 
@@ -86,8 +87,17 @@ final class SpeechStoreTests: XCTestCase {
     func testNarrowPromptToolsStayTogetherAndLeaveRoomForRecordingAndSend() async throws {
         store.selectedProvider = .antigravity
         store.dispatchPrompt = "Review the build"
-        func controls(width: CGFloat) throws -> [String: CGRect] {
+        @ViewBuilder func content(_ speech: SpeechControl?) -> some View {
             let bar = DispatchBar(store: store, overlayCoordinator: VaporOverlayCoordinator())
+            if let speech {
+                bar.controlRow(speech: speech)
+                    .padding(.horizontal, VaporTheme.horizontalMargin)
+            } else {
+                bar
+            }
+        }
+        func controls(width: CGFloat, speech: SpeechControl? = nil) throws -> [String: CGRect] {
+            let bar = content(speech)
                 .environment(\.accessibilityEnabled, true)
                 .dynamicTypeSize(.accessibility3)
             let host = NSHostingView(rootView: bar)
@@ -132,10 +142,34 @@ final class SpeechStoreTests: XCTestCase {
         store.enforceSpeechOwner()
         await settle()
         XCTAssertEqual(store.speech.phase, .paused)
-        let paused = try controls(width: 232)
-        let done = try XCTUnwrap(paused["vapor.dispatch.speech.done"])
-        let send = try XCTUnwrap(paused["vapor.dispatch.send"])
-        XCTAssertFalse(done.intersects(send))
+        let regular = VaporFontRegistry.isRegularAvailable, bold = VaporFontRegistry.isBoldAvailable
+        defer { VaporFontRegistry.setAvailable(regular: regular, bold: bold) }
+        VaporFonts.register()
+        for custom in [true, false] {
+            if !custom { VaporFontRegistry.setAvailable(regular: false, bold: false) }
+            let start = Date(timeIntervalSince1970: 100)
+            for seconds: TimeInterval in [50, 627, 3690, 41218] {
+                var speech = SpeechControl()
+                _ = speech.press(at: start)
+                speech.started(at: start)
+                _ = speech.press(at: start.addingTimeInterval(seconds))
+                _ = speech.transcribed("Review", error: nil)
+                XCTAssertEqual(speech.phase, .paused)
+                let natural = NSHostingView(rootView: SpeechControlButton(
+                    control: speech, levels: [], isEnabled: true, onPress: {}, onFinish: {}
+                ).dynamicTypeSize(.accessibility3)).fittingSize.width
+                for width: CGFloat in [232, 264, 410] {
+                    let paused = try controls(width: width, speech: speech)
+                    let resume = try XCTUnwrap(paused["vapor.dispatch.dictate"])
+                    let done = try XCTUnwrap(paused["vapor.dispatch.speech.done"])
+                    let send = try XCTUnwrap(paused["vapor.dispatch.send"])
+                    XCTAssertFalse(done.intersects(send))
+                    // Both buttons can fit while SwiftUI shortens Resume inside its capsule.
+                    XCTAssertEqual(done.maxX - resume.minX, natural, accuracy: 1,
+                                   "\(width) pt, \(seconds) s, bundled font \(custom)")
+                }
+            }
+        }
     }
 
     func testOfflineTransitionKeepsTheNewSessionRecordingMounted() async throws {
