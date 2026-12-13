@@ -6,6 +6,55 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+/// The exit choice has its own row. It never covers the edited text.
+struct MissionNavigationPrompt: ViewModifier {
+    let store: PoolStore
+    let model: MainWindowModel
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            content
+                .disabled(model.pendingNavigation != nil)
+                .accessibilityHidden(model.pendingNavigation != nil)
+                .onPreferenceChange(VaporMissionHasInput.self) { model.hasMissionInput = $0 }
+            if let navigation = model.pendingNavigation {
+                VaporHairline()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { message.fixedSize(); Spacer(minLength: 0); actions(navigation) }
+                    VStack(alignment: .leading, spacing: 8) { message; actions(navigation) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, VaporTheme.horizontalMargin)
+                .padding(.vertical, 10)
+                .background(VaporTheme.warn.opacity(0.10))
+                .accessibilityElement(children: .contain)
+            }
+        }
+    }
+
+    private var message: some View {
+        Text("Leave this Mission and discard unsaved edits?")
+            .font(VaporFont.regular(12))
+            .foregroundStyle(VaporTheme.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func actions(_ navigation: MainWindowModel.Navigation) -> some View {
+        HStack(spacing: 8) {
+            Button("Keep editing") {
+                if model.pendingNavigation?.id == navigation.id { model.pendingNavigation = nil }
+            }
+            .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("vapor.mission.keepEditing")
+            Button("Discard edits") { model.leaveMission(navigation, store: store) }
+                .buttonStyle(VaporActionButtonStyle(variant: .destructive))
+                .accessibilityIdentifier("vapor.mission.discardEdits")
+        }
+        .fixedSize()
+    }
+}
+
 /// The main window: the session grid, with the session panel (or another pane) on the right
 /// when one is open (`Regular >= 620pt`), or a single-column stack (`Compact < 620pt == iOS`).
 struct MainWindowView: View {
@@ -49,7 +98,7 @@ struct MainWindowView: View {
                 if model.showsMissions {
                     VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
                                           projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired, allowFieldReads: store.allowConnections,
-                                          seed: model.missionSeed, close: { model.showsMissions = false; model.missionSeed = nil }) { task in
+                                          seed: model.missionSeed, close: { model.request(.closeMissions, store: store) }) { task in
                         Task { await store.focusTask(task) }
                     }.padding(.top, model.titlebarHeight)
                         .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
@@ -80,6 +129,7 @@ struct MainWindowView: View {
             .onAppear { model.compactLayout = viewport == .compact }
             .onChange(of: viewport == .compact) { _, compact in model.compactLayout = compact }
         }
+        .modifier(MissionNavigationPrompt(store: store, model: model))
         .publicWorkflowNavigation()
         .coordinateSpace(name: "vaporPanel")
         .frame(
@@ -442,8 +492,7 @@ struct MainWindowView: View {
                 VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: key.host,
                                       projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired, allowFieldReads: store.allowConnections,
                                       seed: nil, initialMission: key.id, changed: model.refreshMissions, close: {
-                    model.pane = .sessions
-                    model.compactShowsDetail = false
+                    model.request(.closeMissions, store: store)
                 }) { task in Task { await store.focusTask(task) } }
                 .id(key)
             } else {

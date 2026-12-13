@@ -59,6 +59,11 @@ final class MainWindowModel {
     private var missionRefresh: UInt = 0
     var showsMissions = false
     var missionSeed: TaskRecord?
+    var hasMissionInput = false
+    var pendingNavigation: Navigation?
+    var sessionsCovered: Bool {
+        showsMissions || showsSessionHistory || showsSessionTable || pendingNavigation != nil
+    }
     var showsSessionTable = false
     let tableSelectionPreparer = SessionTableSelectionPreparer()
     private(set) var sessionTableInstance = UUID()
@@ -132,7 +137,12 @@ final class MainWindowModel {
     var gridColumns = 1
     /// The window is narrower than the two-column layout: the grid is one column of rows
     /// and a session pushes over it.
-    var compactLayout = false
+    var compactLayout = false {
+        didSet {
+            // A resize can hide the grid in the middle of the panel delay.
+            if compactLayout, !oldValue, compactShowsDetail, pane == .sessions { openPanelNow() }
+        }
+    }
 
     @ObservationIgnored private let layoutDefaults: UserDefaults?
     private static let densityKey = "vapor.grid.density"
@@ -253,7 +263,10 @@ final class MainWindowModel {
     }
 
     func selectedTask(_ store: PoolStore) -> TaskRecord? {
-        guard let selection else { return nil }
+        guard !sessionsCovered, let selection else { return nil }
+        // Only the panel is visible here. Key equivalents can arrive while
+        // the grid and the panel are settling on different rows.
+        if compactLayout, compactShowsDetail { return panelTask(store) }
         return store.state.filteredTasks.first { $0.hostIdentity == selection }
     }
 
@@ -507,6 +520,94 @@ final class MainWindowModel {
         pane = .sessions
     }
 
+    /// Commands from the menu bar can arrive while a separate workspace
+    /// covers the grid. Raising the window alone preserves the current page.
+    struct Navigation {
+        enum Destination {
+            case session(String)
+            case pane(MainPane)
+            case filter
+            case closeMissions
+        }
+        let id = UUID()
+        let destination: Destination
+        let origin: SessionHistoryScope
+        let previousPane: MainPane
+        let workspace: Bool
+    }
+
+    func navigate(pane: MainPane? = nil, selecting taskId: String? = nil, store: PoolStore) {
+        if let taskId { request(.session(taskId), store: store) }
+        else if let pane { request(.pane(pane), store: store) }
+    }
+
+    func request(_ destination: Navigation.Destination, store: PoolStore) {
+        if hasMissionInput && (showsMissions || isMissionPane) {
+            guard pendingNavigation == nil else { return }
+            pendingNavigation = Navigation(destination: destination, origin: navigationScope(store),
+                                           previousPane: pane, workspace: showsMissions)
+            return
+        }
+        present(destination, store: store)
+    }
+
+    private var isMissionPane: Bool {
+        if case .mission = pane { return true }
+        return false
+    }
+
+    private func navigationScope(_ store: PoolStore) -> SessionHistoryScope {
+        SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts)
+    }
+
+    func leaveMission(_ request: Navigation, store: PoolStore) {
+        guard request.id == pendingNavigation?.id else { return }
+        pendingNavigation = nil
+        guard request.origin == navigationScope(store), request.workspace == showsMissions,
+              request.previousPane == pane, showsMissions || isMissionPane else { return }
+        present(request.destination, store: store)
+    }
+
+    private func uncoverSessions() {
+        showsSessionTable = false
+        showsSessionHistory = false
+        showsMissions = false
+        missionSeed = nil
+        hasMissionInput = false
+        pendingNavigation = nil
+    }
+
+    private func present(_ destination: Navigation.Destination, store: PoolStore) {
+        let inWorkspace = showsMissions
+        uncoverSessions()
+        switch destination {
+        case .session(let id):
+            filter = ""
+            if store.visiblePendingDispatches.contains(where: { $0.id == id }) {
+                selectPending(id, pushCompactDetail: true)
+            } else {
+                select(id, store: store, reveal: true, pushCompactDetail: true)
+            }
+        case .pane(let pane):
+            switch pane {
+            case .mission(let key): selectMission(key)
+            case .newSession: showNewSession(store: store)
+            case .pool: showPool()
+            case .forum: showForum()
+            case .settings: showSettings()
+            case .sessions:
+                compactShowsDetail = false
+                self.pane = .sessions
+            }
+        case .filter: focusFilter()
+        case .closeMissions:
+            if !inWorkspace {
+                pane = .sessions
+                compactShowsDetail = false
+            }
+        }
+    }
+
     func showNewSession(store: PoolStore) {
         pendingSelection = nil
         compactShowsDetail = false
@@ -535,7 +636,7 @@ final class MainWindowModel {
     /// The filter belongs to the session list, so asking for it from another pane goes
     /// back to the list, where its arrows and Return work.
     func focusFilter() {
-        showsSessionTable = false
+        uncoverSessions()
         compactShowsDetail = false
         pane = .sessions
         filterFocusRequest &+= 1

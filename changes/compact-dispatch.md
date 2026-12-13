@@ -1,3 +1,4 @@
 - Open a session or a queued prompt with Return in a narrow window. The title and Open in Rex follow the displayed session.
 - Search prompt history without sending the draft. Back takes you to the list you opened.
 - When you reconnect, replies from the previous connection leave your harnesses and their status alone.
+- Open a session from the menu bar while History or Missions is in front. Vapor asks before discarding Mission edits.

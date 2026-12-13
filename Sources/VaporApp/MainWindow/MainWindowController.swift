@@ -57,7 +57,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     /// Keep Command-Delete available to text fields when editing.
     func canPerform(_ command: SessionCommand) -> Bool {
-        guard isKey, !model.showsSessionTable, model.pane == .sessions, let task = model.selectedTask(store) else { return false }
+        guard isKey, model.pane == .sessions, let task = model.selectedTask(store) else { return false }
         switch command {
         case .open: return SessionActions.canOpenInRex(task)
         case .archive: return !isEditingText
@@ -68,7 +68,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     enum SessionCommand { case open, archive, pin }
 
     /// Cell size and the archive switch act on the grid, not on a field being typed in.
-    var canChangeGrid: Bool { isKey && !model.showsSessionTable && !isEditingText }
+    var canChangeGrid: Bool { isKey && !model.sessionsCovered && !isEditingText }
 
     var isVisible: Bool { window?.isVisible == true }
     var isKey: Bool { window?.isKeyWindow == true }
@@ -79,27 +79,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     func show(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
         let window = self.window ?? makeWindow()
         self.window = window
-        if pane != nil || taskId != nil { model.showsSessionTable = false }
-
-        if let taskId, store.visiblePendingDispatches.contains(where: { $0.id == taskId }) {
-            // A queued or failed prompt from the menu bar list opens on its own panel.
-            model.filter = ""
-            model.selectPending(taskId, pushCompactDetail: true)
-        } else if let taskId {
-            model.filter = ""
-            model.select(taskId, store: store, reveal: true, pushCompactDetail: true)
-        } else if let pane {
-            switch pane {
-            case .mission(let key): model.selectMission(key)
-            case .newSession: model.showNewSession(store: store)
-            case .pool: model.showPool()
-            case .forum: model.showForum()
-            case .settings: model.showSettings()
-            case .sessions:
-                model.compactShowsDetail = false
-                model.pane = .sessions
-            }
-        }
+        model.navigate(pane: pane, selecting: taskId, store: store)
 
         if managesActivationPolicy, NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
@@ -355,6 +335,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         if event.keyCode == MainWindowKeys.escapeKey, store.speechEscape() {
             return nil
         }
+        if model.pendingNavigation != nil {
+            if event.keyCode == MainWindowKeys.escapeKey { model.pendingNavigation = nil; return nil }
+            return event
+        }
         // The Mission workspace owns its menus and text editing while it covers Sessions.
         if model.showsMissions { return event }
         if model.showsSessionTable {
@@ -399,10 +383,11 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         return nil
     }
 
-    private var paneKind: MainWindowKeys.Pane {
+    var paneKind: MainWindowKeys.Pane {
         switch model.pane {
         case .mission: return .mission
         case .sessions:
+            if model.isFilterFocused { return .sessions }
             return model.showsInitialComposer(store, compact: model.compactLayout) ? .newSession : .sessions
         case .newSession: return .newSession
         case .pool: return .pool
@@ -414,14 +399,13 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private func perform(_ intent: MainWindowKeys.Intent, in window: NSWindow) {
         switch intent {
         case .newSession:
-            model.showNewSession(store: store)
+            model.navigate(pane: .newSession, store: store)
         case .focusFilter:
-            model.focusFilter()
+            model.request(.filter, store: store)
         case .showSettings:
-            model.showSettings()
+            model.navigate(pane: .settings, store: store)
         case .showSessions:
-            model.compactShowsDetail = false
-            model.pane = .sessions
+            model.navigate(pane: .sessions, store: store)
         case .moveSelectionAcross(let delta):
             model.moveSelection(by: delta, store: store, across: true)
         case .moveCell(let direction):
@@ -443,9 +427,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .changeDensity(let delta):
             model.density = model.density.stepped(delta)
         case .showForum:
-            model.showForum()
+            model.navigate(pane: .forum, store: store)
         case .showPool:
-            model.showPool()
+            model.navigate(pane: .pool, store: store)
         case .showExtensions:
             model.showSettings(.extensions)
         case .openSessionMenu:

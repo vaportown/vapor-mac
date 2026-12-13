@@ -364,6 +364,43 @@ final class SessionGridAppTests: XCTestCase {
     }
 
     // spec[verify ui.action.check-before-repeat]
+    func testPendingOnlyRegularFilterOwnsTheKeyboardBesideTheEditor() {
+        let s = store(0)
+        let controller = MainWindowController(store: s, managesActivationPolicy: false,
+                                              canCheckForUpdates: { false }, onCheckForUpdates: {}, onQuit: {})
+        let model = controller.model
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(PendingDispatch(id: "queue", prompt: "First", composerText: "First", project: nil,
+                                       provider: .codex, hostId: nil, connection: s.connectionMode.connectionKey,
+                                       createdAtSecs: 1_765_000_000))
+        s.pendingDispatches = ledger
+        XCTAssertTrue(model.showsInitialComposer(s, compact: false))
+        XCTAssertEqual(controller.paneKind, .newSession)
+        model.isFilterFocused = true
+        let context = MainWindowKeys.Context(pane: controller.paneKind, isTyping: true, isFilterFocused: true)
+        XCTAssertEqual(MainWindowKeys.intent(keyCode: MainWindowKeys.downArrow, characters: "", command: false,
+                                             shift: false, option: false, control: false, context: context), .moveSelection(1))
+        model.moveSelection(by: 1, store: s)
+        XCTAssertEqual(model.panelPending(s)?.id, "queue")
+    }
+
+    // spec[verify session.archive.stop-before-close]
+    func testNarrowingDuringAnArrowMoveShowsTheCurrentCommandTarget() throws {
+        let s = store(2)
+        let model = MainWindowModel(defaults: nil)
+        let first = try XCTUnwrap(model.drawn(s).first)
+        model.panelWait = {}
+        model.select(first.hostIdentity, store: s, pushCompactDetail: true)
+        model.moveSelection(by: 1, store: s)
+        XCTAssertEqual(model.panelTask(s)?.hostIdentity, first.hostIdentity)
+        XCTAssertNotEqual(model.selectedTask(s)?.hostIdentity, first.hostIdentity)
+        // Resize before the delayed panel can run on the main actor.
+        model.compactLayout = true
+        XCTAssertTrue(model.compactShowsDetail)
+        XCTAssertEqual(model.panelTask(s)?.hostIdentity, model.selectedTask(s)?.hostIdentity)
+    }
+
+    // spec[verify ui.action.check-before-repeat]
     func testTheFirstUnansweredPromptIsReachableWithoutSendingTheDraft() {
         let s = store(0)
         let model = MainWindowModel(defaults: nil)
@@ -480,6 +517,77 @@ final class SessionGridAppTests: XCTestCase {
             XCTAssertEqual(model.panelTask(s)?.hostIdentity, first.hostIdentity)
             model.openPanelNow()
         }
+    }
+
+    func testAWindowCoverKeepsMenuCommandsOffTheSessionBehindIt() throws {
+        let s = store(3)
+        let model = MainWindowModel(defaults: nil)
+        let first = try XCTUnwrap(model.drawn(s).first)
+        let second = try XCTUnwrap(model.drawn(s).last)
+        XCTAssertNotEqual(first.hostIdentity, second.hostIdentity)
+        for cover in [\MainWindowModel.showsMissions, \.showsSessionHistory, \.showsSessionTable] {
+            model.select(first.hostIdentity, store: s)
+            model[keyPath: cover] = true
+            model.navigate(store: s)
+            XCTAssertTrue(model[keyPath: cover], "Raising the window retains the workspace")
+            XCTAssertNil(model.selectedTask(s))
+            model.navigate(selecting: second.hostIdentity, store: s)
+            XCTAssertFalse(model[keyPath: cover])
+            XCTAssertEqual(model.panelTask(s)?.hostIdentity, second.hostIdentity)
+            XCTAssertEqual(model.selectedTask(s)?.hostIdentity, second.hostIdentity)
+            model[keyPath: cover] = true
+            model.focusFilter()
+            XCTAssertFalse(model[keyPath: cover])
+        }
+    }
+
+    func testLeavingAMissionWithInputRequiresAChoiceOnTheSameMac() throws {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        model.showsMissions = true
+        model.hasMissionInput = true
+        s.state.selectedHostId = "caf\u{e9}"
+        model.navigate(pane: .settings, store: s)
+        XCTAssertTrue(model.showsMissions)
+        XCTAssertEqual(model.pane, .sessions)
+        let original = try XCTUnwrap(model.pendingNavigation)
+        s.state.selectedHostId = "cafe\u{301}"
+        model.leaveMission(original, store: s)
+        XCTAssertTrue(model.showsMissions)
+        XCTAssertNil(model.pendingNavigation)
+        model.request(.filter, store: s)
+        let cancelled = try XCTUnwrap(model.pendingNavigation)
+        model.pendingNavigation = nil
+        XCTAssertTrue(model.hasMissionInput)
+        model.navigate(pane: .settings, store: s)
+        model.leaveMission(cancelled, store: s)
+        XCTAssertTrue(model.showsMissions, "A dismissed action cannot discard edits on the next attempt")
+        model.leaveMission(try XCTUnwrap(model.pendingNavigation), store: s)
+        XCTAssertFalse(model.sessionsCovered)
+        XCTAssertFalse(model.hasMissionInput)
+        XCTAssertEqual(model.pane, .settings)
+    }
+
+    func testMenuOpensPendingPromptsAndSettingsOverTheWorkspace() throws {
+        let s = store()
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(PendingDispatch(id: "draft", prompt: "Check the fix", composerText: "Check the fix",
+                                       project: nil, provider: .codex, hostId: nil,
+                                       connection: s.connectionMode.connectionKey, createdAtSecs: 1_765_000_000))
+        s.pendingDispatches = ledger
+        let pending = try XCTUnwrap(s.visiblePendingDispatches.first)
+        let model = MainWindowModel(defaults: nil)
+        model.missionSeed = try XCTUnwrap(model.drawn(s).first)
+        model.showsMissions = true
+        model.navigate(selecting: pending.id, store: s)
+        XCTAssertNil(model.missionSeed)
+        XCTAssertFalse(model.showsMissions)
+        XCTAssertEqual(model.panelPending(s)?.id, pending.id)
+        XCTAssertNil(model.selectedTask(s))
+        model.showsSessionHistory = true
+        model.navigate(pane: .settings, store: s)
+        XCTAssertFalse(model.showsSessionHistory)
+        XCTAssertEqual(model.pane, .settings)
     }
 
     func testMenuPromptFromArchiveReturnsToItsMacOnBack() throws {

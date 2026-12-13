@@ -459,10 +459,13 @@ extension RexSetupTests {
         let next = session("cafe\u{301}", "Next", "site", rex: "")
         let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [displayed, next])
         let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+            // Keep the viewport compact throughout. A separate resize test
+            // checks that entering compact detail flushes the panel delay.
+            model.compactLayout = true
             model.select(displayed.hostIdentity, store: store, pushCompactDetail: true)
-            // Between an arrow key and the panel update, with no timer in the test.
             model.selection = next.hostIdentity
             XCTAssertEqual(model.panelTask(store)?.hostIdentity, displayed.hostIdentity)
+            XCTAssertEqual(model.selectedTask(store)?.hostIdentity, displayed.hostIdentity)
         }
         let narrowWindow = mount(view, width: MainWindowMetrics.minimumSize.width)
         defer { withExtendedLifetime(narrowWindow) {} }
@@ -485,6 +488,34 @@ extension RexSetupTests {
         let wide = try XCTUnwrap(wideWindow.contentView)
         XCTAssertTrue(containsText(wide, "Project site"))
         XCTAssertNil(element(wide, "vapor.compact.rex"))
+    }
+
+    @MainActor
+    func testLeavingAMissionOffersBothChoicesInsideTheWindow() throws {
+        for width in [MainWindowMetrics.minimumSize.width, 920] {
+            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [])
+            let model = MainWindowModel(defaults: nil)
+            model.showsMissions = true
+            model.hasMissionInput = true
+            model.request(.filter, store: store)
+            let view = Color.clear.preference(key: VaporMissionHasInput.self, value: true)
+                .modifier(MissionNavigationPrompt(store: store, model: model))
+            let window = mount(view, width: width)
+            defer { withExtendedLifetime(window) {} }
+            let root = try XCTUnwrap(window.contentView)
+            let keep = try XCTUnwrap(element(root, "vapor.mission.keepEditing"))
+            let leave = try XCTUnwrap(element(root, "vapor.mission.discardEdits"))
+            let left = try XCTUnwrap(keep.accessibilityFrame?())
+            let right = try XCTUnwrap(leave.accessibilityFrame?())
+            XCTAssertGreaterThan(left.width, 72)
+            XCTAssertGreaterThan(right.width, 72)
+            XCTAssertLessThanOrEqual(left.maxX, right.minX)
+            XCTAssertGreaterThanOrEqual(left.minX, window.frame.minX)
+            XCTAssertLessThanOrEqual(right.maxX, window.frame.maxX + 0.5)
+            XCTAssertTrue(keep.accessibilityPerformPress?() == true)
+            XCTAssertNil(model.pendingNavigation)
+            XCTAssertTrue(model.showsMissions)
+        }
     }
 
     @MainActor
