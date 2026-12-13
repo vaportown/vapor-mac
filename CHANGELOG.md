@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.31
+
+- Health omits the client acceptance time if a report lists more samples than approved requests.
+- Health explains when approval measurements begin. Sessions open before you turn measurements on can stay open.
+- Open Health for a session or This Mac to see how often Auto handed a request to you. Expand Approval details to inspect review times and the stages your host measured.
+
 ## 0.14.30
 
 - Health asks you to refresh if Vapor reports measurements after you choose Stop and erase.

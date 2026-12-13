@@ -1,1 +1,0 @@
-- Health explains when approval measurements begin. Sessions open before you turn measurements on can stay open.
