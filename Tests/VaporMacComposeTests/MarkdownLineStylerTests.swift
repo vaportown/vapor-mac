@@ -39,6 +39,33 @@ final class MarkdownLineStylerTests: XCTestCase {
         return style.spans.map { [$0.kind.rawValue, String(bytes($0.range.lowerBound)), String(bytes($0.range.upperBound))] }
     }
 
+    func testInlineMarkersAfterPlainTextAndCRLF() {
+        let prefix = String(repeating: "Read this. ", count: 64) + "日本語 "
+        let cases: [(String, MarkdownSpanKind)] = [
+            ("*x*", .emphasis), ("_x_", .emphasis), ("`x`", .inlineCode),
+            ("[x](url)", .link), ("![x](att:a1)", .chip), ("\u{FFFC}", .chip),
+        ]
+        for (tail, expected) in cases {
+            let styled = MarkdownLineStyler.style(text: "a\r\n" + prefix + tail + "\r\n")
+            XCTAssertEqual(styled.map(\.block), [.paragraph, .paragraph, .blank])
+            let span = MarkdownSpan(expected, prefix.utf16.count..<(prefix + tail).utf16.count)
+            XCTAssertTrue(styled[1].spans.contains(span), tail)
+        }
+    }
+
+    func testARejectedOrderedMarkerLeavesNestedListsOpen() {
+        let lines = [
+            "1. Parent", "   - Middle", "     1) Child",
+            "2) Text", "   2. Text", "     2. Text",
+            "     2) Child", "2. Parent",
+        ]
+        let styled = MarkdownLineStyler.style(text: lines.joined(separator: "\r\n"))
+        XCTAssertEqual(styled.map(\.block), [
+            .orderedItem, .bulletItem, .orderedItem, .paragraph, .paragraph, .paragraph, .orderedItem, .orderedItem,
+        ])
+        XCTAssertEqual(styled.map(\.level), [0, 1, 2, 0, 0, 0, 2, 0])
+    }
+
     func testStyleFixtures() throws {
         for item in try fixture("styles", as: StyleCase.self) {
             let styles = MarkdownLineStyler.style(text: item.text)
