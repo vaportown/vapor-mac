@@ -2,17 +2,29 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AVFoundation
-import AVKit
 import Darwin
 import Foundation
-import SwiftUI
 import UniformTypeIdentifiers
 import VaporMacCore
 
+package extension ComposerAttachment.FileRevision {
+    static func read(at path: String) -> Self? {
+        var info = stat()
+        guard fstatat(AT_FDCWD, path, &info, 0) == 0 else { return nil }
+        return read(info)
+    }
+
+    static func read(_ info: stat) -> Self? {
+        guard info.st_mode & S_IFMT == S_IFREG else { return nil }
+        return .init(device: Int64(info.st_dev), inode: info.st_ino, bytes: info.st_size,
+                     modifiedSeconds: Int64(info.st_mtimespec.tv_sec), modifiedNanoseconds: Int64(info.st_mtimespec.tv_nsec))
+    }
+}
+
 /// AVFoundation reads ranges of the selected file. The asset receives a private URL with no path on the host.
-final class SelectedMediaSource: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
+package final class SelectedMediaSource: NSObject, AVAssetResourceLoaderDelegate, @unchecked Sendable {
     private let file: FileHandle
-    private let path: String
+    private let path: String?
     private let revision: ComposerAttachment.FileRevision
     private let contentType: String
     private let queue = DispatchQueue(label: "town.vapor.attachment-media")
@@ -24,28 +36,64 @@ final class SelectedMediaSource: NSObject, AVAssetResourceLoaderDelegate, @unche
         let end: Int64
     }
 
-    private init(file: FileHandle, path: String, revision: ComposerAttachment.FileRevision, type: UTType, ext: String) {
+    private init(file: FileHandle, path: String?, revision: ComposerAttachment.FileRevision, type: UTType, ext: String) {
         self.file = file
         self.path = path
         self.revision = revision
         contentType = type.identifier
         resource = URL(string: "vapor-attachment://selection/" + UUID().uuidString + "." + ext)!
-        asset = AVURLAsset(url: resource, options: [
-            AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue,
-            AVURLAssetShouldSupportAliasDataReferencesKey: false
-        ])
+        var options: [String: Any] = [AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue]
+        #if os(macOS)
+        options[AVURLAssetShouldSupportAliasDataReferencesKey] = false
+        #endif
+        asset = AVURLAsset(url: resource, options: options)
         super.init()
         asset.resourceLoader.setDelegate(self, queue: queue)
     }
 
-    static func open(handle: FileHandle, attachment: ComposerAttachment, type: UTType) -> SelectedMediaSource? {
-        let ext = URL(fileURLWithPath: attachment.path).pathExtension.lowercased()
-        guard let revision = attachment.fileRevision,
-              let header = try? handle.read(upToCount: 12), header.count >= 12,
+    /// Snapshot the one file chosen in Files. The coordinator unlinks the snapshot when
+    /// the block returns. The descriptor can serve seeks in the background without
+    /// blocking the provider, keeping a copy, or needing access to the original again.
+    /// spec[ref files.definition.explicit-act]
+    static func openSelection(_ url: URL) -> SelectedMediaSource? {
+        guard url.isFileURL, !Task.isCancelled else { return nil }
+        let ext = url.pathExtension.lowercased()
+        var info = stat()
+        guard let type = UTType(filenameExtension: ext),
+              type.conforms(to: .audio) || type.conforms(to: .movie),
+              lstat(url.path, &info) == 0, let selected = ComposerAttachment.FileRevision.read(info) else { return nil }
+
+        var selection: SelectedMediaSource?
+        var error: NSError?
+        // .forUploading is Foundation's read-only temporary snapshot option. Nothing leaves the device.
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .forUploading, error: &error) { file in
+            guard !Task.isCancelled, file.isFileURL else { return }
+            let descriptor = Darwin.open(file.path, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW)
+            guard descriptor >= 0 else { return }
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            defer { try? handle.close() }
+            var snapshot = stat()
+            guard fstat(descriptor, &snapshot) == 0, let revision = ComposerAttachment.FileRevision.read(snapshot),
+                  revision.bytes == selected.bytes,
+                  lstat(url.path, &info) == 0, ComposerAttachment.FileRevision.read(info) == selected else { return }
+            selection = open(handle: handle, path: nil, revision: revision, type: type, ext: ext)
+        }
+        return error == nil ? selection : nil
+    }
+
+    package static func open(handle: FileHandle, attachment: ComposerAttachment, type: UTType) -> SelectedMediaSource? {
+        guard let revision = attachment.fileRevision else { return nil }
+        return open(handle: handle, path: attachment.path, revision: revision, type: type,
+                    ext: URL(fileURLWithPath: attachment.path).pathExtension.lowercased())
+    }
+
+    private static func open(handle: FileHandle, path: String?, revision: ComposerAttachment.FileRevision,
+                             type: UTType, ext: String) -> SelectedMediaSource? {
+        guard let header = try? handle.read(upToCount: 12), header.count >= 12,
               isSupportedContainer(header, ext: ext) else { return nil }
         let fd = fcntl(handle.fileDescriptor, F_DUPFD_CLOEXEC, 0)
         guard fd >= 0 else { return nil }
-        return SelectedMediaSource(file: FileHandle(fileDescriptor: fd, closeOnDealloc: true), path: attachment.path,
+        return SelectedMediaSource(file: FileHandle(fileDescriptor: fd, closeOnDealloc: true), path: path,
                                    revision: revision, type: type, ext: ext)
     }
 
@@ -65,8 +113,9 @@ final class SelectedMediaSource: NSObject, AVAssetResourceLoaderDelegate, @unche
 
     private var isCurrent: Bool {
         var info = stat()
-        return fstat(file.fileDescriptor, &info) == 0
-            && SelectedAttachmentPreview.revision(info) == revision && SelectedAttachmentPreview.revision(at: path) == revision
+        guard fstat(file.fileDescriptor, &info) == 0, ComposerAttachment.FileRevision.read(info) == revision else { return false }
+        if let path { return ComposerAttachment.FileRevision.read(at: path) == revision }
+        return true
     }
 
     /// One bounded portion of a seek. pread leaves the shared descriptor's offset alone.
@@ -80,7 +129,7 @@ final class SelectedMediaSource: NSObject, AVAssetResourceLoaderDelegate, @unche
         return bytes.prefix(count)
     }
 
-    func resourceLoader(_ loader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
+    package func resourceLoader(_ loader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource request: AVAssetResourceLoadingRequest) -> Bool {
         guard request.request.url == resource, isCurrent else {
             request.finishLoading(with: CocoaError(.fileReadNoPermission))
             return true
@@ -113,46 +162,6 @@ final class SelectedMediaSource: NSObject, AVAssetResourceLoaderDelegate, @unche
             queue.async { [weak self] in self?.serve(pending) }
         } catch {
             request.finishLoading(with: error)
-        }
-    }
-}
-
-struct SelectedMediaPlayer: View {
-    let source: SelectedMediaSource
-    @State private var player: AVPlayer?
-    @State private var failed = false
-
-    var body: some View {
-        Group {
-            if let player, let item = player.currentItem {
-                VideoPlayer(player: player)
-                    .accessibilityLabel("Attachment playback")
-                    .onReceive(item.publisher(for: \.status)) { status in
-                        if status == .failed { player.pause(); self.player = nil; failed = true }
-                    }
-            } else if failed {
-                Text("This media could not be played. Check the file and choose it again.")
-            } else {
-                ProgressView()
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: ObjectIdentifier(source)) {
-            do {
-                let playable = try await source.asset.load(.isPlayable)
-                try Task.checkCancellation()
-                guard playable else { failed = true; return }
-                let item = AVPlayerItem(asset: source.asset)
-                let preview = AVPlayer(playerItem: item)
-                preview.allowsExternalPlayback = false
-                player = preview
-            } catch { if !Task.isCancelled { failed = true } }
-        }
-        .onDisappear {
-            player?.pause()
-            player?.replaceCurrentItem(with: nil)
-            player = nil
-            source.asset.cancelLoading()
         }
     }
 }

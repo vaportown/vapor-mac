@@ -80,7 +80,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var lastOtherFrontmostApp: NSRunningApplication?
     private var appActivationObserver: NSObjectProtocol?
     /// This user's session leaving the console: an open service recording pauses.
-    private var sessionResignObserver: NSObjectProtocol?
+    private var recordingObservers: [NSObjectProtocol] = []
     private var inAppClickMonitor: Any?
     private var lastNotificationClick = Date.distantPast
     private var pendingReopen: DispatchWorkItem?
@@ -236,13 +236,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private func openPage(_ link: WorkspacePageLink) {
         openPageTask?.cancel()
         let client = store.client
+        let generation = store.connectionGeneration
         openPageTask = Task { @MainActor [weak self] in
             guard let self, self.store.allowConnections, !self.store.state.subscriptionRequired,
                   await client.canOpenWorkspaceLink(link, knownHosts: self.store.state.hosts),
-                  !Task.isCancelled, client.mode == self.store.client.mode, !self.store.state.subscriptionRequired else { return }
-            if let host = link.hostID { self.store.selectHost(host) }
-            self.store.workspacePageHandoff = WorkspacePageHandoff(link: link, mode: client.mode)
-            self.showMainWindow(pane: .forum)
+                  !Task.isCancelled, generation == self.store.connectionGeneration,
+                  client.mode == self.store.client.mode, !self.store.state.subscriptionRequired else { return }
+            self.navigate(.page(WorkspacePageHandoff(link: link, mode: client.mode)))
         }
     }
 
@@ -307,13 +307,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
         }
 
-        // A fast user switch pauses a recording the speech service holds; with capture
-        // switched off the link is connected to nothing and this does nothing.
-        sessionResignObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        // A fast user switch or sleep ends even an explicitly backgrounded recording.
+        recordingObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.store.speechServiceLink.sessionResigned() }
-        }
+            MainActor.assumeIsolated {
+                self?.store.speechServiceLink.sessionResigned()
+                self?.store.closeMicrophone(.ownerGone)
+            }
+        })
+        recordingObservers.append(NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.store.closeMicrophone(.ownerGone) }
+        })
 
         // The panel closes on a click anywhere else. Clicks in other apps come through
         // the global monitor; a click in this app's own main window never does.
@@ -333,11 +340,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         statusItem = item
         updateStatusIcon(for: store.state.statusBadge)
 
-        // A recording never continues while its composer's window is not key: any window
-        // losing the keyboard or closing, and the app leaving the front, re-check the owner.
+        // Losing focus pauses a take unless the person chose background recording.
+        // Closing the composer's window always ends capture.
         let center = NotificationCenter.default
-        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification,
-                     NSApplication.didResignActiveNotification] {
+        center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] event in
+            guard let window = event.object as? NSWindow else { return }
+            MainActor.assumeIsolated { self?.store.speechWindowClosing(ObjectIdentifier(window)) }
+        }
+        for name in [NSWindow.didResignKeyNotification, NSApplication.didResignActiveNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.store.enforceSpeechOwner() }
             }
@@ -381,6 +391,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         store.onOpenMainWindow = { [weak self] pane, taskId in
             self?.showMainWindow(pane: pane, selecting: taskId)
         }
+        store.onNavigate = { [weak self] in self?.navigate($0) }
         store.onShowOnboarding = { [weak self] in self?.showOnboarding() }
         store.start()
 
@@ -463,7 +474,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             // While an input method is composing, Return, Escape and the arrows belong to
             // it: they confirm, cancel or move through its candidates.
-            if (event.window?.firstResponder as? NSTextView)?.hasMarkedText() == true {
+            let editor = event.window?.firstResponder as? NSTextView
+            if editor?.hasMarkedText() == true {
                 return event
             }
             // Escape pauses listening before it closes a menu or the panel. It never discards.
@@ -477,9 +489,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if self.overlayCoordinator.handleKeyDown(event) {
                 return nil
             }
-            // Command-Return dispatches from anywhere in the panel. With the keyboard in
-            // the prompt the prompt handles it itself; this covers focus being elsewhere
-            // (after Tab, after a menu) so the prompt's ⌘↩ hint is always true.
             let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
             if modifiers == [.command], event.charactersIgnoringModifiers?.lowercased() == "o" {
                 self.showMainWindow()
@@ -491,7 +500,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             }
             if (event.keyCode == 36 || event.keyCode == 76), modifiers == [.command],
                self.store.page == .pool,
-               !(event.window?.firstResponder is VaporComposerTextView)
+               MainWindowKeys.allowsWindowSend(isTyping: editor?.isEditable == true,
+                                              isComposerFocused: editor is VaporComposerTextView)
             {
                 // The spoken text goes in before the send.
                 self.store.sendPrompt()
@@ -512,6 +522,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                                         microphone: { [weak self] open in self?.store.onMicrophoneOpenChange?(open) })
         SpeechServiceJourney.startIfRequested()
         #endif
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { [weak self] in await self?.store.refreshAfterPortal() }
     }
 
     func applicationDidHide(_ notification: Notification) {
@@ -551,6 +565,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
         closePanel(reason: "onboarding", restoreFocus: false)
         onboarding?.show()
+    }
+
+    private func navigate(_ destination: MainWindowModel.Navigation.Destination) {
+        if case .host(let host) = destination {
+            // Switching the menu filter alone should leave the window in the background.
+            guard let model = mainWindowController?.model else {
+                if store.canSelectHost(host) { store.selectHost(host) }
+                return
+            }
+            model.request(destination, store: store)
+            if model.pendingNavigation != nil { showMainWindow() }
+            return
+        }
+        showMainWindow()
+        mainWindowController?.model.request(destination, store: store)
     }
 
     private func showMainWindow(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
@@ -604,7 +633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
 
     @objc func menuFocusFilter(_ sender: Any?) {
         showMainWindow()
-        mainWindowController?.model.focusFilter()
+        mainWindowController?.model.request(.filter, store: store)
     }
 
     @objc func menuOpenBrowser(_ sender: Any?) {
@@ -627,13 +656,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// Menu items are asked before their key equivalents fire, so this is also what
-    /// keeps Command-Delete and Command-R for a text field that is being typed in.
+    /// keeps Command-Delete available when editing text.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(menuOpenSelected(_:)):
             return mainWindowController?.canPerform(.open) == true
-        case #selector(menuRenameSelected(_:)):
-            return mainWindowController?.canPerform(.rename) == true
         case #selector(menuPinSelected(_:)):
             return mainWindowController?.canPerform(.pin) == true
         case #selector(menuArchiveSelected(_:)):
@@ -652,28 +679,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
     }
 
-    private var selectedSessionInMainWindow: TaskRecord? {
-        guard let controller = mainWindowController, controller.isKey, !controller.model.showsSessionTable,
-              controller.model.pane == .sessions else {
-            return nil
-        }
+    private func selectedSession(for command: MainWindowController.SessionCommand) -> TaskRecord? {
+        guard let controller = mainWindowController, controller.canPerform(command) else { return nil }
         return controller.model.selectedTask(store)
     }
 
     @objc func menuOpenSelected(_ sender: Any?) {
-        guard let task = selectedSessionInMainWindow, SessionActions.canOpenInRex(task) else { return }
+        guard let task = selectedSession(for: .open) else { return }
         Task { await store.focusTask(task) }
-    }
-
-    @objc func menuRenameSelected(_ sender: Any?) {
-        guard let task = selectedSessionInMainWindow else { return }
-        mainWindowController?.model.beginRename(task, store: store)
     }
 
     /// Archive keeps the session and its record; it only leaves the live grid. In the
     /// archive view the same item unarchives.
     @objc func menuArchiveSelected(_ sender: Any?) {
-        guard let task = selectedSessionInMainWindow, let model = mainWindowController?.model else { return }
+        guard let task = selectedSession(for: .archive), let model = mainWindowController?.model else { return }
         if model.showsArchive {
             model.unarchive(task, store: store)
         } else {
@@ -682,25 +701,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc func menuPinSelected(_ sender: Any?) {
-        guard let task = selectedSessionInMainWindow, let model = mainWindowController?.model else { return }
+        guard let task = selectedSession(for: .pin), let model = mainWindowController?.model else { return }
         model.togglePin(task, store: store)
     }
 
     @objc func menuToggleArchive(_ sender: Any?) {
-        mainWindowController?.model.toggleArchive()
+        guard mainWindowController?.canChangeGrid == true else { return }
+        mainWindowController?.model.request(.archive, store: store)
     }
 
     @objc func menuLargerCells(_ sender: Any?) {
+        guard mainWindowController?.canChangeGrid == true else { return }
         guard let model = mainWindowController?.model else { return }
         model.density = model.density.stepped(1)
     }
 
     @objc func menuSmallerCells(_ sender: Any?) {
+        guard mainWindowController?.canChangeGrid == true else { return }
         guard let model = mainWindowController?.model else { return }
         model.density = model.density.stepped(-1)
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let pending = store.finishSpeechForQuit() else { return .terminateNow }
+        Task {
+            let saved = await pending.value
+            sender.reply(toApplicationShouldTerminate: saved)
+        }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        for observer in recordingObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        store.closeMicrophone(.ownerGone)
         keepAwake.stop()
         // The quit can no longer be cancelled: a recording the speech service holds is a quit.
         store.speechServiceLink.sayGoodbye()

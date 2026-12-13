@@ -1,0 +1,398 @@
+{
+  "version": 1,
+  "documents": ["README.md", "AGENTS.md", "vlint.journeys.json"],
+  "claims": {
+    "mac.minimum": {
+      "statement": "The Mac app requires macOS 14 or later.",
+      "sources": [
+        {"path": "Package.swift", "line": ".macOS(.v14),"},
+        {"path": "scripts/bundle-app.sh", "range": {"start": "<key>LSMinimumSystemVersion</key>", "end": "<key>NSAppleEventsUsageDescription</key>"}}
+      ],
+      "terms": ["macOS 14", "minimum macOS"],
+      "maxAgeDays": 365,
+      "review": "Compare the Swift package deployment target with LSMinimumSystemVersion in the app bundle script. Check the README, agent guide, and replay prerequisites. Rex has a separate minimum.",
+      "targets": [
+        {"path": "README.md", "quote": "and follow your sessions, Missions, and Forum threads", "context": "line"},
+        {"path": "README.md", "quote": "| **Apple silicon Mac,", "context": "line"},
+        {"path": "README.md", "quote": "No. `Vapor.app` is a native AppKit", "context": "line"},
+        {"path": "AGENTS.md", "quote": "- **`VaporApp`**", "context": "line"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/start", "quote": "macOS "},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/start", "quote": "macOS "},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/start", "quote": "macOS "},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/start", "quote": "macOS "},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/start", "quote": "macOS "},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/menu-bar-opens-app/start", "quote": "macOS "},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/missions/start", "quote": "macOS "}
+      ]
+    },
+    "browser.shortcut": {
+      "statement": "Command-Shift-B opens Vapor Browser from the panel and the main window.",
+      "sources": [
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let browser = KeyChord([.command, .shift], \"B\")"},
+        {"path": "Sources/VaporMacCore/MainWindowKeys.swift", "range": {"start": "let key = characters.lowercased()", "end": "if command, shift, !option, !control, key == \"b\" { return .openBrowser }"}},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "line": "let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])"},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "if modifiers == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == \"b\" {", "end": "Task { await self.store.openVaporBrowser() }"}},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "@objc func menuOpenBrowser(_ sender: Any?) {", "end": "@objc func menuCheckForUpdates(_ sender: Any?) {"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "range": {"start": "let intent = MainWindowKeys.intent(", "end": "control: event.modifierFlags.contains(.control),"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "line": "perform(intent, in: window)"},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "range": {"start": "case .openBrowser:", "end": "Task { await store.openVaporBrowser() }"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "range": {"start": "let browser = view.addItem(withTitle: \"Open VaporBrowser\", action: #selector(AppDelegate.menuOpenBrowser(_:)), keyEquivalent: \"b\")", "end": "browser.keyEquivalentModifierMask = [.command, .shift]"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "private func startInstalledBrowser(binaryPath: String) async throws {", "end": "if case .running = browserStatus { return }"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func openVaporBrowser(tabId: String? = nil) async {", "end": "func installVaporBrowser() {"}},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/0/image", "equals": "12-browser-existing-tabs.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/0/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/1/image", "equals": "13-browser-empty.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/1/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/2/image", "equals": "14-browser-stopped.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/2/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/3/image", "equals": "15-browser-missing.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/3/action"}
+      ],
+      "terms": ["⌘⇧B", "Command-Shift-B", "browser shortcut"],
+      "maxAgeDays": 365,
+      "review": "Follow the panel event, the main window modifiers, the View menu, and the call to show the browser window. Run the keyboard tests. Compare empty, stopped, and missing browser behavior with the replay expectations.",
+      "targets": [
+        {"path": "README.md", "quote": "- **Bundled agent browser", "context": "line"},
+        {"path": "README.md", "quote": "with Vapor open to open the bundled"},
+        {"path": "README.md", "quote": "<strong>Manage browser tabs.</strong>", "context": "line"},
+        {"path": "AGENTS.md", "quote": "The browser journey uses"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/0/expect", "quote": "Each tab has a title"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/1/expect", "quote": "The section header shows"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/2/expect", "quote": "The stopped state offers"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/3/expect", "quote": "Install Vapor Browser is visible"}
+      ]
+    },
+    "journeys.replay": {
+      "statement": "The Mac and iOS journey commands use the vlint map and write checkpoints to the directory vlint supplies.",
+      "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/public-workflow-reference/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/read-session-chapters/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/compose-prompt-history/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/selected-attachment-preview/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-daemon-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/menu-bar-click-recovery/run", "equals": ["bash", "scripts/replay-menu-bar.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/needs-you-badge/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/compose-a-prompt/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/cloud-host-and-auth-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/inspect-local-health/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/menu-bar-opens-app/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/run", "equals": ["bash", "scripts/replay-ios.sh", "share"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/run", "equals": ["bash", "scripts/replay-ios.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/missions/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/landing-pull-requests/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "scripts/replay-home.sh", "line": "OUT_DIR=\"${VLINT_WALK_DIR:-$ROOT_DIR/dist/home-journey}\""},
+        {"path": "scripts/replay-menu-bar.sh", "line": "OUT_DIR=\"${VLINT_WALK_DIR:-$ROOT_DIR/dist/menu-bar-journey}\""},
+        {"path": "scripts/replay-ios.sh", "line": "OUT_DIR=\"${VLINT_WALK_DIR:-$ROOT_DIR/dist/ios-journey}\""},
+        {"path": "scripts/replay-home.sh", "line": "\"$binary\" --render-snapshots \"$OUT_DIR\""},
+        {"path": "scripts/replay-menu-bar.sh", "line": "VAPOR_MAC_MENU_BAR_JOURNEY=\"$OUT_DIR\" \\"},
+        {"path": "scripts/replay-ios.sh", "range": {"start": "if [[ \"${1:-}\" == \"share\" ]]; then", "end": "exit 0"}},
+        {"path": "scripts/replay-ios.sh", "range": {"start": "print('Verified iOS projection:', d['scenario'])", "end": "echo \"iOS preview checkpoints verified; live push delivery remains unqualified.\""}},
+        {"path": "scripts/replay-ios-share.py", "line": "phone, output = sys.argv[1], Path(sys.argv[2])"},
+        {"path": "scripts/replay-ios-share.py", "line": "shutil.copyfile(source, output / (name + \".png\"))"}
+      ],
+      "terms": ["journey map", "vlint map", "vlint walk", "VLINT_WALK_DIR", "vlint/releases/download"],
+      "maxAgeDays": 365,
+      "review": "Use the pinned vlint release to run map and map --summary. Compare the documented commands with the registered runners. Trace VLINT_WALK_DIR through each output command. Leave visible and simulator replays on dedicated runners.",
+      "targets": [
+        {"path": "AGENTS.md", "quote": "The offscreen `cloud-host-and-auth-recovery`"},
+        {"path": "AGENTS.md", "quote": "Replay the SwiftUI Home"},
+        {"path": "AGENTS.md", "quote": "Run the pinned `vlint map`"},
+        {"path": "AGENTS.md", "quote": "The Home replay renders"},
+        {"path": "README.md", "quote": ".tgz vlint map --summary", "context": "line"},
+        {"path": "AGENTS.md", "quote": ".tgz vlint map", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk home-harnesses-and-sessions", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk onboarding-first-run", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk home-daemon-recovery", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk cloud-host-and-auth-recovery", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk browser-open-and-recovery", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk needs-you-badge", "context": "line"},
+        {"path": "AGENTS.md", "quote": ".tgz vlint walk compose-a-prompt", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk main-window-sessions", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk inspect-local-health", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk dispatch-failure-recovery", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk landing-pull-requests", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk menu-bar-click-recovery", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk ios-cloud-state-recovery", "context": "line"},
+        {"path": "AGENTS.md", "quote": "vlint walk ios-share-to-prompt", "context": "line"}
+      ]
+    },
+    "browser.bundle": {
+      "statement": "The release bundles the pinned Vapor Browser inside Vapor.app and preserves its signature.",
+      "sources": [
+        {"path": "Resources/Builtins/browser-release.json"},
+        {"path": ".github/workflows/release.yml", "line": "bundle_script: scripts/release-bundle-app.sh"},
+        {"path": "scripts/release-bundle-app.sh", "range": {"start": "if [[ \"$argument\" == \"--browser-app\" || \"$argument\" == \"--skip-builtins\" ]]; then", "end": "--output \"$STAGING/VaporBrowser.app\""}},
+        {"path": "scripts/release-bundle-app.sh", "line": "bash \"$ROOT_DIR/scripts/bundle-app.sh\" \"$@\" --browser-app \"$STAGING/VaporBrowser.app\" --preserve-browser-signature"},
+        {"path": "scripts/stage-browser-release.py", "range": {"start": "def validate_release(pin, release, tag):", "end": "def validate_checksums(pin, text):"}},
+        {"path": "scripts/stage-browser-release.py", "range": {"start": "def verify_app(app, pin, run):", "end": "def main():"}},
+        {"path": "scripts/bundle-app.sh", "range": {"start": "# Bundle built-in helper apps (VaporBrowser.app & VaporClaudeReset.app) when available.", "end": "ditto \"$BROWSER_APP\" \"$OUT_PATH/Contents/Helpers/VaporBrowser.app\""}},
+        {"path": "scripts/bundle-app.sh", "range": {"start": "if [[ \"$PRESERVE_BROWSER_SIGNATURE\" -eq 1 && \"$(basename \"$helper_app\")\" == \"VaporBrowser.app\" ]]; then", "end": "codesign --verify --deep --strict \"$helper_app\""}},
+        {"path": "scripts/verify-embedded-browser.py", "range": {"start": "def manifest(app):", "end": "if manifest(source) != manifest(embedded):"}},
+        {"path": "scripts/bundle-app.sh", "line": "python3 \"$ROOT_DIR/scripts/verify-embedded-browser.py\" \"$BROWSER_APP\" \"$OUT_PATH/Contents/Helpers/VaporBrowser.app\""},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "public static let defaultBaseURL = URL(string: \"http://127.0.0.1:7846\")!", "end": "public static func candidateAppPaths(homeDir: String) -> [String] {"}},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "paths.append(\"\\(normalizedBundle)/Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser\")"}
+      ],
+      "targets": [
+        {"path": "README.md", "quote": "- **Bundled agent browser", "context": "line"},
+        {"path": "README.md", "quote": "The command installs `Vapor.app`"},
+        {"path": "README.md", "quote": "with Vapor open to open the bundled"},
+        {"path": "README.md", "quote": "- **[vapor-browser]", "context": "line"},
+        {"path": "AGENTS.md", "quote": "- **Bundled browser compatibility**", "context": "line"},
+        {"path": "AGENTS.md", "quote": "- **Hosted Browser admission**", "context": "line"},
+        {"path": "AGENTS.md", "quote": "- **Preserve admitted helper bytes**", "context": "line"},
+        {"path": "AGENTS.md", "quote": "- The bundled browser comes only", "context": "line"}
+      ],
+      "terms": ["--preserve-browser-signature", "--browser-app", "browser-release.json"],
+      "maxAgeDays": 365,
+      "review": "Compare the browser pin with LocalBrowserDiscovery and the release wrapper. Run the synthetic browser staging and helper tests. Check where the bundler copies the helper and compares its contents. Inspect a downloaded parent separately before reporting a specific release."
+    },
+    "reset.sign-in": {
+      "statement": "The local Claude harness menu can open the usage page in Vapor Browser for sign-in. The prompt asks you to choose Return to agent.",
+      "sources": [
+        {"path": "Sources/VaporApp/AccountsSection.swift", "range": {"start": "var isLocal: Bool {", "end": "return destination.observed || destination.id == nil"}},
+        {"path": "Sources/VaporApp/AccountsSection.swift", "range": {"start": "if account.provider == .claude", "end": "if isWeeklyExhausted && account.usage?.earnedResetAvailable != true {"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "private var usesLocalBrowserForSignIn: Bool {", "end": "return usesLocalBrowserForSignIn"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "private func localBrowserAccount(id: String, hostId: String?) -> AccountRecord? {", "end": "return current"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func openBrowserSignIn(for account: AccountRecord, hostId: String? = nil) {", "end": "try process.run()"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"14-account-menu-open.png\", {", "end": "title: \"Remove harness\","}},
+        {"path": "Sources/VaporApp/AccountsSection.swift", "line": "title: \"Pause routing\","},
+        {"path": "Sources/VaporApp/AccountsSection.swift", "line": "title: \"Remove harness\","},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/image", "equals": "14-account-menu-open.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/action"}
+      ],
+      "targets": [
+        {"path": "AGENTS.md", "quote": "Trace Claude sign-in", "context": "line"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/12/expect", "quote": "The menu shows"}
+      ],
+      "terms": ["Sign in to claude.ai", "Claude reset checks", "Return to agent"],
+      "maxAgeDays": 180,
+      "review": "Follow the local menu action to openBrowserSignIn. Check the target, connection, and browser requirements. Match the login arguments and prompt to the README without starting a browser or signing in. Compare the menu labels with the onboarding replay."
+    },
+    "reset.request": {
+      "statement": "Check for reset can appear at 98% weekly usage on a local Claude harness. It sends the same claim request as Claim reset. A submitted request can trigger the success notice.",
+      "sources": [
+        {"path": "Sources/VaporApp/AccountsSection.swift", "range": {"start": "var isLocal: Bool {", "end": "return destination.observed || destination.id == nil"}},
+        {"path": "Sources/VaporApp/AccountsSection.swift", "range": {"start": "} else if account.usage?.earnedResetAvailable == true {", "end": "} else if detailed, hasUsage {"}},
+        {"path": "Sources/VaporApp/AccountsSection.swift", "range": {"start": "let isWeeklyExhausted = (account.usage?.weekly?.used ?? 0) >= 9_800", "end": "target.isLocal {"}},
+        {"path": "Sources/VaporApp/AccountsSection.swift", "range": {"start": "if isWeeklyExhausted && account.usage?.earnedResetAvailable != true {", "end": "} else if account.provider == .claude,"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func claimReset(_ target: AccountActionTarget, via peer: AccountActionTarget? = nil) async {", "end": "guard SessionIdentity.same(resp.accountId, accountId) else { throw VaporClientError.invalidResponse }"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "if [\"restored\", \"submitted\"].contains(resp.status) {", "end": "self.showNotice(VaporNotice(tone: .success, message: \"Reset claimed for \\(name).\"))"}},
+        {"path": "Sources/VaporMacCore/VaporClient.swift", "range": {"start": "public func claimReset(accountId: String, hostId: String? = nil,", "end": "return try JSONDecoder().decode(ClaimResetResponse.self, from: await executeRaw(request))"}},
+        {"path": "Sources/VaporMacCore/VaporClient.swift", "range": {"start": "public func buildClaimResetRequest(accountId: String, hostId: String? = nil,", "end": "return try buildRequest(method: \"POST\", path: path, queryItems: hostQuery(hostId) + mark)"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"35-main-settings-accounts.png\", size, {", "end": "model.showSettings(.accounts)"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "private static func sampleAccounts(nowSecs: UInt64) -> [AccountRecord] {", "end": "earnedResetAvailable: true"}},
+        {"path": "Sources/VaporApp/MainWindow/MainSettingsView.swift", "range": {"start": "case .accounts:", "end": "openBrowserSettings: { model.showSettings(.browser) })"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "range": {"start": "enum MainSettingsSection: String, CaseIterable, Identifiable {", "end": "case .general: return \"General\""}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowView.swift", "line": "Text(\"Vapor \\(VaporMacVersion.current) (\\(VaporMacVersion.buildNumber))\")"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/image", "equals": "35-main-settings-accounts.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/action"}
+      ],
+      "targets": [
+        {"path": "README.md", "quote": "<strong>Claim resets and hold harnesses.</strong>", "context": "line"},
+        {"path": "README.md", "quote": "- **[Reset claiming]", "context": "line"},
+        {"path": "AGENTS.md", "quote": "Verify **Check for reset**", "context": "line"},
+        {"path": "AGENTS.md", "quote": "The Harnesses Settings checkpoint", "context": "line"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/11/expect", "quote": "Harnesses shows"}
+      ],
+      "terms": ["Check for reset", "Claim reset", "Reset claimed", "98% weekly usage"],
+      "maxAgeDays": 180,
+      "review": "Compare the button and menu gates, including the weekly threshold and offer flag. Trace both handlers to the request method, host, and requester. Test synthetic requests and compare the submitted and restored notice branches. Never redeem an offer to verify the instructions. Match the Settings replay to the sample usage and the order of the tabs."
+    },
+    "reset.recovery": {
+      "statement": "The Mac replay shows the same Claude reset sign-in warning as the app, with Open Sign-In and Retry. It uses simulated state.",
+      "sources": [
+        {"path": "Sources/VaporApp/PoolStore.swift", "line": "static let resetSignInMessage = \"Sign in to Claude in Vapor Browser, then retry.\""},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "let retry = VaporNoticeAction(label: \"Retry\") { [weak self] in", "end": "await self.claimReset(accountId: accountId, hostId: targetHostId, selection: selection)"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "} else if LocalPluginDiscovery.needsClaudeResetSignIn(status: resp.status, reason: resp.reason),", "end": "} else if LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason),"}},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "public static func needsClaudeResetSignIn(status: String, reason: String?) -> Bool {", "end": "|| lower.contains(\"verification\")"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"12-recovery-claim-reset-signin.png\", {", "end": "secondaryAction: VaporNoticeAction(label: \"Retry\") {}"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "let store = PoolStore(environment: environment, allowConnections: false,", "end": "locateRex: { URL(fileURLWithPath: \"/Applications/Rex.app\") }, marksURL: nil)"}},
+        {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "if let notice = store.notice {", "end": "secondaryAction: notice.secondaryAction"}},
+        {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "if primaryAction != nil || secondaryAction != nil {", "end": "Button(secondaryAction.label, action: secondaryAction.perform)"}},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/steps/0/image", "equals": "12-recovery-claim-reset-signin.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/steps/0/action"}
+      ],
+      "targets": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/title", "quote": "Recover from"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/start", "quote": "Render the Home panel"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/steps/0/expect", "quote": "The warning above"}
+      ],
+      "terms": ["Open Sign-In", "sign-in replay", "Vapor Reset window"],
+      "maxAgeDays": 180,
+      "review": "Compare the sign-in reason and the two notice actions in PoolStore with the offscreen fixture. Confirm both use the shared message. Inspect the warning in the recovery replay without connecting to a host, signing in, or retrying a claim."
+    },
+    "dispatch.diagram": {
+      "statement": "The Mac diagram shows the default menu shortcut, the shortcut to open the window, and how to send a prompt to Rex. A terminal session can run without Rex.",
+      "sources": [
+        {"path": "docs/vapor-mac-dark.svg"},
+        {"path": "docs/vapor-mac-light.svg"},
+        {"path": "Sources/VaporMacCore/PanelShortcut.swift", "line": "public static let `default` = ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: [.command, .shift], key: \"V\")"},
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let openPanel = ShortcutBinding.default.chord"},
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let dispatch = KeyChord(.command, \"↩\", spoken: \"Return\")"},
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let openApp = KeyChord(.command, \"O\")"},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "panelShortcut.start { [weak self] in", "end": "self?.handleGlobalHotkey()"}},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "private func handleGlobalHotkey() {", "end": "showPanel(source: \"hotkey\", focusPrompt: true)"}},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])", "end": "self.showMainWindow()"}},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "if (event.keyCode == 36 || event.keyCode == 76), modifiers == [.command],", "end": "self.store.sendPrompt()"}},
+        {"path": "Sources/VaporApp/VaporComposer.swift", "range": {"start": "if Self.isReturn(event) {", "end": "if isEditable { onSubmit?() }"}},
+        {"path": "Sources/VaporApp/DispatchBar.swift", "line": "onSubmit: { submitDispatch() },"},
+        {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "private func submitDispatch() {", "end": "store.sendPrompt()"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func sendPrompt() {", "end": "func finishSpeech() {"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "if explainMissingRexIfNeeded() { return }", "end": "await send(pending, mayRestoreDraft: saved.mayRestoreDraft)"}},
+        {"path": "Sources/VaporApp/PoolStore+Setup.swift", "range": {"start": "func explainMissingRexIfNeeded() -> Bool {", "end": "recorder.record(level: .warn, event: \"dispatch_blocked\", detail: \"rex_missing\")"}},
+        {"path": "Sources/VaporMacCore/VaporClient.swift", "range": {"start": "guard request.capture == nil || request.route != nil else { throw VaporClientError.invalidURL }", "end": "reply = try await sendDecoded(method: \"POST\", path: \"/v1/dispatch\", body: JSONEncoder().encode(request))"}},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "if NotificationManager.isBundledApp {", "end": "userDriverDelegate: delegate"}},
+        {"path": "Sources/VaporApp/UpdaterDelegate.swift", "range": {"start": "nonisolated func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,", "end": "return MainActor.assumeIsolated { gate.shouldPostpone(relaunch: relaunch) }"}},
+        {"path": "Sources/VaporMacCore/PoolReducer.swift", "line": "public static let defaultLocal = DaemonEndpoint.parse(\"http://127.0.0.1:7845\")!"},
+        {"path": "Sources/VaporMacCore/PoolReducer.swift", "range": {"start": "public var wsEventsURL: URL? {", "end": "components.path = \"/v1/events\""}}
+      ],
+      "dependsOn": ["host.release"],
+      "targets": [
+        {"path": "README.md", "quote": "Session window (`", "context": "line"},
+        {"path": "README.md", "quote": "global shortcut** opens", "context": "line"},
+        {"path": "README.md", "quote": "To connect a Mac", "context": "line"},
+        {"path": "README.md", "quote": "Dispatch sessions.</strong>", "context": "line"},
+        {"path": "README.md", "quote": "**Multiline composer", "context": "line"},
+        {"path": "README.md", "quote": "once the composer is empty", "context": "line"},
+        {"path": "README.md", "quote": "from the menu bar (<code>", "context": "line"},
+        {"path": "README.md", "quote": "global shortcut works", "context": "line"},
+        {"path": "README.md", "quote": "from any macOS app", "context": "line"},
+        {"path": "README.md", "quote": "at the foot of the menu", "context": "line"},
+        {"path": "README.md", "quote": "srcset=\"docs/vapor-mac-", "context": "line"},
+        {"path": "README.md", "quote": "<img src=\"docs/vapor-mac-light.svg\"", "context": "line"},
+        {"path": "README.md", "quote": "- **Menu bar composer", "context": "line"},
+        {"path": "README.md", "quote": "from any app, type a prompt", "context": "line"},
+        {"path": "README.md", "quote": "in the menu footer to filter", "context": "line"},
+        {"path": "README.md", "quote": "No. Quota meters, attention badges", "context": "line"}
+      ],
+      "terms": ["Menu bar composer", "Open App", "send a prompt to Rex"],
+      "maxAgeDays": 180,
+      "review": "Compare the labels, shortcuts, and connections in both diagram themes with the Mac handlers and Sparkle configuration. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session."
+    },
+    "host.release": {
+      "statement": "The Mac app and shell installer select the same host release by default.",
+      "sources": [
+        {"path": "scripts/install.sh", "range": {"start": "# The vapor + vapord release this version of Vapor for Mac installs; equal to", "end": "VAPOR_RELEASE=\"\""}},
+        {"path": "scripts/install.sh", "line": "\"\") VAPOR_TAG=\"$VAPOR_PINNED_RELEASE\" ;;"},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "public enum LocalDaemonDiscovery {", "end": "public static var installCommand: String {"}},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "let arguments = \"--host-only --vapor-version \\(pinnedRelease)\" + (startNewHost ? \" --start-new-host\" : \"\")"}
+      ],
+      "terms": ["--vapor-version", "pinned host release"],
+      "maxAgeDays": 365,
+      "review": "Compare the shell and Swift pins in the same revision. Check fresh and update command arguments in the installer and onboarding tests."
+    },
+    "host.install": {
+      "statement": "The installer adds a host with --with-vapor. Only --start-new-host requests service startup after a fresh installation.",
+      "sources": [
+        {"path": "scripts/install.sh", "line": "WITH_VAPOR=0"},
+        {"path": "scripts/install.sh", "line": "HOST_ONLY=0"},
+        {"path": "scripts/install.sh", "line": "START_NEW_HOST=0"},
+        {"path": "scripts/install.sh", "range": {"start": "--start-new-host)", "end": "START_NEW_HOST=1"}},
+        {"path": "scripts/install.sh", "range": {"start": "--with-vapor)", "end": "WITH_VAPOR=1"}},
+        {"path": "scripts/install.sh", "range": {"start": "require_unowned_host() {", "end": "host_version_pair() {"}},
+        {"path": "scripts/install.sh", "range": {"start": "require_empty_installation() {", "end": "install_host() {"}},
+        {"path": "scripts/install.sh", "line": "dir=\"${VAPOR_INSTALL_DIR:-$HOME/.local/bin}\""},
+        {"path": "scripts/install.sh", "range": {"start": "# Fetch fully before executing: a failed or partial download cannot run.", "end": "\"$dir/vapor\" daemon install"}},
+        {"path": "scripts/install.sh", "contains": "if [ \"$WITH_VAPOR\" -eq 1 ]; then\n  install_host\nfi"}
+      ],
+      "dependsOn": ["host.release"],
+      "targets": [
+        {"path": "README.md", "quote": "https://raw.githubusercontent.com/vaportown/vapor-mac/main/scripts/install.sh", "context": "line"},
+        {"path": "README.md", "quote": "To install the Mac app alone"},
+        {"path": "README.md", "quote": "| **[`vapor`]", "context": "line"}
+      ],
+      "terms": ["--with-vapor", "--start-new-host"],
+      "maxAgeDays": 365,
+      "review": "Use disposable directories and stub downloads to compare app-only, fresh host, and service startup arguments. Verify that a managed host cannot be mistaken for a new one."
+    },
+    "host.update": {
+      "statement": "The local update action opens a Terminal script. Replacing host binaries requires a stopped service, and a matching current pair stays in place.",
+      "sources": [
+        {"path": "scripts/install.sh", "range": {"start": "require_stopped_host() {", "end": "require_unowned_host() {"}},
+        {"path": "scripts/bundle-app.sh", "line": "cp \"$ROOT_DIR/scripts/install.sh\" \"$OUT_PATH/Contents/Resources/install-vapor.sh\""},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "if let script = resourceDirectory?.appendingPathComponent(\"install-vapor.sh\"),", "end": "public static var updateCommand: String { installCommand }"}},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "private static let installerVersion = HostVersion(String(pinnedRelease.dropFirst()))", "end": "public static func updateMessage(for version: String?) -> String? {"}},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "return \"Update to vapord \\(pinnedRelease) to \\(feature). Finish active sessions and jobs, then stop your local host before updating.\""},
+        {"path": "Sources/VaporMacCore/DaemonFeatures.swift", "line": "return \"Update vapord to use every feature of this app. Finish active sessions and jobs, then stop your local host before updating.\""},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"52-onboarding-update-daemon.png\", {", "end": "(\"12-recovery-claim-reset-signin.png\", {"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "var daemonUpdateMessage: String? {", "end": "managesDefaultHost: usesManagedHostEndpoint)"}},
+        {"path": "scripts/install.sh", "range": {"start": "--vapor-version)", "end": "VAPOR_RELEASE=\"$2\""}},
+        {"path": "scripts/install.sh", "range": {"start": "host_version_pair() {", "end": "require_empty_installation() {"}},
+        {"path": "scripts/install.sh", "range": {"start": "if [ -e \"$dir/vapor\" ] || [ -L \"$dir/vapor\" ] || [ -e \"$dir/vapord\" ] || [ -L \"$dir/vapord\" ]; then", "end": "echo \"This host predates managed updates. Finish its sessions and jobs, stop it through the service that started it, then update it through its installation method.\" >&2"}},
+        {"path": "scripts/install.sh", "contains": "--host-only)\n      HOST_ONLY=1\n      shift\n      ;;"},
+        {"path": "scripts/install.sh", "contains": "if [ \"$HOST_ONLY\" -eq 1 ]; then\n  install_host\n  exit\nfi"},
+        {"path": "Sources/VaporApp/AccountsSection.swift", "range": {"start": "if let version = store.daemonVersion, store.daemonCapabilities.needsUpdate {", "end": "Button(\"Update daemon\") { store.installLocalDaemon(updating: version) }"}},
+        {"path": "Sources/VaporApp/PoolStore.swift", "line": "var usesManagedHostEndpoint: Bool { connectionMode == .local(.defaultLocal) }"},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func installLocalDaemon(updating expectedVersion: String? = nil,", "end": "\"vapor-daemon-install\""}},
+        {"path": "Sources/VaporMacCore/DaemonFeatures.swift", "range": {"start": "public var needsUpdate: Bool {", "end": "&& !Self.requiredFeatures.isSubset(of: Set(features.features))"}},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "public static func installScript(updating: Bool = false) -> String {", "end": "let heading = updating"}},
+        {"path": "Sources/VaporApp/TerminalLauncher.swift", "line": "let terminalURL = URL(fileURLWithPath: \"/System/Applications/Utilities/Terminal.app\")"},
+        {"path": "Sources/VaporApp/TerminalLauncher.swift", "line": "NSWorkspace.shared.open([scriptURL], withApplicationAt: terminalURL, configuration: config)"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/1/image", "equals": "52-onboarding-update-daemon.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/1/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/2/image", "equals": "54-onboarding-prerelease-host.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/2/action"},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "private struct HostVersion: Sendable {", "end": "func meets(_ minimum: (Int, Int, Int)) -> Bool {"}},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "number > minimum || (number == minimum && !isPrerelease)"}
+      ],
+      "dependsOn": ["host.release"],
+      "targets": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/1/expect", "quote": "Update daemon"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/steps/2/expect", "quote": "Update daemon"}
+      ],
+      "terms": ["Update daemon", "installer-managed", "unload the service"],
+      "maxAgeDays": 365,
+      "review": "Run scripts/test-host-install.py. Compare the button and the Terminal command with the checks for a loaded service, running process, and occupied port. Verify the current and newer pair cases."
+    },
+    "rotation.handoff": {
+      "statement": "A quota switch checks both sessions and can transfer up to 20 recent public turns in the same pane.",
+      "dependsOn": ["host.release"],
+      "targets": [
+        {"path": "README.md", "quote": "- **[vapor](https://github.com/vaportown/vapor)", "context": "line"},
+        {"path": "AGENTS.md", "quote": "Keep README claims to what ships", "context": "line"}
+      ],
+      "terms": ["last 20 turns", "initial harness", "transcript path"],
+      "maxAgeDays": 180,
+      "review": "At the selected Vapor tag, read the replacement and original checks in swap.rs. Inspect the Claude Code and Codex turn filters and optional transcript paths. Distinguish a reported Antigravity quota error from the conditions that trigger a switch."
+    },
+    "fuel.paired": {
+      "statement": "Without feature metadata, Vapor for Mac recognizes Missions on hosts from 0.7.0. Cloud Relay requires a stable host at 0.7.2 or later for shared fuel.",
+      "sources": [
+        {"path": "Sources/VaporMacCore/DaemonFeatures.swift", "range": {"start": "case .pairedFuel: return LocalDaemonDiscovery.legacyMeets(version, (0, 7, 2), stableOnly: true)", "end": "case .missions: return LocalDaemonDiscovery.legacyMeets(version, (0, 7, 0))"}},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "var supportsPairedFuel: Bool { !isPrerelease && meets((0, 7, 2)) }"},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "return \"Managing shared fuel from a paired device requires a stable Vapor host 0.7.2 or later. Use vapor mission pool and vapor mission share directly on this host.\""},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "static func legacyMeets(_ version: String?, _ minimum: (Int, Int, Int), stableOnly: Bool = false) -> Bool {", "end": "return current.meets(minimum)"}},
+        {"path": "Sources/VaporUI/VaporMissionWorkspace.swift", "line": "action(\"Discuss shared fuel\") { model.interview(.sharedFuel, notes: model.notes, project: project, cwd: cwd) }"},
+        {"path": "Sources/VaporUI/MissionWorkspaceModel.swift", "range": {"start": "func readFuelShares() async throws {", "end": "fuelPool = pool"}},
+        {"path": "Sources/VaporUI/MissionJourneyView.swift", "range": {"start": "case .poolUpdate:", "end": "model.alert = VaporClient.classifyHTTPError(statusCode: 409, data: Data(refusal.utf8)).localizedDescription"}},
+        {"path": "scripts/replay-ios.sh", "line": "'mission-pool-update:14-ios-mission-pool-update' \\"},
+        {"path": "Sources/VaporIOS/IOSPreview.swift", "line": "case missionPoolUpdate = \"mission-pool-update\""},
+        {"path": "Sources/VaporIOS/IOSPreview.swift", "line": "case .missionPoolUpdate: .poolUpdate"},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "contains": "(\"53-mission-pool-update.png\", .poolUpdate)"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/missions/steps/2/image", "equals": "53-mission-pool-update.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/missions/steps/2/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/19/image", "equals": "14-ios-mission-pool-update.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/19/action"},
+        {"path": "Sources/VaporUI/VaporMissionWorkspace.swift", "range": {"start": "action(model.fuelPool == nil ? \"View shares\" : \"Refresh shares\") { model.work { try await model.readFuelShares() } }", "end": "Text(id + \"  ·  \" + String(weight) + (weight == 1 ? \" share\" : \" shares\")).textSelection(.enabled)"}},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "private struct HostVersion: Sendable {", "end": "func meets(_ minimum: (Int, Int, Int)) -> Bool {"}},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "number > minimum || (number == minimum && !isPrerelease)"}
+      ],
+      "targets": [
+        {"path": "README.md", "quote": "Open **Missions** in the Sessions toolbar"},
+        {"path": "AGENTS.md", "quote": "fuel-share upgrade notice", "context": "line"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/missions/steps/2/expect", "quote": "The Mission stays open."},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/19/expect", "quote": "The Mission stays open."}
+      ],
+      "terms": ["vapor mission pool", "vapor mission share", "0.7.2 or later"],
+      "maxAgeDays": 90,
+      "review": "Check the Mac fallback and compare supportsCompletePoolWeights in vaportown/vaportown with the stated Cloud Relay minimum. Include stable builds, build metadata, and prereleases. Confirm the two local subcommands and share controls. Trace the Mac and iOS host update notices and check that a failed request clears the previous weights."
+    }
+  }
+}

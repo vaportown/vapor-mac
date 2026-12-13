@@ -14,20 +14,40 @@ struct SessionApprovalSubject: Codable, Hashable {
     enum CodingKeys: String, CodingKey {
         case hostID = "host_id", taskID = "task_id", createdAtSecs = "created_at_secs", sessionID = "session_id"
     }
+
+    // The wrapper and its host compare identifiers byte for byte, including in replies.
+    // spec[impl approval-request.policy.scoped]
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.createdAtSecs == rhs.createdAtSecs && SessionIdentity.same(lhs.hostID, rhs.hostID)
+            && SessionIdentity.same(lhs.taskID, rhs.taskID) && SessionIdentity.same(lhs.sessionID, rhs.sessionID)
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(createdAtSecs)
+        hasher.combine(Data(hostID.utf8))
+        hasher.combine(Data(taskID.utf8))
+        hasher.combine(Data(sessionID.utf8))
+    }
 }
 
 struct SessionApprovalMount: Hashable {
+    static let feature = "local-session-vapor-approve-v1"
     let subject: SessionApprovalSubject
     let pid: UInt32
+    var hostRevision: UInt64 = 0
 
-    static func selected(task: TaskRecord, features: DaemonFeatures?, managed: Bool, currentTasks: [TaskRecord]) -> Self? {
-        guard managed, let features, features.features.contains("local-session-vapor-approve-v1"),
-              let host = features.host, host == task.hostId, let wrapper = task.sessionId,
+    // spec[impl naming.compat.features]
+    static func selected(task: TaskRecord, features: DaemonFeatures?, managed: Bool,
+                         currentTasks: [TaskRecord], hostRevision: UInt64 = 0) -> Self? {
+        guard managed, let features, features.features.contains(feature),
+              let host = features.host, SessionIdentity.same(host, task.hostId), let wrapper = task.sessionId,
               [host, task.id, wrapper].allSatisfy(CompletionScope.identifier),
               let pid = task.pid, pid > 0, task.state.isActive, task.state != .launching,
-              currentTasks.contains(where: { $0.id == task.id && $0.hostId == host && $0.sessionId == wrapper
+              currentTasks.contains(where: { SessionIdentity.same($0.id, task.id)
+                  && SessionIdentity.same($0.hostId, host) && SessionIdentity.same($0.sessionId, wrapper)
                   && $0.createdAtSecs == task.createdAtSecs && $0.pid == pid && $0.state.isActive && $0.state != .launching }) else { return nil }
-        return Self(subject: .init(hostID: host, taskID: task.id, createdAtSecs: task.createdAtSecs, sessionID: wrapper), pid: pid)
+        return Self(subject: .init(hostID: host, taskID: task.id, createdAtSecs: task.createdAtSecs, sessionID: wrapper),
+                    pid: pid, hostRevision: hostRevision)
     }
 }
 
@@ -240,17 +260,20 @@ struct SessionApprovalControl: View {
 
     private struct ReadKey: Equatable { let phase: ScenePhase; let refresh: Int }
 
-    private func explanation(_ status: SessionApprovalStatus) -> String {
+    // spec[impl ui.action.primary]
+    func explanation(_ status: SessionApprovalStatus) -> String {
         if model.sending { return "Sending your setting to the host…" }
         if !status.applied {
             return status.enabled ? "On requested. Waiting for this session to turn Vapor Approve on."
                 : "Off requested. Waiting for this session to turn Vapor Approve off."
         }
-        if !status.enabled { return "Permission requests and routine questions wait for you. Automatic turn retries are paused." }
+        if !status.enabled {
+            return "Vapor pauses automatic retries and stops answering permission requests and launch questions. Your client keeps its own approval settings."
+        }
         let permission: String = switch status.limits.permissions {
         case .auto: "Vapor can answer reviewed permissions."
         case .review: "Vapor reviews permissions and leaves the decision to you."
-        case .off: "You answer permission requests."
+        case .off: "Vapor leaves permission requests to your client."
         }
         var details = [permission]
         if status.limits.launchQuestions { details.append("Known folder questions can be answered automatically.") }

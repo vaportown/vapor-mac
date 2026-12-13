@@ -24,12 +24,38 @@ struct MainSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VaporMiniSegmented(selection: $model.settingsSection, options: options)
-                .fixedSize()
-                .padding(.horizontal, MainWindowMetrics.detailPadding)
-                .padding(.top, 12)
-                .padding(.bottom, 10)
+            let tabs = VaporMiniSegmented(selection: $model.settingsSection, options: options)
+            ViewThatFits(in: .horizontal) {
+                tabs.padding(.horizontal, MainWindowMetrics.detailPadding)
+                tabs.padding(.horizontal, VaporTheme.horizontalMargin)
+            }
+            .padding(.top, 12)
+            .padding(.bottom, 10)
 
+            VaporHairline(subtle: true)
+
+            // spec[ref identity.local.not-needed] spec[ref vapor-pro.price.from-billing]
+            HStack(spacing: 12) {
+                let pro = store.cloudBilling?.isPro == true
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("vapor.town account")
+                        .font(VaporFont.bold(12))
+                        .foregroundStyle(VaporTheme.ink)
+                    Text(pro ? "Manage your devices, invoices, and plan." : CloudBillingStatus.upgradeMessage(for: store.cloudBilling))
+                        .font(VaporFont.regular(11.5))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Button(pro ? "Manage plan" : (store.cloudBilling?.upgradeTitle ?? "Explore Vapor Pro")) {
+                    store.openAccountPortal()
+                }
+                .buttonStyle(VaporActionButtonStyle(variant: pro ? .secondary : .accent, compact: true))
+                .help("Open your vapor.town account in the browser")
+                .accessibilityIdentifier(pro ? "vapor.settings.cloud.billing" : "vapor.settings.cloud.upgrade")
+            }
+            .padding(.vertical, 10)
+            .padding(.horizontal, MainWindowMetrics.detailPadding)
             VaporHairline(subtle: true)
 
             section
@@ -40,7 +66,7 @@ struct MainSettingsView: View {
 
     /// The panel's sections are built to its width; here they sit in a column of the same
     /// measure so rows and meters keep their proportions.
-    private static let columnWidth: CGFloat = 480
+    static let columnWidth: CGFloat = 480
     private var columnInset: CGFloat { MainWindowMetrics.detailPadding - VaporTheme.horizontalMargin }
 
     @ViewBuilder
@@ -95,8 +121,6 @@ struct MainSettingsView: View {
                 onCheckForUpdates: onCheckForUpdates,
                 onQuit: onQuit
             )
-            .frame(maxWidth: Self.columnWidth, alignment: .leading)
-            .padding(.horizontal, columnInset - 2)
         }
     }
 
@@ -211,7 +235,7 @@ struct ExtensionsSection: View {
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(plugin.lastError != nil ? VaporTheme.err : (plugin.enabled ? VaporTheme.ok : VaporTheme.inkSubtle))
+                    .fill(plugin.lastError != nil ? VaporTheme.err : (plugin.enabled ? VaporTheme.ok : VaporTheme.inactiveInk))
                     .frame(width: 5.5, height: 5.5)
                 Text(plugin.displayName)
                     .font(VaporFont.regular(12))

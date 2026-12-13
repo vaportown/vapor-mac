@@ -1,10 +1,10 @@
 # Vapor for iOS: App Store submission
 
-Vapor for iOS is a free, login-required companion to Vapor for Mac. It sells nothing, has no StoreKit purchase, and links to no purchase page in any storefront. A person signs in with a vapor.town account, and that vapor.town account needs an active Vapor Pro entitlement for Cloud Relay. This page holds the App Review notes, the owner work that must happen before submission, and where each compliance rule lives in the code.
+Vapor for iOS is a free companion to Vapor for Mac. A person signs in with a vapor.town account and needs an active Vapor Pro entitlement for Cloud Relay. The app offers no in-app purchases. Where the US storefront and the vapor.town update policy both permit it, one link opens the billing portal in the browser.
 
 ## App Review notes (paste into App Store Connect)
 
-> Vapor for iOS is a companion to the Vapor app on macOS: it needs Vapor installed and signed in on a Mac, and its first screen says so. It shows the AI coding sessions and usage quotas of the person's own Macs, and lets them start a session on a Mac, through the vapor.town relay. The app requires an existing vapor.town account, created on the vapor.town website rather than in the app, and the app offers no purchase.
+> Vapor for iOS shows coding sessions and quotas from your own Macs. You can start sessions on a Mac through Cloud Relay. Install Vapor on your Mac and sign in there first. The first screen explains how to pair the phone.
 >
 > Demo sign-in: tap "Sign in with vapor.town" on the first screen. The app shows a short pairing code and opens the vapor.town device page in a Safari sheet with that code filled in. On that page, open "Have a review code?" below the email field, enter the demo email and the review code below, and tap "Sign in with review code". No email is sent. Then tap "Approve device"; the app finishes pairing by itself within a few seconds. The demo vapor.town account has Vapor Pro and an always-online host named "Demo Mac", so Sessions, Pool, and Forum show live data, and starting a session, holding a harness, or answering in the Forum works against it.
 >
@@ -13,7 +13,9 @@ Vapor for iOS is a free, login-required companion to Vapor for Mac. It sells not
 >
 > Deleting the vapor.town account: open Settings and tap the delete button at the bottom. The person types their email to confirm; the app calls vapor.town, which deletes the vapor.town account and its data, ends any subscription, and signs out every device.
 >
-> Vapor for iOS is a free companion to a paid service people use on their Mac (guideline 3.1.3(f), free stand-alone apps, and 3.1.3(b), multiplatform services). In every storefront it shows no prices, no purchase wording, and no link to buy. A vapor.town account without Cloud Relay sees only "This vapor.town account doesn't include Cloud Relay."
+> In the United States storefront, the sign-in screen or Settings can show one link to the billing portal on vapor.town. It opens the website in the browser under guideline 3.1.1(a). The app checks the App Store storefront through StoreKit and the vapor.town update policy. An unknown storefront, a policy failure, or a storefront outside the United States hides the link. The app shows no checkout or pricing.
+>
+> To test background audio, open New session and tap Record. Switch apps or lock the phone. Return to the composer and tap Stop to finish. Hold to dictate ends on release or when you leave the app. Speech recognition runs on the device. The audio mode also supports playback of audio and video selected from Files. Native playback controls remain available outside Vapor. Starting a recording stops playback.
 
 > In New session, choose a photo, take a picture, or select one text file or PDF. The app copies only the selection. A photo becomes a JPEG without its original metadata. For phone context, choose a location, contact name, or calendar availability and review the result. Location uses When In Use access. Calendar access computes busy time on the phone. You can decline each request and type a prompt.
 >
@@ -37,7 +39,7 @@ Vapor for iOS is a free, login-required companion to Vapor for Mac. It sells not
 
 | Rule | Code |
 | --- | --- |
-| No purchase link, price, or plan pitch anywhere in the app | `CompanionStorePolicy` copy, locked by `testNeutralCopyNamesNoPriceOrPurchase` |
+| One external link only for the US storefront with permission from vapor.town | `CompanionUpdatePolicy.portalURL(storefront:)`, `testPortalNeedsBothPositivePolicyAndUnitedStatesStorefront`, and `testNeutralCopyNamesNoPriceOrPurchase` |
 | The app explains it needs Vapor on a Mac | The setup steps on `OnboardingSignInView`, `CompanionStorePolicy.noMacs*` empty states |
 | No price in relay errors (`402` text from vapor.town names a price) | `Error.companionDescription`, `VaporClientError.subscriptionRequired` default text |
 | Device sign-in page asks vapor.town to hide pricing (`client=ios`) | `CompanionStorePolicy.deviceSignInURL` |

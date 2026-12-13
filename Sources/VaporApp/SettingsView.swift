@@ -46,6 +46,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        let inset: CGFloat = 14
         VStack(spacing: 0) {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -54,8 +55,9 @@ struct SettingsView: View {
                         VaporHairline()
                     }
 
-                    if store.offersLocalSystemReadings {
-                        LocalSystemReadingsSection(visible: store.isMainWindowOpen)
+                    if store.offersLocalSystemReadings, let context = store.installationHealth {
+                        LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen,
+                                           managesInstallation: true)
                         VaporHairline()
                     }
 
@@ -234,7 +236,10 @@ struct SettingsView: View {
                         }
                     }
                 }
-                .padding(14)
+                .padding(inset)
+                .frame(maxWidth: MainSettingsView.columnWidth, alignment: .leading)
+                .padding(.horizontal, MainWindowMetrics.detailPadding - inset)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 
@@ -348,25 +353,8 @@ struct SettingsView: View {
                             .foregroundStyle(VaporTheme.ink)
                     }
 
-                    if store.cloudBilling?.isPro != true {
-                        Text(CloudBillingStatus.upgradeMessage(for: store.cloudBilling))
-                            .font(VaporFont.regular(12))
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
                     HStack(spacing: 8) {
-                        if store.cloudBilling?.isPro != true {
-                            let upgradeURL = store.cloudBilling?.upgradeUrl.flatMap(URL.init(string:))
-                                ?? RelayConnectionMode.defaultPricingURL
-                            Button(CloudBillingStatus.upgradeTitle(for: store.cloudBilling)) {
-                                NSWorkspace.shared.open(upgradeURL)
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
-                            .accessibilityIdentifier("vapor.settings.cloud.upgrade")
-                        }
-
-                        Button("Sign Out") {
+                        Button("Sign out") {
                             store.signOutOfCloud()
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .destructive, compact: true))

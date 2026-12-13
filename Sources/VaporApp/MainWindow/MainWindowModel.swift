@@ -59,6 +59,11 @@ final class MainWindowModel {
     private var missionRefresh: UInt = 0
     var showsMissions = false
     var missionSeed: TaskRecord?
+    var hasMissionInput = false
+    var pendingNavigation: Navigation?
+    var sessionsCovered: Bool {
+        showsMissions || showsSessionHistory || showsSessionTable || pendingNavigation != nil
+    }
     var showsSessionTable = false
     let tableSelectionPreparer = SessionTableSelectionPreparer()
     private(set) var sessionTableInstance = UUID()
@@ -68,15 +73,17 @@ final class MainWindowModel {
     var showsSessionHistory = false
     var pane: MainPane = .sessions {
         didSet {
+            if pane != .sessions { filterFocusRequest = nil }
             if case .mission = oldValue, pane != oldValue { refreshMissions() }
         }
     }
     var settingsSection: MainSettingsSection = .accounts
-    /// The selected cell. The panel follows it: at once for a click, Return, or a session
-    /// opened from elsewhere; after 150 ms without movement for the arrow keys.
+    /// When a grid is visible, the panel follows an arrow after 150 ms without
+    /// movement. Clicks, Return and navigation within compact detail take effect at once.
     var selection: String? {
         didSet {
             guard selection != oldValue else { return }
+            panelFocusRequest = nil
             if selection == nil {
                 panelDelay?.cancel()
                 panelSelection = nil
@@ -86,27 +93,31 @@ final class MainWindowModel {
         }
     }
     /// The queued or failed prompt the panel shows in place of a session (`PendingDispatch.id`).
-    private(set) var pendingSelection: String?
+    private(set) var pendingSelection: String? {
+        didSet {
+            if pendingSelection != oldValue { panelFocusRequest = nil }
+        }
+    }
     /// The grid column's width after the person dragged the divider; nil follows the
     /// window. A drag changes it many times a second: `keepGridWidth` stores it once the
     /// drag ends.
     var chosenGridWidth: Double?
     /// The session the panel shows.
     private(set) var panelSelection: String?
-    /// Return asks the panel to take keyboard focus.
-    var panelFocusRequest = 0
+    /// A compact panel mounts after Return. Only the requested panel can take focus.
+    enum PanelFocus: Equatable {
+        case session(String)
+        case pending(String)
+    }
+    var panelFocusRequest: PanelFocus?
     @ObservationIgnored private var panelDelay: Task<Void, Never>?
     /// The rest the arrow keys wait for before the panel follows (150 ms); tests inject it.
     @ObservationIgnored var panelWait: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(150)) }
     var filter = ""
-    var filterFocusRequest = 0
+    private(set) var filterFocusRequest: UUID?
     var isFilterFocused = false
     /// In `Compact` (`< 620pt`) single-column mode, tracks whether a session's detail view is pushed onto the root list.
     var compactShowsDetail = false
-
-    /// The session whose name is being edited in place, and the text so far.
-    var renamingTaskId: String?
-    var renameDraft = ""
 
     /// Height of the strip that shares the title bar, and the room the window buttons
     /// take at its leading edge. Measured from the real window.
@@ -125,11 +136,14 @@ final class MainWindowModel {
     }
     /// Columns the grid drew last, so up and down move a row.
     var gridColumns = 1
-    /// The rename was started from a cell's menu, so the cell holds the field.
-    var renameInCell = false
     /// The window is narrower than the two-column layout: the grid is one column of rows
     /// and a session pushes over it.
-    var compactLayout = false
+    var compactLayout = false {
+        didSet {
+            // A resize can hide the grid in the middle of the panel delay.
+            if compactLayout, !oldValue, compactShowsDetail, pane == .sessions { openPanelNow() }
+        }
+    }
 
     @ObservationIgnored private let layoutDefaults: UserDefaults?
     private static let densityKey = "vapor.grid.density"
@@ -201,27 +215,95 @@ final class MainWindowModel {
     }
 
     /// Set by a keyboard move so the grid scrolls the new selection into view once.
-    @ObservationIgnored var revealsSelection = false
+    var revealsSelection = false
 
     /// Sessions in list order, after the filter.
     func visibleGroups(_ store: PoolStore) -> TaskGroups {
-        VaporAppCoreBridge.shared.sessionGroups(store.state.filteredTasks, query: filter)
+        store.state.visibleSessionGroups(query: filter)
     }
 
-    /// Every session placed in the grid, after the filter. A title the person typed on
-    /// this Mac matches the filter too.
+    // The menu, grid, and search share one Rust presenter. Retain the grid's
+    // arrangement across redraws and keyboard moves, with no summary text in
+    // the key or result. Evaluate every input even on hits for Observation.
+    struct GridInputs: Equatable {
+        let revision: SessionListRevision
+        let host: Data?
+        let marksRevision: UUID
+        let archived: Bool
+        let query: Data
+        let titleRevision: UUID?
+    }
+
+    /// A stable scroll document and one observation per session. The presenter
+    /// replaces the document for structural changes. While the order stays
+    /// fixed, the grid reads a record only when it draws that cell.
+    @MainActor @Observable
+    final class GridArrangement {
+        @ObservationIgnored private(set) var inputs: GridInputs
+        @ObservationIgnored private(set) var layout: SessionGridLayout
+        private let positions: [String: (section: GridSection, offset: Int)]
+        @ObservationIgnored private var drawn: [String: TaskRecord] = [:]
+
+        init(inputs: GridInputs, layout: SessionGridLayout) {
+            self.inputs = inputs
+            self.layout = layout
+            var positions: [String: (GridSection, Int)] = [:]
+            for section in GridSection.allCases {
+                for (offset, row) in layout.tasks(in: section).enumerated() {
+                    positions[row.hostIdentity] = (section, offset)
+                }
+            }
+            self.positions = positions
+        }
+
+        subscript(_ id: String) -> TaskRecord? {
+            guard let position = positions[id] else { return nil }
+            access(keyPath: \.[id])
+            if let row = drawn[id] { return row }
+            let row = layout.tasks(in: position.section)[position.offset]
+            drawn[id] = row
+            return row
+        }
+
+        // refreshingActivity proved membership and order. Compare only
+        // rows a cell has requested. An offscreen change withdraws the
+        // snapshot until the row next comes into view.
+        func refresh(inputs: GridInputs, layout: SessionGridLayout) {
+            self.inputs = inputs
+            self.layout = layout
+            for (id, old) in drawn {
+                guard let position = positions[id] else { continue }
+                let next = layout.tasks(in: position.section)[position.offset]
+                if !old.sameSurfaceRecord(as: next) {
+                    withMutation(keyPath: \.[id]) { drawn[id] = nil }
+                }
+            }
+        }
+    }
+
+    /// Includes local chapter titles alongside matches from the session list.
     func layout(_ store: PoolStore) -> SessionGridLayout {
-        let tasks = store.state.filteredTasks
-        let all = VaporAppCoreBridge.shared.sessionGroups(tasks, query: "")
+        return arrangement(store).layout
+    }
+
+    func arrangement(_ store: PoolStore) -> GridArrangement {
+        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
+        let inputs = GridInputs(revision: store.state.sessionListRevision, host: store.state.selectedHostId.map { Data($0.utf8) },
+                                marksRevision: store.marks.revision, archived: showsArchive, query: Data(filter.utf8),
+                                titleRevision: query.isEmpty ? nil : store.summaries.titleRevision)
+        if let arrangement = store.sessionArrangement, arrangement.inputs == inputs { return arrangement }
+        let all = store.state.visibleSessionGroups(query: "")
         var open = all.needsYou + all.working + all.ready
         var ended = all.done
-        let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             let matched = Set(SessionBrowser.ordered(visibleGroups(store)).map(\.hostIdentity))
-            open = SessionGrid.filter(open, query: query, matched: matched, lookup: store.marks.lookup)
-            ended = SessionGrid.filter(ended, query: query, matched: matched, lookup: store.marks.lookup)
+            open = SessionGrid.filter(open, query: query, matched: matched) { store.summaries.chapterTitle($0) }
+            ended = SessionGrid.filter(ended, query: query, matched: matched) { store.summaries.chapterTitle($0) }
         }
-        return SessionGrid.arrange(open: open, ended: ended, lookup: store.marks.lookup, archived: showsArchive)
+        let layout = SessionGrid.arrange(open: open, ended: ended, lookup: store.marks.lookup, archived: showsArchive)
+        let arrangement = GridArrangement(inputs: inputs, layout: layout)
+        store.sessionArrangement = arrangement
+        return arrangement
     }
 
     func ordered(_ store: PoolStore) -> [TaskRecord] {
@@ -234,7 +316,10 @@ final class MainWindowModel {
     }
 
     func selectedTask(_ store: PoolStore) -> TaskRecord? {
-        guard let selection else { return nil }
+        guard !sessionsCovered, let selection else { return nil }
+        // Only the panel is visible here. Key equivalents can arrive while
+        // the grid and the panel are settling on different rows.
+        if compactLayout, compactShowsDetail { return panelTask(store) }
         return store.state.filteredTasks.first { $0.hostIdentity == selection }
     }
 
@@ -278,8 +363,9 @@ final class MainWindowModel {
 
     /// Opens a queued or failed prompt in the panel: its full text, its state, and why it
     /// has no session.
-    func selectPending(_ id: String, pushCompactDetail: Bool = false) {
-        if renamingTaskId != nil { cancelRename() }
+    func selectPending(_ id: String, reveal: Bool = false, pushCompactDetail: Bool = false) {
+        showsArchive = false
+        revealsSelection = reveal
         selection = nil
         pendingSelection = id
         pane = .sessions
@@ -295,7 +381,6 @@ final class MainWindowModel {
     }
 
     func selectMission(_ key: MissionGridKey) {
-        cancelRename()
         panelDelay?.cancel()
         selection = nil
         pendingSelection = nil
@@ -330,10 +415,21 @@ final class MainWindowModel {
         missionGrid.scope == MissionGridScope(store) && !missionGrid.rows.isEmpty
     }
 
+    /// A pending prompt has its own panel. In a narrow window, keep its list
+    /// reachable even when the current filter hides the last match.
+    func showsInitialComposer(_ store: PoolStore, compact: Bool) -> Bool {
+        guard pane == .sessions, store.isConnected, store.state.filteredTasks.isEmpty,
+              !gridHasMissions(store), panelPending(store) == nil else { return false }
+        return !compact || store.visiblePendingDispatches.isEmpty
+    }
+
     /// Opens the panel on the selected cell without waiting.
-    func openPanelNow() {
+    func openPanelNow(focus: Bool = false) {
         panelDelay?.cancel()
         panelSelection = selection
+        guard focus else { return }
+        panelFocusRequest = selection.map(PanelFocus.session) ?? pendingSelection.map(PanelFocus.pending)
+        if compactLayout, panelFocusRequest != nil { compactShowsDetail = true }
     }
 
     /// Closes the session panel when its session leaves the list or the filter hides it.
@@ -353,9 +449,15 @@ final class MainWindowModel {
         } else if !filter.isEmpty, !drawn(store).contains(where: { $0.hostIdentity == current }) {
             selection = nil
         }
-        if let renamingTaskId, !store.state.filteredTasks.contains(where: { $0.hostIdentity == renamingTaskId }) {
-            cancelRename()
-        }
+    }
+
+    func followDispatch(_ store: PoolStore) {
+        guard pane == .newSession, store.canFollowDispatchedSession, let sent = store.lastDispatch,
+              sent.connection == store.connectionMode.connectionKey,
+              let task = store.state.filteredTasks.first(where: { $0.hostIdentity == sent.session }),
+              store.pendingDispatches.rowKey(for: task) == sent.row else { return }
+        filter = ""
+        select(task.hostIdentity, store: store, pushCompactDetail: true)
     }
 
     /// Opens a session in the panel. An archived session switches the grid to the
@@ -363,9 +465,6 @@ final class MainWindowModel {
     func select(_ requestedId: String, store: PoolStore? = nil, reveal: Bool = false, pushCompactDetail: Bool = false) {
         let matches = store?.state.filteredTasks.filter { $0.id == requestedId || $0.hostIdentity == requestedId } ?? []
         let id = matches.count == 1 ? matches[0].hostIdentity : requestedId
-        if renamingTaskId != nil, renamingTaskId != id {
-            cancelRename()
-        }
         if let store, let task = matches.first(where: { $0.hostIdentity == id }) {
             let archived = store.marks.isArchived(task)
             if archived != showsArchive {
@@ -380,9 +479,7 @@ final class MainWindowModel {
                 archiveShown = (index / SessionGrid.recentPage + 1) * SessionGrid.recentPage
             }
         }
-        if reveal {
-            revealsSelection = true
-        }
+        revealsSelection = reveal
         selection = id
         openPanelNow()
         pane = .sessions
@@ -397,16 +494,20 @@ final class MainWindowModel {
         let step = across ? delta : delta * max(1, gridColumns)
         let current = pendingSelection ?? selection
         guard let next = SessionBrowser.move(selection: current, by: step, among: walkOrder(store)), next != current else { return }
-        revealsSelection = true
-        if renamingTaskId != nil { cancelRename() }
         if store.visiblePendingDispatches.contains(where: { $0.id == next }) {
             panelDelay?.cancel()
-            selectPending(next)
+            selectPending(next, reveal: true)
             return
         }
+        revealsSelection = true
         selection = next
         pane = .sessions
-        // Holding an arrow passes many cells; the panel follows once the selection rests.
+        // Compact detail is the only visible target for Open in Rex and Archive.
+        if compactLayout && compactShowsDetail {
+            openPanelNow()
+            return
+        }
+        // A visible grid can move ahead of its panel while an arrow is held.
         panelDelay?.cancel()
         panelDelay = Task { @MainActor [weak self] in
             guard let wait = self?.panelWait else { return }
@@ -456,7 +557,6 @@ final class MainWindowModel {
         store.archive(task) { [weak self] in
             guard let self else { return }
             if self.selection == task.hostIdentity { self.selection = nil }
-            if self.renamingTaskId == task.hostIdentity { self.cancelRename() }
         }
     }
 
@@ -465,8 +565,7 @@ final class MainWindowModel {
         if selection == task.hostIdentity { selection = nil }
     }
 
-    func toggleArchive() {
-        cancelRename()
+    private func toggleArchive() {
         compactShowsDetail = false
         showsArchive.toggle()
         pendingSelection = nil
@@ -474,27 +573,242 @@ final class MainWindowModel {
         pane = .sessions
     }
 
+    /// Commands from the menu bar can arrive while a separate workspace
+    /// covers the grid. Raising the window alone preserves the current page.
+    struct Navigation {
+        enum Row {
+            case session(TaskRecord)
+            case pending(PendingDispatch)
+
+            /// A queued prompt can become a session during confirmation.
+            /// Only its own row alias can take its place.
+            @MainActor func current(in store: PoolStore) -> Row? {
+                let tasks = store.state.filteredTasks
+                switch self {
+                case .session(let original):
+                    guard let task = tasks.first(where: { SessionIdentity.same($0.hostIdentity, original.hostIdentity) }),
+                          !store.pendingDispatches.hides(task),
+                          GridMenu.Target(task: original).sameSession(as: GridMenu.Target(task: task)) else { return nil }
+                    return .session(task)
+                case .pending(let original):
+                    if let pending = store.visiblePendingDispatches.first(where: { SessionIdentity.same($0.id, original.id) }) {
+                        guard SessionIdentity.same(original.connection, pending.connection),
+                              original.sentAtSecs == pending.sentAtSecs,
+                              original.prompt.utf8.elementsEqual(pending.prompt.utf8) else { return nil }
+                        return .pending(pending)
+                    }
+                    let matches = tasks.filter {
+                        !store.pendingDispatches.hides($0) && !SessionIdentity.same($0.hostIdentity, original.id) &&
+                        SessionIdentity.same(store.pendingDispatches.rowKey(for: $0), original.id)
+                    }
+                    guard matches.count == 1, let task = matches.first,
+                          original.hostId == nil || SessionIdentity.same(original.hostId, task.hostId) else { return nil }
+                    return .session(task)
+                }
+            }
+        }
+
+        enum Destination {
+            case row(Row, fromMenu: Bool, reveal: Bool)
+            case reuse(TaskRecord)
+            case editFailed(PendingDispatch)
+            case compose(AccountActionTarget)
+            case host(String?)
+            case page(WorkspacePageHandoff)
+            case pane(MainPane)
+            case settings(MainSettingsSection)
+            case list(clearSelection: Bool)
+            case filter
+            case archive
+            case missions
+            case table
+            case history
+            case closeMissions
+        }
+        let id = UUID()
+        let destination: Destination
+        let origin: SessionHistoryScope
+        let connectionGeneration: UInt64
+        let previousPane: MainPane
+        let workspace: Bool
+    }
+
+    func navigate(pane: MainPane? = nil, selecting taskId: String? = nil, store: PoolStore) {
+        guard let taskId else {
+            if let pane { request(.pane(pane), store: store) }
+            return
+        }
+        if let pending = store.visiblePendingDispatches.first(where: { SessionIdentity.same($0.id, taskId) }) {
+            request(.row(.pending(pending), fromMenu: true, reveal: true), store: store)
+            return
+        }
+        let matches = store.state.filteredTasks.filter {
+            !store.pendingDispatches.hides($0) && (SessionIdentity.same($0.hostIdentity, taskId)
+                || SessionIdentity.same(store.pendingDispatches.rowKey(for: $0), taskId))
+        }
+        if matches.count == 1, let task = matches.first {
+            request(.row(.session(task), fromMenu: true, reveal: true), store: store)
+        }
+    }
+
+    func request(_ destination: Navigation.Destination, store: PoolStore) {
+        guard pendingNavigation == nil else { return }
+        if case .host(let id) = destination, SessionIdentity.same(id, store.state.selectedHostId) { return }
+        if case .pane(.mission(let key)) = destination, pane == .mission(key), !showsMissions { return }
+        if needsNavigationConfirmation {
+            pendingNavigation = Navigation(destination: destination, origin: navigationScope(store),
+                                           connectionGeneration: store.connectionGeneration,
+                                           previousPane: pane, workspace: showsMissions)
+            return
+        }
+        present(destination, store: store)
+    }
+
+    var needsNavigationConfirmation: Bool {
+        hasMissionInput && (showsMissions || isMissionPane)
+    }
+
+    var isMissionPane: Bool {
+        if case .mission = pane { return true }
+        return false
+    }
+
+    private func navigationScope(_ store: PoolStore) -> SessionHistoryScope {
+        SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts)
+    }
+
+    func leaveMission(_ request: Navigation, store: PoolStore) {
+        guard request.id == pendingNavigation?.id else { return }
+        pendingNavigation = nil
+        guard request.connectionGeneration == store.connectionGeneration,
+              request.origin == navigationScope(store), request.workspace == showsMissions,
+              request.previousPane == pane, showsMissions || isMissionPane else { return }
+        // The source and destination must both survive the confirmation.
+        switch request.destination {
+        case .row(let row, let menu, let reveal):
+            guard let current = row.current(in: store) else { return }
+            present(.row(current, fromMenu: menu, reveal: reveal), store: store)
+        case .reuse(let task):
+            guard DispatchBar.canRecoverDraft(store), GridMenu.isCurrent(task, store: store, model: self) else { return }
+            present(request.destination, store: store)
+        case .pane(.mission(let key)):
+            guard missionGrid.scope == MissionGridScope(store), missionGrid.rows.contains(where: { $0.gridKey == key }) else { return }
+            present(request.destination, store: store)
+        default:
+            present(request.destination, store: store)
+        }
+    }
+
+    private func uncoverSessions() {
+        filterFocusRequest = nil
+        showsSessionTable = false
+        showsSessionHistory = false
+        showsMissions = false
+        missionSeed = nil
+        hasMissionInput = false
+        pendingNavigation = nil
+    }
+
+    private func present(_ destination: Navigation.Destination, store: PoolStore) {
+        // Resolve the target again before changing the editor, draft, or selected Mac.
+        switch destination {
+        case .editFailed(let attempt):
+            guard store.editFailedDispatch(ifCurrent: attempt) else { return }
+        case .compose(let target):
+            guard let account = target.current(in: store.state, mode: store.connectionMode),
+                  account.readiness.isReady, !store.state.subscriptionRequired,
+                  DispatchBar.providers.contains(account.provider),
+                  !AccountAvailability.ordinaryQuotaExhausted(account, now: store.nowSecs) else { return }
+            if store.connectionMode.isCloudRelay, let host = target.hostID { store.selectHost(host) }
+            store.selectedProvider = account.provider
+        case .host(let host):
+            guard store.canSelectHost(host) else { return }
+            if isMissionPane {
+                pane = .sessions
+                compactShowsDetail = false
+            }
+            hasMissionInput = false
+            missionSeed = nil
+            store.selectHost(host)
+            return
+        case .page(let handoff):
+            guard handoff.mode == store.client.mode, !store.state.subscriptionRequired else { return }
+            if let host = handoff.link.hostID {
+                guard store.state.hosts.isEmpty || store.canSelectHost(host) else { return }
+                store.selectHost(host)
+            }
+            store.workspacePageHandoff = handoff
+        default: break
+        }
+        let inWorkspace = showsMissions
+        uncoverSessions()
+        switch destination {
+        case .row(let row, let menu, let reveal):
+            if menu { filter = "" }
+            switch row {
+            case .pending(let pending):
+                selectPending(pending.id, reveal: reveal, pushCompactDetail: menu || compactLayout)
+            case .session(let task):
+                select(task.hostIdentity, store: store, reveal: reveal, pushCompactDetail: menu || compactLayout)
+            }
+        case .host: break
+        case .page: showForum()
+        case .compose: showNewSession(store: store)
+        case .editFailed: openComposer()
+        case .reuse(let task):
+            SessionActions.reusePrompt(task, store: store, model: self)
+        case .pane(let pane):
+            switch pane {
+            case .mission(let key): selectMission(key)
+            case .newSession: showNewSession(store: store)
+            case .pool: showPool()
+            case .forum: showForum()
+            case .settings: showSettings()
+            case .sessions:
+                compactShowsDetail = false
+                self.pane = .sessions
+            }
+        case .settings(let section): showSettings(section)
+        case .list(let clearSelection):
+            closePending()
+            compactShowsDetail = false
+            if clearSelection { selection = nil }
+            pane = .sessions
+        case .archive: toggleArchive()
+        case .missions: showsMissions = true
+        case .table: showsSessionTable = true
+        case .history: showsSessionHistory = true
+        case .filter: focusFilter()
+        case .closeMissions:
+            if !inWorkspace {
+                pane = .sessions
+                compactShowsDetail = false
+            }
+        }
+    }
+
     func showNewSession(store: PoolStore) {
-        cancelRename()
-        compactShowsDetail = false
-        pane = .newSession
+        openComposer()
         store.promptFocusRequest &+= 1
     }
 
+    private func openComposer() {
+        pendingSelection = nil
+        compactShowsDetail = false
+        pane = .newSession
+    }
+
     func showForum() {
-        cancelRename()
         compactShowsDetail = false
         pane = .forum
     }
 
     func showPool() {
-        cancelRename()
         compactShowsDetail = false
         pane = .pool
     }
 
     func showSettings(_ section: MainSettingsSection? = nil) {
-        cancelRename()
         compactShowsDetail = false
         if let section {
             settingsSection = section
@@ -505,66 +819,34 @@ final class MainWindowModel {
     /// The filter belongs to the session list, so asking for it from another pane goes
     /// back to the list, where its arrows and Return work.
     func focusFilter() {
-        showsSessionTable = false
-        cancelRename()
+        uncoverSessions()
         compactShowsDetail = false
         pane = .sessions
-        filterFocusRequest &+= 1
+        filterFocusRequest = UUID()
     }
 
-    /// Starts editing a session's title: in its cell when asked from the cell's menu,
-    /// otherwise in the panel's header.
-    func beginRename(_ task: TaskRecord, store: PoolStore, inCell: Bool = false) {
-        pane = .sessions
-        if !inCell {
-            // The header holds the field, so the panel shows this session now, even
-            // within the arrow keys' delay.
-            selection = task.hostIdentity
-            openPanelNow()
-        }
-        renameInCell = inCell
-        renameDraft = store.marks.title(for: task)
-        renamingTaskId = task.hostIdentity
+    /// A hidden sidebar can mount after the shortcut that opened it.
+    func consumeFilterFocus(_ request: UUID?) -> Bool {
+        guard let request, request == filterFocusRequest, !sessionsCovered, pane == .sessions else { return false }
+        filterFocusRequest = nil
+        return true
     }
 
-    func cancelRename() {
-        renamingTaskId = nil
-        renameDraft = ""
-        renameInCell = false
-    }
-
-    /// Keeps the typed title on this Mac. An emptied field hands the title back to the
-    /// automatic one; an unchanged one changes nothing.
-    func commitRename(store: PoolStore) {
-        guard let id = renamingTaskId,
-              let task = store.state.tasks.first(where: { $0.hostIdentity == id })
-        else {
-            cancelRename()
-            return
-        }
-        let draft = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        cancelRename()
-        if draft.isEmpty {
-            if store.marks.personTitle(for: task) != nil { store.marks.setTitle(task, to: nil) }
-            return
-        }
-        guard draft != store.marks.title(for: task) else { return }
-        store.marks.setTitle(task, to: draft)
-    }
-
-    /// Escape backs out of the innermost thing: an edit, then a side pane, then the
-    /// session panel, then the filter, then the archive.
+    /// Escape leaves the innermost panel first, then the filter and archive.
     /// A side pane goes first: leaving New session or Settings should not also clear a
     /// filter typed earlier.
     /// Returns false when there was nothing to back out of.
-    func handleEscape() -> Bool {
-        if renamingTaskId != nil {
-            cancelRename()
+    func handleEscape(store: PoolStore) -> Bool {
+        if pendingNavigation != nil {
+            pendingNavigation = nil
+            return true
+        }
+        if showsMissions || isMissionPane {
+            request(.closeMissions, store: store)
             return true
         }
         if compactShowsDetail {
             compactShowsDetail = false
-            if case .mission = pane { pane = .sessions }
             selection = nil
             pendingSelection = nil
             return true

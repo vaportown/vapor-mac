@@ -48,6 +48,7 @@ TERMINAL = "Sources/VaporML/TerminalDictation.swift"
 PHONE = "Sources/VaporIOS/IOSTasksView.swift"
 PERMISSIONS = "Sources/VaporApp/PermissionCenter.swift"
 DELEGATE = "Sources/VaporApp/AppDelegate.swift"
+SESSION_VIEWPORT = "Sources/VaporApp/SessionSummaryViewport.swift"
 MARKS = "Sources/VaporApp/MainWindow/SessionMarksStore.swift"
 DISPATCH = "Sources/VaporApp/PendingDispatchStore.swift"
 SPEECH_SERVICE = "Sources/VaporSpeech/SpeechXPCService.swift"
@@ -76,7 +77,9 @@ FAMILIES = {
          "isInputEnabled", "AudioHardwareCreateProcessTap", "CATapDescription", "AudioHardwareCreateAggregateDevice",
          "ScreenCaptureKit", "SCStream", "SCShareableContent", "SCContentFilter", "captureMicrophone", "capturesAudio",
          "SFSpeech", "startMicrophoneCapture", "NSSpeechRecognizer", "ShazamKit", "SHManagedSession"],
-        {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PERMISSIONS, "Sources/VaporIOS/IOSCapture.swift"},
+        # The media coordinator sets the playback category and yields to the recorder.
+        {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PERMISSIONS,
+         "Sources/VaporIOS/IOSCapture.swift", "Sources/VaporML/MediaAudioSession.swift"},
     ),
     # XPC: the speech service's two ends and its process, which start nothing while capture is
     # off. Its executable's C main is pinned too: it hands the process to xpc_main.
@@ -146,6 +149,8 @@ FAMILIES = {
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
          "Sources/VaporIOS/IOSAvailability.swift", "Sources/VaporIOS/IOSPlaceSettings.swift", "Sources/VaporIOS/IOSMissionAutomations.swift",
          "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSReviewedSessions.swift",
+         # The iOS touch feedback preference controls UIKit haptic output only.
+         "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporUI/VaporHaptics.swift",
          # The update channel, telemetry bookkeeping, iOS consent, and the managed opt-out.
          "Sources/VaporApp/UpdaterDelegate.swift", "Sources/VaporMacCore/Telemetry/TelemetryClient.swift",
          "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift", "Sources/VaporUI/TelemetryController.swift",
@@ -162,10 +167,11 @@ FAMILIES = {
         ["onOpenURL", "kInternetEventClass", "kAEGetURL", "openURLContexts", "handlesExternalEvents"],
         {"Sources/VaporIOS/VaporIOSApp.swift"},
     ),
-    # Global and local key monitors: the person's own key presses.
+    # Key presses and one local drag boundary monitor in the session grid.
+    # The grid only releases recycled rows. It cannot register a key monitor.
     "key monitors": (
         ["RegisterEventHotKey", "addGlobalMonitorForEvents", "addLocalMonitorForEvents", "tapCreate", "CGEventTap"],
-        {DELEGATE, "Sources/VaporApp/GlobalHotkey.swift", "Sources/VaporApp/MainWindow/MainWindowController.swift",
+        {DELEGATE, SESSION_VIEWPORT, "Sources/VaporApp/GlobalHotkey.swift", "Sources/VaporApp/MainWindow/MainWindowController.swift",
          "Sources/VaporApp/ShortcutSettingsSection.swift", "Sources/VaporMacCore/PanelShortcut.swift"},
     ),
 }
@@ -352,7 +358,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/PanelShortcutController.swift": {"PanelShortcutSetting.defaultsKey"},
     PERMISSIONS: {"Self.automationKey"},
     "Sources/VaporApp/PoolStore+Identity.swift": {"Self.rememberedEmailsKey"},
-    "Sources/VaporApp/PoolStore.swift": {"PoolStore.setupHiddenKey", "Self.cloudRelayURLKey", "Self.daemonURLKey", "Self.setupHiddenKey",
+    "Sources/VaporApp/PoolStore.swift": {"Self.cloudRelayURLKey", "Self.daemonURLKey", "Self.setupHiddenKey",
                                          "Self.useCloudRelayKey", "discoveryDefaultsKey"},
     "Sources/VaporUI/LocalModelSettings.swift": {"internalFlag"},
     # Personal ranking preference. Preparing the local index requires a separate button press.
@@ -364,6 +370,8 @@ DEFAULTS_KEYS = {
     "Sources/VaporIOS/IOSPlaceSettings.swift": {'"vapor.place.reminders"', "key"},
     # Chooses the restricted root before any workspace store starts. It grants no capture or data access.
     "Sources/VaporIOS/IOSReviewedSessions.swift": {"Self.modeKey"},
+    "Sources/VaporIOS/IOSSettingsView.swift": {"VaporHaptics.preferenceKey"},
+    "Sources/VaporUI/VaporHaptics.swift": {"preferenceKey"},
     "Sources/VaporApp/UpdaterDelegate.swift": {"Self.betaChannelKey"},
     "Sources/VaporMacCore/Telemetry/TelemetryClient.swift": {"stateKey"},
     "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift": {"Self.key"},
@@ -379,7 +387,7 @@ DEFAULTS_KEYS = {
 ENVIRONMENT_NAMES = {
     # CloudHostLinker checks presence only when the person submits a prompt.
     # Any inherited session marker refuses the launch. None can enable recording.
-    "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_ID", "VAPOR_SESSION_TOKEN",
+    "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_ID", "VAPOR_SESSION_TOKEN", "VAPOR_TASK_ID",
     "VAPOR_BLOBS_DIR", "VAPOR_BROWSER_URL", "VAPOR_DAEMON_URL", "VAPOR_DRIVE_DIR", "VAPOR_REVIEWED_FILES", "VAPOR_IOS_DRAFT_TEST_ID", "VAPOR_IOS_PREVIEW_SCENARIO",
     # The disposable iPhone journey enables a synthetic link in its own composer.
     "VAPOR_IOS_SAMPLE_SHARE",
@@ -451,6 +459,12 @@ CAPTURE_SYMBOLS = {
         "_OBJC_CLASS_$_AVAudioEngine",
         "_OBJC_CLASS_$_AVCaptureDevice",
     },
+}
+# Browser starts this helper after the person chooses the phone for a passkey
+# (WindowPhonePasskeys.present). OpenSSL uses dlopen and dlsym for its module
+# loader, and objc2 resolves classes for CoreBluetooth. Pin the helper alone.
+CAPTURE_SYMBOLS["Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-phone-passkey"] = {
+    "_dlopen", "_dlsym", "_objc_getClass",
 }
 # Sparkle's run-time lookups, in the app's copy and in the bundled Browser's: it loads its own
 # classes and system functions by name. Neither copy imports a capture symbol.
@@ -560,6 +574,11 @@ def scan_sources(files):
     for family, (_, expected) in FAMILIES.items():
         compare(problems, family, {path for path, fact in known.items() if family in fact[0]}, expected)
     compare(problems, "URL handler", {path for path, fact in known.items() if fact[4]}, URL_OPEN_FILES)
+    grid = files.get(SESSION_VIEWPORT, b"")
+    drag = b"NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp])"
+    if grid.count(drag) != 1 or any(starts_word(grid.replace(drag, b""), word)
+                                    for word in FAMILIES["key monitors"][0]):
+        problems.append("session grid: expected one local left mouse monitor and no other event monitor")
     # The camera picker needs one video permission call. Keep every microphone
     # and recording API out of that file, including other AVCapture entry points.
     camera = files.get("Sources/VaporIOS/IOSCapture.swift", b"")

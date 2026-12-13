@@ -27,7 +27,6 @@ final class KeyChordTests: XCTestCase {
     }
 
     func testATooltipNamesTheActionThenTheShortcut() {
-        XCTAssertEqual(VaporShortcut.rename.labelling("Rename"), "Rename (⌘R)")
         XCTAssertEqual(VaporShortcut.dictate.labelling("Dictate"), "Dictate (⌘⇧C)")
         XCTAssertEqual(VaporShortcut.optionClick, "⌥-click")
     }
@@ -67,7 +66,6 @@ final class KeyChordTests: XCTestCase {
         XCTAssertEqual(intent(VaporShortcut.forum), .showForum)
         XCTAssertEqual(intent(VaporShortcut.browser), .openBrowser)
         XCTAssertEqual(intent(VaporShortcut.openInRex), .openSelected)
-        XCTAssertEqual(intent(VaporShortcut.rename), .renameSelected)
         XCTAssertEqual(intent(VaporShortcut.pin), .togglePin)
         XCTAssertEqual(intent(VaporShortcut.showArchived), .toggleArchive)
         XCTAssertEqual(

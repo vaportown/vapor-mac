@@ -39,6 +39,39 @@ private final class CloudRecoveryProtocol: URLProtocol, @unchecked Sendable {
 }
 
 final class CloudRecoveryTests: XCTestCase {
+    // spec[verify vapor-pro.enforce.server]
+    @MainActor
+    func testPortalReturnRefreshesOnceFromTheServiceWithoutTrustingAnUpgradeLink() async {
+        CloudRecoveryProtocol.fixture.reset(active: true)
+        let (store, session) = makeStore(cloud: true)
+        defer { session.invalidateAndCancel() }
+        PoolReducer.markSubscriptionRequired(state: &store.state, upgradeURL: URL(string: "https://example.test"))
+        await store.refreshAfterPortal()
+        XCTAssertTrue(CloudRecoveryProtocol.fixture.recordedRequests().isEmpty)
+        store.openAccountPortal { url in
+            XCTAssertEqual(url.absoluteString, "https://vapor.town/account")
+            return true
+        }
+        XCTAssertTrue(store.state.subscriptionRequired)
+        await store.refreshAfterPortal()
+        await store.refreshAfterPortal()
+        XCTAssertFalse(store.state.subscriptionRequired)
+        XCTAssertEqual(CloudRecoveryProtocol.fixture.recordedRequests().count, 1)
+    }
+
+    @MainActor
+    func testExploringProFromLocalModeDoesNotSignInOrChangeConnections() async {
+        CloudRecoveryProtocol.fixture.reset(active: false)
+        let (store, session) = makeStore(cloud: false)
+        defer { session.invalidateAndCancel() }
+        store.cloudToken = nil
+        store.openAccountPortal { _ in true }
+        await store.refreshAfterPortal()
+        XCTAssertTrue(CloudRecoveryProtocol.fixture.recordedRequests().isEmpty)
+        XCTAssertFalse(store.isSignedInToCloud)
+        XCTAssertTrue(store.connectionMode.isLocalLoopback)
+    }
+
     @MainActor
     func testRelayProtocolVersionDoesNotOfferAHostInstaller() {
         let (store, session) = makeStore(cloud: true)

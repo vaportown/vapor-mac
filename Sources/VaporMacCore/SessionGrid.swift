@@ -68,15 +68,10 @@ public enum FractionalKey {
 
 // MARK: - Marks
 
-/// A title the person typed for a session, which wins over the automatic one.
-public struct PersonTitle: Codable, Equatable, Sendable {
-    public var text: String
-    public var setAtMs: Int64
-
-    public init(text: String, setAtMs: Int64) {
-        self.text = text
-        self.setAtMs = setAtMs
-    }
+/// Keep older marks readable and round-trip the saved name without displaying it.
+private struct LegacyTitle: Codable, Equatable, Sendable {
+    let text: String
+    let setAtMs: Int64
 
     enum CodingKeys: String, CodingKey {
         case text
@@ -84,9 +79,7 @@ public struct PersonTitle: Codable, Equatable, Sendable {
     }
 }
 
-/// What the person did to one session's cell: pinned it, moved it, archived it, or titled
-/// it. The shape of design's `session_ui` row, plus the ids a later import into the daemon
-/// needs to find the session.
+/// A cell's pin, position, and archive state, keyed by session identity.
 public struct SessionMark: Codable, Equatable, Sendable {
     public var taskId: String
     public var hostId: String?
@@ -94,18 +87,18 @@ public struct SessionMark: Codable, Equatable, Sendable {
     public var pinned: Bool
     public var gridKey: String?
     public var archivedAtMs: Int64?
-    public var title: PersonTitle?
+    private let legacyTitle: LegacyTitle?
     public var updatedAtMs: Int64
 
     public init(taskId: String, hostId: String? = nil, sessionId: String? = nil, pinned: Bool = false,
-                gridKey: String? = nil, archivedAtMs: Int64? = nil, title: PersonTitle? = nil, updatedAtMs: Int64 = 0) {
+                gridKey: String? = nil, archivedAtMs: Int64? = nil, updatedAtMs: Int64 = 0) {
         self.taskId = taskId
         self.hostId = hostId
         self.sessionId = sessionId
         self.pinned = pinned
         self.gridKey = gridKey
         self.archivedAtMs = archivedAtMs
-        self.title = title
+        self.legacyTitle = nil
         self.updatedAtMs = updatedAtMs
     }
 
@@ -116,7 +109,7 @@ public struct SessionMark: Codable, Equatable, Sendable {
         case pinned
         case gridKey = "grid_key"
         case archivedAtMs = "archived_at_ms"
-        case title
+        case legacyTitle = "title"
         case updatedAtMs = "updated_at_ms"
     }
 
@@ -129,13 +122,13 @@ public struct SessionMark: Codable, Equatable, Sendable {
         // A key this app could not have written is dropped rather than trusted to sort.
         gridKey = try c.decodeIfPresent(String.self, forKey: .gridKey).flatMap { FractionalKey.isValid($0) ? $0 : nil }
         archivedAtMs = try c.decodeIfPresent(Int64.self, forKey: .archivedAtMs)
-        title = try c.decodeIfPresent(PersonTitle.self, forKey: .title)
+        legacyTitle = try c.decodeIfPresent(LegacyTitle.self, forKey: .legacyTitle)
             .flatMap { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         updatedAtMs = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? 0
     }
 
     public var isEmpty: Bool {
-        !pinned && gridKey == nil && archivedAtMs == nil && title == nil
+        !pinned && gridKey == nil && archivedAtMs == nil && legacyTitle == nil
     }
 }
 
@@ -198,7 +191,21 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         version = try c.decode(Int.self, forKey: .version)
-        sessions = try c.decodeIfPresent([String: SessionMark].self, forKey: .sessions) ?? [:]
+        let stored = try c.decodeIfPresent([String: SessionMark].self, forKey: .sessions) ?? [:]
+        sessions = [:]
+        // Older keys cannot be split unambiguously. Rebuild from the stored
+        // fields, keeping local marks bare even if they record this Mac.
+        for (key, mark) in stored {
+            let current: String
+            if SessionIdentity.same(key, mark.taskId) {
+                current = SessionIdentity.component(mark.taskId)
+            } else if let host = mark.hostId, SessionIdentity.same(key, "\(host):\(mark.taskId)") {
+                current = SessionIdentity.key(host: host, id: mark.taskId)
+            } else {
+                current = key
+            }
+            guard sessions.updateValue(mark, forKey: current) == nil else { throw CocoaError(.fileReadCorruptFile) }
+        }
         let colours = try c.decodeIfPresent([String: ProjectColour].self, forKey: .projectColours) ?? [:]
         projectColours = colours.filter { ProjectPalette.slots.contains($0.value.slot) }
     }
@@ -210,7 +217,8 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     /// under the other. Session ids are unique only on one Mac, so a mark never crosses to
     /// another Mac's session: `localHostId` is this Mac's host, which a bare id belongs to.
     public func storedKey(for task: TaskRecord) -> String? {
-        if sessions[task.hostIdentity] != nil { return task.hostIdentity }
+        let direct = task.hostIdentity
+        if let mark = sessions[direct], Self.sameSession(mark, task, localHostId: localHostId) { return direct }
         var best: String?
         for (key, mark) in sessions where Self.sameSession(mark, task, localHostId: localHostId) {
             if best.map({ key < $0 }) ?? true { best = key }
@@ -219,15 +227,15 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     }
 
     static func sameSession(_ mark: SessionMark, _ task: TaskRecord, localHostId: String?) -> Bool {
-        guard mark.taskId == task.id else { return false }
+        guard SessionIdentity.same(mark.taskId, task.id) else { return false }
         switch (mark.hostId, task.hostId) {
         case (nil, nil): return true
         // A mark written before this Mac's host was known belongs to this Mac.
-        case (nil, let host?): return host == localHostId
+        case (nil, let host?): return SessionIdentity.same(host, localHostId)
         // A bare id from the local daemon is this Mac's session; when this Mac's host is
         // not known yet, the relay's mark is taken as this Mac's.
-        case (let host?, nil): return localHostId.map { $0 == host } ?? true
-        case let (a?, b?): return a == b
+        case (let host?, nil): return localHostId == nil || SessionIdentity.same(localHostId, host)
+        case let (a?, b?): return SessionIdentity.same(a, b)
         }
     }
 
@@ -235,7 +243,6 @@ public struct SessionMarks: Codable, Equatable, Sendable {
         storedKey(for: task).flatMap { sessions[$0] }
     }
 
-    public func title(for task: TaskRecord) -> String? { mark(for: task)?.title?.text }
 
     public func isArchived(_ task: TaskRecord) -> Bool { mark(for: task)?.archivedAtMs != nil }
 
@@ -246,7 +253,15 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     /// mark for a bare id records `localHostId`, so it cannot later match another Mac's
     /// session with the same id.
     public mutating func update(_ task: TaskRecord, nowMs: Int64, _ change: (inout SessionMark) -> Void) {
-        let key = storedKey(for: task) ?? task.hostIdentity
+        let key: String
+        if let stored = storedKey(for: task) {
+            key = stored
+        } else if task.hostId == nil, let localHostId, sessions[task.hostIdentity] != nil {
+            // The bare key belongs to a previous local daemon. Keep its mark intact.
+            key = SessionIdentity.key(host: localHostId, id: task.id)
+        } else {
+            key = task.hostIdentity
+        }
         var mark = sessions[key]
             ?? SessionMark(taskId: task.id, hostId: task.hostId ?? localHostId, sessionId: task.sessionId)
         change(&mark)
@@ -270,7 +285,8 @@ public struct SessionMarks: Codable, Equatable, Sendable {
         }
 
         public func mark(for task: TaskRecord) -> SessionMark? {
-            if let direct = marks.sessions[task.hostIdentity] { return direct }
+            if let direct = marks.sessions[task.hostIdentity],
+               SessionMarks.sameSession(direct, task, localHostId: localHostId) { return direct }
             guard let keys = byTaskId[task.id] else { return nil }
             for key in keys {
                 if let mark = marks.sessions[key], SessionMarks.sameSession(mark, task, localHostId: localHostId) { return mark }
@@ -278,7 +294,6 @@ public struct SessionMarks: Codable, Equatable, Sendable {
             return nil
         }
 
-        public func title(for task: TaskRecord) -> String? { mark(for: task)?.title?.text }
         public func isArchived(_ task: TaskRecord) -> Bool { mark(for: task)?.archivedAtMs != nil }
         public func isPinned(_ task: TaskRecord) -> Bool { mark(for: task)?.pinned == true }
     }
@@ -500,18 +515,15 @@ public enum SessionGrid {
 
     // MARK: Arranging
 
-    /// Keeps the sessions the bridge's filter matched (`matched`, by subject) and those
-    /// whose title the person typed on this Mac holds every word of `query`.
-    public static func filter(_ tasks: [TaskRecord], query: String, matched: Set<String>, marks: SessionMarks) -> [TaskRecord] {
-        filter(tasks, query: query, matched: matched, lookup: SessionMarks.Lookup(marks))
-    }
-
-    public static func filter(_ tasks: [TaskRecord], query: String, matched: Set<String>, lookup: SessionMarks.Lookup) -> [TaskRecord] {
+    /// Also match all the query words against the current local chapter title.
+    public static func filter(
+        _ tasks: [TaskRecord], query: String, matched: Set<String>, chapterTitle: (TaskRecord) -> String?
+    ) -> [TaskRecord] {
         let words = query.lowercased().split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return tasks }
         return tasks.filter { task in
             if matched.contains(task.hostIdentity) { return true }
-            guard let title = lookup.mark(for: task)?.title?.text.lowercased() else { return false }
+            guard let title = chapterTitle(task)?.lowercased() else { return false }
             return words.allSatisfy { title.contains($0) }
         }
     }
@@ -771,16 +783,23 @@ public enum SessionRowGesture {
 public struct SessionRowMenuTarget: Equatable, Identifiable, Sendable {
     public let id: String
     private let created: UInt64
+    private let wrapper: String?
     private let mode: RelayConnectionMode
 
     public init(_ task: TaskRecord, mode: RelayConnectionMode) {
         id = task.hostIdentity
         created = task.createdAtSecs
+        wrapper = task.sessionId.map(SessionIdentity.component)
         self.mode = mode
     }
 
     public func record(in tasks: [TaskRecord], mode: RelayConnectionMode) -> TaskRecord? {
         guard self.mode == mode else { return nil }
-        return tasks.first { $0.hostIdentity == id && $0.createdAtSecs == created }
+        var match: TaskRecord?
+        for task in tasks where task.hostIdentity == id {
+            guard match == nil, task.createdAtSecs == created, task.sessionId.map(SessionIdentity.component) == wrapper else { return nil }
+            match = task
+        }
+        return match
     }
 }

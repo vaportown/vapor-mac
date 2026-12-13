@@ -473,6 +473,9 @@ proc-macro2 1.0.107 — MIT OR Apache-2.0
   LICENSE-APACHE [85ad950cce8752f716dbf49be95b2639172cb49f291336d57f1fdc9989e38179]
   LICENSE-MIT [30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652]
 
+pulldown-cmark 0.13.6 — MIT
+  LICENSE [bef062f5b1d5daaed70df06859eca2a556109195fc6f97fdb95a769875fabfef]
+
 quote 1.0.47 — MIT OR Apache-2.0
   LICENSE-APACHE [85ad950cce8752f716dbf49be95b2639172cb49f291336d57f1fdc9989e38179]
   LICENSE-MIT [30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652]
@@ -739,6 +742,10 @@ typenum 1.20.1 — MIT OR Apache-2.0
   LICENSE-APACHE [65dc2a869ff7fe71d6c062f9f0977b0274e109e0a407fa4eea2570063902c2e7]
   LICENSE-MIT [87ebb37988efc3285a41635c6a9fd38147e1e581b5f0556a284d5ab8fa5cdd4c]
 
+unicase 2.10.0 — MIT OR Apache-2.0
+  LICENSE-APACHE [954f335b8baf5e1a5748b3a1bf6eeb2ec0b28ae19813f02063d64be005765a76]
+  LICENSE-MIT [05f344491a7d18e1a3188acbddf6f921284cb192e49d16391128d453000468ff]
+
 unicode-id-start 1.5.0 — (MIT OR Apache-2.0) AND Unicode-3.0
   LICENSE-APACHE [85ad950cce8752f716dbf49be95b2639172cb49f291336d57f1fdc9989e38179]
   LICENSE-MIT [30fefc3a7d6a0041541858293bcbea2dde4caa4c0a5802f996a7f7e8c0085652]
@@ -796,31 +803,31 @@ utf_types 1.0.0 — Apache-2.0 OR MIT
   LICENSE-APACHE [283ea6cc2997a1a70da0049e09adf9317bb60ca1b51279b65196b83a69e1996b]
   LICENSE-MIT [7dc2f64024477c92b147ae4a93bbcef90031b33ba0de6a84bd570d59e6c0688b]
 
-vapor-app-core 0.7.22 — FSL-1.1-MIT
+vapor-app-core 0.7.26 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-core 0.7.22 — FSL-1.1-MIT
+vapor-core 0.7.26 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-events 0.7.22 — FSL-1.1-MIT
+vapor-events 0.7.26 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-kernel 0.7.22 — FSL-1.1-MIT
+vapor-kernel 0.7.26 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-notify 0.7.22 — FSL-1.1-MIT
+vapor-notify 0.7.26 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-os 0.7.22 — FSL-1.1-MIT
+vapor-os 0.7.26 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-proto 0.7.22 — FSL-1.1-MIT
+vapor-proto 0.7.26 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-store 0.7.22 — FSL-1.1-MIT
+vapor-store 0.7.26 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
-vapor-tls 0.7.22 — FSL-1.1-MIT
+vapor-tls 0.7.26 — FSL-1.1-MIT
   LICENSE [c4f096b5365e6071572c0634ec588781bc3e7efb774cef1c471f3a7f4ed0a032]
 
 vsimd 0.8.0 — MIT
@@ -9597,6 +9604,29 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+[bef062f5b1d5daaed70df06859eca2a556109195fc6f97fdb95a769875fabfef]
+The MIT License
+
+Copyright 2015 Google Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 
 [c0fdcda1a4ffc5fd63c452e40ce25e54f2098669e3415033b228773eea24a871]
 MIT License

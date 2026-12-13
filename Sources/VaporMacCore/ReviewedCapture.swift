@@ -39,7 +39,7 @@ public struct ReviewedCapture: Codable, Hashable, Sendable {
     // spec[impl naming.compat.features]
     public static func route(_ selection: SessionModelPreference, host: String,
                              features: DaemonFeatures?, needsFile: Bool) throws -> SessionModelPreference {
-        guard !host.isEmpty, let features, features.host == host,
+        guard !host.isEmpty, let features, SessionIdentity.same(features.host, host),
               !needsFile || features.features.contains(feature),
               let route = try selection.dispatchRoute(features: features) else {
             throw VaporClientError.httpError(statusCode: 422, message: "Update Vapor on the selected Mac before sending this session.")

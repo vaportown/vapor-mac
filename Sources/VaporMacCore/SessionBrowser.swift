@@ -130,10 +130,48 @@ public enum SessionFacts {
         return facts
     }
 
-    /// Where the session's terminal is: a pane in Rex, or a terminal Vapor did not open.
+    /// The heading remains selectable when it contains the whole prompt.
+    public static func distinctPrompt(_ task: TaskRecord, title: String) -> String? {
+        guard !task.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !task.prompt.utf8.elementsEqual(title.utf8) else { return nil }
+        return task.prompt
+    }
+
+    /// A window label alone does not identify a Rex session.
+    public static func hasRex(_ task: TaskRecord) -> Bool {
+        !task.rexSession.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || task.rexBlock?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
+    public static func rexPath(_ task: TaskRecord) -> String? {
+        guard hasRex(task) else { return nil }
+        return [task.rexSession, task.rexWindow, task.rexBlock]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " / ")
+    }
+
+    /// The project chip and the Rex path often start with the same name.
+    /// Keep the distinct window label in a list, and the full path in detail.
+    public static func rowLocation(_ task: TaskRecord, showingProject: Bool) -> String? {
+        guard hasRex(task) else { return nil }
+        let projectShown = showingProject && !task.project.isEmpty
+        if task.rexSession.hasPrefix("session:") {
+            guard !projectShown else { return nil }
+            let name = task.project.isEmpty ? (task.cwd as NSString).lastPathComponent : task.project
+            return name.isEmpty ? nil : name
+        }
+        let session = task.rexSession.trimmingCharacters(in: .whitespacesAndNewlines)
+        let window = task.rexWindow?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if session.isEmpty || (projectShown && session == task.project) {
+            return window.isEmpty ? nil : window
+        }
+        return window.isEmpty ? session : "\(session) / \(window)"
+    }
+
+    /// Where the session's terminal runs.
     public static func location(_ task: TaskRecord) -> String {
-        let hasRex = !task.rexSession.isEmpty || !(task.rexBlock ?? "").isEmpty
-        guard hasRex else {
+        guard hasRex(task) else {
             return task.isTerminalSession ? "A terminal outside Rex" : ""
         }
         return "Rex"
@@ -166,21 +204,27 @@ public enum AccountsSummary {
     /// For example `5 of 6 ready · 5h 82%`: how many accounts can take work, and the
     /// fullest short window among those that can, which is the one that runs out first.
     public static func line(accounts: [AccountRecord], mentionsReset: Bool = true) -> String {
-        guard !accounts.isEmpty else { return "No harnesses yet" }
+        lines(accounts: accounts, mentionsReset: mentionsReset).full
+    }
+
+    /// The narrow version ends before the meter, so it cannot show a partial percentage.
+    public static func lines(accounts: [AccountRecord], mentionsReset: Bool) -> (full: String, readiness: String) {
+        guard !accounts.isEmpty else {
+            let empty = "No harnesses yet"
+            return (empty, empty)
+        }
         let ready = accounts.filter { $0.readiness.isReady }
-        var parts: [String] = []
-        parts.append(
-            ready.count == accounts.count
-                ? "\(accounts.count) ready"
-                : "\(ready.count) of \(accounts.count) ready"
-        )
+        let readiness = ready.count == accounts.count
+            ? "\(accounts.count) ready"
+            : "\(ready.count) of \(accounts.count) ready"
+        var parts = [readiness]
         if let tightest = ready.compactMap({ $0.usage?.fiveHour?.percentUsed }).max() {
             parts.append("5h \(Int(tightest.rounded()))%")
         }
         if mentionsReset, accounts.contains(where: { $0.usage?.earnedResetAvailable == true }) {
             parts.append("reset available")
         }
-        return parts.joined(separator: " · ")
+        return (parts.joined(separator: " · "), readiness)
     }
 
     /// True when something about the accounts wants the person: none can take work, or a
@@ -195,11 +239,6 @@ public enum AccountsSummary {
 /// What a daemon of a given version can do, for features newer than the oldest daemon
 /// this app still talks to.
 public enum DaemonCapabilities {
-    /// Renaming sessions and reloading extensions arrived in vapord 0.5.
-    public static func supportsRename(version: String?) -> Bool {
-        isAtLeast(version, major: 0, minor: 5)
-    }
-
     /// Compares the leading `major.minor` of a version such as `0.5.1` or `0.5.0-rc1`.
     /// An unknown or unreadable version is treated as too old.
     public static func isAtLeast(_ version: String?, major: Int, minor: Int) -> Bool {

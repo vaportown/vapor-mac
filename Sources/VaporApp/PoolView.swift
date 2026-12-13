@@ -10,7 +10,6 @@ struct PoolView: View {
     @Bindable var store: PoolStore
     let keepAwake: KeepAwakeController
     let overlayCoordinator: VaporOverlayCoordinator
-    @State private var browsingHistory = false
     @State private var homeScrollController = VaporScrollController()
     /// The first-run telemetry notice, once counted as seen, stays until the person closes it.
     @State private var keepsTelemetryNotice = false
@@ -21,7 +20,7 @@ struct PoolView: View {
     var body: some View {
         VStack(spacing: 0) {
             DispatchBar(store: store, overlayCoordinator: overlayCoordinator,
-                        onCompose: { browsingHistory = true })
+                        onCompose: { store.browsePromptHistory() })
 
             if LocalDaemonDiscovery.isTranslocatedOrDMG(bundlePath: Bundle.main.bundlePath) {
                 banner(
@@ -70,11 +69,10 @@ struct PoolView: View {
             if store.state.subscriptionRequired {
                 VaporUpgradeBanner(
                     message: CloudBillingStatus.upgradeMessage(for: store.cloudBilling),
-                    upgradeURL: store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL,
+                    upgradeURL: CloudBillingStatus.portalURL,
                     actionTitle: CloudBillingStatus.upgradeTitle(for: store.cloudBilling)
                 ) {
-                    let url = store.state.upgradeURL ?? RelayConnectionMode.defaultPricingURL
-                    NSWorkspace.shared.open(url)
+                    store.openAccountPortal()
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
@@ -99,17 +97,7 @@ struct PoolView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(VaporTheme.panelBg)
-        .onChange(of: store.dispatchPrompt) { _, text in
-            if !text.isEmpty { browsingHistory = true }
-        }
-        .onChange(of: store.visiblePendingDispatches.map(\.id)) { prior, current in
-            if store.dispatchPrompt.isEmpty, current.contains(where: { !prior.contains($0) }) {
-                browsingHistory = false
-            }
-        }
-        .onChange(of: store.isPopoverOpen) { _, open in
-            if !open { browsingHistory = false }
-        }
+        .modifier(MenuPromptHistoryChanges(store: store))
         .onChange(of: store.shouldFocusPrompt) { _, _ in
             focusPromptIfNeeded()
         }
@@ -232,9 +220,9 @@ struct PoolView: View {
     private var content: some View {
         if !isConnected {
             DaemonRecoveryView(store: store)
-        } else if browsingHistory {
+        } else if store.browsingPromptHistory {
             VaporSmoothScrollView {
-                ComposerHistoryHostView(store: store, menus: overlayCoordinator, close: { browsingHistory = false })
+                ComposerHistoryHostView(store: store, menus: overlayCoordinator, close: { store.browsingPromptHistory = false })
                     .padding(.horizontal, VaporTheme.horizontalMargin).padding(.vertical, 10)
             }
         } else {
@@ -292,6 +280,11 @@ struct PoolView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .task {
+            // The prompt and list settle at different heights on first presentation.
+            await Task.yield()
+            if !Task.isCancelled { homeScrollController.scrollToTop(animated: false) }
+        }
     }
 
     // MARK: - Compact Swiss-Grid Account Row
@@ -302,11 +295,11 @@ struct PoolView: View {
             VaporMenuTrigger(id: "hosts", coordinator: overlayCoordinator, minWidth: 180, maxWidth: 280,
                              alignment: .leading, accessibilityId: "vapor.hosts.select", items: {
                 [VaporMenuItem(id: "hosts.all", title: "All Macs", isSelected: store.state.selectedHostId == nil,
-                              action: { store.selectHost(nil) })] + store.state.hosts.map { host in
+                              action: { store.onNavigate?(.host(nil)) })] + store.state.hosts.map { host in
                     VaporMenuItem(id: "hosts.\(host.hostId)", title: host.name,
-                                  dotColor: host.online ? VaporTheme.ok : VaporTheme.inkSubtle,
+                                  dotColor: host.online ? VaporTheme.ok : VaporTheme.inactiveInk,
                                   isSelected: store.state.selectedHostId == host.hostId,
-                                  action: { store.selectHost(host.hostId) })
+                                  action: { store.onNavigate?(.host(host.hostId)) })
                 }
             }) { _, _ in
                 HStack(spacing: 6) {
@@ -400,4 +393,15 @@ struct PoolView: View {
     // MARK: - Helpers
 
     private var isConnected: Bool { store.isConnected }
+}
+
+struct MenuPromptHistoryChanges: ViewModifier {
+    let store: PoolStore
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: store.dispatchPrompt) { _, text in
+                if !text.isEmpty { store.browsingPromptHistory = true }
+            }
+    }
 }

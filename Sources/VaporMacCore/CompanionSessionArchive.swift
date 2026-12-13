@@ -6,7 +6,7 @@ import Foundation
 
 /// The local history entry for a close the owning host has already confirmed.
 public struct CompanionArchivedSession: Codable, Equatable, Identifiable, Sendable {
-    public let id: String
+    public fileprivate(set) var id: String
     public let host: String
     public let taskId: String
     public let createdAtSecs: UInt64
@@ -46,13 +46,13 @@ public struct CompanionArchivedSession: Codable, Equatable, Identifiable, Sendab
     }
 
     public func matches(_ task: TaskRecord) -> Bool {
-        host == task.hostId && taskId == task.id && createdAtSecs == task.createdAtSecs &&
-        task.sessionId == sessionId && task.pid == pid && task.rexSession == rexSession &&
-        task.rexWindow == rexWindow && task.rexBlock == rexBlock && !hasResumed(task)
+        SessionIdentity.same(host, task.hostId) && SessionIdentity.same(taskId, task.id) && createdAtSecs == task.createdAtSecs &&
+        SessionIdentity.same(task.sessionId, sessionId) && task.pid == pid && SessionIdentity.same(task.rexSession, rexSession) &&
+        SessionIdentity.same(task.rexWindow, rexWindow) && SessionIdentity.same(task.rexBlock, rexBlock) && !hasResumed(task)
     }
 
     public func hasResumed(_ task: TaskRecord) -> Bool {
-        task.hostId == host && task.id == taskId && task.createdAtSecs == createdAtSecs &&
+        SessionIdentity.same(task.hostId, host) && SessionIdentity.same(task.id, taskId) && task.createdAtSecs == createdAtSecs &&
         task.updatedAtSecs >= updatedAtSecs && (task.state == .working || task.state == .launching)
     }
 }
@@ -77,7 +77,18 @@ public actor CompanionSessionArchive {
     }
 
     public func entries(_ mode: RelayConnectionMode) throws -> [String: CompanionArchivedSession] {
-        try file(mode).read([String: CompanionArchivedSession].self, name: name) ?? [:]
+        let saved = try file(mode).read([String: CompanionArchivedSession].self, name: name) ?? [:]
+        var result: [String: CompanionArchivedSession] = [:]
+        // v1 keeps the original identifiers alongside the old joined key.
+        // Reindex in memory. Only a subsequent archive edit writes the file.
+        for (key, value) in saved {
+            var entry = value
+            entry.id = SessionIdentity.key(host: entry.host, id: entry.taskId)
+            guard SessionIdentity.same(key, value.id),
+                  SessionIdentity.same(key, entry.id) || SessionIdentity.same(key, "\(entry.host):\(entry.taskId)"),
+                  result.updateValue(entry, forKey: entry.id) == nil else { throw CocoaError(.fileReadCorruptFile) }
+        }
+        return result
     }
 
     public func eraseLocalData(for mode: RelayConnectionMode) throws {

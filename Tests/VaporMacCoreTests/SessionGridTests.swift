@@ -179,13 +179,13 @@ final class SessionGridTests: XCTestCase {
                 let host = [nil, "h0", "h1", "h2"][Int(rng.next() % 4)]
                 let key = host.map { "\($0):s\(n % 40)" } ?? "s\(n % 40)"
                 marks.sessions[key] = SessionMark(taskId: "s\(n % 40)", hostId: host, sessionId: nil,
-                                                  title: PersonTitle(text: key, setAtMs: 1))
+                                                  updatedAtMs: Int64(n))
             }
             let lookup = SessionMarks.Lookup(marks)
             for id in 0..<45 {
                 for host in [nil, "h0", "h1", "h3"] as [String?] {
                     let t = task("s\(id)", host: host)
-                    XCTAssertEqual(lookup.title(for: t), marks.storedKey(for: t).flatMap { marks.sessions[$0]?.title?.text },
+                    XCTAssertEqual(lookup.mark(for: t), marks.storedKey(for: t).flatMap { marks.sessions[$0] },
                                    "\(host ?? "-"):s\(id) with local host \(localHost ?? "-")")
                 }
             }
@@ -205,9 +205,9 @@ final class SessionGridTests: XCTestCase {
         var marks = SessionMarks()
         marks.update(relay, nowMs: 1) { $0.pinned = true }
         XCTAssertTrue(marks.isPinned(local), "the local daemon's bare id finds the relay's mark")
-        marks.update(local, nowMs: 2) { $0.title = PersonTitle(text: "Mine", setAtMs: 2) }
+        marks.update(local, nowMs: 2) { $0.gridKey = "V" }
         XCTAssertEqual(Array(marks.sessions.keys), ["studio:t1"], "the mark stays in one place")
-        XCTAssertEqual(marks.title(for: relay), "Mine")
+        XCTAssertEqual(marks.mark(for: relay)?.gridKey, "V")
         XCTAssertFalse(marks.isPinned(task("t1", host: "laptop")), "another Mac's session with the same id")
         let layout = SessionGrid.arrange(open: [local], ended: [], marks: marks, archived: false)
         XCTAssertEqual(layout.pinned.map(\.id), ["t1"])
@@ -329,12 +329,21 @@ final class SessionGridTests: XCTestCase {
         XCTAssertNil(SessionGrid.move("a", to: .pinned, index: 0, layout: archive, marks: marks))
     }
 
-    func testTheFilterAlsoMatchesTitlesTypedOnThisMac() {
+    func testFilterAlsoMatchesTheCurrentChapterTitle() {
         let tasks = [task("a"), task("b"), task("c")]
-        var marks = SessionMarks()
-        marks.update(tasks[1], nowMs: 1) { $0.title = PersonTitle(text: "Release Hash fix", setAtMs: 1) }
-        XCTAssertEqual(SessionGrid.filter(tasks, query: "hash release", matched: ["c"], marks: marks).map(\.id), ["b", "c"])
-        XCTAssertEqual(SessionGrid.filter(tasks, query: "  ", matched: [], marks: marks).count, 3)
+        let title: (TaskRecord) -> String? = { $0.id == "b" ? "Release Hash fix" : nil }
+        XCTAssertEqual(SessionGrid.filter(tasks, query: "hash release", matched: ["c"], chapterTitle: title).map(\.id), ["b", "c"])
+        XCTAssertEqual(SessionGrid.filter(tasks, query: "  ", matched: [], chapterTitle: title).count, 3)
+    }
+
+    func testOldLocalNamesRoundTripWithoutOverridingTheSession() throws {
+        let data = Data(#"{"version":1,"sessions":{"a":{"task_id":"a","pinned":true,"title":{"text":"Manual","set_at_ms":5}}}}"#.utf8)
+        var marks = try SessionMarksFile.decode(data)
+        let t = task("a")
+        XCTAssertTrue(marks.isPinned(t))
+        marks.update(t, nowMs: 6) { $0.gridKey = "V" }
+        XCTAssertTrue(String(decoding: try SessionMarksFile.encode(marks), as: UTF8.self).contains("Manual"))
+        XCTAssertNotEqual(SessionDisplay(t).title, "Manual")
     }
 
     // MARK: - Where the marks file lives
@@ -443,7 +452,6 @@ final class SessionGridTests: XCTestCase {
         marks.update(task("a"), nowMs: 5) {
             $0.pinned = true
             $0.gridKey = "V"
-            $0.title = PersonTitle(text: "Release hash", setAtMs: 5)
         }
         marks.projectColours["vapor"] = ProjectColour(slot: 3, firstSeenAtMs: 1, lastActiveAtMs: 2)
         try SessionMarksFile.save(marks, to: url)
@@ -483,7 +491,7 @@ final class SessionGridTests: XCTestCase {
         let marks = try SessionMarksFile.decode(Data(json.utf8))
         XCTAssertEqual(marks.sessions["a"]?.pinned, true)
         XCTAssertNil(marks.sessions["a"]?.gridKey)
-        XCTAssertNil(marks.sessions["a"]?.title)
+        XCTAssertFalse(String(decoding: try SessionMarksFile.encode(marks), as: UTF8.self).contains("set_at_ms"))
         XCTAssertTrue(marks.projectColours.isEmpty)
     }
 }

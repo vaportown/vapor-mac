@@ -32,6 +32,27 @@ final class SessionMarksLocationTests: XCTestCase {
     }
 
     @MainActor
+    func testAByteOnlyLocalHostChangeRefreshesTheMarksIndex() {
+        let store = PoolStore(environment: ["VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false)
+        let row = TaskRecord(id: "same", prompt: "", title: "Session", provider: .codex, cwd: "", project: "",
+                             rexSession: "", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 1)
+        func select(_ id: String) {
+            store.state.hosts = [HostSummary(hostId: id, name: "Studio", online: true,
+                                             lastSeenSecs: 1, projectCount: 0, activeTasks: 1)]
+        }
+        store.state.tasks = [row]
+        let model = MainWindowModel(defaults: nil)
+        select("caf\u{e9}")
+        store.marks.archive(row)
+        XCTAssertTrue(store.marks.isArchived(row))
+        XCTAssertTrue(model.layout(store).isEmpty)
+        select("cafe\u{301}")
+        XCTAssertFalse(store.marks.isArchived(row))
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["same"])
+        XCTAssertTrue(SessionIdentity.same(store.marks.localHostId, "cafe\u{301}"))
+    }
+
+    @MainActor
     func testRendererStoresKeepTheirMarksInMemory() {
         let real = SessionMarksFile.defaultURL()
         let marketing = MarketingRenderer.makeStore(nowSecs: 1_765_000_000, accounts: [], tasks: [])
@@ -40,6 +61,12 @@ final class SessionMarksLocationTests: XCTestCase {
         for store in [marketing, snapshot, plain] {
             XCTAssertNil(store.marks.fileURL)
             XCTAssertNotEqual(store.marks.fileURL?.standardizedFileURL, real.standardizedFileURL)
+        }
+        for store in [marketing, snapshot] {
+            XCTAssertFalse(store.allowConnections)
+            XCTAssertTrue(store.hasDaemonURLEnvOverride)
+            store.refreshDaemonFeatures()
+            XCTAssertNil(store.daemonFeaturesTask)
         }
         // A change in a render store writes nothing anywhere.
         let task = TaskRecord(id: "t", prompt: "", title: "t", provider: .claude, cwd: "/w", project: "api",

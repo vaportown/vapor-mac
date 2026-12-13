@@ -1,0 +1,1 @@
+- If an older host disconnects during launch, Vapor warns that sending the prompt again could open a second session.

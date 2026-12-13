@@ -1,0 +1,393 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import Observation
+import os
+import VaporMacCore
+import XCTest
+@testable import VaporUI
+
+@MainActor
+final class SessionSlotScopeTests: XCTestCase {
+    private func task(_ host: String?, id: String = "same", session: String = "wrapper",
+                      account: String = "account", native: String? = "conversation",
+                      headline: String = "Reading files", provider: ProviderKind = .codex) -> VaporTask {
+        var task = VaporTask(id: id, prompt: "Read this", title: "Review", provider: provider, cwd: "/work",
+                             project: "app", rexSession: "app", accountId: account, sessionId: session, state: .working,
+                             headline: headline, createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
+        if let native {
+            task.facets["vapor.native_session"] = .object(["provider": .string("codex"), "id": .string(native)])
+        }
+        return task
+    }
+
+    private func read(_ tasks: [VaporTask], host: String?) async -> VaporSessionSlotProjection {
+        await VaporSessionSlotProjection.resolve(tasks: tasks, hostId: host, remote: false, runtime: VaporAppCoreBridge()) {
+            _, _, target in
+            let label = target == nil ? "Local" : (SessionIdentity.same(target, "café") ? "First" : "Second")
+            let node = JSONValue.object(["kind": .string("badge_pill"), "label": .string(label)])
+            return ["same": ["session.row.badges": node], "café": ["session.row.badges": node],
+                    "": ["composer.chips": node]]
+        }
+    }
+
+    // spec[verify sync.compat.released-apps+2]
+    func testOnlyUnchangedDeviceRowsCanReuseAnEarlierEvaluation() async throws {
+        typealias Projection = VaporSessionSlotProjection
+        let runtime = VaporAppCoreBridge()
+        let first = task("studio")
+        var second = task("studio", id: "two")
+        second.facets["test"] = .string("café")
+        func load(_ rows: [VaporTask], previous: Projection.Fallback = .init()) async -> Projection.Batch {
+            await Projection.batch(tasks: rows, hostId: nil, remote: true, runtime: runtime, previous: previous) { _, _, _ in nil }
+        }
+        let initial = await load([first, second])
+        let cached = try XCTUnwrap(initial.fallback.rows[first.hostIdentity])
+        let other = try XCTUnwrap(initial.fallback.rows[second.hostIdentity])
+        let original = SessionSlotLoader.Input(records: [second], mode: nil, host: nil)
+        second.facets["test"] = .string("cafe\u{301}")
+        XCTAssertNotEqual(original, .init(records: [second], mode: nil, host: nil))
+        let changed = await load([second, first], previous: initial.fallback)
+        XCTAssertTrue(changed.fallback.rows[first.hostIdentity] === cached)
+        XCTAssertFalse(changed.fallback.rows[second.hostIdentity] === other)
+        let cold = await load([second, first])
+        XCTAssertEqual(changed.projection, cold.projection)
+        let rebound = await load([task("studio", native: nil)], previous: initial.fallback)
+        XCTAssertFalse(rebound.fallback.rows[first.hostIdentity] === cached)
+
+        let bare = task(nil, id: "bare")
+        let mixed = await load([bare, task("café")])
+        let before = try XCTUnwrap(mixed.fallback.rows[bare.hostIdentity])
+        let shifted = await load([bare, task("cafe\u{301}")], previous: mixed.fallback)
+        XCTAssertFalse(shifted.fallback.rows[bare.hostIdentity] === before)
+
+        let custom = OSAllocatedUnfairLock(initialState: 0)
+        runtime.registerLens(.init(id: "test", pluginId: "synthetic", slot: .sessionRowBadges, advice: .replace) { _, _ in
+            custom.withLock { $0 += 1 }
+            return .defaultSlot
+        })
+        let next = await load([first], previous: initial.fallback)
+        XCTAssertEqual(custom.withLock { $0 }, 1)
+        XCTAssertTrue(next.fallback.rows.isEmpty)
+        runtime.resetCustomLenses()
+        let restored = await load([first], previous: initial.fallback)
+        XCTAssertFalse(restored.fallback.rows[first.hostIdentity] === cached)
+    }
+
+    func testDeviceRefreshDeadlineDoesNotSlideWhenAnotherRowChanges() async throws {
+        typealias Projection = VaporSessionSlotProjection
+        let runtime = VaporAppCoreBridge()
+        let record = task("studio")
+        let start = ContinuousClock.now
+        func load(_ elapsed: Int, _ previous: Projection.Fallback = .init()) async -> Projection.Fallback {
+            let rows = [record, task("studio", id: "two", headline: "Update \(elapsed)")]
+            return await Projection.batch(tasks: rows, hostId: "studio", remote: true, runtime: runtime,
+                                          previous: previous, now: { start + .seconds(elapsed) }) { _, _, _ in nil }.fallback
+        }
+        let initial = await load(0)
+        let cached = try XCTUnwrap(initial.rows[record.hostIdentity])
+        let warm = await load(14, initial)
+        XCTAssertTrue(warm.rows[record.hostIdentity] === cached)
+        let refreshed = await load(15, warm)
+        XCTAssertFalse(refreshed.rows[record.hostIdentity] === cached)
+        XCTAssertEqual(refreshed.rows.count, 2)
+    }
+
+    func testSupersededReadKeepsOnlyEligibleUnchangedDeviceRows() async throws {
+        typealias Projection = VaporSessionSlotProjection
+        let runtime = VaporAppCoreBridge()
+        let first = task("studio")
+        let second = task("studio", id: "two")
+        let third = task("studio", id: "three")
+        let initial = [first, second, third]
+        func request(_ rows: [VaporTask]) -> SessionSlotLoader.Request {
+            .init(input: .init(records: rows, mode: nil, host: "studio"), grants: 0)
+        }
+        func load(_ rows: [VaporTask], previous: Projection.Fallback = .init()) async -> Projection.Batch {
+            await Projection.batch(tasks: rows, hostId: "studio", remote: true, runtime: runtime,
+                                   previous: previous) { _, _, _ in nil }
+        }
+        let value = await load(initial)
+        let cached = try XCTUnwrap(value.fallback.rows[first.hostIdentity])
+        let other = try XCTUnwrap(value.fallback.rows[second.hostIdentity])
+        let changed = task("studio", id: "two", headline: "Reviewing the test")
+        for transient in [[], [third, third], [task("studio", id: "three", native: nil)]] {
+            let publication = SessionSlotLoader.Publication()
+            let firstRead = publication.start(request(initial))
+            publication.publish(value.projection, ticket: firstRead.ticket, fallback: value.fallback)
+            let stale = publication.start(request([first, changed] + transient))
+            let final = [third, changed, first]
+            let current = publication.start(request(final))
+            XCTAssertTrue(current.previous.rows[first.hostIdentity] === cached)
+            XCTAssertNil(current.previous.rows[third.hostIdentity])
+            let next = await load(final, previous: current.previous)
+            XCTAssertTrue(next.fallback.rows[first.hostIdentity] === cached)
+            XCTAssertFalse(next.fallback.rows[second.hostIdentity] === other)
+            publication.publish(next.projection, ticket: current.ticket, fallback: next.fallback)
+            publication.publish(.init(), ticket: stale.ticket)
+            XCTAssertTrue(publication.start(request(final)).previous.rows[first.hostIdentity] === cached)
+        }
+    }
+
+    func testAuthoritativeRowsComposerAndGrantChangesAlwaysGetAFreshRead() async throws {
+        typealias Projection = VaporSessionSlotProjection
+        let runtime = VaporAppCoreBridge()
+        let record = task("studio")
+        let first = await Projection.batch(tasks: [record], hostId: "studio", remote: false,
+                                           runtime: runtime, previous: .init()) { _, _, _ in nil }
+        let entry = try XCTUnwrap(first.fallback.rows[record.hostIdentity])
+        let fresh = await Projection.batch(tasks: [record], hostId: "studio", remote: false,
+                                           runtime: runtime, previous: first.fallback) { ids, _, host in
+            XCTAssertEqual(host, "studio")
+            XCTAssertEqual(ids, ["same"])
+            let node = JSONValue.object(["kind": .string("badge_pill"), "label": .string("From host")])
+            return ["same": ["session.row.badges": node], "": ["composer.chips": node]]
+        }
+        XCTAssertTrue(fresh.fallback.rows.isEmpty)
+        XCTAssertEqual(fresh.projection.node(.sessionRowBadges, task: record), .badgePill(text: "From host"))
+        XCTAssertEqual(fresh.projection.node(.composerChips, task: nil), .badgePill(text: "From host"))
+
+        func request(grants: Int = 0, host: String? = "studio", mode: RelayConnectionMode? = nil) -> SessionSlotLoader.Request {
+            .init(input: .init(records: [record], mode: mode, host: host), grants: grants)
+        }
+        for change in [request(grants: 1), request(host: "other"), request(mode: .local(.defaultLocal))] {
+            let publication = SessionSlotLoader.Publication()
+            let read = publication.start(request())
+            publication.publish(first.projection, ticket: read.ticket, fallback: first.fallback)
+            let repeatRead = publication.start(request())
+            XCTAssertTrue(repeatRead.previous.rows[record.hostIdentity] === entry)
+            publication.publish(first.projection, ticket: repeatRead.ticket, fallback: first.fallback)
+            XCTAssertTrue(publication.start(change).previous.rows.isEmpty)
+            publication.publish(first.projection, ticket: repeatRead.ticket, fallback: first.fallback)
+            XCTAssertTrue(publication.start(request()).previous.rows.isEmpty)
+        }
+    }
+
+    // spec[verify sync.compat.released-apps+2]
+    func testAWithdrawnBatchStopsBeforeTheNextDeviceLens() async {
+        let records = [task("studio"), task("studio", id: "another")]
+        let runtime = VaporAppCoreBridge()
+        let visited = OSAllocatedUnfairLock(initialState: [String]())
+        runtime.registerLens(.init(id: "test", pluginId: "synthetic", slot: .sessionRowBadges, advice: .replace) { input, _ in
+            if let id = input.task?.id { visited.withLock { $0.append(id) } }
+            withUnsafeCurrentTask { $0?.cancel() }
+            return .defaultSlot
+        })
+        let cancelled = Task {
+            await VaporSessionSlotProjection.resolve(tasks: records, hostId: "studio", remote: false, runtime: runtime) { _, _, _ in nil }
+        }
+        _ = await cancelled.value
+        XCTAssertEqual(visited.withLock { $0 }, ["same"])
+    }
+
+    func testAByteOnlyPromptChangeRestartsProjection() {
+        func input(_ prompt: String) -> SessionSlotLoader.Input {
+            let row = VaporTask(id: "sample", prompt: prompt, title: "", provider: .codex, cwd: "/work",
+                                project: "app", rexSession: "app", state: .working, headline: "",
+                                createdAtSecs: 1, updatedAtSecs: 2)
+            return .init(records: [row], mode: nil, host: nil)
+        }
+        XCTAssertNotEqual(input("café"), input("cafe\u{301}"))
+    }
+
+    // spec[verify sync.compat.released-apps+2]
+    func testTwoMacsWithTheSameSessionIDKeepTheirOwnRows() async {
+        let first = task("café")
+        let second = task("cafe\u{301}")
+        let both = await read([first, second], host: nil)
+        XCTAssertEqual(both.node(.sessionRowBadges, task: first), .badgePill(text: "First"))
+        XCTAssertEqual(both.node(.sessionRowBadges, task: second), .badgePill(text: "Second"))
+        let selected = await read([first, second], host: first.hostId)
+        XCTAssertEqual(selected.node(.sessionRowBadges, task: first), .badgePill(text: "First"))
+        XCTAssertEqual(selected.node(.sessionRowBadges, task: second), .defaultSlot)
+        XCTAssertEqual(selected.node(.composerChips, task: nil), .badgePill(text: "First"))
+        let local = await read([task(nil)], host: nil)
+        XCTAssertEqual(local.node(.sessionRowBadges, task: task(nil)), .badgePill(text: "Local"))
+        let empty = await read([], host: nil)
+        XCTAssertEqual(empty.node(.composerChips, task: nil), .badgePill(text: "Local"))
+    }
+
+    func testAStoredRowCannotFollowTheSameWrapperToAnotherConversation() async {
+        let current = task("café", session: "café", account: "café", native: "café")
+        let value = await read([current], host: current.hostId)
+        XCTAssertEqual(value.node(.sessionRowBadges, task: current), .badgePill(text: "First"))
+        for next in [
+            task("café", session: "cafe\u{301}", account: "café", native: "café"),
+            task("café", session: "café", account: "cafe\u{301}", native: "café"),
+            task("café", session: "café", account: "café", native: "cafe\u{301}"),
+            task("café", session: "café", account: "café", native: nil),
+        ] {
+            XCTAssertEqual(value.node(.sessionRowBadges, task: next), .defaultSlot)
+        }
+        let other = task("café", id: "cafe\u{301}")
+        let mismatched = await read([other], host: other.hostId)
+        XCTAssertNotEqual(mismatched.node(.sessionRowBadges, task: other), .badgePill(text: "First"))
+    }
+
+    func testAnUnknownProviderCannotInheritControlsThroughASecondSpelling() async {
+        let current = task("studio", native: nil, provider: .unknown("café"))
+        let changed = task("studio", native: nil, provider: .unknown("cafe\u{301}"))
+        let value = await read([current], host: "studio")
+        XCTAssertEqual(value.node(.sessionRowBadges, task: current), .badgePill(text: "Second"))
+        XCTAssertEqual(value.node(.sessionRowBadges, task: changed), .defaultSlot)
+        XCTAssertNil(VaporSessionSlotProjection.actionTarget(current, in: [changed], selectedHost: "studio"))
+    }
+
+    // spec[verify sync.compat.released-apps+2]
+    func testASingleHostKeepsItsExactSelectionAndRejectsAmbiguousIDs() async {
+        let first = task("café")
+        let second = task("café", id: "café")
+        let ambiguous = task("café", id: "cafe\u{301}")
+        let rows = [second, first]
+        let onHost = await read(rows, host: nil)
+        XCTAssertEqual(onHost.node(.sessionRowBadges, task: first), .badgePill(text: "First"))
+        XCTAssertEqual(onHost.node(.sessionRowBadges, task: second), .badgePill(text: "First"))
+        let elsewhere = await read(rows, host: "cafe\u{301}")
+        XCTAssertEqual(elsewhere.node(.sessionRowBadges, task: first), .defaultSlot)
+        let local = await read([task(nil)], host: "café")
+        XCTAssertEqual(local.node(.sessionRowBadges, task: task(nil)), .badgePill(text: "First"))
+
+        let target = VaporSessionSlotProjection.actionTarget
+        XCTAssertNotNil(target(first, rows, first.hostId))
+        XCTAssertNil(target(first, rows, "cafe\u{301}"))
+        XCTAssertNil(target(first, rows, ""))
+        XCTAssertNil(target(task(""), [task("")], nil))
+        XCTAssertNil(target(task(nil), [first, task(nil)], nil))
+        XCTAssertNil(target(second, rows + [ambiguous], first.hostId))
+        XCTAssertNotNil(target(first, rows + [ambiguous], first.hostId))
+    }
+
+    func testOnlyChangedOrWithdrawnControlsInvalidateAnObservedProjection() async {
+        let current = task("studio")
+        let value = await read([current], host: "studio")
+        func request(_ row: VaporTask) -> SessionSlotLoader.Request {
+            .init(input: .init(records: [row], mode: nil, host: "studio"), grants: 0)
+        }
+        let publication = SessionSlotLoader.Publication()
+        let first = request(current)
+        let changes = OSAllocatedUnfairLock(initialState: 0)
+        func observe(_ request: SessionSlotLoader.Request) {
+            withObservationTracking {
+                _ = publication.visible(request)
+            } onChange: {
+                changes.withLock { $0 += 1 }
+            }
+        }
+
+        observe(first)
+        let start = publication.start(first)
+        XCTAssertEqual(changes.withLock { $0 }, 0)
+        publication.publish(value, ticket: start.ticket)
+        XCTAssertEqual(changes.withLock { $0 }, 1)
+
+        observe(first)
+        let again = publication.start(first)
+        publication.publish(value, ticket: again.ticket)
+        XCTAssertEqual(changes.withLock { $0 }, 1)
+
+        let replacement = request(task("studio", native: "another"))
+        let next = publication.start(replacement)
+        XCTAssertEqual(changes.withLock { $0 }, 2)
+        observe(replacement)
+        publication.publish(value, ticket: again.ticket)
+        XCTAssertEqual(changes.withLock { $0 }, 2)
+        publication.publish(await read(replacement.input.records, host: "studio"), ticket: next.ticket)
+        XCTAssertEqual(changes.withLock { $0 }, 3)
+    }
+
+    func testASecondSpellingRetiresThePublishedControlBeforeTheNextRead() async {
+        let original = task("studio", id: "café")
+        let duplicate = task("studio", id: "cafe\u{301}")
+        let value = await read([original], host: "studio")
+        func request(_ rows: [VaporTask]) -> SessionSlotLoader.Request {
+            .init(input: .init(records: rows, mode: nil, host: "studio"), grants: 0)
+        }
+        let publication = SessionSlotLoader.Publication()
+        let first = request([original])
+        let ticket = publication.begin(first)
+        publication.publish(value, ticket: ticket)
+        XCTAssertEqual(publication.visible(first).node(.sessionRowBadges, task: original), .badgePill(text: "Second"))
+        let changed = request([original, duplicate])
+        XCTAssertEqual(publication.visible(changed).node(.sessionRowBadges, task: original), .defaultSlot)
+        _ = publication.begin(changed)
+        XCTAssertEqual(publication.visible(changed).node(.sessionRowBadges, task: original), .defaultSlot)
+        XCTAssertEqual(publication.visible(changed).node(.sessionRowBadges, task: duplicate), .defaultSlot)
+    }
+
+    func testObserverRestartsOnAnExactHostOrSessionChange() {
+        func input(_ host: String?, task: VaporTask) -> SessionSlotLoader.Input {
+            .init(records: [task], mode: nil, host: host)
+        }
+        XCTAssertNotEqual(input("café", task: task(nil)), input("cafe\u{301}", task: task(nil)))
+        XCTAssertNotEqual(input(nil, task: task("café")), input(nil, task: task("cafe\u{301}")))
+        XCTAssertNotEqual(input(nil, task: task(nil, session: "café")), input(nil, task: task(nil, session: "cafe\u{301}")))
+        XCTAssertNotEqual(input(nil, task: task(nil, native: "café")), input(nil, task: task(nil, native: "cafe\u{301}")))
+        let hash = String(repeating: "a", count: 64)
+        let first = VaporIconTileView.ImageRequest(hash: hash, mode: nil, host: "café")
+        let second = VaporIconTileView.ImageRequest(hash: hash, mode: nil, host: "cafe\u{301}")
+        XCTAssertEqual(Set([first, second]).count, 2)
+    }
+
+    func testImplicitHostCannotLendTheNextMacItsComposerActions() async {
+        let first = task("café")
+        let second = task("cafe\u{301}")
+        func request(_ rows: [VaporTask]) -> SessionSlotLoader.Request {
+            .init(input: .init(records: rows, mode: nil, host: nil), grants: 0)
+        }
+        let publication = SessionSlotLoader.Publication()
+        let selected = request([first])
+        let ticket = publication.begin(selected)
+        publication.publish(await read([first], host: nil), ticket: ticket)
+        XCTAssertEqual(publication.visible(selected).node(.composerChips, task: nil), .badgePill(text: "First"))
+        for changed in [request([second]), request([first, second]), request([])] {
+            XCTAssertEqual(publication.visible(changed).node(.composerChips, task: nil), .defaultSlot)
+        }
+        let duplicate = await read([first, task(nil)], host: nil)
+        XCTAssertEqual(duplicate.node(.sessionRowBadges, task: task(nil)), .defaultSlot)
+    }
+
+    func testOneMacBatchesItsIDsAndOnlyTheFirstPageSuppliesDraftActions() async {
+        let rows = (0..<129).map { task("studio", id: "s\($0)") }
+        let result = await VaporSessionSlotProjection.resolve(
+            tasks: rows, hostId: "studio", remote: false, runtime: VaporAppCoreBridge()
+        ) { ids, _, host in
+            XCTAssertEqual(host, "studio")
+            let node = JSONValue.object(["kind": .string("badge_pill"), "label": .string("Batch \(ids.count)")])
+            var reply = Dictionary(uniqueKeysWithValues: ids.map { ($0, ["session.row.badges": node]) })
+            reply[""] = ["composer.chips": node]
+            return reply
+        }
+        XCTAssertEqual(result.node(.sessionRowBadges, task: rows[0]), .badgePill(text: "Batch 128"))
+        XCTAssertEqual(result.node(.sessionRowBadges, task: rows[128]), .badgePill(text: "Batch 1"))
+        XCTAssertEqual(result.node(.composerChips, task: nil), .badgePill(text: "Batch 128"))
+        let ambiguous = [task(nil, id: "café"), task(nil, id: "cafe\u{301}")]
+        let unavailable = await read(ambiguous, host: nil)
+        for row in ambiguous { XCTAssertEqual(unavailable.node(.sessionRowBadges, task: row), .defaultSlot) }
+    }
+
+    func testLateReplyCannotRestoreWithdrawnControlsEvenAfterTheOriginalHostReturns() async {
+        let first = task("café")
+        let value = await read([first], host: first.hostId)
+        func request(_ rows: [VaporTask], host: String? = "café", grants: Int = 0) -> SessionSlotLoader.Request {
+            .init(input: .init(records: rows, mode: nil, host: host), grants: grants)
+        }
+        let original = request([first])
+        for changed in [request([], host: "cafe\u{301}"), request([task("café", native: nil)]),
+                        request([]), request([first], grants: 1)] {
+            let publication = SessionSlotLoader.Publication()
+            let stale = publication.begin(original)
+            publication.publish(value, ticket: stale)
+            XCTAssertEqual(publication.visible(original).node(.sessionRowBadges, task: first), .badgePill(text: "First"))
+            let other = publication.begin(changed)
+            publication.publish(value, ticket: stale)
+            XCTAssertEqual(publication.visible(changed).node(.sessionRowBadges, task: first), .defaultSlot)
+            let current = publication.begin(original)
+            publication.publish(value, ticket: stale)
+            publication.publish(value, ticket: other)
+            XCTAssertEqual(publication.visible(original).node(.sessionRowBadges, task: first), .defaultSlot)
+            publication.publish(value, ticket: current)
+            XCTAssertEqual(publication.visible(original).node(.sessionRowBadges, task: first), .badgePill(text: "First"))
+        }
+    }
+}

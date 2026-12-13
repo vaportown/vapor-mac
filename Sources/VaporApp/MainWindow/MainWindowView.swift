@@ -6,6 +6,55 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+/// The exit choice has its own row. It never covers the edited text.
+struct MissionNavigationPrompt: ViewModifier {
+    let store: PoolStore
+    let model: MainWindowModel
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            content
+                .disabled(model.pendingNavigation != nil)
+                .accessibilityHidden(model.pendingNavigation != nil)
+                .onPreferenceChange(VaporMissionHasInput.self) { model.hasMissionInput = $0 }
+            if let navigation = model.pendingNavigation {
+                VaporHairline()
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { message.fixedSize(); Spacer(minLength: 0); actions(navigation) }
+                    VStack(alignment: .leading, spacing: 8) { message; actions(navigation) }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.horizontal, VaporTheme.horizontalMargin)
+                .padding(.vertical, 10)
+                .background(VaporTheme.warn.opacity(0.10))
+                .accessibilityElement(children: .contain)
+            }
+        }
+    }
+
+    private var message: some View {
+        Text("Leave this Mission and discard unsaved edits?")
+            .font(VaporFont.regular(12))
+            .foregroundStyle(VaporTheme.ink)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func actions(_ navigation: MainWindowModel.Navigation) -> some View {
+        HStack(spacing: 8) {
+            Button("Keep editing") {
+                if model.pendingNavigation?.id == navigation.id { model.pendingNavigation = nil }
+            }
+            .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+            .keyboardShortcut(.defaultAction)
+            .accessibilityIdentifier("vapor.mission.keepEditing")
+            Button("Discard edits") { model.leaveMission(navigation, store: store) }
+                .buttonStyle(VaporActionButtonStyle(variant: .destructive))
+                .accessibilityIdentifier("vapor.mission.discardEdits")
+        }
+        .fixedSize()
+    }
+}
+
 /// The main window: the session grid, with the session panel (or another pane) on the right
 /// when one is open (`Regular >= 620pt`), or a single-column stack (`Compact < 620pt == iOS`).
 struct MainWindowView: View {
@@ -19,9 +68,25 @@ struct MainWindowView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var fieldVisible = false
+    @State private var composerID = UUID()
+
+    /// An automatic refresh must not remove the editor that owns the microphone.
+    private var keepsRecordingEditor: Bool {
+        (store.speech.isRecordingOpen && store.speechComposerID == composerID)
+            || store.speechInsertion?.composer == composerID
+    }
 
     private var missionScope: MissionGridScope { MissionGridScope(store) }
     private var hasMissionRows: Bool { model.gridHasMissions(store) }
+
+    private var fuelFieldAccess: SavedFuelAccess? {
+        guard store.usesManagedHostEndpoint, store.allowConnections, store.isConnected,
+              !store.state.subscriptionRequired, let features = store.daemonFeatures,
+              features.features.contains("local-field-fuel-marks-v1"), let host = features.host,
+              store.state.hosts.count == 1, store.state.hosts[0].online,
+              store.state.hosts[0].hostId.utf8.elementsEqual(host.utf8) else { return nil }
+        return SavedFuelAccess(host: host, field: ScopedSessionsWindowContent.localField)
+    }
 
     private var fieldQuoteAccess: FieldQuoteAccess? {
         guard store.usesManagedHostEndpoint, store.allowConnections, store.isConnected,
@@ -42,7 +107,7 @@ struct MainWindowView: View {
                 if model.showsMissions {
                     VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
                                           projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired, allowFieldReads: store.allowConnections,
-                                          seed: model.missionSeed, close: { model.showsMissions = false; model.missionSeed = nil }) { task in
+                                          seed: model.missionSeed, close: { model.request(.closeMissions, store: store) }) { task in
                         Task { await store.focusTask(task) }
                     }.padding(.top, model.titlebarHeight)
                         .id(ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId))
@@ -57,11 +122,11 @@ struct MainWindowView: View {
                         model.showsSessionHistory = false
                     }.padding(.top, model.titlebarHeight)
                         .id(SessionHistoryScope(client: store.client, hostID: store.state.selectedHostId, hosts: store.state.hosts))
-                } else if viewport == .compact {
+                } else if viewport == .compact && !model.isMissionPane {
                     compactLayout
                         .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: store.state.filteredTasks, width: Float(geo.size.width)))
                 } else {
-                    regularLayout(width: geo.size.width)
+                    regularLayout(width: geo.size.width, compactMission: viewport == .compact)
                 }
 
                 VaporMenuOverlayHost(coordinator: overlayCoordinator)
@@ -73,6 +138,7 @@ struct MainWindowView: View {
             .onAppear { model.compactLayout = viewport == .compact }
             .onChange(of: viewport == .compact) { _, compact in model.compactLayout = compact }
         }
+        .modifier(MissionNavigationPrompt(store: store, model: model))
         .publicWorkflowNavigation()
         .coordinateSpace(name: "vaporPanel")
         .frame(
@@ -85,6 +151,13 @@ struct MainWindowView: View {
         .background(VaporTheme.panelBg)
         .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil, hostId: store.state.selectedHostId)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
+        .environment(\.vaporSavedFuelAccess, fuelFieldAccess)
+        .environment(\.localHealthComposer, LocalHealthComposer(store: store, model: model))
+        .environment(\.vaporMissionHealth, VaporMissionHealth { [store] mission in
+            guard let context = LocalHealthContext.mission(mission.id, host: mission.host, mode: store.connectionMode,
+                                                           state: store.state, daemonHost: store.daemonFeatures?.host) else { return nil }
+            return AnyView(LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen))
+        })
         .environment(\.vaporBlobSource, store.allowConnections && store.isConnected ? VaporBlobSource(client: store.client, hostId: store.state.selectedHostId) : nil)
         .ignoresSafeArea()
         .onAppear { model.syncSelection(store) }
@@ -99,13 +172,11 @@ struct MainWindowView: View {
         .onChange(of: model.filter) { _, _ in
             model.syncSelection(store)
         }
-        .onChange(of: store.pendingDispatches.pending.map(\.id)) { _, _ in
+        .onChange(of: store.visiblePendingDispatches.map(\.id)) { _, _ in
             model.syncSelection(store)
         }
-        .onChange(of: store.lastDispatchedTaskId) { _, id in
-            guard let id, model.pane == .newSession else { return }
-            model.filter = ""
-            model.select(id, store: store, pushCompactDetail: true)
+        .onChange(of: store.lastDispatch) { _, _ in
+            model.followDispatch(store)
         }
         .onChange(of: model.pane) { _, _ in
             overlayCoordinator.dismiss()
@@ -118,7 +189,7 @@ struct MainWindowView: View {
     /// sessions, or recovery while offline. With none of those the grid fills the window.
     private var showsPanel: Bool {
         model.pane != .sessions || model.panelSelection != nil || model.panelPending(store) != nil
-            || !store.isConnected || (store.state.filteredTasks.isEmpty && !hasMissionRows)
+            || !store.isConnected || keepsRecordingEditor || (store.state.filteredTasks.isEmpty && !hasMissionRows)
     }
 
     /// A session opens beside the grid in equal halves; other panes keep the grid to the
@@ -135,15 +206,21 @@ struct MainWindowView: View {
                                            minimumGrid: Double(MainWindowMetrics.sidebarWidth)))
     }
 
-    private func regularLayout(width: CGFloat) -> some View {
+    /// Keep the Mission editor at the same position in the SwiftUI tree
+    /// across the breakpoint. Only the sidebar, title, and footer change.
+    private func regularLayout(width: CGFloat, compactMission: Bool) -> some View {
         let panel = showsPanel
-        let grid = gridWidth(width)
+        let expanded = compactMission || (store.expandedPrompt && model.pane == .newSession)
+        let grid = expanded ? 0 : gridWidth(width)
         return HStack(spacing: 0) {
-            MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator)
-                .frame(width: panel ? grid : width)
+            if !expanded {
+                MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator, connected: store.isConnected)
+                    .frame(width: panel ? grid : width)
+            }
 
             if panel {
-                PaneDivider(width: grid, isChosen: model.chosenGridWidth != nil, topInset: model.titlebarHeight,
+                if !expanded {
+                    PaneDivider(width: grid, isChosen: model.chosenGridWidth != nil, topInset: model.titlebarHeight,
                             onChange: { dragged in
                                 model.chosenGridWidth = dragged.map {
                                     PaneSplit.gridWidth(chosen: Double($0), automatic: Double($0), window: Double(width),
@@ -151,16 +228,17 @@ struct MainWindowView: View {
                                 }
                             },
                             onCommit: { model.keepGridWidth() })
-                // Above the panel: the handle lies over the panel's leading edge and takes the drag.
-                .zIndex(1)
+                    // Above the panel: the handle lies over the panel's leading edge and takes the drag.
+                    .zIndex(1)
+                }
 
                 VStack(spacing: 0) {
-                    detailStrip
+                    if compactMission { compactTopStrip } else { detailStrip }
                     VaporHairline(subtle: true)
                     banners
                     detail
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    hintBar
+                    if compactMission { compactModeBar } else { hintBar }
                 }
                 .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: store.state.filteredTasks, width: Float(width - grid)))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -176,8 +254,8 @@ struct MainWindowView: View {
     // MARK: - Compact (`< 620pt`) Single-Column Stack (`Narrow Mac == iOS`)
 
     private var showsCompactSessionListRoot: Bool {
-        model.pane == .sessions && !model.compactShowsDetail
-            && !(store.isConnected && store.state.filteredTasks.isEmpty && !hasMissionRows)
+        model.pane == .sessions && !model.compactShowsDetail && !keepsRecordingEditor
+            && !model.showsInitialComposer(store, compact: true)
     }
 
     private var compactLayout: some View {
@@ -187,7 +265,7 @@ struct MainWindowView: View {
                     store: store,
                     model: model,
                     overlayCoordinator: overlayCoordinator,
-                    isCompact: true
+                    isCompact: true, connected: store.isConnected
                 )
             } else {
                 compactTopStrip
@@ -203,24 +281,23 @@ struct MainWindowView: View {
         .background(VaporTheme.panelBg)
     }
 
+    // spec[impl ui.button.group-label]
     private var compactTopStrip: some View {
         HStack(spacing: 8) {
             Spacer(minLength: max(0, model.windowButtonsInset - 8))
 
             if model.compactShowsDetail || model.pane == .newSession {
                 Button {
-                    model.closePending()
-                    model.compactShowsDetail = false
-                    model.pane = .sessions
+                    model.request(.list(clearSelection: false), store: store)
                 } label: {
                     HStack(spacing: 4) {
                         VaporGlyphIcon(glyph: .chevronLeft, size: 12)
-                        Text("Sessions")
+                        Text("Back")
                             .font(VaporFont.regular(11.5))
                     }
                     .foregroundStyle(VaporTheme.inkMuted)
                     .padding(.horizontal, 7)
-                    .frame(height: 24)
+                    .frame(height: 26)
                     .background(
                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                             .fill(VaporTheme.fieldBg)
@@ -231,6 +308,9 @@ struct MainWindowView: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .fixedSize()
+                .help("Back to sessions")
+                .accessibilityLabel("Back to sessions")
                 .accessibilityIdentifier("vapor.compact.back")
             }
 
@@ -239,32 +319,47 @@ struct MainWindowView: View {
                 stripTitle("Mission")
                 Spacer(minLength: 4)
             case .sessions:
+                // The panel follows the arrows after they rest. Its title and
+                // Rex action must describe the session on screen throughout.
+                let displayed = store.isConnected && model.compactShowsDetail ? model.panelTask(store) : nil
                 if model.compactShowsDetail, let pending = model.panelPending(store) {
                     Text(pending.title)
                         .font(VaporFont.regular(12.5))
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                } else if store.isConnected, model.compactShowsDetail, let task = model.selectedTask(store) {
-                    Text(store.marks.title(for: task))
+                } else if let task = displayed {
+                    let title = Text(verbatim: store.display(task).title)
                         .font(VaporFont.regular(12.5))
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                    if !task.project.isEmpty {
-                        VaporProjectChip(name: task.project, slot: store.marks.slot(for: task.project), maxWidth: 100)
+                    // The full project name is also in Details.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            title
+                            if !task.project.isEmpty {
+                                VaporProjectChip(name: task.project, slot: store.marks.slot(for: task.project), maxWidth: 100)
+                            }
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        title
                     }
+                    .summaryRow(task)
+                    .summaryDocument(store)
+                    .privacySensitive()
                 } else {
                     stripTitle(showsComposerInSessions ? "New session" : "Sessions")
                 }
                 Spacer(minLength: 4)
-                if store.isConnected, model.compactShowsDetail, let task = model.selectedTask(store),
-                   SessionActions.canOpenInRex(task)
-                {
+                if let task = displayed, SessionActions.canOpenInRex(task) {
                     Button("Rex") {
                         Task { await store.focusTask(task) }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                    .fixedSize()
+                    .accessibilityLabel("Open in Rex")
+                    .accessibilityIdentifier("vapor.compact.rex")
                 }
             case .newSession:
                 stripTitle("New session")
@@ -301,7 +396,7 @@ struct MainWindowView: View {
                 if store.isConnected {
                     AccountsSection(store: store, overlayCoordinator: overlayCoordinator, detailed: true)
                 } else {
-                    DaemonRecoveryView(store: store, onShowSettings: { model.showSettings(.general) })
+                    DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
                 }
             }
             .padding(.horizontal, 12)
@@ -314,25 +409,34 @@ struct MainWindowView: View {
     }
 
     private var compactModeBar: some View {
-        let selected: VaporSurfaceTab = switch model.pane {
-        case .sessions, .newSession, .mission: .sessions
-        case .pool: .pool
-        case .forum: .forum
-        case .settings: .settings
-        }
-        return VaporSurfaceTabBar(selected: selected,
-                                  sessions: store.state.filteredTasks.filter { $0.state.isActive }.count,
-                                  needsYou: store.state.filteredTasks.filter(\.needsYou).count,
-                                  questions: store.forumSnapshot.unansweredOwnerQuestions.count) { tab in
-            switch tab {
-            case .sessions:
-                model.closePending()
-                model.compactShowsDetail = false
-                model.selection = nil
-                model.pane = .sessions
-            case .pool: model.showPool()
-            case .forum: model.showForum()
-            case .settings: model.showSettings()
+        let tasks = store.state.filteredTasks
+        return CompactModeBar(store: store, model: model, sessions: tasks.filter { $0.state.isActive }.count,
+                              needsYou: tasks.filter(\.needsYou).count,
+                              questions: store.forumSnapshot.unansweredOwnerQuestions.count)
+    }
+
+    /// A headline can change without changing a badge or the selected tab.
+    private struct CompactModeBar: View {
+        let store: PoolStore
+        let model: MainWindowModel
+        let sessions: Int
+        let needsYou: Int
+        let questions: Int
+
+        var body: some View {
+            let selected: VaporSurfaceTab = switch model.pane {
+            case .sessions, .newSession, .mission: .sessions
+            case .pool: .pool
+            case .forum: .forum
+            case .settings: .settings
+            }
+            return VaporSurfaceTabBar(selected: selected, sessions: sessions, needsYou: needsYou, questions: questions) { tab in
+                switch tab {
+                case .sessions: model.request(.list(clearSelection: true), store: store)
+                case .pool: model.request(.pane(.pool), store: store)
+                case .forum: model.request(.pane(.forum), store: store)
+                case .settings: model.request(.pane(.settings), store: store)
+                }
             }
         }
     }
@@ -340,7 +444,7 @@ struct MainWindowView: View {
     // MARK: - Strip above the detail (shares the title bar)
 
     private var showsComposerInSessions: Bool {
-        model.pane == .sessions && store.isConnected && store.state.filteredTasks.isEmpty && !hasMissionRows
+        model.showsInitialComposer(store, compact: model.compactLayout)
     }
 
     private var detailStrip: some View {
@@ -379,7 +483,7 @@ struct MainWindowView: View {
                     .foregroundStyle(VaporTheme.inkSubtle)
             }
         }
-        .padding(.leading, 16)
+        .padding(.leading, store.expandedPrompt && model.pane == .newSession ? max(16, model.windowButtonsInset) : 16)
         .padding(.trailing, 12)
         .frame(height: model.titlebarHeight)
         .background(WindowDragArea())
@@ -413,8 +517,7 @@ struct MainWindowView: View {
                 VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: key.host,
                                       projects: store.state.projects, online: store.isConnected && !store.state.subscriptionRequired, allowFieldReads: store.allowConnections,
                                       seed: nil, initialMission: key.id, changed: model.refreshMissions, close: {
-                    model.pane = .sessions
-                    model.compactShowsDetail = false
+                    model.request(.closeMissions, store: store)
                 }) { task in Task { await store.focusTask(task) } }
                 .id(key)
             } else {
@@ -458,15 +561,15 @@ struct MainWindowView: View {
                 await store.openForum()
             }
         case .newSession:
-            if store.isConnected {
-                NewSessionView(store: store, model: model, overlayCoordinator: overlayCoordinator)
+            if store.isConnected || keepsRecordingEditor {
+                NewSessionView(store: store, model: model, overlayCoordinator: overlayCoordinator, composerID: composerID)
             } else {
                 offline
             }
         case .sessions:
             if let pending = model.panelPending(store) {
                 PendingDispatchDetailView(pending: pending, store: store, model: model)
-            } else if !store.isConnected {
+            } else if !store.isConnected && !keepsRecordingEditor {
                 offline
             } else if let task = model.panelTask(store) {
                 VaporFieldDetail(subject: FieldSubject(task, mode: store.client.mode, hosts: store.state.hosts),
@@ -474,8 +577,8 @@ struct MainWindowView: View {
                                  projects: store.state.projects) {
                     SessionDetailView(task: task, store: store, model: model)
                 }
-            } else if store.state.filteredTasks.isEmpty {
-                NewSessionView(store: store, model: model, overlayCoordinator: overlayCoordinator)
+            } else if store.state.filteredTasks.isEmpty || keepsRecordingEditor {
+                NewSessionView(store: store, model: model, overlayCoordinator: overlayCoordinator, composerID: composerID)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("No session selected")
@@ -492,7 +595,7 @@ struct MainWindowView: View {
     }
 
     private var offline: some View {
-        DaemonRecoveryView(store: store, onShowSettings: { model.showSettings(.general) })
+        DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
             .frame(maxWidth: 460, alignment: .leading)
             .padding(.horizontal, MainWindowMetrics.detailPadding - VaporTheme.horizontalMargin)
             .padding(.top, 8)
@@ -523,7 +626,6 @@ struct MainWindowView: View {
             return [
                 ([VaporShortcut.openInRex], "Open in Rex"),
                 ([VaporShortcut.previous, VaporShortcut.next], "Browse"),
-                ([VaporShortcut.rename], "Rename"),
                 ([VaporShortcut.pin], "Pin"),
                 close,
                 newSession,
@@ -625,39 +727,56 @@ struct NewSessionView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
+    let composerID: UUID
+    @State private var availableHeight: CGFloat = 540
+
+    private var editorHeight: CGFloat? {
+        guard store.expandedPrompt else { return nil }
+        let controls: CGFloat = store.currentDraft.transcripts.isEmpty ? 138 : 208
+        let caption: CGFloat = store.speech.phase == .listening ? 185 : 0
+        return max(150, availableHeight - controls - caption)
+    }
 
     var body: some View {
-        VaporSmoothScrollView {
+        // Show the editor when changing modes. Late history rows must not move it
+        // above the viewport or undo a deliberate scroll into history.
+        VaporSmoothScrollView(scrollToTopTrigger: store.expandedPrompt ? 1 : 0, keepsTopVisible: true) {
             VStack(alignment: .leading, spacing: 14) {
-                if store.state.filteredAccounts.isEmpty {
+                if !store.expandedPrompt, store.state.filteredAccounts.isEmpty {
                     noAccounts
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                 }
 
-                Text("Say what you want done. Vapor picks a harness with room and a project from what the prompt says, opens a pane in Rex and starts the agent there. Start with @project to name the project yourself.")
-                    .font(VaporFont.regular(12))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, VaporTheme.horizontalMargin)
+                if !store.expandedPrompt, store.currentDraft.body.isEmpty, !store.state.filteredAccounts.isEmpty {
+                    Text("Start with @project to pick a project. Otherwise, Vapor uses your prompt to choose one and opens the session in Rex.")
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, VaporTheme.horizontalMargin)
+                }
 
                 DispatchBar(
                     store: store,
                     overlayCoordinator: overlayCoordinator,
-                    placeholder: "What should the agent do?",
-                    style: .field
+                    style: .field,
+                    expandedHeight: editorHeight,
+                    composerID: composerID
                 )
-                ComposerHistoryHostView(store: store, menus: overlayCoordinator)
-                    .padding(.horizontal, VaporTheme.horizontalMargin)
+                if !store.expandedPrompt {
+                    ComposerHistoryHostView(store: store, menus: overlayCoordinator)
+                        .padding(.horizontal, VaporTheme.horizontalMargin)
+                }
             }
             .padding(.horizontal, MainWindowMetrics.detailPadding - VaporTheme.horizontalMargin)
             .padding(.top, 18)
             .padding(.bottom, 24)
-            .frame(maxWidth: MainWindowMetrics.readableWidth + MainWindowMetrics.detailPadding * 2, alignment: .leading)
+            .frame(maxWidth: store.expandedPrompt ? .infinity : MainWindowMetrics.readableWidth + MainWindowMetrics.detailPadding * 2, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
     }
 
     private var noAccounts: some View {
@@ -676,7 +795,7 @@ struct NewSessionView: View {
             }
             Spacer(minLength: 8)
             Button(store.connectionMode.isLocalLoopback ? "Sync harnesses" : "View harnesses") {
-                model.showSettings(.accounts)
+                model.request(.settings(.accounts), store: store)
                 if store.connectionMode.isLocalLoopback {
                     Task { await store.importLocalAccounts() }
                 }

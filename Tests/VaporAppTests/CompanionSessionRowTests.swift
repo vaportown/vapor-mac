@@ -1,0 +1,77 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import Observation
+import SwiftUI
+import VaporMacCore
+@testable import VaporUI
+import XCTest
+
+@MainActor
+final class CompanionSessionRowTests: XCTestCase {
+    @Observable fileprivate final class Clock {
+        var value: UInt64 = 10
+        @ObservationIgnored var reads = 0
+
+        func read() -> UInt64 {
+            reads += 1
+            return value
+        }
+    }
+
+    private func task(_ state: TaskState, _ headline: String = "") -> TaskRecord {
+        TaskRecord(id: "fixture", prompt: "Review the release", title: "Check the release",
+                   provider: .codex, cwd: "", project: "fixture", rexSession: "",
+                   state: state, headline: headline, createdAtSecs: 1, updatedAtSecs: 2)
+    }
+
+    // spec[verify session.grid.activity]
+    func testOnlyTheSessionTimestampReadsTheClock() {
+        let clock = Clock()
+        let row = VaporTaskRowContent(task: task(.working, "Reading files"), clock: { clock.read() })
+        XCTAssertEqual(clock.reads, 0, "Building the session list must not observe the one-second tick")
+        _ = row.body
+        XCTAssertEqual(clock.reads, 0, "The title and activity do not depend on elapsed time")
+
+        let host = NSHostingView(rootView: row.frame(width: 360))
+        host.setFrameSize(host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(host.frame.height, 0)
+        let first = clock.reads
+        XCTAssertGreaterThan(first, 0, "The timestamp reads the shared clock when displayed")
+        clock.value = 70
+        _ = host.fittingSize
+        host.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(clock.reads, first)
+        XCTAssertEqual(row.nowSecs, 70)
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.summary.older-daemon]
+    func testRowKeepsActivityAndFailurePriorityWhenTheHostHasNoSummary() {
+        func projection(_ state: TaskState, _ headline: String = "", landing: Bool = false)
+            -> (label: String, body: String, color: Color)? {
+            var record = task(state, headline)
+            if landing {
+                record.facets[TaskLanding.facetKey] = .object(["pr": .int(42), "phase": .string("merged")])
+            }
+            let row = VaporTaskRowContent(task: record, nowSecs: 240)
+            XCTAssertEqual(row.nowSecs, 240)
+            return row.callout(for: SessionDisplay(record))
+        }
+        let working = projection(.working, "Reading files")
+        XCTAssertEqual(working?.label, "Reading files")
+        XCTAssertEqual(working?.body, "")
+        let landed = projection(.working, "Reading files", landing: true)
+        XCTAssertEqual(landed?.label, "Pull request")
+        XCTAssertEqual(landed?.body, "Merged #42")
+        let waiting = projection(.waiting, "  Check the changes  ", landing: true)
+        XCTAssertEqual(waiting?.label, "Waiting for input")
+        XCTAssertEqual(waiting?.body, "Check the changes")
+        let failed = projection(.failed, landing: true)
+        XCTAssertEqual(failed?.label, "Session failed")
+        XCTAssertEqual(failed?.body, task(.failed).prompt)
+        XCTAssertNil(projection(.launching))
+        XCTAssertNil(projection(.idle))
+    }
+}

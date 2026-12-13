@@ -66,9 +66,16 @@ struct SpeechControlButton: View {
 
     private func idle(at now: Date) -> some View {
         Button(action: onPress) {
-            VaporGlyphIcon(glyph: control.phase == .failed ? .warning : .mic, size: 14)
+            Group {
+                if control.phase == .failed, VaporFontRegistry.isRegularAvailable {
+                    VaporGlyphIcon(glyph: .warning, size: 14)
+                } else {
+                    VaporActionLabel(.dictate, at: .compactToolbar).content(iconSize: 14)
+                }
+            }
+                .font(VaporFont.regular(11))
                 .foregroundStyle(glyphColor)
-                .frame(width: Self.diameter, height: Self.diameter)
+                .frame(minWidth: Self.diameter, minHeight: Self.diameter)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(isHovered && isEnabled ? VaporTheme.rowHover : Color.clear)
@@ -135,18 +142,15 @@ struct SpeechControlButton: View {
     }
 
     private func paused(at now: Date) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             Button(action: onPress) {
-                HStack(spacing: 6) {
-                    VaporGlyphIcon(glyph: .mic, size: 13)
-                    Text("Resume")
-                        .font(VaporFont.bold(11.5))
-                }
-                .foregroundStyle(VaporTheme.panelBg)
-                .padding(.horizontal, 11)
-                .frame(height: Self.diameter)
-                .background(Capsule().fill(VaporTheme.accent))
-                .contentShape(Capsule())
+                Text("Resume")
+                    .font(VaporFont.bold(11.5))
+                    .foregroundStyle(VaporTheme.panelBg)
+                    .padding(.horizontal, 6)
+                    .frame(height: Self.diameter)
+                    .background(Capsule().fill(VaporTheme.accent))
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .disabled(!isEnabled)
@@ -168,6 +172,8 @@ struct SpeechControlButton: View {
             .accessibilityLabel("Done")
             .accessibilityIdentifier("vapor.dispatch.speech.done")
         }
+        // Let the prompt wrap its tools before it shortens the action or the clock.
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     private var level: Float {

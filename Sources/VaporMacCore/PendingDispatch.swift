@@ -3,6 +3,17 @@
 
 import Foundation
 
+extension ProviderKind {
+    /// A provider name from the session list is not necessarily a CLI argument.
+    public var localLaunchArgument: String? {
+        switch self {
+        case .claude, .codex: rawValue
+        case .antigravity: "agy"
+        case .unknown: nil
+        }
+    }
+}
+
 /// A prompt the person sent that the daemon has not answered for yet. It is listed at once
 /// as "Queued" so dispatch feels instant, and turns into the daemon's session in place: the
 /// row keeps its identity, so the list animates one row changing state instead of one row
@@ -54,14 +65,42 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     public internal(set) var hostId: String?
     /// Set before the first local write. A surviving ID can only be checked.
     public internal(set) var launchID: String?
-    public var retryLabel: String { launchID == nil ? "Retry" : "Check launch" }
+    /// Keep a lookup distinct from a second send. If a session may already be
+    /// open, show the duplicate warning beside the action in the prompt panel.
+    public enum Recovery: String, Sendable {
+        case checkLaunch = "Check launch"
+        case retry = "Retry"
+        case sendAgain = "Send again"
+
+        public var allowsQuickAction: Bool { self != .sendAgain }
+    }
+
+    public var recovery: Recovery {
+        if launchID != nil { return .checkLaunch }
+        return mayStillStart ? .sendAgain : .retry
+    }
+
+    public var retryLabel: String { recovery.rawValue }
+
+    /// A provider choice and a model preference are separate launch requests.
+    public var canTrackLaunch: Bool {
+        guard let provider else { return route != nil }
+        return route == nil && provider.localLaunchArgument != nil &&
+            connection == RelayConnectionMode.local(.defaultLocal).connectionKey
+    }
+
+    /// Disk recovery, the Check launch button, and the CLI require the same request ID and host.
+    public static func isValidLaunchID(_ id: String, on host: String?) -> Bool {
+        guard let host, !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        return id.utf8.count == 32 && id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
 
     /// A request and its read-only check share one row while waiting on this host.
     public var launchHelp: String? {
         guard launchID != nil else { return nil }
         return isFailed
-            ? "Check launch looks up the original request on this Mac. It never opens another pane. Use Edit only to send a new request."
-            : "Vapor is waiting for the launch receipt from this Mac."
+            ? "Check launch looks up your request on this Mac. It never opens another pane. Editing and sending again can open a second session."
+            : "Vapor is waiting for this Mac to confirm the launch."
     }
     /// The connection the prompt was sent on (`RelayConnectionMode.connectionKey`): the
     /// row is matched and retried only there. `nil` is unknown: the row is listed on
@@ -146,7 +185,7 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     public var stateLabel: String { stateLabel(nowSecs: sentAtSecs) }
 
     public func stateLabel(nowSecs: UInt64, sessionsListed: Bool = true, candidateListed: Bool = false) -> String {
-        if launchID != nil { return isFailed ? "Launch unconfirmed" : "Waiting for receipt" }
+        if launchID != nil { return isFailed ? "Launch unconfirmed" : "Waiting for this Mac" }
         guard isFailed else { return "Queued" }
         guard mayStillStart else { return "Couldn't start" }
         if failureCause == .unconfirmed { return "Launch unconfirmed" }
@@ -176,17 +215,19 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
         }
         switch phase {
         case .queued where launchID != nil:
-            parts.append("Waiting for receipt")
+            parts.append(stateLabel)
         case .queued:
             parts.append(isSlow(nowSecs: nowSecs) ? "Queued · taking longer than usual" : "Queued")
+        case .failed where connection == nil:
+            parts.append("Original connection unknown · review prompt")
         case .failed where launchID != nil:
-            parts.append("Launch unconfirmed · check the receipt on this Mac")
+            parts.append("Launch unconfirmed · choose Check launch")
         case .failed where mayStillStart && candidateListed:
             parts.append("No answer yet · a listed session may be this one")
-        case .failed where mayStillStart && !awaitsSession(nowSecs: nowSecs, sessionsListed: sessionsListed):
-            parts.append("No answer in \(Self.lateSessionWindowSecs / 60) minutes · check sessions before retrying")
         case .failed(_, .unconfirmed):
-            parts.append("Launch unconfirmed · check sessions before retrying")
+            parts.append("Launch unconfirmed · check sessions before sending again")
+        case .failed where mayStillStart && !awaitsSession(nowSecs: nowSecs, sessionsListed: sessionsListed):
+            parts.append("Check sessions before sending again · no answer in \(Self.lateSessionWindowSecs / 60) minutes")
         case .failed(_, .timedOut):
             parts.append("No answer yet · the session may open late")
         case .failed(_, .interrupted):
@@ -310,7 +351,7 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         guard !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
               let index = pending.firstIndex(where: { $0.id == id }),
               !pending[index].isFailed, pending[index].launchID == nil,
-              pending[index].route != nil, pending[index].provider == nil,
+              pending[index].canTrackLaunch,
               pending[index].hostId.map({ $0.utf8.elementsEqual(host.utf8) }) ?? true else { return nil }
         if let guess = pending[index].linkedTask, aliases[guess] == id { aliases[guess] = nil }
         pending[index].linkedTask = nil
@@ -607,7 +648,7 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         pending.filter { row in
             row.linkedTask == nil
                 && (connection == nil || Self.belongs(row, to: connection ?? ""))
-                && (selectedHostId == nil || row.hostId == nil || row.hostId == selectedHostId)
+                && (selectedHostId == nil || row.hostId == nil || SessionIdentity.same(row.hostId, selectedHostId))
         }
     }
 
@@ -652,11 +693,14 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         if row.isFailed {
             guard task.createdAtSecs <= row.sentAtSecs + PendingDispatch.lateSessionWindowSecs + clockToleranceSecs else { return false }
         }
-        if let host = row.hostId, let taskHost = task.hostId, host != taskHost { return false }
+        if let host = row.hostId, let taskHost = task.hostId, !SessionIdentity.same(host, taskHost) { return false }
         guard samePrompt(task.prompt, row.prompt) else { return false }
         if !anyProject, !sameProject(row.project, task.project) { return false }
         // A session listed before the prompt was sent is never its own.
-        if let known = row.knownSessions, known.contains(key) { return false }
+        // A saved request can predate escaped display keys. A legacy match may
+        // exclude a candidate, but must never make a session eligible.
+        if let known = row.knownSessions, !known.isEmpty,
+           known.contains(key) || known.contains(task.legacyHostIdentity) { return false }
         return true
     }
 
@@ -691,7 +735,7 @@ public struct PendingDispatchLedger: Equatable, Sendable {
     /// - The Mac is not in doubt: the row named one, or the connection reaches one.
     static func adoptable(_ row: PendingDispatch, _ task: TaskRecord, key: String, scope: Scope, inFlight: [PendingDispatch]) -> Bool {
         guard row.mayStillStart, row.knownSessions != nil, matches(row, task, key: key, scope: scope) else { return false }
-        guard scope.isLocal || scope.hostCount == 1 || (row.hostId != nil && task.hostId == row.hostId) else { return false }
+        guard scope.isLocal || scope.hostCount == 1 || (row.hostId != nil && SessionIdentity.same(task.hostId, row.hostId)) else { return false }
         return !inFlight.contains { other in
             samePrompt(task.prompt, other.prompt) && Self.sameProject(other.project, row.project)
         }

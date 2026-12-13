@@ -29,10 +29,11 @@ final class PendingDispatchStore: @unchecked Sendable {
     /// Where an unreadable file, or one with unreadable rows, was copied.
     private let aside: URL?
     private let recorder: FlightRecorder?
-    private let queue = DispatchQueue(label: "town.vapor.mac.pending-dispatches", qos: .utility)
+    private let queue: DispatchQueue
 
     /// `url == nil` keeps everything in memory.
-    init(url: URL?, recorder: FlightRecorder? = nil) {
+    init(url: URL?, recorder: FlightRecorder? = nil, target: DispatchQueue? = nil) {
+        self.queue = DispatchQueue(label: "town.vapor.mac.pending-dispatches", qos: .utility, target: target)
         self.needsDurability = url != nil
         self.recorder = recorder
         self.aside = url.map(PendingDispatchFile.asideURL(for:))

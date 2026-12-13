@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import CryptoKit
-import Darwin
 import SwiftUI
 import UniformTypeIdentifiers
 import VaporMacCore
@@ -23,13 +22,13 @@ struct IOSReviewedSessions: View {
     @State private var menus = VaporOverlayCoordinator()
     private enum Document { case locator, layout }
     private struct Pick: Identifiable {
-        let id = UUID()
+        let selection: ReviewedLocatorImport.Pick
+        var id: UUID { selection.id }
         let document: Document
         let locator: Data?
-        let device: Data?
     }
     @State private var pick: Pick?
-    @State private var currentPick: UUID?
+    @State private var reader = ReviewedLocatorImport()
     @State private var layout: ScopedSessionsLayoutSource = .shipped
     @State private var message: String?
     @State private var importTask: Task<Void, Never>?
@@ -94,10 +93,12 @@ struct IOSReviewedSessions: View {
         .vaporAppearance()
         .tint(VaporTheme.accent)
         .onAppear {
-            if let saved = Self.saved.load() { locator = Self.admitted(Data(saved.utf8)) }
+            reader.active = phase == .active
+            if let saved = Self.saved.load() { locator = ReviewedLocatorImport.sessions(Data(saved.utf8)) }
         }
         .onDisappear { if pick == nil { clear() } }
         .onChange(of: phase) { _, current in
+            reader.active = current == .active
             if current != .active { scope = UUID() }
             if current == .background { cancelImport() }
         }
@@ -106,56 +107,58 @@ struct IOSReviewedSessions: View {
     private func choose(_ document: Document) {
         guard phase == .active, pick == nil else { return }
         cancelImport()
-        let selected = Pick(document: document, locator: locator, device: Self.deviceWitness())
-        currentPick = selected.id
-        pick = selected
+        guard let device = Self.deviceWitness() else {
+            message = "Couldn’t read the device sign-in. Unlock your phone and try again."
+            return
+        }
+        pick = Pick(selection: reader.begin(principal: device), document: document, locator: locator)
     }
 
     private static func deviceWitness() -> Data? {
-        KeychainTokenStore().load().map { Data(SHA256.hash(data: Data($0.utf8))) }
-    }
-
-    private func stillCurrent(_ selected: Pick, locator expected: Data?) -> Bool {
-        currentPick == selected.id && locator == expected && Self.deviceWitness() == selected.device
+        // A signed-out phone can import the public file and layout. Opening the
+        // host reader requires its own sign-in. A locked store cancels the pick.
+        do {
+            guard let token = try KeychainTokenStore().loadIfAvailable() else { return Data() }
+            return Data(SHA256.hash(data: Data(token.utf8)))
+        } catch { return nil }
     }
 
     private func finish(_ selected: Pick, file: URL?) {
-        guard currentPick == selected.id else { return }
+        guard reader.intent == selected.id else { return }
         pick = nil
-        guard let file, stillCurrent(selected, locator: selected.locator), phase != .background else { cancelImport(); return }
-        if selected.document == .locator {
-            locator = nil
-            scope = UUID()
-            layout = .shipped
-            Self.saved.delete()
-        }
-        let expected = locator
+        guard let file, locator == selected.locator,
+              reader.current(selected.selection, principal: Self.deviceWitness) else { cancelImport(); return }
         message = nil
         importTask = Task {
-            do {
-                switch selected.document {
-                case .locator:
-                    let data = try await Task.detached { try Self.read(file) }.value
-                    guard !Task.isCancelled, stillCurrent(selected, locator: expected) else { return }
-                    try Self.saved.save(token: String(decoding: data, as: UTF8.self))
+            switch selected.document {
+            case .locator:
+                let outcome = await reader.replace(selected.selection, principal: Self.deviceWitness, read: {
+                    try await ReviewedLocatorImport.read(file)
+                }, admit: ReviewedLocatorImport.sessions, save: Self.saved.save(token:))
+                switch outcome {
+                case .saved(let data):
                     layout = .shipped
                     scope = UUID()
                     locator = data
-                case .layout:
-                    let table = try await ScopedSessionsLayoutSource.file(file).load()
-                    guard !Task.isCancelled, stillCurrent(selected, locator: expected) else { return }
-                    layout = .document(try JSONEncoder().encode(table))
+                case .failed: message = "Couldn’t open this paired Sessions view. Choose another view file."
+                case .discarded: break
                 }
-            } catch {
-                guard !Task.isCancelled, stillCurrent(selected, locator: expected) else { return }
-                message = selected.document == .locator ? "Couldn’t open this paired Sessions view." : "Couldn’t apply this layout."
+            case .layout:
+                defer { reader.finish(selected.selection) }
+                do {
+                    let table = try await ScopedSessionsLayoutSource.file(file).load()
+                    guard reader.current(selected.selection, principal: Self.deviceWitness) else { return }
+                    layout = .document(try JSONEncoder().encode(table))
+                } catch {
+                    guard reader.current(selected.selection, principal: Self.deviceWitness) else { return }
+                    message = "Couldn’t apply this layout."
+                }
             }
-            if currentPick == selected.id { currentPick = nil }
         }
     }
 
     private func cancelImport() {
-        currentPick = nil
+        reader.cancel()
         pick = nil
         importTask?.cancel()
         importTask = nil
@@ -170,37 +173,4 @@ struct IOSReviewedSessions: View {
     }
 
     private enum ReaderError: Error { case unavailable }
-
-    nonisolated private static func read(_ file: URL) throws -> Data {
-        let scoped = file.startAccessingSecurityScopedResource()
-        defer { if scoped { file.stopAccessingSecurityScopedResource() } }
-        guard file.isFileURL else { throw ReaderError.unavailable }
-        let fd = file.withUnsafeFileSystemRepresentation { path in
-            path.map { Darwin.open($0, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC) } ?? -1
-        }
-        guard fd >= 0 else { throw ReaderError.unavailable }
-        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
-        defer { try? handle.close() }
-        var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG,
-              info.st_size > 0, info.st_size <= 4096,
-              let input = try handle.read(upToCount: 4097), let data = admitted(input) else { throw ReaderError.unavailable }
-        return data
-    }
-
-    /// A credential-bearing local profile or unrecognized field must never enter the locator store.
-    nonisolated static func admitted(_ data: Data) -> Data? {
-        guard data.count <= 4096, PortableViewJSON.accepts(data),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              Set(obj.keys) == ["version", "issuer", "audience", "host_id", "grant_id"],
-              let version = obj["version"] as? NSNumber, CFGetTypeID(version) != CFBooleanGetTypeID(), version == 1,
-              obj["issuer"] as? String == "https://vapor.town",
-              obj["audience"] as? String == "vapor.sessions.paired.v1",
-              let host = obj["host_id"] as? String, !host.isEmpty, host.utf8.count <= 256,
-              !host.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains),
-              let grant = obj["grant_id"] as? String, grant.hasPrefix("g-"), grant.utf8.count == 34,
-              grant.utf8.dropFirst(2).allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
-        else { return nil }
-        return try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])
-    }
 }

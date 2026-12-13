@@ -8,7 +8,7 @@ import VaporUI
 import XCTest
 @testable import VaporApp
 
-private func missionPage(_ host: String, id: String, next: String? = nil) throws -> MissionPage {
+func missionPage(_ host: String, id: String, next: String? = nil) throws -> MissionPage {
     try missionPage(host, ids: [id], next: next)
 }
 
@@ -58,6 +58,63 @@ private actor DeferredMissionPage {
                                 host: host, hosts: hosts, online: online)
     }
 
+    func testGridMissionNavigationWaitsForConsentAcrossBothWidths() throws {
+        let s = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
+        let start = try XCTUnwrap(missionPage("desk", id: "edit").missions.first).gridKey
+        let other = try XCTUnwrap(missionPage("desk", id: "other").missions.first).gridKey
+        let destinations: [MainWindowModel.Navigation.Destination] = [
+            .list(clearSelection: false), .list(clearSelection: true), .archive, .table, .history, .missions,
+            .pane(.pool), .pane(.forum), .pane(.settings), .pane(.newSession), .pane(.mission(other)),
+            .filter, .settings(.extensions), .settings(.accounts), .closeMissions,
+        ]
+        for compact in [true, false] {
+            let window = MainWindowModel(defaults: nil)
+            window.compactLayout = compact
+            window.selectMission(start)
+            window.hasMissionInput = true
+            window.request(.pane(.mission(start)), store: s)
+            XCTAssertNil(window.pendingNavigation)
+            for destination in destinations {
+                window.request(destination, store: s)
+                XCTAssertNotNil(window.pendingNavigation)
+                XCTAssertFalse(window.showsSessionTable || window.showsSessionHistory || window.showsMissions || window.showsArchive)
+                XCTAssertTrue(window.hasMissionInput)
+                XCTAssertEqual(window.pane, .mission(start))
+                XCTAssertNil(window.filterFocusRequest)
+                XCTAssertTrue(window.handleEscape(store: s))
+                XCTAssertNil(window.pendingNavigation)
+            }
+            window.request(.pane(.mission(other)), store: s)
+            window.leaveMission(try XCTUnwrap(window.pendingNavigation), store: s)
+            XCTAssertEqual(window.pane, .mission(start), "The next Mission is unavailable")
+            XCTAssertTrue(window.hasMissionInput)
+            XCTAssertTrue(window.handleEscape(store: s))
+            let request = try XCTUnwrap(window.pendingNavigation)
+            XCTAssertTrue(window.hasMissionInput)
+            window.leaveMission(request, store: s)
+            XCTAssertEqual(window.pane, .sessions)
+            XCTAssertFalse(window.compactShowsDetail || window.hasMissionInput)
+        }
+    }
+
+    func testFilterFocusWaitsForTheNewSidebarAndCanBeTakenOnlyOnce() throws {
+        let s = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])
+        let window = MainWindowModel(defaults: nil)
+        window.showsSessionHistory = true
+        window.request(.filter, store: s)
+        let first = try XCTUnwrap(window.filterFocusRequest)
+        window.request(.filter, store: s)
+        let second = try XCTUnwrap(window.filterFocusRequest)
+        XCTAssertFalse(window.consumeFilterFocus(first))
+        XCTAssertTrue(window.consumeFilterFocus(second))
+        XCTAssertFalse(window.consumeFilterFocus(second))
+        window.request(.filter, store: s)
+        let cancelled = try XCTUnwrap(window.filterFocusRequest)
+        window.request(.pane(.settings), store: s)
+        XCTAssertFalse(window.consumeFilterFocus(cancelled))
+        XCTAssertNil(window.filterFocusRequest)
+    }
+
     /// spec[test mission.grid.section]
     func testSameIDOnTwoHostsOpensTheSelectedMissionThenReturnsToTheGrid() async throws {
         let window = MainWindowModel(defaults: nil)
@@ -73,7 +130,7 @@ private actor DeferredMissionPage {
         let renderer = ImageRenderer(content: VaporMissionCell(mission, host: "Host B", density: .standard,
                                                                selected: true, needsYou: true, open: {}).frame(width: 220))
         XCTAssertNotNil(renderer.cgImage)
-        XCTAssertTrue(window.handleEscape())
+        XCTAssertTrue(window.handleEscape(store: SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])))
         XCTAssertEqual(window.pane, .sessions)
         XCTAssertFalse(window.compactShowsDetail)
     }

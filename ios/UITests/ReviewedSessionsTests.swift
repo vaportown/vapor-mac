@@ -5,7 +5,75 @@ import XCTest
 
 @MainActor
 final class ReviewedSessionsTests: XCTestCase {
-    /// The companion script stages two files on a fresh signed-out simulator.
+    /// The companion script stages only synthetic files on a fresh signed-out simulator.
+    private func choose(_ name: String, in app: XCUIApplication) {
+        let browse = app.buttons["Browse"].firstMatch
+        if browse.waitForExistence(timeout: 3) { browse.tap() }
+        let location = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "On My iPhone")).firstMatch
+        if location.waitForExistence(timeout: 2) { location.tap() }
+        let row = app.cells.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 6), app.debugDescription)
+        // Files can reflow the grid while loading thumbnails. Tap an actual
+        // icon or filename, since the cell center can fall in the gap between them.
+        XCTAssertTrue(row.wait(for: \.isEnabled, toEqual: true, timeout: 5))
+        let filename = row.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+        if filename.exists, !filename.frame.isEmpty {
+            filename.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        } else {
+            row.tap()
+        }
+        if !row.waitForNonExistence(timeout: 3) {
+            row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap()
+        }
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5), app.debugDescription)
+    }
+
+    func testPreviewAudioInBackgroundWithoutChangingPrompt() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VAPOR_REVIEWED_FILES"] == "1",
+                          "Run scripts/test-ios-reviewed-files.py to stage the audio file.")
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
+        app.launch()
+        let newSession = app.buttons["New session"]
+        XCTAssertTrue(newSession.waitForExistence(timeout: 10))
+        newSession.tap()
+        let prompt = app.textViews["vapor.compose.prompt"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        prompt.tap()
+        let keyboardIntroduction = app.otherElements["UIContinuousPathIntroductionView"]
+        if keyboardIntroduction.waitForExistence(timeout: 2) { keyboardIntroduction.buttons["Continue"].tap() }
+        prompt.typeText("Keep this draft")
+        let picker = app.buttons["vapor.media.choose"]
+        XCTAssertTrue(picker.isEnabled)
+        picker.tap()
+        choose("Vapor-Audio-Preview", in: app)
+        let preview = app.otherElements["vapor.media.preview"]
+        XCTAssertTrue(preview.waitForExistence(timeout: 10), app.debugDescription)
+        let play = preview.buttons["Play"].firstMatch
+        let pause = preview.buttons["Pause"].firstMatch
+        func reveal(_ control: XCUIElement) {
+            // AVKit hides controls after a few seconds. Tap away from the button and scrubber.
+            if control.waitForExistence(timeout: 2) { return }
+            preview.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.25)).tap()
+            XCTAssertTrue(control.waitForExistence(timeout: 4), app.debugDescription)
+        }
+        reveal(play)
+        play.tap()
+        reveal(pause)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
+        app.activate()
+        reveal(pause)
+        let close = app.buttons["vapor.media.close"]
+        close.tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertEqual(prompt.value as? String, "Keep this draft")
+        XCTAssertFalse(preview.exists)
+    }
+
     func testOwnedFilesPickLayoutThenRestoreAfterReentry() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["VAPOR_REVIEWED_FILES"] == "1",
                           "Run scripts/test-ios-reviewed-files.py to stage the public locator and layout.")
@@ -14,25 +82,16 @@ final class ReviewedSessionsTests: XCTestCase {
         app.launchArguments = ["-vapor.sessions.reviewed-mode", "YES"]
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "owner-store-must-stay-unmounted"
         app.launch()
-        func choose(_ name: String) {
-            let browse = app.buttons["Browse"].firstMatch
-            if browse.waitForExistence(timeout: 3) { browse.tap() }
-            let location = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "On My iPhone")).firstMatch
-            if location.waitForExistence(timeout: 2) { location.tap() }
-            let row = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
-            XCTAssertTrue(row.waitForExistence(timeout: 6), app.debugDescription)
-            row.tap()
-        }
         let chooseView = app.buttons["Choose view file"]
         XCTAssertTrue(chooseView.waitForExistence(timeout: 8))
         chooseView.tap()
-        choose("Vapor-Sessions-Fixture")
+        choose("Vapor-Sessions-Fixture", in: app)
         let layout = app.buttons["scoped-sessions-open-layout"]
         XCTAssertTrue(layout.waitForExistence(timeout: 8), app.debugDescription)
         let restore = app.buttons["scoped-sessions-restore-layout"]
         XCTAssertFalse(restore.exists)
         layout.tap()
-        choose("Vapor-Conversation-Layout")
+        choose("Vapor-Conversation-Layout", in: app)
         XCTAssertTrue(restore.waitForExistence(timeout: 10), app.debugDescription)
         XCUIDevice.shared.press(.home)
         app.activate()

@@ -18,6 +18,12 @@ final class SessionApprovalControlTests: XCTestCase {
     private let subject = SessionApprovalSubject(hostID: "desk", taskID: "task-3", createdAtSecs: 17, sessionID: "wrapper-1")
     private var mount: SessionApprovalMount { .init(subject: subject, pid: 1024) }
 
+    private func session(host: String = "desk", id: String = "task-3", wrapper: String = "wrapper-1") -> TaskRecord {
+        TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "/fixture",
+                   project: "fixture", rexSession: "", sessionId: wrapper, pid: 1024,
+                   state: .idle, headline: "", createdAtSecs: 17, updatedAtSecs: 18, hostId: host)
+    }
+
     private func response(revision: Int, enabled: Bool, applied: Bool, session: String = "wrapper-1",
                           instance: String = String(repeating: "b", count: 32), permissions: String = "off") throws -> Data {
         try JSONSerialization.data(withJSONObject: [
@@ -27,18 +33,213 @@ final class SessionApprovalControlTests: XCTestCase {
         ])
     }
 
+    // spec[verify naming.compat.features]
     func testControlRequiresTheCurrentHostWrapperAndManagedPersonConnection() {
         let features = DaemonFeatures(version: "fixture", features: ["local-session-vapor-approve-v1"], host: "desk")
-        let task = TaskRecord(id: "task-3", prompt: "", title: "", provider: .codex, cwd: "/fixture",
-                              project: "fixture", rexSession: "", sessionId: "wrapper-1", pid: 1024,
-                              state: .idle, headline: "", createdAtSecs: 17, updatedAtSecs: 18, hostId: "desk")
+        let task = session()
         XCTAssertEqual(SessionApprovalMount.selected(task: task, features: features, managed: true, currentTasks: [task]), mount)
         XCTAssertNil(SessionApprovalMount.selected(task: task, features: features, managed: false, currentTasks: [task]))
         XCTAssertNil(SessionApprovalMount.selected(task: task, features: features, managed: true, currentTasks: []))
         XCTAssertNil(SessionApprovalMount.selected(task: task, features: .init(version: "older", features: [], host: "desk"), managed: true, currentTasks: [task]))
+        let unknown = DaemonFeatures(version: "99.0.0", features: ["other-route"], host: "desk")
+        XCTAssertNil(SessionApprovalMount.selected(task: task, features: unknown, managed: true, currentTasks: [task]))
         var other = task
         other.hostId = "other"
         XCTAssertNil(SessionApprovalMount.selected(task: task, features: features, managed: true, currentTasks: [other]))
+    }
+
+    // spec[verify approval-request.policy.scoped]
+    func testOnlyTheSameHostTaskAndWrapperBytesCanMountOrConfirmTheSetting() throws {
+        // Swift compares the Kelvin sign and K as equal. The host uses their original UTF-8 bytes.
+        let features = DaemonFeatures(version: "fixture", features: ["local-session-vapor-approve-v1"], host: "desk-K")
+        let row = session(host: "desk-K", id: "task-K", wrapper: "wrapper-K")
+        func selected(_ task: TaskRecord, _ current: TaskRecord) -> SessionApprovalMount? {
+            SessionApprovalMount.selected(task: task, features: features, managed: true, currentTasks: [current])
+        }
+        let expected = try XCTUnwrap(selected(row, row)).subject
+        let otherHost = session(host: "desk-\u{212A}", id: row.id, wrapper: expected.sessionID)
+        XCTAssertNil(selected(otherHost, otherHost))
+        let original = try response(revision: 1, enabled: true, applied: true)
+        var status = try XCTUnwrap(JSONSerialization.jsonObject(with: original) as? [String: Any])
+        let otherTask = session(host: expected.hostID, id: "task-\u{212A}", wrapper: expected.sessionID)
+        let otherWrapper = session(host: expected.hostID, id: row.id, wrapper: "wrapper-\u{212A}")
+        for (current, matches) in [(row, true), (otherHost, false), (otherTask, false), (otherWrapper, false)] {
+            let candidate = SessionApprovalSubject(hostID: try XCTUnwrap(current.hostId), taskID: current.id,
+                createdAtSecs: current.createdAtSecs, sessionID: try XCTUnwrap(current.sessionId))
+            status["subject"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(candidate))
+            let reply = SessionApprovalStatus.read(try JSONSerialization.data(withJSONObject: status), for: expected)
+            XCTAssertEqual(selected(row, current)?.subject, matches ? expected : nil)
+            XCTAssertEqual(reply?.subject, matches ? expected : nil)
+        }
+    }
+
+    private func host(_ id: String = "desk", online: Bool = true) -> HostSummary {
+        .init(hostId: id, name: id, online: online, lastSeenSecs: 18, projectCount: 1, activeTasks: 1)
+    }
+
+    private func approvalDetail() throws -> SessionDetailView {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        addTeardownBlock { try FileManager.default.removeItem(at: root) }
+        let store = PoolStore(session: URLSession(configuration: .ephemeral),
+            environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_MAC_LOG_PATH": root.appendingPathComponent("log").path,
+                          "VAPOR_MAC_STATE_PATH": root.appendingPathComponent("state").path],
+            connectionModeOverride: .local(.defaultLocal), locateRex: { nil })
+        let row = session()
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.daemonFeatures = .init(version: "fixture", features: ["local-session-vapor-approve-v1"], host: "desk")
+        let model = MainWindowModel(defaults: nil)
+        model.select(row.hostIdentity)
+        return SessionDetailView(task: row, store: store, model: model)
+    }
+
+    // spec[verify approval-request.policy.scoped]
+    func testOnlyOneOnlineLocalHostCanConfirmTheControl() throws {
+        let detail = try approvalDetail(), store = detail.store
+        store.state.tasks = [detail.task]
+        store.sessionsLoaded = true
+        XCTAssertNil(detail.approvalMount, "Waiting for the first host list")
+        PoolReducer.setHosts(state: &store.state, hosts: [host()])
+        let confirmed = try XCTUnwrap(detail.approvalMount)
+        XCTAssertEqual(confirmed.subject, subject)
+        store.state.tasks = [detail.task, session(id: "unrelated")]
+        XCTAssertEqual(detail.approvalMount, confirmed)
+        store.state.tasks = [session(id: "unrelated")]
+        XCTAssertNil(detail.approvalMount)
+        store.state.tasks = [detail.task]
+        for hosts in [[], [host(online: false)], [host(), host("other")]] {
+            PoolReducer.setHosts(state: &store.state, hosts: hosts)
+            XCTAssertNil(detail.approvalMount, "An empty, offline, or ambiguous host list cannot confirm this Mac")
+            PoolReducer.setHosts(state: &store.state, hosts: [host()])
+            XCTAssertEqual(detail.approvalMount?.subject, subject)
+        }
+        store.state.connection = .connected(hasInitialSnapshot: false)
+        XCTAssertNil(detail.approvalMount)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        XCTAssertEqual(detail.approvalMount?.subject, subject)
+    }
+
+    // spec[verify approval-request.policy.scoped]
+    func testReturningToTheSameEndpointRetiresAPendingRead() async throws {
+        let detail = try approvalDetail(), store = detail.store
+        store.state.hosts = [host()]
+        store.state.tasks = [detail.task]
+        store.sessionsLoaded = true
+        let shown = try XCTUnwrap(detail.approvalMount)
+        let other = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:29992"))
+        let reply = try response(revision: 1, enabled: true, applied: true)
+        let started = expectation(description: "reading the setting")
+        let delayed = DelayedRead()
+        let model = SessionApprovalModel { args, _, _ in
+            XCTAssertEqual(args[2], "read")
+            if let next = delayed.next { return next }
+            return await withCheckedContinuation { value in delayed.pending = value; started.fulfill() }
+        }
+        model.attach(shown)
+        let pending = Task { await model.read(while: { detail.approvalMount == shown }) }
+        await fulfillment(of: [started], timeout: 2)
+        // Both changes can happen before SwiftUI delivers onDisappear.
+        store.connectionModeOverride = .local(other)
+        XCTAssertNil(detail.approvalMount)
+        store.connectionModeOverride = .local(.defaultLocal)
+        let current = detail.approvalMount
+        delayed.pending?.resume(returning: reply)
+        await pending.value
+        XCTAssertNil(model.status, "The reply belongs to an earlier connection")
+        XCTAssertNotEqual(current, shown)
+        model.attach(try XCTUnwrap(current))
+        delayed.next = reply
+        await model.read(while: { detail.approvalMount == current })
+        XCTAssertEqual(model.status?.subject, subject)
+    }
+
+    // spec[verify approval-request.policy.scoped]
+    func testQueuedToggleRequiresAnUninterruptedHost() async throws {
+        let detail = try approvalDetail(), store = detail.store
+        store.state.hosts = [host()]
+        store.state.tasks = [detail.task]
+        store.sessionsLoaded = true
+        let enabled = try response(revision: 1, enabled: true, applied: true)
+        let disabled = try response(revision: 2, enabled: false, applied: true)
+        var sends = 0
+        let model = SessionApprovalModel { args, _, _ in
+            if args[2] == "set" { sends += 1; return disabled }
+            return enabled
+        }
+        for change in 0...2 {
+            let shown = try XCTUnwrap(detail.approvalMount)
+            model.attach(shown)
+            await model.read(while: { detail.approvalMount == shown })
+            let status = try XCTUnwrap(model.status)
+            switch change {
+            case 0:
+                store.selectHost("other")
+                store.selectHost("desk")
+            case 1:
+                PoolReducer.setHosts(state: &store.state, hosts: [])
+                PoolReducer.setHosts(state: &store.state, hosts: [host()])
+            default:
+                store.sessionsLoaded = false
+                store.sessionsLoaded = true
+            }
+            XCTAssertEqual(detail.approvalMount?.subject, subject)
+            await model.change(false, from: status, while: { detail.approvalMount == shown })
+            XCTAssertEqual(sends, 0, "The tap predates a change of host or session list")
+        }
+        let current = try XCTUnwrap(detail.approvalMount)
+        model.attach(current)
+        await model.read(while: { detail.approvalMount == current })
+        await model.change(false, from: try XCTUnwrap(model.status), while: { detail.approvalMount == current })
+        XCTAssertEqual(sends, 1)
+    }
+
+    // spec[verify approval-request.policy.scoped]
+    func testControlWaitsForTheSessionListAfterAnEventGap() throws {
+        let detail = try approvalDetail(), store = detail.store, row = detail.task
+        store.state.hosts = [host()]
+        func receive(_ frame: [String: Any]) throws {
+            store.receive(try JSONDecoder().decode(SurfaceFrame.self, from: JSONSerialization.data(withJSONObject: frame)))
+        }
+        func list(started: Int, finished: Int) throws {
+            try receive(["kind": "http", "resource": "tasks", "status": 200, "sequence": finished,
+                         "started_sequence": started, "body": try JSONSerialization.jsonObject(with: JSONEncoder().encode([row]))])
+        }
+        try list(started: 0, finished: 1)
+        XCTAssertEqual(detail.approvalMount?.subject, subject)
+        // More events than the feed can replay arrive during the next list request.
+        for sequence in 2...130 {
+            try receive(["kind": "event", "sequence": sequence, "body": ["type": "task_removed", "task_id": "another"]])
+        }
+        try list(started: 1, finished: 131)
+        XCTAssertTrue(store.sessionsCurrent && store.selectionNeedsSessionList)
+        XCTAssertNil(detail.approvalMount)
+        try list(started: 131, finished: 132)
+        XCTAssertEqual(detail.approvalMount?.subject, subject)
+
+        // A tap can outlive the grid's host selection or a change in the local host list.
+        store.state.selectedHostId = "other"
+        XCTAssertNil(detail.approvalMount, "The selected Mac changed")
+        store.state.selectedHostId = "desk"
+        XCTAssertEqual(detail.approvalMount?.subject, subject)
+        PoolReducer.setHosts(state: &store.state, hosts: [host("other")])
+        XCTAssertNil(store.state.selectedHostId)
+        XCTAssertNil(detail.approvalMount, "The original Mac left the list")
+        store.state.hosts = [host("desk")]
+        XCTAssertEqual(detail.approvalMount?.subject, subject)
+    }
+
+    // spec[verify ui.action.primary]
+    func testOffExplainsWhichPermissionSettingsAndRetriesVaporPauses() throws {
+        let off = try XCTUnwrap(SessionApprovalStatus.read(try response(revision: 2, enabled: false, applied: true), for: subject))
+        let model = SessionApprovalModel { _, _, _ in XCTFail("Reading a label must not send a request"); return Data() }
+        let control = SessionApprovalControl(mount: mount, decisions: [], current: { true }, model: model)
+        let note = control.explanation(off)
+        for term in ["Vapor", "client", "permission", "retries"] {
+            XCTAssertTrue(note.localizedCaseInsensitiveContains(term), term)
+        }
+        let limited = try XCTUnwrap(SessionApprovalStatus.read(try response(revision: 3, enabled: true, applied: true), for: subject))
+        XCTAssertEqual(limited.limits.permissions, .off)
+        XCTAssertTrue(control.explanation(limited).localizedCaseInsensitiveContains("client"))
     }
 
     func testPendingChangeNeedsTheSameWrappersAcknowledgmentAndPreservesLaunchLimits() async throws {

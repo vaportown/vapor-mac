@@ -84,7 +84,9 @@ public struct VaporAppearancePicker: View {
         let selected = model.preference.palette == palette
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         return Button {
+            let previous = model.preference.palette
             model.preference.palette = palette
+            VaporHaptics.selectionChanged(from: previous, to: model.preference.palette)
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 4) {

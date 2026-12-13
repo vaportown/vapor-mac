@@ -1,1 +1,0 @@
-- Dictate a new prompt while an earlier request finishes. If the earlier request fails, its prompt stays in the session list for you to edit later.

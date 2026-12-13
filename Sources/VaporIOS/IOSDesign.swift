@@ -41,7 +41,7 @@ enum IOSButtonVariant { case primary, secondary, ghost, destructive }
 
 struct IOSButtonStyle: ButtonStyle {
     var variant: IOSButtonVariant = .secondary
-    /// Compact buttons sit inside rows (36pt); the default is the 44pt touch target.
+    /// Compact rows keep the same touch area around the smaller button.
     var compact = false
     var fill = false
     @Environment(\.isEnabled) private var isEnabled
@@ -50,13 +50,14 @@ struct IOSButtonStyle: ButtonStyle {
         let shape = RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
         configuration.label
             .font(variant == .ghost ? IOSType.body : IOSType.bodyBold)
-            .foregroundStyle(isEnabled ? foreground : VaporTheme.inkSubtle)
+            .foregroundStyle(isEnabled ? foreground : VaporTheme.inactiveInk)
             .padding(.horizontal, variant == .ghost ? 8 : 14)
             .frame(minHeight: compact ? 36 : IOSMetric.touch)
             .frame(maxWidth: fill ? .infinity : nil)
             .background(shape.fill(isEnabled ? background(configuration.isPressed) : VaporTheme.calloutBg))
             .overlay(shape.strokeBorder(isEnabled ? stroke : VaporTheme.ruleSubtle, lineWidth: 0.75))
-            .contentShape(shape)
+            .frame(minWidth: IOSMetric.touch, minHeight: IOSMetric.touch)
+            .contentShape(Rectangle())
     }
 
     private var foreground: Color {
@@ -93,6 +94,7 @@ extension ButtonStyle where Self == IOSButtonStyle {
 }
 
 /// A flat 44x44 icon target. No capsule, no glass: the glyph is the control.
+/// spec[impl ui.button.icon]
 struct IOSIconButton: View {
     let glyph: VaporGlyph
     let label: String
@@ -143,13 +145,8 @@ struct IOSIconButton: View {
 struct IOSBackButton: View {
     let action: () -> Void
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 3) {
-                Image(systemName: "chevron.backward").accessibilityHidden(true)
-                Text("Back")
-            }
-        }
-        .buttonStyle(.ios(.ghost))
+        VaporActionLabel(.back).button(perform: action)
+            .buttonStyle(.ios(.ghost))
     }
 }
 
@@ -163,24 +160,38 @@ struct IOSHeader<Leading: View, Trailing: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                leading()
-                Text(title)
-                    .font(IOSType.title)
-                    .foregroundStyle(VaporTheme.ink)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                    .layoutPriority(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                trailing()
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    heading.fixedSize()
+                    Spacer(minLength: 0)
+                    trailing()
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    heading
+                    HStack(spacing: 4) {
+                        Spacer(minLength: 0)
+                        trailing()
+                    }
+                }
+                .padding(.top, 6)
             }
             .padding(.leading, IOSMetric.gutter)
             .padding(.trailing, IOSMetric.gutter - 10)
-            .frame(height: IOSMetric.headerHeight)
+            .frame(minHeight: IOSMetric.headerHeight)
             VaporHairline()
         }
         .background(VaporTheme.panelBg)
+    }
+
+    private var heading: some View {
+        HStack(spacing: 8) {
+            leading()
+            Text(title)
+                .font(IOSType.title)
+                .foregroundStyle(VaporTheme.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+        }
     }
 }
 
@@ -194,7 +205,7 @@ extension IOSHeader where Leading == EmptyView, Trailing == EmptyView {
     init(_ title: String) { self.init(title: title, leading: { EmptyView() }, trailing: { EmptyView() }) }
 }
 
-/// Header for full-pane flows: a close/cancel action, a centered title and one primary action.
+/// Keep the title between the controls so long titles wrap without covering a button.
 struct IOSSheetHeader<Action: View>: View {
     let title: String
     let cancelTitle: String
@@ -203,24 +214,25 @@ struct IOSSheetHeader<Action: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
+            HStack(spacing: 6) {
+                if cancelTitle == "Back" {
+                    IOSBackButton(action: onCancel)
+                } else {
+                    Button(cancelTitle, action: onCancel).buttonStyle(.ios(.ghost))
+                }
+                Spacer(minLength: 0)
                 Text(title)
                     .font(IOSType.headline)
                     .foregroundStyle(VaporTheme.ink)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(-1)
                     .accessibilityAddTraits(.isHeader)
-                HStack {
-                    if cancelTitle == "Back" {
-                        IOSBackButton(action: onCancel)
-                    } else {
-                        Button(cancelTitle, action: onCancel).buttonStyle(.ios(.ghost))
-                    }
-                    Spacer()
-                    action()
-                }
-                .padding(.horizontal, 8)
+                Spacer(minLength: 0)
+                action()
             }
-            .frame(height: IOSMetric.headerHeight)
+            .padding(.horizontal, 8)
+            .frame(minHeight: IOSMetric.headerHeight)
             VaporHairline()
         }
         .background(VaporTheme.panelBg)
@@ -235,13 +247,14 @@ struct IOSSearchField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            VaporGlyphIcon(glyph: .search, size: 13).foregroundStyle(VaporTheme.inkSubtle)
+            VaporGlyphIcon(glyph: .search, size: 13).foregroundStyle(VaporTheme.inkSubtle).accessibilityHidden(true)
             TextField("", text: $text, prompt: Text(prompt).foregroundStyle(VaporTheme.inkSubtle))
                 .font(IOSType.body)
                 .foregroundStyle(VaporTheme.ink)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+                .accessibilityLabel(prompt)
                 .focused(focus)
             if !text.isEmpty {
                 Button { text = "" } label: {
@@ -256,7 +269,7 @@ struct IOSSearchField: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, text.isEmpty ? 12 : 0)
-        .frame(height: 40)
+        .frame(minHeight: IOSMetric.touch)
         .background(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous).fill(VaporTheme.fieldBg))
         .overlay(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
             .strokeBorder(focus.wrappedValue ? VaporTheme.focusRing : VaporTheme.rule, lineWidth: 0.75))
@@ -335,6 +348,60 @@ struct IOSActionRow: View {
     }
 }
 
+/// Sessions, Pool, and Connected Macs share setup and recovery. Actions specific
+/// to the list stay with its owner so a refresh never changes the selected Mac.
+struct IOSListPlaceholder: View {
+    let store: IOSPoolStore
+    let state: CompanionListPlaceholder
+    var startSession: (() -> Void)?
+    var openArchive: (() -> Void)?
+
+    var body: some View {
+        VaporSmoothScrollView {
+            content.padding(IOSMetric.gutter)
+        }
+        .refreshable { store.refreshAll() }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch state {
+        case .accessRequired:
+            IOSAccessBanner()
+        case .syncing:
+            VaporStatusCard(title: "Connecting to your Macs", message: "Waiting for the latest list from Cloud Relay.")
+        case .disconnected:
+            VaporStatusCard(title: "Connection lost", message: "Check your network and try again.") {
+                VaporActionLabel(.reconnect).button { store.reconnect() }.buttonStyle(.ios(.primary))
+            }
+        case .unpaired:
+            VaporStatusCard(title: CompanionStorePolicy.noMacsTitle, message: CompanionStorePolicy.noMacsMessage)
+                .accessibilityIdentifier("ios.sessions.noMacs")
+        case .offline(let canSwitch):
+            VaporStatusCard(
+                title: canSwitch ? "Selected Mac unavailable" : "No Macs online",
+                message: canSwitch ? "Choose an online Mac to continue." : "Open Vapor on your Mac, then refresh here."
+            ) {
+                if canSwitch && store.state.hosts.count == 1 {
+                    Button("Show all Macs") { store.selectHost(nil) }.buttonStyle(.ios(.primary))
+                } else if !canSwitch {
+                    VaporActionLabel(.refresh).button { store.refreshAll() }.buttonStyle(.ios(.secondary))
+                }
+            }
+            .accessibilityIdentifier("ios.macs.offline")
+        case .archived:
+            VaporStatusCard(title: "No open sessions", message: "Archived sessions stay available to read or restore.") {
+                if let openArchive { Button("Archived sessions", action: openArchive).buttonStyle(.ios(.secondary)) }
+            }
+        case .emptySessions:
+            VaporStatusCard(title: "No sessions yet", message: "Send a prompt to your Mac. Follow its progress and reply here.") {
+                if let startSession { Button("New session", action: startSession).buttonStyle(.ios(.primary)) }
+            }
+        case .emptyPool:
+            VaporStatusCard(title: "No harnesses yet", message: "Add a harness on your Mac to see its usage and remaining quota here.")
+        }
+    }
+}
+
 // MARK: Tab bar
 
 /// Bottom tabs: icon over label, 50pt tall, active tab in ink with an accent rule on top.
@@ -356,35 +423,28 @@ struct IOSTabBar: View {
         .accessibilityIdentifier("vapor.compact.modeBar")
     }
 
-    private func glyph(_ tab: VaporSurfaceTab) -> VaporGlyph {
-        switch tab {
-        case .sessions: .terminal
-        case .pool: .pulse
-        case .forum: .forum
-        case .settings: .gear
-        }
-    }
-
     private func tabButton(_ tab: VaporSurfaceTab) -> some View {
         let isSelected = selected == tab
-        let badge = tab == .sessions ? (needsYou > 0 ? needsYou : sessions) : 0
-        let warn = tab == .sessions && needsYou > 0
-        return Button { select(tab) } label: {
+        let badge = tab.badge(sessions: sessions, needsYou: needsYou)
+        return Button {
+            select(tab)
+            VaporHaptics.selectionChanged(from: selected, to: tab)
+        } label: {
             VStack(spacing: 3) {
                 ZStack(alignment: .topTrailing) {
-                    VaporGlyphIcon(glyph: glyph(tab), size: 18)
-                    if badge > 0 {
-                        Text(TaskPresentation.badgeText(count: badge))
+                    VaporGlyphIcon(glyph: tab.glyph, size: 18)
+                    if let text = badge.text {
+                        Text(text)
                             .font(VaporFont.bold(9.5))
                             .monospacedDigit()
-                            .foregroundStyle(warn ? VaporTheme.panelBg : VaporTheme.ink)
+                            .foregroundStyle(badge.attention ? VaporTheme.panelBg : VaporTheme.ink)
                             .padding(.horizontal, 4)
                             .frame(minWidth: 15, minHeight: 15)
-                            .background(Capsule().fill(warn ? VaporTheme.warn : VaporTheme.tabActiveBg))
+                            .background(Capsule().fill(badge.attention ? VaporTheme.warn : VaporTheme.tabActiveBg))
                             .offset(x: 12, y: -6)
                     }
                 }
-                Text(tab.rawValue.capitalized).font(VaporFont.regular(11)).lineLimit(1)
+                Text(tab.title).font(VaporFont.regular(11)).lineLimit(1)
             }
             .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -395,6 +455,8 @@ struct IOSTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityLabel(tab.title)
+        .accessibilityValue(badge.description)
         .accessibilityIdentifier("vapor.compact.tab.\(tab.rawValue)")
     }
 }

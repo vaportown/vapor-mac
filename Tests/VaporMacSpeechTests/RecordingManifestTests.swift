@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import XCTest
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 @testable import VaporSpeechCore
 
 /// Builds a plausible manifest through `ManifestWriter`, the way the capture code writes one:
@@ -705,12 +710,32 @@ final class RecordingManifestTests: XCTestCase {
 
     // MARK: Scale
 
-    /// Replay grows linearly with the number of pieces: four times the pieces must take under
-    /// eight times as long, where a quadratic replay would take sixteen. Each size is the
-    /// fastest of three runs, taken in turn (small, large, ...) so a busy stretch of the runner
-    /// slows both. A loaded runner can still stall one run, so an attempt over the limit is
-    /// measured again, up to four attempts, and the test fails only when every attempt is over
-    /// it: a stall lands in a different run each time, a quadratic replay is over every time.
+    func testConflictAndDuplicateKeepTheFirstPieceInFileOrderAfterRepair() {
+        func line(_ sequence: Int, _ entry: ManifestEntry) -> [UInt8] {
+            ManifestLine.encode(entry, sequence: sequence, identity: identity)
+        }
+        let begin = line(0, .begin(header))
+        let original = line(1, piece(0, 0, 480_000, .forced))
+        let other = line(1, piece(0, 0, 240_000, .forced))
+        let encoded = line(2, .encoded(index: 0))
+        let expected = replay(begin + original + encoded)
+        XCTAssertEqual(expected.damage, [])
+        let ordered = replay([begin, original, other, original, encoded].flatMap { $0 })
+        XCTAssertEqual(ordered.state, expected.state)
+        XCTAssertEqual(ordered.damage, [.conflict(line: 2, sequence: 1), .duplicate(line: 3, sequence: 1)])
+        let reordered = replay([begin, encoded, original, other, original].flatMap { $0 })
+        XCTAssertEqual(reordered.state, expected.state)
+        XCTAssertEqual(reordered.nextSequence, 3)
+        XCTAssertEqual(reordered.damage, [
+            .outOfOrder(line: 2, sequence: 1), .outOfOrder(line: 3, sequence: 1), .outOfOrder(line: 4, sequence: 1),
+            .conflict(line: 3, sequence: 1), .duplicate(line: 4, sequence: 1)
+        ])
+    }
+
+    /// Four times as many pieces must take under eight times the CPU time.
+    /// Quadratic replay takes sixteen. Replay is synchronous, so measuring this
+    /// thread excludes time waiting for other test bundles to yield the CPU.
+    /// Alternate small and large runs to sample the same conditions.
     func testReplayGrowsLinearly() {
         func manifest(pieces: Int) -> [UInt8] {
             var entries: [ManifestEntry] = [.begin(header)]
@@ -721,10 +746,16 @@ final class RecordingManifestTests: XCTestCase {
             }
             return entries.enumerated().flatMap { ManifestLine.encode($0.element, sequence: $0.offset, identity: identity) }
         }
+        func threadSeconds() -> Double {
+            var time = timespec()
+            let status = clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time)
+            XCTAssertEqual(status, 0)
+            return Double(time.tv_sec) + Double(time.tv_nsec) / 1e9
+        }
         func seconds(_ file: [UInt8]) -> Double {
-            let start = DispatchTime.now().uptimeNanoseconds
+            let start = threadSeconds()
             let damage = replay(file).damage
-            let elapsed = Double(DispatchTime.now().uptimeNanoseconds - start) / 1e9
+            let elapsed = threadSeconds() - start
             XCTAssertEqual(damage, [])
             return elapsed
         }

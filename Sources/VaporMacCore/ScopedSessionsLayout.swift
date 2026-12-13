@@ -17,7 +17,7 @@ public struct ScopedSessionsLayout: Codable, Equatable, Sendable {
 
     private let schema: Int
     private let id: String
-    private let revision: UInt64
+    public let revision: UInt64
     private let query: String
     public let title: String
     public private(set) var columns: [Column]

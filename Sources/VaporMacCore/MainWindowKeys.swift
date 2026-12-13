@@ -23,24 +23,24 @@ public enum MainWindowKeys {
         /// A text field or the prompt holds the keyboard.
         public var isTyping: Bool
         public var isFilterFocused: Bool
-        public var isRenaming: Bool
         public var isComposerFocused: Bool
         public var hasSelection: Bool
+        public var hasPendingSelection: Bool
 
         public init(
             pane: Pane,
             isTyping: Bool = false,
             isFilterFocused: Bool = false,
-            isRenaming: Bool = false,
             isComposerFocused: Bool = false,
-            hasSelection: Bool = true
+            hasSelection: Bool = true,
+            hasPendingSelection: Bool = false
         ) {
             self.pane = pane
             self.isTyping = isTyping
             self.isFilterFocused = isFilterFocused
-            self.isRenaming = isRenaming
             self.isComposerFocused = isComposerFocused
             self.hasSelection = hasSelection
+            self.hasPendingSelection = hasPendingSelection
         }
     }
 
@@ -63,7 +63,6 @@ public enum MainWindowKeys {
         case openSelected
         /// Return opens the selected session's panel at once and moves focus into it.
         case focusPanel
-        case renameSelected
         case archiveSelected
         case togglePin
         case toggleArchive
@@ -94,6 +93,13 @@ public enum MainWindowKeys {
         }
     }
 
+    // spec[impl ui.action.check-before-repeat]
+    /// After Tab the window may send. The prompt owns its own shortcut, and a
+    /// search field must never send the draft behind it.
+    public static func allowsWindowSend(isTyping: Bool, isComposerFocused: Bool) -> Bool {
+        !isTyping && !isComposerFocused
+    }
+
     /// The meaning of a key press, or `nil` when the key should go on to whatever holds
     /// the keyboard.
     public static func intent(
@@ -115,7 +121,7 @@ public enum MainWindowKeys {
         let gridKeys = context.pane == .sessions && context.hasSelection && !context.isTyping
         if command, shift, !option, !control {
             if key == "r", gridKeys { return .openSelected }
-            if key == "a", !context.isRenaming { return .toggleArchive }
+            if key == "a" { return .toggleArchive }
         }
         if command, option, !control, !shift, gridKeys, let direction = direction(keyCode) {
             return .moveCell(direction)
@@ -129,7 +135,10 @@ public enum MainWindowKeys {
             if key == "p", gridKeys { return .togglePin }
             if key == "f" { return .focusFilter }
             if key == "," { return .showSettings }
-            if isReturn, context.pane == .newSession, !context.isComposerFocused { return .dispatch }
+            if isReturn, context.pane == .newSession, !context.isFilterFocused,
+               allowsWindowSend(isTyping: context.isTyping, isComposerFocused: context.isComposerFocused) {
+                return .dispatch
+            }
             if keyCode == deleteKey, context.pane == .sessions, context.hasSelection, !context.isTyping {
                 return .archiveSelected
             }
@@ -144,8 +153,7 @@ public enum MainWindowKeys {
         default: named = key
         }
         let mode: String
-        if context.isRenaming { mode = "rename" }
-        else if context.isFilterFocused { mode = "search" }
+        if context.isFilterFocused { mode = "search" }
         else if context.isTyping { mode = "composer" }
         else { mode = "normal" }
 
@@ -168,12 +176,11 @@ public enum MainWindowKeys {
             case "plugins": return .showExtensions
             default: return nil
             }
-        case "rename_selected" where context.pane == .sessions && context.hasSelection && !context.isRenaming:
-            return .renameSelected
         case "open_context_menu" where context.hasSelection: return .openSessionMenu
         case "select_next": return .moveSelection(1)
         case "select_prev": return .moveSelection(-1)
-        case "confirm" where context.hasSelection && (mode == "search" || mode == "normal"): return .focusPanel
+        case "confirm" where plain && (context.hasSelection || context.hasPendingSelection)
+            && (mode == "search" || mode == "normal"): return .focusPanel
         default: return nil
         }
     }
@@ -184,7 +191,7 @@ public enum MainWindowKeys {
         let tabs = ["1": "sessions", "2": "pool", "3": "forum", "4": "plugins"]
         if command || mode == "normal", let tab = tabs[key] { return ("switch_tab", tab) }
         if command {
-            return (["k": "open_search", "n": "open_composer", "r": "rename_selected"][key] ?? "noop", nil)
+            return (["k": "open_search", "n": "open_composer"][key] ?? "noop", nil)
         }
         if key == "Esc" { return ("dismiss", nil) }
         if key == "Enter" { return ("confirm", nil) }
@@ -193,7 +200,7 @@ public enum MainWindowKeys {
             if key == "Down" { return ("select_next", nil) }
         }
         let normal = ["j": "select_next", "k": "select_prev", "/": "open_search", ".": "open_context_menu",
-                      "n": "open_composer", "r": "rename_selected"]
+                      "n": "open_composer"]
         return (mode == "normal" ? (normal[key] ?? "noop") : "noop", nil)
     }
     #endif

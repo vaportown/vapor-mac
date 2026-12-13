@@ -26,6 +26,14 @@ actor SpeechActivityDetector {
         self.idleEvictionSeconds = idleEvictionSeconds
     }
 
+    /// Previews use only the energy check. A completed segment must consult
+    /// the detector when present, even if the preview covered every sample.
+    var usesDetector: Bool {
+        if manager != nil { return true }
+        guard let manifest = try? Self.manifest.get() else { return false }
+        return ModelStore(root: root).installedEntry(for: manifest) != nil
+    }
+
     private func load() throws -> VadManager? {
         if let manager { return manager }
         let manifest = try Self.manifest.get()

@@ -9,12 +9,14 @@ public struct VaporSelectablePassage: NSViewRepresentable {
     let label: String
     let bodyText: String
     var initialRange: NSRange? = nil
+    private let margin: VaporPageMargin?
     @Binding var selected: NSRange
 
-    public init(bodyText: String, label: String, initialRange: NSRange? = nil, selected: Binding<NSRange>) {
+    public init(bodyText: String, label: String, initialRange: NSRange? = nil, margin: VaporPageMargin? = nil, selected: Binding<NSRange>) {
         self.bodyText = bodyText
         self.label = label
         self.initialRange = initialRange
+        self.margin = margin
         _selected = selected
     }
 
@@ -29,15 +31,23 @@ public struct VaporSelectablePassage: NSViewRepresentable {
 
     public func makeCoordinator() -> Coordinator { Coordinator($selected) }
     public func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        guard let text = scroll.documentView as? NSTextView else { return scroll }
+        let scroll = VaporOverlayScrollView(frame: .zero)
+        let text = NSTextView(frame: .zero)
+        text.minSize = .zero
+        text.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        text.isVerticallyResizable = true
+        text.isHorizontallyResizable = false
+        text.autoresizingMask = [.width]
+        text.textContainer?.widthTracksTextView = true
+        text.isSelectable = true
         text.isEditable = false
         text.isRichText = false
         text.allowsUndo = false
         text.drawsBackground = false
-        scroll.drawsBackground = false
+        scroll.documentView = text
         text.textColor = NSColor(VaporTheme.ink)
-        text.textContainerInset = NSSize(width: 4, height: 4)
+        text.textContainer?.lineFragmentPadding = 0
+        text.textContainerInset = NSSize(width: margin?.rawValue ?? 9, height: 4)
         text.setAccessibilityLabel(label)
         installText(in: text)
         text.delegate = context.coordinator

@@ -19,13 +19,11 @@ struct SessionDetailView: View {
     @FocusState private var hasFocus: Bool
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
-    private func handleSlotAction(_ id: String) {
-        SessionActions.handleSlotAction(id, task: task, store: store)
-    }
 
     private var canOpen: Bool { SessionActions.canOpenInRex(task) }
 
     var body: some View {
+        let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VaporSessionSlot(.sessionDetailAttentionCard, task: task, onAction: handleSlotAction) {
@@ -34,6 +32,14 @@ struct SessionDetailView: View {
                 // A waiting session's card already says its state and for how long.
                 if !task.needsYou {
                     statusBlock
+                }
+                let local = store.canReadLocalChapters && store.isMainWindowOpen
+                let summary = local || !store.allowConnections ? store.summaries.summary(task) : nil
+                if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
+                    SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary)
+                        .id(scope)
+                } else if let summary, summary.hasDigest || summary.pendingTurn != nil {
+                    CurrentChapterText(display: SessionChapterDisplay(summary: summary))
                 }
                 let activity = store.state.activity(for: task)
                 if let mount = approvalMount {
@@ -49,10 +55,8 @@ struct SessionDetailView: View {
                         accountLabel: { store.state.accountLabel(for: $0, hostId: task.hostId) }
                     )
                 }
-                if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures,
-                        local: store.allowConnections && store.connectionMode == .local(.defaultLocal)) {
-                    SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs)
-                        .id(scope)
+                if let context = store.sessionHealth(task) {
+                    LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen)
                 }
                 if !trimmedPrompt.isEmpty {
                     promptBlock
@@ -76,17 +80,21 @@ struct SessionDetailView: View {
         .focusable()
         .focusEffectDisabled()
         .focused($hasFocus)
-        .onChange(of: model.panelFocusRequest) { _, _ in hasFocus = true }
+        .onChange(of: model.panelFocusRequest, initial: true) { _, request in
+            guard request == .session(task.hostIdentity) else { return }
+            hasFocus = true
+            model.panelFocusRequest = nil
+        }
         .accessibilityIdentifier("vapor.panel.body")
         // A different session starts folded and uncopied.
         .id(task.hostIdentity)
     }
 
-    private var approvalMount: SessionApprovalMount? {
+    var approvalMount: SessionApprovalMount? {
         guard model.selection == task.hostIdentity, model.panelSelection == task.hostIdentity else { return nil }
         return SessionApprovalMount.selected(task: task, features: store.daemonFeatures,
-            managed: store.allowConnections && store.sessionsCurrent && !store.state.subscriptionRequired
-                && store.connectionMode == .local(.defaultLocal), currentTasks: store.state.tasks)
+            managed: SessionTableSelectionInput.host(store) != nil, currentTasks: store.state.filteredTasks,
+            hostRevision: store.sessionApprovalRevision)
     }
 
     // MARK: - Needs you
@@ -187,7 +195,7 @@ struct SessionDetailView: View {
         switch mark {
         case .needsYou: return "Needs you"
         case .launching: return "Launching"
-        case .working: return "Working"
+        case .working: return store.display(task).activity ?? "Working"
         case .ready: return "Ready for the next instruction"
         case .done: return "Finished"
         case .failed: return "Failed"
@@ -196,7 +204,6 @@ struct SessionDetailView: View {
 
     private var statusBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionLabel("Status")
             HStack(spacing: 7) {
                 SessionMarkView(mark: mark)
                     .frame(width: 14, height: 15)
@@ -208,7 +215,7 @@ struct SessionDetailView: View {
                     .monospacedDigit()
                     .foregroundStyle(VaporTheme.inkSubtle)
             }
-            if let report = TaskPresentation.statusText(task) {
+            if let report = TaskPresentation.statusText(task), report != stateWord, report != store.display(task).title {
                 Text(report)
                     .font(VaporFont.reading(12))
                     .foregroundStyle(mark == .failed ? VaporTheme.err.opacity(0.9) : VaporTheme.inkMuted)
@@ -218,11 +225,11 @@ struct SessionDetailView: View {
                     .padding(.leading, 21)
             }
             if !task.state.isActive, !trimmedPrompt.isEmpty {
-                Button("Dispatch Again…") {
+                Button("Reuse prompt…") {
                     SessionActions.dispatchAgain(task, store: store, model: model)
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                .help("Put this prompt back in the composer to send again")
+                .help("Open this prompt in the composer for review")
                 .padding(.leading, 21)
                 .padding(.top, 4)
                 .accessibilityIdentifier("vapor.main.detail.again")
@@ -363,29 +370,31 @@ struct SessionDetailView: View {
     }
 }
 
-/// The strip above a session's panel: its mark and name, editable in place, the Rex button
-/// beside the name, the project chip, the rest of its actions, and the way back to the grid.
+/// Session identity and actions stay above the scrollable panel.
 struct SessionHeaderView: View {
     let task: TaskRecord
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
 
-    @FocusState private var renameFocused: Bool
-    @State private var titleHovered = false
-
-    private var isRenaming: Bool { model.renamingTaskId == task.hostIdentity && !model.renameInCell }
-    private var title: String { store.marks.title(for: task) }
+    private var title: String { store.display(task).title }
 
     var body: some View {
         HStack(spacing: 8) {
             VaporSessionSlot(.sessionDetailHeaderVisual, task: task)
 
-            if isRenaming {
-                renameField
-            } else {
-                titleButton
-            }
+            // spec[impl session.title.automatic]
+            Text(title)
+                .font(VaporFont.regular(13))
+                .foregroundStyle(VaporTheme.ink)
+                .lineLimit(2)
+                .truncationMode(.tail)
+                .help(title)
+                .accessibilityAddTraits(.isHeader)
+                .privacySensitive()
+                .accessibilityIdentifier("vapor.main.detail.title")
+                .summaryRow(task)
+                .summaryDocument(store)
 
             rexButton
             SessionCompletionBell(task: task, store: store, coordinator: overlayCoordinator)
@@ -417,7 +426,6 @@ struct SessionHeaderView: View {
             }
 
             Button {
-                model.cancelRename()
                 model.selection = nil
             } label: {
                 VaporGlyphIcon(glyph: .close, size: 12)
@@ -441,7 +449,7 @@ struct SessionHeaderView: View {
             Task { await store.focusTask(task) }
         } label: {
             VaporGlyphIcon(glyph: .terminal, size: 14)
-                .foregroundStyle(canOpen ? VaporTheme.ink : VaporTheme.inkSubtle)
+                .foregroundStyle(canOpen ? VaporTheme.ink : VaporTheme.inactiveInk)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }
@@ -451,65 +459,5 @@ struct SessionHeaderView: View {
         .accessibilityLabel("Open in Rex")
         .accessibilityHint(canOpen ? "" : "Started outside Rex")
         .accessibilityIdentifier("vapor.panel.rex")
-    }
-
-    private var titleButton: some View {
-        Button {
-            model.beginRename(task, store: store)
-        } label: {
-            HStack(spacing: 6) {
-                Text(title)
-                    .font(VaporFont.regular(13))
-                    .foregroundStyle(VaporTheme.ink)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                // Always shown for a name the person chose; on hover otherwise.
-                VaporGlyphIcon(glyph: .edit, size: 11)
-                    .foregroundStyle(VaporTheme.inkSubtle)
-                    .opacity(titleHovered || store.marks.hasPersonTitle(task) ? 1 : 0)
-                    .help(store.marks.hasPersonTitle(task) ? "You named this session. Use Automatic Name in the menu hands it back." : "")
-            }
-            .padding(.horizontal, 6)
-            .frame(height: 24)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(titleHovered ? VaporTheme.rowHover : Color.clear)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .layoutPriority(1)
-        .onHover { titleHovered = $0 }
-        .help(VaporShortcut.rename.labelling("Rename"))
-        .accessibilityIdentifier("vapor.main.detail.title")
-        .accessibilityLabel("Session name: \(title). Activate to rename.")
-    }
-
-    private var renameField: some View {
-        TextField("Session name", text: $model.renameDraft)
-            .textFieldStyle(.plain)
-            .font(VaporFont.regular(13))
-            .foregroundStyle(VaporTheme.ink)
-            .focused($renameFocused)
-            .onSubmit { model.commitRename(store: store) }
-            .padding(.horizontal, 6)
-            .frame(height: 24)
-            .frame(minWidth: 160, maxWidth: 420)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(VaporTheme.fieldBg)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(VaporTheme.focusRing, lineWidth: 1)
-            )
-            .onAppear { renameFocused = true }
-            .onChange(of: renameFocused) { _, focused in
-                // Clicking away keeps what was typed, as renaming a file does.
-                if !focused, isRenaming {
-                    model.commitRename(store: store)
-                }
-            }
-            .accessibilityIdentifier("vapor.main.detail.rename")
     }
 }

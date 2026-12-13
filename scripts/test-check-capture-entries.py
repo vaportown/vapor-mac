@@ -32,6 +32,16 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertEqual(entries.scan_sources(SOURCES), [])
         self.assertEqual(entries.scan_plists(), [])
 
+    def test_session_grid_observes_only_local_mouse_button_boundaries(self):
+        path = "Sources/VaporApp/SessionSummaryViewport.swift"
+        error = "session grid: expected one local left mouse monitor and no other event monitor"
+        for extra in ("NSEvent.addLocalMonitorForEvents(matching: .keyDown)",
+                      "NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp)",
+                      "NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp])"):
+            self.assertIn(error, problems_with(path, extra))
+        changed = SOURCES[path].replace(b".leftMouseDown", b".keyDown")
+        self.assertIn(error, entries.scan_sources({**SOURCES, path: changed}))
+
     def test_camera_permission_cannot_expand_to_audio(self):
         for extra in ["AVCaptureDevice.requestAccess(for: .audio)", "AVAudioEngine()"]:
             self.assertIn("phone camera: expected one video permission request and no audio capture",
@@ -162,6 +172,23 @@ class CaptureEntryTests(unittest.TestCase):
             (root / "Contents/Info.plist").write_bytes(b"<plist/>")
             (root / "Contents/MacOS/link").symlink_to(root / entries.MAIN_EXECUTABLE)
             self.assertEqual(sorted(entries.mach_o_files(root)), ["Contents/Helpers/Tool.app/Contents/MacOS/Tool", entries.MAIN_EXECUTABLE])
+
+    def test_only_the_bundled_phone_passkey_helper_can_use_its_three_lookups(self):
+        path = "Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-phone-passkey"
+        main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
+        bundle = {entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: SERVICE}
+        lookups = "_dlopen\n_dlsym\n_objc_getClass\n"
+        self.assertEqual(entries.scan_symbols(bundle), [])
+        self.assertEqual(entries.scan_symbols({**bundle, path: lookups}), [])
+        for symbol in ["_NSClassFromString", "_OBJC_CLASS_$_AVCaptureDevice", "_OBJC_CLASS_$_AVAudioEngine", "_AudioQueueNewInput"]:
+            with self.subTest(symbol=symbol):
+                self.assertIn(f"capture symbols in {path}: {symbol} is not listed",
+                              entries.scan_symbols({**bundle, path: lookups + symbol + "\n"}))
+        self.assertIn(f"capture symbols in {path}: _dlsym is listed but no longer found",
+                      entries.scan_symbols({**bundle, path: lookups.replace("_dlsym\n", "")}))
+        sibling = path + "-other"
+        self.assertIn(f"capture symbols in {sibling}: _dlopen is not listed",
+                      entries.scan_symbols({**bundle, sibling: lookups}))
 
     def test_run_time_lookups_count_outside_the_main_executable(self):
         main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"

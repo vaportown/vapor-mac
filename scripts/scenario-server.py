@@ -511,28 +511,6 @@ def make_vapord_handler(state: ScenarioState) -> type[BaseHTTPRequestHandler]:
                 self.send_json({"imported": imported, "skipped": []})
                 return
 
-            if path.startswith("/v1/tasks/") and path.endswith("/rename"):
-                task_id = urllib.parse.unquote(path[len("/v1/tasks/") : -len("/rename")])
-                title = body.get("title")
-                with state.lock:
-                    match = next((t for t in state.tasks if t["id"] == task_id), None)
-                    if match is not None:
-                        if isinstance(title, str) and title.strip():
-                            match["title"] = title.strip()
-                            match["title_pinned"] = True
-                        else:
-                            # Back to the automatic name: the first words of the prompt.
-                            match["title"] = "-".join(str(match.get("prompt", "")).lower().split()[:4])[:28] or task_id
-                            match.pop("title_pinned", None)
-                        match["updated_at_secs"] = now_secs()
-                        renamed = dict(match)
-                if match is None:
-                    self.send_json({"error": "task not found"}, status=404)
-                    return
-                state.broadcast({"type": "task_updated", **renamed})
-                self.send_json(renamed)
-                return
-
             if path == "/v1/plugins/reload":
                 self.send_json(SCENARIO_PLUGINS)
                 return
@@ -754,16 +732,8 @@ def run_self_test() -> int:
         conn.request("GET", "/v1/tasks")
         assert len(json.loads(conn.getresponse().read())) == 2
 
-        # 1b. Rename pins a name, null hands it back; extensions list; focus is logged.
+        # 1b. The session title is automatic. The old edit route is unavailable.
         conn.request("POST", "/v1/tasks/task-01/rename", body=json.dumps({"title": "  My name  "}),
-                     headers={"Content-Type": "application/json"})
-        renamed = json.loads(conn.getresponse().read())
-        assert renamed["title"] == "My name" and renamed["title_pinned"] is True
-        conn.request("POST", "/v1/tasks/task-01/rename", body=json.dumps({"title": None}),
-                     headers={"Content-Type": "application/json"})
-        unpinned = json.loads(conn.getresponse().read())
-        assert "title_pinned" not in unpinned and unpinned["title"]
-        conn.request("POST", "/v1/tasks/nope/rename", body=json.dumps({"title": "x"}),
                      headers={"Content-Type": "application/json"})
         missing = conn.getresponse()
         missing.read()

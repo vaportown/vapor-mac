@@ -8,7 +8,7 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 binary="${1:?usage: replay-speech-service.sh <path to Vapor.app/Contents/MacOS/Vapor>}"
-OUT_DIR="${RA_WALK_DIR:-$ROOT_DIR/dist/speech-service-journey}"
+OUT_DIR="${VLINT_WALK_DIR:-$ROOT_DIR/dist/speech-service-journey}"
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 service="$(cd "$(dirname "$binary")/.." && pwd)/XPCServices/VaporSpeech.xpc/Contents/MacOS/VaporSpeech"

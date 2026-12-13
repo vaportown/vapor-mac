@@ -27,7 +27,11 @@ final class IOSPoolStore {
         let hosts: [HostSummary]
         let confirmedAt: UInt64
     }
-    var state = PoolState()
+    var state = PoolState() {
+        didSet {
+            if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
+        }
+    }
     var cachedSessionsAt: UInt64?
     private var liveSessionsReceived = false
     private var saveViewsTask: Task<Void, Never>?
@@ -36,9 +40,13 @@ final class IOSPoolStore {
     }
     var workspacePageHandoff: WorkspacePageHandoff?
     private var openPageTask: Task<Void, Never>?
-    var selectedTab: IOSTab = .tasks
-    var inspectedTaskIdentity: String?
-    var pushTaskId: String?
+    var selectedTab: IOSTab = .tasks {
+        didSet { if selectedTab != .tasks { sessionSelection.cancelPending() } }
+    }
+    var sessionSelection = CompanionSessionSelection()
+    var inspectedTaskIdentity: String? {
+        didSet { if inspectedTaskIdentity == nil { sessionSelection.dismiss() } }
+    }
     var nowSecs: UInt64 = UInt64(Date().timeIntervalSince1970)
     var isBusy = false
     var errorMessage: String?
@@ -46,6 +54,8 @@ final class IOSPoolStore {
     // Auth & Billing
     @ObservationIgnored private let draftScopes = ActiveDraftScopes()
     private(set) var currentDraft = CurrentPromptDraft()
+    /// Keep export available if the sheet closes before finalization or a failed write.
+    var speechRecoveries: [IOSSpeechRecovery] = []
     var promptShareInbox: PromptShareInbox? {
         guard isSignedIn, currentDraft.shareDestination != nil else { return nil }
         if isPreview {
@@ -60,7 +70,10 @@ final class IOSPoolStore {
     var cloudToken: String? {
         didSet {
             guard oldValue != cloudToken else { return }
+            sessionSelection.reset()
+            inspectedTaskIdentity = nil
             currentDraft.flush()
+            speechRecoveries.removeAll()
             let mode = client.mode
             currentDraft = isPreview ? CurrentPromptDraft() : draftScopes.draft(for: mode) { CurrentPromptDraft(paired: mode) }
         }
@@ -73,14 +86,15 @@ final class IOSPoolStore {
     var accountDeletion = AccountDeletionFlow()
 
     // vapor.town update policy
-    var minimumSupportedVersion = UserDefaults.standard.string(forKey: IOSPoolStore.minSupportedKey)
-    private var lastPolicyCheck: Date?
+    private(set) var portalPolicy = CompanionPolicyState(
+        minSupported: UserDefaults.standard.string(forKey: IOSPoolStore.minSupportedKey)
+    )
     private var signInExpiredWhileDeleting = false
     static let minSupportedKey = "companion.minSupported"
     static let signInExpiredNotice = AccountDeletionFlow.signInExpiredNotice
 
     var updateRequired: Bool {
-        !isPreview && CompanionUpdatePolicy(minSupported: minimumSupportedVersion).requiresUpdate(current: VaporMacVersion.current)
+        !isPreview && portalPolicy.requiresUpdate(current: VaporMacVersion.current)
     }
 
     // Push Registration
@@ -99,6 +113,7 @@ final class IOSPoolStore {
     private var replicaTask: Task<Void, Never>?
     private var replicaSuspension: Task<Void, Never>?
     private var feed = SurfaceFeed()
+    @ObservationIgnored private var foregroundFeedback = ForegroundSessionHaptics()
     private var tickTask: Task<Void, Never>?
     private var authPollTask: Task<Void, Never>?
     private var authGeneration = UUID()
@@ -257,6 +272,7 @@ final class IOSPoolStore {
         wsLoopTask = nil
         activeConnection = nil
         feed = SurfaceFeed()
+        foregroundFeedback = ForegroundSessionHaptics()
     }
 
     // MARK: - Sign In / Sign Out (`vapor.town`)
@@ -339,7 +355,7 @@ final class IOSPoolStore {
         suspendReplica()
         clearConfirmedViews()
         inspectedTaskIdentity = nil
-        pushTaskId = nil
+        sessionSelection.reset()
         guard !isPreview else {
             cloudToken = nil
             billing = nil
@@ -488,18 +504,17 @@ final class IOSPoolStore {
         return try? await client.fetchCompanionUpdatePolicy(version: VaporMacVersion.current, install: installMethod())
     }
 
-    /// Reads the vapor.town update policy at most every ten minutes. A failed check changes nothing.
-    func refreshUpdatePolicy() async {
-        guard !isPreview else { return }
-        if let lastPolicyCheck, Date().timeIntervalSince(lastPolicyCheck) < 600 { return }
-        lastPolicyCheck = Date()
-        guard let policy = await Self.fetchPolicy(client) else {
-            lastPolicyCheck = nil
+    /// A failed check hides the link and keeps the last minimum version.
+    @discardableResult
+    func refreshUpdatePolicy(force: Bool = false) async -> ContinuousClock.Instant? {
+        guard !isPreview, portalPolicy.beginCheck(at: ContinuousClock.now, force: force) else { return nil }
+        let result = await Self.fetchPolicy(client)
+        guard let deadline = portalPolicy.finishCheck(result, at: ContinuousClock.now) else {
             recorder.record(level: .warn, event: "ios_update_check_failed")
-            return
+            return nil
         }
-        minimumSupportedVersion = policy.minSupported
-        UserDefaults.standard.set(policy.minSupported, forKey: Self.minSupportedKey)
+        UserDefaults.standard.set(portalPolicy.minSupported, forKey: Self.minSupportedKey)
+        return deadline
     }
 
     private func pollAuthLoop(deviceCode: String, intervalSecs: Int, deadline: Date, generation: UUID) async {
@@ -591,10 +606,17 @@ final class IOSPoolStore {
         }
     }
 
+    func alreadyShown(_ push: ForegroundSessionHaptics.WaitingPush) -> Bool {
+        guard sceneActive, isSignedIn, !isPreview, !updateRequired, UIApplication.shared.applicationState == .active else { return false }
+        return foregroundFeedback.suppressBanner(push, state: state, now: nowSecs)
+    }
+
     func handlePushRoute(_ route: PushRoute) {
+        guard isSignedIn, !state.subscriptionRequired else { return }
+        inspectedTaskIdentity = nil
+        sessionSelection.receive(route)
         selectedTab = route.destination == .pool ? .pool : .tasks
         state.selectedHostId = route.hostId
-        pushTaskId = route.taskId
         refreshAll()
     }
 
@@ -653,6 +675,7 @@ final class IOSPoolStore {
 
     private func receive(_ frame: SurfaceFrame) async {
         let update = feed.apply(frame, state: &state, now: nowSecs)
+        if update.confirmedTasks { VaporAppCoreBridge.shared.discardSessionProjections() }
         if update.needsBaseline { activeConnection?.refresh() }
         if case .httpError(statusCode: 403, _) = update.accessError {
             endPairing(revokeRemote: false)
@@ -660,6 +683,11 @@ final class IOSPoolStore {
         }
         if let error = update.accessError, handleReadAccessError(error) { return }
         if update.confirmedTasks || (liveSessionsReceived && update.confirmedCatalog) { confirmSessions() }
+        if foregroundFeedback.receive(update, state: state,
+                                      active: sceneActive && isSignedIn && !isPreview && !updateRequired && VaporHaptics.canPlay,
+                                      quiet: PhoneAvailability.shared.quiet(urgent: false), now: nowSecs) {
+            VaporHaptics.needsYou()
+        }
         switch frame.change {
         case .syncDelta(let sequence):
             await activeReplica?.wakeForRelay(through: sequence)
@@ -680,6 +708,7 @@ final class IOSPoolStore {
     }
 
     func selectHost(_ hostId: String?) {
+        sessionSelection.cancelPending()
         PoolReducer.selectHost(state: &state, hostId: hostId)
     }
 
@@ -693,7 +722,8 @@ final class IOSPoolStore {
         owner: CurrentPromptDraft,
         revision: UInt64
     ) async -> Bool {
-        guard currentDraft === owner, revision == owner.revision, ComposerPrompt.canSubmit(text: prompt, attachments: []) else { return false }
+        guard currentDraft === owner, revision == owner.revision, ComposerPrompt.canSubmit(text: prompt, attachments: []),
+              CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: hostId) else { return false }
 
         let target = client
         beginBusy()
@@ -709,7 +739,7 @@ final class IOSPoolStore {
                 selected = try await target.routeForDispatch(route, hostId: host)
             }
             guard !Task.isCancelled, target.mode == client.mode, currentDraft === owner,
-                  owner.revision == revision else { return false }
+                  owner.revision == revision, CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: host) else { return false }
             let body = prompt + (context.map { "\n\nPhone context\n" + $0 } ?? "")
             let req = DispatchRequest(prompt: body, project: project, hostId: host, route: selected, capture: capture)
             let resp = try await target.dispatchTask(req)
@@ -720,29 +750,36 @@ final class IOSPoolStore {
             refreshAll()
             return true
         } catch {
-            if !Task.isCancelled, target.mode == client.mode { handleActionError(error) }
+            if !Task.isCancelled, target.mode == client.mode {
+                // Keep the access notice if the relay closed delivery during this send.
+                if state.subscriptionRequired, case VaporClientError.invalidResponse = error { return false }
+                handleActionError(error)
+            }
             return false
         }
     }
 
     func probeNow() async {
+        let selection = state.selectedHostId
+        guard CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: selection) else { return }
+        let target = client
         beginBusy()
         defer { endBusy() }
         // "All Macs" probes every online Mac; the relay would otherwise pick one.
-        let targets: [String?] = state.selectedHostId.map { [$0] } ?? {
-            let online = state.hosts.filter(\.online).map { Optional($0.hostId) }
-            return online.isEmpty ? [nil] : online
-        }()
+        let targets = selection.map { [$0] } ?? state.hosts.filter(\.online).map(\.hostId)
         var firstError: Error?
         for hostId in targets {
+            guard !Task.isCancelled, target.mode == client.mode, selection == state.selectedHostId else { return }
+            guard CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: hostId) else { continue }
             do {
-                try await client.probeNow(hostId: hostId)
+                try await target.probeNow(hostId: hostId)
             } catch {
                 firstError = firstError ?? error
                 if case VaporClientError.unauthorized = error { break }
                 if case VaporClientError.subscriptionRequired = error { break }
             }
         }
+        guard !Task.isCancelled, target.mode == client.mode else { return }
         refreshAll()
         if let firstError {
             handleActionError(firstError)

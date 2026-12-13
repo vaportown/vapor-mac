@@ -5,6 +5,7 @@ import CoreGraphics
 import CryptoKit
 import Foundation
 import ImageIO
+import Observation
 import os
 import SwiftUI
 import VaporMacCore
@@ -130,7 +131,17 @@ public struct VaporTaskMarkView: View {
 
 public struct VaporIconTileView: View {
     @Environment(\.vaporBlobSource) private var source
-    private struct ImageRequest: Hashable { let hash: String; let mode: RelayConnectionMode?; let host: String? }
+    struct ImageRequest: Hashable {
+        let hash: String
+        let mode: RelayConnectionMode?
+        let host: Data?
+
+        init(hash: String, mode: RelayConnectionMode?, host: String?) {
+            self.hash = hash
+            self.mode = mode
+            self.host = host.map { Data($0.utf8) }
+        }
+    }
     @State private var image: CGImage?
     @State private var loadedRequest: ImageRequest?
     public let sha256: String
@@ -181,10 +192,15 @@ public struct VaporIconTileView: View {
                     .fill(VaporTheme.fieldBg)
                     .frame(width: sizePt, height: sizePt)
                     .overlay {
-                        Text(fallbackGlyph ?? VaporGlyph.sparkle.rawValue)
-                            .font(VaporFont.hostRegular(sizePt * 0.72))
-                            .foregroundStyle(tint)
-                            .accessibilityHidden(true)
+                        Group {
+                            if let fallbackGlyph {
+                                Text(fallbackGlyph).font(VaporFont.hostRegular(sizePt * 0.72))
+                            } else {
+                                VaporGlyphIcon(glyph: .sparkle, size: sizePt * 0.72)
+                            }
+                        }
+                        .foregroundStyle(tint)
+                        .accessibilityHidden(true)
                     }
                     .overlay(shape.strokeBorder(tint.opacity(0.36), lineWidth: 0.5))
             }
@@ -795,54 +811,243 @@ private struct VaporIsolatedPluginWebView: UIViewRepresentable {
 /// The resolved projections for one workspace and account. Keys include host identity
 /// because different hosts may use the same task ID.
 public struct VaporSessionSlotProjection: Equatable, Sendable {
-    fileprivate var sessions: [String: [VaporSlotId: VaporViewNode]] = [:]
+    // The daemon returns task IDs. Keep the binding that requested each row
+    // so a reattached wrapper cannot inherit its predecessor's controls.
+    fileprivate struct Source: Equatable, Sendable {
+        let session: String?
+        let account: String?
+        let provider: ProviderKind
+        let pid: UInt32?
+        let created: UInt64
+        let project: String
+        let native: SessionIdentity.Native
 
-    public func node(_ slot: VaporSlotId, task: VaporTask?) -> VaporViewNode {
-        if let projected = sessions[task?.hostIdentity ?? ""]?[slot] { return projected }
-        return task.map { VaporViewNode.defaultSlot.sessionVisual(slot, record: $0) } ?? .defaultSlot
+        init(_ task: VaporTask) {
+            session = task.sessionId
+            account = task.accountId
+            provider = task.provider
+            pid = task.pid
+            created = task.createdAtSecs
+            project = task.project
+            native = SessionIdentity.Native(task)
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            if case let .unknown(name) = lhs.provider, !name.utf8.elementsEqual(rhs.provider.rawValue.utf8) {
+                return false
+            }
+            return lhs.provider == rhs.provider && lhs.pid == rhs.pid && lhs.created == rhs.created
+                && SessionIdentity.same(lhs.session, rhs.session) && SessionIdentity.same(lhs.account, rhs.account)
+                && lhs.project.utf8.elementsEqual(rhs.project.utf8) && lhs.native == rhs.native
+        }
     }
 
-    @concurrent fileprivate static func load(tasks: [VaporTask], client: VaporClient?, hostId: String?) async -> Self {
-        let slots = VaporSlotId.allCases.filter { $0 != .workspacePages }
-        var result = Self()
+    private struct Row: Equatable, Sendable {
+        let source: Source
+        let slots: [VaporSlotId: VaporViewNode]
+    }
+    private var sessions: [String: Row] = [:]
+    private var composer: [VaporSlotId: VaporViewNode] = [:]
+
+    public func node(_ slot: VaporSlotId, task: VaporTask?) -> VaporViewNode {
+        guard let task else { return composer[slot] ?? .defaultSlot }
+        if let row = sessions[task.hostIdentity], let node = row.slots[slot], row.source == Source(task) { return node }
+        return VaporViewNode.defaultSlot.sessionVisual(slot, record: task)
+    }
+
+    // The same lookup governs initial reads and withdrawals. A second
+    // spelling of a key can make an already displayed control ambiguous.
+    private static func grouped(_ tasks: [VaporTask], selectedHost hostId: String?) -> [String: [VaporTask]] {
+        guard hostId?.isEmpty != true else { return [:] }
+        // A single host needs no reconciliation of qualified and local rows.
+        // Keep the original array for the ID ambiguity check.
+        if let first = tasks.first,
+           tasks.allSatisfy({ !$0.id.isEmpty && SessionIdentity.same($0.hostId, first.hostId) }) {
+            if let host = first.hostId {
+                guard !host.isEmpty, hostId == nil || SessionIdentity.same(host, hostId) else { return [:] }
+            }
+            return [(first.hostId ?? hostId).map(SessionIdentity.component) ?? "": tasks]
+        }
+        let selected = hostId.map(SessionIdentity.component)
+        let hosts = Set(tasks.compactMap { $0.hostId.map(SessionIdentity.component) })
+        let named = hosts.isEmpty ? [] : Set(tasks.compactMap { $0.hostId == nil ? nil : $0.id })
+        let eligible = tasks.filter { task in
+            guard !task.id.isEmpty else { return false }
+            if let host = task.hostId { return !host.isEmpty && (hostId == nil || SessionIdentity.same(host, hostId)) }
+            return hosts.isEmpty || (hosts.count == 1 && !named.contains(task.id) && (selected == nil || hosts.first == selected))
+        }
+        return Dictionary(grouping: eligible) { $0.hostId.map(SessionIdentity.component) ?? selected ?? "" }
+    }
+
+    private static func unambiguous(_ records: [VaporTask]) -> [VaporTask] {
+        // Swift's JSON dictionaries cannot represent two canonically
+        // equivalent IDs in a single response. Leave ambiguous rows bare.
+        var seen = Set<String>(), duplicates = Set<String>()
+        for row in records where !seen.insert(row.id).inserted { duplicates.insert(row.id) }
+        return duplicates.isEmpty ? records : records.filter { !duplicates.contains($0.id) }
+    }
+
+    /// An open menu holds a snapshot. Apply the projection's eligibility and binding rules
+    /// again when a person chooses an action, including ambiguous JSON keys on a single Mac.
+    public static func actionTarget(_ task: VaporTask, in tasks: [VaporTask], selectedHost: String?) -> VaporTask? {
+        let key = (task.hostId ?? selectedHost).map(SessionIdentity.component) ?? ""
+        guard let records = grouped(tasks, selectedHost: selectedHost)[key],
+              let current = unambiguous(records).first(where: { SessionIdentity.same($0.id, task.id) }),
+              current.hasSameArchiveBinding(as: task), Source(current) == Source(task) else { return nil }
+        return current
+    }
+
+    private static func retain<T>(_ rows: inout [String: T], by source: (T) -> Source,
+                                  tasks: [VaporTask], selectedHost: String?) {
+        guard !rows.isEmpty else { return }
+        var current: [String: T] = [:]
+        current.reserveCapacity(rows.count)
+        for records in grouped(tasks, selectedHost: selectedHost).values {
+            for task in unambiguous(records) {
+                let key = task.hostIdentity
+                if let row = rows[key], source(row) == Source(task) { current[key] = row }
+            }
+        }
+        if current.count != rows.count { rows = current }
+    }
+
+    fileprivate mutating func retain(_ tasks: [VaporTask], selectedHost: String?) {
+        Self.retain(&sessions, by: \.source, tasks: tasks, selectedHost: selectedHost)
+    }
+
+    // A single named Mac can supply the draft's actions without an
+    // explicit selection. A mixed list has no such default.
+    fileprivate static func draftHost(_ tasks: [VaporTask], selected: String?) -> String? {
+        if let selected { return selected }
+        guard let host = tasks.first?.hostId, tasks.allSatisfy({ SessionIdentity.same($0.hostId, host) }) else { return nil }
+        return host
+    }
+
+    /// Never reuse a daemon reply or a composer action across reads.
+    /// Device scripts can time out or read the clock. A hit cannot extend
+    /// the original evaluation's lifetime, even if other rows keep changing.
+    struct Fallback: Sendable {
+        static let refreshInterval: Duration = .seconds(15)
+
+        final class Entry: Sendable {
+            let digest: SHA256.Digest
+            let slots: [VaporSlotId: VaporViewNode]
+
+            fileprivate let source: Source
+            let expires: ContinuousClock.Instant
+
+            init(_ digest: SHA256.Digest, task: VaporTask, at time: ContinuousClock.Instant,
+                 slots: [VaporSlotId: VaporViewNode]) {
+                source = Source(task)
+                expires = time + Fallback.refreshInterval
+                self.digest = digest
+                self.slots = slots
+            }
+        }
+
+        var runtime: UUID?
+        var hosts: Set<Data?> = []
+        var rows: [String: Entry] = [:]
+
+        mutating func retain(_ tasks: [VaporTask], selectedHost: String?) {
+            guard !rows.isEmpty else { return }
+            guard hosts == Set(tasks.map { $0.hostId.map { Data($0.utf8) } }) else {
+                self = Fallback()
+                return
+            }
+            VaporSessionSlotProjection.retain(&rows, by: \.source, tasks: tasks, selectedHost: selectedHost)
+        }
+    }
+
+    struct Batch: Sendable {
+        var projection = VaporSessionSlotProjection()
+        var fallback = Fallback()
+    }
+
+    @concurrent fileprivate static func load(tasks: [VaporTask], client: VaporClient?, hostId: String?,
+                                             previous: Fallback) async -> Batch {
         let runtime = client.flatMap { try? VaporAppCoreBridge.deviceRuntime(for: $0.mode) } ?? .shared
-        let remote = client?.mode.isCloudRelay == true
-        var groups = Dictionary(grouping: tasks, by: { remote ? ($0.hostId ?? hostId ?? "") : (hostId ?? "") })
-        if groups.isEmpty { groups[hostId ?? ""] = [] }
-        for host in groups.keys.sorted() {
-            guard let records = groups[host], !Task.isCancelled else { return result }
-            for start in stride(from: 0, to: max(1, records.count), by: 128) {
-                let batch = records[start..<min(start + 128, records.count)]
-                let target = host.isEmpty ? nil : host
-                let response: [String: [String: JSONValue]]?
-                // Only a loopback daemon may project its own device-approved runtime. A phone or
-                // another Mac evaluates synchronized offers locally after its own review.
-                #if os(macOS)
-                if let client, client.mode.isLocalLoopback {
-                    response = try? await client.sessionSlots(ids: batch.map(\.id), slots: slots, hostId: target)
-                } else { response = nil }
-                #else
-                response = nil
-                #endif
+        return await batch(tasks: tasks, hostId: hostId, remote: client?.mode.isCloudRelay == true,
+                           runtime: runtime, previous: previous) { ids, slots, target in
+            // Paired devices evaluate approved offers locally. Only a loopback
+            // daemon may project its own device-approved runtime.
+            #if os(macOS)
+            if let client, client.mode.isLocalLoopback {
+                return try? await client.sessionSlots(ids: ids, slots: slots, hostId: target)
+            }
+            #endif
+            return nil
+        }
+    }
+
+    // spec[impl sync.compat.released-apps+2]
+    static func resolve(tasks: [VaporTask], hostId: String?, remote: Bool, runtime: VaporAppCoreBridge,
+                        read: @Sendable ([String], [VaporSlotId], String?) async -> [String: [String: JSONValue]]?) async -> Self {
+        await batch(tasks: tasks, hostId: hostId, remote: remote, runtime: runtime, previous: Fallback(), read: read).projection
+    }
+
+    static func batch(tasks: [VaporTask], hostId: String?, remote: Bool, runtime: VaporAppCoreBridge,
+                      previous: Fallback, now: @Sendable () -> ContinuousClock.Instant = { .now },
+                      read: @Sendable ([String], [VaporSlotId], String?) async -> [String: [String: JSONValue]]?) async -> Batch {
+        let slots = VaporSlotId.allCases.filter { $0 != .workspacePages }
+        var result = Batch()
+        let revision = runtime.reusableSlotRuntime
+        result.fallback.runtime = revision
+        result.fallback.hosts = Set(tasks.map { $0.hostId.map { Data($0.utf8) } })
+        let samePool = previous.runtime == revision && previous.hosts == result.fallback.hosts
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard hostId?.isEmpty != true else { return result }
+        let draft = draftHost(tasks, selected: hostId)
+        let draftKey = draft.map(SessionIdentity.component) ?? ""
+        var groups = grouped(tasks, selectedHost: hostId)
+        if groups.isEmpty || (!remote && groups[draftKey] == nil) { groups[draftKey] = [] }
+        for key in groups.keys.sorted() {
+            guard let records = groups[key], !Task.isCancelled else { return result }
+            let target = records.first?.hostId ?? draft
+            let rows = unambiguous(records)
+            for start in stride(from: 0, to: max(1, rows.count), by: 128) {
+                let batch = rows[start..<min(start + 128, rows.count)]
+                let response = await read(batch.map(\.id), slots, target)
                 guard !Task.isCancelled else { return result }
                 for task in batch {
+                    guard !Task.isCancelled else { return Batch() }
                     var row: [VaporSlotId: VaporViewNode] = [:]
-                    if let wire = response?[task.id] {
+                    if let response, let index = response.index(forKey: task.id),
+                       SessionIdentity.same(response[index].key, task.id) {
+                        let wire = response[index].value
                         for (name, value) in wire {
                             if let slot = VaporSlotId(rawValue: name), let node = VaporAppCoreBridge.nativeSlot(value, task: task) {
                                 row[slot] = node.sessionVisual(slot, record: task)
                             }
                         }
                     } else {
-                        for slot in slots {
-                            let node = runtime.evaluateTaskSlot(slot, task: task)
-                            if node != .defaultSlot { row[slot] = node.sessionVisual(slot, record: task) }
+                        // The plugin sees this record as JSON. Retain a local
+                        // fingerprint, never another copy of its prompt.
+                        let key = task.hostIdentity
+                        let digest = revision.flatMap { _ in
+                            (try? encoder.encode(task)).map { SHA256.hash(data: $0) }
+                        }
+                        let time = now()
+                        if let digest, samePool, let cached = previous.rows[key],
+                           time < cached.expires, cached.digest == digest {
+                            result.fallback.rows[key] = cached
+                            row = cached.slots
+                        } else {
+                            for slot in slots {
+                                guard !Task.isCancelled else { return Batch() }
+                                let node = runtime.evaluateTaskSlot(slot, task: task)
+                                if node != .defaultSlot { row[slot] = node.sessionVisual(slot, record: task) }
+                            }
+                            if let digest { result.fallback.rows[key] = Fallback.Entry(digest, task: task, at: time, slots: row) }
                         }
                     }
-                    result.sessions[task.hostIdentity] = row
+                    if !row.isEmpty { result.projection.sessions[task.hostIdentity] = Row(source: Source(task), slots: row) }
                 }
-                if start == 0, !remote || target == hostId || (hostId == nil && groups.count == 1) {
-                    result.sessions[""] = [VaporSlotId.composerChips, .composerTools, .composerTextTransforms].reduce(into: [:]) { row, slot in
+                guard !Task.isCancelled else { return Batch() }
+                if start == 0, key == draftKey {
+                    let composer: [VaporSlotId] = [.composerChips, .composerTools, .composerTextTransforms]
+                    result.projection.composer = composer.reduce(into: [:]) { row, slot in
                         let wire = response?[""]?[slot.rawValue]
                         row[slot] = wire.flatMap { VaporAppCoreBridge.nativeSlot($0, task: nil) }
                             ?? runtime.evaluateSlot(VaporSlotContext(slot: slot))
@@ -864,31 +1069,115 @@ public extension EnvironmentValues {
     }
 }
 
-private struct SessionSlotLoader: ViewModifier {
+struct SessionSlotLoader: ViewModifier {
     struct Input: Equatable {
         let records: [VaporTask]
         let mode: RelayConnectionMode?
         let host: String?
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            guard lhs.mode == rhs.mode, SessionIdentity.same(lhs.host, rhs.host),
+                  lhs.records.count == rhs.records.count else { return false }
+            let unchanged = lhs.records.withUnsafeBufferPointer { a in
+                rhs.records.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
+            }
+            if unchanged { return true }
+            // Reject ordinary changes before checking exact spellings on
+            // every earlier row. This also bounds work for offscreen edits.
+            guard lhs.records == rhs.records else { return false }
+            return lhs.records.elementsEqual(rhs.records) { a, b in a.sameSurfaceRecord(as: b) }
+        }
     }
+
+    struct Request: Equatable {
+        let input: Input
+        let grants: Int
+        var draftHost: String? { VaporSessionSlotProjection.draftHost(input.records, selected: input.host) }
+    }
+
+    /// A ticket change or a warm lens result does not change the controls.
+    /// Observe only their projection, including withdrawals during a read.
+    @MainActor @Observable
+    final class Publication {
+        private var value = VaporSessionSlotProjection()
+        @ObservationIgnored private var ticket: UUID?
+        @ObservationIgnored private var mode: RelayConnectionMode?
+        @ObservationIgnored private var host: String?
+        @ObservationIgnored private var draftHost: String?
+        @ObservationIgnored private var grants: Int?
+
+        @ObservationIgnored private var fallback = VaporSessionSlotProjection.Fallback()
+
+        private func matches(_ request: Request) -> Bool {
+            mode == request.input.mode && grants == request.grants
+                && SessionIdentity.same(host, request.input.host)
+                && SessionIdentity.same(draftHost, request.draftHost)
+        }
+
+        func visible(_ request: Request) -> VaporSessionSlotProjection {
+            // Subscribe before the first read establishes its scope.
+            var current = value
+            guard matches(request) else { return .init() }
+            current.retain(request.input.records, selectedHost: request.input.host)
+            return current
+        }
+
+        // Reuse unaffected rows, but discard withdrawn bindings before a
+        // replacement read. A switch away and back needs a new reply.
+        func begin(_ request: Request) -> UUID {
+            let retained = visible(request)
+            if retained != value { value = retained }
+            // Another update may supersede this read before it can publish.
+            // Keep eligible rows from the last completed read across that gap.
+            if matches(request) {
+                fallback.retain(request.input.records, selectedHost: request.input.host)
+            } else {
+                fallback = VaporSessionSlotProjection.Fallback()
+            }
+            mode = request.input.mode
+            host = request.input.host
+            draftHost = request.draftHost
+            grants = request.grants
+            let next = UUID()
+            ticket = next
+            return next
+        }
+
+        func start(_ request: Request) -> (ticket: UUID, previous: VaporSessionSlotProjection.Fallback) {
+            let ticket = begin(request)
+            return (ticket, fallback)
+        }
+
+        func publish(_ result: VaporSessionSlotProjection, ticket: UUID,
+                     fallback: VaporSessionSlotProjection.Fallback = VaporSessionSlotProjection.Fallback()) {
+            guard ticket == self.ticket else { return }
+            self.fallback = fallback
+            if result != value { value = result }
+        }
+    }
+
     let client: VaporClient?
     let input: Input
-    @State private var projection = VaporSessionSlotProjection()
-    @State private var loaded: Input?
+    @State private var publication = Publication()
     @State private var grantsRevision = 0
-    private struct Request: Equatable { let input: Input; let grants: Int }
     func body(content: Content) -> some View {
+        let request = Request(input: input, grants: grantsRevision)
         content
-            .environment(\.vaporSessionSlotProjection, loaded?.mode == input.mode && loaded?.host == input.host ? projection : .init())
+            .environment(\.vaporSessionSlotProjection, publication.visible(request))
             .onReceive(NotificationCenter.default.publisher(for: .vaporDeviceExtensionsChanged)) { _ in grantsRevision &+= 1 }
-            .task(id: Request(input: input, grants: grantsRevision)) {
+            .task(id: request) {
+                guard !Task.isCancelled else { return }
+                var read = publication.start(request)
                 repeat {
-                    let value = await VaporSessionSlotProjection.load(tasks: input.records, client: client, hostId: input.host)
+                    let value = await VaporSessionSlotProjection.load(tasks: input.records, client: client, hostId: input.host,
+                                                                     previous: read.previous)
                     guard !Task.isCancelled else { return }
-                    if value != projection { projection = value }
-                    loaded = input
+                    publication.publish(value.projection, ticket: read.ticket, fallback: value.fallback)
+                    // The periodic read rechecks every device lens as well.
+                    read.previous = VaporSessionSlotProjection.Fallback()
                     #if os(macOS)
                     guard client?.mode.isLocalLoopback == true else { return }
-                    do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                    do { try await Task.sleep(for: VaporSessionSlotProjection.Fallback.refreshInterval) } catch { return }
                     #else
                     break
                     #endif

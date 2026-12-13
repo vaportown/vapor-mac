@@ -59,11 +59,16 @@ private final class NativeAppCore: @unchecked Sendable {
     }
 
     func read(_ operation: () -> UnsafeMutablePointer<CChar>?) -> JSONValue? {
+        guard let data = readData(operation) else { return nil }
+        return try? JSONDecoder().decode(JSONValue.self, from: data)
+    }
+
+    func readData(_ operation: () -> UnsafeMutablePointer<CChar>?) -> Data? {
         lock.lock()
         defer { lock.unlock() }
         guard let pointer = operation() else { return nil }
         defer { stringFree(pointer) }
-        return try? JSONDecoder().decode(JSONValue.self, from: Data(String(cString: pointer).utf8))
+        return Data(String(cString: pointer).utf8)
     }
 }
 
@@ -134,9 +139,10 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     let surface: SurfaceCore?
     #endif
     let surfaceLock = NSLock()
-    private var sessionCache: (tasks: [TaskRecord], query: String, width: Float, groups: TaskGroups)?
+    private var sessionCache = SessionProjectionCache()
+    private var hasSessionInput = false
     private var customLenses: [VaporSlotLens] = []
-    private var projectLabelCache: [VaporViewportClass: (Set<String>, [String: String])] = [:]
+    private var projectLabelCache: [VaporViewportClass: (Set<Data>, [String: String])] = [:]
 
     public init(explicitLibraryPath: String? = nil) {
         #if canImport(VaporCoreBindings)
@@ -168,79 +174,100 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     /// Grid and detail can use different widths without reprojecting on every redraw.
     public func labels(for tasks: [TaskRecord], width: Float) -> [String: String] {
         let viewport = viewportClass(widthPoints: Double(width))
-        let names = Set(tasks.map(\.project))
+        let names = Set(tasks.map { Data($0.project.utf8) })
         guard !names.isEmpty else { return [:] }
-        if let cached = lock.withLock({ projectLabelCache[viewport] }), cached.0 == names { return cached.1 }
-        let labels = sessionGroups(tasks, query: "", width: width).projectLabels
-        lock.withLock { projectLabelCache[viewport] = (names, labels) }
-        return labels
+        return surfaceLock.withLock {
+            if let cached = projectLabelCache[viewport], cached.0 == names { return cached.1 }
+            guard let projected = projectedGroups(tasks, query: "", width: width) else { return [:] }
+            if tasks.count <= PoolState.maxTrackedTasks, names.reduce(0, { $0 + $1.count }) <= 1024 * 1024 {
+                projectLabelCache[viewport] = (names, projected.projectLabels)
+            }
+            return projected.projectLabels
+        }
     }
 
     /// Keeps relay host identity and forward-compatible task fields when projecting the Rust row order.
     public func sessionGroups(_ tasks: [TaskRecord], query: String, width: Float = 800) -> TaskGroups {
-        lock.lock()
-        if let cached = sessionCache, cached.query == query, cached.width == width, cached.tasks == tasks {
-            lock.unlock()
-            return cached.groups
-        }
-        lock.unlock()
-        let groups = projectedGroups(tasks, query: query, width: width).map(TaskPresentation.rehomeLanding)
-            ?? TaskPresentation.groups(SessionBrowser.filter(tasks, query: query))
-        lock.lock()
-        sessionCache = (tasks, query, width, groups)
-        lock.unlock()
-        return groups
+        groups(tasks, query: query, width: width, revision: nil)
     }
 
-    private func projectedGroups(_ tasks: [TaskRecord], query: String, width: Float) -> TaskGroups? {
-        guard let encoded = try? JSONEncoder().encode(tasks), let json = String(data: encoded, encoding: .utf8) else { return nil }
-        let wire: JSONValue?
+    func sessionGroups(_ source: SessionProjectionSource, query: String, width: Float = 800) -> TaskGroups {
+        groups(source.rows, query: query, width: width, revision: source.revision)
+    }
+
+    private func groups(_ tasks: [TaskRecord], query: String, width: Float, revision: SessionListRevision?) -> TaskGroups {
+        if tasks.isEmpty {
+            discardSessionProjections()
+            return TaskGroups()
+        }
+        return surfaceLock.withLock { projectedGroups(tasks, query: query, width: width, revision: revision) }
+            ?? TaskPresentation.groups(SessionBrowser.filter(tasks, query: query))
+    }
+
+    /// Drop the Swift results and the SDK's last live list and search together.
+    public func discardSessionProjections() {
+        surfaceLock.withLock {
+            sessionCache = SessionProjectionCache()
+            projectLabelCache.removeAll()
+            clearNativeSessions()
+        }
+    }
+
+    private func clearNativeSessions() {
+        guard hasSessionInput else { return }
         #if canImport(VaporCoreBindings)
-        if let surface {
-            wire = try? surfaceLock.withLock {
-                try surface.updateTasks(json: json)
-                surface.search(query: query)
-                return try JSONDecoder().decode(JSONValue.self, from: Data(surface.sessions(width: width).utf8))
-            }
-        } else { wire = nativeSymbols.flatMap { core in core.read { core.project(json, query, width) } } }
-        #else
-        wire = nativeSymbols.flatMap { core in core.read { core.project(json, query, width) } }
+        try? surface?.updateTasks(json: "[]")
+        surface?.search(query: "")
+        surface?.select(id: nil)
         #endif
-        return Self.groups(from: wire, tasks: tasks)
+        hasSessionInput = false
+    }
+
+    /// Caller holds surfaceLock through cache lookup, SDK mutation, and publication.
+    private func projectedGroups(_ tasks: [TaskRecord], query: String, width: Float, revision: SessionListRevision? = nil) -> TaskGroups? {
+        guard isNativeRustCoreLoaded else { return nil }
+        let result = sessionCache.groups(tasks, query: query, width: width, revision: revision) { bytes, changed in
+            #if canImport(VaporCoreBindings)
+            if let surface {
+                if changed {
+                    try surface.updateTasks(json: String(decoding: bytes, as: UTF8.self))
+                    hasSessionInput = true
+                }
+                surface.search(query: query)
+                return try Data(surface.sessions(width: width).utf8)
+            }
+            #endif
+            guard let core = nativeSymbols else { return nil }
+            return core.readData { core.project(String(decoding: bytes, as: UTF8.self), query, width) }
+        }
+        if !sessionCache.retainsInput { clearNativeSessions() }
+        return result
     }
 
     static func groups(from wire: JSONValue?, tasks: [TaskRecord]) -> TaskGroups? {
-        guard let sections = wire?["sections"]?.arrayValue else { return nil }
-        var originals: [String: TaskRecord] = [:]
-        for task in tasks { originals[task.hostIdentity] = task }
-        var groups = TaskGroups()
-        for section in sections {
-            guard let rows = section["rows"]?.arrayValue else { return nil }
-            var projected: [TaskRecord] = []
-            for row in rows {
-                guard let task = row["task"], let id = task["id"]?.stringValue,
-                      let original = originals[task["host_id"]?.stringValue.map { "\($0):\(id)" } ?? id] else { return nil }
-                if !original.project.isEmpty, let label = row["project_label"]?.stringValue, !label.isEmpty {
-                    groups.projectLabels[original.project] = label
-                }
-                projected.append(original)
-            }
-            switch section["bucket"]?.stringValue {
-            case "needs_you": groups.needsYou = projected
-            case "working": groups.working = projected
-            case "ready": groups.ready = projected
-            case "recent": groups.done = projected
-            default: return nil
-            }
-        }
-        return groups
+        guard let wire, let bytes = try? JSONEncoder().encode(wire) else { return nil }
+        return try? JSONDecoder().decode(SessionProjection.self, from: bytes).order(tasks)?.groups(tasks)
     }
 
     // MARK: - Lens Management
 
+    // Swift lenses can read the caller's context. Only reuse a device
+    // projection produced without one, on the same runtime and grant set.
+    private var lensRevision = UUID()
+    package var reusableSlotRuntime: UUID? {
+        lock.withLock { customLenses.isEmpty ? lensRevision : nil }
+    }
+
+    // Keep the generation on the runtime. A view that was offscreen at
+    // install time might never have received the change notification.
+    func devicePackageInstalled() {
+        lock.withLock { lensRevision = UUID() }
+    }
+
     public func registerLens(_ lens: VaporSlotLens) {
         lock.lock()
         defer { lock.unlock() }
+        lensRevision = UUID()
         customLenses.removeAll { $0.id == lens.id }
         customLenses.append(lens)
     }
@@ -248,12 +275,14 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     public func unregisterLenses(pluginId: String) {
         lock.lock()
         defer { lock.unlock() }
+        lensRevision = UUID()
         customLenses.removeAll { $0.pluginId == pluginId }
     }
 
     public func resetCustomLenses() {
         lock.lock()
         defer { lock.unlock() }
+        lensRevision = UUID()
         customLenses.removeAll()
     }
 

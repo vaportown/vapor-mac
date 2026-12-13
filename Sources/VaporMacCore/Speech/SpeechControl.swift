@@ -68,6 +68,14 @@ public struct SpeechControl: Sendable, Equatable {
     /// The recording was started by holding Right Option. Its words go into the text as
     /// they are recognised, and releasing the key ends it.
     public private(set) var isHold = false
+    /// Per-take permission to keep listening after a change of focus. It can only be
+    /// given to an open microphone and never to a press-and-hold gesture.
+    public private(set) var continuesInBackground = false
+
+    public mutating func setBackgroundRecording(_ enabled: Bool) {
+        guard phase == .listening, !isHold else { return }
+        continuesInBackground = enabled
+    }
     /// Send the prompt once the text from this pause is in.
     public private(set) var sendsAfterInsert = false
     public private(set) var lastPauseReason: SpeechPauseReason?
@@ -182,17 +190,18 @@ public struct SpeechControl: Sendable, Equatable {
     public mutating func typed(at now: Date) -> SpeechEffect {
         // Typing before the microphone opens cancels the start.
         if phase == .arming { return cancelArming() }
-        guard phase == .listening else { return .none }
+        guard phase == .listening, !continuesInBackground else { return .none }
         return pause(.typing, at: now)
     }
 
-    /// The owner composer left the screen or lost the keyboard. Listening pauses and a start
-    /// is cancelled, so the microphone never stays open or opens out of sight. While the
+    /// Losing the composer always stops capture. Only an open microphone explicitly
+    /// set to record in the background survives a change of focus. While the
     /// system asks for microphone access, the alert itself takes the keyboard, so only the
     /// owner's removal cancels then; the app checks the owner again before the input opens.
     public mutating func teardown(_ reason: SpeechTeardown, awaitingPermission: Bool, at now: Date) -> SpeechEffect {
         switch phase {
         case .listening:
+            if reason == .focusLost, continuesInBackground { return .none }
             return pause(.focusLost, at: now)
         case .arming:
             if awaitingPermission, reason == .focusLost { return .none }
@@ -205,7 +214,11 @@ public struct SpeechControl: Sendable, Equatable {
     /// The audio input stopped without being asked to.
     public mutating func captureLost(at now: Date) -> SpeechEffect {
         guard phase == .listening else { return .none }
-        return pause(.captureLost, at: now)
+        let effect = pause(.captureLost, at: now)
+        // A lost input ends the hold. Ignore a later key release, including
+        // any request to send it, and keep toggled recordings resumable.
+        finishesAfterProcessing = isHold
+        return effect
     }
 
     /// Command-Return or the send button. Returns whether the prompt may be sent now; if not,
@@ -310,6 +323,7 @@ public struct SpeechControl: Sendable, Equatable {
     }
 
     private mutating func pause(_ reason: SpeechPauseReason, at now: Date) -> SpeechEffect {
+        continuesInBackground = false
         accumulated = elapsed(at: now)
         listeningSince = nil
         phase = .processing

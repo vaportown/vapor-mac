@@ -6,6 +6,44 @@ import VaporMacCore
 
 public enum VaporSurfaceTab: String, CaseIterable {
     case sessions, pool, forum, settings
+
+    public var title: String { rawValue.capitalized }
+
+    public var glyph: VaporGlyph {
+        switch self {
+        case .sessions: .terminal
+        case .pool: .pulse
+        case .forum: .forum
+        case .settings: .gear
+        }
+    }
+
+    /// Badges share the available space with the glyph on Mac and overlay it on
+    /// iPhone. The spoken value always includes the full count and its meaning.
+    public struct Badge {
+        public let text: String?
+        public let description: String
+        public let attention: Bool
+
+        fileprivate init(_ count: Int, _ description: String, attention: Bool = false) {
+            text = count > 0 ? TaskPresentation.badgeText(count: count) : nil
+            self.description = description
+            self.attention = attention
+        }
+    }
+
+    public func badge(sessions: Int = 0, needsYou: Int = 0, questions: Int = 0) -> Badge {
+        switch self {
+        case .sessions where needsYou > 0:
+            Badge(needsYou, needsYou == 1 ? "1 session needs you" : "\(needsYou) sessions need you", attention: true)
+        case .sessions:
+            Badge(sessions, sessions == 1 ? "1 active session" : "\(sessions) active sessions")
+        case .forum where questions > 0:
+            Badge(questions, questions == 1 ? "1 unanswered question" : "\(questions) unanswered questions", attention: true)
+        case .pool, .settings, .forum:
+            Badge(0, "")
+        }
+    }
 }
 
 public struct VaporSurfaceTabBar: View {
@@ -29,16 +67,7 @@ public struct VaporSurfaceTabBar: View {
             VaporHairline(subtle: true)
             HStack(spacing: 4) {
                 ForEach(VaporSurfaceTab.allCases, id: \.self) { tab in
-                    let glyph: VaporGlyph = switch tab {
-                    case .sessions: .terminal
-                    case .pool: .pulse
-                    case .forum: .forum
-                    case .settings: .gear
-                    }
-                    compactModeButton(id: tab.rawValue, title: tab.rawValue.capitalized, glyph: glyph,
-                                      badge: tab == .sessions ? (needsYou > 0 ? needsYou : sessions) : (tab == .forum ? questions : 0),
-                                      badgeWarn: tab == .sessions ? needsYou > 0 : tab == .forum && questions > 0,
-                                      isSelected: selected == tab) { select(tab) }
+                    compactModeButton(tab)
                 }
             }
             .padding(.horizontal, 8)
@@ -48,36 +77,30 @@ public struct VaporSurfaceTabBar: View {
         .accessibilityIdentifier("vapor.compact.modeBar")
     }
 
-    private func compactModeButton(
-        id: String,
-        title: String,
-        glyph: VaporGlyph,
-        badge: Int,
-        badgeWarn: Bool,
-        isSelected: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
+    private func compactModeButton(_ tab: VaporSurfaceTab) -> some View {
+        let badge = tab.badge(sessions: sessions, needsYou: needsYou, questions: questions)
+        let isSelected = selected == tab
+        return Button { select(tab) } label: {
             HStack(spacing: 5) {
-                if badge == 0 {
-                    VaporGlyphIcon(glyph: glyph, size: 12.5)
+                if badge.text == nil {
+                    VaporGlyphIcon(glyph: tab.glyph, size: 12.5)
                         .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
                         .accessibilityHidden(true)
                 }
-                Text(title)
+                Text(tab.title)
                     .font(VaporFont.regular(11))
                     .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
                     .lineLimit(1)
                     .layoutPriority(1)
-                if badge > 0 {
-                    Text(TaskPresentation.badgeText(count: badge))
+                if let text = badge.text {
+                    Text(text)
                         .font(VaporFont.regular(9.5))
                         .monospacedDigit()
-                        .foregroundStyle(badgeWarn ? VaporTheme.panelBg : VaporTheme.inkMuted)
+                        .foregroundStyle(badge.attention ? VaporTheme.panelBg : VaporTheme.inkMuted)
                         .padding(.horizontal, 4.5)
                         .padding(.vertical, 1)
                         .background(
-                            Capsule().fill(badgeWarn ? VaporTheme.warn : VaporTheme.fieldBg)
+                            Capsule().fill(badge.attention ? VaporTheme.warn : VaporTheme.fieldBg)
                         )
                 }
             }
@@ -91,7 +114,9 @@ public struct VaporSurfaceTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityIdentifier("vapor.compact.tab.\(id)")
+        .accessibilityLabel(tab.title)
+        .accessibilityValue(badge.description)
+        .accessibilityIdentifier("vapor.compact.tab.\(tab.rawValue)")
     }
 
 }

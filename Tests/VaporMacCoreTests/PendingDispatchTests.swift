@@ -42,6 +42,24 @@ final class PendingDispatchTests: XCTestCase {
         )
     }
 
+    func testRecoverySeparatesCheckingALaunchFromSendingANewPrompt() {
+        for reason in PendingDispatch.FailureCause.allCases {
+            var row = queued("Check")
+            row.phase = .failed("No answer", reason)
+            XCTAssertEqual(row.recovery, reason.mayStillStart ? .sendAgain : .retry)
+            XCTAssertEqual(row.retryLabel, reason.mayStillStart ? "Send again" : "Retry")
+            XCTAssertEqual(row.recovery.allowsQuickAction, !reason.mayStillStart)
+            if reason == .unconfirmed {
+                XCTAssertEqual(row.metaLine(nowSecs: 20_000), "vapor · Launch unconfirmed · check sessions before sending again")
+            }
+            row.launchID = "0123456789abcdef0123456789abcdef"
+            XCTAssertEqual(row.recovery, .checkLaunch)
+            XCTAssertTrue(row.recovery.allowsQuickAction)
+            XCTAssertEqual(row.retryLabel, "Check launch")
+            XCTAssertEqual(row.metaLine(nowSecs: 20_000), "vapor · Launch unconfirmed · choose Check launch")
+        }
+    }
+
     func testAPersistedLaunchCannotBeMatchedOrRetriedByPromptAfterRestart() throws {
         let original = PendingDispatch(id: "row", prompt: "same", composerText: "same", project: "vapor",
                                        provider: nil, route: .init(), hostId: "studio", connection: testConnection,
@@ -66,9 +84,9 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertNil(original.launchHelp)
         let check = try XCTUnwrap(ledger.requeue("row", nowSecs: 5000))
         XCTAssertEqual(check.sentAtSecs, original.sentAtSecs)
-        XCTAssertEqual(check.stateLabel, "Waiting for receipt")
-        XCTAssertEqual(check.launchHelp, "Vapor is waiting for the launch receipt from this Mac.")
-        XCTAssertEqual(check.metaLine(nowSecs: 5001), "vapor · Waiting for receipt")
+        XCTAssertEqual(check.stateLabel, "Waiting for this Mac")
+        XCTAssertEqual(check.launchHelp, "Vapor is waiting for this Mac to confirm the launch.")
+        XCTAssertEqual(check.metaLine(nowSecs: 5001), "vapor · Waiting for this Mac")
         ledger.reconcile(tasks: [other])
         XCTAssertEqual(ledger.visible(selectedHostId: "studio", connection: testConnection).first?.id, original.id)
     }
@@ -131,6 +149,55 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertEqual(check.sentAtSecs, sent.sentAtSecs)
         XCTAssertEqual(check.attachments, [shot])
         XCTAssertEqual(PendingDispatchFile.decode(try PendingDispatchFile.encode([check])), [sent])
+    }
+
+    // spec[verify writing.send.reconcile]
+    func testProviderReceiptSurvivesRestartAndNeverAdoptsAnIdenticalPrompt() throws {
+        let connection = RelayConnectionMode.local(.defaultLocal).connectionKey
+        let row = PendingDispatch(id: "dispatch-local", prompt: "same", composerText: "draft", project: "vapor",
+                                  provider: .claude, hostId: nil, connection: connection,
+                                  knownSessions: [], createdAtSecs: 1000)
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(row)
+        let submitted = try XCTUnwrap(ledger.beginLaunch(row.id, on: "studio"))
+        let id = try XCTUnwrap(submitted.launchID)
+        let data = try PendingDispatchFile.encode([submitted])
+        // A reader that knows only model receipts can keep the row, but it must
+        // never offer an Auto launch or check it on the default connection.
+        let document = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let rows = try XCTUnwrap(document["rows"] as? [[String: Any]])
+        let archived = try XCTUnwrap(rows.first)
+        XCTAssertNil(archived["provider"])
+        XCTAssertEqual((archived["route"] as? [String: Any])?["choice"] as? String, "auto")
+        XCTAssertTrue((archived["connection"] as? String)?.hasPrefix(RelayConnectionMode.localKeyPrefix) == true)
+        XCTAssertNotEqual(archived["connection"] as? String, connection)
+        let restored = try XCTUnwrap(PendingDispatchFile.decode(data))
+        XCTAssertEqual(restored, [submitted])
+        var reopened = PendingDispatchLedger()
+        reopened.restore(restored, interruptedMessage: "closed")
+        reopened.reconcile(tasks: [task("other", prompt: "same", host: "studio")],
+                           scope: .init(connection: connection, hostCount: 1, sessionsCurrent: true))
+        let check = try XCTUnwrap(reopened.requeue(row.id, nowSecs: 3000))
+        XCTAssertEqual(check.launchID, id)
+        XCTAssertEqual(check.hostId, "studio")
+        XCTAssertEqual(check.provider, .claude)
+        XCTAssertNil(check.route)
+        XCTAssertNil(reopened.beginLaunch(row.id, on: "studio"))
+        reopened.releaseUnsentLaunch(row.id, launchID: id)
+        let unsent = try XCTUnwrap(PendingDispatchFile.decode(PendingDispatchFile.encode(reopened.unsettled))?.first)
+        XCTAssertEqual(unsent.provider, .claude)
+        XCTAssertEqual(unsent.connection, connection)
+        XCTAssertNil(unsent.launchID)
+    }
+
+    // spec[verify writing.send.reconcile]
+    func testProviderReceiptDoesNotClaimAnEndpointQueue() throws {
+        // URLComponents can percent-decode ':' and '#' into the endpoint's host.
+        let connection = "local:http://127.0.0.1:7845#provider=claude"
+        let row = PendingDispatch(id: "dispatch-other", prompt: "keep", composerText: "keep", project: nil,
+                                  provider: .claude, hostId: nil, connection: connection,
+                                  knownSessions: [], createdAtSecs: 1000)
+        XCTAssertEqual(PendingDispatchFile.decode(try PendingDispatchFile.encode([row])), [row])
     }
 
     func testEnqueueListsNewestFirstAndShowsQueued() {
@@ -681,7 +748,7 @@ final class PendingDispatchTests: XCTestCase {
 
         XCTAssertFalse(row.awaitsSession(nowSecs: 1_001 + window))
         XCTAssertEqual(row.stateLabel(nowSecs: 1_001 + window), "Launch unconfirmed")
-        XCTAssertEqual(row.metaLine(nowSecs: 1_001 + window), "vapor · No answer in 15 minutes · check sessions before retrying")
+        XCTAssertEqual(row.metaLine(nowSecs: 1_001 + window), "vapor · Check sessions before sending again · no answer in 15 minutes")
 
         // Without a current session list nothing is known: one may have opened unseen.
         XCTAssertTrue(row.awaitsSession(nowSecs: 1_001 + window, sessionsListed: false))

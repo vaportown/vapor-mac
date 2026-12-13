@@ -17,6 +17,7 @@ extension SnapshotRenderer {
         func store(_ tasks: [TaskRecord], marks: SessionMarks = SessionMarks()) -> PoolStore {
             let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks)
             s.marks.replaceForJourney(marks, now: Date(timeIntervalSince1970: TimeInterval(baseNow)))
+            installChapterExamples(in: s)
             return s
         }
         let twelve = gridTasks(count: 12, nowSecs: baseNow)
@@ -44,12 +45,12 @@ extension SnapshotRenderer {
             }),
             ("76-grid-archive.png", wide, {
                 let s = store(twelve, marks: twelveMarks)
-                return makeMainWindow(store: s) { model, _ in model.toggleArchive() }
+                return makeMainWindow(store: s) { model, _ in model.request(.archive, store: s) }
             }),
             ("77-grid-archive-menu.png", wide, {
                 let s = store(twelve, marks: twelveMarks)
                 return makeMainWindow(store: s) { model, coordinator in
-                    model.toggleArchive()
+                    model.request(.archive, store: s)
                     guard let task = model.layout(s).archived.first else { return }
                     coordinator.open(id: "main.session.\(task.hostIdentity)", anchorRect: CGRect(x: 160, y: 150, width: 1, height: 1),
                                      minWidth: 180, items: GridMenu.items(task: task, store: s, model: model, section: .archived))
@@ -59,14 +60,41 @@ extension SnapshotRenderer {
                 let s = store(twelve, marks: twelveMarks)
                 return makeMainWindow(store: s) { model, _ in model.density = .compact }
             }),
-            ("79-grid-large-cells-rename.png", wide, {
+            ("79-grid-large-summary.png", wide, {
                 let s = store(twelve, marks: twelveMarks)
                 return makeMainWindow(store: s) { model, _ in
                     model.density = .large
-                    if let task = s.state.tasks.first(where: { $0.id == "grid-4" }) {
-                        model.beginRename(task, store: s, inCell: true)
+                }
+            }),
+            ("79-menu-session-summaries.png", CGSize(width: 410, height: 530), {
+                AnyView(makeRoot(store: store(Array(twelve.prefix(6)))))
+            }),
+            ("79-menu-session-actions.png", CGSize(width: 340, height: 160), {
+                let s = store(twelve)
+                let coordinator = VaporOverlayCoordinator()
+                return AnyView(VStack(spacing: 3) {
+                    ForEach([twelve[0], twelve[2], twelve[6]], id: \.id) { task in
+                        TaskRowView(task: task, store: s, showHostBadge: false,
+                                    overlayCoordinator: coordinator, isHovering: true)
                     }
                 }
+                .dynamicTypeSize(.accessibility3)
+                .padding(8)
+                .frame(width: 340, height: 160)
+                .foregroundStyle(VaporTheme.ink)
+                .background(VaporTheme.panelBg)
+                .preferredColorScheme(.dark))
+            }),
+            ("79-grid-narrow-composer.png", CGSize(width: 264, height: 148), {
+                let s = store([])
+                s.dispatchPrompt = "Check the latest signed build."
+                s.selectedProvider = .antigravity
+                return AnyView(DispatchBar(store: s, overlayCoordinator: VaporOverlayCoordinator())
+                    .dynamicTypeSize(.accessibility3)
+                    .frame(width: 264, height: 148)
+                    .foregroundStyle(VaporTheme.ink)
+                    .background(VaporTheme.panelBg)
+                    .preferredColorScheme(.dark))
             }),
             ("83-grid-marks-set-aside.png", size, {
                 let s = store(twelve)
@@ -87,19 +115,67 @@ extension SnapshotRenderer {
         ]
     }
 
-    /// The menu bar list with a row's menu open: Open in Rex, Rename, Copy Prompt, Archive.
+    /// Show the same available actions as the menu bar row.
     static func menuBarRowMenu(baseNow: UInt64) -> AnyView {
         let tasks = gridTasks(count: 6, nowSecs: baseNow)
         let s = makeStore(nowSecs: baseNow, page: .pool, tasks: tasks)
         let coordinator = VaporOverlayCoordinator()
         if let task = tasks.first(where: { $0.id == "grid-2" }) {
-            var items = [VaporMenuItem(id: "focus", title: "Open in Rex", detail: VaporShortcut.optionClick, glyph: .external, action: {}),
-                         VaporMenuItem(id: "rename", title: "Rename…", glyph: .edit, action: {})]
-            if !task.prompt.isEmpty { items.append(VaporMenuItem(id: "copy", title: "Copy Prompt", glyph: .copy, action: {})) }
+            var items = [VaporMenuItem(id: "focus", title: "Open in Rex", detail: VaporShortcut.optionClick, glyph: .external, action: {})]
+            if !task.prompt.isEmpty { items.append(VaporMenuItem(id: "copy", title: "Copy prompt", glyph: .copy, action: {})) }
             items.append(VaporMenuItem(id: "archive", title: "Archive", glyph: .archive, isDividerBefore: true, action: {}))
             coordinator.open(id: "task.\(task.id)", anchorRect: CGRect(x: 150, y: 210, width: 1, height: 1), items: items)
         }
         return AnyView(makeRoot(store: s, overlayCoordinator: coordinator))
+    }
+
+    /// Exercise the real batch decoder with synthetic chapter and turn text.
+    static func installChapterExamples(in store: PoolStore) {
+        let examples: [String: (title: String, chapter: String, latest: String)] = [
+            "grid-0": ("Release archive checksums",
+                       "The release build signs the archive before computing its checksum. The published hash must describe those same bytes.",
+                       "The signed archive matches the download."),
+            "grid-3": ("Reconnect after a timeout",
+                       "The client keeps a pending request until it can reconcile the reply. A reconnect must not send it again.",
+                       "The reconnect test found one request."),
+            "grid-5": ("Preview an import",
+                       "The import lists the proposed changes before writing them.",
+                       "The preview left the sample folder unchanged."),
+            "task-042": ("Stabilize sync tests",
+                         "A late response could advance the test before both devices had the update.",
+                         "Both devices received the same change."),
+            "task-043": ("Settings spacing",
+                         "Reduced spacing around the settings groups while preserving button hit areas.",
+                         "The narrow layout fits the full label."),
+            "task-044": ("Update CLI examples",
+                         "Checked each example against the current command list.",
+                         "The draft covers the new filter."),
+            "task-long": ("Keep sessions in place while reading",
+                          "A short delay keeps a session in place when its status changes. Sessions waiting for a reply move to the top immediately.",
+                          "Three quick updates produce one move.")
+        ]
+        let tasks = store.state.tasks.filter { examples[$0.id] != nil }
+        guard !tasks.isEmpty else { return }
+        let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v1"], host: "demo")
+        let rows = tasks.compactMap { task -> [String: Any]? in
+            guard let example = examples[task.id] else { return nil }
+            var row: [String: Any] = [
+                "task_id": task.id, "source": "supplied_digests",
+                "chapter": ["first_turn": 1, "last_turn": 3, "title": example.title, "summary": example.chapter],
+                "latest_turn": ["turn": 3, "exchange_id": "turn3", "summary": example.latest]
+            ]
+            row["session_id"] = task.sessionId
+            if task.id == "grid-5" {
+                row["pending_from"] = 4
+                row["pending_turn"] = ["turn": 4, "exchange_id": "turn4", "request": "Check an empty file.",
+                                       "response": "The importer skipped the empty file."]
+            }
+            return row
+        }
+        guard let request = SessionSummaryRequest(tasks: tasks, features: features, local: true),
+              let data = try? JSONSerialization.data(withJSONObject: ["host_id": "demo", "sessions": rows]),
+              let summaries = try? request.read(data) else { preconditionFailure("Invalid example summary") }
+        store.summaries.installFixture(summaries, store: store)
     }
 
     private static let gridProjects = ["vapor", "vapor-mac", "trail", "forum", "relay", "site", "docs", "billing",
@@ -110,10 +186,15 @@ extension SnapshotRenderer {
         "Retry webhook delivery with backoff", "Draw the archive empty state", "Split the relay frame decoder",
         "Move the notarize step into the shared workflow", "Cache the models list for a day", "Check the appcast signature",
     ]
-    private static let gridLines = [
-        "Editing Sources/VaporMacCore/PoolReducer.swift", "Running cargo test --workspace", "Reading crates/vapord/src/relay.rs",
-        "The hash differs because the zip is rebuilt after signing.", "Waiting for your next message", "Finished",
-    ]
+    private static func gridHeadline(_ state: TaskState, index: Int) -> String {
+        switch state {
+        case .working: ["Reading files", "Running commands", "Editing files", "Searching"][index % 4]
+        case .waiting: "Allow Bash: cargo test --workspace"
+        case .idle: "Waiting for your next message"
+        case .launching: "Launching"
+        default: "Finished"
+        }
+    }
 
     /// Synthetic sessions across a dozen projects in every state, newest first.
     static func gridTasks(count: Int, nowSecs: UInt64) -> [TaskRecord] {
@@ -140,7 +221,7 @@ extension SnapshotRenderer {
                 rexBlock: i % 7 == 6 ? nil : "blk-\(i)",
                 accountId: i % 3 == 1 ? "codex:team" : "claude:work",
                 state: state,
-                headline: needsYou ? "Allow Bash: cargo test --workspace" : gridLines[i % gridLines.count],
+                headline: gridHeadline(state, index: i),
                 createdAtSecs: created,
                 updatedAtSecs: state == .exited ? created + 600 : nowSecs - UInt64(10 + i * 37),
                 tier: .frontier,
@@ -152,8 +233,7 @@ extension SnapshotRenderer {
         }
     }
 
-    /// Two pinned sessions, one moved by hand, two archived, a person's title, and the
-    /// projects' colours in first-seen order.
+    /// Two pins, one manual move, two archived sessions, and project colours in first-seen order.
     static func gridMarks(_ tasks: [TaskRecord], nowSecs: UInt64) -> SessionMarks {
         var marks = SessionMarks()
         let now = Int64(nowSecs) * 1000
@@ -166,7 +246,6 @@ extension SnapshotRenderer {
         mark("grid-6") { $0.gridKey = "z" }
         mark("grid-10") { $0.archivedAtMs = now - 60_000 }
         mark("grid-11") { $0.archivedAtMs = now - 120_000 }
-        mark("grid-3") { $0.title = PersonTitle(text: "Release asset hash", setAtMs: now) }
         ProjectPalette.assign(&marks.projectColours, sightings: ProjectPalette.sightings(tasks), nowMs: now)
         return marks
     }

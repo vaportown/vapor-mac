@@ -22,26 +22,31 @@ struct DispatchBar: View {
     static let providers: [ProviderKind] = [.claude, .codex, .antigravity]
     /// The height of every control in the row under the prompt.
     static let controlHeight: CGFloat = 26
+    private static let promptMarkWidth: CGFloat = 12
+    private static let promptGap: CGFloat = 7
+    /// Match the first glyph, including TextKit's padding inside the text container.
+    static let promptTextLeading = promptMarkWidth + promptGap + VaporComposerMetrics.lineFragmentPadding
 
     @Bindable var store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
-    var placeholder: String = "Dispatch a session..."
+    var placeholder: String = "What should the agent do?"
     var style: Style = .flush
+    var expandedHeight: CGFloat?
     var onCompose: (() -> Void)?
     @State private var isPromptFocused = false
     /// This bar's composer, so the speech control acts on the prompt beside it.
-    @State private var composerID = UUID()
+    @State var composerID = UUID()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             surface
-            if store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
+            if Self.canRecoverDraft(store), store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
                 Button("Restore submitted prompt") { store.currentDraft.restoreSubmittedDraft() }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                     .help("Put the last submitted prompt back in the editor.")
             }
-            if store.currentDraft.hasClearedDraft {
-                Button("Recover previous draft") { store.currentDraft.recoverClearedDraft() }
+            if Self.canRecoverDraft(store), store.currentDraft.hasClearedDraft {
+                VaporActionLabel(.restoreDraft).button { store.currentDraft.recoverClearedDraft() }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary))
             }
             if store.currentDraft.storageUnavailable {
@@ -53,10 +58,26 @@ struct DispatchBar: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    static func canRecoverDraft(_ store: PoolStore) -> Bool {
+        // A recording must finish writing into the prompt where it started.
+        !store.dictationHoldsRelaunch && !store.currentDraft.hasUnfinishedSpeech
+            && !store.currentDraft.hasMarkedText && !store.isChoosingFiles
+    }
+
     /// True when the draft can be sent now.
     static func canDispatch(_ store: PoolStore) -> Bool {
-        store.isConnected && !store.isBusy
-            && ComposerPrompt.canSubmit(text: store.dispatchPrompt, attachments: store.composerAttachments)
+        sendDisabledReason(store) == nil
+    }
+
+    static func sendDisabledReason(_ store: PoolStore) -> String? {
+        guard store.isConnected else { return "Connect to a Mac to send this prompt." }
+        if store.isBusy { return "Wait for the current request to finish." }
+        if store.speechInsertion != nil || store.currentDraft.hasUnfinishedSpeech { return "Finish dictation to send this prompt." }
+        if store.currentDraft.hasMarkedText { return "Finish editing the current word." }
+        guard ComposerPrompt.canSubmit(text: store.dispatchPrompt, attachments: store.composerAttachments) else {
+            return "Write a prompt or attach a file."
+        }
+        return nil
     }
 
     private var isConnected: Bool { store.isConnected }
@@ -69,7 +90,31 @@ struct DispatchBar: View {
         let box = VStack(alignment: .leading, spacing: 8) {
             promptRow
                 .simultaneousGesture(TapGesture().onEnded { onCompose?() })
-            controlRow
+            if store.dispatchPrompt.isEmpty && !store.speech.isRecordingOpen {
+                Text(TranscriptActions.recordingHint)
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, Self.promptTextLeading)
+            }
+            if store.speech.phase == .listening, !store.speech.isHold,
+               store.speechComposerID == composerID || store.speech.continuesInBackground {
+                let keepsRecording = store.speech.continuesInBackground
+                HStack(spacing: 6) {
+                    Button(keepsRecording ? "Pause on app switch" : "Keep recording in other apps") {
+                        store.setBackgroundRecording(!keepsRecording)
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .accessibilityValue(keepsRecording ? "Background recording on" : "Background recording off")
+                    if keepsRecording {
+                        Text("Background recording on")
+                            .font(VaporFont.regular(11))
+                            .foregroundStyle(VaporTheme.inkMuted)
+                    }
+                }
+            }
+            TranscriptActions(draft: store.currentDraft, recording: store.activeTranscript)
+            controlRow(speech: store.speech)
         }
         .padding(.horizontal, VaporTheme.horizontalMargin)
         .padding(.top, 10)
@@ -103,8 +148,10 @@ struct DispatchBar: View {
     }
 
     private var promptRow: some View {
-        HStack(alignment: .top, spacing: 7) {
-            VaporGlyphIcon(glyph: .chevronRight, size: 12)
+        HStack(alignment: .top, spacing: Self.promptGap) {
+            VaporGlyphIcon(glyph: .chevronRight, size: Self.promptMarkWidth)
+                .fixedSize()
+                .frame(width: Self.promptMarkWidth)
                 .foregroundStyle(isPromptFocused || canDispatch ? VaporTheme.accent : VaporTheme.inkSubtle)
                 .padding(.top, 2)
 
@@ -119,6 +166,8 @@ struct DispatchBar: View {
                 onFocusChange: { isPromptFocused = $0 },
                 onSubmit: { submitDispatch() },
                 onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
+                expandedHeight: expandedHeight,
+                trailingInset: VaporTheme.horizontalMargin,
                 beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement,
                 speech: composerSpeech
             )
@@ -127,76 +176,127 @@ struct DispatchBar: View {
         .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
     }
 
-    private var controlRow: some View {
-        HStack(spacing: 4) {
-            if isConnected {
-                providerPicker
+    // spec[impl ui.button.effect] spec[impl ui.action.primary]
+    /// Hide the shortcut before wrapping. Keep idle tools beside the microphone.
+    /// A recording or access hint needs that space for the clock and controls.
+    func controlRow(speech: SpeechControl) -> some View {
+        ViewThatFits(in: .horizontal) {
+            if isConnected { controlLine(shortcut: true, speech: speech) }
+            controlLine(shortcut: false, speech: speech)
+            if speech.isRecordingOpen || store.speechHint != nil {
+                VStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        destination
+                        Spacer(minLength: 4)
+                        promptTools
+                    }
+                    HStack(spacing: 4) {
+                        speechControl(speech)
+                        Spacer(minLength: 0)
+                        sendButton
+                    }
+                }
             } else {
-                Text(connectionSubtitle)
-                    .font(VaporFont.regular(11.5))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                wrappedTools(sendBesideModel: false, speech: speech)
+                // Text labels can take the full row when the icon font is unavailable.
+                wrappedTools(sendBesideModel: true, speech: speech)
             }
+        }
+        .frame(maxWidth: .infinity)
+    }
 
+    private func wrappedTools(sendBesideModel: Bool, speech: SpeechControl) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                destination
+                Spacer(minLength: 4)
+                if sendBesideModel { sendButton }
+            }
+            HStack(spacing: 4) {
+                promptTools
+                speechControl(speech).fixedSize()
+                Spacer(minLength: 4)
+                if !sendBesideModel { sendButton }
+            }
+        }
+    }
+
+    private func controlLine(shortcut: Bool, speech: SpeechControl) -> some View {
+        HStack(spacing: 4) {
+            destination
             Spacer(minLength: 4)
-
-            Button {
-                chooseAttachments()
-            } label: {
-                VaporGlyphIcon(glyph: .paperclip, size: 14)
-            }
-            .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
-            .disabled(!isConnected || !attachmentsReachTheAgent || store.isChoosingFiles)
-            .help(
-                attachmentsReachTheAgent
-                    ? "Attach files or images (or paste, or drop them on the prompt)"
-                    : Self.remoteAttachmentNotice
-            )
-            .accessibilityLabel("Attach files")
-            .accessibilityIdentifier("vapor.dispatch.attach")
-
-            // Widens leftward in place while listening or paused.
-            SpeechControlButton(
-                control: store.speech,
-                hint: store.speechHint,
-                levels: store.dictationLevels,
-                isEnabled: isConnected,
-                onPress: { store.toggleSpeech(from: composerID) },
-                onFinish: { store.finishSpeech() }
-            )
-            .fixedSize()
-            .layoutPriority(2)
-
-            if isConnected {
+            promptTools
+            speechControl(speech)
+            if shortcut {
                 VaporKeycapGroup(VaporShortcut.dispatch)
                     .fixedSize()
                     .opacity(canDispatch ? 1 : 0.45)
                     .padding(.leading, 6)
                     .accessibilityHidden(true)
             }
+            sendButton
+        }
+    }
 
+    @ViewBuilder
+    private var destination: some View {
+        if isConnected {
+            providerPicker
+        } else {
+            Text(connectionSubtitle)
+                .font(VaporFont.regular(11.5))
+                .foregroundStyle(VaporTheme.inkMuted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
+    private var promptTools: some View {
+        HStack(spacing: 4) {
             Button {
-                submitDispatch()
+                if style == .flush {
+                    store.expandedPrompt = true
+                    store.openMainWindow(pane: .newSession)
+                } else {
+                    store.expandedPrompt.toggle()
+                }
+                store.promptFocusRequest &+= 1
             } label: {
-                VaporGlyphIcon(glyph: .send, size: 14)
-                    .foregroundStyle(canDispatch ? VaporTheme.panelBg : VaporTheme.inkSubtle)
-                    .frame(width: Self.controlHeight, height: Self.controlHeight)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(canDispatch ? VaporTheme.ink : VaporTheme.rowHover)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                VaporGlyphIcon(glyph: expandedHeight == nil ? .window : .chevronDown, size: 14)
             }
-            .buttonStyle(.plain)
-            .disabled(!canDispatch)
-            .help(VaporShortcut.dispatch.labelling("Dispatch"))
-            .accessibilityLabel("Dispatch")
-            .accessibilityHint("Dispatch with \(VaporShortcut.dispatch.spoken)")
+            .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
+            .accessibilityLabel(expandedHeight == nil ? "Expand prompt" : "Collapse prompt")
+            .help(expandedHeight == nil ? "Expand prompt" : "Collapse prompt")
+            .accessibilityIdentifier("vapor.prompt.expand")
+
+            VaporActionLabel(.attach, at: .compactToolbar, hint: "Choose files, paste, or drop them on the prompt.",
+                             disabledReason: attachmentDisabledReason)
+                .toolButton(side: Self.controlHeight, iconSize: 14, perform: chooseAttachments)
+                .accessibilityIdentifier("vapor.dispatch.attach")
+        }
+        .fixedSize()
+    }
+
+    private func speechControl(_ speech: SpeechControl) -> some View {
+        SpeechControlButton(
+            control: speech,
+            hint: store.speechHint,
+            levels: store.dictationLevels,
+            isEnabled: true,
+            onPress: { store.toggleSpeech(from: composerID) },
+            onFinish: { store.finishSpeech() }
+        )
+        .layoutPriority(2)
+    }
+
+    private var sendButton: some View {
+        let send = VaporActionLabel.sendPrompt(disabledReason: Self.sendDisabledReason(store))
+        let primary = VaporAction.primary([(.send, send.isEnabled)])
+        return send.button(perform: submitDispatch)
+            .buttonStyle(VaporActionButtonStyle(variant: send.variant(primary: primary)))
+            .fixedSize()
             .accessibilityIdentifier("vapor.dispatch.send")
             .padding(.leading, 2)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     private var providerPicker: some View {
@@ -217,7 +317,7 @@ struct DispatchBar: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("vaporPanel")) } action: { overlayCoordinator.modelPickerAnchor = $0 }
         .accessibilityIdentifier("vapor.dispatch.model")
         .help(VaporShortcut.modelPicker.labelling("Choose a model"))
-        .fixedSize().layoutPriority(1)
+        .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
     }
 
     private var canDispatch: Bool {
@@ -228,6 +328,12 @@ struct DispatchBar: View {
     /// machine cannot open them.
     private var attachmentsReachTheAgent: Bool {
         store.connectionMode.isLocalLoopback
+    }
+
+    private var attachmentDisabledReason: String? {
+        guard attachmentsReachTheAgent else { return Self.remoteAttachmentNotice }
+        guard isConnected else { return "Reconnect to attach files." }
+        return store.isChoosingFiles ? "Finish choosing files." : nil
     }
 
     private static let remoteAttachmentNotice =
@@ -292,12 +398,12 @@ struct DispatchBar: View {
 
     private var composerSpeech: ComposerSpeech {
         ComposerSpeech(
-            draftDictation: store.currentDraft.lastDictation,
+            draft: store.currentDraft,
             composerID: composerID,
             control: store.speech,
             insertion: store.speechInsertion,
             ownerID: store.speechComposerID,
-            caption: store.dictationPreviewText,
+            caption: store.dictationLevelLow ? TranscriptActions.lowInputHint : store.dictationPreviewText,
             levels: store.dictationLevels,
             onToggle: { store.toggleSpeech(from: $0) },
             onHoldBegan: { store.speechHoldBegan(from: $0) },

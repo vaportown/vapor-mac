@@ -94,7 +94,6 @@ public struct DaemonFeatures: Codable, Equatable, Sendable {
 /// every daemon whose meta document carries a version, and are read from `/v1/health` for
 /// older daemons. Features added later are present only when listed.
 public enum DaemonFeature: String, CaseIterable, Sendable {
-    case rename
     case accountDiscovery = "account-discovery"
     case pairedFuel = "paired-fuel"
     case missions
@@ -103,7 +102,7 @@ public enum DaemonFeature: String, CaseIterable, Sendable {
 
     public var isLegacy: Bool {
         switch self {
-        case .rename, .accountDiscovery, .pairedFuel, .missions, .dispatchLimitRecovery, .busyDispatch: true
+        case .accountDiscovery, .pairedFuel, .missions, .dispatchLimitRecovery, .busyDispatch: true
         }
     }
 }
@@ -142,7 +141,6 @@ public struct DaemonCapabilitySet: Equatable, Sendable {
         if current != nil { return feature.isLegacy }
         let version = healthVersion
         switch feature {
-        case .rename: return DaemonCapabilities.supportsRename(version: version)
         case .accountDiscovery: return LocalDaemonDiscovery.supportsAccountDiscovery(version) == true
         case .pairedFuel: return LocalDaemonDiscovery.legacyMeets(version, (0, 7, 2), stableOnly: true)
         case .missions: return LocalDaemonDiscovery.legacyMeets(version, (0, 7, 0))

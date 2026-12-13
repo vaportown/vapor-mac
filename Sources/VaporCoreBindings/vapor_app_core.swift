@@ -487,6 +487,22 @@ fileprivate final class UniffiHandleMap<T>: @unchecked Sendable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt8: FfiConverterPrimitive {
+    typealias FfiType = UInt8
+    typealias SwiftType = UInt8
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt8 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: UInt8, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterUInt16: FfiConverterPrimitive {
     typealias FfiType = UInt16
     typealias SwiftType = UInt16
@@ -1563,6 +1579,228 @@ public func FfiConverterTypeSurfaceSession_lift(_ handle: UInt64) throws -> Surf
 
 
 
+/**
+ * A leaf with its list and quote context. Source coordinates are half-open
+ * UTF-8 byte ranges. The start offset also identifies this block within the body.
+ */
+public struct MarkdownBlock: Equatable, Hashable {
+    public var kind: MarkdownKind
+    public var start: UInt64
+    public var end: UInt64
+    /**
+     * Heading rank (zero for other blocks).
+     */
+    public var level: UInt8
+    public var indent: UInt8
+    public var quoteDepth: UInt8
+    public var marker: String
+    public var info: String
+    public var runs: [MarkdownRun]
+    public var cells: [MarkdownCell]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: MarkdownKind, start: UInt64, end: UInt64, 
+        /**
+         * Heading rank (zero for other blocks).
+         */level: UInt8, indent: UInt8, quoteDepth: UInt8, marker: String, info: String, runs: [MarkdownRun], cells: [MarkdownCell]) {
+        self.kind = kind
+        self.start = start
+        self.end = end
+        self.level = level
+        self.indent = indent
+        self.quoteDepth = quoteDepth
+        self.marker = marker
+        self.info = info
+        self.runs = runs
+        self.cells = cells
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MarkdownBlock: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMarkdownBlock: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MarkdownBlock {
+        return
+            try MarkdownBlock(
+                kind: FfiConverterTypeMarkdownKind.read(from: &buf), 
+                start: FfiConverterUInt64.read(from: &buf), 
+                end: FfiConverterUInt64.read(from: &buf), 
+                level: FfiConverterUInt8.read(from: &buf), 
+                indent: FfiConverterUInt8.read(from: &buf), 
+                quoteDepth: FfiConverterUInt8.read(from: &buf), 
+                marker: FfiConverterString.read(from: &buf), 
+                info: FfiConverterString.read(from: &buf), 
+                runs: FfiConverterSequenceTypeMarkdownRun.read(from: &buf), 
+                cells: FfiConverterSequenceTypeMarkdownCell.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MarkdownBlock, into buf: inout [UInt8]) {
+        FfiConverterTypeMarkdownKind.write(value.kind, into: &buf)
+        FfiConverterUInt64.write(value.start, into: &buf)
+        FfiConverterUInt64.write(value.end, into: &buf)
+        FfiConverterUInt8.write(value.level, into: &buf)
+        FfiConverterUInt8.write(value.indent, into: &buf)
+        FfiConverterUInt8.write(value.quoteDepth, into: &buf)
+        FfiConverterString.write(value.marker, into: &buf)
+        FfiConverterString.write(value.info, into: &buf)
+        FfiConverterSequenceTypeMarkdownRun.write(value.runs, into: &buf)
+        FfiConverterSequenceTypeMarkdownCell.write(value.cells, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMarkdownBlock_lift(_ buf: RustBuffer) throws -> MarkdownBlock {
+    return try FfiConverterTypeMarkdownBlock.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMarkdownBlock_lower(_ value: MarkdownBlock) -> RustBuffer {
+    return FfiConverterTypeMarkdownBlock.lower(value)
+}
+
+
+public struct MarkdownCell: Equatable, Hashable {
+    public var runs: [MarkdownRun]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(runs: [MarkdownRun]) {
+        self.runs = runs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MarkdownCell: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMarkdownCell: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MarkdownCell {
+        return
+            try MarkdownCell(
+                runs: FfiConverterSequenceTypeMarkdownRun.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MarkdownCell, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeMarkdownRun.write(value.runs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMarkdownCell_lift(_ buf: RustBuffer) throws -> MarkdownCell {
+    return try FfiConverterTypeMarkdownCell.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMarkdownCell_lower(_ value: MarkdownCell) -> RustBuffer {
+    return FfiConverterTypeMarkdownCell.lower(value)
+}
+
+
+public struct MarkdownRun: Equatable, Hashable {
+    public var text: String
+    public var strong: Bool
+    public var emphasis: Bool
+    public var strike: Bool
+    public var code: Bool
+    /**
+     * Includes the destination in the visible text. Never hand it to a URL loader.
+     */
+    public var destination: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(text: String, strong: Bool, emphasis: Bool, strike: Bool, code: Bool, 
+        /**
+         * Includes the destination in the visible text. Never hand it to a URL loader.
+         */destination: Bool) {
+        self.text = text
+        self.strong = strong
+        self.emphasis = emphasis
+        self.strike = strike
+        self.code = code
+        self.destination = destination
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MarkdownRun: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMarkdownRun: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MarkdownRun {
+        return
+            try MarkdownRun(
+                text: FfiConverterString.read(from: &buf), 
+                strong: FfiConverterBool.read(from: &buf), 
+                emphasis: FfiConverterBool.read(from: &buf), 
+                strike: FfiConverterBool.read(from: &buf), 
+                code: FfiConverterBool.read(from: &buf), 
+                destination: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MarkdownRun, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterBool.write(value.strong, into: &buf)
+        FfiConverterBool.write(value.emphasis, into: &buf)
+        FfiConverterBool.write(value.strike, into: &buf)
+        FfiConverterBool.write(value.code, into: &buf)
+        FfiConverterBool.write(value.destination, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMarkdownRun_lift(_ buf: RustBuffer) throws -> MarkdownRun {
+    return try FfiConverterTypeMarkdownRun.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMarkdownRun_lower(_ value: MarkdownRun) -> RustBuffer {
+    return FfiConverterTypeMarkdownRun.lower(value)
+}
+
+
 public struct ReplicaStatus: Equatable, Hashable {
     public var lastSyncSecs: UInt64
     public var pending: UInt64
@@ -1787,6 +2025,194 @@ public func FfiConverterTypeSurfaceRequestOptions_lift(_ buf: RustBuffer) throws
 }
 
 
+
+public enum FuelFieldOperation: Equatable, Hashable {
+    
+    case prepare
+    case save
+    case status
+    case search
+    case forget
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension FuelFieldOperation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFuelFieldOperation: FfiConverterRustBuffer {
+    typealias SwiftType = FuelFieldOperation
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FuelFieldOperation {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .prepare
+        
+        case 2: return .save
+        
+        case 3: return .status
+        
+        case 4: return .search
+        
+        case 5: return .forget
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FuelFieldOperation, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .prepare:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .save:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .status:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .search:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .forget:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFuelFieldOperation_lift(_ buf: RustBuffer) throws -> FuelFieldOperation {
+    return try FfiConverterTypeFuelFieldOperation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFuelFieldOperation_lower(_ value: FuelFieldOperation) -> RustBuffer {
+    return FfiConverterTypeFuelFieldOperation.lower(value)
+}
+
+
+
+
+public enum MarkdownKind: Equatable, Hashable {
+    
+    case paragraph
+    case heading
+    case code
+    case tableHeader
+    case tableRow
+    case rule
+    case literal
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MarkdownKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMarkdownKind: FfiConverterRustBuffer {
+    typealias SwiftType = MarkdownKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MarkdownKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .paragraph
+        
+        case 2: return .heading
+        
+        case 3: return .code
+        
+        case 4: return .tableHeader
+        
+        case 5: return .tableRow
+        
+        case 6: return .rule
+        
+        case 7: return .literal
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MarkdownKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .paragraph:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .heading:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .code:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .tableHeader:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .tableRow:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .rule:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .literal:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMarkdownKind_lift(_ buf: RustBuffer) throws -> MarkdownKind {
+    return try FfiConverterTypeMarkdownKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMarkdownKind_lower(_ value: MarkdownKind) -> RustBuffer {
+    return FfiConverterTypeMarkdownKind.lower(value)
+}
+
+
+
 public 
 enum SurfaceError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
@@ -1943,6 +2369,81 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
         return seq
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMarkdownBlock: FfiConverterRustBuffer {
+    typealias SwiftType = [MarkdownBlock]
+
+    public static func write(_ value: [MarkdownBlock], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMarkdownBlock.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MarkdownBlock] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MarkdownBlock]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMarkdownBlock.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMarkdownCell: FfiConverterRustBuffer {
+    typealias SwiftType = [MarkdownCell]
+
+    public static func write(_ value: [MarkdownCell], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMarkdownCell.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MarkdownCell] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MarkdownCell]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMarkdownCell.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMarkdownRun: FfiConverterRustBuffer {
+    typealias SwiftType = [MarkdownRun]
+
+    public static func write(_ value: [MarkdownRun], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMarkdownRun.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MarkdownRun] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MarkdownRun]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMarkdownRun.read(from: &buf))
+        }
+        return seq
+    }
+}
 private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
 private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
 
@@ -2027,6 +2528,26 @@ public func reducePoolEventJson(snapshotJson: String, eventJson: String, hostId:
     )
 })
 }
+public func markdownDocument(source: String) -> [MarkdownBlock]  {
+    return try!  FfiConverterSequenceTypeMarkdownBlock.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_markdown_document(
+        FfiConverterString.lower(source),uniffiCallStatus
+    )
+})
+}
+/**
+ * Preserve Markdown punctuation while showing characters that would alter
+ * direction, command spelling, or the terminal state.
+ */
+public func markdownSource(source: String) -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_markdown_source(
+        FfiConverterString.lower(source),uniffiCallStatus
+    )
+})
+}
 public func surfaceRequest(endpoint: String, relay: Bool, bearer: String?, method: String, path: String, body: Data, responseLimit: UInt32)async throws  -> SurfaceHttpReply  {
     return
         try  await uniffiRustCallAsync(
@@ -2055,11 +2576,111 @@ public func surfaceRequestWithOptions(endpoint: String, relay: Bool, bearer: Str
             errorHandler: FfiConverterTypeSurfaceError_lift
         )
 }
+public func canonicalFuelFieldReply(operation: FuelFieldOperation, request: Data, reply: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_canonical_fuel_field_reply(
+        FfiConverterTypeFuelFieldOperation_lower(operation),
+        FfiConverterData.lower(request),
+        FfiConverterData.lower(reply),uniffiCallStatus
+    )
+})
+}
+public func canonicalFuelFieldRequest(operation: FuelFieldOperation, body: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_canonical_fuel_field_request(
+        FfiConverterTypeFuelFieldOperation_lower(operation),
+        FfiConverterData.lower(body),uniffiCallStatus
+    )
+})
+}
+/**
+ * Read one financial projection with the signed-in phone's current membership.
+ * A local display credential cannot select a relay or enter this constructor.
+ */
+public func readPairedReviewedFuel(deviceCredential: String, locatorJson: Data)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_read_paired_reviewed_fuel(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
 public func readReviewedFuel(endpoint: String, profileJson: Data)async throws  -> Data  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_vapor_app_core_fn_func_read_reviewed_fuel(FfiConverterString.lower(endpoint),FfiConverterData.lower(profileJson)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
+public func notificationFormAnswer(hostId: String, id: String, record: Data, submission: Data, surface: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_notification_form_answer(
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(id),
+        FfiConverterData.lower(record),
+        FfiConverterData.lower(submission),
+        FfiConverterString.lower(surface),uniffiCallStatus
+    )
+})
+}
+public func notificationFormRecord(id: String, record: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_notification_form_record(
+        FfiConverterString.lower(id),
+        FfiConverterData.lower(record),uniffiCallStatus
+    )
+})
+}
+public func answerPairedNotification(deviceCredential: String, locatorJson: Data, submissionJson: Data)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_answer_paired_notification(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson),FfiConverterData.lower(submissionJson)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
+public func pairedNotificationReceipt(deviceCredential: String, locatorJson: Data, requestId: String)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_paired_notification_receipt(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson),FfiConverterString.lower(requestId)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
+public func showPairedNotification(deviceCredential: String, locatorJson: Data)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_show_paired_notification(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson)
                 )
             },
             pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
@@ -2125,13 +2746,43 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vapor_app_core_checksum_func_reduce_pool_event_json() != 46584) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vapor_app_core_checksum_func_markdown_document() != 30433) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_markdown_source() != 31023) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vapor_app_core_checksum_func_surface_request() != 20953) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_func_surface_request_with_options() != 31529) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vapor_app_core_checksum_func_canonical_fuel_field_reply() != 45123) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_canonical_fuel_field_request() != 61286) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_read_paired_reviewed_fuel() != 35493) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vapor_app_core_checksum_func_read_reviewed_fuel() != 42553) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_notification_form_answer() != 42084) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_notification_form_record() != 43086) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_answer_paired_notification() != 65103) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_paired_notification_receipt() != 13390) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_show_paired_notification() != 38255) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_func_sessions_table_presentation() != 7233) {

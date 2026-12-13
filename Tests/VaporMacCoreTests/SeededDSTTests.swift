@@ -27,6 +27,43 @@ private struct SeededRNG {
 }
 
 final class SeededDSTTests: XCTestCase {
+    func testPoolReducerSeededDST500Seeds() async {
+        // Each seed starts from an empty projection. Keep every event in its
+        // original order and report failures from XCTest's task in seed order.
+        let results = await withTaskGroup(of: (Int, [PoolSimulation.Failure]).self) { group in
+            for batch in 0..<4 {
+                group.addTask {
+                    var simulation = PoolSimulation()
+                    let first = UInt64(batch * 125 + 1)
+                    simulation.run(seeds: first..<(first + 125))
+                    return (batch, simulation.failures)
+                }
+            }
+            var batches: [(Int, [PoolSimulation.Failure])] = []
+            for await result in group { batches.append(result) }
+            return batches.sorted { $0.0 < $1.0 }
+        }
+        XCTAssertEqual(results.map(\.0), [0, 1, 2, 3])
+        for (_, failures) in results {
+            for failure in failures {
+                XCTFail(failure.message, line: failure.line)
+            }
+        }
+    }
+}
+
+private struct PoolSimulation {
+    struct Failure: Sendable {
+        let message: String
+        let line: UInt
+    }
+
+    private(set) var failures: [Failure] = []
+
+    private mutating func check(_ condition: Bool, _ message: @autoclosure () -> String, line: UInt = #line) {
+        if !condition { failures.append(Failure(message: message(), line: line)) }
+    }
+
     private let accountPool: [(String, ProviderKind)] = [
         ("claude:work", .claude),
         ("claude:personal", .claude),
@@ -34,12 +71,11 @@ final class SeededDSTTests: XCTestCase {
         ("antigravity:local", .antigravity),
     ]
 
-    func testPoolReducerSeededDST500Seeds() {
-        let seedCount = 500
+    mutating func run(seeds: Range<UInt64>) {
         let stepsPerSeed = 50
         let decoder = JSONDecoder()
 
-        for seed in 1...UInt64(seedCount) {
+        for seed in seeds {
             var rng = SeededRNG(seed: seed)
             var state = PoolState()
             var nowSecs: UInt64 = 1_765_000_000
@@ -58,32 +94,30 @@ final class SeededDSTTests: XCTestCase {
                 case 0: // connect
                     PoolReducer.markConnected(state: &state)
                     reconnectAttempt = 0
-                    XCTAssertFalse(state.hasInitialSnapshot, "seed=\(seed) step=\(step)")
+                    check(!state.hasInitialSnapshot, "seed=\(seed) step=\(step)")
 
                 case 1: // disconnect + reconnect backoff
                     reconnectAttempt += 1
                     let delay = PoolReducer.markReconnecting(state: &state, attempt: reconnectAttempt)
-                    XCTAssertGreaterThanOrEqual(
-                        delay,
-                        ReconnectBackoff.minDelaySecs,
+                    check(
+                        delay >= ReconnectBackoff.minDelaySecs,
                         "Backoff below 1.0s at seed=\(seed) step=\(step)"
                     )
-                    XCTAssertLessThanOrEqual(
-                        delay,
-                        ReconnectBackoff.maxDelaySecs,
+                    check(
+                        delay <= ReconnectBackoff.maxDelaySecs,
                         "Backoff above 30.0s at seed=\(seed) step=\(step)"
                     )
-                    XCTAssertEqual(state.statusBadge, .offline, "seed=\(seed) step=\(step)")
+                    check(state.statusBadge == .offline, "seed=\(seed) step=\(step)")
 
                 case 2, 3: // snapshot or lag_snapshot
                     let generatedAt = action == 2 ? nowSecs : nowSecs.saturatingSub(UInt64(rng.nextInt(upperBound: 120)))
                     let snapshot = makeRandomSnapshot(rng: &rng, generatedAt: generatedAt)
                     let intents = PoolReducer.reduce(state: &state, event: .snapshot(snapshot), nowSecs: nowSecs)
-                    XCTAssertTrue(
+                    check(
                         intents.isEmpty,
                         "Invariant 1 violated: snapshot emitted notifications at seed=\(seed) step=\(step)"
                     )
-                    XCTAssertTrue(state.hasInitialSnapshot, "seed=\(seed) step=\(step)")
+                    check(state.hasInitialSnapshot, "seed=\(seed) step=\(step)")
 
                 case 4: // limit_hit_burst (1..4 rapid events)
                     let burstCount = 1 + rng.nextInt(upperBound: 4)
@@ -155,10 +189,10 @@ final class SeededDSTTests: XCTestCase {
                     let unknownType = "future_event_\(rng.nextInt(upperBound: 100))"
                     let unknownJson = "{\"type\":\"\(unknownType)\",\"extra\":\(rng.nextInt(upperBound: 1000))}"
                     let decodedUnknown = try? decoder.decode(PoolEvent.self, from: Data(unknownJson.utf8))
-                    XCTAssertEqual(decodedUnknown, .unknown(unknownType), "seed=\(seed) step=\(step)")
+                    check(decodedUnknown == .unknown(unknownType), "seed=\(seed) step=\(step)")
                     if let decodedUnknown {
                         let intents = PoolReducer.reduce(state: &state, event: decodedUnknown, nowSecs: nowSecs)
-                        XCTAssertTrue(intents.isEmpty, "seed=\(seed) step=\(step)")
+                        check(intents.isEmpty, "seed=\(seed) step=\(step)")
                     }
                     // Also feed completely malformed JSON to ensure decoder throws cleanly and never crashes.
                     let malformedSamples = ["{", "{\"type\":123}", "null", "[]", "{\"missing_type\":true}"]
@@ -190,7 +224,7 @@ final class SeededDSTTests: XCTestCase {
                             updatedAtSecs: nowSecs
                         )
                         let intents = PoolReducer.reduce(state: &state, event: .taskUpdated(task), nowSecs: nowSecs)
-                        XCTAssertTrue(intents.isEmpty, "Task updates must not emit notifications at seed=\(seed) step=\(step)")
+                        check(intents.isEmpty, "Task updates must not emit notifications at seed=\(seed) step=\(step)")
                         verifyTaskInvariants(tasks: state.tasks, seed: seed, step: step)
                     }
 
@@ -199,7 +233,7 @@ final class SeededDSTTests: XCTestCase {
                     for _ in 0..<burstCount {
                         let taskId = "task-\(rng.nextInt(upperBound: 120))"
                         let intents = PoolReducer.reduce(state: &state, event: .taskRemoved(taskId: taskId), nowSecs: nowSecs)
-                        XCTAssertTrue(intents.isEmpty, "Task removals must not emit notifications at seed=\(seed) step=\(step)")
+                        check(intents.isEmpty, "Task removals must not emit notifications at seed=\(seed) step=\(step)")
                         verifyTaskInvariants(tasks: state.tasks, seed: seed, step: step)
                     }
 
@@ -211,7 +245,7 @@ final class SeededDSTTests: XCTestCase {
         }
     }
 
-    private func verifyNotificationInvariants(
+    private mutating func verifyNotificationInvariants(
         intents: [NotificationIntent],
         hadInitialSnapshotBefore: Bool,
         nowSecs: UInt64,
@@ -221,7 +255,7 @@ final class SeededDSTTests: XCTestCase {
         step: Int
     ) {
         if !hadInitialSnapshotBefore {
-            XCTAssertTrue(
+            check(
                 intents.isEmpty,
                 "Invariant 1 violated: emitted notification before initial snapshot at seed=\(seed) step=\(step)"
             )
@@ -233,22 +267,21 @@ final class SeededDSTTests: XCTestCase {
             let requiredCooldown = NotificationPolicy.cooldownSecs(for: intent.category)
 
             if let last = oracleLastEmit[key] {
-                XCTAssertGreaterThanOrEqual(
-                    nowSecs,
-                    last,
+                check(
+                    nowSecs >= last,
                     "Clock regression at seed=\(seed) step=\(step)"
                 )
-                XCTAssertGreaterThanOrEqual(
-                    nowSecs - last,
-                    requiredCooldown,
+                if nowSecs < last { continue }
+                check(
+                    nowSecs - last >= requiredCooldown,
                     "Invariant 2 violated: cooldown for (\(intent.category), \(intent.accountId)) violated at seed=\(seed) step=\(step) (delta=\(nowSecs - last) < \(requiredCooldown))"
                 )
             }
             oracleLastEmit[key] = nowSecs
 
             if intent.category == NotificationPolicy.handoffCommittedCategory {
-                XCTAssertFalse(
-                    oracleSeenHandoffIds.contains(intent.identifier),
+                check(
+                    !oracleSeenHandoffIds.contains(intent.identifier),
                     "Duplicate handoff notification \(intent.identifier) at seed=\(seed) step=\(step)"
                 )
                 oracleSeenHandoffIds.insert(intent.identifier)
@@ -256,37 +289,37 @@ final class SeededDSTTests: XCTestCase {
         }
     }
 
-    private func verifyTaskInvariants(tasks: [TaskRecord], seed: UInt64, step: Int) {
-        XCTAssertLessThanOrEqual(
-            tasks.count,
-            PoolState.maxTrackedTasks,
+    private mutating func verifyTaskInvariants(tasks: [TaskRecord], seed: UInt64, step: Int) {
+        check(
+            tasks.count <= PoolState.maxTrackedTasks,
             "Task cap exceeded at seed=\(seed) step=\(step)"
         )
-        let ids = Set(tasks.map(\.id))
-        XCTAssertEqual(ids.count, tasks.count, "Duplicate task IDs at seed=\(seed) step=\(step)")
-
+        // Collect IDs while checking the order. Only the previous row's
+        // sort keys need to survive each iteration.
+        var ids = Set<String>(minimumCapacity: tasks.count)
         var seenInactive = false
-        for i in 0..<tasks.count {
-            let current = tasks[i]
-            if !current.state.isActive {
+        var previous: (active: Bool, updatedAtSecs: UInt64)?
+        for task in tasks {
+            ids.insert(task.id)
+            let active = task.state.isActive
+            if !active {
                 seenInactive = true
             } else {
-                XCTAssertFalse(
-                    seenInactive,
+                check(
+                    !seenInactive,
                     "Active task appeared after inactive task at seed=\(seed) step=\(step)"
                 )
             }
-            if i > 0 {
-                let prev = tasks[i - 1]
-                if prev.state.isActive == current.state.isActive {
-                    XCTAssertGreaterThanOrEqual(
-                        prev.updatedAtSecs,
-                        current.updatedAtSecs,
-                        "Tasks not sorted by updatedAtSecs descending at seed=\(seed) step=\(step)"
-                    )
-                }
+            let updatedAtSecs = task.updatedAtSecs
+            if let previous, previous.active == active {
+                check(
+                    previous.updatedAtSecs >= updatedAtSecs,
+                    "Tasks not sorted by updatedAtSecs descending at seed=\(seed) step=\(step)"
+                )
             }
+            previous = (active, updatedAtSecs)
         }
+        check(ids.count == tasks.count, "Duplicate task IDs at seed=\(seed) step=\(step)")
     }
 
     private func makeRandomSnapshot(rng: inout SeededRNG, generatedAt: UInt64) -> PoolSnapshot {

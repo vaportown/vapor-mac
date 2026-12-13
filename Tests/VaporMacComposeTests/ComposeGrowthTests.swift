@@ -3,6 +3,11 @@
 
 import Foundation
 import XCTest
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
 @testable import VaporMacCore
 
 /// Styling, projecting, and editing are linear in the text's length: four times the text takes
@@ -14,25 +19,26 @@ final class ComposeGrowthTests: XCTestCase {
         "[", "*a ", "`` ` ", "![x](att:a1)", "- item\n  - nested\n", "_*", "[a](", "a\r\n",
     ]
 
-    /// Times `work` on `prepare()` of `text`; only `work` is timed.
-    private func time<T>(_ text: String, _ prepare: (String) -> T, _ work: (inout T) -> Void) -> Double {
-        var value = prepare(text)
-        let start = DispatchTime.now().uptimeNanoseconds
-        work(&value)
-        return Double(DispatchTime.now().uptimeNanoseconds - start) / 1_000_000
+    /// These operations are synchronous. Measure the work this thread does as
+    /// input grows. ComposePerformanceTests measures elapsed keystroke latency.
+    private func threadMilliseconds() -> Double {
+        var time = timespec()
+        let status = clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time)
+        XCTAssertEqual(status, 0)
+        return Double(time.tv_sec) * 1_000 + Double(time.tv_nsec) / 1_000_000
     }
 
-    /// Times `work` on each shape at 5,000 and 20,000 characters, each the fastest of two runs,
-    /// taken in turn (small, large, small, large) so a busy stretch of the runner slows both.
-    ///
-    /// Linear growth is 4 times and quadratic 16; a shape passes below 8 times. Below 5 ms the
-    /// larger run passes: a quadratic scan of 20,000 characters cannot finish in that time.
-    ///
-    /// A loaded runner can stall one run by more than the small run takes (a macOS runner once
-    /// read 2.8 and 25.6 ms for a shape that reads 4.0 times on Linux). So a shape over the
-    /// limit is measured again, up to four attempts, and fails only when every attempt is over
-    /// it. A stall is rare and lands in a different run each time; a quadratic path is over the
-    /// limit on every attempt. Retries cost time only when a shape is over the limit.
+    private func time<T>(_ text: String, _ prepare: (String) -> T, _ work: (inout T) -> Void) -> Double {
+        var value = prepare(text)
+        let start = threadMilliseconds()
+        work(&value)
+        return threadMilliseconds() - start
+    }
+
+    /// Interleave two samples per size and compare the fastest. A fourfold
+    /// increase in text takes four times the work for a linear scan and sixteen
+    /// for a quadratic one. Keep the eightfold limit, a 5 ms floor for short
+    /// samples, and up to four attempts for noisy shapes.
     private func checkGrowth(_ what: String, file: StaticString = #filePath, line: UInt = #line,
                              _ work: @escaping (String) -> Void) {
         checkGrowth(what, file: file, line: line, prepare: { $0 }, work: { work($0) })
@@ -55,7 +61,7 @@ final class ComposeGrowthTests: XCTestCase {
                 readings.append((smallTime, largeTime))
                 if largeTime < max(smallTime * 8, 5) { break }
             }
-            let shown = readings.map { String(format: "%.1f and %.1f ms (%.1f times)", $0.small, $0.large, $0.large / $0.small) }
+            let shown = readings.map { String(format: "%.1f and %.1f ms of CPU time (%.1f times)", $0.small, $0.large, $0.large / $0.small) }
             print("compose: \(what) \(shape.prefix(8).debugDescription), 5,000 and 20,000 characters: "
                   + shown.joined(separator: "; then "))
             let passed = readings.contains { $0.large < max($0.small * 8, 5) }

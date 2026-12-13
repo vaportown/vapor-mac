@@ -11,6 +11,7 @@ from pathlib import Path
 import subprocess
 import time
 import uuid
+import wave
 
 ROOT = Path(__file__).resolve().parents[1]
 SESSION = {"version": 1, "issuer": "https://vapor.town", "audience": "vapor.sessions.paired.v1",
@@ -44,6 +45,10 @@ def stage(device):
     for name, value in [("Vapor-Sessions-Fixture", SESSION), ("Vapor-Conversation-Layout", LAYOUT)]:
         with (directory / (name + ".json")).open("x", encoding="utf-8") as file:
             json.dump(value, file)
+    # A minute of silence keeps native controls active across a trip to the Home Screen.
+    with (directory / "Vapor-Audio-Preview.wav").open("xb") as stream, wave.open(stream, "wb") as audio:
+        audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+        audio.writeframes(bytes(60 * 8000 * 2))
 
 
 def main():
@@ -63,6 +68,7 @@ def main():
              "-project", "VaporIOS.xcodeproj", "-scheme", "VaporIOS", "-configuration", "Debug",
              "-destination", f"platform=iOS Simulator,id={device}", "-derivedDataPath", str(ROOT / "dist/ios-Debug"),
              "-only-testing:VaporIOSUITests/ReviewedSessionsTests/testOwnedFilesPickLayoutThenRestoreAfterReentry",
+             "-only-testing:VaporIOSUITests/ReviewedSessionsTests/testPreviewAudioInBackgroundWithoutChangingPrompt",
              *result, "ARCHS=arm64", "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=NO"],
             cwd=ROOT / "ios", env={**os.environ, "TEST_RUNNER_VAPOR_REVIEWED_FILES": "1"}, check=True)
     finally:

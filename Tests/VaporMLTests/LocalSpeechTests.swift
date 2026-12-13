@@ -13,6 +13,14 @@ private struct SilentTranscriber: TranscriberBackend {
     func transcribe(samples16kHz: [Float], isPartial: Bool) async throws -> String { "" }
 }
 
+private struct FailedTranscriber: TranscriberBackend {
+    let modelId = "failure-test"
+    let attribution: String? = nil
+    func transcribe(samples16kHz: [Float], isPartial: Bool) async throws -> String {
+        throw CocoaError(.fileReadCorruptFile)
+    }
+}
+
 private struct PreviewTranscriber: TranscriberBackend {
     let modelId = "preview-test"
     let attribution: String? = nil
@@ -30,6 +38,7 @@ private actor DelayedSpeechConsumer: TranscriberBackend {
     nonisolated let attribution: String? = nil
     private var paused = true
     private var waiting: CheckedContinuation<Void, Never>?
+    var isWaiting: Bool { waiting != nil }
     private(set) var frames: [Int] = []
 
     func resume() {
@@ -65,6 +74,70 @@ final class LocalSpeechTests: XCTestCase, @unchecked Sendable {
         let bounded = delayed.take(closing: true)
         XCTAssertTrue(bounded.overran)
         XCTAssertEqual(bounded.chunks, [[1, 2]])
+    }
+
+    @MainActor
+    func testLowInputHintDistinguishesQuietActivityFromPausesAndClearsOnRecovery() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = RealtimeDictationEngine(backend: SilentTranscriber(), recoveryDirectoryURL: dir)
+        try engine.beginSyntheticSession()
+        await engine.ingestSamples([Float](repeating: 0, count: 32_000))
+        await engine.refreshPreviewNow()
+        XCTAssertFalse(engine.lowInputLevel)
+        await engine.finishRecording()
+
+        try engine.beginSyntheticSession()
+        let quiet: [Float] = (0..<16_000).map { $0.isMultiple(of: 160) ? 0.003 : 0.0005 }
+        await engine.ingestSamples(quiet)
+        await engine.refreshPreviewNow()
+        XCTAssertFalse(engine.lowInputLevel)
+        await engine.ingestSamples(quiet)
+        await engine.refreshPreviewNow()
+        XCTAssertTrue(engine.lowInputLevel)
+        await engine.ingestSamples([Float](repeating: 0.1, count: 4_800))
+        await engine.refreshPreviewNow()
+        XCTAssertFalse(engine.lowInputLevel)
+        await engine.finishRecording()
+    }
+
+    @MainActor
+    func testLiveOverrunEndsTheInputOnceAndPreservesTheCapturedPrefix() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let engine = RealtimeDictationEngine(backend: SilentTranscriber(), recoveryDirectoryURL: dir)
+        try engine.beginSyntheticSession()
+        let input = MicrophoneDelivery(capacity: 2)
+        engine.captureStarted(input)
+        var losses = 0
+        engine.onCaptureLost = { losses += 1 }
+        XCTAssertTrue(input.offer([0.2, 0.1]))
+        XCTAssertFalse(input.offer([0.4]))
+        engine.drainMicrophone(input, closing: false)
+        XCTAssertFalse(engine.isCapturingAudio)
+        XCTAssertEqual(losses, 1)
+        XCTAssertEqual(engine.framesAwaitingRecognition, 2)
+        XCTAssertNotNil(engine.lastError)
+        engine.drainMicrophone(input, closing: false)
+        let file = try XCTUnwrap(engine.activeRecoveryFileURL)
+        XCTAssertNil(engine.interruptedRecordingURL)
+        await engine.finishRecording()
+        XCTAssertEqual(engine.interruptedRecordingURL, file)
+        XCTAssertEqual(losses, 1)
+        XCTAssertEqual(try AVAudioFile(forReading: file).length, 2)
+
+        // A delayed callback from the lost input must not stop a subsequent take.
+        try engine.beginSyntheticSession()
+        let replacement = MicrophoneDelivery(capacity: 2)
+        engine.captureStarted(replacement)
+        engine.drainMicrophone(input, closing: false)
+        XCTAssertTrue(engine.isCapturingAudio)
+        XCTAssertNil(engine.lastError)
+        XCTAssertTrue(replacement.offer([0.2, 0.1]))
+        XCTAssertFalse(replacement.offer([0.1]))
+        await engine.finishRecording()
+        XCTAssertNotNil(engine.lastError)
+        XCTAssertEqual(losses, 1)
     }
 
     func testLocalServiceReportsQualityForTheExactPreviewAndAcceptsLegacyReplies() async throws {
@@ -163,6 +236,84 @@ final class LocalSpeechTests: XCTestCase, @unchecked Sendable {
     }
 
     @MainActor
+    func testRecoveryWaitsForTheDraftToConfirmDelivery() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let engine = RealtimeDictationEngine(backend: PreviewTranscriber(previewIsFinalQuality: false),
+                                             recoveryDirectoryURL: directory)
+        try engine.beginSyntheticSession()
+        let file = try XCTUnwrap(engine.activeRecoveryFileURL)
+        XCTAssertNil(engine.pendingDeliveryID)
+        XCTAssertNil(engine.undeliveredRecordingURL)
+        await engine.ingestSamples(Array(repeating: 0.25, count: 1_600))
+        let words = await engine.finishRecording(keepRecoveryFile: true)
+        XCTAssertEqual(words, "fresh final")
+        let id = try XCTUnwrap(engine.pendingDeliveryID)
+        XCTAssertEqual(engine.undeliveredRecordingURL, file)
+        XCTAssertNil(engine.interruptedRecordingURL)
+        XCTAssertEqual(try AVAudioFile(forReading: file).length, 1_600)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertFalse(engine.acknowledgeDelivery(UUID()))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertTrue(engine.acknowledgeDelivery(id))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        XCTAssertNil(engine.pendingDeliveryID)
+        XCTAssertNil(engine.undeliveredRecordingURL)
+        XCTAssertNil(engine.activeRecoveryFileURL)
+        XCTAssertFalse(engine.acknowledgeDelivery(id))
+    }
+
+    @MainActor
+    func testLateDeliveryCannotRemoveAnotherRecordingOrAReplacedFile() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let engine = RealtimeDictationEngine(backend: SilentTranscriber(), recoveryDirectoryURL: directory)
+        try engine.beginSyntheticSession()
+        await engine.ingestSamples([0.25])
+        await engine.finishRecording(keepRecoveryFile: true)
+        let first = try XCTUnwrap(engine.activeRecoveryFileURL)
+        let oldID = try XCTUnwrap(engine.pendingDeliveryID)
+        // The first draft could not be saved. A later receipt must not clear the next take.
+        try engine.beginSyntheticSession()
+        XCTAssertNil(engine.pendingDeliveryID)
+        XCTAssertNil(engine.undeliveredRecordingURL)
+        XCTAssertFalse(engine.acknowledgeDelivery(oldID))
+        await engine.ingestSamples([0.5])
+        await engine.finishRecording(keepRecoveryFile: true)
+        let second = try XCTUnwrap(engine.activeRecoveryFileURL)
+        let id = try XCTUnwrap(engine.pendingDeliveryID)
+        XCTAssertNotEqual(oldID, id)
+        XCTAssertFalse(engine.acknowledgeDelivery(oldID))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
+        XCTAssertEqual(engine.undeliveredRecordingURL, second)
+        let replacement = Data("another file".utf8)
+        try replacement.write(to: second, options: .atomic)
+        XCTAssertNil(engine.undeliveredRecordingURL)
+        XCTAssertFalse(engine.acknowledgeDelivery(id))
+        XCTAssertEqual(try Data(contentsOf: second), replacement)
+    }
+
+    @MainActor
+    func testFailedRecognitionCannotAcknowledgeADraft() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let engine = RealtimeDictationEngine(backend: FailedTranscriber(), recoveryDirectoryURL: directory)
+        try engine.beginSyntheticSession()
+        let file = try XCTUnwrap(engine.activeRecoveryFileURL)
+        await engine.ingestSamples(Array(repeating: 0.25, count: 1_600))
+        await engine.finishRecording(keepRecoveryFile: true)
+        XCTAssertNotNil(engine.lastError)
+        XCTAssertNil(engine.pendingDeliveryID)
+        XCTAssertNil(engine.undeliveredRecordingURL)
+        XCTAssertFalse(engine.acknowledgeDelivery(UUID()))
+        XCTAssertEqual(try AVAudioFile(forReading: file).length, 1_600)
+        XCTAssertEqual(engine.interruptedRecordingURL, file)
+        try Data("replacement".utf8).write(to: file, options: .atomic)
+        XCTAssertNil(engine.interruptedRecordingURL)
+    }
+
+    @MainActor
     func testExpiredSpeechFinalizationKeepsAudioAndDropsLateAndQueuedTranscripts() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -172,17 +323,38 @@ final class LocalSpeechTests: XCTestCase, @unchecked Sendable {
         let audio = Array(repeating: Float(0.25), count: 2 * 6 * 16_000)
         await engine.ingestSamples(audio)
         let recovery = try XCTUnwrap(engine.activeRecoveryFileURL)
-        let finishing = Task { await engine.finishRecording() }
+        var updates: [String] = []
+        engine.onTranscriptUpdate = { text, _ in updates.append(text) }
+        let finishing = Task { await engine.finishRecording(keepRecoveryFile: true) }
         while !engine.isFinishing { await Task.yield() }
+        while !(await consumer.isWaiting) { await Task.yield() }
         engine.interruptFinalization()
-        await consumer.resume()
+        engine.interruptFinalization()
+        // The UI must be able to finish the draft and offer the closed file even
+        // when the recognizer ignores cancellation and has not returned.
+        XCTAssertEqual(updates, [""])
+        XCTAssertNil(engine.pendingDeliveryID)
+        XCTAssertNil(engine.undeliveredRecordingURL)
+        XCTAssertEqual(engine.interruptedRecordingURL, recovery)
+        XCTAssertEqual(try AVAudioFile(forReading: recovery).length, Int64(audio.count))
         let result = await finishing.value
         XCTAssertEqual(result, "")
+        XCTAssertTrue(engine.isFinishing)
+        XCTAssertThrowsError(try engine.beginSyntheticSession())
+        await consumer.resume()
+        while engine.isFinishing { await Task.yield() }
+        XCTAssertFalse(engine.isFinishing)
+        let decoded = await consumer.frames
+        XCTAssertEqual(decoded, [6 * 16_000])
+        XCTAssertEqual(updates, [""])
+        XCTAssertNil(engine.pendingDeliveryID)
         XCTAssertNotNil(engine.lastError)
         XCTAssertEqual(engine.framesAwaitingRecognition, audio.count)
         XCTAssertTrue(FileManager.default.fileExists(atPath: recovery.path))
+        XCTAssertEqual(engine.interruptedRecordingURL, recovery)
 
         try engine.beginSyntheticSession()
+        XCTAssertNil(engine.interruptedRecordingURL)
         await engine.ingestSamples(Array(audio.prefix(1_600)))
         var processed = 0
         engine.onFinalizationProgress = { done, total in

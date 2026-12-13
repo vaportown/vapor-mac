@@ -98,7 +98,7 @@ struct IOSAvailabilitySettings: View {
                     Text("Motion access is off in iOS Settings.").font(IOSType.meta).padding(14)
                 }
             }
-            Text("While Vapor is open, quiet hides ordinary banners and sounds. Questions stay in Sessions. Use iOS Focus for background alerts. Shortcuts can set a quiet hour when a Focus starts or a Bluetooth device connects.")
+            Text("While Vapor is open, quiet silences session taps and hides ordinary banners and sounds. Questions stay in Sessions. Use iOS Focus for background alerts. Shortcuts can set a quiet hour when a Focus starts or a Bluetooth device connects.")
                 .font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted).padding(14)
         }
     }

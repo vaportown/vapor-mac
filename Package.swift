@@ -15,8 +15,8 @@ var nativeFrameworks: [Target] = []
 // SwiftPM caches manifest evaluation without tracking files read by the manifest.
 nativeFrameworks = [
     .binaryTarget(name: "CVaporAppCore",
-                  url: "https://github.com/vaportown/vapor/releases/download/v0.7.22/VaporAppCore.xcframework.zip",
-                  checksum: "0813e2f0e09dbcbe3fd7f7ca32d3ccdede42e81ab7b2400efcb1c79370b1bc8e"),
+                  url: "https://github.com/vaportown/vapor/releases/download/v0.7.26/VaporAppCore.xcframework.zip",
+                  checksum: "3084f43a322d4145f0934c2d32695f52de620615bee29153335d5f8705727c76"),
     // The SDK includes its qualified SQLite engine. A separate system link can claim its symbols first.
     .target(name: "VaporCoreBindings", dependencies: ["CVaporAppCore"])
 ]
@@ -51,7 +51,7 @@ var targets: [Target] = nativeFrameworks + [
 
 #if os(macOS)
 dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", exact: "2.6.4"))
-dependencies.append(.package(url: "https://github.com/vaportown/vapor-ui", exact: "0.1.3"))
+dependencies.append(.package(url: "https://github.com/vaportown/vapor-ui", exact: "0.1.11"))
 dependencies.append(.package(url: "https://github.com/FluidInference/FluidAudio.git", revision: "e396cf780c4abf8e395087467c0585d3b0d17f68", traits: []))
 dependencies.append(.package(url: "https://github.com/ml-explore/mlx-swift-lm", revision: "d8d2de27f4d5e8b90e28e1759af4489021f4154f"))
 dependencies.append(.package(url: "https://github.com/ml-explore/mlx-swift", .upToNextMinor(from: "0.33.0")))

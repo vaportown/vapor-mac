@@ -43,6 +43,19 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertThrowsError(try decode(#"{"status":"future","embedded":0}"#))
     }
 
+    func testLocalHistoryHasStableRowKeysWhenTwoHostsReturnTheSameSessionID() {
+        var a = row("same", "First")
+        var b = row("same", "Second")
+        a.hostId = "caf\u{e9}"
+        b.hostId = "cafe\u{301}"
+        let filter = ComposerHistoryFilter()
+        let first = filter.available(on: [a, b], limit: 25).items
+        let moved = filter.available(on: [b, a], limit: 25).items
+        XCTAssertEqual(first, moved)
+        XCTAssertEqual(Set(first.map(\.id)), [a.hostIdentity, b.hostIdentity])
+        XCTAssertEqual(first.map(\.sessionID), ["same", "same"])
+    }
+
     func testRecentUsesSubmissionTimeAndRespectsCombinedFilters() {
         var filter = ComposerHistoryFilter()
         let records = [row("a","Mix the new track",started: 5), row("b","Tune the piano",started: 10),

@@ -55,23 +55,20 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         (window?.firstResponder as? NSTextView)?.isEditable == true
     }
 
-    /// Whether a Session menu command has something to act on right now. The menu's key
-    /// equivalents are tried before a text field sees the key, so a command that is not
-    /// valid must say so or it would take Command-Delete and Command-R from the field.
+    /// Keep Command-Delete available to text fields when editing.
     func canPerform(_ command: SessionCommand) -> Bool {
-        guard isKey, !model.showsSessionTable, model.pane == .sessions, let task = model.selectedTask(store) else { return false }
+        guard isKey, model.pane == .sessions, let task = model.selectedTask(store) else { return false }
         switch command {
         case .open: return SessionActions.canOpenInRex(task)
-        case .rename: return model.renamingTaskId == nil
         case .archive: return !isEditingText
         case .pin: return !isEditingText && !model.showsArchive
         }
     }
 
-    enum SessionCommand { case open, rename, archive, pin }
+    enum SessionCommand { case open, archive, pin }
 
     /// Cell size and the archive switch act on the grid, not on a field being typed in.
-    var canChangeGrid: Bool { isKey && !model.showsSessionTable && !isEditingText }
+    var canChangeGrid: Bool { isKey && !model.sessionsCovered && !isEditingText }
 
     var isVisible: Bool { window?.isVisible == true }
     var isKey: Bool { window?.isKeyWindow == true }
@@ -82,31 +79,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     func show(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
         let window = self.window ?? makeWindow()
         self.window = window
-        if pane != nil || taskId != nil { model.showsSessionTable = false }
-
-        if let taskId, store.visiblePendingDispatches.contains(where: { $0.id == taskId }) {
-            // A queued or failed prompt from the menu bar list opens on its own panel.
-            model.filter = ""
-            model.selectPending(taskId, pushCompactDetail: true)
-        } else if let taskId {
-            model.filter = ""
-            model.select(taskId, store: store, reveal: true, pushCompactDetail: true)
-            if store.pendingRename == taskId, let task = model.selectedTask(store) {
-                model.beginRename(task, store: store)
-            }
-            store.pendingRename = nil
-        } else if let pane {
-            switch pane {
-            case .mission(let key): model.selectMission(key)
-            case .newSession: model.showNewSession(store: store)
-            case .pool: model.showPool()
-            case .forum: model.showForum()
-            case .settings: model.showSettings()
-            case .sessions:
-                model.compactShowsDetail = false
-                model.pane = .sessions
-            }
-        }
+        model.navigate(pane: pane, selecting: taskId, store: store)
 
         if managesActivationPolicy, NSApp.activationPolicy() != .regular {
             NSApp.setActivationPolicy(.regular)
@@ -178,9 +151,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private func settleInitialFocus(in window: NSWindow) {
         DispatchQueue.main.async { [weak self, weak window] in
             guard let self, let window, window.isVisible else { return }
-            let showsComposer = self.model.pane == .newSession
-                || (self.model.pane == .sessions && self.store.state.filteredTasks.isEmpty && !self.model.gridHasMissions(self.store))
-            if showsComposer, self.store.isConnected {
+            if self.paneKind == .newSession, self.store.isConnected {
                 self.store.promptFocusRequest &+= 1
             } else if window.firstResponder is NSTextView {
                 window.makeFirstResponder(nil)
@@ -304,7 +275,6 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         model.forgetWindowTableSelections()
         removeKeyMonitor()
         overlayCoordinator.dismiss()
-        model.cancelRename()
         store.isMainWindowOpen = false
         store.recordPanelEvent("main_window_closed", detail: "")
         // The close may have come from this app's own menu (Command-W), which must not
@@ -365,6 +335,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         if event.keyCode == MainWindowKeys.escapeKey, store.speechEscape() {
             return nil
         }
+        if model.pendingNavigation != nil {
+            if event.keyCode == MainWindowKeys.escapeKey { model.pendingNavigation = nil; return nil }
+            return event
+        }
         // The Mission workspace owns its menus and text editing while it covers Sessions.
         if model.showsMissions { return event }
         if model.showsSessionTable {
@@ -397,9 +371,11 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                 pane: paneKind,
                 isTyping: textView?.isEditable == true,
                 isFilterFocused: model.isFilterFocused,
-                isRenaming: model.renamingTaskId != nil,
                 isComposerFocused: window.firstResponder is VaporComposerTextView,
-                hasSelection: model.selectedTask(store) != nil
+                hasSelection: model.selectedTask(store) != nil,
+                hasPendingSelection: model.pendingSelection.map { id in
+                    model.drawnPending(store).contains { $0.id == id }
+                } ?? false
             )
         )
         guard let intent else { return event }
@@ -407,12 +383,12 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         return nil
     }
 
-    private var paneKind: MainWindowKeys.Pane {
+    var paneKind: MainWindowKeys.Pane {
         switch model.pane {
         case .mission: return .mission
         case .sessions:
-            // With no sessions the sessions pane shows the composer.
-            return store.state.filteredTasks.isEmpty && !model.gridHasMissions(store) ? .newSession : .sessions
+            if model.isFilterFocused { return .sessions }
+            return model.showsInitialComposer(store, compact: model.compactLayout) ? .newSession : .sessions
         case .newSession: return .newSession
         case .pool: return .pool
         case .forum: return .forum
@@ -423,15 +399,13 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     private func perform(_ intent: MainWindowKeys.Intent, in window: NSWindow) {
         switch intent {
         case .newSession:
-            model.showNewSession(store: store)
+            model.navigate(pane: .newSession, store: store)
         case .focusFilter:
-            model.focusFilter()
+            model.request(.filter, store: store)
         case .showSettings:
-            model.showSettings()
+            model.navigate(pane: .settings, store: store)
         case .showSessions:
-            model.cancelRename()
-            model.compactShowsDetail = false
-            model.pane = .sessions
+            model.navigate(pane: .sessions, store: store)
         case .moveSelectionAcross(let delta):
             model.moveSelection(by: delta, store: store, across: true)
         case .moveCell(let direction):
@@ -449,15 +423,15 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                 model.togglePin(task, store: store)
             }
         case .toggleArchive:
-            model.toggleArchive()
+            model.request(.archive, store: store)
         case .changeDensity(let delta):
             model.density = model.density.stepped(delta)
         case .showForum:
-            model.showForum()
+            model.navigate(pane: .forum, store: store)
         case .showPool:
-            model.showPool()
+            model.navigate(pane: .pool, store: store)
         case .showExtensions:
-            model.showSettings(.extensions)
+            model.request(.settings(.extensions), store: store)
         case .openSessionMenu:
             if let task = model.selectedTask(store) {
                 model.compactShowsDetail = false
@@ -468,19 +442,14 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .moveSelection(let delta):
             model.moveSelection(by: delta, store: store)
         case .focusPanel:
-            model.openPanelNow()
             window.makeFirstResponder(nil)
-            model.panelFocusRequest &+= 1
+            model.openPanelNow(focus: true)
         case .openSelected:
             guard let task = model.selectedTask(store), SessionActions.canOpenInRex(task) else {
                 NSSound.beep()
                 return
             }
             Task { await store.focusTask(task) }
-        case .renameSelected:
-            if let task = model.selectedTask(store) {
-                model.beginRename(task, store: store)
-            }
         case .archiveSelected:
             if let task = model.selectedTask(store) {
                 if model.showsArchive {
@@ -493,10 +462,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             // The spoken text goes in before the send.
             store.sendPrompt()
         case .escape:
-            if !model.handleEscape() {
+            if !model.handleEscape(store: store) {
                 // Nothing to back out of: let go of whatever field holds the keyboard.
                 window.makeFirstResponder(nil)
-            } else if window.firstResponder is NSTextView, model.renamingTaskId == nil, !model.isFilterFocused {
+            } else if window.firstResponder is NSTextView, !model.isFilterFocused {
                 window.makeFirstResponder(nil)
             }
         }
@@ -563,7 +532,6 @@ enum MainMenuBuilder {
         let session = NSMenu(title: "Session")
         let rex = session.addItem(withTitle: "Open in Rex", action: #selector(AppDelegate.menuOpenSelected(_:)), keyEquivalent: "r")
         rex.keyEquivalentModifierMask = [.command, .shift]
-        session.addItem(withTitle: "Rename…", action: #selector(AppDelegate.menuRenameSelected(_:)), keyEquivalent: "r")
         session.addItem(withTitle: "Pin or Unpin", action: #selector(AppDelegate.menuPinSelected(_:)), keyEquivalent: "p")
         session.addItem(.separator())
         let archive = session.addItem(withTitle: "Archive", action: #selector(AppDelegate.menuArchiveSelected(_:)), keyEquivalent: "\u{8}")

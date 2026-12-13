@@ -270,14 +270,18 @@ public enum SpeechInsertion {
 /// The recognizer emits cumulative confirmed segments. Each delivery adds only the
 /// previously unseen text to the draft as it is at delivery, including any edits.
 public struct ConfirmedSpeechDraft: Sendable {
-    public let id = UUID()
+    public let id: UUID
     private var committed = ""
-    public init() {}
+    public init(id: UUID = UUID()) { self.id = id }
 
     public mutating func receiving(_ cumulative: String, in draft: String) -> String {
-        guard !cumulative.isEmpty, cumulative != committed, cumulative.hasPrefix(committed) else { return draft }
+        SpeechInsertion.appended(takeNewWords(from: cumulative), to: draft)
+    }
+
+    public mutating func takeNewWords(from cumulative: String) -> String {
+        guard !cumulative.isEmpty, cumulative != committed, cumulative.hasPrefix(committed) else { return "" }
         let extra = String(cumulative.dropFirst(committed.count))
         committed = cumulative
-        return SpeechInsertion.appended(extra, to: draft)
+        return extra
     }
 }

@@ -20,6 +20,8 @@ final class InterfaceWordsTests: XCTestCase {
         // Reason strings the daemon sends and the app matches.
         "Local seat identity unavailable",
         "Duplicate provider seat",
+        // The native SDK reports the end of a connection task.
+        "connection task stopped",
         // A flight recorder detail, which names the wire field.
         "account= status=",
     ]
@@ -36,11 +38,13 @@ final class InterfaceWordsTests: XCTestCase {
     // Compiled once: the scan checks many strings.
     static let retiredPattern = try! NSRegularExpression(pattern: retired)
 
-    /// Finds the lines worth reading closely: one that holds the letters of a retired word
-    /// in any case, or one that opens or closes a multi-line literal. Every other line
-    /// holds no retired word and changes nothing about the lines after it.
-    static let worthReading = try! NSRegularExpression(
-        pattern: #"\"\"\"|account|task|seat"#, options: [.caseInsensitive])
+    // A single-line literal must have a quote before the word. In a
+    // multiline literal the opening quote may be on an earlier line.
+    // In either case, removing an interpolation can join parts of a word.
+    static let quoted = try! NSRegularExpression(
+        pattern: #"\"[^\"\r\n]*(?:account|task|seat|\\)"#, options: [.caseInsensitive])
+    static let multiline = try! NSRegularExpression(
+        pattern: #"\"\"\"|account|task|seat|\\"#, options: [.caseInsensitive])
 
     func testInterfaceTextSaysHarnessAndSession() throws {
         let root = URL(fileURLWithPath: #filePath)
@@ -107,6 +111,49 @@ final class InterfaceWordsTests: XCTestCase {
         XCTAssertFalse(Self.usesRetiredWord("No active sessions"))
     }
 
+    func testSkippingDeclarationsKeepsUnquotedLinesInsideMultilineCopy() {
+        let sample = #"""
+            let task = TaskRecord()
+            let account = source.task
+            Text("Dismiss Task")
+            let help = """
+                Read the Account
+                No SEATS available
+                \(task.id)
+                """
+            Task { view.task = await read(account) }
+            Text(#"Select an account"#)
+            """#
+        let full = Self.readableText(in: sample).filter { Self.usesRetiredWord($0.1) }
+        XCTAssertEqual(full.map(\.1), ["Dismiss Task", "Read the Account", "No SEATS available", "Select an account"])
+        XCTAssertEqual(Self.retiredUses(in: sample).map(\.0), full.map(\.0))
+        XCTAssertEqual(Self.retiredUses(in: sample).map(\.1), full.map(\.1))
+    }
+
+    func testQuotedCandidatesMatchTheFullScanWithInterpolationAndMultipleLiterals() {
+        let inline = #"""
+            let task = "Ready"; Text("Verify Seat")
+            Image(systemName: "pencil"); Button("Add ac\(suffix)count") {}
+            Text("Dismiss Ta\(id)sk"); Text("Read your seats")
+            Text("Mission updated")
+            // Text("Add seat")
+            """#
+        let block = #"""
+            let message = """
+                Verify Se\(id)at
+                Dismiss all tasks
+                """
+            """#
+        for (sample, expected) in [(inline, ["Verify Seat", "Add account", "Dismiss Task", "Read your seats"]),
+                                   (block, ["Verify Seat", "Dismiss all tasks"])] {
+            let full = Self.readableText(in: sample).filter { Self.usesRetiredWord($0.1) }
+            let fast = Self.retiredUses(in: sample)
+            XCTAssertEqual(full.map(\.1), expected)
+            XCTAssertEqual(fast.map(\.0), full.map(\.0))
+            XCTAssertEqual(fast.map(\.1), full.map(\.1))
+        }
+    }
+
     static func usesRetiredWord(_ text: String) -> Bool {
         if kept.contains(text) { return false }
         var rest = text
@@ -116,17 +163,22 @@ final class InterfaceWordsTests: XCTestCase {
 
     /// The readable text in a source file that uses a retired word, with its line number.
     /// It gives what `readableText` filtered by `usesRetiredWord` gives, and reads closely
-    /// only the lines `worthReading` finds, so a scan of every source file stays cheap.
+    /// only candidate lines, so a scan of every source file stays cheap.
     static func retiredUses(in source: String) -> [(Int, String)] {
         let whole = NSString(string: source)
         var results: [(Int, String)] = []
         var inBlock = false
         var next = 0
-        for match in worthReading.matches(in: source, range: NSRange(location: 0, length: whole.length)) {
+        let hasBlock = whole.range(of: "\"\"\"", options: .literal).location != NSNotFound
+        let candidates = hasBlock ? multiline : quoted
+        for match in candidates.matches(in: source, range: NSRange(location: 0, length: whole.length)) {
             // Several matches on one line read that line once.
             guard match.range.location >= next else { continue }
             let range = whole.lineRange(for: match.range)
             next = range.location + range.length
+            // A line of declarations can mention many session identifiers.
+            // Outside a multiline literal only a double quote can start copy.
+            if hasBlock && !inBlock && whole.range(of: "\"", options: .literal, range: range).location == NSNotFound { continue }
             let line = whole.substring(with: range).trimmingCharacters(in: .newlines)
             for text in read(line: line, inBlock: &inBlock) where usesRetiredWord(text) {
                 let number = whole.substring(to: range.location).components(separatedBy: "\n").count

@@ -1,0 +1,1 @@
+- On Mac, open an approved Fuel chart from a Sessions table. Inspect measured and unpriced passes for a time interval. On the managed host, preview a point and comment before saving them to Field.

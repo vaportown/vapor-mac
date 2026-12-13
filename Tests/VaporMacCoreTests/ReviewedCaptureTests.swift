@@ -38,6 +38,8 @@ final class ReviewedCaptureTests: XCTestCase {
         }
         let base = ["dispatch-model-selection"]
         let both = base + [ReviewedCapture.feature]
+        XCTAssertThrowsError(try ReviewedCapture.route(.init(), host: "caf\u{e9}",
+            features: .init(version: nil, features: both, host: "cafe\u{301}"), needsFile: true))
         XCTAssertThrowsError(try route("other", both))
         XCTAssertThrowsError(try route("desk", base))
         XCTAssertThrowsError(try route("desk", [ReviewedCapture.feature]))

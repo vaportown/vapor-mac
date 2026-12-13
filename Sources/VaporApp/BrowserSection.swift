@@ -22,14 +22,8 @@ struct BrowserSection: View {
             switch store.browserStatus {
             case .notInstalled:
                 VaporSectionHeader("Vapor Browser") {
-                    Button {
-                        store.refreshBrowserStatus()
-                    } label: {
-                        VaporGlyphIcon(glyph: .refresh, size: 13.5)
-                    }
-                    .buttonStyle(VaporToolButtonStyle())
-                    .help("Recheck Vapor Browser")
-                    .accessibilityLabel("Recheck Vapor Browser")
+                    VaporActionLabel(.refresh, at: .compactToolbar, target: "Vapor Browser status")
+                        .toolButton(iconSize: 13.5) { store.refreshBrowserStatus() }
                 }
                 .padding(.horizontal, VaporTheme.horizontalMargin)
 
@@ -68,10 +62,10 @@ struct BrowserSection: View {
                 .padding(.horizontal, VaporTheme.horizontalMargin)
 
                 HStack(spacing: 8) {
-                    Button("Start Daemon") {
+                    Button("Start Vapor Browser") {
                         Task { await store.startBrowserDaemon() }
                     }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                    .buttonStyle(VaporActionButtonStyle(variant: store.showsSetup ? .secondary : .inverted, compact: true))
                     .disabled(store.isBusy)
                     .accessibilityIdentifier("vapor.browser.start")
 
@@ -92,7 +86,7 @@ struct BrowserSection: View {
                             .foregroundStyle(VaporTheme.inkSubtle)
 
                         if tabs.count > 1 {
-                            Button("Close All") {
+                            Button("Close all tabs") {
                                 Task { await store.closeAllBrowserTabs() }
                             }
                             .buttonStyle(.plain)

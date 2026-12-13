@@ -69,7 +69,10 @@ private struct IOSOwnerWindow: View {
 
     private var acceptsInput: Bool {
         #if DEBUG && targetEnvironment(simulator)
-        if store.isPreview, let scenario = IOSPreviewScenario.current, [.sessionRowActions, .sessionArchive, .missionPassFuel, .forumInlinePanel, .forumWorkflow].contains(scenario) { return true }
+        if store.isPreview, let scenario = IOSPreviewScenario.current,
+           [.sessionRowActions, .sessionArchive, .missionPassFuel, .forumInlinePanel, .forumWorkflow, .transcriptDocument].contains(scenario) {
+            return true
+        }
         #endif
         return !store.isPreview
     }
@@ -124,8 +127,10 @@ private struct IOSOwnerWindow: View {
             }
             #endif
         }
+        .vaporPhoneAvailability(scenePhase: scenePhase, signedIn: store.isSignedIn, preview: store.isPreview) {
+            PhoneAvailability.shared.monitor($0)
+        }
         .onChange(of: scenePhase) { _, newPhase in
-            if !store.isPreview { PhoneAvailability.shared.monitor(newPhase == .active && store.isSignedIn) }
             switch newPhase {
             case .active:
                 if store.isSignedIn && !store.isPreview { IOSPlaceMonitor.shared.reconcile() }

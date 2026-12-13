@@ -5,7 +5,7 @@
 # Real iOS screens on a fresh owned simulator, headless via simctl.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT_DIR="${RA_WALK_DIR:-$ROOT_DIR/dist/ios-journey}"
+OUT_DIR="${VLINT_WALK_DIR:-$ROOT_DIR/dist/ios-journey}"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
 mkdir -p "$OUT_DIR"
@@ -86,6 +86,9 @@ if [[ "${1:-}" == "share" ]]; then
     python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR"
     exit 0
 fi
+# The first-use slide-to-type sheet can cover a visible keyboard accessory.
+# Mark it seen on this disposable simulator before the first editor appears.
+xcrun simctl spawn "$TASK_DEVICE" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 xcrun simctl install "$TASK_DEVICE" "$APP_PATH"
 APP_DATA="$(xcrun simctl get_app_container "$TASK_DEVICE" "$BUNDLE_ID" data)"
 CHECKPOINT="$APP_DATA/Documents/preview-checkpoint.json"
@@ -101,9 +104,15 @@ PYSEED
 for pair in \
     'onboarding:01-ios-onboarding' \
     'tasks:02-ios-multi-host-tasks' \
+    'no-macs:02a-ios-no-macs' \
+    'offline-mac:02b-ios-offline-mac' \
+    'empty-sessions:02c-ios-empty-sessions' \
+    'empty-pool:03a-ios-empty-pool' \
     'session-detail:07-ios-session-detail' \
+    'terminal-detail:07a-ios-terminal-detail' \
     'voice-composer:08-ios-voice-composer' \
     'composer-keyboard:09-ios-composer-keyboard' \
+    'transcript-document:09a-ios-transcript-document' \
     'offline-forum-edit:10-ios-offline-forum-edit' \
     'offline-forum-reopened:11-ios-offline-forum-reopened' \
     'mission-detail:12-ios-mission-detail' \

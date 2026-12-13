@@ -13,7 +13,10 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         didSet {
             if let pendingToken { store?.handleAPNsDeviceToken(pendingToken) }
             if let pendingError { store?.handlePushRegistrationError(pendingError) }
-            if let pendingRoute { store?.handlePushRoute(pendingRoute) }
+            if let store, let pendingRoute {
+                self.pendingRoute = nil
+                store.handlePushRoute(pendingRoute)
+            }
         }
     }
     func leaveWorkspace() {
@@ -79,11 +82,13 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
+        let waiting = ForegroundSessionHaptics.WaitingPush(notification.request.content.userInfo)
         let level = notification.request.content.interruptionLevel
         let urgent = level == .critical || level == .timeSensitive
-        return await MainActor.run {
+        return await MainActor.run { [weak self] in
             if IOSReviewedSessions.isSelected { return [] }
             if PhoneAvailability.shared.quiet(urgent: urgent) { return [.list, .badge] }
+            if let waiting, self?.store?.alreadyShown(waiting) == true { return [.badge] }
             return [.banner, .sound, .badge]
         }
     }
@@ -102,9 +107,12 @@ final class PushNotificationDelegate: NSObject, UIApplicationDelegate, UNUserNot
         guard let data = try? JSONSerialization.data(withJSONObject: response.notification.request.content.userInfo),
               let route = try? JSONDecoder().decode(PushRoute.self, from: data) else { return }
         await MainActor.run { [weak self] in
-            guard !IOSReviewedSessions.isSelected else { return }
-            self?.pendingRoute = route
-            self?.store?.handlePushRoute(route)
+            guard let self, !IOSReviewedSessions.isSelected else { return }
+            if let store = self.store {
+                store.handlePushRoute(route)
+            } else {
+                self.pendingRoute = route
+            }
         }
     }
 }

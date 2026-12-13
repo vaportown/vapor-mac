@@ -1,10 +1,10 @@
 {
-  "archive_sha256": "0813e2f0e09dbcbe3fd7f7ca32d3ccdede42e81ab7b2400efcb1c79370b1bc8e",
-  "source_commit": "6260fabe8d4afd1d621e71e18d50fdcd3a426689",
+  "archive_sha256": "3084f43a322d4145f0934c2d32695f52de620615bee29153335d5f8705727c76",
+  "source_commit": "09db94e0789918f3ec8a590cc4b1fea22b7579b6",
   "sources": {
-    "VaporAppCore-NOTICES.txt": "2872119bab11c3a66f303fbea3e81e913afd194843bad49fe42f2ccbfe0cf8f6",
+    "VaporAppCore-NOTICES.txt": "772f1a5c7da7ee4f1ce1b2cbaedc9b7d16213a0c3acccde9de3cea1fa27aba30",
     "VaporSurfaceTokens.swift": "8b0bb7d5f994b54347266e23764e0c53d7e31deb7b0aadc6cdffa6932ab8e0c5",
-    "vapor_app_core.swift": "5f73cc1f4859b2ad8a01de44beecd0773052fae76021ed5e822d6ac05a7f335b"
+    "vapor_app_core.swift": "c1724058fb772b9256471506eededd66bf3ceab3c0b13a5df12d369f9fe270e5"
   },
-  "tag": "v0.7.22"
+  "tag": "v0.7.26"
 }

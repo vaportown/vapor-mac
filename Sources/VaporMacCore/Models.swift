@@ -5,8 +5,8 @@ import Foundation
 
 /// Build and distribution metadata for Vapor for macOS.
 public enum VaporMacVersion {
-    public static let current = "0.14.25"
-    public static let buildNumber = "68"
+    public static let current = "0.14.28"
+    public static let buildNumber = "71"
     public static let sparklePublicKey = "q3Sn8WkrC5wZWxnaTYiCt/EMw2ioJXjHJ+vm21jgf2Q="
 }
 
@@ -375,7 +375,11 @@ public struct AccountRecord: Codable, Equatable, Hashable, Identifiable, Sendabl
     public let provider: ProviderKind
     public let pinnedHost: String?
     public var hostId: String?
-    public var hostIdentity: String { "\(hostId ?? pinnedHost ?? ""):\(id)" }
+    public var hostIdentity: String { SessionIdentity.key(host: hostId ?? pinnedHost ?? "", id: id) }
+
+    func matches(account: String, on host: String?) -> Bool {
+        SessionIdentity.same(id, account) && (host == nil || SessionIdentity.same(hostId ?? pinnedHost, host))
+    }
     public let configDir: String?
     public var readiness: AccountReadiness
     public var usage: UsageSnapshot?
@@ -1043,11 +1047,37 @@ extension TaskOrigin: Codable {
     }
 }
 
-// spec[ref sync.compat.released-apps]
+/// Relay identifiers are opaque UTF-8. Swift strings can compare equal despite
+/// different bytes, and either part of a row key may contain a colon.
+/// spec[impl sync.compat.released-apps+2]
+public enum SessionIdentity {
+    public static func same(_ lhs: String?, _ rhs: String?) -> Bool {
+        switch (lhs, rhs) {
+        case let (a?, b?): a.utf8.elementsEqual(b.utf8)
+        case (nil, nil): true
+        default: false
+        }
+    }
+
+    /// Keep ordinary keys, including local IDs, stable. Reserve % for encoded
+    /// components. Base64 contains neither the prefix nor the separator.
+    public static func component(_ value: String) -> String {
+        if value.utf8.allSatisfy({ $0 < 128 && $0 != 37 && $0 != 58 }) { return value }
+        return "%" + Data(value.utf8).base64EncodedString()
+    }
+
+    static func key(host: String?, id: String) -> String {
+        guard let host else { return component(id) }
+        return component(host) + ":" + component(id)
+    }
+}
+
+// spec[ref sync.compat.released-apps+2]
 public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// Task IDs are only unique per Mac (`task-<secs>-<counter>`); with Cloud Relay the
     /// same ID can arrive from two Macs. Lists, updates and notifications key on this.
-    public var hostIdentity: String { hostId.map { "\($0):\(id)" } ?? id }
+    public var hostIdentity: String { SessionIdentity.key(host: hostId, id: id) }
+    var legacyHostIdentity: String { hostId.map { "\($0):\(id)" } ?? id }
 
     public let id: String
     public let prompt: String
@@ -1074,17 +1104,9 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let attention: TaskAttention?
     /// Absent for dispatched tasks (the wire default).
     public let origin: TaskOrigin?
-    /// True when a person named the session, so the automatic name no longer replaces it.
-    /// Daemons before 0.5 never send it.
-    public let titlePinned: Bool?
     /// Open entity facets bag (`Map<Namespace, JSONValue>`) populated by malleable plugins (e.g. `session-art`).
     /// Omitted on the wire when empty so v1 golden fixtures remain byte-for-byte compatible.
     public var facets: [String: JSONValue]
-
-    /// A person chose this session's name.
-    public var hasPinnedTitle: Bool {
-        titlePinned == true
-    }
 
     /// Content-addressed `sha256` icon digest written by `@vapor/bonsai-namer` (`facets["session-art"]`), if present.
     public var sessionArtIconSha256: String? {
@@ -1135,7 +1157,7 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         case model
         case attention
         case origin
-        case titlePinned = "title_pinned"
+        case legacyPinnedTitle = "title_pinned"
         case facets
     }
 
@@ -1161,7 +1183,6 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         model: String? = nil,
         attention: TaskAttention? = nil,
         origin: TaskOrigin? = nil,
-        titlePinned: Bool? = nil,
         facets: [String: JSONValue] = [:]
     ) {
         self.id = id
@@ -1185,7 +1206,6 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.model = model
         self.attention = attention
         self.origin = origin
-        self.titlePinned = titlePinned
         self.facets = facets
     }
 
@@ -1193,7 +1213,10 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         prompt = try container.decode(String.self, forKey: .prompt)
-        title = try container.decode(String.self, forKey: .title)
+        // spec[impl session.title.automatic]
+        // Old hosts can send a manual name. Fall back to the session prompt.
+        let manual = try container.decodeIfPresent(Bool.self, forKey: .legacyPinnedTitle)
+        title = manual == true ? "" : try container.decode(String.self, forKey: .title)
         provider = try container.decode(ProviderKind.self, forKey: .provider)
         cwd = try container.decode(String.self, forKey: .cwd)
         project = try container.decode(String.self, forKey: .project)
@@ -1212,7 +1235,6 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         model = try container.decodeIfPresent(String.self, forKey: .model)
         attention = try container.decodeIfPresent(TaskAttention.self, forKey: .attention)
         origin = try container.decodeIfPresent(TaskOrigin.self, forKey: .origin)
-        titlePinned = try container.decodeIfPresent(Bool.self, forKey: .titlePinned)
         facets = try container.decodeIfPresent([String: JSONValue].self, forKey: .facets) ?? [:]
     }
 
@@ -1239,7 +1261,6 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         try container.encodeIfPresent(model, forKey: .model)
         try container.encodeIfPresent(attention, forKey: .attention)
         try container.encodeIfPresent(origin, forKey: .origin)
-        try container.encodeIfPresent(titlePinned, forKey: .titlePinned)
         if !facets.isEmpty {
             try container.encode(facets, forKey: .facets)
         }
@@ -1248,29 +1269,6 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
 
 /// Canonical cross-surface alias for `TaskRecord`.
 public typealias VaporTask = TaskRecord
-
-/// Request payload for `POST /v1/tasks/{id}/rename`. A `nil` title hands the name back to
-/// the automatic namer; it is sent as an explicit `null`.
-public struct RenameTaskRequest: Codable, Equatable, Sendable {
-    public let title: String?
-
-    public init(title: String?) {
-        self.title = title
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case title
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        if let title {
-            try container.encode(title, forKey: .title)
-        } else {
-            try container.encodeNil(forKey: .title)
-        }
-    }
-}
 
 /// One extension the daemon has loaded (`GET /v1/plugins`).
 public struct PluginInfo: Codable, Equatable, Hashable, Identifiable, Sendable {
@@ -1513,7 +1511,7 @@ public enum PoolEvent: Equatable, Hashable, Sendable {
         transcriptPath: String?,
         durationSecs: UInt64
     )
-    case limitHit(sessionId: String, accountId: String, provider: ProviderKind, reason: String)
+    case limitHit(sessionId: String, accountId: String, provider: ProviderKind, reason: String, resolvedByReset: Bool = false)
     case handoffCommitted(HandoffReceipt)
     case resetEligible(accountId: String, provider: ProviderKind, claimUrl: String?)
     case taskUpdated(TaskRecord)
@@ -1557,6 +1555,7 @@ extension PoolEvent: Codable {
         case transcriptPath = "transcript_path"
         case durationSecs = "duration_secs"
         case reason
+        case resolvedByReset = "resolved_by_reset"
         case claimUrl = "claim_url"
         case taskId = "task_id"
     }
@@ -1616,7 +1615,8 @@ extension PoolEvent: Codable {
             let accountId = try container.decode(String.self, forKey: .accountId)
             let provider = try container.decode(ProviderKind.self, forKey: .provider)
             let reason = try container.decode(String.self, forKey: .reason)
-            self = .limitHit(sessionId: sessionId, accountId: accountId, provider: provider, reason: reason)
+            let resolved = try container.decodeIfPresent(Bool.self, forKey: .resolvedByReset) ?? false
+            self = .limitHit(sessionId: sessionId, accountId: accountId, provider: provider, reason: reason, resolvedByReset: resolved)
         case "handoff_committed":
             self = .handoffCommitted(try HandoffReceipt(from: decoder))
         case "reset_eligible":
@@ -1670,11 +1670,12 @@ extension PoolEvent: Codable {
             try container.encode(exitCode, forKey: .exitCode)
             try container.encode(transcriptPath, forKey: .transcriptPath)
             try container.encode(durationSecs, forKey: .durationSecs)
-        case .limitHit(let sessionId, let accountId, let provider, let reason):
+        case .limitHit(let sessionId, let accountId, let provider, let reason, let resolved):
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(accountId, forKey: .accountId)
             try container.encode(provider, forKey: .provider)
             try container.encode(reason, forKey: .reason)
+            if resolved { try container.encode(true, forKey: .resolvedByReset) }
         case .handoffCommitted(let receipt):
             try receipt.encode(to: encoder)
         case .resetEligible(let accountId, let provider, let claimUrl):
@@ -1802,6 +1803,7 @@ public struct HostSummary: Codable, Equatable, Hashable, Identifiable, Sendable 
     public let activeTasks: Int
 
     public var id: String { hostId }
+    public var identityKey: String { SessionIdentity.component(hostId) }
 
     enum CodingKeys: String, CodingKey {
         case hostId = "host_id"
@@ -1831,6 +1833,8 @@ public struct HostSummary: Codable, Equatable, Hashable, Identifiable, Sendable 
 
 /// Billing and subscription status returned by `GET https://vapor.town/api/billing/status`.
 public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
+    /// The browser signs in independently. Never put a device token in a web link.
+    public static let portalURL = URL(string: "https://vapor.town/account")!
     public let email: String?
     public let plan: String
     public let active: Bool
@@ -1909,7 +1913,7 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
 
     /// The upgrade button before billing status loads, or when vapor.town cannot be reached.
     public static let fallbackUpgradeTitle = "Upgrade to Vapor Pro"
-    public static let upgradePitch = "Vapor Pro unlocks Cloud Relay & iOS push alerts."
+    public static let upgradePitch = "Vapor Pro syncs your Macs and sends alerts to your iPhone."
 
     public static func upgradeTitle(for status: CloudBillingStatus?) -> String {
         status?.upgradeTitle ?? fallbackUpgradeTitle

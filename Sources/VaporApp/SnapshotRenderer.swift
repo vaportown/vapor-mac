@@ -35,7 +35,7 @@ enum SnapshotRenderer {
                 )
                 return AnyView(makeRoot(store: store))
             }),
-            ("02-home-with-active-tasks.png", {
+            ("02-home-with-active-sessions.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
                     page: .pool,
@@ -44,7 +44,7 @@ enum SnapshotRenderer {
                 )
                 return AnyView(makeRoot(store: store))
             }),
-            ("04-add-account.png", {
+            ("04-add-harness.png", {
                 let store = makeStore(
                     nowSecs: baseNow,
                     page: .addAccount,
@@ -183,6 +183,16 @@ enum SnapshotRenderer {
                 store.state.accounts = []
                 return AnyView(makeRoot(store: store))
             }),
+            ("11a-first-harness-setup.png", {
+                let store = MarketingRenderer.makeStore(nowSecs: baseNow, accounts: [], tasks: [], browserTabs: [])
+                store.isInlineAddExpanded = true
+                return AnyView(makeRoot(store: store))
+            }),
+            ("11b-first-harness-hidden.png", {
+                let store = MarketingRenderer.makeStore(nowSecs: baseNow, accounts: [], tasks: [], browserTabs: [])
+                store.isSetupHidden = true
+                return AnyView(makeRoot(store: store))
+            }),
             ("52-onboarding-update-daemon.png", {
                 let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [], daemonVersion: "0.6.4")
                 store.state.accounts = []
@@ -198,7 +208,7 @@ enum SnapshotRenderer {
                 store.showNotice(
                     VaporNotice(
                         tone: .warning,
-                        message: "Sign in to Claude in the Vapor Reset window, then retry.",
+                        message: PoolStore.resetSignInMessage,
                         primaryAction: VaporNoticeAction(label: "Open Sign-In") {},
                         secondaryAction: VaporNoticeAction(label: "Retry") {}
                     )
@@ -250,7 +260,7 @@ enum SnapshotRenderer {
                 store.isInlineAddExpanded = true
                 return AnyView(makeRoot(store: store))
             }),
-            ("16-active-tasks-model-tiers.png", {
+            ("16-active-sessions-model-tiers.png", {
                 let tierTasks = [
                     TaskRecord(
                         id: "tier-heavy-claude",
@@ -378,7 +388,7 @@ enum SnapshotRenderer {
             ("26-composer-fourteen-images.png", {
                 AnyView(makeRoot(store: pastedImagesStore(count: 14, nowSecs: baseNow)))
             }),
-            ("23-account-hover-cards.png", {
+            ("23-harness-hover-cards.png", {
                 AnyView(VStack(alignment: .leading, spacing: 10) {
                     ForEach(sampleAccounts(nowSecs: baseNow), id: \.id) { account in
                         AccountHoverCard(account: account, title: account.label, plan: nil, now: baseNow)
@@ -543,14 +553,18 @@ enum SnapshotRenderer {
             return "\(inContent ? "content" : "chrome"):\(type(of: view))"
         }
         let mid = model.titlebarHeight / 2
+        // The project chip occupies the right strip. Probe the sidebar spacer
+        // between the window buttons and Archived, then the field below Missions.
+        let sidebarSpacer = model.windowButtonsInset + 64
+        let filterCenter = model.titlebarHeight + 39
         let lines = [
             "titlebar_height=\(model.titlebarHeight)",
             "window_buttons_inset=\(model.windowButtonsInset)",
             "frame=\(Int(bounds.width))x\(Int(bounds.height))",
             "hit_new_session=\(hit(size.width / 2 - 60, fromTop: mid))",
             "hit_title=\(hit(size.width / 2 + 80, fromTop: mid))",
-            "hit_empty_strip=\(hit(size.width / 2 + 330, fromTop: mid))",
-            "hit_filter=\(hit(120, fromTop: model.titlebarHeight + 14))",
+            "hit_empty_strip=\(hit(sidebarSpacer, fromTop: mid))",
+            "hit_filter=\(hit(120, fromTop: filterCenter))",
         ]
         let textURL = dirURL.appendingPathComponent("42-main-window-chrome.txt")
         try lines.joined(separator: "\n").appending("\n").write(to: textURL, atomically: true, encoding: .utf8)
@@ -603,14 +617,37 @@ enum SnapshotRenderer {
                 rexBlock: "blk-31",
                 accountId: "claude:work",
                 state: .working,
-                headline: "Editing Sources/VaporMacCore/PoolReducer.swift",
+                headline: "Editing files",
                 createdAtSecs: nowSecs - 1_260,
                 updatedAtSecs: nowSecs - 14,
                 tier: .frontier,
-                model: "claude-opus-4-6",
-                titlePinned: true
+                model: "claude-opus-4-6"
             ),
         ]
+    }
+
+    static func chapterExample() -> WindowSpec {
+        let size = NSSize(width: 440, height: 500)
+        return ("session-chapters-expanded.png", size, {
+            // Render the production list in the expanded state. All prose is synthetic.
+            let projection = #"""
+            {"host_id":"demo","task_id":"demo-task","trail_session_id":"demo-trail","source":"supplied_digests",
+             "chapters":[{"first_turn":1,"last_turn":2,"title":"Baseline samples","summary":"Compared the two baseline samples.",
+                         "turns":[{"exchange_id":"e1","turn":1,"summary":"Measured the first sample."},
+                                  {"exchange_id":"e2","turn":2,"summary":"Repeated the measurement."}]},
+                        {"first_turn":3,"last_turn":3,"title":"Release checks","summary":"The release uses a signed archive. Its checksum needs to match the published package."}],
+             "latest_turn":{"exchange_id":"e3","turn":3,"summary":"Verified the package checksum."},"pending_from":4,
+             "pending_turn":{"turn":4,"exchange_id":"e4","request":"Check the signature too.","response":"The signature matches the release key."}}
+            """#
+            guard let page = try? JSONDecoder().decode(SessionChapters.self, from: Data(projection.utf8)) else {
+                preconditionFailure("Invalid chapter snapshot")
+            }
+            // Supply the same finite width as the session reader. A zero-width
+            // size probe can wrap every character and enlarge the offscreen window.
+            return AnyView(SessionChapterList(result: page, expanded: .constant(1), preview: page.pendingTurn)
+                .padding(18).frame(width: size.width, height: size.height, alignment: .topLeading)
+                .foregroundStyle(VaporTheme.ink).background(VaporTheme.fieldBg).preferredColorScheme(.dark))
+        })
     }
 
     private static func mainWindowSpecs(baseNow: UInt64) -> [WindowSpec] {
@@ -651,6 +688,15 @@ enum SnapshotRenderer {
                 return makeMainWindow(store: s) { model, _ in
                     model.pane = .newSession
                 }
+            }),
+            ("33a-main-transcripts.png", size, {
+                let s = store(mainWindowTasks(nowSecs: baseNow))
+                s.expandedPrompt = true
+                s.dispatchPrompt = "Write the release notes from these two recordings.\n\n"
+                s.currentDraft.appendSpeech("We tested the reconnect flow on the train. The prompt stayed in the editor through both tunnels.", id: UUID())
+                s.dispatchPrompt += "\n\nInclude the fix from design review.\n\n"
+                s.currentDraft.appendSpeech("Move the recording controls above the keyboard so the stop button stays in reach.", id: UUID())
+                return makeMainWindow(store: s) { model, _ in model.pane = .newSession }
             }),
             ("34-main-empty.png", size, {
                 makeMainWindow(store: store([]))
@@ -777,23 +823,7 @@ enum SnapshotRenderer {
                 return AnyView(VaporSessionHistoryView(hosts: [], hostID: nil, requiresHost: false, load: { _, _, _ in page }, close: {})
                     .preferredColorScheme(.dark))
             }),
-            ("session-chapters-expanded.png", NSSize(width: 400, height: 360), {
-                // Render the production list in the expanded state. All prose is synthetic.
-                let projection = #"""
-                {"host_id":"demo","task_id":"demo-task","trail_session_id":"demo-trail","source":"supplied_digests",
-                 "chapters":[{"first_turn":1,"last_turn":2,"summary":"Compared the two baseline samples.",
-                             "turns":[{"exchange_id":"e1","turn":1,"summary":"Measured the first sample."},
-                                      {"exchange_id":"e2","turn":2,"summary":"Repeated the measurement."}]},
-                            {"first_turn":3,"last_turn":3,"summary":"Started checking the release."}],
-                 "latest_turn":{"exchange_id":"e3","turn":3,"summary":"Verified the package checksum."},"pending_from":4}
-                """#
-                guard let page = try? JSONDecoder().decode(SessionChapters.self, from: Data(projection.utf8)) else {
-                    preconditionFailure("Invalid chapter snapshot")
-                }
-                return AnyView(SessionChapterList(result: page, expanded: .constant(1))
-                    .padding(18).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .foregroundStyle(VaporTheme.ink).background(VaporTheme.fieldBg).preferredColorScheme(.dark))
-            }),
+            chapterExample(),
             ("composer-prompt-history.png", NSSize(width: 410, height: 470), {
                 let records = [
                     ("mix", "studio", "Find the room microphone track from the rehearsal and compare its timing with the close microphone."),
@@ -848,15 +878,78 @@ enum SnapshotRenderer {
                 let link = "https://vapor.town/workflows/review-a-change?rev=\(revision)#step-summarize"
                 return AnyView(PublicWorkflowView(link: link))
             }),
-            ("41-main-rename.png", size, {
+            ("41-main-summary.png", size, {
                 let s = store(mainWindowTasks(nowSecs: baseNow))
+                installChapterExamples(in: s)
                 return makeMainWindow(store: s) { model, _ in
                     if let task = s.state.tasks.first(where: { $0.id == "task-long" }) {
-                        model.beginRename(task, store: s)
+                        model.select(task.hostIdentity, store: s, reveal: true)
                     }
                 }
             }),
-        ] + gridSpecs(baseNow: baseNow) + dispatchSpecs(baseNow: baseNow)
+        ] + gridSpecs(baseNow: baseNow) + dispatchSpecs(baseNow: baseNow) + healthSpecs(baseNow: baseNow)
+    }
+
+    /// Render the public controls and the draft editor from synthetic output.
+    /// No disclosure starts a CLI process during a replay.
+    private static func healthSpecs(baseNow: UInt64) -> [WindowSpec] {
+        func localStore() -> PoolStore {
+            let store = makeStore(nowSecs: baseNow, page: .pool, tasks: sampleNeedsYouTasks(nowSecs: baseNow),
+                                  mode: .local(.defaultLocal))
+            store.daemonFeatures = DaemonFeatures(version: "fixture", features: [], host: "demo")
+            return store
+        }
+
+        func handoff(_ store: PoolStore, _ model: MainWindowModel, target: LocalHealthContext.Target) -> LocalHealthHandoff {
+            guard let task = store.state.tasks.first, let scope = store.sessionHealth(task), scope.targets.contains(target) else {
+                preconditionFailure("Invalid Health session")
+            }
+            return LocalHealthComposer(store: store, model: model).handoff(scope, target: target)
+        }
+
+        func scene(_ name: String, size: NSSize, target: LocalHealthContext.Target = .mac,
+                   details: Bool = false, draft: Bool = false, occupied: Bool = false, off: Bool = false) -> WindowSpec {
+            ("health-\(name).png", size, {
+                var data = LocalHealthExample.data
+                if off {
+                    let json = String(decoding: data, as: UTF8.self)
+                    data = Data(json.replacingOccurrences(of: "\"enabled\": true", with: "\"enabled\": false").utf8)
+                }
+                guard let report = try? LocalHealthReport.read(data), report.development.enabled != off else {
+                    preconditionFailure("Invalid synthetic Health report")
+                }
+                let store = localStore()
+                if occupied { store.dispatchPrompt = "Finish another change." }
+                return AnyView(VStack(alignment: .leading, spacing: 12) {
+                    Text("Health · \(target.label)").font(VaporFont.bold(14))
+                    LocalHealthContent(report: report, target: target, details: details,
+                                       draft: .constant(draft ? report.draft(for: target) : nil),
+                                       handoff: handoff(store, MainWindowModel(defaults: nil), target: target),
+                                       changeCapture: target == .mac ? { _ in } : nil, refresh: {})
+                }
+                .padding(18).frame(width: size.width, height: size.height, alignment: .topLeading)
+                .foregroundStyle(VaporTheme.ink).background(VaporTheme.panelBg).preferredColorScheme(.dark))
+            })
+        }
+        return [
+            scene("setup", size: NSSize(width: 386, height: 255), off: true),
+            scene("session", size: NSSize(width: 352, height: 335), target: .session("s1")),
+            scene("timings", size: NSSize(width: 630, height: 735), details: true),
+            scene("draft", size: NSSize(width: 352, height: 655), target: .session("s1"), draft: true),
+            scene("occupied", size: NSSize(width: 390, height: 712), target: .session("s1"), draft: true, occupied: true),
+            ("health-composer.png", MainWindowMetrics.defaultSize, {
+                let store = localStore()
+                let target = LocalHealthContext.Target.session("s1")
+                return makeMainWindow(store: store) { model, _ in
+                    let action = handoff(store, model, target: target)
+                    guard let report = try? LocalHealthReport.read(LocalHealthExample.data),
+                          let draft = report.draft(for: target), action.open(draft),
+                          store.dispatchPrompt == draft, store.pendingDispatches.isEmpty else {
+                        preconditionFailure("Health needs an unsent draft")
+                    }
+                }
+            })
+        ]
     }
 
     static func makeRoot(
@@ -1002,7 +1095,7 @@ enum SnapshotRenderer {
         let store = PoolStore(environment: environment, allowConnections: false,
             storeCloudToken: { _ in }, linkCloudHost: { _, _ in }, clearCloudToken: {}, unlinkCloudHost: { _, _ in },
             findBrowserExecutable: { nil }, startBrowserService: { _ in }, installBrowser: {}, connectionModeOverride: mode,
-            marksURL: nil)
+            locateRex: { URL(fileURLWithPath: "/Applications/Rex.app") }, marksURL: nil)
         store.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(nowSecs)))
         store.nowSecs = nowSecs
         store.page = page
@@ -1290,7 +1383,6 @@ enum SnapshotRenderer {
                 id: "antigravity:local",
                 label: "Antigravity (local)",
                 provider: .antigravity,
-                pinnedHost: "HRANESS1",
                 configDir: "/home/dev/.gemini/antigravity-cli",
                 readiness: .ready,
                 usage: UsageSnapshot(

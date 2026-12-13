@@ -22,6 +22,7 @@ public struct SessionHistoryCursor: Codable, Equatable, Hashable, Sendable {
 /// The archive can project large records without opening unbounded prompt or facet data.
 public struct SessionHistoryRow: Codable, Equatable, Identifiable, Sendable {
     public let id: String
+    public var identityKey: String { SessionIdentity.component(id) }
     public let updatedAtSecs: UInt64
     public let title: String
     public let project: String
@@ -78,8 +79,8 @@ public struct SessionHistoryScope: Hashable {
     public init(client: VaporClient, hostID: String?, hosts: [HostSummary]) {
         connection = client.mode
         endpoint = client.cloudBaseURL
-        self.hostID = hostID
-        self.hosts = hosts.map(\.hostId).sorted()
+        self.hostID = hostID.map(SessionIdentity.component)
+        self.hosts = hosts.map(\.identityKey).sorted()
     }
 }
 

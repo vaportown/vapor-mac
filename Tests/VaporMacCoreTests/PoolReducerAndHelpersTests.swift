@@ -607,6 +607,9 @@ final class PoolReducerAndHelpersTests: XCTestCase {
         XCTAssertTrue(script.hasPrefix("#!/bin/zsh -l\n"))
         XCTAssertTrue(script.contains("trap 'rm -f \"$0\"' EXIT"))
         XCTAssertTrue(script.contains(LocalBrowserDiscovery.installCommand))
+        let version = LocalBrowserDiscovery.pinnedVersion
+        XCTAssertTrue(script.contains("vaportown/vapor-browser/v\(version)/scripts/install.sh"))
+        XCTAssertTrue(script.contains("--version \(version) --vapor-plugin"))
     }
 
     func testBundledHelpersDiscoveryAndPluginManifest() {

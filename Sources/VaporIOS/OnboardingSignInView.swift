@@ -115,6 +115,7 @@ struct OnboardingSignInView: View {
                         .buttonStyle(IOSButtonStyle(variant: .primary, fill: true))
                         .disabled(store.isSigningIn)
                         .padding(.horizontal, 24)
+                        IOSAccountPortalLink(store: store, inSettings: false)
                     }
                 }
 

@@ -6,12 +6,28 @@ import Foundation
 public enum SessionArchiveAction: String, Codable, Sendable { case archive, stop }
 public enum SessionArchiveOutcome: String, Codable, Sendable { case working, closed, stopRequested = "stop_requested" }
 
+extension SessionIdentity {
+    /// Wrapper IDs can survive a change of native conversation. The whole
+    /// facet must match, including the bytes of its opaque identifiers.
+    package struct Native: Hashable, Sendable {
+        private let facet: JSONValue?
+
+        package init(_ task: TaskRecord) { facet = task.facets["vapor.native_session"] }
+
+        package static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.facet == rhs.facet &&
+            same(lhs.facet?["id"]?.stringValue, rhs.facet?["id"]?.stringValue) &&
+            same(lhs.facet?["account_id"]?.stringValue, rhs.facet?["account_id"]?.stringValue)
+        }
+    }
+}
+
 public extension TaskRecord {
     /// The host may update state while a sheet is open, or another session may take its place.
     func hasSameArchiveBinding(as other: TaskRecord) -> Bool {
         hostIdentity == other.hostIdentity && createdAtSecs == other.createdAtSecs &&
-        sessionId == other.sessionId && pid == other.pid && rexSession == other.rexSession &&
-        rexWindow == other.rexWindow && rexBlock == other.rexBlock
+        SessionIdentity.same(sessionId, other.sessionId) && pid == other.pid && SessionIdentity.same(rexSession, other.rexSession) &&
+        SessionIdentity.same(rexWindow, other.rexWindow) && SessionIdentity.same(rexBlock, other.rexBlock)
     }
 }
 
