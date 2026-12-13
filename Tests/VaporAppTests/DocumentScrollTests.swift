@@ -128,6 +128,32 @@ final class DocumentScrollTests: XCTestCase {
         XCTAssertNil(VaporScrollThumb.frame(in: bounds, knob: .zero))
     }
 
+    func testDeferredRevealUsesTheViewportAfterAResize() async throws {
+        _ = NSApplication.shared
+        for height: CGFloat in [120, 320] {
+            let controller = VaporScrollController()
+            func rows(_ length: CGFloat) -> some View {
+                VaporSmoothScrollView(controller: controller) { Color.clear.frame(height: length) }
+            }
+            let frame = NSRect(x: 0, y: 0, width: 360, height: 220)
+            let host = NSHostingView(rootView: rows(124))
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = host
+            await settle(host)
+            let view = try XCTUnwrap(viewport(host))
+            XCTAssertEqual(view.contentView.bounds.height, 220, accuracy: 1)
+            host.rootView = rows(1_800)
+            controller.reveal(top: 1_200, bottom: 1_244)
+            window.setContentSize(NSSize(width: 360, height: height))
+            await settle(host)
+            XCTAssertEqual(view.contentView.bounds.height, height, accuracy: 1)
+            XCTAssertEqual(view.contentView.bounds.maxY, 1_244, accuracy: 1)
+        }
+    }
+
     func testKeyboardRevealCanReachAnAppendedRowInTheSameUpdate() async throws {
         _ = NSApplication.shared
         let controller = VaporScrollController()

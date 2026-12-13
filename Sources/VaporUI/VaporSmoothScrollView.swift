@@ -233,7 +233,7 @@ open class VaporOverlayScrollView: NSScrollView {
 
 @MainActor
 private protocol VaporDocumentLayout: AnyObject {
-    var pendingReveal: (target: CGFloat, origin: CGPoint)? { get set }
+    var pendingReveal: (bottom: CGFloat, origin: CGPoint)? { get set }
 }
 
 final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, VaporDocumentLayout {
@@ -243,7 +243,8 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
     // height. Moving the clip bounds and resizing vertically cannot.
     private var measuredWidth: CGFloat?
     private(set) var documentMeasurements = 0
-    fileprivate var pendingReveal: (target: CGFloat, origin: CGPoint)? {
+    private var revealScheduled = false
+    fileprivate var pendingReveal: (bottom: CGFloat, origin: CGPoint)? {
         didSet { if pendingReveal != nil { invalidateDocumentSize() } }
     }
     private var lastScrollResetToken: Int = 0
@@ -294,11 +295,22 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
     override func layout() {
         super.layout()
         syncDocumentFrame()
+        guard pendingReveal != nil, measuredWidth != nil, !revealScheduled else { return }
+        // AppKit can size the document and then resize the clip in separate
+        // layout passes in this turn. Apply only the most recent request.
+        revealScheduled = true
+        Task { @MainActor [weak self] in self?.finishReveal() }
+    }
+
+    private func finishReveal() {
+        revealScheduled = false
         guard let pendingReveal, measuredWidth != nil else { return }
         self.pendingReveal = nil
-        guard contentView.bounds.origin == pendingReveal.origin else { return }
-        let end = max(0, hostingView.frame.height - contentView.bounds.height)
-        contentView.scroll(to: NSPoint(x: 0, y: min(pendingReveal.target, end)))
+        // The viewport can resize between the selection and this layout.
+        let visible = contentView.bounds
+        guard visible.origin == pendingReveal.origin, pendingReveal.bottom > visible.maxY else { return }
+        let end = max(0, hostingView.frame.height - visible.height)
+        contentView.scroll(to: NSPoint(x: 0, y: min(pendingReveal.bottom - visible.height, end)))
         reflectScrolledClipView(contentView)
     }
 
@@ -509,7 +521,7 @@ public final class VaporScrollController {
             // A new row can request keyboard focus before the document's height
             // preference arrives. Fit before clamping to the new bottom.
             if bottom > (scrollView.documentView?.bounds.height ?? 0), let document {
-                document.pendingReveal = (bottom - visible.height, visible.origin)
+                document.pendingReveal = (bottom, visible.origin)
             } else {
                 scrollTo(y: bottom - visible.height, animated: false)
             }
