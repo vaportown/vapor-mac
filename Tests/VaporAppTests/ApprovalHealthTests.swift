@@ -78,6 +78,21 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
                        window.timing.filter { !["Review time", "Escalation to answer"].contains($0.label) })
     }
 
+    // spec[verify health.review.outcomes] spec[verify health.sample.evidence]
+    func testClientAcceptanceCannotOutnumberApprovedRequests() throws {
+        let sample = try report { a in
+            // Enter can be written twice even when the client accepts only one answer.
+            a["approved"] = 1
+            a["request_to_write_ms"] = ["count": 2, "p50": 21, "p95": 48]
+            a["acceptance_ms"] = ["count": 2, "p50": 5, "p95": 5]
+        }
+        for target in [LocalHealthContext.Target.mac, .session("one")] {
+            let data = try XCTUnwrap(LocalHealthReport.ApprovalTiming(sample.development.current, for: target))
+            XCTAssertFalse(data.intervals.contains { $0.label == "Client acceptance" })
+            XCTAssertTrue(data.intervals.contains(.init("Request to Enter", "21 ms median · 48 ms p95 · 2 samples")))
+        }
+    }
+
     // spec[verify health.measurement.content]
     func testUnobservedOrInconsistentTimesDoNotBecomeZero() throws {
         let sample = try report { a in
