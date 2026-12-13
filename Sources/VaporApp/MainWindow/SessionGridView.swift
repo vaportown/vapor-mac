@@ -75,12 +75,17 @@ private struct SessionGridDocument: View {
     var body: some View {
         VStack(spacing: 0) {
             if let path = store.marks.setAsidePath { setAsideNotice(path) }
-            content(layout: rows.layout, density: density, columns: columns, width: width)
+            content(layout: rows.layout)
         }
     }
 
+    private var cellSize: CGSize {
+        let gaps = CGFloat(columns - 1) * CGFloat(GridDensity.gap)
+        return CGSize(width: max(0, width - gaps) / CGFloat(columns), height: CGFloat(density.cellHeight))
+    }
+
     @ViewBuilder
-    private func content(layout: SessionGridLayout, density: GridDensity, columns: Int, width: CGFloat) -> some View {
+    private func content(layout: SessionGridLayout) -> some View {
         let grid = model.missionGrid
         let showMissions = !model.showsArchive && !source.targets.isEmpty && grid.scope == source
         let query = model.filter.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -96,24 +101,22 @@ private struct SessionGridDocument: View {
                         emptyState
                     } else if model.showsArchive {
                         section(.archived, tasks: Array(layout.archived.prefix(model.archiveShown)), total: layout.archived.count,
-                                pending: [], density: density, columns: columns, width: width)
+                                pending: [])
                     } else {
                         if showMissions {
-                            missionSection(missions, columns: columns, density: density)
+                            missionSection(missions)
                         }
                         if layout.isEmpty && pending.isEmpty && missions.isEmpty && (!showMissions || (grid.more.isEmpty && !grid.failed)) {
                             emptyState
                         }
                         if !layout.pinned.isEmpty {
-                            section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [],
-                                    density: density, columns: columns, width: width)
+                            section(.pinned, tasks: layout.pinned, total: layout.pinned.count, pending: [])
                         }
                         if !layout.sessions.isEmpty || !pending.isEmpty {
-                            section(.sessions, tasks: layout.sessions, total: layout.sessions.count, pending: pending,
-                                    density: density, columns: columns, width: width)
+                            section(.sessions, tasks: layout.sessions, total: layout.sessions.count, pending: pending)
                         }
                         if !layout.recent.isEmpty {
-                            recentSection(layout.recent, density: density, columns: columns, width: width)
+                            recentSection(layout.recent)
                         }
                     }
                 }
@@ -146,7 +149,7 @@ private struct SessionGridDocument: View {
     }
 
     /// spec[impl mission.grid.section]
-    private func missionSection(_ missions: [VaporMission], columns: Int, density: GridDensity) -> some View {
+    private func missionSection(_ missions: [VaporMission]) -> some View {
         let grid = model.missionGrid
         let actionScope = grid.dragScope
         let isLocal = !store.connectionMode.isCloudRelay
@@ -161,26 +164,13 @@ private struct SessionGridDocument: View {
             if let error = grid.placementError {
                 Text(error).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.warn)
             }
-            let column = SwiftUI.GridItem(.flexible(), spacing: CGFloat(GridDensity.gap))
-            LazyVGrid(columns: Array(repeating: column, count: columns), spacing: 6) {
+            FixedCellGrid(columns: columns, cell: cellSize, gap: CGFloat(GridDensity.gap)) {
                 ForEach(missions, id: \.gridKey) { mission in
                     let host = isLocal ? nil : store.state.uniqueHost(mission.host)?.name ?? mission.host
                     let manager = MissionGrid.manager(mission.activeRunId, on: mission.host, in: store.state.tasks, local: isLocal)
-                    VaporMissionCell(mission, host: host, density: density, selected: model.pane == .mission(mission.gridKey),
-                                     pinned: grid.isPinned(mission.gridKey), managerModel: manager?.model, needsYou: manager?.needsYou == true) {
-                        model.request(.pane(.mission(mission.gridKey)), store: store)
-                    }
-                    .draggable(MissionGridDrag(window: actionScope, subject: mission.gridKey.subject))
-                    .dropDestination(for: MissionGridDrag.self) { dragged, _ in
-                        guard let first = dragged.first else { return false }
-                        return grid.drop(first, on: mission.gridKey)
-                    }
-                    .vaporContextMenu(id: mission.gridKey.subject, coordinator: overlayCoordinator, minWidth: 170) {
-                        missionActions(mission.gridKey, scope: actionScope)
-                    }
-                    .accessibilityAction(named: grid.isPinned(mission.gridKey) ? "Unpin" : "Pin") { grid.togglePin(mission.gridKey, scope: actionScope) }
-                    .accessibilityAction(named: "Move earlier") { grid.step(mission.gridKey, by: -1, scope: actionScope) }
-                    .accessibilityAction(named: "Move later") { grid.step(mission.gridKey, by: 1, scope: actionScope) }
+                    MissionGridCell(mission: mission, host: host, density: density, managerModel: manager?.model,
+                                    needsYou: manager?.needsYou == true, scope: actionScope,
+                                    store: store, model: model, overlayCoordinator: overlayCoordinator)
                 }
             }
             if !grid.more.isEmpty {
@@ -188,17 +178,8 @@ private struct SessionGridDocument: View {
                     .buttonStyle(.plain).disabled(grid.busy)
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.grid.missions")
-    }
-
-    private func missionActions(_ key: MissionGridKey, scope: UUID) -> [VaporMenuItem] {
-        let grid = model.missionGrid
-        let pin = grid.isPinned(key)
-        let group = grid.rows.map(\.gridKey).filter { grid.isPinned($0) == pin }
-        var actions = [VaporMenuItem(id: "pin", title: pin ? "Unpin" : "Pin", glyph: .pin) { grid.togglePin(key, scope: scope) }]
-        if key != group.first { actions.append(VaporMenuItem(id: "earlier", title: "Move earlier") { grid.step(key, by: -1, scope: scope) }) }
-        if key != group.last { actions.append(VaporMenuItem(id: "later", title: "Move later") { grid.step(key, by: 1, scope: scope) }) }
-        return actions
     }
 
     private func loadMoreMissions() {
@@ -255,8 +236,7 @@ private struct SessionGridDocument: View {
     // MARK: - Sections
 
     @ViewBuilder
-    private func section(_ section: GridSection, tasks: [TaskRecord], total: Int, pending: [PendingDispatch],
-                         density: GridDensity, columns: Int, width: CGFloat) -> some View {
+    private func section(_ section: GridSection, tasks: [TaskRecord], total: Int, pending: [PendingDispatch]) -> some View {
         let shown = tasks.filter { !store.pendingDispatches.hides($0) }
         let hidden = total - tasks.count
         VStack(alignment: .leading, spacing: 6) {
@@ -278,13 +258,13 @@ private struct SessionGridDocument: View {
                 .dropDestination(for: String.self) { subjects, _ in
                     dropAtEnd(subjects, of: section, count: shown.count)
                 }
-            cells(items: pending.map(GridItem.queued) + shown.map { GridItem.task($0.hostIdentity) }, section: section, edges: .init(tasks),
-                  density: density, columns: columns, width: width)
+            cells(items: pending.map(GridItem.queued) + shown.map { GridItem.task($0.hostIdentity) },
+                  section: section, edges: .init(tasks))
         }
     }
 
     @ViewBuilder
-    private func recentSection(_ tasks: [TaskRecord], density: GridDensity, columns: Int, width: CGFloat) -> some View {
+    private func recentSection(_ tasks: [TaskRecord]) -> some View {
         // A failed session drawn as its failed prompt has no second cell here.
         let shown = tasks.prefix(model.recentShown).filter { !store.pendingDispatches.hides($0) }
         let startOfToday = store.startOfTodaySecs
@@ -308,8 +288,7 @@ private struct SessionGridDocument: View {
                         .foregroundStyle(VaporTheme.inkSubtle)
                         .padding(.top, 2)
                         .padding(.leading, 2)
-                    cells(items: group.map { GridItem.task($0.hostIdentity) }, section: .recent,
-                          density: density, columns: columns, width: width)
+                    cells(items: group.map { GridItem.task($0.hostIdentity) }, section: .recent)
                 }
             }
         }
@@ -342,10 +321,8 @@ private struct SessionGridDocument: View {
     }
 
     @ViewBuilder
-    private func cells(items: [GridItem], section: GridSection, edges: GridMenu.Edges? = nil, density: GridDensity, columns: Int, width: CGFloat) -> some View {
-        let gaps = CGFloat(columns - 1) * CGFloat(GridDensity.gap)
-        let cellWidth = (width - gaps) / CGFloat(columns)
-        let size = CGSize(width: cellWidth, height: CGFloat(density.cellHeight))
+    private func cells(items: [GridItem], section: GridSection, edges: GridMenu.Edges? = nil) -> some View {
+        let size = cellSize
         let rowCount = (items.count + max(1, columns) - 1) / max(1, columns)
         let accounts = snapshot.accounts
         let leases = snapshot.leases
@@ -487,6 +464,49 @@ struct FixedCellGrid: Layout {
             let y = bounds.minY + CGFloat(index / perRow) * (cell.height + gap)
             subview.place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(cell))
         }
+    }
+}
+
+/// A headline change only reaches a Mission when it changes what the cell shows.
+private struct MissionGridCell: View {
+    let mission: VaporMission
+    let host: String?
+    let density: GridDensity
+    let managerModel: String?
+    let needsYou: Bool
+    let scope: UUID
+    let store: PoolStore
+    let model: MainWindowModel
+    let overlayCoordinator: VaporOverlayCoordinator
+
+    var body: some View {
+        let grid = model.missionGrid
+        let key = mission.gridKey
+        VaporMissionCell(mission, host: host, density: density, selected: model.pane == .mission(key),
+                         pinned: grid.isPinned(key), managerModel: managerModel, needsYou: needsYou) {
+            model.request(.pane(.mission(key)), store: store)
+        }
+        .draggable(MissionGridDrag(window: scope, subject: key.subject))
+        .dropDestination(for: MissionGridDrag.self) { dragged, _ in
+            guard let first = dragged.first else { return false }
+            return grid.drop(first, on: key)
+        }
+        .vaporContextMenu(id: key.subject, coordinator: overlayCoordinator, minWidth: 170) {
+            missionActions(key)
+        }
+        .accessibilityAction(named: grid.isPinned(key) ? "Unpin" : "Pin") { grid.togglePin(key, scope: scope) }
+        .accessibilityAction(named: "Move earlier") { grid.step(key, by: -1, scope: scope) }
+        .accessibilityAction(named: "Move later") { grid.step(key, by: 1, scope: scope) }
+    }
+
+    private func missionActions(_ key: MissionGridKey) -> [VaporMenuItem] {
+        let grid = model.missionGrid
+        let pin = grid.isPinned(key)
+        let group = grid.rows.map(\.gridKey).filter { grid.isPinned($0) == pin }
+        var actions = [VaporMenuItem(id: "pin", title: pin ? "Unpin" : "Pin", glyph: .pin) { grid.togglePin(key, scope: scope) }]
+        if key != group.first { actions.append(VaporMenuItem(id: "earlier", title: "Move earlier") { grid.step(key, by: -1, scope: scope) }) }
+        if key != group.last { actions.append(VaporMenuItem(id: "later", title: "Move later") { grid.step(key, by: 1, scope: scope) }) }
+        return actions
     }
 }
 

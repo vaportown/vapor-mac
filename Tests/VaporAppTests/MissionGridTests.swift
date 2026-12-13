@@ -12,10 +12,10 @@ func missionPage(_ host: String, id: String, next: String? = nil) throws -> Miss
     try missionPage(host, ids: [id], next: next)
 }
 
-private func missionPage(_ host: String, ids: [String], next: String? = nil) throws -> MissionPage {
+func missionPage(_ host: String, ids: [String], next: String? = nil, running: Bool = false) throws -> MissionPage {
     let rows: [[String: Any]] = ids.map { id in [
         "id": id, "host": host, "revision": 1, "status": "active", "balance_microfuel": 12,
-        "pending_wake": false, "goals": [], "brief": [
+        "active_run_id": (running ? id : nil) as Any, "pending_wake": false, "goals": [], "brief": [
             "title": "Review " + id, "project": "fixture", "cwd": "/fixture", "instructions": "Review",
             "work_class": "routine", "daily_microfuel": 20, "capacity_microfuel": 30,
             "estimate_microfuel": 1, "wake": ["kind": "manual"]
