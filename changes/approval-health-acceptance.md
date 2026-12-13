@@ -1,0 +1,1 @@
+- Health omits the client acceptance time if a report lists more samples than approved requests.

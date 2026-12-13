@@ -157,7 +157,7 @@ struct LocalHealthReport: Decodable {
                 time("Verdict delivery", a.verdictDeliveryMs, limit: total),
                 time("Verdict to Enter", a.verdictToWriteMs, limit: total),
                 time("Request to Enter", a.requestToWriteMs, limit: total),
-                time("Client acceptance", a.acceptanceMs, limit: total),
+                time("Client acceptance", a.acceptanceMs, limit: min(a.approved, total)),
                 time("Request to withdrawal", a.withdrawnMs, limit: min(a.withdrawn, total))
             ].compactMap { $0 }
             reviewTime = time("Review time", a.reviewMs, limit: reviews)
