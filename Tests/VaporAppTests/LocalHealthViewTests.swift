@@ -191,11 +191,7 @@ final class LocalHealthViewTests: XCTestCase {
         let context = try XCTUnwrap(LocalHealthContext.installation(
             mode: .local(.defaultLocal), state: PoolState(), daemonHost: "demo"))
         let on = LocalHealthExample.data
-        var json = try XCTUnwrap(try JSONSerialization.jsonObject(with: on) as? [String: Any])
-        var development = try XCTUnwrap(json["development"] as? [String: Any])
-        development["enabled"] = false
-        json["development"] = development
-        let off = try JSONSerialization.data(withJSONObject: json)
+        let off = try DisabledHealthHistory.empty.report()
         let status = ["health", "--json"]
         let start = ["health", "development", "on"]
         let stop = ["health", "development", "off"]

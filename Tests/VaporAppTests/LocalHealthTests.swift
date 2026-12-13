@@ -6,6 +6,32 @@ import VaporMacCore
 import XCTest
 @testable import VaporApp
 
+enum DisabledHealthHistory: CaseIterable {
+    case empty, current, otherBuild, previous, comparison
+
+    func report() throws -> Data {
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: LocalHealthExample.data) as? [String: Any])
+        var development = try XCTUnwrap(root["development"] as? [String: Any])
+        func clearCounts(_ value: Any) -> Any {
+            if let object = value as? [String: Any] { return object.mapValues(clearCounts) }
+            if value is NSNumber { return 0 }
+            return value
+        }
+        var current = try XCTUnwrap(development["current"] as? [String: Any]).mapValues(clearCounts)
+        current["observations"] = self == .current ? 1 : 0
+        development["enabled"] = false
+        development["current"] = current
+        development["other_build_observations"] = self == .otherBuild ? 1 : 0
+        development["previous"] = nil
+        if self == .previous { development["previous"] = ["build": "older", "observations": 2] as [String: Any] }
+        let comparison: [String: Any] = ["metric": "switch_latency", "per_build": 2, "previous": 120, "current": 75,
+                                         "signal": "too_few", "unit": "median_ms"]
+        development["comparisons"] = self == .comparison ? [comparison] : []
+        root["development"] = development
+        return try JSONSerialization.data(withJSONObject: root)
+    }
+}
+
 final class LocalHealthTests: XCTestCase {
     // spec[verify health.delivery.outcomes] spec[verify health.sample.evidence]
     func testHealthV1DistinguishesSubmissionReceiptAndExactClientTiming() throws {
@@ -157,9 +183,57 @@ final class LocalHealthTests: XCTestCase {
 
     // spec[verify health.development.local]
     @MainActor
+    func testOnlyAnEmptyHistoryConfirmsStopAndErase() async throws {
+        let reader = LocalHealthReader()
+        for history in DisabledHealthHistory.allCases {
+            let off = try history.report()
+            await reader.read(.mac) { _ in LocalHealthExample.data }
+            var commands = [[String]]()
+            await reader.changeCapture(false) { arguments in
+                commands.append(arguments)
+                return arguments == ["health", "--json"] ? off : Data()
+            }
+            XCTAssertEqual(commands, [["health", "development", "off"], ["health", "--json"]])
+            XCTAssertFalse(reader.changing)
+            if history == .empty {
+                XCTAssertEqual(reader.report?.development.enabled, false)
+                XCTAssertFalse(reader.failed || reader.changeUnconfirmed)
+                await reader.changeCapture(true) { args in args == ["health", "--json"] ? LocalHealthExample.data : Data() }
+                XCTAssertEqual(reader.report?.development.enabled, true)
+                XCTAssertEqual(reader.report?.development.current.observations, 9)
+            } else {
+                XCTAssertTrue(reader.report == nil && reader.failed && reader.changeUnconfirmed, "\(history)")
+                await reader.changeCapture(false) { _ in XCTFail("Do not repeat a write"); return Data() }
+                await reader.read(.mac) { arguments in
+                    XCTAssertEqual(arguments, ["health", "--json"])
+                    return off
+                }
+                XCTAssertTrue(reader.report == nil && reader.failed && !reader.changeUnconfirmed, "\(history)")
+            }
+        }
+    }
+
+    // spec[verify health.development.local]
+    @MainActor
+    func testLateEraseReadbackCannotReplaceANewerEnabledReport() async throws {
+        let reader = LocalHealthReader()
+        let off = try DisabledHealthHistory.empty.report()
+        await reader.read(.mac) { _ in LocalHealthExample.data }
+        await reader.changeCapture(false) { arguments in
+            if arguments == ["health", "development", "off"] { return Data() }
+            XCTAssertEqual(arguments, ["health", "--json"])
+            await reader.read(.mac) { _ in LocalHealthExample.data }
+            return off
+        }
+        XCTAssertEqual(reader.report?.development.enabled, true)
+        XCTAssertFalse(reader.failed || reader.changeUnconfirmed || reader.changing)
+    }
+
+    // spec[verify health.development.local]
+    @MainActor
     func testCaptureChangeReadsBackTheLocalSettingOnceAndDropsStaleResults() async throws {
         let reader = LocalHealthReader()
-        let off = try fixture(enabled: false)
+        let off = try DisabledHealthHistory.empty.report()
         let on = try fixture()
         var calls = [[String]]()
         let reject: LocalHealthReader.Load = { _ in
@@ -238,7 +312,7 @@ final class LocalHealthTests: XCTestCase {
         await reader.read(.session("first")) { command in
             commands.append(command)
             // A completed read for another scope takes priority over this late reply.
-            await reader.read(.mac) { _ in try self.fixture(enabled: false) }
+            await reader.read(.mac) { _ in try DisabledHealthHistory.empty.report() }
             return report
         }
         XCTAssertEqual(reader.report?.development.enabled, false)
