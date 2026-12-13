@@ -149,6 +149,10 @@ final class SessionRenderTests: XCTestCase {
         window.update(frames: frames, clip: clip, changed: true)
         XCTAssertEqual(window.placeholder("offscreen"), 48)
         setting.enabled = true
+        // The menu has two session sections. Reactivating while one section
+        // is completely above the viewport must restore its tab targets too.
+        window.update(frames: frames, clip: .zero, changed: false)
+        XCTAssertNil(window.placeholder("offscreen"))
         window.update(frames: frames, clip: clip, changed: false)
         XCTAssertNil(window.placeholder("offscreen"))
         window.update(frames: frames, clip: clip.offsetBy(dx: 0, dy: 400), changed: false)

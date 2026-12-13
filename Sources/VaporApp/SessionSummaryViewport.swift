@@ -28,7 +28,6 @@ final class SessionRenderWindow {
     }
 
     func update(frames: [String: CGRect], clip: CGRect, changed: Bool) {
-        guard !clip.isEmpty else { return }
         // Keyboard navigation is independent of VoiceOver and Switch Control.
         // AppKit does not publish changes to this setting through KVO. Read it
         // when the window regains focus and when its visible area changes.
@@ -39,7 +38,7 @@ final class SessionRenderWindow {
             }
             return
         }
-        guard changed || !coverage.contains(clip) else { return }
+        guard !clip.isEmpty, changed || !coverage.contains(clip) else { return }
         coverage = clip.insetBy(dx: 0, dy: -clip.height * 0.5)
         let buffered = clip.insetBy(dx: 0, dy: -clip.height)
         var next: [String: CGFloat] = [:]
@@ -170,10 +169,8 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             scheduled = false
             guard let store else { return }
             let clip = window?.occlusionState.contains(.visible) == true ? visibleRect : .zero
-            if !clip.isEmpty {
-                renderWindow?.update(frames: frames, clip: clip, changed: changedGeometry)
-                changedGeometry = false
-            }
+            renderWindow?.update(frames: frames, clip: clip, changed: changedGeometry)
+            if !clip.isEmpty { changedGeometry = false }
             guard store.allowConnections else { return }
             let ids: Set<String> = clip.isEmpty ? [] : Set(frames.compactMap { id, rect in
                 rect.intersection(clip).isEmpty ? nil : id
