@@ -375,7 +375,11 @@ public struct AccountRecord: Codable, Equatable, Hashable, Identifiable, Sendabl
     public let provider: ProviderKind
     public let pinnedHost: String?
     public var hostId: String?
-    public var hostIdentity: String { "\(hostId ?? pinnedHost ?? ""):\(id)" }
+    public var hostIdentity: String { SessionIdentity.key(host: hostId ?? pinnedHost ?? "", id: id) }
+
+    func matches(account: String, on host: String?) -> Bool {
+        SessionIdentity.same(id, account) && (host == nil || SessionIdentity.same(hostId ?? pinnedHost, host))
+    }
     public let configDir: String?
     public var readiness: AccountReadiness
     public var usage: UsageSnapshot?
@@ -1507,7 +1511,7 @@ public enum PoolEvent: Equatable, Hashable, Sendable {
         transcriptPath: String?,
         durationSecs: UInt64
     )
-    case limitHit(sessionId: String, accountId: String, provider: ProviderKind, reason: String)
+    case limitHit(sessionId: String, accountId: String, provider: ProviderKind, reason: String, resolvedByReset: Bool = false)
     case handoffCommitted(HandoffReceipt)
     case resetEligible(accountId: String, provider: ProviderKind, claimUrl: String?)
     case taskUpdated(TaskRecord)
@@ -1551,6 +1555,7 @@ extension PoolEvent: Codable {
         case transcriptPath = "transcript_path"
         case durationSecs = "duration_secs"
         case reason
+        case resolvedByReset = "resolved_by_reset"
         case claimUrl = "claim_url"
         case taskId = "task_id"
     }
@@ -1610,7 +1615,8 @@ extension PoolEvent: Codable {
             let accountId = try container.decode(String.self, forKey: .accountId)
             let provider = try container.decode(ProviderKind.self, forKey: .provider)
             let reason = try container.decode(String.self, forKey: .reason)
-            self = .limitHit(sessionId: sessionId, accountId: accountId, provider: provider, reason: reason)
+            let resolved = try container.decodeIfPresent(Bool.self, forKey: .resolvedByReset) ?? false
+            self = .limitHit(sessionId: sessionId, accountId: accountId, provider: provider, reason: reason, resolvedByReset: resolved)
         case "handoff_committed":
             self = .handoffCommitted(try HandoffReceipt(from: decoder))
         case "reset_eligible":
@@ -1664,11 +1670,12 @@ extension PoolEvent: Codable {
             try container.encode(exitCode, forKey: .exitCode)
             try container.encode(transcriptPath, forKey: .transcriptPath)
             try container.encode(durationSecs, forKey: .durationSecs)
-        case .limitHit(let sessionId, let accountId, let provider, let reason):
+        case .limitHit(let sessionId, let accountId, let provider, let reason, let resolved):
             try container.encode(sessionId, forKey: .sessionId)
             try container.encode(accountId, forKey: .accountId)
             try container.encode(provider, forKey: .provider)
             try container.encode(reason, forKey: .reason)
+            if resolved { try container.encode(true, forKey: .resolvedByReset) }
         case .handoffCommitted(let receipt):
             try receipt.encode(to: encoder)
         case .resetEligible(let accountId, let provider, let claimUrl):
