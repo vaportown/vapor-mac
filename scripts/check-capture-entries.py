@@ -130,7 +130,7 @@ FAMILIES = {
     # pinned in ENVIRONMENT_NAMES.
     "environment": (
         ["getenv", "setenv", "unsetenv", "environ$", "_NSGetEnviron"],
-        {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH,
+        {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", "Sources/VaporApp/HarnessLoginRunner.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH,
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
          "Sources/VaporIOS/IOSMissionAutomations.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
          "ios/UITests/ReviewedSessionsTests.swift",  # Explicitly staged Files journey on the disposable simulator.

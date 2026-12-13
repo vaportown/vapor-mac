@@ -22,7 +22,9 @@ struct AddAccountView: View {
     }
 
     private var existingIds: Set<String> {
-        Set(store.state.accounts.map(\.id))
+        var ids = Set(store.state.accounts.map(\.id))
+        ids.formUnion(ProfileLoginPlan.existingProfileSlugs(provider: provider, homeDirectory: NSHomeDirectory()))
+        return ids
     }
 
     private var isLabelEmpty: Bool {
@@ -163,30 +165,65 @@ struct AddAccountView: View {
                 let inlineCmd = plan.terminalCommand
 
                 HStack(spacing: 8) {
-                    Button("Open Terminal to sign in") {
-                        guard store.connectionMode.isLocalLoopback else { return }
-                        do {
-                            try TerminalLauncher.launch(plan: plan)
-                            statusMessage = "Complete sign-in in Terminal, then click Verify & add to pool."
-                        } catch {
-                            statusMessage = error.localizedDescription
+                    if store.harnessLogin.isActive {
+                        if store.harnessLogin.authURL != nil {
+                            Button("Open sign-in link") {
+                                store.reopenHarnessSignInLink()
+                            }
+                            .buttonStyle(VaporActionButtonStyle(variant: .inverted))
                         }
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted))
-                    .disabled(isLabelEmpty)
+                        if !store.harnessLogin.isFinalizing {
+                            Button("Cancel") {
+                                store.cancelHarnessSignIn()
+                            }
+                            .buttonStyle(VaporActionButtonStyle(variant: .secondary))
+                        }
+                    } else {
+                        Button("Sign in in browser") {
+                            guard store.connectionMode.isLocalLoopback else { return }
+                            statusMessage = nil
+                            store.startHarnessSignIn(provider: provider, label: label)
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                        .disabled(isLabelEmpty)
 
-                    Button(copied ? "Copied" : "Copy command") {
-                        copyToClipboard(inlineCmd)
+                        Button(copied ? "Copied" : "Copy command") {
+                            store.clearHarnessLogin()
+                            copyToClipboard(inlineCmd)
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary))
+                        .disabled(isLabelEmpty)
                     }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary))
-                    .disabled(isLabelEmpty)
                 }
 
-                Button("Verify & add to pool") {
-                    Task { await verifyAndAdd(plan: plan) }
+                switch store.harnessLogin {
+                case .starting(let p, _):
+                    Text("Starting \(p.displayName) sign-in…")
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                case .awaitingBrowser(let p, _, _):
+                    Text("Finish signing in to \(p.displayName) in your browser. Vapor adds this harness automatically once sign-in completes.")
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .finalizing(let p):
+                    Text("Adding \(p.displayName) to your pool…")
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(VaporTheme.inkMuted)
+                case .failed(_, let message):
+                    Text(message)
+                        .font(VaporFont.regular(12))
+                        .foregroundStyle(VaporTheme.err)
+                        .fixedSize(horizontal: false, vertical: true)
+                case .idle:
+                    if copied {
+                        Button("Verify & add to pool") {
+                            Task { await verifyAndAdd(plan: plan) }
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .accent))
+                        .disabled(store.isBusy || isLabelEmpty)
+                    }
                 }
-                .buttonStyle(VaporActionButtonStyle(variant: .accent))
-                .disabled(store.isBusy || isLabelEmpty)
             }
         }
     }

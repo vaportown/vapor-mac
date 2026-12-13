@@ -243,7 +243,7 @@ struct AccountsSection: View {
                 HStack(spacing: 6) {
                     Text(title)
                         .font(VaporFont.regular(12))
-                        .foregroundStyle(usedUp ? VaporTheme.inkMuted : VaporTheme.ink)
+                        .foregroundStyle(usedUp || account.readiness.isHeld ? VaporTheme.inkMuted : VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.middle)
 
@@ -297,6 +297,7 @@ struct AccountsSection: View {
                                 VaporMiniMeter(title: "7d", window: weekly, nowSecs: now)
                             }
                         }
+                        .opacity(account.readiness.isHeld ? 0.45 : 1.0)
                         .fixedSize()
                     }
                 } else {

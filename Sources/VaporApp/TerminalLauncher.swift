@@ -9,15 +9,8 @@ import VaporMacCore
 /// Uses zero AppleScript and triggers zero Automation/TCC prompts.
 enum TerminalLauncher {
     static func launch(plan: ProfileLoginPlan) throws {
-        let fm = FileManager.default
-        let dirURL = URL(fileURLWithPath: plan.profileDir, isDirectory: true)
-        try fm.createDirectory(
-            at: dirURL,
-            withIntermediateDirectories: true,
-            attributes: [.posixPermissions: 0o700]
-        )
-        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: plan.profileDir)
-
+        // Do not pre-create `plan.profileDir`: the login script creates it atomically
+        // with its owner receipt and rejects pre-existing unowned directories.
         try launchScript(plan.scriptContents, prefix: "vapor-login-\(plan.provider.rawValue)-\(plan.slug)")
     }
 
