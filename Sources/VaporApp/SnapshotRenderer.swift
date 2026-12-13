@@ -10,6 +10,9 @@ import VaporUI
 /// Headless 2× Retina (`840×1080px`) visual verification snapshot renderer for `--render-snapshots <dir>`.
 @MainActor
 enum SnapshotRenderer {
+    // Use a command path so setup never reads a version from an installed app bundle.
+    static let rexCommand = URL(fileURLWithPath: "/fixture/bin/rex")
+
     static func renderAll(to outputDir: String) throws -> [String] {
         VaporFonts.register()
         guard VaporFontRegistry.isRegularAvailable, VaporFontRegistry.isBoldAvailable else {
@@ -97,7 +100,7 @@ enum SnapshotRenderer {
             }),
             ("13-browser-empty.png", {
                 let store = makeBrowserStore(nowSecs: baseNow)
-                store.browserStatus = .running(version: "0.3.0", tabs: [], profiles: [])
+                store.browserStatus = .running(version: LocalBrowserDiscovery.pinnedVersion, tabs: [], profiles: [])
                 return AnyView(makeRoot(store: store))
             }),
             ("14-browser-stopped.png", {
@@ -1113,7 +1116,7 @@ enum SnapshotRenderer {
         let store = PoolStore(environment: environment, allowConnections: false,
             storeCloudToken: { _ in }, linkCloudHost: { _, _ in }, clearCloudToken: {}, unlinkCloudHost: { _, _ in },
             findBrowserExecutable: { nil }, startBrowserService: { _ in }, installBrowser: {}, connectionModeOverride: mode,
-            locateRex: { URL(fileURLWithPath: "/Applications/Rex.app") }, marksURL: nil)
+            locateRex: { SnapshotRenderer.rexCommand }, marksURL: nil)
         store.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(nowSecs)))
         store.nowSecs = nowSecs
         store.page = page
@@ -1132,7 +1135,7 @@ enum SnapshotRenderer {
         )
         let resolvedTabs = browserTabs ?? sampleBrowserTabs()
         store.browserStatus = .running(
-            version: "0.3.0",
+            version: LocalBrowserDiscovery.pinnedVersion,
             tabs: resolvedTabs,
             profiles: [
                 BrowserProfileSummary(profile: "default", storeId: "store-1", openTabs: 1, persisted: true),

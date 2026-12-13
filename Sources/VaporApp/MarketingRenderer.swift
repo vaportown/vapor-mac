@@ -127,7 +127,7 @@ enum MarketingRenderer {
         // about its pending update, even when SwiftUI remounts the session list.
         let store = PoolStore(
             environment: ["VAPOR_DAEMON_URL": DaemonEndpoint.defaultLocal.rawString, "VAPOR_MAC_LOG_PATH": "/dev/null"],
-            allowConnections: false, locateRex: { URL(fileURLWithPath: "/Applications/Rex.app") },
+            allowConnections: false, locateRex: { SnapshotRenderer.rexCommand },
             marksURL: nil, modelDefaults: nil
         )
         store.marks.replaceForJourney(SessionMarks(), now: Date(timeIntervalSince1970: TimeInterval(nowSecs)))

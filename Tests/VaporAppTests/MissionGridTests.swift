@@ -437,6 +437,32 @@ private actor DeferredMissionPage {
         XCTAssertEqual(window.pane, .sessions)
     }
 
+    func testSleepingMacKeepsOnlyItsOwnMissionEditorWithoutOfferingReads() async throws {
+        let window = MainWindowModel(defaults: nil)
+        await window.missionGrid.load(scope()) { host, _ in try missionPage(XCTUnwrap(host), id: "shared") }
+        let key = try XCTUnwrap(window.missionGrid.rows.last).gridKey
+        window.selectMission(key)
+        window.hasMissionInput = true
+        let sleeping = scope(live: ["a"])
+        XCTAssertFalse(sleeping.includes(key.host))
+        window.reconcileMission(on: sleeping)
+        XCTAssertEqual(window.pane, .mission(key))
+        window.reconcileMission(on: scope(online: false, live: ["a"]))
+        XCTAssertEqual(window.pane, .mission(key))
+        window.reconcileMission(on: scope())
+        XCTAssertEqual(window.pane, .mission(key))
+        let offline = HostSummary(hostId: key.host, name: "Studio", online: false, lastSeenSecs: 1, projectCount: 1, activeTasks: 0)
+        for retired in [
+            scope(token: "new", live: []), scope(host: "a", live: []),
+            MissionGridScope(mode: sleeping.mode, host: nil, hosts: [], online: true),
+            MissionGridScope(mode: sleeping.mode, host: nil, hosts: [offline, offline], online: false),
+        ] {
+            window.selectMission(key)
+            window.reconcileMission(on: retired)
+            XCTAssertEqual(window.pane, .sessions)
+        }
+    }
+
     func testUnrelatedPeerChurnPreservesPanelWhileAccountAndSelectedHostChangesCloseIt() async throws {
         let window = MainWindowModel(defaults: nil)
         await window.missionGrid.load(scope()) { host, _ in try missionPage(XCTUnwrap(host), id: "shared") }

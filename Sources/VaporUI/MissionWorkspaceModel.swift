@@ -129,6 +129,12 @@ final class MissionWorkspaceModel {
         private(set) var waiting = false
         var hasInput: Bool { saved != nil }
 
+        // The offline view can report its preference before onDisappear
+        // moves the editor's input into the recovery record.
+        var protectsInput: Bool {
+            hasInput || active?.hasUnsentInput == true || active?.fieldDrafts.isEmpty == false
+        }
+
         private static func stamp(_ value: some Encodable) -> SHA256Digest? {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.sortedKeys]

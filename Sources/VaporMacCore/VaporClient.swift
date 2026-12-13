@@ -512,8 +512,8 @@ public struct VaporClient: Sendable {
         if mode.isCloudRelay, hostId == nil {
             // “All Macs” lets the relay place a normal automatic session. An explicit
             // request needs one identity for both capability discovery and the write.
-            guard selection == SessionModelPreference() else {
-                throw VaporClientError.httpError(statusCode: 422, message: "Choose a Mac host for this model selection.")
+            if let requirement = selection.relayHostRequirement {
+                throw VaporClientError.httpError(statusCode: 422, message: requirement)
             }
             return (nil, nil)
         }

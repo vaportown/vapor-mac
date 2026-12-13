@@ -916,7 +916,8 @@ private struct IOSNewTaskSheet: View {
                             let chosen = store.currentDraft.body.destination != nil
                             let name = choices.host(selectedHostId)?.name ?? (selectedHostId == nil ? "Auto" : "Unavailable")
                             chooser("Mac", value: chosen ? name : "Choose a Mac", accessibilityId: "ios.target.mac") {
-                                [VaporMenuItem(id: "auto", title: "Auto", isSelected: chosen && selectedHostId == nil) {
+                                [VaporMenuItem(id: "auto", title: "Auto", isSelected: chosen && selectedHostId == nil,
+                                               accessibilityId: "ios.target.auto") {
                                     if sheetActive && scope == attachmentScope { selectDestination(nil) }
                                 }] +
                                 choices.hosts.map { host in
@@ -1187,8 +1188,11 @@ private struct IOSNewTaskSheet: View {
                 (selectedHostId != nil || choices.host($0.hostId)?.online == true)
         }
     }
+    private var modelDestinationHelp: String? {
+        destination == nil ? store.modelPreference.relayHostRequirement : nil
+    }
     private var hasOnlineDestination: Bool {
-        store.currentDraft.body.destination != nil && projectAvailable &&
+        store.currentDraft.body.destination != nil && projectAvailable && modelDestinationHelp == nil &&
             CompanionListPlaceholder.hasOnlineMac(state: store.state, selectedHostId: destination)
     }
     private var destinationHelp: String {
@@ -1199,7 +1203,10 @@ private struct IOSNewTaskSheet: View {
             return "Choose a Mac or Auto for this draft."
         }
         if choices.hasAmbiguity && choices.hosts.isEmpty { return "Refresh Connected Macs in Settings before sending." }
-        if choices.permits(destination), !projectAvailable { return "Choose an available project or Auto before sending." }
+        if choices.permits(destination) {
+            if !projectAvailable { return "Choose an available project or Auto before sending." }
+            if let modelDestinationHelp { return modelDestinationHelp }
+        }
         return choices.hosts.contains(where: \.online)
             ? "Choose an online Mac before sending." : "Open Vapor on your Mac before sending."
     }

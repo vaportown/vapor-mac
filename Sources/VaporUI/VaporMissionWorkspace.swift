@@ -57,7 +57,8 @@ public struct VaporMissionWorkspace: View {
     }
 
     public var body: some View {
-        let selected = hosts.first { SessionIdentity.same($0.hostId, target) }
+        let matching = hosts.filter { SessionIdentity.same($0.hostId, target) }
+        let selected = matching.count == 1 ? matching.first : nil
         let offline = !online || selected?.online == false || (client.mode.isCloudRelay && target != nil && selected == nil)
         Group {
             if offline || (client.mode.isCloudRelay && target == nil) {
@@ -84,7 +85,7 @@ public struct VaporMissionWorkspace: View {
                         }.frame(maxWidth: .infinity, alignment: .leading)
                             .vaporPageMargin().padding(.vertical, 12)
                     }
-                }.preference(key: VaporMissionHasInput.self, value: interrupted.hasInput)
+                }.preference(key: VaporMissionHasInput.self, value: interrupted.protectsInput)
             } else {
                 MissionPageView(client: client, host: target, projects: projects.filter {
                     SessionIdentity.same($0.hostId, target) || (!client.mode.isCloudRelay && $0.hostId == nil)
@@ -95,8 +96,12 @@ public struct VaporMissionWorkspace: View {
         }
         .foregroundStyle(VaporTheme.ink).background(VaporTheme.panelBg)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onChange(of: selected?.online) { _, available in
-            if available != true { interrupted = MissionWorkspaceModel.Interruption() }
+        // A sleeping Mac can confirm the draft when it returns. Losing the
+        // Mac or the pairing ends the visit even if the editor is offline.
+        .onChange(of: ForumConnection(mode: client.mode, hostId: selected?.hostId)) { previous, current in
+            if previous.mode != current.mode || previous.hostId != nil {
+                interrupted = MissionWorkspaceModel.Interruption()
+            }
         }
     }
 

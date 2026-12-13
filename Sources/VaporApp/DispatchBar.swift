@@ -109,6 +109,12 @@ struct DispatchBar: View {
             }
             TranscriptActions(draft: store.currentDraft, recording: store.activeTranscript)
             controlRow(speech: store.speech)
+            if route.connected, let issue = store.relayDestinationProblem(for: route) {
+                Text(verbatim: issue)
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, VaporTheme.horizontalMargin)
         .padding(.top, 10)

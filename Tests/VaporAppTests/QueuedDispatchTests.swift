@@ -312,6 +312,51 @@ final class QueuedDispatchTests: XCTestCase {
         XCTAssertEqual(item.composerText, prompt)
     }
 
+    // spec[verify ui.action.primary] spec[verify writing.send.draft-only]
+    @MainActor
+    func testAutoWaitsForAMacOnlyWhenTheRelayConfirmsAllAreOffline() async throws {
+        let (store, session) = makeStore(succeeds: true)
+        defer { session.invalidateAndCancel() }
+        let online = try XCTUnwrap(store.state.hosts.first)
+        let offline = ["studio", "laptop"].map {
+            HostSummary(hostId: $0, name: $0, online: false, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        }
+        let prompt = store.dispatchPrompt
+        for hosts in [offline, []] {
+            PoolReducer.setHosts(state: &store.state, hosts: hosts)
+            let reason = DispatchBar.sendDisabledReason(store)
+            XCTAssertTrue(reason?.contains("Open Vapor") == true)
+            store.state.awaitingHosts = true
+            XCTAssertTrue(DispatchBar.canDispatch(store), "A cached list cannot rule out relay discovery.")
+        }
+        PoolReducer.setHosts(state: &store.state, hosts: [])
+        await store.dispatchAndWaitForRefresh()
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, prompt)
+        PoolReducer.setHosts(state: &store.state, hosts: offline + [online])
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+    }
+
+    // spec[verify writing.send.draft-only]
+    @MainActor
+    func testRelayLosingItsLastMacDuringSaveKeepsTheUnsentPrompt() async {
+        let (store, session) = makeStore(succeeds: true)
+        defer { session.invalidateAndCancel() }
+        store.state.hosts.append(HostSummary(hostId: "studio", name: "Studio", online: true,
+                                             lastSeenSecs: 1, projectCount: 0, activeTasks: 0))
+        XCTAssertNil(store.promptRoute.host)
+        let prompt = store.dispatchPrompt
+        let row = PendingDispatch(prompt: prompt, composerText: prompt, project: nil, provider: nil,
+                                  hostId: nil, connection: store.connectionMode.connectionKey, createdAtSecs: store.nowSecs)
+        let save = store.enqueueForSending(row)
+        PoolReducer.setHosts(state: &store.state, hosts: [])
+        let saved = await store.finishSaving(save)
+        XCTAssertNil(saved)
+        XCTAssertEqual(store.dispatchPrompt, prompt)
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+    }
+
     @MainActor
     func testSendRequiresOneLiveSelectedMacEvenWithoutFiles() async throws {
         let (store, session) = makeStore(succeeds: true)
@@ -680,6 +725,53 @@ final class QueuedDispatchTests: XCTestCase {
         XCTAssertTrue(store.dispatchPrompt.isEmpty)
         store.currentDraft.restoreSubmittedDraft()
         XCTAssertEqual(store.dispatchPrompt, "fix the flaky test before lunch")
+    }
+
+    // spec[verify field.forum.discussions] spec[verify writing.send.draft-only]
+    @MainActor
+    func testLateAcceptanceFollowsOnlyTheDisplayedPendingPrompt() async throws {
+        let (store, session) = makeStore(succeeds: false)
+        defer { session.invalidateAndCancel() }
+        await store.dispatchAndWaitForRefresh()
+        let row = try XCTUnwrap(store.visiblePendingDispatches.first)
+        let cases = [MainPane.forum, .pool, .settings, .sessions].map { pane in
+            let window = MainWindowModel(defaults: nil)
+            window.compactLayout = true
+            window.selectPending(row.id, pushCompactDetail: true)
+            if pane != .sessions { window.navigate(pane: pane, store: store) }
+            XCTAssertEqual(window.pane, pane)
+            return (window, pane)
+        }
+
+        let covered = [MainWindowModel.Navigation.Destination.missions, .history].flatMap { destination in
+            [MainPane.sessions, .newSession].map { pane in
+                let window = MainWindowModel(defaults: nil)
+                if pane == .sessions { window.selectPending(row.id) }
+                else { window.showNewSession(store: store) }
+                window.request(destination, store: store)
+                return (window, pane)
+            }
+        }
+
+        QueuedDispatchProtocol.fixture.setSucceeds(true)
+        await store.retryAndWaitForRefresh(row.id)
+        let task = try XCTUnwrap(store.state.filteredTasks.first { store.pendingDispatches.rowKey(for: $0) == row.id })
+        for (window, pane) in cases {
+            window.syncSelection(store)
+            XCTAssertEqual(window.pane, pane, "A late session must not unmount another pane or its unsent edits.")
+            XCTAssertNil(window.pendingSelection)
+            XCTAssertEqual(window.panelSelection, pane == .sessions ? task.hostIdentity : nil)
+            XCTAssertEqual(window.compactShowsDetail, pane == .sessions)
+        }
+        XCTAssertEqual(store.lastDispatch?.session, task.hostIdentity)
+        for (window, pane) in covered {
+            window.syncSelection(store)
+            window.followDispatch(store)
+            XCTAssertTrue(window.sessionsCovered)
+            XCTAssertEqual(window.pane, pane)
+            XCTAssertNil(window.pendingSelection)
+            XCTAssertNil(window.panelSelection)
+        }
     }
 
     // spec[verify writing.send.draft-only]

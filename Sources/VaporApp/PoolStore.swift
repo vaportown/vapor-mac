@@ -222,18 +222,35 @@ final class PoolStore {
 
     static let remoteAttachmentNotice = "Attachments need a daemon on this Mac. Connect to this Mac or remove the files."
 
-    /// A relay may pick a Mac for an untargeted prompt. An explicit destination
-    /// must have one current, online entry, including after sleep.
+    // A current empty list means no Macs are online. A list saved before
+    // reconnecting cannot rule out automatic placement by the relay.
+    private var allMacsOffline: Bool {
+        state.hasCurrentHosts && !state.hosts.contains(where: \.online)
+    }
+    private static let offlineNotice = "Open Vapor on a Mac before sending."
+
     private func canRouteToMac(_ target: String?) -> Bool {
-        target == nil || state.uniqueHost(target)?.online == true
+        guard let target else { return !allMacsOffline }
+        return state.uniqueHost(target)?.online == true
     }
 
     var destinationProblem: String? { destinationProblem(for: promptRoute) }
 
-    func destinationProblem(for route: PromptRoute) -> String? {
+    func relayDestinationProblem(for route: PromptRoute) -> String? {
         if !route.reachable {
-            return "Wait for the selected Mac to reconnect or choose another Mac."
+            return route.host == nil || allMacsOffline ? Self.offlineNotice
+                : "Wait for the selected Mac to reconnect or choose another Mac."
         }
+        // File prompts discover this Mac before negotiating the model.
+        guard route.connected, route.host == nil, route.model.route?.relayHostRequirement != nil,
+              connectionMode.isCloudRelay, composerAttachments.isEmpty else { return nil }
+        return state.currentMacChoices.contains(where: \.online)
+            ? "Choose a Mac in the menu bar or use Auto with Ultra off."
+            : "Use Auto with Ultra off or reconnect a Mac."
+    }
+
+    func destinationProblem(for route: PromptRoute) -> String? {
+        if let issue = relayDestinationProblem(for: route) { return issue }
         guard !composerAttachments.isEmpty else { return nil }
         switch connectionMode {
         case .local(let host): return host.isLocalLoopback ? nil : Self.remoteAttachmentNotice
@@ -1101,7 +1118,10 @@ final class PoolStore {
     private(set) var wakeHosts: [HostSummary]?
     private(set) var workspaceGeneration: UInt64 = 0
 
-    private func invalidateConnection() {
+    private func invalidateConnection(keepingPageOn hostID: String? = nil) {
+        if let page = workspacePageHandoff, hostID == nil || !SessionIdentity.same(page.link.hostID, hostID) {
+            workspacePageHandoff = nil
+        }
         connectionGeneration &+= 1
         workspaceGeneration &+= 1
         wakeHosts = nil
@@ -1177,7 +1197,7 @@ final class PoolStore {
 
     func selectHost(_ hostId: String?) {
         if !SessionIdentity.same(state.selectedHostId, hostId) {
-            invalidateConnection()
+            invalidateConnection(keepingPageOn: hostId)
             focusRequests &+= 1
             menuHistoryVisit &+= 1
             draftScopeRevision &+= 1
@@ -1803,6 +1823,10 @@ final class PoolStore {
             pendingDispatches.remove(pending.id)
             return nil
         }
+        if save.mode.isCloudRelay, save.mode == connectionMode, allMacsOffline {
+            pendingDispatches.remove(pending.id)
+            return nil
+        }
         // Saving a prompt can overlap an edit, another provider choice, or a
         // return to the same Mac. Only consume the draft we captured.
         let consumed = !save.owner.hasMarkedText && save.owner.consume(revision: save.revision)
@@ -2000,7 +2024,8 @@ final class PoolStore {
             }
             // Metadata lookup can outlive the host list that admitted the launch.
             guard !destination.mode.isCloudRelay || (currentRelayRead && canRouteToMac(target)) else {
-                pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
+                let message = currentRelayRead && allMacsOffline ? Self.offlineNotice : Self.switchedBeforeSendMessage
+                pendingDispatches.fail(pending.id, message: message, cause: .refused)
                 return
             }
             let req = DispatchRequest(
@@ -3873,6 +3898,8 @@ final class PoolStore {
     private var interruptedForum: ForumConnection?
 
     private var forumHost: String? {
+        // Keep the editor on the requested Mac. Only a current host can authorize a read.
+        if !state.hasCurrentHosts, let host = workspacePageHandoff?.link.hostID { return host }
         if wakeHosts != nil, !state.hasCurrentHosts, let interruptedForum { return interruptedForum.hostId }
         let sole = state.hosts.count == 1 ? state.hosts[0].hostId : nil
         guard let host = state.selectedHostId ?? sole, !host.isEmpty,
@@ -3904,6 +3931,10 @@ final class PoolStore {
 
     // Retire a read even if the person switches back before the next SwiftUI frame.
     private func invalidateForumIfNeeded(checkMode: Bool = false) {
+        if let page = workspacePageHandoff, state.subscriptionRequired ||
+            (state.hasCurrentHosts && page.link.hostID.map { state.uniqueHost($0) == nil } == true) {
+            workspacePageHandoff = nil
+        }
         guard let previous = forumConnection ?? forumRead?.origin ?? forumReadFailure?.origin ?? interruptedForum else { return }
         if state.subscriptionRequired || !SessionIdentity.same(previous.hostId, forumHost)
             || (checkMode && previous.mode != connectionMode) {

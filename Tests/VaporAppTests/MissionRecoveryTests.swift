@@ -1,7 +1,9 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 import VaporMacCore
 @testable import VaporUI
@@ -350,6 +352,98 @@ final class MissionRecoveryTests: XCTestCase {
             XCTAssertNil(replacement.current)
         }
         XCTAssertTrue(host.evidence().0.isEmpty)
+    }
+
+    func testAnOfflineMacKeepsAnUnsentAnswerForTheSameQuestion() async throws {
+        let host = MissionTestProtocol.host
+        host.reset()
+        defer { host.reset() }
+        host.question(.unanswered)
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let mode = RelayConnectionMode.cloudRelay(baseURL: .init(string: "https://relay.example/api/relay")!, token: "preview")
+        let client = VaporClient(mode: mode, session: session)
+        let other = VaporClient(mode: .cloudRelay(baseURL: .init(string: "https://relay.example/api/relay")!, token: "other"),
+                                session: session)
+        final class Edits {
+            var present = false {
+                didSet { if oldValue && !present { dropped = true } }
+            }
+            var dropped = false
+        }
+        let edits = Edits()
+        func workspace(online: Bool, listed: Bool = true, useOtherAccount: Bool = false) -> some View {
+            let row = HostSummary(hostId: "studio", name: "Studio", online: online, lastSeenSecs: 1, projectCount: 1, activeTasks: 0)
+            return VaporMissionWorkspace(client: useOtherAccount ? other : client, hosts: listed ? [row] : [],
+                                         host: row.hostId, projects: [], online: true, allowFieldReads: false,
+                                         seed: nil, initialMission: "welcome", close: {}) { _ in }
+                .onPreferenceChange(VaporMissionHasInput.self) { edits.present = $0 }
+        }
+        let view = NSHostingView(rootView: workspace(online: true))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 620, height: 680),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.contentView = nil }
+
+        func answer(_ node: NSView) -> NSTextField? {
+            if let field = node as? NSTextField, field.isEditable { return field }
+            for child in node.subviews {
+                if let field = answer(child) { return field }
+            }
+            return nil
+        }
+        func settle(until ready: () -> Bool) async throws {
+            let end = ContinuousClock.now + .seconds(2)
+            repeat {
+                view.layoutSubtreeIfNeeded()
+                if ready() { return }
+                try await Task.sleep(for: .milliseconds(5))
+            } while ContinuousClock.now < end
+        }
+
+        try await settle { answer(view) != nil }
+        let field = try XCTUnwrap(answer(view))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        editor.insertText("Review Thursday", replacementRange: editor.selectedRange())
+        XCTAssertTrue(window.makeFirstResponder(nil))
+        try await settle { edits.present }
+        XCTAssertTrue(edits.present)
+        XCTAssertEqual(field.stringValue, "Review Thursday")
+
+        view.rootView = workspace(online: false)
+        try await settle { answer(view) == nil }
+        XCTAssertNil(answer(view))
+        XCTAssertEqual(host.questionReadCount(), 1)
+        XCTAssertTrue(edits.present)
+        view.rootView = workspace(online: true)
+        try await settle { answer(view) != nil }
+        XCTAssertEqual(host.questionReadCount(), 2)
+        XCTAssertFalse(edits.dropped, "The grid can close an editor as soon as its input preference falls.")
+        XCTAssertEqual(answer(view)?.stringValue, "Review Thursday")
+
+        // Retiring the host or the pairing during sleep must end the editor visit.
+        for removeHost in [true, false] {
+            let next = try XCTUnwrap(answer(view))
+            XCTAssertTrue(window.makeFirstResponder(next))
+            let input = try XCTUnwrap(next.currentEditor() as? NSTextView)
+            input.insertText("Private note", replacementRange: input.selectedRange())
+            XCTAssertTrue(window.makeFirstResponder(nil))
+            try await settle { edits.present }
+            XCTAssertTrue(edits.present)
+            view.rootView = workspace(online: false)
+            try await settle { answer(view) == nil }
+            XCTAssertTrue(edits.present)
+            view.rootView = workspace(online: false, listed: !removeHost, useOtherAccount: !removeHost)
+            try await settle { !edits.present }
+            XCTAssertFalse(edits.present)
+            view.rootView = workspace(online: true)
+            try await settle { answer(view) != nil }
+            XCTAssertEqual(answer(view)?.stringValue, "")
+        }
+        XCTAssertEqual(host.answerCount(), 0)
     }
 
     func testInterruptionChecksAnAnswerAgainAndRejectsALateResume() async throws {

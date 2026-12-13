@@ -394,7 +394,7 @@ final class MainWindowModel {
     }
 
     func canShowMission(_ key: MissionGridKey, on source: MissionGridScope) -> Bool {
-        selectedMissionMode == source.mode && source.keepsVisit(key.host)
+        selectedMissionMode == source.mode && source.keepsVisit(key.host, hasEdits: needsNavigationConfirmation)
     }
 
     func reconcileMission(on source: MissionGridScope) {
@@ -440,8 +440,9 @@ final class MainWindowModel {
     /// The grid itself never moves a cell to follow a selection.
     func syncSelection(_ store: PoolStore) {
         if let pending = pendingSelection, panelPending(store) == nil {
-            // The prompt got its session: the panel follows the row it turned into.
-            if let task = store.state.filteredTasks.first(where: { store.pendingDispatches.rowKey(for: $0) == pending }) {
+            // A late launch may replace its own panel. Leave other panes and their edits in place.
+            if pane == .sessions, !sessionsCovered,
+               let task = store.state.filteredTasks.first(where: { store.pendingDispatches.rowKey(for: $0) == pending }) {
                 select(task.hostIdentity, store: store, pushCompactDetail: compactShowsDetail)
             } else {
                 closePending()
@@ -456,7 +457,7 @@ final class MainWindowModel {
     }
 
     func followDispatch(_ store: PoolStore) {
-        guard pane == .newSession, store.canFollowDispatchedSession, let sent = store.lastDispatch,
+        guard pane == .newSession, !sessionsCovered, store.canFollowDispatchedSession, let sent = store.lastDispatch,
               sent.connection == store.connectionMode.connectionKey,
               let task = store.state.filteredTasks.first(where: { $0.hostIdentity == sent.session }),
               store.pendingDispatches.rowKey(for: task) == sent.row else { return }
@@ -763,11 +764,10 @@ final class MainWindowModel {
             return
         case .page(let handoff):
             guard handoff.mode == store.client.mode, !store.state.subscriptionRequired else { return }
-            if let host = handoff.link.hostID {
-                guard store.state.hosts.isEmpty || store.canSelectHost(host) else { return }
-                store.selectHost(host)
-            }
+            if let host = handoff.link.hostID, store.state.hasCurrentHosts, !store.canSelectHost(host) { return }
+            // Keep the verified page destination while the socket restores its host list.
             store.workspacePageHandoff = handoff
+            if handoff.mode.isCloudRelay, let host = handoff.link.hostID { store.selectHost(host) }
         default: break
         }
         let inWorkspace = showsMissions

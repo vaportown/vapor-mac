@@ -281,7 +281,7 @@
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "} else if LocalPluginDiscovery.needsClaudeResetSignIn(status: resp.status, reason: resp.reason),", "end": "} else if LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason),"}},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "public static func needsClaudeResetSignIn(status: String, reason: String?) -> Bool {", "end": "|| lower.contains(\"verification\")"}},
         {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"12-recovery-claim-reset-signin.png\", {", "end": "secondaryAction: VaporNoticeAction(label: \"Retry\") {}"}},
-        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "let store = PoolStore(environment: environment, allowConnections: false,", "end": "locateRex: { URL(fileURLWithPath: \"/Applications/Rex.app\") }, marksURL: nil)"}},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "let store = PoolStore(environment: environment, allowConnections: false,", "end": "locateRex: { SnapshotRenderer.rexCommand }, marksURL: nil)"}},
         {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "if let notice = store.notice {", "end": "secondaryAction: notice.secondaryAction"}},
         {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "if primaryAction != nil || secondaryAction != nil {", "end": "Button(secondaryAction.label, action: secondaryAction.perform)"}},
         {"path": "vlint.journeys.json", "pointer": "/journeys/recovery-actionable-errors/steps/0/image", "equals": "12-recovery-claim-reset-signin.png"},

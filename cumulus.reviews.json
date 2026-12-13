@@ -44,8 +44,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At the 0.7.27 SDK pin, vlint 0.9.2 map and map --summary list 26 journeys, six commands, 166 steps, 164 image references, and 160 distinct images. The documented walk arguments match registered runners. Traced VLINT_WALK_DIR for Home, the menu, and iPhone. Verified all 14 named XCTest images map to the writing, access, and share suites in a single invocation. The fixture tests reject missing, duplicate, and invalid captures. The offline iPhone projection uses its own runner.",
-    "fingerprint": "4d4f84a24838b9a24f293f2ff32e3fe2a035a24c34d9913685d29bddcb47b848"
+    "evidence": "With the 0.7.27 SDK, vlint 0.9.2 map and map --summary list 26 journeys, six commands, 166 steps, 164 image references, and 160 distinct images. The documented commands match the registered runners. Traced VLINT_WALK_DIR through the Home, menu, and iPhone scripts. SnapshotRenderer+Compact waits for the device search results and verifies Search prompts in the expanded editor. replay-ios.sh and replay-ios-share.py collect 14 named writing, access, and sharing checkpoints. The offline runner supplies 23 separate views. The Swift 6 UI test sources typecheck with the Simulator SDK.",
+    "fingerprint": "4da5f4bf2f75af324262b7e4d00a5bbec5d83e0a5e73abdfbe46d3a84b53ade3"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -56,8 +56,8 @@
   "reset.recovery": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "With host 0.7.26 pinned, the production and replay warnings use resetSignInMessage. The vlint 0.9.2 offscreen replay showed Open Sign-In and Retry in 12-recovery-claim-reset-signin.png. All 17 ClaimResetHostSafetyTests and ten HarnessReplyTests passed. The renderer uses synthetic state and no-op actions. No live reset or sign-in ran.",
-    "fingerprint": "97afb55570c9e8ddbae9d34d271c2948058a74451c9a77f8166edff9b9027d48"
+    "evidence": "At the 0.7.27 SDK pin, SnapshotRenderer and PoolStore use resetSignInMessage with Open Sign-In and Retry. The renderer disables connections, uses a synthetic Rex command, and supplies empty actions. The offscreen replay showed both buttons in 12-recovery-claim-reset-signin.png. All 17 ClaimResetHostSafetyTests and ten HarnessReplyTests passed with synthetic data.",
+    "fingerprint": "6ba793bbb08a9841c83e32fca259c499e9fe6fd179d4489fff649085ee9a9319"
   },
   "reset.request": {
     "assessment": "supported",

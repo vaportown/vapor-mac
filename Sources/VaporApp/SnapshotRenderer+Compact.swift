@@ -114,7 +114,7 @@ extension SnapshotRenderer {
             _ = try element(in: host, text: "From sessions available on this device", inScroll: true)
             let preview = try element(in: host, id: "vapor.composer.history.draft", inScroll: true)
             guard preview.accessibilityLabel?()?.contains(earlier) == true else { throw failure("Missing earlier draft") }
-            guard visibleTextField(in: host, placeholder: "Search prompts and summaries") != nil else {
+            guard visibleTextField(in: host, placeholder: "Search prompts") != nil else {
                 throw failure("Missing visible prompt search field")
             }
             guard model.promptLayout == .reading(returnToExpanded: true), model.pane == .newSession else {

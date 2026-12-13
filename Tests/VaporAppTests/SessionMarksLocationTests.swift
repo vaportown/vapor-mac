@@ -65,6 +65,13 @@ final class SessionMarksLocationTests: XCTestCase {
         for store in [marketing, snapshot] {
             XCTAssertFalse(store.allowConnections)
             XCTAssertTrue(store.hasDaemonURLEnvOverride)
+            // Neither a locally installed Rex bundle nor an old Browser version belongs in a replay.
+            store.refreshRexInstalled()
+            XCTAssertEqual(store.rexAppURL?.lastPathComponent, "rex")
+            guard case .running(let version, _, _) = store.browserStatus else {
+                return XCTFail("Expected a synthetic Browser")
+            }
+            XCTAssertEqual(version, LocalBrowserDiscovery.pinnedVersion)
             store.refreshDaemonFeatures()
             XCTAssertNil(store.daemonFeaturesTask)
         }

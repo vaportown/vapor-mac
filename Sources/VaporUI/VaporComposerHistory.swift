@@ -124,12 +124,13 @@ public struct VaporComposerHistory: View {
                     }
                 }
             }
-            TextField("Search prompts and summaries", text: $filter.query)
+            let searchLabel = local ? "Search prompts" : "Search prompts and summaries"
+            TextField(searchLabel, text: $filter.query)
                 .textFieldStyle(.plain)
                 .padding(8)
                 .frame(minHeight: controlHeight)
                 .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
-                .accessibilityLabel("Search prompts and summaries")
+                .accessibilityLabel(Text(searchLabel))
                 .accessibilityIdentifier("vapor.composer.history.search")
             HStack(spacing: 12) {
                 VaporMenuTrigger(id: "composer-history-project", coordinator: menus, items: {

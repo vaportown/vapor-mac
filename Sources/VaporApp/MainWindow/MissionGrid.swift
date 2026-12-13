@@ -77,21 +77,20 @@ extension PoolStore {
 struct MissionGridScope: Hashable {
     let mode: RelayConnectionMode
     let targets: [String?]
-    private let interrupted: Set<Data>
+    private enum Interruption { case connection, sleepingMac }
+    private let interrupted: [Data: Interruption]
 
     init(mode: RelayConnectionMode, host: String?, hosts: [HostSummary], online: Bool) {
         self.mode = mode
-        guard online else {
-            targets = []
-            interrupted = Set(hosts.compactMap { row in
-                guard row.online, !row.hostId.isEmpty, host == nil || SessionIdentity.same(host, row.hostId) else { return nil }
-                return Data(row.hostId.utf8)
-            })
-            return
+        let choices = PoolState.uniqueMacChoices(hosts)
+        var paused: [Data: Interruption] = [:]
+        for row in choices where (!online || !row.online) && (host == nil || SessionIdentity.same(host, row.hostId)) {
+            paused[Data(row.hostId.utf8)] = row.online ? .connection : .sleepingMac
         }
-        interrupted = []
+        interrupted = paused
+        guard online else { targets = []; return }
         if mode.isCloudRelay {
-            let live = PoolState.uniqueMacChoices(hosts).filter(\.online).map(\.hostId)
+            let live = choices.filter(\.online).map(\.hostId)
             targets = host.map { id in live.contains { SessionIdentity.same($0, id) } ? [id] : [] }
                 ?? live.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.map(Optional.some)
         } else {
@@ -108,8 +107,16 @@ struct MissionGridScope: Hashable {
         targets.contains { SessionIdentity.same($0, host) } || (!mode.isCloudRelay && targets.contains(nil))
     }
 
-    /// An automatic transport retry keeps the selected editor, never a read target.
-    func keepsVisit(_ host: String) -> Bool { includes(host) || interrupted.contains(Data(host.utf8)) }
+    /// A reconnect keeps the panel. A sleeping Mac keeps only unsaved edits.
+    /// Neither lets the grid read from a suspended host.
+    func keepsVisit(_ host: String, hasEdits: Bool = false) -> Bool {
+        if includes(host) { return true }
+        switch interrupted[Data(host.utf8)] {
+        case .connection: return true
+        case .sleepingMac: return hasEdits
+        case nil: return false
+        }
+    }
 
     @MainActor init(_ store: PoolStore) {
         self.init(mode: store.connectionMode, host: store.missionVisit.hostId,

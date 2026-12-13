@@ -911,6 +911,62 @@ extension ModelPickerTests {
         }
     }
 
+    // spec[verify ui.model.choices] spec[verify ui.action.primary]
+    func testTheRelayNeedsOneMacForAModelOrUltraBeforeSending() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://example.invalid")!, token: "fixture")
+        let store = PoolStore(session: session, environment: dispatchEnvironment, allowConnections: false,
+                              connectionModeOverride: mode, locateRex: { nil })
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true),
+                                hosts: ["studio", "laptop"].map(dispatchHost))
+        store.dispatchPrompt = "Review this"
+        ModelDispatchProtocol.reset(meta: 200, write: 500)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        let automatic = try await store.client.routeForDispatch(.init(), hostId: nil)
+        XCTAssertNil(automatic)
+        for choice in [SessionModelPreference(choice: .astra), .init(choice: .frontier), .init(ultra: true)] {
+            store.modelPreference = choice
+            let reason = DispatchBar.sendDisabledReason(store)
+            XCTAssertTrue(reason?.contains("Auto") == true && reason?.contains("Ultra") == true)
+            XCTAssertFalse(DispatchBar.canDispatch(store))
+            do {
+                _ = try await store.client.routeForDispatch(choice, hostId: nil)
+                XCTFail("The relay needs a Mac for this selection")
+            } catch VaporClientError.httpError(422, _) {}
+        }
+        XCTAssertTrue(ModelDispatchProtocol.requests.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "Review this")
+
+        let row = PendingDispatch(prompt: "Draft", composerText: "Draft", project: nil, provider: nil,
+                                  route: store.modelPreference, hostId: nil, connection: mode.connectionKey,
+                                  createdAtSecs: 1, phase: .failed("Choose a Mac.", .refused))
+        let actions = PendingDispatchActions(row, connection: mode, state: store.state, canEdit: true)
+        XCTAssertNil(actions.recovery)
+        XCTAssertTrue(actions.canEdit)
+        // Local attachments resolve this Mac before model discovery.
+        store.composerAttachments = [ComposerAttachment(kind: .file, path: "/tmp/document")]
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        store.composerAttachments = []
+        store.selectedProvider = .codex
+        XCTAssertTrue(DispatchBar.canDispatch(store), "A provider-only launch takes the legacy route.")
+        store.selectedProvider = nil
+        store.selectHost("studio")
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        store.state.connection = .connected(hasInitialSnapshot: false)
+        XCTAssertFalse(DispatchBar.canDispatch(store))
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.selectHost(nil)
+        store.state.hosts = [dispatchHost("studio")]
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        store.state.hosts = []
+        XCTAssertFalse(DispatchBar.canDispatch(store))
+        store.connectionModeOverride = .local(.defaultLocal)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+    }
+
     func testPairedLaunchPinsHostAndNeverDowngradesOrResubmits() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ModelDispatchProtocol.self]
