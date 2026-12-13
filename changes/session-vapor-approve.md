@@ -1,0 +1,1 @@
+- Turn Vapor Approve on or off from a live local session. Compatible wrappers confirm when the setting takes effect and keep their existing permission and retry limits.

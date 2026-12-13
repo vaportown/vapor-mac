@@ -113,6 +113,7 @@ final class PoolStore {
             // Free once dispatched sessions are done, and never reads `oldValue`, which
             // would copy the state on every change.
             reconcileDispatches()
+            refreshSessionApprovalHost()
             reconcileCompletionAlerts()
             summaries.update(store: self)
         }
@@ -121,7 +122,23 @@ final class PoolStore {
     /// about which sessions exist: a prompt records no listed sessions, no session is
     /// taken for an unanswered prompt, and no row says that no session opened.
     private(set) var sessionListObservation = UUID()
-    private(set) var selectionNeedsSessionList = false
+    private(set) var selectionNeedsSessionList = false {
+        didSet { if selectionNeedsSessionList != oldValue { refreshSessionApprovalHost() } }
+    }
+    // A host can disappear and return between two renders. Retire the old control
+    // without invalidating a pending read for every unrelated session event.
+    // spec[impl approval-request.policy.scoped]
+    @ObservationIgnored private var sessionApprovalHost: String?
+    private(set) var sessionApprovalRevision: UInt64 = 0
+
+    private func refreshSessionApprovalHost() {
+        let supported = daemonFeatures?.features.contains(SessionApprovalMount.feature) == true
+        let host = supported ? SessionTableSelectionInput.host(self) : nil
+        guard !SessionIdentity.same(host, sessionApprovalHost) else { return }
+        sessionApprovalHost = host
+        sessionApprovalRevision &+= 1
+    }
+
     var sessionsLoaded = false {
         didSet {
             guard sessionsLoaded != oldValue else { return }
@@ -131,6 +148,7 @@ final class PoolStore {
                 sessionListObservation = UUID()
             }
             reconcileDispatches()
+            refreshSessionApprovalHost()
             reconcileCompletionAlerts()
             summaries.update(store: self)
         }
@@ -234,6 +252,7 @@ final class PoolStore {
     let promptHistoryImport = PromptHistoryImport()
     var daemonFeatures: DaemonFeatures? {
         didSet {
+            refreshSessionApprovalHost()
             reconcileCompletionAlerts()
             summaries.update(store: self)
         }
@@ -262,6 +281,7 @@ final class PoolStore {
             if !hasDaemonURLEnvOverride {
                 UserDefaults.standard.set(useCloudRelay, forKey: Self.useCloudRelayKey)
             }
+            refreshSessionApprovalHost()
             refreshDraftScope()
         }
     }
@@ -275,6 +295,7 @@ final class PoolStore {
     var cloudToken: String? {
         didSet {
             if oldValue != cloudToken { connectionGeneration &+= 1 }
+            refreshSessionApprovalHost()
             refreshDraftScope()
         }
     }
@@ -453,6 +474,7 @@ final class PoolStore {
             if !hasDaemonURLEnvOverride {
                 UserDefaults.standard.set(daemonURLString, forKey: Self.daemonURLKey)
             }
+            refreshSessionApprovalHost()
         }
     }
 
@@ -507,6 +529,7 @@ final class PoolStore {
                 focusRequests &+= 1
                 connectionGeneration &+= 1
             }
+            refreshSessionApprovalHost()
             refreshDraftScope()
         }
     }
