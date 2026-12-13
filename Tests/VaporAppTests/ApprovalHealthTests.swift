@@ -171,6 +171,79 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(try report(comparison: comparison).development.comparisonNotes.isEmpty)
     }
 
+    // spec[verify health.review.outcomes] spec[verify health.development.revisions]
+    func testMatchedAutoHandoffsAreSeparateFromReviewErrors() throws {
+        let handoffs: Object = [
+            "metric": "auto_review_intervention", "unit": "intervention_percent",
+            "per_build": 20, "previous": 80, "current": 30, "signal": "improved"
+        ]
+        let errors: Object = [
+            "metric": "auto_review_failure", "unit": "failure_percent",
+            "per_build": 20, "previous": 5, "current": 5, "signal": "overlap"
+        ]
+        let sample = try matched([handoffs, errors])
+        XCTAssertEqual(sample.development.comparisonNotes, [
+            .init("Handed to you in Auto", "Improved · 80% to 30% · 20 per build"),
+            .init("Automatic review errors", "Ranges overlap · 5% to 5% · 20 per build")
+        ])
+        let older = try matched([errors])
+        XCTAssertEqual(older.development.comparisonNotes, [
+            .init("Automatic review errors", "Ranges overlap · 5% to 5% · 20 per build")
+        ])
+        XCTAssertEqual(sample.draft(for: .mac), older.draft(for: .mac))
+        XCTAssertTrue(try matched([]).development.comparisonNotes.isEmpty)
+        XCTAssertTrue(try matched([handoffs], previous: nil).development.comparisonNotes.isEmpty)
+        XCTAssertTrue(try matched([handoffs], previous: 19).development.comparisonNotes.isEmpty)
+        var overcount = handoffs
+        overcount["per_build"] = 21
+        XCTAssertTrue(try matched([overcount]).development.comparisonNotes.isEmpty)
+    }
+
+    // spec[verify health.sample.evidence] spec[verify health.development.revisions]
+    func testAutoHandoffRatesRequireMatchedCountsAndPercentages() {
+        func note(_ signal: String, _ previous: Double, _ current: Double,
+                  count: UInt64 = 20, unit: String = "intervention_percent") -> LocalHealthReport.Row? {
+            LocalHealthReport.Comparison(metric: "auto_review_intervention", signal: signal, unit: unit,
+                                         perBuild: count, previous: previous, current: current).note
+        }
+        XCTAssertEqual(note("review", 0, 100)?.value, "Review · 0% to 100% · 20 per build")
+        XCTAssertEqual(note("overlap", 5, 5)?.value, "Ranges overlap · 5% to 5% · 20 per build")
+        XCTAssertEqual(note("too_few", 100, 0, count: 19)?.value, "Too few samples · 19 per build")
+        for unit in ["failure_percent", "median_ms", "", "percent"] {
+            XCTAssertNil(note("review", 0, 100, unit: unit))
+        }
+        for value in [-1, 101, Double.infinity, Double.nan] {
+            XCTAssertNil(note("overlap", 5, value))
+            XCTAssertNil(note("overlap", value, 5))
+        }
+        XCTAssertNil(note("too_few", 0, 100, count: 0))
+        XCTAssertNil(note("too_few", 0, 100))
+        XCTAssertNil(note("review", 0, 100, count: 19))
+        XCTAssertNil(note("improved", 0, 100))
+        XCTAssertNil(note("review", 100, 0))
+        XCTAssertNil(note("unknown", 0, 100))
+    }
+
+    private func matched(_ comparisons: [Object], previous: Int? = 32) throws -> LocalHealthReport {
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: LocalHealthExample.data) as? Object)
+        var dev = try XCTUnwrap(root["development"] as? Object)
+        var current = try XCTUnwrap(dev["current"] as? Object)
+        var approvals = try XCTUnwrap(current["approvals"] as? Object)
+        // Six handoffs and 14 approvals count. Outstanding requests and other modes do not.
+        approvals["auto"] = 21
+        approvals["approved"] = 14
+        approvals["reached_person"] = 6
+        approvals["autonomy"] = ["numerator": 14, "denominator": 20]
+        approvals["intervention"] = ["numerator": 6, "denominator": 20]
+        current["observations"] = 32
+        current["approvals"] = approvals
+        dev["current"] = current
+        dev["previous"] = previous.map { ["build": "older", "observations": $0] as Object }
+        dev["comparisons"] = comparisons
+        root["development"] = dev
+        return try LocalHealthReport.read(JSONSerialization.data(withJSONObject: root))
+    }
+
     private func element(_ item: NSObject, _ id: String, depth: Int = 0) -> AnyObject? {
         guard depth < 24 else { return nil }
         if (item as AnyObject).accessibilityIdentifier?() == id { return item }
