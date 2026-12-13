@@ -354,6 +354,19 @@ public struct PoolState: Equatable, Sendable {
     public var sessionListRevision: SessionListRevision { sessionSource.revision }
     public var projects: [ProjectInfo]
     public var hosts: [HostSummary]
+    // A host catalog can outlive its socket. Keep cached names for offline views,
+    // but do not use a cached online flag to choose the destination of an action.
+    var awaitingHosts = false
+    public var hasCurrentHosts: Bool { hasInitialSnapshot && !subscriptionRequired && !awaitingHosts }
+
+    /// A current offline Mac is a valid filter. Commands must also check its availability.
+    public func uniqueHost(_ id: String?) -> HostSummary? {
+        guard hasCurrentHosts, let id, !id.isEmpty else { return nil }
+        var matches = hosts.lazy.filter { SessionIdentity.same($0.hostId, id) }.makeIterator()
+        guard let first = matches.next(), matches.next() == nil else { return nil }
+        return first
+    }
+
     public var selectedHostId: String?
     public var subscriptionRequired: Bool
     public var upgradeURL: URL?
@@ -547,6 +560,7 @@ public enum PoolReducer {
 
     /// Replaces the connected Mac host list, ordering online hosts first then alphabetically.
     public static func setHosts(state: inout PoolState, hosts: [HostSummary]) {
+        state.awaitingHosts = false
         state.hosts = hosts.sorted { lhs, rhs in
             if lhs.online != rhs.online {
                 return lhs.online && !rhs.online

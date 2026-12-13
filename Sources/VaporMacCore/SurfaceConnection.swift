@@ -74,6 +74,8 @@ public struct SurfaceUpdate: Sendable {
     /// The full list and any later socket changes, including sessions outside the display cap.
     public var listedNeedsYou: NeedsYouNotificationSnapshot?
     public var confirmedCatalog = false
+    /// This frame replaced the host list, even if the pool snapshot is pending.
+    public var confirmedHosts = false
     public var daemonVersion: String?
     public var accessError: VaporClientError?
     public var needsBaseline = false
@@ -114,6 +116,7 @@ public struct SurfaceFeed: Sendable {
     private var taskEvents = EventLog()
     private var poolEvents = EventLog()
     private var minimumTaskRefresh: UInt64 = 0
+    private var minimumResourceSequence: UInt64 = 0
     /// Set by each (re)connect; the next confirmed session list clears requests left open
     /// across the gap.
     private var dropOpenApprovalsOnTasks = false
@@ -123,6 +126,17 @@ public struct SurfaceFeed: Sendable {
     }
     public mutating func apply(_ frame: SurfaceFrame, state: inout PoolState, now: UInt64) -> SurfaceUpdate {
         var update = SurfaceUpdate()
+        // The shared client schedules a fresh read of every resource on connection.
+        // An older reply can arrive first. It must not clear a pending approval,
+        // confirm a cached host, or supply the new daemon version. Keep access errors.
+        switch frame.change {
+        case .connecting, .connected, .reconnecting, .stopped:
+            minimumResourceSequence = frame.sequence
+            state.awaitingHosts = true
+        case .hosts, .snapshot, .tasks, .projects, .health:
+            guard frame.startedSequence >= minimumResourceSequence else { return update }
+        default: break
+        }
         switch frame.change {
         case .connecting: PoolReducer.markConnecting(state: &state)
         case .connected:
@@ -173,7 +187,10 @@ public struct SurfaceFeed: Sendable {
                     }
                 } else { update.needsBaseline = true }
             case .projects(let rows): PoolReducer.setProjects(state: &state, projects: rows); update.confirmedCatalog = true
-            case .hosts(let rows): PoolReducer.setHosts(state: &state, hosts: rows); update.confirmedCatalog = true
+            case .hosts(let rows):
+                PoolReducer.setHosts(state: &state, hosts: rows)
+                update.confirmedCatalog = true
+                update.confirmedHosts = true
             case .health(let health): update.daemonVersion = health.version
             default: break
             }

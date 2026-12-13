@@ -467,7 +467,9 @@ final class ApprovalsTests: XCTestCase {
         try apply(#"{"kind":"connected","sequence":3}"#)
         let second = task("task-2", session: "wrap-2", attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000))
         let rows = String(decoding: try JSONEncoder().encode([task(), second]), as: UTF8.self)
-        try apply(#"{"kind":"http","sequence":4,"started_sequence":3,"status":200,"resource":"tasks","body":\#(rows)}"#)
+        try apply(#"{"kind":"http","sequence":4,"started_sequence":1,"status":200,"resource":"tasks","body":\#(unchanged)}"#)
+        XCTAssertEqual(state.activity(for: task()).count, 2, "a list sent before the gap cannot settle an open request")
+        try apply(#"{"kind":"http","sequence":5,"started_sequence":3,"status":200,"resource":"tasks","body":\#(rows)}"#)
 
         XCTAssertEqual(state.activity(for: task()).map(\.id), ["approval:wrap-1/2"], "the open copy is gone, the answer stays")
         XCTAssertEqual(state.escalatedApproval(for: second)?.approvalId, "wrap-2/1", "still waiting, so kept")

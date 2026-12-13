@@ -1389,6 +1389,8 @@ final class PoolStore {
     private func startSurfaceConnection() {
         do {
             let connection = try SurfaceConnection(mode: connectionMode)
+            refreshTasksTask?.cancel()
+            refreshTasksTask = nil
             activeConnection = connection
             feed = SurfaceFeed()
             wsLoopTask = Task { [weak self] in
@@ -1483,6 +1485,7 @@ final class PoolStore {
         if let activeConnection { activeConnection.refresh(); return }
         refreshTasksTask?.cancel()
         let startGeneration = taskMutationGeneration
+        let connection = connectionGeneration
         let activeClient = client
         refreshTasksTask = Task { [weak self] in
             guard let self else { return }
@@ -1500,7 +1503,9 @@ final class PoolStore {
             async let hostsResult: [HostSummary]? = try? await activeClient.fetchHosts()
 
             let (tasksRes, projectsRes, healthRes, hosts) = await (tasksResult, projectsResult, healthResult, hostsResult)
-            guard !Task.isCancelled else { return }
+            // A manual read can straddle switching away and back to the same endpoint.
+            guard !Task.isCancelled, self.activeConnection == nil, self.connectionGeneration == connection,
+                  self.connectionMode == activeClient.mode else { return }
 
             for err in [tasksRes.failureError, projectsRes.failureError, healthRes.failureError].compactMap({ $0 }) {
                 if case VaporClientError.subscriptionRequired(let upgradeURL, _) = err {
@@ -1513,12 +1518,10 @@ final class PoolStore {
 
             if case .success(let tasks) = tasksRes, self.taskMutationGeneration == startGeneration {
                 PoolReducer.setTasks(state: &self.state, tasks: tasks)
-                if activeClient.mode == self.connectionMode {
-                    self.sessionListObservation = UUID()
-                    self.selectionNeedsSessionList = false
-                    self.sessionsLoaded = true
-                    self.deliver([], confirmedSessions: true, listedNeedsYou: NeedsYouNotificationSnapshot(tasks))
-                }
+                self.sessionListObservation = UUID()
+                self.selectionNeedsSessionList = false
+                self.sessionsLoaded = true
+                self.deliver([], confirmedSessions: true, listedNeedsYou: NeedsYouNotificationSnapshot(tasks))
                 // The menu bar count comes from the task list, which only this request
                 // carries in full: sessions already waiting when the app starts or
                 // reconnects must show at once.

@@ -85,16 +85,6 @@ struct LocalSystemReading: Decodable {
     }
 }
 
-extension PoolStore {
-    var offersLocalSystemReadings: Bool {
-        guard usesManagedHostEndpoint else { return false }
-        guard let selected = state.selectedHostId else { return true }
-        guard case .connected(hasInitialSnapshot: true) = state.connection, !selected.isEmpty,
-              daemonFeatures?.host == selected else { return false }
-        return state.hosts.contains { $0.hostId == selected && $0.online }
-    }
-}
-
 struct LocalSystemReadingsSection: View {
     let visible: Bool
     var refreshInterval: Duration = .seconds(5)

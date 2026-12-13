@@ -64,14 +64,9 @@ struct LocalHealthContext: Hashable {
 
     static func installation(mode: RelayConnectionMode, state: PoolState, daemonHost: String?) -> Self? {
         guard mode == .local(.defaultLocal) else { return nil }
-        if let selected = state.selectedHostId {
-            guard let daemonHost, valid(daemonHost), selected.utf8.elementsEqual(daemonHost.utf8),
-                  state.hasInitialSnapshot, !state.hosts.isEmpty else { return nil }
-        }
-        if !state.hosts.isEmpty {
-            guard let daemonHost, valid(daemonHost) else { return nil }
-            let matches = state.hosts.filter { SessionIdentity.same($0.hostId, daemonHost) }
-            guard matches.count == 1, matches.first?.online == true else { return nil }
+        if state.selectedHostId != nil || !state.hosts.isEmpty {
+            guard let daemonHost, valid(daemonHost), state.uniqueHost(daemonHost)?.online == true else { return nil }
+            if let selected = state.selectedHostId, !SessionIdentity.same(selected, daemonHost) { return nil }
         }
         return Self([.mac], host: daemonHost)
     }
@@ -112,7 +107,7 @@ struct LocalHealthContext: Hashable {
     }
 
     private static func scoped(_ mode: RelayConnectionMode, _ state: PoolState, _ host: String) -> Bool {
-        valid(host) && state.hasInitialSnapshot && !state.subscriptionRequired
+        valid(host) && state.hasCurrentHosts
             && installation(mode: mode, state: state, daemonHost: host) != nil
     }
 

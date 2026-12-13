@@ -128,22 +128,35 @@ final class RexSetupTests: XCTestCase {
     func testSystemReadingsBelongToThisMacOrItsVerifiedSelectedHost() throws {
         let (store, session) = makeStore(rex: nil)
         defer { session.invalidateAndCancel() }
-        XCTAssertTrue(store.offersLocalSystemReadings)
+        XCTAssertNotNil(store.installationHealth)
         let host = HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: 10, projectCount: 0, activeTasks: 0)
         store.state.hosts = [host]
         store.state.selectedHostId = host.hostId
         store.state.connection = .connected(hasInitialSnapshot: true)
-        XCTAssertFalse(store.offersLocalSystemReadings)
+        XCTAssertNil(store.installationHealth)
         store.daemonFeatures = DaemonFeatures(version: nil, features: [], host: "other")
-        XCTAssertFalse(store.offersLocalSystemReadings)
+        XCTAssertNil(store.installationHealth)
         store.daemonFeatures = DaemonFeatures(version: nil, features: [], host: host.hostId)
-        XCTAssertTrue(store.offersLocalSystemReadings)
-        store.state.connection = .reconnecting(attempt: 1, nextRetrySecs: 1)
-        XCTAssertFalse(store.offersLocalSystemReadings)
+        XCTAssertNotNil(store.installationHealth)
+        store.state.hosts = [host, host]
+        XCTAssertNil(store.installationHealth)
+        store.state.hosts = [host]
+        func receive(_ raw: String) throws {
+            store.receive(try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)))
+        }
+        try receive(#"{"kind":"reconnecting","sequence":2,"attempt":1,"delay_ms":1000}"#)
+        XCTAssertNil(store.installationHealth)
+        try receive(#"{"kind":"connected","sequence":3}"#)
+        let pool = String(decoding: try JSONEncoder().encode(PoolSnapshot(generatedAtSecs: 4, accounts: [])), as: UTF8.self)
+        try receive(#"{"kind":"http","resource":"snapshot","sequence":4,"started_sequence":3,"status":200,"body":\#(pool)}"#)
+        XCTAssertNil(store.installationHealth)
+        let hosts = String(decoding: try JSONEncoder().encode([host]), as: UTF8.self)
+        try receive(#"{"kind":"http","resource":"hosts","sequence":5,"started_sequence":3,"status":200,"body":\#(hosts)}"#)
+        XCTAssertNotNil(store.installationHealth)
         let forwarded = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:29992"))
         let (other, forwardedSession) = makeStore(rex: nil, host: forwarded)
         defer { forwardedSession.invalidateAndCancel() }
-        XCTAssertFalse(other.offersLocalSystemReadings)
+        XCTAssertNil(other.installationHealth)
     }
 
     @MainActor

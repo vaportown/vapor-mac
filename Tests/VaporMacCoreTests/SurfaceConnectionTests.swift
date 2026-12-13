@@ -17,6 +17,88 @@ final class SurfaceConnectionTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(update.confirmedTasks)
     }
 
+    // spec[verify ui.action.primary]
+    func testReconnectRequiresAHostListFromTheNewConnection() throws {
+        let old = HostSummary(hostId: "old", name: "Old", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        let next = HostSummary(hostId: "next", name: "Next", online: false, lastSeenSecs: 2, projectCount: 0, activeTasks: 0)
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [old], selectedHostId: "old")
+        var feed = SurfaceFeed()
+        func apply(_ raw: String) throws -> SurfaceUpdate {
+            try feed.apply(JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 4)
+        }
+        XCTAssertTrue(state.hasCurrentHosts)
+        _ = try apply(#"{"kind":"reconnecting","sequence":4,"attempt":1,"delay_ms":1000}"#)
+        XCTAssertFalse(state.hasCurrentHosts)
+        _ = try apply(#"{"kind":"connecting","sequence":5}"#)
+        _ = try apply(#"{"kind":"connected","sequence":6}"#)
+        let pool = String(decoding: try JSONEncoder().encode(PoolSnapshot(generatedAtSecs: 4, accounts: [])), as: UTF8.self)
+        _ = try apply(#"{"kind":"http","resource":"snapshot","sequence":7,"started_sequence":3,"status":200,"body":\#(pool)}"#)
+        XCTAssertFalse(state.hasInitialSnapshot)
+        _ = try apply(#"{"kind":"http","resource":"snapshot","sequence":8,"started_sequence":6,"status":200,"body":\#(pool)}"#)
+        XCTAssertTrue(state.hasInitialSnapshot)
+        XCTAssertFalse(state.hasCurrentHosts)
+        let rows = String(decoding: try JSONEncoder().encode([next]), as: UTF8.self)
+        let late = try apply(#"{"kind":"http","resource":"hosts","sequence":9,"started_sequence":3,"status":200,"body":\#(rows)}"#)
+        XCTAssertFalse(late.confirmedCatalog)
+        XCTAssertFalse(late.confirmedHosts)
+        XCTAssertEqual(state.hosts, [old])
+        XCTAssertEqual(state.selectedHostId, "old")
+        XCTAssertNil(state.uniqueHost("old"))
+        let fresh = try apply(#"{"kind":"http","resource":"hosts","sequence":10,"started_sequence":6,"status":200,"body":\#(rows)}"#)
+        XCTAssertTrue(fresh.confirmedCatalog)
+        XCTAssertTrue(fresh.confirmedHosts)
+        XCTAssertTrue(state.hasCurrentHosts)
+        XCTAssertNil(state.selectedHostId)
+        XCTAssertEqual(state.uniqueHost("next"), next)
+        _ = try apply(#"{"kind":"stopped","sequence":11}"#)
+        XCTAssertFalse(state.hasCurrentHosts)
+    }
+
+    func testHostLookupUsesExactNonemptyIDsAndWaitsForBothResources() throws {
+        let a = "caf\u{e9}", b = "cafe\u{301}"
+        func host(_ id: String, _ name: String) -> HostSummary {
+            HostSummary(hostId: id, name: name, online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        }
+        let first = host(a, "First"), second = host(b, "Second")
+        var state = PoolState()
+        var feed = SurfaceFeed()
+        func apply(_ raw: String) throws -> SurfaceUpdate {
+            try feed.apply(JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 4)
+        }
+        _ = try apply(#"{"kind":"connected","sequence":1}"#)
+        let rows = String(decoding: try JSONEncoder().encode([first, second, host("", "Blank")]), as: UTF8.self)
+        let fresh = try apply(#"{"kind":"http","resource":"hosts","sequence":2,"started_sequence":1,"status":200,"body":\#(rows)}"#)
+        XCTAssertTrue(fresh.confirmedHosts)
+        XCTAssertFalse(state.hasCurrentHosts)
+        XCTAssertNil(state.uniqueHost(a))
+        let pool = String(decoding: try JSONEncoder().encode(PoolSnapshot(generatedAtSecs: 4, accounts: [])), as: UTF8.self)
+        _ = try apply(#"{"kind":"http","resource":"snapshot","sequence":3,"started_sequence":1,"status":200,"body":\#(pool)}"#)
+        XCTAssertTrue(state.hasCurrentHosts)
+        XCTAssertEqual(state.uniqueHost(a)?.name, "First")
+        XCTAssertEqual(state.uniqueHost(b)?.name, "Second")
+        XCTAssertNil(state.uniqueHost(nil))
+        XCTAssertNil(state.uniqueHost(""))
+        PoolReducer.setHosts(state: &state, hosts: [first, first, second])
+        XCTAssertNil(state.uniqueHost(a))
+        XCTAssertEqual(state.uniqueHost(b)?.name, "Second")
+        state.subscriptionRequired = true
+        XCTAssertNil(state.uniqueHost(b))
+    }
+
+    func testAnOldResponseCannotConfirmTheNewCatalogOrVersion() throws {
+        var state = PoolState(), feed = SurfaceFeed()
+        func apply(_ raw: String) throws -> SurfaceUpdate {
+            let frame = try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8))
+            return feed.apply(frame, state: &state, now: 100)
+        }
+        _ = try apply(#"{"kind":"reconnecting","sequence":2,"attempt":1,"delay_ms":500}"#)
+        _ = try apply(#"{"kind":"connected","sequence":3}"#)
+        XCTAssertFalse(try apply(#"{"kind":"http","sequence":4,"started_sequence":1,"status":200,"resource":"projects","body":[]}"#).confirmedCatalog)
+        XCTAssertNil(try apply(#"{"kind":"http","sequence":5,"started_sequence":1,"status":200,"resource":"health","body":{"status":"ok","version":"old"}}"#).daemonVersion)
+        XCTAssertTrue(try apply(#"{"kind":"http","sequence":6,"started_sequence":3,"status":200,"resource":"projects","body":[]}"#).confirmedCatalog)
+        XCTAssertEqual(try apply(#"{"kind":"http","sequence":7,"started_sequence":3,"status":200,"resource":"health","body":{"status":"ok","version":"current"}}"#).daemonVersion, "current")
+    }
+
     func testResourceGenerationsAndEventOrderProtectConfirmedState() throws {
         var state = PoolState(), feed = SurfaceFeed()
         func apply(_ raw: String) throws -> SurfaceUpdate {
