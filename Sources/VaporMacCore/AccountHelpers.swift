@@ -288,7 +288,7 @@ public enum AccountDisplayFormatter {
 public enum LocalDaemonDiscovery {
     /// The `vapor`/`vapord` release this app installs. Its tag is immutable, so the
     /// installer script and the checksummed archive it fetches can't change under users.
-    public static let pinnedRelease = "v0.7.25"
+    public static let pinnedRelease = "v0.7.26"
 
     /// The packaged app and the public installer use the same host checks. An unbundled
     /// development executable can retrieve its own released installer before running it.
@@ -342,7 +342,9 @@ public enum LocalDaemonDiscovery {
         let current = HostVersion(version)
         if needsAccountDiscoveryUpdate(version) {
             let feature: String
-            if current?.meets((0, 7, 24)) == true {
+            if current?.meets((0, 7, 25)) == true {
+                feature = "match Codex usage notices to the right harness"
+            } else if current?.meets((0, 7, 24)) == true {
                 feature = "recover a session after choosing its provider"
             } else if current?.meets((0, 7, 22)) == true {
                 feature = "receive attachments from a paired iPhone"
@@ -457,7 +459,7 @@ public enum LocalBrowserDiscovery {
     public static let defaultBaseURL = URL(string: "http://127.0.0.1:7846")!
 
     /// Matches `Resources/Builtins/browser-release.json` (checked by `scripts/verify-repo.sh`).
-    public static let pinnedVersion = "0.9.1"
+    public static let pinnedVersion = "0.9.2"
     public static let installCommand = "curl -fsSL https://raw.githubusercontent.com/vaportown/vapor-browser/v\(pinnedVersion)/scripts/install.sh | sh -s -- --version \(pinnedVersion) --vapor-plugin && ~/.local/bin/vapor-browser service install"
 
     /// Ordered fixed candidate `.app` bundle paths for `VaporBrowser.app`.
