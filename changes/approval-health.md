@@ -1,1 +1,0 @@
-- Open Health for a session or This Mac to see how often Auto handed a request to you. Expand Approval details to inspect review times and the stages your host measured.
