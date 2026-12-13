@@ -78,6 +78,70 @@ private func visibleRow(in clip: CGRect, documentHeight: CGFloat, count: Int) ->
     return index
 }
 
+#if DEBUG
+/// Index work by the move that caused it, including the last one. Only the
+/// display-link callback consumes counters. Exclude the warmup and stop at n.
+@MainActor
+private final class ScrollTrace {
+    let work = SessionGridMeasurement()
+    var valid = true
+    let edits: Set<Int>
+    private let frames: Int
+    private let shift: Int
+    private var last: UInt64?
+    private var cpuMs: [Double] = []
+    private var rebinds: [Int] = []
+    private var bodies: [Int] = []
+    private var editedBodies: [Int] = []
+
+    init(frames: Int, shift: Int) {
+        self.frames = frames
+        self.shift = shift
+        let count = ScrollCadence.headlineUpdates
+        // Leave the last edit and its successor in range in both passes.
+        edits = Set((1...count).map { min((frames * $0 - 1) / count, frames - 3) + shift })
+        cpuMs.reserveCapacity(frames)
+        rebinds.reserveCapacity(frames)
+        bodies.reserveCapacity(frames)
+        editedBodies.reserveCapacity(frames)
+    }
+
+    func matchedRow(at tick: Int, in clip: CGRect, documentHeight: CGFloat, count: Int) -> Int? {
+        // Use the intersection of the two requested positions. Allow one
+        // point of scroll rounding and verify against the actual viewport.
+        let delta = 1_920 / CGFloat(frames)
+        let start = CGFloat(tick + 1 - shift) * delta
+        let shared = CGRect(x: clip.minX, y: start + delta + 1, width: clip.width, height: clip.height - delta - 2)
+        guard clip.contains(shared) else { return nil }
+        return visibleRow(in: shared, documentHeight: documentHeight, count: count)
+    }
+
+    func sample(cpu: UInt64) -> Bool {
+        guard cpuMs.count < frames else { return false }
+        if let last {
+            guard cpu >= last else { valid = false; return false }
+            cpuMs.append(Double(cpu - last) / 1_000_000)
+            rebinds.append(work.rebinds)
+            bodies.append(work.cellBodies)
+            editedBodies.append(work.lastEditedBodies)
+        }
+        last = cpu
+        work.rebinds = 0
+        work.cellBodies = 0
+        work.lastEditedBodies = 0
+        return cpuMs.count < frames
+    }
+
+    func report(intervals: [Double], edits: [Int], rows: [Int]) -> [String: Any]? {
+        guard valid, cpuMs.count == frames, intervals.count == frames, edits == self.edits.sorted(),
+              rows.count == edits.count, Set(rows).count == ScrollCadence.headlineUpdates,
+              cpuMs.contains(where: { $0 > 0 }) else { return nil }
+        return ["callbackMs": intervals, "mainThreadMs": cpuMs, "rebinds": rebinds,
+                "cellBodies": bodies, "lastEditedBodies": editedBodies, "editIndices": edits, "rowIndices": rows]
+    }
+}
+#endif
+
 @MainActor
 final class DisplayScrollTests: XCTestCase {
     func testScrollSamplingAdaptsToTheDisplayAndKeepsTheSameTravel() throws {
@@ -139,6 +203,83 @@ final class DisplayScrollTests: XCTestCase {
             XCTAssertNil(visibleRow(in: visible, documentHeight: rowsHeight + 650, count: 100))
         }
     }
+
+#if DEBUG
+    func testPairedScrollUsesTheSameEditsOneTickApart() throws {
+        for hz in [60, 90, 120, 144] {
+            let cadence = try XCTUnwrap(ScrollCadence(maximum: hz))
+            let n = cadence.framesPerPass
+            var run = ScrollRun(cadence: cadence)
+            var edits: [Int] = []
+            for tick in 0..<cadence.total {
+                if run.advance(at: Double(tick))?.update == true { edits.append(tick % n) }
+            }
+            let control = ScrollTrace(frames: n, shift: 0)
+            let shifted = ScrollTrace(frames: n, shift: 1)
+            XCTAssertEqual(control.edits.sorted(), edits.map { min($0, n - 3) })
+            XCTAssertEqual(shifted.edits.sorted(), control.edits.sorted().map { $0 + 1 })
+            let selections = try [control, shifted].map { trial in
+                let rows = try trial.edits.sorted().map { i in
+                    let clip = CGRect(x: 0, y: CGFloat(i + 1) * cadence.step, width: 390, height: 642)
+                    let row = try XCTUnwrap(trial.matchedRow(at: i, in: clip, documentHeight: 6047, count: 100))
+                    XCTAssertNil(trial.matchedRow(at: i, in: clip.offsetBy(dx: 0, dy: 100), documentHeight: 6047, count: 100))
+                    return row
+                }
+                XCTAssertEqual(Set(rows).count, 16)
+                return rows
+            }
+            XCTAssertEqual(selections[0], selections[1])
+        }
+    }
+
+    func testPairedScrollSamplesThePreviousMoveAndExcludesWarmup() throws {
+        let trace = ScrollTrace(frames: 120, shift: 0)
+        let shifted = ScrollTrace(frames: 120, shift: 1)
+        let band = SessionGridBand()
+        let doc = SessionGridBand.Document(ids: (0..<100).map(String.init), columns: 1,
+            size: CGSize(width: 366, height: 52), gap: 8, keep: [])
+        band.set(doc)
+        SessionGridMeasurement.active = trace.work
+        defer { SessionGridMeasurement.active = nil }
+        trace.work.cellBodies = 12
+        for i in 0..<120 {
+            XCTAssertTrue(trace.sample(cpu: UInt64(i) * 1_000_000))
+            let clip = CGRect(x: 0, y: (i + 1) * 16 - 41, width: 390, height: 642)
+            band.update(clip: clip, keyboard: false, pressed: false)
+            if trace.edits.contains(i) {
+                trace.work.lastEdited = "fixture-\(i)"
+                trace.work.recordBody("fixture-\(i)")
+            }
+            if trace.edits.contains(i - 1) {
+                trace.work.recordBody("another")
+                trace.work.recordBody("fixture-\(i - 1)")
+            }
+        }
+        XCTAssertNil(trace.report(intervals: [], edits: [], rows: []))
+        XCTAssertFalse(trace.sample(cpu: 120_000_000))
+        XCTAssertFalse(trace.sample(cpu: 121_000_000))
+        let intervals = Array(repeating: 16.7, count: 120)
+        let rows = Array(0..<16)
+        XCTAssertNil(trace.report(intervals: intervals, edits: shifted.edits.sorted(), rows: rows))
+        XCTAssertNil(trace.report(intervals: intervals, edits: trace.edits.sorted(), rows: Array(repeating: 1, count: 16)))
+        let report = try XCTUnwrap(trace.report(intervals: intervals, edits: trace.edits.sorted(), rows: rows))
+        XCTAssertEqual(Set(report.keys), ["callbackMs", "mainThreadMs", "rebinds", "cellBodies",
+                                          "lastEditedBodies", "editIndices", "rowIndices"])
+        XCTAssertEqual(report["rowIndices"] as? [Int], rows)
+        XCTAssertEqual(report["mainThreadMs"] as? [Double], Array(repeating: 1, count: 120))
+        let bodies = try XCTUnwrap(report["cellBodies"] as? [Int])
+        let edited = try XCTUnwrap(report["lastEditedBodies"] as? [Int])
+        XCTAssertEqual(bodies.indices.filter { bodies[$0] == 1 }, trace.edits.sorted())
+        XCTAssertEqual(bodies.reduce(0, +), 16 + 2 * 16)
+        XCTAssertEqual(edited.reduce(0, +), 16 + 16)
+        let rebinds = try XCTUnwrap(report["rebinds"] as? [Int])
+        let steps = rebinds.indices.filter { rebinds[$0] > 0 }
+        XCTAssertEqual(steps.count, 29)
+        XCTAssertEqual(steps.filter { trace.edits.contains($0 + 1) }.count, 14)
+        XCTAssertEqual(steps.filter { i in shifted.edits.contains { abs($0 - i) <= 1 } }, [118])
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(report))
+    }
+#endif
 
     func testVisibleSessionListAtDisplayRate() async throws {
         let environment = ProcessInfo.processInfo.environment
@@ -256,6 +397,51 @@ final class DisplayScrollTests: XCTestCase {
         XCTAssertEqual(model.layout(store).sessions.map(\.hostIdentity), ids)
         XCTAssertTrue(probe.visible)
         XCTAssertEqual(probe.distance, 3 * 1_920, accuracy: 1)
+
+#if DEBUG
+        // Leave the baseline and its assertions intact. Compare two fresh
+        // downward passes inside the same time budget. Both replay the same
+        // edits to the same rows, shifted by one callback.
+        guard samples.count == cadence.total, cadence.framesPerPass >= 3 * ScrollCadence.headlineUpdates,
+              SessionGridMeasurement.active == nil else { return }
+        var passes: [[String: Any]] = []
+        for shift in 0...1 {
+            guard ContinuousClock.now - start < .seconds(30) else { break }
+            store.state.tasks = tasks
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            let trace = ScrollTrace(frames: cadence.framesPerPass, shift: shift)
+            let trial = ScrollDisplayProbe(scroll: scroll, cadence: cadence, ids: ids) { index, tick in
+                trace.work.lastEdited = ids[index]
+                return probe.changeHeadline(index, tick)
+            }
+            trial.trace = trace
+            SessionGridMeasurement.active = trace.work
+            defer { SessionGridMeasurement.active = nil }
+            let driver = host.displayLink(target: trial, selector: #selector(ScrollDisplayProbe.tick))
+            driver.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+            driver.add(to: .main, forMode: .common)
+            defer { driver.invalidate() }
+            while trace.valid, trial.intervals.count < cadence.framesPerPass, ContinuousClock.now - start < .seconds(30) {
+                deliverAppEvents()
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            let indices = trial.updatedRows.compactMap { ids.firstIndex(of: $0) }
+            guard trace.valid, trial.visible, window.screen == display, host.bounds.size == size,
+                  abs(trial.distance - 1_920) <= 1,
+                  Set(trial.updatedRows).count == ScrollCadence.headlineUpdates,
+                  model.layout(store).sessions.map(\.hostIdentity) == ids,
+                  passes.isEmpty || passes.first?["rowIndices"] as? [Int] == indices,
+                  let pass = trace.report(intervals: trial.intervals, edits: trial.updateSamples, rows: indices) else { break }
+            passes.append(pass)
+        }
+        if passes.count == 2 {
+            receipt["paired"] = ["control": passes[0], "shifted": passes[1]]
+            if let data = try? JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]) {
+                try? data.write(to: output, options: .atomic)
+            }
+        }
+#endif
     }
 }
 
@@ -263,7 +449,10 @@ final class DisplayScrollTests: XCTestCase {
 private final class ScrollDisplayProbe: NSObject {
     private let scroll: NSScrollView
     private let ids: [String]
-    private let changeHeadline: (Int, Int) -> String?
+#if DEBUG
+    var trace: ScrollTrace?
+#endif
+    let changeHeadline: (Int, Int) -> String?
     private var run: ScrollRun
     private var warmup = 12
     var intervals: [Double] { run.intervals }
@@ -283,19 +472,42 @@ private final class ScrollDisplayProbe: NSObject {
         guard warmup == 0 else { warmup -= 1; return }
         visible = visible && scroll.window?.occlusionState.contains(.visible) == true
         guard let move = run.advance(at: CACurrentMediaTime()) else { return }
+#if DEBUG
+        if let trace, !trace.sample(cpu: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) {
+            link.invalidate()
+            return
+        }
+        let update = trace?.edits.contains(run.intervals.count) ?? move.update
+#else
+        let update = move.update
+#endif
         let clip = scroll.contentView
         let old = clip.bounds.minY
         clip.scroll(to: CGPoint(x: 0, y: move.y))
         scroll.reflectScrolledClipView(clip)
         guard clip.bounds.minY != old, abs(clip.bounds.minY - move.y) <= 1 else {
+#if DEBUG
+            if let trace { trace.valid = false; return }
+#endif
             return XCTFail("Each sample must advance the list to its requested position")
         }
         distance += abs(clip.bounds.minY - old)
 
-        guard move.update else { return }
-        guard let document = scroll.documentView,
-              let index = visibleRow(in: scroll.documentVisibleRect, documentHeight: document.bounds.height, count: ids.count),
-              let id = changeHeadline(index, updatedRows.count + 1), id == ids[index] else {
+        guard update else { return }
+        let index = scroll.documentView.flatMap { document -> Int? in
+            let visible = scroll.documentVisibleRect
+#if DEBUG
+            if let trace {
+                return trace.matchedRow(at: run.intervals.count, in: visible,
+                                        documentHeight: document.bounds.height, count: ids.count)
+            }
+#endif
+            return visibleRow(in: visible, documentHeight: document.bounds.height, count: ids.count)
+        }
+        guard let index, let id = changeHeadline(index, updatedRows.count + 1), id == ids[index] else {
+#if DEBUG
+            if let trace { trace.valid = false; return }
+#endif
             return XCTFail("A headline change must target a visible working session")
         }
         updatedRows.append(id)

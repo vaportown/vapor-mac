@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import Observation
 import XCTest
 import VaporMacCore
 @testable import VaporApp
@@ -23,6 +24,95 @@ final class SessionActivityProjectionTests: XCTestCase {
         store.sessionArrangement = nil
         VaporAppCoreBridge.shared.discardSessionProjections()
         return model.layout(store)
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.summary.one]
+    func testAnotherSessionDoesNotInvalidateChapterAccess() {
+        // Use the managed endpoint's display path without opening a surface,
+        // starting the client or reading chapters.
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let store = PoolStore(session: session, environment: [
+            "VAPOR_DAEMON_URL": DaemonEndpoint.defaultLocal.rawString, "VAPOR_MAC_LOG_PATH": "/dev/null",
+        ], locateRex: { nil })
+        let first = row("first")
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true), tasks: [first, row("second")])
+        store.sessionsLoaded = true
+
+        nonisolated(unsafe) var changes = 0
+        withObservationTracking { _ = store.display(first) } onChange: { changes += 1 }
+        store.state.tasks[1] = row("second", updated: 201, headline: "Reading files")
+        XCTAssertEqual(changes, 0)
+        store.state.subscriptionRequired = true
+        XCTAssertEqual(changes, 1)
+
+        store.state.subscriptionRequired = false
+        store.state.selectedHostId = "café"
+        XCTAssertTrue(store.summaries.accessScope.allows("café"))
+        XCTAssertFalse(store.summaries.accessScope.allows("cafe\u{301}"))
+        withObservationTracking { _ = store.display(first) } onChange: { changes += 1 }
+        store.state.selectedHostId = "cafe\u{301}"
+        XCTAssertEqual(changes, 2)
+
+        withObservationTracking { _ = store.display(first) } onChange: { changes += 1 }
+        store.state.connection = .disconnected
+        XCTAssertEqual(changes, 3)
+        XCTAssertFalse(store.summaries.accessScope.allows("cafe\u{301}"))
+        XCTAssertNil(store.summaries.refresh)
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.grid.stable-order]
+    func testGridObserversFollowOnlyTheirOwnHostAndRow() throws {
+        let first = row("shared", host: "café")
+        let second = row("shared", host: "cafe\u{301}", wrapper: "café")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [first, second])
+        let model = MainWindowModel(defaults: nil)
+        let table = model.arrangement(store)
+        nonisolated(unsafe) var firstChanges = 0, secondChanges = 0
+        withObservationTracking { _ = table[first.hostIdentity] } onChange: { firstChanges += 1 }
+        withObservationTracking { _ = table[second.hostIdentity] } onChange: { secondChanges += 1 }
+
+        let update = row(second.id, host: second.hostId, updated: 220, headline: "Testing", wrapper: second.sessionId)
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(update), nowSecs: now)
+        XCTAssertTrue(table === model.arrangement(store))
+        XCTAssertEqual(firstChanges, 0)
+        XCTAssertEqual(secondChanges, 1)
+        XCTAssertEqual(table[first.hostIdentity], first)
+        XCTAssertEqual(table[second.hostIdentity], update)
+
+        // A byte-only change of wrapper must not preserve an old menu target.
+        withObservationTracking { _ = table[second.hostIdentity] } onChange: { secondChanges += 1 }
+        let replacement = row(second.id, host: second.hostId, updated: 220, headline: "Testing", wrapper: "cafe\u{301}")
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(replacement), nowSecs: now)
+        XCTAssertEqual(secondChanges, 2)
+        XCTAssertEqual(firstChanges, 0)
+        let current = try XCTUnwrap(table[second.hostIdentity])
+        XCTAssertTrue(SessionIdentity.same(current.sessionId, replacement.sessionId))
+        XCTAssertFalse(GridMenu.isCurrent(update, store: store, model: model))
+        XCTAssertTrue(GridMenu.isCurrent(current, store: store, model: model))
+
+        model.filter = "Testing"
+        let filtered = model.arrangement(store)
+        XCTAssertFalse(table === filtered)
+        XCTAssertNil(filtered[first.hostIdentity])
+        XCTAssertEqual(filtered[second.hostIdentity], replacement)
+        store.state.tasks.removeAll()
+        XCTAssertNil(model.arrangement(store)[second.hostIdentity])
+    }
+
+    // spec[verify session.grid.activity]
+    func testTheNextMountReceivesTheLatestUpdateEvenWhenSeveralArriveBetweenReads() {
+        let original = row("elsewhere")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [original])
+        let model = MainWindowModel(defaults: nil)
+        let table = model.arrangement(store)
+        for start in [1, 4] {
+            for step in start..<(start + 3) {
+                store.state.tasks[0] = row(original.id, headline: "Checking \(step)")
+            }
+            XCTAssertTrue(table === model.arrangement(store))
+            XCTAssertEqual(table[original.hostIdentity]?.headline, "Checking \(start + 2)")
+        }
     }
 
     // spec[verify session.grid.stable-order] spec[verify session.grid.activity]

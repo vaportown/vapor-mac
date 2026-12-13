@@ -148,7 +148,23 @@ final class SessionSummaryCache {
         surfaces[surface] = ids.isEmpty && candidates.isEmpty ? nil : Surface(visible: ids, grid: grid, candidates: candidates)
     }
 
+    /// Cells need to notice changes to chapter access without observing
+    /// every task, lease, and meter refresh on this Mac.
+    struct AccessScope: Equatable {
+        let available: Bool
+        let selected: Data?
+
+        func allows(_ host: String?) -> Bool {
+            available && (selected == nil || selected == host.map { Data($0.utf8) })
+        }
+    }
+
+    private(set) var accessScope = AccessScope(available: false, selected: nil)
+
     func update(store: PoolStore, force: Bool = false) {
+        let current = AccessScope(available: store.isConnected && !store.state.subscriptionRequired,
+                                  selected: store.state.selectedHostId.map { Data($0.utf8) })
+        if accessScope != current { accessScope = current }
         guard !surfaces.isEmpty || plan != nil else { return }
         update(local: store.canReadLocalChapters, features: store.daemonFeatures,
                tasks: store.state.filteredTasks, force: force)
@@ -273,9 +289,8 @@ final class SessionSummaryCache {
 
 extension PoolStore {
     var canReadLocalChapters: Bool {
-        allowConnections && usesManagedHostEndpoint && sessionsCurrent && !state.subscriptionRequired
-            && (isMainWindowOpen || isPopoverOpen)
-            && (state.selectedHostId == nil || state.selectedHostId == daemonFeatures?.host)
+        allowConnections && usesManagedHostEndpoint && sessionsLoaded
+            && summaries.accessScope.allows(daemonFeatures?.host) && (isMainWindowOpen || isPopoverOpen)
     }
 
     func display(_ task: TaskRecord) -> SessionDisplay {

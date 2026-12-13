@@ -234,13 +234,64 @@ final class MainWindowModel {
         let titleRevision: UUID?
     }
 
+    /// A stable scroll document and one observation per session. The presenter
+    /// replaces the document for structural changes. While the order stays
+    /// fixed, the grid reads a record only when it draws that cell.
+    @MainActor @Observable
+    final class GridArrangement {
+        @ObservationIgnored private(set) var inputs: GridInputs
+        @ObservationIgnored private(set) var layout: SessionGridLayout
+        private let positions: [String: (section: GridSection, offset: Int)]
+        @ObservationIgnored private var drawn: [String: TaskRecord] = [:]
+
+        init(inputs: GridInputs, layout: SessionGridLayout) {
+            self.inputs = inputs
+            self.layout = layout
+            var positions: [String: (GridSection, Int)] = [:]
+            for section in GridSection.allCases {
+                for (offset, row) in layout.tasks(in: section).enumerated() {
+                    positions[row.hostIdentity] = (section, offset)
+                }
+            }
+            self.positions = positions
+        }
+
+        subscript(_ id: String) -> TaskRecord? {
+            guard let position = positions[id] else { return nil }
+            access(keyPath: \.[id])
+            if let row = drawn[id] { return row }
+            let row = layout.tasks(in: position.section)[position.offset]
+            drawn[id] = row
+            return row
+        }
+
+        // refreshingActivity proved membership and order. Compare only
+        // rows a cell has requested. An offscreen change withdraws the
+        // snapshot until the row next comes into view.
+        func refresh(inputs: GridInputs, layout: SessionGridLayout) {
+            self.inputs = inputs
+            self.layout = layout
+            for (id, old) in drawn {
+                guard let position = positions[id] else { continue }
+                let next = layout.tasks(in: position.section)[position.offset]
+                if !old.sameSurfaceRecord(as: next) {
+                    withMutation(keyPath: \.[id]) { drawn[id] = nil }
+                }
+            }
+        }
+    }
+
     /// Includes local chapter titles alongside matches from the session list.
     func layout(_ store: PoolStore) -> SessionGridLayout {
+        return arrangement(store).layout
+    }
+
+    func arrangement(_ store: PoolStore) -> GridArrangement {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         let inputs = GridInputs(revision: store.state.sessionListRevision, host: store.state.selectedHostId.map { Data($0.utf8) },
                                 marksRevision: store.marks.revision, archived: showsArchive, query: Data(filter.utf8),
                                 titleRevision: query.isEmpty ? nil : store.summaries.titleRevision)
-        if let arrangement = store.sessionArrangement, arrangement.inputs == inputs { return arrangement.layout }
+        if let arrangement = store.sessionArrangement, arrangement.inputs == inputs { return arrangement }
         let all = store.state.visibleSessionGroups(query: "")
         var open = all.needsYou + all.working + all.ready
         var ended = all.done
@@ -250,8 +301,9 @@ final class MainWindowModel {
             ended = SessionGrid.filter(ended, query: query, matched: matched) { store.summaries.chapterTitle($0) }
         }
         let layout = SessionGrid.arrange(open: open, ended: ended, lookup: store.marks.lookup, archived: showsArchive)
-        store.sessionArrangement = (inputs, layout)
-        return layout
+        let arrangement = GridArrangement(inputs: inputs, layout: layout)
+        store.sessionArrangement = arrangement
+        return arrangement
     }
 
     func ordered(_ store: PoolStore) -> [TaskRecord] {

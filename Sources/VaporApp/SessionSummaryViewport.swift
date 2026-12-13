@@ -243,6 +243,23 @@ private struct SessionSummaryViewport: NSViewRepresentable {
     }
 }
 
+#if DEBUG
+/// Active only during a synthetic session-list measurement.
+@MainActor
+final class SessionGridMeasurement {
+    static var active: SessionGridMeasurement?
+    var rebinds = 0
+    var cellBodies = 0
+    var lastEditedBodies = 0
+    var lastEdited: String?
+
+    func recordBody(_ key: String) {
+        cellBodies += 1
+        if let lastEdited, lastEdited.utf8.elementsEqual(key.utf8) { lastEditedBodies += 1 }
+    }
+}
+#endif
+
 /// Observe viewport changes without rebuilding the document itself. A session
 /// stays mounted during a drag, even if the list scrolls beyond it.
 @MainActor @Observable
@@ -347,6 +364,9 @@ final class SessionGridBand {
         withTransaction(transaction) {
             for key in ids where !current.contains(key) {
                 if let recycled = available.popLast() {
+#if DEBUG
+                    SessionGridMeasurement.active?.rebinds += 1
+#endif
                     recycled.key = key
                 } else {
                     next.append(Position(key))

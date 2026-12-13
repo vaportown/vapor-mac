@@ -18,6 +18,73 @@ private final class SessionMeasurementWindow: NSWindow {
 
 @MainActor
 final class SessionRenderTests: XCTestCase {
+    // spec[verify session.grid.layout]
+    func testGridFillsEachRowAcrossDensityAndWidthChanges() async throws {
+        _ = NSApplication.shared
+        let now: UInt64 = 1_799_222_400
+        let tasks = (0..<32).map { index in
+            TaskRecord(id: "row-\(index)", prompt: "Sample", title: "Verify \(index)", provider: .codex, cwd: "/w",
+                       project: "p", rexSession: "", state: .working, headline: "", createdAtSecs: now - 100,
+                       updatedAtSecs: now - UInt64(index))
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let pending = PendingDispatch(id: "queued", prompt: "Review", composerText: "Review", project: nil,
+                                      provider: nil, hostId: nil, connection: store.connectionMode.connectionKey,
+                                      createdAtSecs: now, phase: .failed("The Mac was busy.", .refused))
+        store.pendingDispatches.enqueue(pending)
+        let model = MainWindowModel(defaults: nil)
+        let grid = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: grid)
+        host.sizingOptions = []
+        let frame = CGRect(x: 0, y: 0, width: 1280, height: 480)
+        let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        let rows = model.layout(store).sessions
+        let samples: [(CGFloat, GridDensity, Int)] = [
+            (1280, .standard, 4), (1280, .compact, 5), (1280, .large, 3),
+            (641, .standard, 2), (592, .standard, 2), (591, .standard, 1), (303, .standard, 1), (390, .list, 1)
+        ]
+        for (width, density, columns) in samples {
+            model.density = density
+            window.setContentSize(CGSize(width: width, height: frame.height))
+            for _ in 0..<8 {
+                host.layoutSubtreeIfNeeded()
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
+            var rects: [String: CGRect] = [:]
+            func collect(_ item: NSObject, depth: Int = 0) {
+                guard depth < 32 else { return }
+                if let id = (item as AnyObject).accessibilityIdentifier?(), id.hasPrefix("vapor.grid.cell.") {
+                    rects[id] = (item as AnyObject).accessibilityFrame?()
+                } else if let children = (item as AnyObject).accessibilityChildren?() as? [NSObject] {
+                    for child in children { collect(child, depth: depth + 1) }
+                }
+            }
+            collect(host)
+            func cell(_ index: Int) throws -> CGRect {
+                try XCTUnwrap(rects["vapor.grid.cell." + rows[index].hostIdentity])
+            }
+            let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
+            // A queued prompt starts the fixed row. The next row reuses cells.
+            let start = try cell(columns - 1)
+            let end = try cell(2 * columns - 2)
+            XCTAssertEqual(model.gridColumns, columns)
+            XCTAssertEqual(start.minX - bounds.minX, 12, accuracy: 1)
+            XCTAssertEqual(bounds.maxX - end.maxX, 12, accuracy: 1, "\(density) at \(width) pt")
+            XCTAssertEqual(end.width, start.width, accuracy: 1)
+            XCTAssertEqual(start.height, CGFloat(density.effective(width: width - 24).cellHeight), accuracy: 1)
+            if columns > 1 {
+                XCTAssertEqual(try cell(columns - 2).maxX, end.maxX, accuracy: 1)
+                XCTAssertEqual(try cell(columns).minX - start.maxX, CGFloat(GridDensity.gap), accuracy: 1)
+            }
+        }
+    }
+
     // spec[verify ui.grid.assistive]
     func testExplicitRepeatRevealFindsTheSameRowAfterScrollingAway() async throws {
         _ = NSApplication.shared
@@ -378,7 +445,22 @@ final class SessionRenderTests: XCTestCase {
         await layout()
         XCTAssertTrue(menus.isOpen(id: menuID))
         let index = try XCTUnwrap(store.state.tasks.firstIndex { $0.hostIdentity == target.hostIdentity })
-        store.state.tasks[index].facets["vapor.native_session"] = .string("another-conversation")
+        let top = scroll.contentView.bounds.minY
+        store.state.tasks[index] = TaskRecord(id: target.id, prompt: target.prompt, title: target.title,
+            provider: target.provider, cwd: target.cwd, project: target.project, rexSession: target.rexSession,
+            state: target.state, headline: "Editing files", createdAtSecs: target.createdAtSecs, updatedAtSecs: now)
+        await layout()
+        XCTAssertTrue(menus.isOpen(id: menuID))
+        XCTAssertEqual(scroll.contentView.bounds.minY, top, accuracy: 1)
+        let refreshed = try XCTUnwrap(button(host))
+        XCTAssertTrue(refreshed.accessibilityLabel?()?.contains("Editing files") == true)
+        store.state.tasks[index].facets["vapor.native_session"] = .object(["id": .string("café")])
+        await layout()
+        XCTAssertNil(menus.activeMenu)
+        menus.keyboardContextMenuID = menuID
+        await layout()
+        XCTAssertTrue(menus.isOpen(id: menuID))
+        store.state.tasks[index].facets["vapor.native_session"] = .object(["id": .string("cafe\u{301}")])
         await layout()
         XCTAssertNil(menus.activeMenu)
         menus.keyboardContextMenuID = menuID

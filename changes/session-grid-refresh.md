@@ -1,0 +1,2 @@
+- Keep your place in the grid as session summaries arrive. Each row updates its own text while the order stays the same.
+- Use the full width between equal margins in the session grid, including when a prompt is waiting for a session.
