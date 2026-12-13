@@ -86,14 +86,14 @@ For Claude reset checks, choose **Sign in to claude.ai…** in the local harness
     <td width="33%"><img alt="The Vapor Browser section listing three open tabs across the work and staging profiles." src="docs/images/browser.png" /></td>
   </tr>
   <tr>
-    <td><strong>Dispatch sessions.</strong> Type a prompt, select Claude, Codex, or Antigravity, and press <code>⌘↩</code>. Vapor picks the project from the prompt; start with <code>@project</code> to name it. Paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>; click a row to open it in the Vapor window, or Option-click it to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
+    <td><strong>Dispatch sessions.</strong> Choose <em>Auto</em> or a tier in the model picker. To request a specific model, click the arrow beside its tier and select it. Type a prompt and press <code>⌘↩</code>. Start with <code>@project</code> to name the project or let Vapor infer it. For sessions on this Mac, paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>. Click a row to open it in the Vapor window, or Option-click it to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
     <td><strong>Monitor every harness.</strong> One row per harness shows 5-hour and weekly usage, time until reset, and active session count from Claude Code, Codex, and Antigravity.</td>
     <td><strong>Manage browser tabs.</strong> Press <code>⌘⇧B</code> to open <a href="https://github.com/vaportown/vapor-browser">Vapor Browser</a>. Click a tab title to show it, or use the close button beside it.</td>
   </tr>
   <tr>
     <td><img alt="The Set up checklist offers Find on this Mac and Add harness." src="docs/images/first-run.png" /></td>
     <td><img alt="The Add harness form has a client picker, an optional nickname, and a Sign in button." src="docs/images/add-account.png" /></td>
-    <td><img alt="A harness menu offers sign-in, Pause routing, and Remove harness. Another harness shows Claim Reset." src="docs/images/account-menu.png" /></td>
+    <td><img alt="A harness menu offers sign-in, Pause routing, and Remove harness. Another harness shows Claim reset." src="docs/images/account-menu.png" /></td>
   </tr>
   <tr>
     <td><strong>Find your first harness.</strong> Choose <em>Find on this Mac</em> to use a login on this Mac. If you hide Set up, choose <em>Sync harnesses</em> in the harness list.</td>
@@ -183,7 +183,7 @@ The handoff can include up to 20 recent public turns, terminal output, and the o
 
 ## Multiple Macs and iOS companion (Vapor Pro)
 
-<img alt="The General tab shows the vapor.town account, setup progress, system readings, appearance, and typefaces." src="docs/images/settings.png" width="480" align="right" />
+<img alt="The General tab shows the vapor.town account, setup progress, Health, appearance, and typefaces." src="docs/images/settings.png" width="480" align="right" />
 
 Vapor Pro connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, open the Vapor window (`⌘O` from the menu), sign in from Settings (`⌘,`), and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Vapor Pro pricing](https://vapor.town/pricing) · [Build the iPhone companion](#development)
 
@@ -216,9 +216,9 @@ On iPhone, feel a tick as you move between recordings. A session that needs inpu
 
 ### How does Vapor for Mac work as a Claude Code menu bar launcher and subscription monitor?
 
-Press `⌘⇧V` from any macOS app to open the menu bar composer, pick Claude Code, Codex, or Antigravity, and send a prompt into a tiled Rex pane on a harness Vapor selects. The same menu displays live 5-hour and weekly quota meters, reset countdowns, active session counts, and an attention badge for sessions waiting on you.
+Press `⌘⇧V` from any macOS app to open the menu bar panel. From the menu beside a ready Claude harness, choose **New Claude session**. Type a prompt and press `⌘↩`. Vapor picks an eligible harness and starts Claude Code in a Rex pane. The same menu displays live 5-hour and weekly quota meters, reset countdowns, active session counts, and an attention badge for sessions waiting on you.
 
-If a launch loses its reply, choose **Check launch** on the Mac that sent it. Vapor asks the host for the original session without opening another pane. This action appears for local model launches on hosts that support launch receipts.
+If the host supports launch receipts and a local launch loses its reply, choose **Check launch** on the Mac that sent it. Vapor asks the host for the original session without opening another pane.
 
 ### Does Vapor for Mac require macOS Accessibility permissions or Electron?
 

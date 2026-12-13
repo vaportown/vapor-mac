@@ -24,7 +24,7 @@
       "steps": [
         {
           "action": "Open Home with no sessions.",
-          "expect": "The prompt is one box flush with the top and sides of the panel. Its last row holds the client picker on the left and attach, dictate, the Command-Return keys and send on the right; there is no project picker. Harnesses appear directly under it, one line each with inline 5h and 7d meters. The footer has no Settings cog and there is no + button in the header.",
+          "expect": "The prompt sits flush with the top and sides of the panel. Its bottom row shows the model picker, Expand prompt, Recent prompts, + for attachments, dictation, Command-Return, and Send. Harnesses appear below with 5h and 7d meters where available. The panel has no project picker or Settings button.",
           "image": "01-home-accounts-first.png"
         },
         {
@@ -48,13 +48,13 @@
           "image": "17-home-needs-you.png"
         },
         {
-          "action": "Show eight running sessions, a long project name and a three-line prompt.",
-          "expect": "The composer grows to fit all three lines, each session takes two lines, and at least seven rows are visible without scrolling. The Command-Return hint is lit at the bottom right of the prompt field.",
+          "action": "Show eight sessions under Working with a three-line prompt.",
+          "expect": "All three lines fit above the controls. Command-Return appears beside Send. At least seven two-line rows are visible above the footer.",
           "image": "08-home-busy-multiline.png"
         },
         {
           "action": "Finish all sessions and return to Home.",
-          "expect": "Harnesses lead again. Finished sessions are listed under Recent, below harnesses and browser status.",
+          "expect": "Harnesses lead again. Finished sessions appear under Closed, below the harnesses and Vapor Browser.",
           "image": "06-home-completed-tasks.png"
         }
       ],
@@ -231,8 +231,8 @@
           "image": "08-home-busy-multiline.png"
         },
         {
-          "action": "Attach a screenshot, a source file, a folder and a long pasted text to a two-line prompt.",
-          "expect": "Four labeled attachments fit below the text with a remove button on each. The file name can shorten. The paperclip and Send sit on the next line.",
+          "action": "Use + to attach a screenshot, a source file, and a folder to a two-line prompt. Paste 84 lines of text.",
+          "expect": "Four labeled attachments fit below the text, each with a remove button. The long filename shortens. The + button and Send sit on the next line.",
           "image": "21-composer-attachments.png"
         },
         {
@@ -471,7 +471,7 @@
         },
         {
           "action": "Open Vapor while the separate vapord daemon is unavailable.",
-          "expect": "Open App stays enabled in the footer, the prompt's last row says vapord offline in place of the client picker, and the page offers Start Daemon and Retry.",
+          "expect": "Open App stays enabled in the footer. The prompt shows vapord offline in place of the model picker. Home offers Start Daemon and Retry.",
           "image": "07-home-offline.png"
         }
       ],
@@ -495,7 +495,7 @@
       "steps": [
         {
           "action": "Open the main window from the panel's Open App button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.",
-          "expect": "The prompt sits above Pinned, Sessions, and Recent. Recent groups sessions under Today, Yesterday, and Earlier. A session that needs a reply has an amber rim and shows the request. No session is selected.",
+          "expect": "The prompt sits above six cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected.",
           "image": "30-main-needs-you.png"
         },
         {
@@ -776,7 +776,7 @@
         },
         {
           "action": "Right-click a cell.",
-          "expect": "Open in Rex with Command-Shift-R, Pin, Archive, Move Earlier, Move Later and Copy prompt, in a custom menu that fits without scrolling.",
+          "expect": "The menu fits without scrolling and offers Open in Rex (Command-Shift-R), Pin, Archive, Move earlier, Move later, and Copy prompt.",
           "image": "75-grid-context-menu.png"
         },
         {
@@ -790,8 +790,8 @@
           "image": "77-grid-archive-menu.png"
         },
         {
-          "action": "Press Command-minus twice.",
-          "expect": "Cells shrink to the compact size: one row with mark, name, chip and report.",
+          "action": "With the grid focused at the standard cell size, press Command-minus once.",
+          "expect": "Compact cells show the session mark and title above the project chip and latest report.",
           "image": "78-grid-compact-cells.png"
         },
         {
@@ -811,7 +811,7 @@
         },
         {
           "action": "Narrow the composer with Antigravity selected.",
-          "expect": "The selected client stays legible above the controls. Expand, Attach, and Dictate sit together on the left, with Send on the right.",
+          "expect": "Antigravity fits above the controls. Expand prompt, Recent prompts, + for attachments, and dictation sit on the left, with Send on the right.",
           "image": "79-grid-narrow-composer.png"
         },
         {
@@ -821,7 +821,7 @@
         },
         {
           "action": "Open the window after the marks file was damaged.",
-          "expect": "A notice above the grid says the pins, order, and names could not be read, that the grid started fresh, and where the old file is kept, with Dismiss. The grid shows every session with no pins.",
+          "expect": "A notice explains that Vapor couldn’t read the pins and session order. It shows the old file’s location and offers Dismiss. All 12 sessions appear in the default order without pins.",
           "image": "83-grid-marks-set-aside.png"
         }
       ],
@@ -867,7 +867,7 @@
           "image": "87-dispatch-refused-panel.png"
         },
         {
-          "action": "Quit Vapor while a prompt is queued, open it four minutes later, switch to list rows, send another prompt and click it after 42 seconds.",
+          "action": "Quit Vapor with a queued prompt and reopen it four minutes later. With the grid focused at standard size, press Command-minus twice. Send another prompt and select it after 42 seconds.",
           "expect": "The recovered prompt warns that a session may open late. The newer prompt shows Queued and explains the delay without offering another send.",
           "image": "88-dispatch-queued-panel.png"
         },

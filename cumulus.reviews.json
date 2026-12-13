@@ -14,8 +14,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Checked both SVGs and the README text against PanelShortcut, AppDelegate, DispatchBar, and VaporComposer. Command-Shift-V opens the panel and Command-O opens the window. Command-Return checks both the displayed destination and draft ID before the Rex launch. A stale Send action left the replacement draft intact in both layouts. Sparkle, port 7845, and /v1/events match. At Vapor v0.7.27 (9cbb130), dispatch.rs checks room in a matching tab before reuse and defaults to four panes. The CLI can launch without Rex.",
-    "fingerprint": "b64ae687c16124760681d1940e651cee0ef83898ec4b97662c9c8f30f6572cc4"
+    "evidence": "At Mac 7d4c866, both diagrams and README match KeyChord, PanelShortcut, AppDelegate, DispatchBar and VaporComposer for Command-Shift-V, Command-O and Command-Return. VaporSessionModelPicker reads tiers and their model choices. The harness menu at line 141 offers New Claude session on a ready Claude harness and lets Vapor select a harness. ModelPickerTests checks launch receipts for both local paths. The updater uses Sparkle. PoolReducer uses 127.0.0.1:7845 and /v1/events. On Vapor 9cbb130, vapor-core/src/dispatch.rs:14,444–455 tries a matching tab then an exited pane and defaults to four panes. vapor/src/command.rs:280–291 maps the terminal commands to RunProvider. The Apple suite and 21 Mac journeys passed on the same sources. DispatchBar.swift:365–375 requires local loopback and a connected daemon for attachments.",
+    "fingerprint": "3a5fe558a9a62e6d69ea8be0a50ef1be1a31492683d03731fc90656a3fd62900"
   },
   "fuel.paired": {
     "assessment": "supported",
