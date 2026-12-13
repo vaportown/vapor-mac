@@ -9,12 +9,13 @@
         {"path": ".github/workflows/ci.yml", "range": {"start": "- name: Install Cumulus", "end": "cumulus check --require-reviews --summary"}}
       ],
       "targets": [
+        {"path": "AGENTS.md", "quote": "Use [Cumulus]", "context": "line"},
         {"path": "AGENTS.md", "quote": "An empty array can mean"},
         {"path": "AGENTS.md", "quote": "to isolate source changes"},
         {"path": "AGENTS.md", "quote": "CI requires evidence for every claim."}
       ],
       "maxAgeDays": 365,
-      "review": "Use the CLI pinned in CI. In a disposable copy, add --bad-option to each command in the AGENTS.md example separately. Expect only review.scope to reopen. Restore the example. Qualify the README shortcut sentence without changing its quote. Compare affected with and without --changes-only, then run the CI check. Expect dispatch.diagram in the full report and the check. Try a nearby heading edit and a change to ShortcutBinding.default separately."
+      "review": "Use the minimum Cumulus release and compare it with the CI pin. In a disposable checkout, edit each command and the minimum version separately. Expect only review.scope to reopen. Write the proposed review map to a temporary file and confirm the input stays intact. Qualify the README shortcut sentence without changing its quote. Expect dispatch.diagram in the full report and the check. Compare with --changes-only. Try a nearby heading edit and a change to ShortcutBinding.default separately."
     },
     "mac.minimum": {
       "statement": "The Mac app requires macOS 14 or later.",

@@ -74,8 +74,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Mac 9181ee9 with Cumulus 0.7.0 and 0.9.1. Adding --bad-option to each guide command separately reopened only review.scope and failed the required check. A heading edit passed. Qualifying the README shortcut sentence reopened dispatch.diagram in the full report alone. Changing ShortcutBinding.default flagged selector 2. Removing --require-reviews from CI reopened review.scope.",
-    "fingerprint": "4f1c26284ac83bb50820809ae4c1ed5d39961bae6e577c89ac12093d5afdbde7"
+    "evidence": "At Vapor for Mac a739700, Cumulus 0.7.0 reopened only review.scope for edits to all seven command occurrences, the minimum version, and the redirect. The heading stayed quiet. `cumulus record` preserved the input. Qualifying the README shortcut or aging its review reopened dispatch.diagram in the full report alone. Both reports flagged selector 2 for a change to ShortcutBinding.default.",
+    "fingerprint": "16c3a58ba0eb0d19f9292ee365dbc0e98693aeea46bbda347a58108324c29ff8"
   },
   "rotation.handoff": {
     "assessment": "supported",
