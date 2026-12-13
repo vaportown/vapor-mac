@@ -106,6 +106,11 @@ struct ScopedSessionsWindowContent: View {
         self.layout = layout
     }
 
+    static let localField = ScopedFuelField { operation, body in
+        try await CloudHostLinker.runInstalledCLI(arguments: ["field", "fuel-marks", operation.rawValue, "--stdin"],
+                                                  input: body, endpoint: .defaultLocal)
+    }
+
     @concurrent private static func openProfile(_ url: URL, mount: String) async throws -> any ScopedSessionsReading {
         try ScopedSessionsReaders.local(profileURL: url, mount: mount)
     }
@@ -113,7 +118,9 @@ struct ScopedSessionsWindowContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let selected {
-                ScopedSessionsView(scopeID: selected.id, initialLayout: layout) { mount in
+                ScopedSessionsView(scopeID: selected.id, initialLayout: layout, openFuel: { fuel in
+                    try await Task.detached { try ScopedFuelReaders.local(sessions: selected.url, fuel: fuel) }.value
+                }, field: Self.localField) { mount in
                     try await Self.openProfile(selected.url, mount: mount)
                 }
             } else {

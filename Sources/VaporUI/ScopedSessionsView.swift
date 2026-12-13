@@ -11,18 +11,22 @@ public struct ScopedSessionsView: View {
     let scopeID: UUID
     let initialLayout: ScopedSessionsLayoutSource
     let layoutPicker: ScopedSessionsLayoutPicker?
+    let openFuel: ScopedFuelOpener?
+    let field: ScopedFuelField?
     let open: ScopedSessionsOpener
 
     public init(scopeID: UUID, initialLayout: ScopedSessionsLayoutSource = .shipped,
-                layoutPicker: ScopedSessionsLayoutPicker? = nil, open: @escaping ScopedSessionsOpener) {
+                layoutPicker: ScopedSessionsLayoutPicker? = nil, openFuel: ScopedFuelOpener? = nil, field: ScopedFuelField? = nil, open: @escaping ScopedSessionsOpener) {
         self.scopeID = scopeID
         self.initialLayout = initialLayout
         self.layoutPicker = layoutPicker
+        self.openFuel = openFuel
+        self.field = field
         self.open = open
     }
 
     public var body: some View {
-        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, layoutPicker: layoutPicker, open: open).id(scopeID)
+        ScopedSessionsContent(scope: scopeID, initialLayout: initialLayout, layoutPicker: layoutPicker, openFuel: openFuel, field: field, open: open).id(scopeID)
     }
 }
 
@@ -49,21 +53,66 @@ private struct ScopedSessionsContent: View {
     @State private var presentation = ScopedSessionsPresentation()
     @State private var layoutRequest: LayoutRequest
     @State private var choosingLayout = false
+    @State private var editing = false
+    @State private var edit = ""
+    @State private var reviewed: ScopedFuelPresentation?
+    @State private var activeFuel = false
+    @State private var invalidEdit = false
+    private let scope: UUID
+    private let initialLayout: ScopedSessionsLayoutSource
+    private let layoutPicker: ScopedSessionsLayoutPicker?
+    private let openFuel: ScopedFuelOpener?
+    private let field: ScopedFuelField?
     @State private var scroll = VaporScrollController()
     @FocusState private var focused: String?
     let open: ScopedSessionsOpener
-    let initialLayout: ScopedSessionsLayoutSource
-    let layoutPicker: ScopedSessionsLayoutPicker?
 
-    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, layoutPicker: ScopedSessionsLayoutPicker?, open: @escaping ScopedSessionsOpener) {
+    init(scope: UUID, initialLayout: ScopedSessionsLayoutSource, layoutPicker: ScopedSessionsLayoutPicker?, openFuel: ScopedFuelOpener?, field: ScopedFuelField?, open: @escaping ScopedSessionsOpener) {
+        self.scope = scope
         self.initialLayout = initialLayout
         self.layoutPicker = layoutPicker
+        self.openFuel = openFuel
+        self.field = field
         _display = State(initialValue: ScopedSessionsDisplay(scope: scope))
         _layoutRequest = State(initialValue: LayoutRequest(source: initialLayout))
         self.open = open
     }
 
     var body: some View {
+        if activeFuel, let openFuel, let layout = presentation.layout {
+            ScopedFuelView(instance: scope, revision: layout.revision, open: openFuel, field: field) {
+                activeFuel = false
+                request = UUID()
+            }
+        } else {
+            table
+        }
+    }
+
+    private var table: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if editing { proposal } else { sessionList }
+        }
+        .padding(.vertical, VaporPageMargin.regular.rawValue)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg)
+        .foregroundStyle(VaporTheme.ink)
+        .modifier(ScopedDocumentImporter(enabled: layoutPicker == nil, choosing: $choosingLayout) { url in
+            layoutRequest = LayoutRequest(source: .file(url))
+        })
+        .onChange(of: initialLayout) { _, source in layoutRequest = LayoutRequest(source: source) }
+        .task(id: layoutRequest.id) {
+            let wasReady = presentation.layout != nil
+            await presentation.replace(with: layoutRequest.source)
+            if !Task.isCancelled, !wasReady, presentation.layout != nil { request = UUID() }
+        }
+        .task(id: request) {
+            if request != nil { await display.read(using: open) }
+        }
+        .onDisappear { display.stop() }
+    }
+
+    private var sessionList: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(presentation.layout?.title ?? "Sessions").font(VaporFont.bold(22)).accessibilityAddTraits(.isHeader)
@@ -101,39 +150,73 @@ private struct ScopedSessionsContent: View {
                     .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
                     .accessibilityIdentifier("scoped-sessions-layout-error").vaporPageMargin()
             }
-            HStack(spacing: 8) {
-                Button("Open layout…") {
-                    if let layoutPicker { layoutPicker.choose() } else { choosingLayout = true }
-                }
-                    .accessibilityIdentifier("scoped-sessions-open-layout")
-                if (presentation.layout != nil && !presentation.isShipped) || presentation.rejected {
-                    Button("Restore shipped layout") {
-                        layoutPicker?.restore()
-                        layoutRequest = LayoutRequest(source: .shipped)
-                    }
-                        .accessibilityIdentifier("scoped-sessions-restore-layout")
-                }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { layoutActions }
+                VStack(alignment: .leading, spacing: 8) { layoutActions }
             }
             .buttonStyle(VaporActionButtonStyle(compact: true))
             .vaporPageMargin()
         }
-        .padding(.vertical, VaporPageMargin.regular.rawValue)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(VaporTheme.panelBg)
-        .foregroundStyle(VaporTheme.ink)
-        .modifier(StandaloneLayoutImporter(enabled: layoutPicker == nil, choosing: $choosingLayout) { url in
-            layoutRequest = LayoutRequest(source: .file(url))
-        })
-        .onChange(of: initialLayout) { _, source in layoutRequest = LayoutRequest(source: source) }
-        .task(id: layoutRequest.id) {
-            let wasReady = presentation.layout != nil
-            await presentation.replace(with: layoutRequest.source)
-            if !Task.isCancelled, !wasReady, presentation.layout != nil { request = UUID() }
+    }
+
+    @ViewBuilder
+    private var layoutActions: some View {
+        Button("Open layout…") {
+            if let layoutPicker { layoutPicker.choose() } else { choosingLayout = true }
         }
-        .task(id: request) {
-            if request != nil { await display.read(using: open) }
+        .accessibilityIdentifier("scoped-sessions-open-layout")
+        if openFuel != nil, let layout = presentation.layout {
+            Button("Review layout edit…") {
+                edit = ScopedFuelPresentation.document(revision: layout.revision)
+                reviewed = nil
+                invalidEdit = false
+                editing = true
+            }.accessibilityIdentifier("scoped-fuel-edit")
         }
-        .onDisappear { display.stop() }
+        if (presentation.layout != nil && !presentation.isShipped) || presentation.rejected {
+            Button("Restore shipped layout") {
+                layoutPicker?.restore()
+                layoutRequest = LayoutRequest(source: .shipped)
+            }
+            .accessibilityIdentifier("scoped-sessions-restore-layout")
+        }
+    }
+
+    private var proposal: some View {
+        VaporSmoothScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Review Sessions layout").font(VaporFont.bold(18)).accessibilityAddTraits(.isHeader)
+                if let current = reviewed {
+                    Text("Replace the table with a Fuel chart. You can return to your table at any time.")
+                    Button("Apply Fuel chart") {
+                        guard current.instance == scope, current.generation == layoutRequest.id,
+                              presentation.layout == current.layout else {
+                            reviewed = nil
+                            invalidEdit = true
+                            return
+                        }
+                        editing = false
+                        display.stop()
+                        request = nil
+                        activeFuel = true
+                    }.accessibilityIdentifier("scoped-fuel-apply")
+                } else {
+                    TextEditor(text: $edit).font(.system(.body, design: .monospaced)).frame(minHeight: 84, maxHeight: 160)
+                        .accessibilityLabel("Proposed edit")
+                    Button("Review proposal") {
+                        guard let layout = presentation.layout else { return }
+                        reviewed = ScopedFuelPresentation(source: edit, layout: layout, instance: scope, generation: layoutRequest.id)
+                        invalidEdit = reviewed == nil
+                    }.accessibilityIdentifier("scoped-fuel-review")
+                    if invalidEdit { Text("This proposal could not be applied to the current table.") }
+                }
+                Button("Cancel") { editing = false }
+                    .accessibilityIdentifier("scoped-fuel-cancel")
+            }
+            .buttonStyle(VaporActionButtonStyle(compact: true))
+            .vaporPageMargin()
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func message(_ text: LocalizedStringKey) -> some View {
@@ -252,14 +335,15 @@ private struct ScopedSessionsContent: View {
     }
 }
 
-private struct StandaloneLayoutImporter: ViewModifier {
+struct ScopedDocumentImporter: ViewModifier {
     let enabled: Bool
     @Binding var choosing: Bool
+    var contentTypes: [UTType] = [.json]
     let selected: (URL) -> Void
 
     func body(content: Content) -> some View {
         if enabled {
-            content.fileImporter(isPresented: $choosing, allowedContentTypes: [.json]) { result in
+            content.fileImporter(isPresented: $choosing, allowedContentTypes: contentTypes) { result in
                 if case let .success(url) = result { selected(url) }
             }
         } else { content }
