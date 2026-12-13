@@ -3,6 +3,7 @@
 
 #if os(macOS)
 import AppKit
+import Darwin
 import Foundation
 import VaporMacCore
 
@@ -191,20 +192,18 @@ final class HarnessLoginRunner {
         }
 
         stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
+            guard let data = readAvailableBytes(from: handle) else {
                 handle.readabilityHandler = nil
-            } else {
-                handleChunk(data)
+                return
             }
+            handleChunk(data)
         }
         stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-            let data = handle.availableData
-            if data.isEmpty {
+            guard let data = readAvailableBytes(from: handle) else {
                 handle.readabilityHandler = nil
-            } else {
-                handleChunk(data)
+                return
             }
+            handleChunk(data)
         }
 
         proc.terminationHandler = { [weak self] terminated in
@@ -302,6 +301,17 @@ final class HarnessLoginRunner {
     private func cleanupDir(_ dir: URL) {
         try? FileManager.default.removeItem(at: dir)
     }
+}
+
+/// Reads currently available bytes from a pipe without waiting to fill the buffer
+/// and without raising an ObjC `NSFileHandleOperationException` on a closed FD.
+private func readAvailableBytes(from handle: FileHandle) -> Data? {
+    let fd = handle.fileDescriptor
+    guard fd >= 0 else { return nil }
+    var chunk = [UInt8](repeating: 0, count: 4096)
+    let count = Darwin.read(fd, &chunk, chunk.count)
+    guard count > 0 else { return nil }
+    return Data(chunk.prefix(count))
 }
 
 /// Thread-safe byte-buffered line collector so multi-byte UTF-8 sequences split across
