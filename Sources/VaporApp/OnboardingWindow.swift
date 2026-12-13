@@ -253,6 +253,12 @@ struct OnboardingView: View {
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                         .disabled(store.accountSyncOperation != nil || store.verifyingAccount != nil)
+                        Button("Add harness") {
+                            store.isInlineAddExpanded = true
+                            store.openMainWindow(pane: .pool)
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .accessibilityIdentifier("vapor.setup.addHarness")
                     }
                 }
             }

@@ -257,6 +257,22 @@ public struct ProfileLoginPlan: Equatable, Hashable, Sendable {
         return nil
     }
 
+    /// Returns existing profile directory slugs under `~/.config/vapor/profiles/<provider>`
+    /// so auto-generated slugs never collide with leftover directories on disk.
+    public static func existingProfileSlugs(
+        provider: ProviderKind,
+        homeDirectory: String
+    ) -> Set<String> {
+        let normalizedHome = homeDirectory.hasSuffix("/")
+            ? String(homeDirectory.dropLast())
+            : homeDirectory
+        let parent = "\(normalizedHome)/.config/vapor/profiles/\(provider.rawValue)"
+        guard let entries = try? FileManager.default.contentsOfDirectory(atPath: parent) else {
+            return []
+        }
+        return Set(entries.filter { !$0.hasPrefix(".") })
+    }
+
     /// Escapes a string safely for single-quoted zsh/sh literals.
     public static func shellSingleQuote(_ value: String) -> String {
         "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
@@ -1030,5 +1046,107 @@ public enum TaskModelResolver {
             )
         }
         return nil
+    }
+}
+
+/// Pure helpers for headless, terminal-free provider CLI sign-in.
+public enum HarnessLoginOutput {
+    private static let allowedAuthHosts: [String] = [
+        "claude.ai",
+        "claude.com",
+        "auth.openai.com",
+        "chatgpt.com",
+        "accounts.google.com",
+    ]
+
+    /// True when `url` is an HTTPS sign-in link on a recognized provider auth host.
+    public static func isAllowedAuthURL(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              let host = url.host?.lowercased(),
+              !host.isEmpty else {
+            return false
+        }
+        return allowedAuthHosts.contains { allowed in
+            host == allowed || host.hasSuffix("." + allowed)
+        }
+    }
+
+    /// Extracts the first recognized provider OAuth URL from a line of CLI output.
+    public static func extractAuthURL(from text: String) -> URL? {
+        let stripped = stripANSI(text)
+        var searchStart = stripped.startIndex
+        while let range = stripped.range(of: "https://", range: searchStart..<stripped.endIndex) {
+            var end = range.upperBound
+            while end < stripped.endIndex {
+                let ch = stripped[end]
+                if ch.isWhitespace || ch == "\"" || ch == "'" || ch == "<" || ch == ">" {
+                    break
+                }
+                end = stripped.index(after: end)
+            }
+            var candidate = String(stripped[range.lowerBound..<end])
+            while let last = candidate.last, ".,);]".contains(last) {
+                candidate.removeLast()
+            }
+            if let url = URL(string: candidate), isAllowedAuthURL(url) {
+                return url
+            }
+            searchStart = end
+        }
+        return nil
+    }
+
+    /// Strips ANSI codes and URL query parameters (which carry OAuth state/PKCE) from
+    /// CLI output before showing an error to the user or recording a flight event.
+    public static func sanitizeErrorMessage(_ raw: String, provider: ProviderKind) -> String {
+        let cleaned = stripANSI(raw)
+        let lines = cleaned
+            .components(separatedBy: .newlines)
+            .map { redactURLQueries($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !lines.isEmpty else {
+            return "\(provider.displayName) sign-in exited before completing. Check that the CLI is installed and try again."
+        }
+        // Prefer an explicit error line over boilerplate instructions.
+        if let explicit = lines.last(where: { line in
+            let lower = line.lowercased()
+            return lower.contains("error")
+                || lower.contains("not found")
+                || lower.contains("already exists")
+                || lower.contains("failed")
+                || lower.contains("denied")
+                || lower.contains("address already in use")
+        }) {
+            return explicit
+        }
+        return lines.last ?? "\(provider.displayName) sign-in failed."
+    }
+
+    /// Returns the shell command run by `HarnessLoginRunner` without opening Terminal.app.
+    public static func shellCommand(for provider: ProviderKind, plan: ProfileLoginPlan?) -> String? {
+        switch provider {
+        case .claude, .codex:
+            return plan?.terminalCommand
+        case .antigravity:
+            return "agy login && agy login --status >/dev/null 2>&1"
+        case .unknown:
+            return nil
+        }
+    }
+
+    private static func stripANSI(_ text: String) -> String {
+        text.replacingOccurrences(
+            of: "\u{001B}\\[[0-9;?]*[ -/]*[@-~]",
+            with: "",
+            options: .regularExpression
+        )
+    }
+
+    private static func redactURLQueries(_ line: String) -> String {
+        line.replacingOccurrences(
+            of: #"https?://[^\s"'<>]+"#,
+            with: "[sign-in link]",
+            options: .regularExpression
+        )
     }
 }

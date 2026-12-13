@@ -182,6 +182,10 @@ final class PoolStore {
     }
     var shouldFocusPrompt = false
     var isInlineAddExpanded = false
+    var harnessLogin: HarnessLoginState = .idle
+    @ObservationIgnored var harnessLoginConfiguration: HarnessLoginRunner.Configuration = .live
+    @ObservationIgnored private var harnessLoginRunner: HarnessLoginRunner?
+    @ObservationIgnored private var harnessLoginHomeDirectory: String = NSHomeDirectory()
     /// Recent needs the local day boundary. Only the clocks on individual
     /// rows need to observe every tick.
     private(set) var startOfTodaySecs = PoolStore.startOfDay(Date())
@@ -2741,6 +2745,140 @@ final class PoolStore {
             errorMessage = "Could not confirm the enrolled harness. Sync harnesses to check its status."
         }
         return nil
+    }
+
+    /// Builds a collision-free login plan for Claude or Codex, avoiding both existing pool
+    /// IDs and any leftover profile directories on disk.
+    func buildHarnessLoginPlan(
+        provider: ProviderKind,
+        label: String,
+        homeDirectory: String? = nil,
+        operation: UUID = UUID()
+    ) throws -> ProfileLoginPlan {
+        let home = homeDirectory ?? harnessLoginHomeDirectory
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveSeed: String
+        if !trimmed.isEmpty {
+            effectiveSeed = trimmed
+        } else {
+            let count = state.accounts.filter { $0.provider == provider }.count + 1
+            effectiveSeed = "\(provider.rawValue)-\(count)"
+        }
+        var existing = Set(state.accounts.map(\.id))
+        existing.formUnion(ProfileLoginPlan.existingProfileSlugs(provider: provider, homeDirectory: home))
+        return try ProfileLoginPlan.build(
+            provider: provider,
+            label: effectiveSeed,
+            homeDirectory: home,
+            existingIds: existing,
+            operation: operation
+        )
+    }
+
+    /// Starts terminal-free in-app sign-in for Claude, Codex, or Antigravity.
+    func startHarnessSignIn(
+        provider: ProviderKind,
+        label: String,
+        homeDirectory: String? = nil
+    ) {
+        guard connectionMode.isLocalLoopback else {
+            harnessLogin = .failed(provider: provider, message: "Sign in to harnesses on the Mac that owns them.")
+            return
+        }
+        cancelHarnessSignIn()
+        errorMessage = nil
+
+        let plan: ProfileLoginPlan?
+        if provider == .antigravity {
+            plan = nil
+        } else {
+            do {
+                plan = try buildHarnessLoginPlan(provider: provider, label: label, homeDirectory: homeDirectory)
+            } catch {
+                harnessLogin = .failed(provider: provider, message: error.localizedDescription)
+                return
+            }
+        }
+
+        let runner = HarnessLoginRunner(configuration: harnessLoginConfiguration)
+        harnessLoginRunner = runner
+        harnessLogin = .starting(provider: provider, plan: plan)
+        recorder.record(level: .info, event: "harness_login_started", detail: "provider=\(provider.rawValue)")
+
+        runner.start(
+            provider: provider,
+            plan: plan,
+            onAuthURL: { [weak self] url in
+                guard let self, self.harnessLoginRunner === runner else { return }
+                self.harnessLogin = .awaitingBrowser(provider: provider, plan: plan, authURL: url)
+            },
+            onComplete: { [weak self] result in
+                guard let self, self.harnessLoginRunner === runner else { return }
+                self.harnessLoginRunner = nil
+                switch result {
+                case .success:
+                    self.harnessLogin = .finalizing(provider: provider)
+                    Task { @MainActor [weak self] in
+                        guard let self else { return }
+                        if let plan {
+                            if let finalLabel = await self.finishLocalSignIn(plan) {
+                                self.harnessLogin = .idle
+                                self.isInlineAddExpanded = false
+                                if self.page == .addAccount { self.page = .pool }
+                                self.showNotice(VaporNotice(tone: .success, message: "\(finalLabel) is in your pool."))
+                            } else {
+                                let msg = self.errorMessage ?? "Could not register harness with vapord."
+                                self.harnessLogin = .failed(provider: provider, message: msg)
+                            }
+                        } else {
+                            let receipt = await self.importLocalAccounts()
+                            if receipt != nil {
+                                self.harnessLogin = .idle
+                                self.isInlineAddExpanded = false
+                                if self.page == .addAccount { self.page = .pool }
+                                self.showNotice(VaporNotice(tone: .success, message: "\(provider.displayName) is in your pool."))
+                            } else {
+                                let msg = self.errorMessage ?? "Could not sync \(provider.displayName) with vapord."
+                                self.harnessLogin = .failed(provider: provider, message: msg)
+                            }
+                        }
+                    }
+                case .failure(let error):
+                    let message = error.localizedDescription
+                    self.recorder.record(level: .warn, event: "harness_login_failed", detail: "provider=\(provider.rawValue)")
+                    self.harnessLogin = .failed(provider: provider, message: message)
+                }
+            }
+        )
+
+        // If the CLI opens the browser directly without printing the URL immediately,
+        // move from "starting" to "awaitingBrowser" after a short beat so the user
+        // sees actionable guidance rather than a static spinner.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(900))
+            guard let self, self.harnessLoginRunner === runner else { return }
+            if case .starting(let p, let pl) = self.harnessLogin, p == provider {
+                self.harnessLogin = .awaitingBrowser(provider: p, plan: pl, authURL: nil)
+            }
+        }
+    }
+
+    func reopenHarnessSignInLink() {
+        guard let url = harnessLogin.authURL else { return }
+        harnessLoginConfiguration.openURL(url)
+    }
+
+    func cancelHarnessSignIn() {
+        harnessLoginRunner?.cancel()
+        harnessLoginRunner = nil
+        if harnessLogin.isActive {
+            harnessLogin = .idle
+        }
+    }
+
+    func clearHarnessLogin() {
+        cancelHarnessSignIn()
+        harnessLogin = .idle
     }
 
     func canQualifyAccount(_ account: AccountRecord) -> Bool {

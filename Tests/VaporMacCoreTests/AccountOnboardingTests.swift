@@ -227,6 +227,56 @@ final class AccountOnboardingTests: XCTestCase {
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: external.path), [])
     }
 
+    func testExistingProfileSlugsAvoidsLeftoverDirectoriesOnDisk() throws {
+        let fm = FileManager.default
+        let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let codexDir = home.appendingPathComponent(".config/vapor/profiles/codex")
+        try fm.createDirectory(at: codexDir.appendingPathComponent("codex-5"), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: home) }
+
+        let onDisk = ProfileLoginPlan.existingProfileSlugs(provider: .codex, homeDirectory: home.path)
+        XCTAssertTrue(onDisk.contains("codex-5"))
+
+        let plan = try ProfileLoginPlan.build(
+            provider: .codex,
+            label: "codex-5",
+            homeDirectory: home.path,
+            existingIds: onDisk
+        )
+        XCTAssertEqual(plan.slug, "codex-5-2")
+        XCTAssertEqual(plan.accountId, "codex:codex-5-2")
+    }
+
+    func testHarnessLoginOutputExtractsAllowedAuthURLsAndSanitizesErrors() {
+        let codexLine = "\u{001B}[32mhttps://auth.openai.com/oauth/authorize?client_id=abc&state=xyz.\u{001B}[0m"
+        let codexURL = HarnessLoginOutput.extractAuthURL(from: codexLine)
+        XCTAssertEqual(codexURL?.host, "auth.openai.com")
+        XCTAssertEqual(codexURL?.absoluteString, "https://auth.openai.com/oauth/authorize?client_id=abc&state=xyz")
+
+        let claudeURL = HarnessLoginOutput.extractAuthURL(from: "Open https://claude.ai/oauth/authorize?state=123)")
+        XCTAssertEqual(claudeURL?.host, "claude.ai")
+        XCTAssertEqual(claudeURL?.absoluteString, "https://claude.ai/oauth/authorize?state=123")
+
+        XCTAssertNil(HarnessLoginOutput.extractAuthURL(from: "http://auth.openai.com/oauth/authorize"))
+        XCTAssertNil(HarnessLoginOutput.extractAuthURL(from: "https://evil.example.com/oauth/authorize"))
+
+        let rawErr = "Visit https://auth.openai.com/oauth/authorize?state=supersecret\nError: port 1455 failed"
+        let sanitized = HarnessLoginOutput.sanitizeErrorMessage(rawErr, provider: .codex)
+        XCTAssertFalse(sanitized.contains("supersecret"))
+        XCTAssertEqual(sanitized, "Error: port 1455 failed")
+
+        let urlOnlyErr = "Error opening https://claude.ai/oauth/authorize?state=secretvalue"
+        let sanitizedURL = HarnessLoginOutput.sanitizeErrorMessage(urlOnlyErr, provider: .claude)
+        XCTAssertFalse(sanitizedURL.contains("secretvalue"))
+        XCTAssertTrue(sanitizedURL.contains("[sign-in link]"))
+
+        XCTAssertEqual(
+            HarnessLoginOutput.shellCommand(for: .antigravity, plan: nil),
+            "agy login && agy login --status >/dev/null 2>&1"
+        )
+        XCTAssertNil(HarnessLoginOutput.shellCommand(for: .unknown("other"), plan: nil))
+    }
+
 }
 
 /// Runs `process` and returns its exit status as soon as it exits. Foundation's
