@@ -86,7 +86,7 @@ For Claude reset checks, choose **Sign in to claude.ai…** in the local harness
     <td width="33%"><img alt="The Vapor Browser section listing three open tabs across the work and staging profiles." src="docs/images/browser.png" /></td>
   </tr>
   <tr>
-    <td><strong>Dispatch sessions.</strong> Choose <em>Auto</em> or a tier in the model picker. To request a specific model, click the arrow beside its tier and select it. Type a prompt and press <code>⌘↩</code>. Start with <code>@project</code> to name the project or let Vapor infer it. Paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>. Click a row to open it in the Vapor window, or Option-click it to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
+    <td><strong>Dispatch sessions.</strong> Choose <em>Auto</em> or a tier in the model picker. To request a specific model, click the arrow beside its tier and select it. Type a prompt and press <code>⌘↩</code>. Start with <code>@project</code> to name the project or let Vapor infer it. For sessions on this Mac, paste or drop files and images to attach them. Sessions waiting on you appear first under <em>Needs you</em>. Click a row to open it in the Vapor window, or Option-click it to jump to its <a href="https://www.superlogical.com/rex">Rex</a> pane.</td>
     <td><strong>Monitor every harness.</strong> One row per harness shows 5-hour and weekly usage, time until reset, and active session count from Claude Code, Codex, and Antigravity.</td>
     <td><strong>Manage browser tabs.</strong> Press <code>⌘⇧B</code> to open <a href="https://github.com/vaportown/vapor-browser">Vapor Browser</a>. Click a tab title to show it, or use the close button beside it.</td>
   </tr>

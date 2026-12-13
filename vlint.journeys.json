@@ -495,7 +495,7 @@
       "steps": [
         {
           "action": "Open the main window from the panel's Open App button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.",
-          "expect": "The prompt sits above six cells under Sessions. An amber rim highlights each of the two requests. Recent lists two sessions under Today. No session is selected.",
+          "expect": "The prompt sits above six cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected.",
           "image": "30-main-needs-you.png"
         },
         {
