@@ -19,16 +19,10 @@ enum MarketingRenderer {
         try FileManager.default.createDirectory(at: dirURL, withIntermediateDirectories: true)
 
         let now: UInt64 = 1_765_000_600
-        // The main window: every session in the grid, the selected one in the panel.
-        let windowStore = makeStore(nowSecs: now, accounts: pool(nowSecs: now), tasks: activeTasks(nowSecs: now))
         let windowURL = dirURL.appendingPathComponent("window.png")
-        let windowModel = MainWindowModel(defaults: nil)
-        // The waiting session is pinned, so it sits at the top with its request in the panel.
-        if let first = windowStore.state.tasks.first(where: \.needsYou) ?? windowStore.state.tasks.first {
-            windowModel.togglePin(first, store: windowStore)
-            windowModel.select(first.hostIdentity, store: windowStore)
-        }
-        try SnapshotRenderer.renderMainWindowInChrome(store: windowStore, model: windowModel, to: windowURL)
+        let windowStore = makeStore(nowSecs: now, accounts: pool(nowSecs: now), tasks: activeTasks(nowSecs: now),
+                                    dispatchPrompt: "@api Check that the migration preserves all receipts.")
+        try SnapshotRenderer.renderMainWindowInChrome(store: windowStore, model: MainWindowModel(defaults: nil), to: windowURL)
 
         // Settings live in the main window: the connection, sign-in, and preferences.
         let settingsStore = makeStore(nowSecs: now, accounts: pool(nowSecs: now), tasks: activeTasks(nowSecs: now))
@@ -38,13 +32,14 @@ enum MarketingRenderer {
             store: settingsStore, model: settingsModel, to: dirURL.appendingPathComponent("settings.png")
         )
 
+        let menuTasks = Array(activeTasks(nowSecs: now).prefix(3))
         let scenes: [(filename: String, makeView: () -> AnyView)] = [
             // Type a prompt, pick an agent, send it. Harnesses and usage stay in view.
             ("dispatch.png", {
                 let store = makeStore(
                     nowSecs: now,
-                    accounts: pool(nowSecs: now),
-                    tasks: activeTasks(nowSecs: now),
+                    accounts: Array(pool(nowSecs: now).prefix(3)),
+                    tasks: menuTasks,
                     dispatchPrompt: "add retries to the webhook sender"
                 )
                 return AnyView(SnapshotRenderer.makeRoot(store: store))
@@ -59,7 +54,7 @@ enum MarketingRenderer {
                 let store = makeStore(
                     nowSecs: now,
                     accounts: [pool(nowSecs: now)[1]],
-                    tasks: activeTasks(nowSecs: now),
+                    tasks: menuTasks,
                     browserTabs: []
                 )
                 return AnyView(SnapshotRenderer.makeRoot(store: store))
@@ -74,36 +69,7 @@ enum MarketingRenderer {
                     tasks: [],
                     browserTabs: []
                 )
-                let coordinator = VaporOverlayCoordinator()
-                coordinator.open(
-                    id: "account.claude:work",
-                    anchorRect: CGRect(x: 358, y: 168, width: 26, height: 26),
-                    minWidth: 184,
-                    maxWidth: 280,
-                    alignment: .trailing,
-                    items: [
-                        VaporMenuItem(
-                            id: "signin-reset.claude:work",
-                            title: "Sign in to claude.ai…",
-                            glyph: .key,
-                            action: {}
-                        ),
-                        VaporMenuItem(
-                            id: "hold.claude:work",
-                            title: "Pause routing",
-                            glyph: .pause,
-                            action: {}
-                        ),
-                        VaporMenuItem(
-                            id: "remove.claude:work",
-                            title: "Remove harness",
-                            glyph: .trash,
-                            isDestructive: true,
-                            isDividerBefore: true,
-                            action: {}
-                        ),
-                    ]
-                )
+                let coordinator = SnapshotRenderer.harnessMenu(store: store, anchorY: 168)
                 return AnyView(SnapshotRenderer.makeRoot(store: store, overlayCoordinator: coordinator))
             }),
             // Adding another subscription without leaving the panel.

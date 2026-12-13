@@ -4,10 +4,10 @@
 import AppKit
 import SwiftUI
 import VaporMacCore
-import VaporUI
 import XCTest
 
 @testable import VaporApp
+@testable import VaporUI
 
 @MainActor
 final class PublicWorkflowTests: XCTestCase {
@@ -38,6 +38,74 @@ final class PublicWorkflowTests: XCTestCase {
         let example = try XCTUnwrap(package.examples.first { $0.id == "test-fails" })
         XCTAssertNil(example.status(of: "summarize", at: 1))
         XCTAssertEqual(example.status(of: "summarize", at: 2), "skipped")
+    }
+
+    func testWorkflowReferencesFollowTheMountedSource() {
+        let link = url("summarize")
+        let source = MarkdownSource(text: String(repeating: "Review this guide. ", count: 1_500) + link)
+        let references = WorkflowReferences()
+        var scans = 0
+        func read(_ next: MarkdownSource) -> [String] {
+            references.read(next) { text in
+                scans += 1
+                return PublicWorkflowSelection.links(in: text)
+            }
+        }
+
+        XCTAssertEqual(read(source), [link])
+        for _ in 0..<16 {
+            let refreshed = String(decoding: source.text.utf8, as: UTF8.self)
+            XCTAssertEqual(read(MarkdownSource(text: refreshed)), [link])
+        }
+        XCTAssertEqual(scans, 1)
+        XCTAssertEqual(read(MarkdownSource(text: "Removed.")), [])
+        XCTAssertEqual(scans, 2)
+        references.clear()
+        XCTAssertEqual(read(MarkdownSource(text: "Removed.")), [])
+        XCTAssertEqual(scans, 3)
+    }
+
+    private func find(_ id: String, in element: AnyObject) -> AnyObject? {
+        if element.accessibilityIdentifier?() == id { return element }
+        for child in element.accessibilityChildrenInNavigationOrder?() ?? element
+            .accessibilityChildren?() ?? []
+        {
+            if let match = find(id, in: child as AnyObject) { return match }
+        }
+        return nil
+    }
+
+    func testUpdatingTheSameBriefWithdrawsAReferenceAboveTheByteLimit() {
+        let link = url("summarize")
+        let padding = String(repeating: "x", count: 32_768 - link.utf8.count - 3)
+        let allowed = link + " " + padding + "é"
+        let oversized = link + " " + padding + "e\u{0301}"
+        XCTAssertEqual(allowed, oversized)
+        XCTAssertEqual(allowed.utf8.count, 32_768)
+        XCTAssertEqual(oversized.utf8.count, 32_769)
+
+        func pane(_ source: String) -> some View {
+            PublicWorkflowLinks(text: source)
+                .frame(width: 358, height: 180, alignment: .topLeading)
+                .publicWorkflowNavigation()
+                .environment(\.accessibilityEnabled, true)
+        }
+        let rect = NSRect(x: 0, y: 0, width: 358, height: 180)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: pane(allowed))
+        window.contentView = host
+        func hasAction() -> Bool {
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            return find("workflow-open", in: host) != nil
+        }
+        XCTAssertTrue(hasAction())
+        host.rootView = pane(oversized)
+        XCTAssertFalse(hasAction())
+        host.rootView = pane(allowed)
+        XCTAssertTrue(hasAction())
     }
 
     func testNavigateAndScrubAnOffscreenPublicWindow() async throws {
@@ -73,15 +141,6 @@ final class PublicWorkflowTests: XCTestCase {
         window.contentView = host
         host.frame = CGRect(origin: .zero, size: frame.size)
 
-        func find(_ id: String, in element: AnyObject) -> AnyObject? {
-            if element.accessibilityIdentifier?() == id { return element }
-            for child in element.accessibilityChildrenInNavigationOrder?() ?? element
-                .accessibilityChildren?() ?? []
-            {
-                if let match = find(id, in: child as AnyObject) { return match }
-            }
-            return nil
-        }
         func node(_ id: String) async throws -> AnyObject {
             for _ in 0..<100 {
                 host.layoutSubtreeIfNeeded()

@@ -579,6 +579,45 @@ final class ScopedFuelTests: XCTestCase {
     }
 
     // spec[verify field.browse.per-host]
+    func testSavedPointsScrollToTheSheetEdge() async throws {
+        let points = (0..<6).map { index in
+            var point = FuelFixture.savedPoint
+            point["request_id"] = String(format: "%032x", index + 1)
+            return point
+        }
+        let page = try JSONSerialization.data(withJSONObject: ["items": points])
+        let field = ScopedFuelField { operation, _ in
+            XCTAssertEqual(operation, .search)
+            return page
+        }
+        let root = SavedFuelPoints(access: .init(host: "studio", field: field), project: "review")
+            .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
+        let rect = NSRect(x: 0, y: 0, width: 320, height: 360)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        let host = NSHostingView(rootView: root)
+        host.sizingOptions = []
+        window.contentView = host
+        host.frame = rect
+        defer { window.contentView = nil }
+
+        func pointsList(_ view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView, scroll.hasVerticalScroller { return scroll }
+            for child in view.subviews {
+                if let scroll = pointsList(child) { return scroll }
+            }
+            return nil
+        }
+        _ = try await waitFor("Review sample", in: host)
+        host.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(pointsList(host))
+        let bounds = host.convert(scroll.bounds, from: scroll)
+        XCTAssertEqual(bounds.maxX, host.bounds.maxX, accuracy: 0.5)
+        XCTAssertGreaterThan(bounds.height, 0)
+        XCTAssertGreaterThan(try XCTUnwrap(scroll.documentView).bounds.height, bounds.height)
+        XCTAssertFalse(window.isVisible)
+    }
+
+    // spec[verify field.browse.per-host]
     func testEmptySavedPointPagesCanLeadToLaterMatches() async throws {
         let finalPage = try JSONSerialization.data(withJSONObject: ["items": [FuelFixture.savedPoint]])
         let field = ScopedFuelField { operation, body in

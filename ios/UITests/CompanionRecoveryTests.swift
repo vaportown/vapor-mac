@@ -1,0 +1,108 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import XCTest
+
+@MainActor
+final class CompanionRecoveryTests: XCTestCase {
+    private let app = XCUIApplication()
+
+    private func launch(_ scenario: String) {
+        continueAfterFailure = false
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = scenario
+        app.launch()
+    }
+
+    private func capture(_ name: String) {
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    @discardableResult
+    private func button(_ id: String) -> XCUIElement {
+        let item = app.buttons[id]
+        XCTAssertTrue(item.exists || item.waitForExistence(timeout: 8), id)
+        return item
+    }
+
+    // spec[verify ui.empty.next-action]
+    func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft() {
+        launch("access-retry")
+        button("ios.access.refresh").tap()
+        XCTAssertTrue(app.descendants(matching: .any)["ios.access.unavailable"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)
+        capture("ios-access-retry")
+
+        button("ios.access.settings").tap()
+        let plan = app.descendants(matching: .any)["ios.settings.planStatus"]
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        XCTAssertEqual(plan.value as? String, "Unavailable")
+        XCTAssertTrue(app.staticTexts["Vapor couldn't check Cloud Relay access. Check your connection and try again."].exists)
+        capture("ios-settings-retry")
+        button("ios.settings.refresh").tap()
+        let approved = NSPredicate(format: "value == %@", "Vapor Pro")
+        let changed = expectation(for: approved, evaluatedWith: plan)
+        wait(for: [changed], timeout: 5)
+        XCTAssertFalse(app.buttons["ios.settings.refresh"].exists)
+        capture("ios-harness-settings")
+
+        button("ios.settings.macs").tap()
+        XCTAssertTrue(button("ios.host.studio").isSelected)
+        let laptop = button("ios.host.laptop")
+        XCTAssertFalse(laptop.isSelected)
+        capture("ios-connected-macs")
+        laptop.tap()
+        button("vapor.sessions.row.laptop:laptop-docs")
+        XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)
+        XCTAssertTrue(button("MacBook").isSelected)
+        XCTAssertTrue(app.descendants(matching: .any)["Connection: Offline"].exists)
+        capture("ios-switched-sessions")
+
+        button("New session").tap()
+        let send = button("ios.prompt.send")
+        XCTAssertFalse(send.isEnabled)
+        let chooser = button("ios.target.mac")
+        if !chooser.isHittable { app.swipeUp() }
+        chooser.tap()
+        let studio = button("ios.target.host.studio")
+        XCTAssertTrue(button("ios.target.host.laptop").isSelected)
+        capture("ios-session-mac-picker")
+        studio.tap()
+        XCTAssertTrue(send.isEnabled, "An approved, online Mac can receive the unchanged draft.")
+        XCTAssertEqual(app.textViews["vapor.compose.prompt"].value as? String, "Review the reconnect test.")
+        button("Cancel").tap()
+        XCTAssertTrue(button("MacBook").isSelected)
+        button("Mac Studio").tap()
+        button("vapor.sessions.row.studio:studio-review")
+        XCTAssertFalse(app.buttons["vapor.sessions.row.laptop:laptop-docs"].exists)
+    }
+
+    func testAllMacsShowsBothOwnersAndOnlyOffersHoldOnTheOnlineMac() {
+        launch("session-row-actions")
+        button("vapor.compact.tab.pool").tap()
+        button("All Macs").tap()
+        let harness = Data("codex:work".utf8).base64EncodedString()
+        XCTAssertTrue(button("ios.harness.studio:%" + harness).isEnabled)
+        XCTAssertTrue(app.staticTexts["Offline"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Reconnect this Mac to make changes."].exists)
+        XCTAssertTrue(app.staticTexts["Mac Studio"].exists)
+        XCTAssertTrue(app.staticTexts["MacBook"].exists)
+        XCTAssertFalse(app.buttons["ios.harness.laptop:%" + harness].exists)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Hold")).count, 1)
+        capture("ios-pool-owners")
+    }
+
+    func testSavedMacRemainsBrowsableWithoutAuthorizingTheDraft() {
+        launch("saved-macs")
+        let studio = button("ios.host.studio")
+        XCTAssertFalse(studio.label.contains("Online"))
+        capture("ios-saved-macs")
+        studio.tap()
+        button("vapor.sessions.row.studio:studio-review")
+        XCTAssertFalse((button("Mac Studio").value as? String ?? "").contains("Online"))
+        button("New session").tap()
+        XCTAssertFalse(button("ios.prompt.send").isEnabled)
+    }
+}

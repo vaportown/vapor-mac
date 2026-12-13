@@ -3,6 +3,7 @@
 
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import VaporMacCore
 import VaporUI
 
@@ -163,10 +164,8 @@ private struct SessionGridDocument: View {
             let column = SwiftUI.GridItem(.flexible(), spacing: CGFloat(GridDensity.gap))
             LazyVGrid(columns: Array(repeating: column, count: columns), spacing: 6) {
                 ForEach(missions, id: \.gridKey) { mission in
-                    let host = isLocal ? nil : store.state.hosts.first { $0.hostId == mission.host }?.name ?? mission.host
-                    let manager = mission.activeRunId.flatMap { id in
-                        store.state.tasks.first { $0.id == id && ($0.hostId == mission.host || (isLocal && $0.hostId == nil)) }
-                    }
+                    let host = isLocal ? nil : store.state.uniqueHost(mission.host)?.name ?? mission.host
+                    let manager = MissionGrid.manager(mission.activeRunId, on: mission.host, in: store.state.tasks, local: isLocal)
                     VaporMissionCell(mission, host: host, density: density, selected: model.pane == .mission(mission.gridKey),
                                      pinned: grid.isPinned(mission.gridKey), managerModel: manager?.model, needsYou: manager?.needsYou == true) {
                         model.request(.pane(.mission(mission.gridKey)), store: store)
@@ -350,11 +349,12 @@ private struct SessionGridDocument: View {
         let rowCount = (items.count + max(1, columns) - 1) / max(1, columns)
         let accounts = snapshot.accounts
         let leases = snapshot.leases
+        let relay = source.mode.isCloudRelay
         let cell: (String, Bool) -> SessionCell? = { key, pooled in
             guard let task = rows[key] else { return nil }
             return SessionCell(input: .init(task: task), identity: key, store: store, model: model,
                                overlayCoordinator: overlayCoordinator, section: section, edges: edges, density: density,
-                               renderWindow: renderWindow, cellSpace: cellSpace, accounts: accounts, leases: leases,
+                               renderWindow: renderWindow, cellSpace: cellSpace, accounts: accounts, leases: leases, relay: relay,
                                hostName: snapshot.showsSessionHost ? snapshot.hostName(for: task.hostId) : nil, pooled: pooled)
         }
         let lastPrompt = items.lastIndex { item in
@@ -398,7 +398,7 @@ private struct SessionGridDocument: View {
                     return id
                 }
                 RecycledSessionRows(ids: list, size: size, model: model, columns: max(1, columns),
-                                    window: renderWindow, overlay: overlayCoordinator) { cell($0, true) }
+                                    window: renderWindow, overlay: overlayCoordinator, store: store, rows: rows) { cell($0, true) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -457,7 +457,7 @@ private struct SessionGridDocument: View {
         }
         if model.showsArchive { return "Archive a session from its menu to keep it here, out of the grid." }
         return store.state.filteredTasks.isEmpty
-            ? "Send a prompt from New session or start a session in your terminal. Follow its progress here."
+            ? "Send a prompt here or start a session in your terminal. Start with @project to choose where it runs."
             : "Open the archive to read or restore a session."
     }
 }
@@ -515,6 +515,7 @@ struct SessionCell: View {
     let cellSpace: Namespace.ID
     let accounts: [AccountRecord]
     let leases: [Lease]
+    let relay: Bool
     let hostName: String?
     let pooled: Bool
 
@@ -545,7 +546,7 @@ struct SessionCell: View {
     private var showsHoverActions: Bool { isHovering }
 
     private var modelLabel: String? {
-        TaskModelResolver.resolve(task: task, leases: leases, accounts: accounts).shortLabel
+        TaskModelResolver.resolve(task: task, leases: leases, accounts: accounts, relay: relay).shortLabel
     }
 
     var body: some View {
@@ -555,15 +556,14 @@ struct SessionCell: View {
         let display = store.display(task)
         let keep = pooled || isSelected || isHovering || overlayCoordinator.keyboardContextMenuID == "main.session." + identity
         SessionRenderSlot(window: renderWindow, id: identity, keep: keep) {
-            cell(display)
-                .matchedGeometryEffect(id: identity, in: cellSpace, properties: .position)
-                .dropDestination(for: String.self) { subjects, _ in
-                    guard !model.showsArchive, let subject = subjects.first,
-                          GridMenu.isCurrent(task, store: store, model: model),
-                          let dragged = store.state.filteredTasks.first(where: { $0.hostIdentity == subject }) else { return false }
-                    model.drop(dragged, on: task, store: store)
-                    return true
+            let view = cell(display).matchedGeometryEffect(id: identity, in: cellSpace, properties: .position)
+            if pooled {
+                view
+            } else {
+                view.dropDestination(for: String.self) { subjects, _ in
+                    GridMenu.drop(subjects, on: task, store: store, model: model)
                 }
+            }
         }
         // Keep the drag source mounted when the pointer scrolls the grid.
         .draggable(identity) {
@@ -681,12 +681,22 @@ struct SessionCell: View {
         }
     }
 
+    @ViewBuilder
     private var markView: some View {
-        VaporSessionSlot(.sessionRowLeadingVisual, task: task, providerSlot: ProviderPaletteSlot.slot(for: task.provider).rawValue) {
-            AnimatedSessionMark(kind: .session(mark))
-                .frame(width: 14, height: 15, alignment: .center)
+        // Reuse the stateless avatar when a cell shows a different session.
+        // Keep custom visuals and their image requests bound to one session.
+        if case let .sessionAvatar(id, size, status) = slots.node(.sessionRowLeadingVisual, task: task) {
+            VaporSlotRenderer.sessionAvatar(id: id, size: size, status: status)
+            #if DEBUG
+                .onAppear { SessionGridMeasurement.active?.avatarMounts += 1 }
+            #endif
+        } else {
+            VaporSessionSlot(.sessionRowLeadingVisual, task: task, providerSlot: ProviderPaletteSlot.slot(for: task.provider).rawValue) {
+                AnimatedSessionMark(kind: .session(mark))
+                    .frame(width: 14, height: 15, alignment: .center)
+            }
+            .id(identity)
         }
-        .id(identity)
     }
 
     @ViewBuilder
@@ -939,6 +949,14 @@ enum GridMenu {
         return Target(task: task) == Target(task: row)
     }
 
+    static func drop(_ subjects: [String], on task: TaskRecord, store: PoolStore, model: MainWindowModel) -> Bool {
+        guard !model.showsArchive, let subject = subjects.first,
+              isCurrent(task, store: store, model: model),
+              let dragged = store.state.filteredTasks.first(where: { $0.hostIdentity == subject }) else { return false }
+        model.drop(dragged, on: task, store: store)
+        return true
+    }
+
     static func open(_ task: TaskRecord, store: PoolStore, model: MainWindowModel, reveal: Bool = false) {
         guard isCurrent(task, store: store, model: model) else { return }
         model.request(.row(.session(task), fromMenu: false, reveal: reveal), store: store)
@@ -1027,7 +1045,10 @@ private struct RecycledSessionRows: View {
     let columns: Int
     let window: SessionRenderWindow
     let overlay: VaporOverlayCoordinator
+    let store: PoolStore
+    let rows: MainWindowModel.GridArrangement
     let make: (String) -> SessionCell?
+    @Environment(\.layoutDirection) private var direction
     @State private var band = SessionGridBand()
     @Environment(\.accessibilityEnabled) private var accessibility
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
@@ -1057,10 +1078,68 @@ private struct RecycledSessionRows: View {
             .overlay(alignment: .topLeading) {
                 MountedSessionRows(index: index, grid: grid, band: band, all: full, make: make)
             }
+            .onDrop(of: [.utf8PlainText], delegate: SessionBandDrop(
+                grid: grid, direction: direction, store: store, model: model
+            ) { key in
+                guard full || band.keyboard || band.positions.contains(where: { $0.key == key }) else { return nil }
+                return rows[key]
+            })
             .onChange(of: grid, initial: true) { _, grid in
                 window.attach(band, document: grid)
             }
             .onDisappear { window.detach(band) }
+    }
+}
+
+/// A single destination for the mounted rows. AppKit updates a drag again
+/// when releasing it. Keep the binding from when it reached that cell.
+final class SessionBandDrop: DropDelegate {
+    private let grid: SessionGridBand.Document
+    private let direction: LayoutDirection
+    private let store: PoolStore
+    private let model: MainWindowModel
+    private let row: (String) -> TaskRecord?
+    private var hovering: TaskRecord?
+
+    init(grid: SessionGridBand.Document, direction: LayoutDirection, store: PoolStore,
+         model: MainWindowModel, row: @escaping (String) -> TaskRecord?) {
+        self.grid = grid
+        self.direction = direction
+        self.store = store
+        self.model = model
+        self.row = row
+    }
+
+    func target(at point: CGPoint) -> TaskRecord? {
+        let key = model.showsArchive ? nil : grid.key(at: point, direction: direction)
+        if key != hovering?.hostIdentity { hovering = key.flatMap(row) }
+        return hovering
+    }
+
+    func dropEntered(info: DropInfo) {
+        hovering = nil
+        _ = target(at: info.location)
+    }
+
+    func dropExited(info: DropInfo) { hovering = nil }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: target(at: info.location) == nil ? .cancel : .copy)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        defer { hovering = nil }
+        guard let target = hovering, grid.key(at: info.location, direction: direction) == target.hostIdentity,
+              !model.showsArchive, row(target.hostIdentity) != nil, GridMenu.isCurrent(target, store: store, model: model),
+              let provider = info.itemProviders(for: [.utf8PlainText]).first else { return false }
+        _ = provider.loadTransferable(type: String.self) { [weak store, weak model] result in
+            guard case let .success(subject) = result else { return }
+            Task { @MainActor in
+                guard let store, let model else { return }
+                _ = GridMenu.drop([subject], on: target, store: store, model: model)
+            }
+        }
+        return true
     }
 }
 

@@ -3,7 +3,7 @@
 
 import Foundation
 import SwiftUI
-import VaporMacCore
+@testable import VaporMacCore
 import VaporUI
 import XCTest
 @testable import VaporApp
@@ -63,7 +63,7 @@ private actor DeferredMissionPage {
         let start = try XCTUnwrap(missionPage("desk", id: "edit").missions.first).gridKey
         let other = try XCTUnwrap(missionPage("desk", id: "other").missions.first).gridKey
         let destinations: [MainWindowModel.Navigation.Destination] = [
-            .list(clearSelection: false), .list(clearSelection: true), .archive, .table, .history, .missions,
+            .list(clearSelection: false), .list(clearSelection: true), .archive, .history, .missions,
             .pane(.pool), .pane(.forum), .pane(.settings), .pane(.newSession), .pane(.mission(other)),
             .filter, .settings(.extensions), .settings(.accounts), .closeMissions,
         ]
@@ -77,7 +77,7 @@ private actor DeferredMissionPage {
             for destination in destinations {
                 window.request(destination, store: s)
                 XCTAssertNotNil(window.pendingNavigation)
-                XCTAssertFalse(window.showsSessionTable || window.showsSessionHistory || window.showsMissions || window.showsArchive)
+                XCTAssertFalse(window.showsSessionHistory || window.showsMissions || window.showsArchive)
                 XCTAssertTrue(window.hasMissionInput)
                 XCTAssertEqual(window.pane, .mission(start))
                 XCTAssertNil(window.filterFocusRequest)
@@ -133,6 +133,25 @@ private actor DeferredMissionPage {
         XCTAssertTrue(window.handleEscape(store: SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [])))
         XCTAssertEqual(window.pane, .sessions)
         XCTAssertFalse(window.compactShowsDetail)
+    }
+
+    func testSocketRetryKeepsTheMissionVisitWithoutOfferingOfflineHosts() async throws {
+        let window = MainWindowModel(defaults: nil)
+        await window.missionGrid.load(scope()) { host, _ in try missionPage(XCTUnwrap(host), id: "shared") }
+        let key = try XCTUnwrap(window.missionGrid.rows.last).gridKey
+        window.selectMission(key)
+        let paused = scope(online: false)
+        XCTAssertTrue(paused.targets.isEmpty)
+        XCTAssertFalse(paused.includes(key.host))
+        window.reconcileMission(on: paused)
+        XCTAssertEqual(window.pane, .mission(key))
+        window.reconcileMission(on: scope())
+        XCTAssertEqual(window.pane, .mission(key))
+        window.reconcileMission(on: scope(host: "a", online: false))
+        XCTAssertEqual(window.pane, .sessions)
+        window.selectMission(key)
+        window.reconcileMission(on: scope(token: "other", online: false))
+        XCTAssertEqual(window.pane, .sessions)
     }
 
     func testUnrelatedPeerChurnPreservesPanelWhileAccountAndSelectedHostChangesCloseIt() async throws {
@@ -262,7 +281,7 @@ private actor DeferredMissionPage {
         }
         XCTAssertTrue(grid.failed)
         XCTAssertEqual(grid.rows.map(\.id), ["first"])
-        XCTAssertEqual(grid.more, ["a": "first"])
+        XCTAssertEqual(grid.more, [Data("a".utf8): "first"])
         await grid.load(source, nextPage: true) { host, cursor in
             guard host == "a", cursor == "first" else { throw URLError(.badURL) }
             return try missionPage("a", id: "second")
@@ -273,6 +292,106 @@ private actor DeferredMissionPage {
         await grid.load(scope(token: "other", host: "offline")) { _, _ in XCTFail("unpaired host read"); throw URLError(.badURL) }
         XCTAssertTrue(grid.rows.isEmpty)
         XCTAssertEqual(scope(online: false).targets, [])
+    }
+
+    // spec[verify mission.grid.section]
+    func testExactMacScopesKeepBothCursorsAndRejectConflictingManagerRows() async throws {
+        let a = "caf\u{e9}", b = "cafe\u{301}"
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.invalid")!, token: "fixture")
+        let hosts = [a, b, "", "duplicate", "duplicate"].map {
+            HostSummary(hostId: $0, name: $0, online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        }
+        func source(_ host: String?) -> MissionGridScope {
+            MissionGridScope(mode: mode, host: host, hosts: hosts, online: true)
+        }
+        XCTAssertNotEqual(source(a), source(b))
+        XCTAssertTrue(source(a).includes(a))
+        XCTAssertFalse(source(a).includes(b))
+        XCTAssertTrue(source(b).includes(b))
+        XCTAssertTrue(source("duplicate").targets.isEmpty)
+        let both = source(nil)
+        XCTAssertEqual(Set(both.targets.compactMap { $0.map { Data($0.utf8) } }), [Data(a.utf8), Data(b.utf8)])
+        let grid = MissionGrid()
+        await grid.load(both) { host, _ in try missionPage(XCTUnwrap(host), id: "first", next: "first") }
+        let first = try XCTUnwrap(missionPage(a, id: "first").missions.first).gridKey
+        let second = try XCTUnwrap(missionPage(b, id: "first").missions.first).gridKey
+        XCTAssertNotEqual(first, second)
+        XCTAssertNotEqual(first.subject, second.subject)
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: path) }
+        let marks = ["mission/first@\(a)": ["pinned": true, "grid_key": "V"] as [String: Any]]
+        try JSONSerialization.data(withJSONObject: ["version": 1, "marks": marks]).write(to: path)
+        let saved = try MissionGridMarks.load(path)
+        XCTAssertTrue(saved.pinned(first.subject))
+        XCTAssertFalse(saved.pinned(second.subject))
+        XCTAssertEqual(grid.more.count, 2)
+        grid.togglePin(first, scope: grid.dragScope)
+        XCTAssertTrue(grid.isPinned(first))
+        XCTAssertFalse(grid.isPinned(second))
+        await grid.load(both, nextPage: true) { host, cursor in
+            guard cursor == "first" else { throw URLError(.badURL) }
+            return try missionPage(XCTUnwrap(host), id: "second")
+        }
+        XCTAssertEqual(grid.rows.count, 4)
+        XCTAssertEqual(Set(grid.rows.map(\.gridKey)).count, 4)
+        XCTAssertTrue(grid.more.isEmpty)
+
+        func task(_ host: String?, _ id: String) -> TaskRecord {
+            TaskRecord(id: id, prompt: "Review", title: "Review", provider: .codex, cwd: "/fixture", project: "fixture",
+                       rexSession: "fixture", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
+        }
+        let row = task(a, a)
+        XCTAssertNil(MissionGrid.manager(a, on: a, in: [task(b, a), task(a, b), task(nil, a)], local: false))
+        XCTAssertNil(MissionGrid.manager(a, on: a, in: [row, row], local: false))
+        XCTAssertEqual(MissionGrid.manager(a, on: a, in: [task(b, a), row], local: false)?.hostIdentity, row.hostIdentity)
+        XCTAssertNotNil(MissionGrid.manager(a, on: a, in: [task(nil, a)], local: true))
+    }
+
+    func testLateAliasReplyCannotReplaceTheCurrentMacAndReconnectKeepsTheDraft() async throws {
+        let a = "caf\u{e9}", b = "cafe\u{301}"
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://relay.invalid")!, token: "fixture")
+        let store = PoolStore(environment: ["VAPOR_MAC_LOG_PATH": "/dev/null", "VAPOR_MAC_STATE_PATH": "/dev/null"],
+                              allowConnections: false, connectionModeOverride: mode)
+        let hosts = [a, b].map { HostSummary(hostId: $0, name: $0, online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0) }
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [hosts[0]], selectedHostId: a)
+        let window = MainWindowModel(defaults: nil)
+        let grid = window.missionGrid
+        let old = MissionGridScope(store)
+        let delayed = DeferredMissionPage()
+        let waiting = Task { await grid.load(old) { _, _ in await delayed.read() } }
+        await delayed.waitForRead()
+        store.state.hosts = [hosts[1]]
+        store.selectHost(b)
+        let current = MissionGridScope(store)
+        XCTAssertNotEqual(old, current)
+        await grid.load(current) { host, _ in try missionPage(XCTUnwrap(host), id: "shared") }
+        await delayed.deliver(try missionPage(a, id: "shared"))
+        await waiting.value
+        let key = try XCTUnwrap(grid.rows.first).gridKey
+        XCTAssertTrue(SessionIdentity.same(key.host, b))
+        window.selectMission(key)
+        window.hasMissionInput = true
+        store.state.awaitingHosts = true
+        let paused = MissionGridScope(store)
+        XCTAssertFalse(store.canReadMissions)
+        XCTAssertTrue(SessionIdentity.same(store.missionHosts.first?.hostId, b))
+        XCTAssertTrue(paused.targets.isEmpty)
+        XCTAssertTrue(paused.keepsVisit(b))
+        window.reconcileMission(on: paused)
+        XCTAssertEqual(window.pane, .mission(key))
+        XCTAssertTrue(window.hasMissionInput)
+        store.state.awaitingHosts = false
+        store.state.hosts = hosts
+        window.request(.host(a), store: store)
+        XCTAssertNotNil(window.pendingNavigation)
+        XCTAssertTrue(SessionIdentity.same(store.state.selectedHostId, b))
+        XCTAssertTrue(window.handleEscape(store: store))
+        XCTAssertTrue(window.hasMissionInput)
+        XCTAssertEqual(window.pane, .mission(key))
+        store.connectionModeOverride = .local(.defaultLocal)
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: false))
+        XCTAssertTrue(store.canReadMissions)
+        XCTAssertEqual(MissionGridScope(store).targets, [nil])
     }
 
     func testLatePageFromThePreviousAccountCannotReplaceTheCurrentGrid() async throws {

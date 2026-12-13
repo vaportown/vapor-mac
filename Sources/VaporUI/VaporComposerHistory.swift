@@ -18,6 +18,13 @@ public struct VaporComposerHistory: View {
     private let menus: VaporOverlayCoordinator
     private let slot: (String) -> Int?
     private let close: (() -> Void)?
+    private let showsHeading: Bool
+
+    #if os(iOS)
+    private let controlHeight: CGFloat = 44
+    #else
+    private let controlHeight: CGFloat = 28
+    #endif
     @State private var filter = ComposerHistoryFilter()
     @State private var time = HistoryDays.any
     @State private var firstDate = Date()
@@ -37,11 +44,12 @@ public struct VaporComposerHistory: View {
     @State private var deviceRequest: DeviceRequest?
 
     public init(records: [TaskRecord], menus: VaporOverlayCoordinator, slot: @escaping (String) -> Int?,
-                close: (() -> Void)? = nil, prepare: Prepare? = nil, load: Loader? = nil) {
+                close: (() -> Void)? = nil, prepare: Prepare? = nil, load: Loader? = nil, showsHeading: Bool = true) {
         self.records = records
         self.menus = menus
         self.slot = slot
         self.close = close
+        self.showsHeading = showsHeading
         self.load = load
         self.prepare = prepare
     }
@@ -96,27 +104,30 @@ public struct VaporComposerHistory: View {
         let deviceSearch = local && filter.query.utf8.count <= 256
             ? DeviceRequest(filter: filter, records: records, limit: visibleCount + 1) : nil
         let device = deviceRequest == deviceSearch && deviceSearch != nil ? devicePage : nil
-        let shown = device.map { Array($0.items.prefix(visibleCount)) } ?? (readyFor == filter ? items : [])
-        let availableProjects = device?.projects ?? projects
+        let shown = local ? Array((device?.items ?? []).prefix(visibleCount)) : (readyFor == filter ? items : [])
+        let availableProjects = local ? (device?.projects ?? []) : projects
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(filter.query.isEmpty ? "Recent prompts" : "Search results")
-                    .font(VaporFont.regular(15))
-                Spacer()
-                if let close {
-                    Button(action: close) {
-                        HStack(spacing: 3) {
-                            VaporGlyphIcon(glyph: .chevronLeft, size: 11)
-                            Text("Back")
+            if showsHeading {
+                HStack {
+                    Text(filter.query.isEmpty ? "Recent prompts" : "Search results")
+                        .font(VaporFont.regular(15))
+                    Spacer()
+                    if let close {
+                        Button(action: close) {
+                            HStack(spacing: 3) {
+                                VaporGlyphIcon(glyph: .chevronLeft, size: 11)
+                                Text("Back")
+                            }
                         }
+                            .accessibilityLabel("Back to sessions")
+                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     }
-                        .accessibilityLabel("Back to sessions")
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
             }
             TextField("Search prompts and summaries", text: $filter.query)
                 .textFieldStyle(.plain)
                 .padding(8)
+                .frame(minHeight: controlHeight)
                 .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
                 .accessibilityLabel("Search prompts and summaries")
                 .accessibilityIdentifier("vapor.composer.history.search")
@@ -201,7 +212,7 @@ public struct VaporComposerHistory: View {
                             Text(row.excerpt).font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
                                 .multilineTextAlignment(.leading).lineLimit(expanded == row.id ? nil : 4)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: controlHeight, alignment: .leading)
                         .contentShape(Rectangle())
                     }.buttonStyle(.plain)
                      .accessibilityHint(expanded == row.id ? "Collapse excerpt" : "Read the available excerpt")
@@ -242,8 +253,21 @@ public struct VaporComposerHistory: View {
             devicePage = page
             deviceRequest = deviceSearch
         }
-        .task(id: Request(filter: filter, cursor: requestedCursor, retry: retry)) {
-            guard !local, let load else { return }
+        // The same host can reconnect while this search stays open. Withdraw its
+        // results offline and start again on page one without losing the query.
+        .task(id: local ? nil : Request(filter: filter, cursor: requestedCursor, retry: retry)) {
+            guard !Task.isCancelled else { return }
+            guard !local, let load else {
+                items = []
+                projects = []
+                cursor = nil
+                requestedCursor = nil
+                readyFor = nil
+                failed = false
+                loading = false
+                refiningMeaning = false
+                return
+            }
             let wanted = filter, after = requestedCursor
             var lookup = wanted
             if after != nil { lookup.similarMeaning = cursorRequestedMeaning }
@@ -293,9 +317,9 @@ public struct VaporComposerHistory: View {
     private func filterLabel(_ text: String) -> some View {
         HStack(spacing: 5) {
             Text(text).lineLimit(1)
-            VaporGlyphIcon(glyph: .chevronDown, size: 11)
+            VaporGlyphIcon(glyph: .chevronDown, size: controlHeight >= 44 ? 17 : 14)
         }.font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)
-         .padding(.vertical, 5).contentShape(Rectangle())
+         .frame(minHeight: controlHeight).contentShape(Rectangle())
     }
 
     private func hint(_ text: String) -> some View {

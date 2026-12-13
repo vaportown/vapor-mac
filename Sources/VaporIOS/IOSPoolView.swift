@@ -8,10 +8,17 @@ import VaporUI
 
 struct IOSPoolView: View {
     let store: IOSPoolStore
+    private struct AccountNotice: Identifiable {
+        let id = UUID()
+        let target: CompanionAccountTarget
+        let outcome: IOSPoolStore.AccountOutcome
+    }
+    @State private var notice: AccountNotice?
 
     var body: some View {
         let accounts = store.state.filteredAccounts
-        let canProbe = CompanionListPlaceholder.hasOnlineMac(state: store.state, selectedHostId: store.state.selectedHostId)
+        let choices = store.macChoices
+        let canProbe = choices.permits(store.state.selectedHostId)
         VStack(spacing: 0) {
             IOSHeader("Pool") {
                 if canProbe {
@@ -27,8 +34,9 @@ struct IOSPoolView: View {
                 }
             }
             VStack(spacing: 0) {
-                if store.state.hosts.count > 1 {
-                    VaporHostFilterBar(hosts: store.state.hosts, selectedHostId: store.state.selectedHostId) {
+                if store.state.hosts.count > 1 && !choices.hosts.isEmpty {
+                    VaporHostFilterBar(hosts: choices.hosts, selectedHostId: store.state.selectedHostId,
+                                       showsAvailability: choices.isCurrent) {
                         store.selectHost($0)
                     }
                 }
@@ -58,10 +66,35 @@ struct IOSPoolView: View {
             .background(VaporTheme.panelBg)
         }
         .background(VaporTheme.panelBg)
+        .onChange(of: store.accountVisit) { notice = nil }
+        .alert(item: $notice) { item in
+            switch item.outcome {
+            case .unavailable:
+                Alert(title: Text("Couldn’t confirm the change"),
+                      message: Text("Refresh usage on this Mac before trying again."))
+            case .review(let page):
+                Alert(title: Text("Open usage page?"), message: Text(verbatim: page.absoluteString),
+                      primaryButton: .default(Text("Open in browser")) {
+                          guard !store.isPreview, item.target.current(in: store.state, visit: store.accountVisit) != nil else { return }
+                          UIApplication.shared.open(page)
+                      }, secondaryButton: .cancel())
+            }
+        }
+    }
+
+    private func request(_ action: CompanionAccountTarget.Action, for target: CompanionAccountTarget) {
+        Task {
+            if let outcome = await store.performAccount(action, target: target),
+               target.current(in: store.state, visit: store.accountVisit) != nil {
+                notice = AccountNotice(target: target, outcome: outcome)
+            }
+        }
     }
 
     private func accountRow(_ account: AccountRecord) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let target = CompanionAccountTarget(account, state: store.state, visit: store.accountVisit)
+        let owner = store.macChoices.host(account.hostId ?? account.pinnedHost)
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .center, spacing: 10) {
                 VaporProviderBadge(provider: account.provider)
 
@@ -71,9 +104,27 @@ struct IOSPoolView: View {
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
 
+                    if store.state.selectedHostId == nil {
+                        Text(owner?.name ?? "Mac unavailable")
+                            .font(IOSType.meta)
+                            .foregroundStyle(VaporTheme.inkMuted)
+                    }
                     HStack(spacing: 8) {
-                        VaporReadinessBadge(readiness: account.readiness)
-                        if account.activeSessions > 0 {
+                        if target != nil {
+                            VaporReadinessBadge(readiness: account.readiness)
+                        } else if store.state.hasCurrentHosts && owner?.online == false {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Offline")
+                                Text("Reconnect this Mac to make changes.")
+                            }
+                            .font(IOSType.meta)
+                            .foregroundStyle(VaporTheme.inkMuted)
+                        } else {
+                            Text("Unavailable")
+                                .font(IOSType.meta)
+                                .foregroundStyle(VaporTheme.inkMuted)
+                        }
+                        if target != nil && account.activeSessions > 0 {
                             Text("· \(account.activeSessions) active")
                                 .font(IOSType.meta)
                                 .monospacedDigit()
@@ -83,29 +134,20 @@ struct IOSPoolView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if account.usage?.earnedResetAvailable == true {
-                    Button("Claim Reset") {
-                        Task {
-                            if let url = await store.claimReset(accountId: account.id, hostId: account.hostId ?? account.pinnedHost) {
-                                await UIApplication.shared.open(url)
-                            }
-                        }
+                if let target {
+                    if account.usage?.earnedResetAvailable == true {
+                        Button("Claim reset") { request(.claimReset, for: target) }
+                            .buttonStyle(IOSButtonStyle(variant: .primary, compact: true))
+                            .disabled(store.isBusy)
                     }
-                    .buttonStyle(IOSButtonStyle(variant: .primary, compact: true))
-                    .disabled(store.isBusy)
-                }
 
-                Button(account.readiness.isHeld ? "Unhold" : "Hold") {
-                    Task {
-                        if account.readiness.isHeld {
-                            await store.unholdAccount(id: account.id, hostId: account.hostId ?? account.pinnedHost)
-                        } else {
-                            await store.holdAccount(id: account.id, hostId: account.hostId ?? account.pinnedHost)
-                        }
+                    Button(account.readiness.isHeld ? "Unhold" : "Hold") {
+                        request(account.readiness.isHeld ? .unhold : .hold, for: target)
                     }
+                    .buttonStyle(.ios(.ghost, compact: true))
+                    .disabled(store.isBusy)
+                    .accessibilityIdentifier("ios.harness." + account.hostIdentity)
                 }
-                .buttonStyle(.ios(.ghost, compact: true))
-                .disabled(store.isBusy)
             }
 
             if let usage = account.usage, (usage.fiveHour != nil || usage.weekly != nil) {

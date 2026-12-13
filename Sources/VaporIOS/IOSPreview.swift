@@ -21,6 +21,7 @@ enum IOSPreviewScenario: String, CaseIterable {
     case missionPoolUpdate = "mission-pool-update"
     case missionAnswerReceived = "mission-answer-received"
     case missionPassFuel = "mission-pass-fuel"
+    case missionBrief = "mission-brief"
     case sessionDetail = "session-detail"
     case terminalDetail = "terminal-detail"
     case voiceComposer = "voice-composer"
@@ -32,6 +33,8 @@ enum IOSPreviewScenario: String, CaseIterable {
     case offlineForumEdit = "offline-forum-edit"
     case offlineForumReopened = "offline-forum-reopened"
     case subscriptionExpired = "subscription-expired"
+    case accessRetry = "access-retry"
+    case savedMacs = "saved-macs"
     case authExpired = "auth-expired"
     case deviceApproval = "device-approval"
 
@@ -54,6 +57,7 @@ enum IOSPreviewScenario: String, CaseIterable {
         case .missionPoolUpdate: .poolUpdate
         case .missionAnswerReceived: .answerReceived
         case .missionPassFuel: .passFuel
+        case .missionBrief: .longBrief
         default: nil
         }
     }
@@ -92,8 +96,52 @@ enum IOSPreview {
         }
         store.cloudToken = "fixture-only"
         store.billing = CloudBillingStatus(email: "dev@example.test", plan: "pro", active: true)
+        store.state = workspace(scenario)
+        switch scenario {
+        case .noMacs:
+            store.state = PoolState(connection: .connected(hasInitialSnapshot: true))
+        case .offlineMac:
+            store.state.tasks = []
+            store.state.selectedHostId = "laptop"
+        case .emptySessions:
+            store.state.tasks = []
+        case .emptyPool:
+            store.state.accounts = []
+            store.selectedTab = .pool
+        case .sessionDetail:
+            store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-review"))
+        case .terminalDetail:
+            store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-build"))
+        case .forumInlinePanel, .forumWorkflow, .offlineForumEdit, .offlineForumReopened:
+            store.state.selectedHostId = nil
+            store.selectedTab = .forum
+        case .pool:
+            store.selectedTab = .pool
+        case .accessRetry, .savedMacs:
+            store.accountEmail = "dev@example.test"
+            store.currentDraft.edit(text: "Review the reconnect test.")
+            if scenario == .accessRetry {
+                store.billing = nil
+                PoolReducer.markSubscriptionRequired(state: &store.state)
+            } else {
+                store.state.connection = .reconnecting(attempt: 1, nextRetrySecs: 5)
+                store.cachedSessionsAt = now - 60
+                store.selectedTab = .hosts
+            }
+        case .subscriptionExpired:
+            store.billing = CloudBillingStatus(plan: "free", active: false, subscriptionRequired: true)
+            PoolReducer.markSubscriptionRequired(state: &store.state)
+        case .authExpired:
+            store.signOut()
+            store.errorMessage = "Your sign-in expired. Sign in again to reconnect."
+        default:
+            break
+        }
+    }
+
+    static func workspace(_ scenario: IOSPreviewScenario) -> PoolState {
         let question = scenario == .tasks || scenario == .pool || scenario == .sessionDetail
-        store.state = PoolState(
+        return PoolState(
             connection: .connected(hasInitialSnapshot: true),
             accounts: [account(host: "studio"), account(host: "laptop")],
             tasks: [
@@ -115,35 +163,6 @@ enum IOSPreview {
             ],
             selectedHostId: "studio", metadata: ["preview": "synthetic"], lastSnapshotAtSecs: now
         )
-        switch scenario {
-        case .noMacs:
-            store.state = PoolState(connection: .connected(hasInitialSnapshot: true))
-        case .offlineMac:
-            store.state.tasks = []
-            store.state.selectedHostId = "laptop"
-        case .emptySessions:
-            store.state.tasks = []
-        case .emptyPool:
-            store.state.accounts = []
-            store.selectedTab = .pool
-        case .sessionDetail:
-            store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-review"))
-        case .terminalDetail:
-            store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-build"))
-        case .forumInlinePanel, .forumWorkflow, .offlineForumEdit, .offlineForumReopened:
-            store.state.selectedHostId = nil
-            store.selectedTab = .forum
-        case .pool:
-            store.selectedTab = .pool
-        case .subscriptionExpired:
-            store.billing = CloudBillingStatus(plan: "free", active: false, subscriptionRequired: true)
-            PoolReducer.markSubscriptionRequired(state: &store.state)
-        case .authExpired:
-            store.signOut()
-            store.errorMessage = "Your sign-in expired. Sign in again to reconnect."
-        default:
-            break
-        }
     }
 
     /// Exercise the native editor and its recording boundaries without an audio input.
@@ -175,7 +194,7 @@ enum IOSPreview {
         case .emptyPool:
             valid = store.state.filteredAccounts.isEmpty && store.selectedTab == .pool
                 && CompanionListPlaceholder(state: store.state, list: .pool) == .emptyPool
-        case .missionDetail, .missionRecovery, .missionPoolUpdate, .missionAnswerReceived, .missionPassFuel:
+        case .missionDetail, .missionRecovery, .missionPoolUpdate, .missionAnswerReceived, .missionPassFuel, .missionBrief:
             guard let missionReady else { return }
             valid = missionReady && store.selectedTab == .tasks && store.state.selectedHostId == "studio"
         case .forumInlinePanel, .forumWorkflow, .offlineForumEdit, .offlineForumReopened:
@@ -210,6 +229,9 @@ enum IOSPreview {
             valid = store.isSignedIn && store.selectedTab == .pool && store.state.accounts.count == 2
                 && store.state.filteredTasks.filter(\.needsYou).map(\.id) == ["studio-review"]
                 && store.state.filteredAccounts.count == 1 && store.state.filteredAccounts.first?.hostId == "studio"
+        case .accessRetry, .savedMacs:
+            // Driven by CompanionRecoveryTests through the same controls as a paired iPhone.
+            return
         case .subscriptionExpired:
             valid = store.isSignedIn && store.state.subscriptionRequired && store.state.accounts.isEmpty
                 && store.state.tasks.isEmpty && store.state.leases.isEmpty && store.state.hosts.isEmpty
@@ -261,12 +283,31 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
     private final class Counter: @unchecked Sendable {
         let lock = NSLock()
         var value = 0
+        var checks = 0
     }
     private static let counter = Counter()
     static var requestCount: Int { counter.lock.withLock { counter.value } }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
+        #if targetEnvironment(simulator)
+        if IOSPreviewScenario.current == .accessRetry, request.httpMethod == "GET",
+           let url = request.url, url.path == "/api/billing/status",
+           let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) {
+            let attempt = Self.counter.lock.withLock {
+                Self.counter.checks += 1
+                return Self.counter.checks
+            }
+            if attempt == 1 {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            } else {
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: Data(#"{"plan":"pro","active":true,"subscription_required":false}"#.utf8))
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            return
+        }
+        #endif
         Self.counter.lock.withLock { Self.counter.value += 1 }
         client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
     }

@@ -13,6 +13,9 @@ import VaporUI
 /// Only an explicit tap starts a read. Cancel the read when the draft leaves
 /// the screen and discard late results, including those from a previous picker.
 struct IOSPhoneContext: View {
+    let isPreview: Bool
+    let hasDestination: Bool
+    let stillCurrent: () -> Bool
     let insert: (String) -> Void
     @Environment(\.scenePhase) private var phase
     @State private var expanded = false
@@ -39,17 +42,27 @@ struct IOSPhoneContext: View {
                     Text(verbatim: preview).font(IOSType.body).privacySensitive()
                     Text("Your paired host can share this text with Anthropic, OpenAI, or Google when the session starts or switches providers. It may appear in history and trails. Removing it cannot recall sent copies.")
                         .font(IOSType.meta)
+                    if !hasDestination { Text("Choose a Mac before adding this reading.").font(IOSType.meta) }
                     Button("Add to preview") {
+                        guard hasDestination, stillCurrent() else { close(); return }
                         insert(preview)
                         close()
                     }
                     .buttonStyle(.ios(.primary, fill: true))
+                    .disabled(!hasDestination)
                     .accessibilityIdentifier("vapor.context.add")
                 } else if request != nil {
                     Text("Reading phone context…").font(IOSType.meta)
                 } else {
                     if let error { Text(error).font(IOSType.meta).foregroundStyle(VaporTheme.err) }
-                    choices
+                    if !isPreview {
+                        choices
+                    } else {
+                        #if DEBUG && targetEnvironment(simulator)
+                        // Keep permission requests and device data out of the interactive fixture.
+                        Button("Time zone") { preview = "Time zone UTC" }
+                        #endif
+                    }
                 }
                 Button("Cancel", action: close).buttonStyle(.ios(.ghost))
             }
@@ -83,9 +96,9 @@ struct IOSPhoneContext: View {
         Text("Preview one reading. You can also type a place in your prompt.").font(IOSType.meta)
         Button("Approximate location") { locate(precise: false) }
         Button("Precise location") { locate(precise: true) }
-        Button("Choose a contact name…") { editor = Editor(id: begin(), isContact: true) }
-        Button("Time zone") { preview = "Time zone " + TimeZone.current.identifier }
-        Button("Battery and charging") { battery() }
+        Button("Choose a contact name…") { if let id = begin() { editor = Editor(id: id, isContact: true) } }
+        Button("Time zone") { if stillCurrent() { preview = "Time zone " + TimeZone.current.identifier } }
+        Button("Battery and charging") { if stillCurrent() { battery() } }
         Button("Network connection") { connection() }
 
         Text("Share availability").font(IOSType.bodyBold)
@@ -94,8 +107,9 @@ struct IOSPhoneContext: View {
         Text("Checking busy time requires full calendar access. Vapor reads timed events on this device and previews only your availability.")
             .font(IOSType.meta)
         Button("Check busy time") {
-            let id = begin()
+            guard let id = begin() else { return }
             calendarTask = Task {
+                guard !Task.isCancelled, request == id, stillCurrent() else { return }
                 let value = await Self.calendarAvailability()
                 guard !Task.isCancelled else { return }
                 finish(id, value: value, error: value == nil ? "Calendar access is unavailable. Choose a status above or allow full access in Settings." : nil)
@@ -103,10 +117,11 @@ struct IOSPhoneContext: View {
         }
         Text("Calendar").font(IOSType.bodyBold)
         Text("The event editor saves directly to your calendar. It adds nothing to the prompt.").font(IOSType.meta)
-        Button("Create calendar event…") { editor = Editor(id: begin(), isContact: false) }
+        Button("Create calendar event…") { if let id = begin() { editor = Editor(id: id, isContact: false) } }
     }
 
-    private func begin() -> UUID {
+    private func begin() -> UUID? {
+        guard !isPreview, phase == .active, stillCurrent(), request == nil else { return nil }
         let id = UUID()
         error = nil
         request = id
@@ -133,13 +148,14 @@ struct IOSPhoneContext: View {
 
     private func finish(_ id: UUID, value: String? = nil, error: String? = nil) {
         guard request == id else { return }
+        guard stillCurrent() else { close(); return }
         reset()
         preview = value
         self.error = error
     }
 
     private func locate(precise: Bool) {
-        let id = begin()
+        guard let id = begin() else { return }
         let reader = PhoneLocation(precise: precise) { value, error in finish(id, value: value, error: error) }
         location = reader
         reader.start()
@@ -166,7 +182,7 @@ struct IOSPhoneContext: View {
     }
 
     private func connection() {
-        let id = begin()
+        guard let id = begin() else { return }
         let monitor = NWPathMonitor()
         network = monitor
         monitor.pathUpdateHandler = { path in

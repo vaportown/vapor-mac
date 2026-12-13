@@ -133,6 +133,7 @@ python3 scripts/test-codeql-coverage.py
 python3 scripts/test-codeql-semantics.py
 python3 scripts/test-codeql-database-publisher.py
 python3 scripts/test-browser-helper.py
+python3 scripts/test-pdf-renderer.py
 python3 scripts/test-cut-release.py
 python3 scripts/test-host-install.py
 python3 scripts/test-speech-model-release.py

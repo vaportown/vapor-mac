@@ -178,8 +178,8 @@
     "browser.installer": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "before": "Command-Shift-B follows",
-      "after": "Command-Shift-Y follows",
+      "before": "Command-Shift-B opens the same installer.",
+      "after": "Command-Shift-Y opens the same installer.",
       "expect": ["browser.shortcut"]
     },
     "browser.wrong-image": {
@@ -205,8 +205,8 @@
     "browser.other-outcome": {
       "kind": "document",
       "path": "vlint.journeys.json",
-      "before": "A readable dismissible error explains recovery",
-      "after": "An error explains recovery",
+      "before": "The notice explains how to choose another tab.",
+      "after": "The notice names a tab.",
       "expect": []
     },
     "replay.home-runner": {
@@ -226,9 +226,153 @@
     "replay.health-command": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "vlint walk inspect-local-health",
-      "after": "vlint walk inspect-local-health-replaced",
+      "before": "inspect-local-health landing-pull-requests",
+      "after": "inspect-local-health-replaced landing-pull-requests",
       "expect": ["journeys.replay"]
+    },
+    "replay.answer-runner": {
+      "path": "vlint.journeys.json",
+      "before": "\"run\": [\"bash\", \"scripts/replay-home.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/NeedsYouForms.swift\"",
+      "after": "\"run\": [\"bash\", \"scripts/replay-menu-bar.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/NeedsYouForms.swift\"",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.writing-runner": {
+      "path": "vlint.journeys.json",
+      "before": "\"run\": [\"bash\", \"scripts/replay-home.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/MainWindow/MainSidebarView.swift\"",
+      "after": "\"run\": [\"bash\", \"scripts/replay-menu-bar.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/MainWindow/MainSidebarView.swift\"",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-access": {
+      "path": "vlint.journeys.json",
+      "before": "\"scripts/replay-ios.sh\", \"access\"",
+      "after": "\"scripts/replay-ios.sh\", \"share\"",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-writing": {
+      "path": "vlint.journeys.json",
+      "before": "\"scripts/replay-ios.sh\", \"writing\"",
+      "after": "\"scripts/replay-ios.sh\", \"share\"",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.compact-answer-review-image": {
+      "path": "vlint.journeys.json",
+      "before": "compact-answer-review.png",
+      "after": "compact-answer-review-wrong.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.compact-prompt-sessions-image": {
+      "path": "vlint.journeys.json",
+      "before": "compact-prompt-sessions.png",
+      "after": "compact-prompt-sessions-wrong.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.compact-prompt-expanded-image": {
+      "path": "vlint.journeys.json",
+      "before": "compact-prompt-expanded.png",
+      "after": "compact-prompt-expanded-wrong.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.compact-prompt-history-image": {
+      "path": "vlint.journeys.json",
+      "before": "compact-prompt-history.png",
+      "after": "compact-prompt-history-wrong.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-harness-settings-image": {
+      "path": "vlint.journeys.json",
+      "before": "ios-harness-settings.png",
+      "after": "ios-harness-settings-wrong.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-recent-preview-image": {
+      "path": "vlint.journeys.json",
+      "before": "ios-recent-preview.png",
+      "after": "ios-recent-preview-wrong.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.review-first-action": {
+      "path": "vlint.journeys.json",
+      "before": "Open the request to publish the preview build in Needs you.",
+      "after": "Open another request.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.writing-action": {
+      "path": "vlint.journeys.json",
+      "before": "Open Recent prompts and preview the earlier draft.",
+      "after": "Use the earlier draft.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.review-outcome": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "before": "No answer has been sent.",
+      "after": "The answer has been sent.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.writing-outcome": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "before": "The current prompt and its selection stay intact.",
+      "after": "The earlier draft replaces the editor.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-writing-outcome": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "before": "The picker stays closed.",
+      "after": "The picker opens.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-access-outcome": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "before": "Sending waits for the current list.",
+      "after": "Sending uses the saved list.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.compact-command": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "review-mission-answer compose-above-sessions",
+      "after": "review-mission-answer write-a-prompt",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-commands": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "ios-access-and-hosts ios-prompt-history",
+      "after": "ios-access-and-hosts write-a-prompt",
+      "expect": ["journeys.replay"]
+    },
+    "replay.compact-render": {
+      "path": "Sources/VaporApp/SnapshotRenderer.swift",
+      "before": "renderCompact(to: dirURL,",
+      "after": "renderAnotherScreen(to: dirURL,",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.compact-selection": {
+      "path": "Sources/VaporApp/SnapshotRenderer+Compact.swift",
+      "before": "editor.selectedRange() == selection",
+      "after": "editor.selectedRange() != selection",
+      "expect": ["journeys.replay"]
+    },
+    "replay.nearby-ios-title": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "before": "Restore Cloud Relay and choose a Mac for a draft",
+      "after": "Choose a Mac or restore access",
+      "expect": []
     },
     "replay.ios-share": {
       "path": "vlint.journeys.json",
@@ -275,8 +419,8 @@
     },
     "replay.share-output": {
       "path": "scripts/replay-ios.sh",
-      "before": "\"$OUT_DIR\"\n    exit 0\nfi",
-      "after": "\"$ROOT_DIR/dist\"\n    exit 0\nfi",
+      "before": "\"$OUT_DIR\" \"$1\"\n    exit 0\nfi",
+      "after": "\"$ROOT_DIR/dist\" \"$1\"\n    exit 0\nfi",
       "expect": ["journeys.replay"]
     },
     "replay.home-log": {
@@ -938,7 +1082,7 @@
     "docs.replay.command": {
       "kind": "document",
       "path": "README.md",
-      "before": "vaportown-vlint-0.9.1.tgz vlint map --summary",
+      "before": "vaportown-vlint-0.9.2.tgz vlint map --summary",
       "after": "vaportown-vlint-0.8.0.tgz vlint map --summary",
       "expect": ["journeys.replay"]
     },
@@ -964,7 +1108,7 @@
     },
     "reset.sign-in-server": {
       "path": "Sources/VaporApp/PoolStore.swift",
-      "before": "return usesLocalBrowserForSignIn",
+      "before": "return target.isLocal && target.canUseHost(in: state) && usesLocalBrowserForSignIn",
       "after": "return true",
       "expect": ["reset.sign-in"],
       "expectBroken": ["reset.sign-in"]
@@ -992,8 +1136,8 @@
     },
     "reset.check-action": {
       "path": "Sources/VaporApp/AccountsSection.swift",
-      "before": "store.claimReset(target) }\n                                        }",
-      "after": "store.syncUsage(userInitiated: true) }\n                                        }",
+      "before": "action: { perform(.reset(via: nil)) }",
+      "after": "action: { perform(.signIn) }",
       "expect": ["reset.request"],
       "expectBroken": []
     },
@@ -1033,8 +1177,8 @@
     },
     "reset.nearby-menu": {
       "path": "Sources/VaporApp/AccountsSection.swift",
-      "before": "title: \"Resume routing\",",
-      "after": "title: \"Resume\",",
+      "before": "glyph: held ? .play : .pause",
+      "after": "glyph: held ? .play : .play",
       "expect": []
     },
     "reset.multiple-hosts-delay": {
@@ -1101,8 +1245,8 @@
     },
     "reset.menu-fixture": {
       "path": "Sources/VaporApp/SnapshotRenderer.swift",
-      "before": "title: \"Sign in to claude.ai…\"",
-      "after": "title: \"Connect browser\"",
+      "before": "store.localBrowserPath = \"/fixture/browser\"",
+      "after": "store.localBrowserPath = nil",
       "expect": ["reset.sign-in"],
       "expectBroken": []
     },
@@ -1142,7 +1286,7 @@
     },
     "reset.onboarding-action": {
       "path": "vlint.journeys.json",
-      "before": "Open the menu for the local Claude harness.",
+      "before": "Open the menu for a ready Claude harness with Vapor Browser installed.",
       "after": "Open a remote Codex harness.",
       "expect": ["reset.sign-in"],
       "expectBroken": []

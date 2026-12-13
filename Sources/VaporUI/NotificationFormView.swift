@@ -57,12 +57,14 @@ private struct NotificationFormContent: View {
                         .accessibilityIdentifier("notification-form-retry")
                 case .current: EmptyView()
                 }
-                if display.phase != .submitting {
+                if display.phase == .unconfirmed || display.phase == .unavailable || display.phase == .retryAvailable {
                     Button("Check current request") { refresh = UUID() }.accessibilityIdentifier("notification-form-refresh")
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
         }
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
+        .font(VaporFont.regular(14))
+        .buttonStyle(VaporActionButtonStyle())
         .task(id: refresh) {
             guard scene != .background else { return }
             await display.read(id, access: access)
@@ -87,20 +89,34 @@ private struct NotificationAnswerControls: View {
     @State private var selected = Set<Data>()
     @State private var reply = ""
     @State private var review: NotificationFormSubmission?
+    @State private var details = false
 
     var body: some View {
         let actions = record.actions(for: access.surface)
         let options = record.request?.answer?.options ?? []
         VStack(alignment: .leading, spacing: 8) {
             if let review {
-                Text("Review answer").font(VaporFont.bold(14))
-                Text(access.host + " · " + record.id + " · " + record.updated).font(VaporFont.regular(12))
-                if let mission = record.mission_id { Text("Answer to Mission " + mission).accessibilityIdentifier("notification-form-recipient") }
-                else if let session = record.session_id { Text("Answer to session " + session).accessibilityIdentifier("notification-form-recipient") }
-                Text(actions.first(where: { $0.id == review.action })?.label ?? review.action)
-                if let text = review.text ?? review.value?.display { Text(text) }
-                Button("Send answer") { self.review = nil; submit(review) }.accessibilityIdentifier("notification-form-confirm")
-                Button("Cancel") { self.review = nil }
+                VaporHairline(subtle: true)
+                Text("Review answer").font(VaporFont.bold(14)).accessibilityAddTraits(.isHeader)
+                if let mission = record.mission_id {
+                    Text("Answer to Mission " + mission).accessibilityIdentifier("notification-form-recipient")
+                } else if let session = record.session_id {
+                    Text("Answer to session " + session).accessibilityIdentifier("notification-form-recipient")
+                }
+                Text(verbatim: actions.first(where: { $0.id == review.action })?.label ?? review.action)
+                    .font(VaporFont.bold(16))
+                if let text = review.text ?? review.value?.display { Text(verbatim: text) }
+                VaporActionRow {
+                    Button("Cancel") { self.review = nil }
+                        .accessibilityIdentifier("notification-form-cancel")
+                    Button("Send answer") { self.review = nil; submit(review) }
+                        .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                        .accessibilityIdentifier("notification-form-confirm")
+                }
+                VaporDisclosure("Request details", detail: access.host, expanded: $details) {
+                    Text(verbatim: record.id + "\n" + record.updated)
+                        .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                }
             } else {
                 if actions.contains(where: { $0.id == "choose" || $0.id == "choose_many" }) {
                     ForEach(Array(options.enumerated()), id: \.offset) { index, option in
@@ -117,9 +133,11 @@ private struct NotificationAnswerControls: View {
                     TextField("Your reply", text: $reply, axis: .vertical).lineLimit(1...5)
                         .accessibilityIdentifier("notification-form-text")
                 }
-                ForEach(actions, id: \.id) { action in
-                    Button(action.label) { review = input(action.id, options: options) }
-                        .disabled(!canSubmit(action.id)).accessibilityIdentifier("notification-form-" + action.id)
+                VaporActionRow {
+                    ForEach(actions, id: \.id) { action in
+                        Button(action.label) { review = input(action.id, options: options) }
+                            .disabled(!canSubmit(action.id)).accessibilityIdentifier("notification-form-" + action.id)
+                    }
                 }
                 if actions.isEmpty { Text("This request has no answer available here.") }
             }

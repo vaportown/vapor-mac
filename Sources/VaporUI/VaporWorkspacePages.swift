@@ -11,7 +11,7 @@ struct VaporWorkspacePages<Forum: View>: View {
     @Binding var handoff: WorkspacePageHandoff?
     @ViewBuilder let forum: (InstalledWorkspacePage, WorkspacePageCatalog.Origin) -> Forum
 
-    @State private var menus = VaporOverlayCoordinator()
+    private var menu = VaporPageMenu("workspace-pages")
     @State private var catalog = WorkspacePageCatalog.bundled
     @State private var selected: InstalledWorkspacePage = .forum
     @State private var refresh = 0
@@ -51,7 +51,7 @@ struct VaporWorkspacePages<Forum: View>: View {
             }
             if pages.count > 1 {
                 HStack {
-                    VaporMenuTrigger(id: "workspace-pages", coordinator: menus, accessibilityId: "vapor.workspace.pages", items: {
+                    VaporMenuTrigger(id: menu.id, coordinator: menu.coordinator, accessibilityId: "vapor.workspace.pages", items: {
                         pages.map { entry in
                             VaporMenuItem(id: entry.id, title: entry.title, subtitle: entry.pluginId, isSelected: entry.id == page.id) {
                                 selected = entry
@@ -89,7 +89,9 @@ struct VaporWorkspacePages<Forum: View>: View {
             } else { ProgressView().controlSize(.small).padding(16) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .overlay { VaporMenuOverlayHost(coordinator: menus) }
+        .overlay { menu.overlay }
+        .onDisappear { menu.dismiss() }
+        .onChange(of: pages) { _, _ in menu.dismiss() }
         .coordinateSpace(name: "vaporPanel")
         .onReceive(NotificationCenter.default.publisher(for: .vaporDeviceExtensionsChanged)) { _ in refresh &+= 1 }
         .task(id: source) {

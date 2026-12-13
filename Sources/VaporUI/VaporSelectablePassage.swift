@@ -10,6 +10,8 @@ public struct VaporSelectablePassage: NSViewRepresentable {
     let bodyText: String
     var initialRange: NSRange? = nil
     private let margin: VaporPageMargin?
+    private var controller: VaporScrollController?
+    private var restoringOffset = false
     @Binding var selected: NSRange
 
     public init(bodyText: String, label: String, initialRange: NSRange? = nil, margin: VaporPageMargin? = nil, selected: Binding<NSRange>) {
@@ -18,6 +20,13 @@ public struct VaporSelectablePassage: NSViewRepresentable {
         self.initialRange = initialRange
         self.margin = margin
         _selected = selected
+    }
+
+    func controlled(by controller: VaporScrollController, restoringOffset: Bool) -> Self {
+        var view = self
+        view.controller = controller
+        view.restoringOffset = restoringOffset
+        return view
     }
 
     public final class Coordinator: NSObject, NSTextViewDelegate {
@@ -49,12 +58,14 @@ public struct VaporSelectablePassage: NSViewRepresentable {
         text.textContainer?.lineFragmentPadding = 0
         text.textContainerInset = NSSize(width: margin?.rawValue ?? 9, height: 4)
         text.setAccessibilityLabel(label)
-        installText(in: text)
+        installText(in: text, reveal: !restoringOffset)
         text.delegate = context.coordinator
+        controller?.attach(scroll)
         return scroll
     }
     public func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let text = scroll.documentView as? NSTextView else { return }
+        controller?.attach(scroll)
         context.coordinator.selected = $selected
         text.setAccessibilityLabel(label)
         if !text.string.utf8.elementsEqual(bodyText.utf8) {
@@ -67,13 +78,13 @@ public struct VaporSelectablePassage: NSViewRepresentable {
         if text.font != font { text.font = font }
         text.textColor = NSColor(VaporTheme.ink)
     }
-    private func installText(in text: NSTextView) {
+    private func installText(in text: NSTextView, reveal: Bool = true) {
         text.string = bodyText
         let count = bodyText.utf16.count
         guard let initialRange, initialRange.location >= 0, initialRange.length >= 0,
               initialRange.location <= count, initialRange.length <= count - initialRange.location else { return }
         text.setSelectedRange(initialRange)
-        text.scrollRangeToVisible(initialRange)
+        if reveal { text.scrollRangeToVisible(initialRange) }
     }
 }
 #endif

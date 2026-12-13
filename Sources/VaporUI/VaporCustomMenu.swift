@@ -323,6 +323,7 @@ public final class VaporOverlayCoordinator {
     }
 }
 
+#if os(iOS)
 // MARK: - Coordinate-Space Frame Capture
 
 private struct VaporFramePreferenceKey: PreferenceKey {
@@ -332,6 +333,28 @@ private struct VaporFramePreferenceKey: PreferenceKey {
         if next != .zero {
             value = next
         }
+    }
+}
+
+#endif
+
+/// Nested pages use the window's keyboard route. Standalone pages own their overlay.
+@MainActor
+struct VaporPageMenu: DynamicProperty {
+    let id: String
+    @Environment(VaporOverlayCoordinator.self) private var window: VaporOverlayCoordinator?
+    @State private var local = VaporOverlayCoordinator()
+
+    init(_ id: String) { self.id = id }
+
+    var coordinator: VaporOverlayCoordinator { window ?? local }
+
+    @ViewBuilder var overlay: some View {
+        if window == nil { VaporMenuOverlayHost(coordinator: local) }
+    }
+
+    func dismiss() {
+        if coordinator.isOpen(id: id) { coordinator.dismiss() }
     }
 }
 
@@ -347,7 +370,7 @@ public struct VaporMenuTrigger<Label: View>: View {
     public let items: () -> [VaporMenuItem]
     @ViewBuilder public let label: (_ isOpen: Bool, _ isHovered: Bool) -> Label
 
-    @State private var anchorRect: CGRect = .zero
+    @State private var trigger = VaporViewHandle()
     @State private var isHovered = false
 
     public init(
@@ -378,6 +401,7 @@ public struct VaporMenuTrigger<Label: View>: View {
 
     public var body: some View {
         Button {
+            guard let anchorRect = trigger.bounds(in: coordinator.hostHandle) else { return }
             coordinator.toggle(
                 id: id,
                 anchorRect: anchorRect,
@@ -389,22 +413,9 @@ public struct VaporMenuTrigger<Label: View>: View {
             )
         } label: {
             label(isOpen, isHovered)
-                .background(
-                    GeometryReader { geo in
-                        Color.clear
-                            .preference(
-                                key: VaporFramePreferenceKey.self,
-                                value: geo.frame(in: .named("vaporPanel"))
-                            )
-                    }
-                )
+                .background(VaporViewHandleReader(handle: trigger))
         }
         .buttonStyle(.plain)
-        .onPreferenceChange(VaporFramePreferenceKey.self) { rect in
-            if rect != .zero && rect != anchorRect {
-                anchorRect = rect
-            }
-        }
         .onHover { hovering in
             isHovered = hovering
         }
@@ -521,9 +532,13 @@ private struct VaporContextMenuModifier: ViewModifier {
     }
     #else
     @State private var rowRect: CGRect = .zero
+    @State private var row = VaporViewHandle()
 
     func body(content: Content) -> some View {
         let base = content
+            .background {
+                if touchActions == nil { VaporViewHandleReader(handle: row) }
+            }
             .background(
                 GeometryReader { geo in
                     Color.clear
@@ -542,7 +557,7 @@ private struct VaporContextMenuModifier: ViewModifier {
                 guard !anchor.isEmpty else { return }
                 coordinator.keyboardContextMenuID = nil
                 if let touchActions { touchActions(); return }
-                coordinator.open(id: id, anchorRect: anchor, minWidth: minWidth, items: items())
+                coordinator.open(id: id, anchorRect: row.bounds(in: coordinator.hostHandle) ?? anchor, minWidth: minWidth, items: items())
             }
 
         if let touchActions {
@@ -558,7 +573,7 @@ private struct VaporContextMenuModifier: ViewModifier {
             })
         } else {
             base.simultaneousGesture(LongPressGesture(minimumDuration: 0.42).onEnded { _ in
-                coordinator.open(id: id, anchorRect: rowRect, minWidth: minWidth, maxWidth: 240,
+                coordinator.open(id: id, anchorRect: row.bounds(in: coordinator.hostHandle) ?? rowRect, minWidth: minWidth, maxWidth: 240,
                                  alignment: .leading, items: items())
                 if coordinator.isOpen(id: id) { VaporHaptics.actionsRevealed() }
             })
@@ -601,6 +616,20 @@ public final class VaporViewHandle {
     public weak var view: UIView?
     #endif
     public init() {}
+
+    /// Document and overlay can have different SwiftUI roots. Read their native
+    /// coordinates on activation, including a scroll since the last layout.
+    @MainActor func bounds(in overlay: VaporViewHandle) -> CGRect? {
+        guard let view, let host = overlay.view, view.window != nil, view.window === host.window,
+              !view.bounds.isEmpty else { return nil }
+        let rect = view.convert(view.bounds, to: host)
+        #if os(macOS)
+        let y = host.isFlipped ? rect.minY - host.bounds.minY : host.bounds.maxY - rect.maxY
+        #else
+        let y = rect.minY - host.bounds.minY
+        #endif
+        return CGRect(x: rect.minX - host.bounds.minX, y: y, width: rect.width, height: rect.height)
+    }
 }
 
 #if os(macOS)
@@ -665,49 +694,27 @@ private struct VaporHoverCardModifier<Card: View>: ViewModifier {
     let prefersAbove: Bool
     let card: () -> Card
 
-    @State private var anchorRect: CGRect = .zero
     @State private var handle = VaporViewHandle()
 
     func body(content: Content) -> some View {
         content
-            .background(
-                GeometryReader { geo in
-                    Color.clear.preference(key: VaporHoverAnchorKey.self, value: geo.frame(in: .named("vaporPanel")))
+            .background {
+                if isPresented {
+                    GeometryReader { geo in
+                        Color.clear.preference(key: VaporHoverAnchorKey.self, value: geo.frame(in: .named("vaporPanel")))
+                    }
+                    .background(VaporViewHandleReader(handle: handle))
+                    .onPreferenceChange(VaporHoverAnchorKey.self) { rect in
+                        guard isPresented, !rect.isEmpty else { return }
+                        let anchor = handle.bounds(in: coordinator.hostHandle) ?? rect
+                        coordinator.showHoverCard(id: id, anchorRect: anchor, prefersAbove: prefersAbove, content: AnyView(card()))
+                    }
                 }
-            )
-            .background(VaporViewHandleReader(handle: handle))
-            .onPreferenceChange(VaporHoverAnchorKey.self) { rect in
-                guard rect != .zero, rect != anchorRect else { return }
-                anchorRect = rect
-                if isPresented { present() }
             }
             .onChange(of: isPresented) { _, shown in
-                if shown { present() } else { coordinator.hideHoverCard(id: id) }
+                if !shown { coordinator.hideHoverCard(id: id) }
             }
-            .onAppear { if isPresented { present() } }
             .onDisappear { coordinator.hideHoverCard(id: id) }
-    }
-
-    private func present() {
-        let anchor = measuredAnchor() ?? anchorRect
-        guard anchor != .zero else { return }
-        coordinator.showHoverCard(id: id, anchorRect: anchor, prefersAbove: prefersAbove, content: AnyView(card()))
-    }
-
-    /// The anchor measured against the overlay host's own view at the moment the card
-    /// opens. Content inside `VaporSmoothScrollView` lives in a separate hosting view, where
-    /// SwiftUI coordinate spaces neither reach the panel root nor follow scrolling.
-    private func measuredAnchor() -> CGRect? {
-        guard let view = handle.view, let host = coordinator.hostHandle.view,
-              view.window != nil, view.window === host.window
-        else { return nil }
-        #if os(macOS)
-        let rect = view.convert(view.bounds, to: host)
-        let y = host.isFlipped ? rect.minY : host.bounds.height - rect.maxY
-        return CGRect(x: rect.minX, y: y, width: rect.width, height: rect.height)
-        #else
-        return view.convert(view.bounds, to: host)
-        #endif
     }
 }
 
@@ -749,9 +756,9 @@ public struct VaporMenuOverlayHost: View {
     #endif
     public let coordinator: VaporOverlayCoordinator
 
-    private static let rowHeight: CGFloat = 28
-    private static let dividerHeight: CGFloat = 9
-    private static let verticalPadding: CGFloat = 4
+    fileprivate static let rowHeight: CGFloat = 28
+    fileprivate static let verticalPadding: CGFloat = 4
+    fileprivate static let dividerHeight: CGFloat = 0.5 + 2 * verticalPadding
     private static let maxMenuHeight: CGFloat = 236
     private static let maxSearchMenuHeight: CGFloat = 320
     fileprivate static let searchHeight: CGFloat = 33
@@ -849,7 +856,14 @@ public struct VaporMenuOverlayHost: View {
 
     private func computeLayout(for menu: VaporMenuPresentation, in containerSize: CGSize) -> MenuLayout {
         let items = coordinator.visibleItems
-        let widestRowPx = items.map { item -> CGFloat in
+        let widthLimit = min(menu.maxWidth, max(120, containerSize.width - Self.edgeInset * 2))
+        let minimum = items.isEmpty ? max(140, menu.minWidth) : menu.minWidth
+        var width = menu.search == nil ? min(minimum, widthLimit) : widthLimit
+        var dividerCount = 0
+        for (offset, item) in items.enumerated() {
+            if offset > 0 && item.isDividerBefore { dividerCount += 1 }
+            // A search field uses the full width. Other menus can stop measuring once full.
+            guard width < widthLimit else { continue }
             let titleWidth = VaporMenuTypography.measureWidth(item.title, size: 12)
             let subWidth: CGFloat = item.subtitle.map {
                 VaporMenuTypography.measureWidth($0, size: 12) + 18
@@ -859,19 +873,16 @@ public struct VaporMenuOverlayHost: View {
             } ?? 0
             let leadingWidth: CGFloat = (item.providerIcon != nil || item.dotColor != nil || item.glyph != nil) ? 24 : 0
             let trailingCheckWidth: CGFloat = item.isSelected ? 22 : 6
-            return ceil(titleWidth + subWidth + detailWidth + leadingWidth + trailingCheckWidth + 34)
-        }.max() ?? 140
-
-        let widthLimit = min(menu.maxWidth, max(120, containerSize.width - Self.edgeInset * 2))
-        let width = menu.search != nil ? widthLimit : min(max(menu.minWidth, widestRowPx), widthLimit)
-
-        let dividerCount = items.enumerated().filter { $0.offset > 0 && $0.element.isDividerBefore }.count
+            let rowWidth = ceil(titleWidth + subWidth + detailWidth + leadingWidth + trailingCheckWidth + 34)
+            width = min(widthLimit, max(width, rowWidth))
+        }
         let rowsHeight = items.isEmpty
             ? Self.emptyRowHeight
             : CGFloat(items.count) * Self.rowHeight + CGFloat(dividerCount) * Self.dividerHeight
         let chromeHeight = Self.verticalPadding * 2 + (menu.search != nil ? Self.searchHeight : 0)
         let contentHeight = rowsHeight + chromeHeight
-        let heightLimit = menu.search != nil ? Self.maxSearchMenuHeight : Self.maxMenuHeight
+        let heightLimit = min(menu.search != nil ? Self.maxSearchMenuHeight : Self.maxMenuHeight,
+                              max(0, containerSize.height - 2 * Self.edgeInset))
         let height = min(contentHeight, heightLimit)
         let needsScroll = contentHeight > heightLimit
 
@@ -934,12 +945,10 @@ private struct VaporFloatingMenuSurface: View {
                 VaporSmoothScrollView(controller: scrollController) {
                     itemsStack
                 }
-                .onChange(of: coordinator.keyboardMoves) {
-                    revealHighlightedRow()
-                }
-                .frame(
-                    height: maxHeight - (menu.search != nil ? VaporMenuOverlayHost.searchHeight : 0)
-                )
+                .onChange(of: menu.id, initial: true) { revealHighlightedRow() }
+                .onChange(of: coordinator.keyboardMoves) { revealHighlightedRow() }
+                .onChange(of: coordinator.query) { revealHighlightedRow() }
+                .frame(height: max(0, maxHeight - (menu.search != nil ? VaporMenuOverlayHost.searchHeight : 0)))
             } else {
                 itemsStack
             }
@@ -964,12 +973,12 @@ private struct VaporFloatingMenuSurface: View {
         guard let index = coordinator.highlightedIndex else { return }
         let items = coordinator.visibleItems
         guard items.indices.contains(index) else { return }
-        var top: CGFloat = 4
-        for (offset, item) in items.enumerated() where offset <= index {
-            if item.isDividerBefore && offset > 0 { top += 9 }
-            if offset < index { top += 28 }
+        let rowHeight = VaporMenuOverlayHost.rowHeight
+        var top = CGFloat(index) * rowHeight
+        for item in items.prefix(index + 1).dropFirst() where item.isDividerBefore {
+            top += VaporMenuOverlayHost.dividerHeight
         }
-        scrollController.reveal(top: top - 4, bottom: top + 28 + 4)
+        scrollController.reveal(top: top, bottom: top + rowHeight + 2 * VaporMenuOverlayHost.verticalPadding)
     }
 
     private func searchField(_ search: VaporMenuSearch) -> some View {
@@ -1019,7 +1028,7 @@ private struct VaporFloatingMenuSurface: View {
                 if item.isDividerBefore && index > 0 {
                     VaporHairline()
                         .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, VaporMenuOverlayHost.verticalPadding)
                 }
 
                 VaporMenuRow(
@@ -1040,7 +1049,7 @@ private struct VaporFloatingMenuSurface: View {
                 }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, VaporMenuOverlayHost.verticalPadding)
         .padding(.horizontal, 4)
     }
 }
@@ -1058,7 +1067,7 @@ private struct VaporMenuRow: View {
                 rowContent(showsDetail: false)
             }
             .padding(.horizontal, 9)
-            .frame(height: 28)
+            .frame(height: VaporMenuOverlayHost.rowHeight)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 5, style: .continuous)

@@ -31,7 +31,7 @@ struct PendingDispatchActions {
     }
 
     init(_ row: PendingDispatch, connection: RelayConnectionMode, state: PoolState, canEdit: Bool) {
-        let sameConnection = row.connection == connection.connectionKey
+        let sameConnection = SessionIdentity.same(row.connection, connection.connectionKey)
         self.canEdit = row.isFailed && canEdit && (row.connection == nil || sameConnection)
         destination = {
             guard row.isFailed, sameConnection else { return nil }
@@ -40,9 +40,8 @@ struct PendingDispatchActions {
                       PendingDispatch.isValidLaunchID(receipt, on: row.hostId) else { return nil }
             }
             if connection.isCloudRelay {
-                guard let id = row.hostId, !id.isEmpty, state.hasInitialSnapshot, !state.subscriptionRequired,
-                      let host = state.hosts.first(where: { $0.hostId == id && $0.online }) else { return nil }
-                return host.name.isEmpty || host.name == id ? id : "\(host.name) (\(id))"
+                guard let id = row.hostId, let host = state.uniqueHost(id), host.online else { return nil }
+                return host.name.isEmpty || SessionIdentity.same(host.name, id) ? id : "\(host.name) (\(id))"
             }
             return connection.isLocalLoopback ? "this Mac" : connection.httpBaseURL?.host
         }()

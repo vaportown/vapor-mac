@@ -46,6 +46,7 @@ private struct CaptureCamera: UIViewControllerRepresentable {
 struct IOSCapture: View {
     let draft: CurrentPromptDraft
     @Binding var loading: Bool
+    let stillCurrent: () -> Bool
     @Environment(\.scenePhase) private var phase
     @State private var selected: PhotosPickerItem?
     @State private var camera: Pick?
@@ -74,14 +75,14 @@ struct IOSCapture: View {
         }
         .buttonStyle(.ios(.secondary))
         .onChange(of: selected) { _, item in
-            guard let item else { return }
+            guard let item, stillCurrent() else { return }
             selected = nil
             let pick = begin()
             load(pick) { try await item.loadTransferable(type: SelectedPhoto.self)?.capture }
         }
         .fullScreenCover(item: $camera) { pick in
             CaptureCamera { photo in
-                guard request == pick.id else { return }
+                guard request == pick.id, stillCurrent() else { return }
                 camera = nil
                 guard let photo else { reset(); return }
                 let data = photo.jpegData(compressionQuality: 0.92)
@@ -90,7 +91,7 @@ struct IOSCapture: View {
             .ignoresSafeArea()
         }
         .reviewedDocumentPicker(selection: $file, types: [.image, .pdf, .plainText]) { pick, url in
-            guard request == pick.id else { return }
+            guard request == pick.id, stillCurrent() else { return }
             file = nil
             guard let url else { reset(); return }
             load(pick) { try CaptureImport.file(url) }
@@ -102,14 +103,16 @@ struct IOSCapture: View {
     @ViewBuilder private var actions: some View {
         PhotosPicker("Photos…", selection: $selected, matching: .images)
         Button("Camera…") {
+            guard stillCurrent() else { return }
             guard UIImagePickerController.isSourceTypeAvailable(.camera) else {
                 error = "Camera unavailable. Choose a photo or file."
                 return
             }
             let pick = begin()
             Task {
+                guard request == pick.id, stillCurrent() else { return }
                 let allowed = await AVCaptureDevice.requestAccess(for: .video)
-                guard request == pick.id else { return }
+                guard request == pick.id, stillCurrent() else { return }
                 guard allowed else {
                     error = "Allow camera access in Settings or choose a photo."
                     reset()
@@ -118,7 +121,7 @@ struct IOSCapture: View {
                 camera = pick
             }
         }
-        Button("Files…") { file = begin() }
+        Button("Files…") { if stillCurrent() { file = begin() } }
     }
 
     private func begin() -> Pick {
@@ -138,8 +141,9 @@ struct IOSCapture: View {
 
     private func load(_ pick: Pick, read: @escaping @Sendable () async throws -> ReviewedCapture?) {
         Task {
+            guard request == pick.id, stillCurrent() else { return }
             let result = await Task.detached(priority: .userInitiated) { try? await read() }.value
-            guard request == pick.id else { return }
+            guard request == pick.id, stillCurrent() else { return }
             defer { reset() }
             guard let result else {
                 error = "Choose an image up to 24 MiB, or an unlocked PDF or UTF-8 text file up to 256 KiB."

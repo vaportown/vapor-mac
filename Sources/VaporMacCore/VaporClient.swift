@@ -401,11 +401,12 @@ public struct VaporClient: Sendable {
         return try buildRequest(method: "GET", path: "/v1/forum/threads", queryItems: query)
     }
 
-    public func buildForumPostCreateRequest(_ payload: ForumPostRequest, hostId: String? = nil) throws -> URLRequest {
+    public func buildForumPostCreateRequest(_ payload: ForumPostRequest, hostId: String? = nil,
+                                            project: String? = nil) throws -> URLRequest {
         try buildRequest(
             method: "POST",
             path: "/v1/forum/posts",
-            queryItems: hostQuery(hostId),
+            queryItems: hostQuery(hostId) + (project.map { [URLQueryItem(name: "project", value: $0)] } ?? []),
             body: JSONEncoder().encode(payload)
         )
     }
@@ -870,8 +871,9 @@ public struct VaporClient: Sendable {
                                      body: JSONEncoder().encode(confirmed))
     }
 
-    public func createForumPost(_ payload: ForumPostRequest, hostId: String? = nil) async throws -> ForumPost {
-        try await executeDecoded(buildForumPostCreateRequest(payload, hostId: hostId))
+    public func createForumPost(_ payload: ForumPostRequest, hostId: String? = nil,
+                                project: String? = nil) async throws -> ForumPost {
+        try await executeDecoded(buildForumPostCreateRequest(payload, hostId: hostId, project: project))
     }
 
     public func answerForumQuestion(

@@ -11,7 +11,16 @@ private final class ClaimResetProtocol: URLProtocol, @unchecked Sendable {
         private let lock = NSLock()
         private var requests: [URLRequest] = []
         private var statuses: [(String, String?)] = []
-        func reset(_ statuses: [(String, String?)]) { lock.withLock { requests = []; self.statuses = statuses } }
+        private var provider = ProviderKind.claude
+        private var claimURL: String?
+        func reset(_ statuses: [(String, String?)], provider: ProviderKind = .claude, claimURL: String? = nil) {
+            lock.withLock {
+                requests = []
+                self.statuses = statuses
+                self.provider = provider
+                self.claimURL = claimURL
+            }
+        }
         func recordedRequests() -> [URLRequest] { lock.withLock { requests } }
         func response(for request: URLRequest) throws -> (Int, Data) {
             try lock.withLock {
@@ -24,8 +33,8 @@ private final class ClaimResetProtocol: URLProtocol, @unchecked Sendable {
                 }
                 guard !statuses.isEmpty else { throw URLError(.badServerResponse) }
                 let (status, reason) = statuses.removeFirst()
-                return (200, try JSONEncoder().encode(ClaimResetResponse(accountId: "claude:fixture", provider: .claude,
-                    status: status, reason: reason, claimUrl: nil, source: "fixture")))
+                return (200, try JSONEncoder().encode(ClaimResetResponse(accountId: "claude:fixture", provider: provider,
+                    status: status, reason: reason, claimUrl: claimURL, source: "fixture")))
             }
         }
     }
@@ -75,8 +84,9 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         let (store, session) = makeStore(mode: mode, actions: actions)
         defer { session.invalidateAndCancel() }
         let row = AccountRecord(id: "work", label: "Work", provider: .claude, pinnedHost: "studio", readiness: .ready)
-        let target = AccountActionTarget(row: row, origin: mode, hosts: [])
-        store.state.accounts = [row]
+        let host = HostSummary(hostId: "studio", name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true), accounts: [row], hosts: [host])
+        let target = AccountActionTarget(row: row, origin: mode, hosts: store.state.hosts)
         let active = await store.removeAccount(target)
         XCTAssertEqual(active, 2)
         store.selectHost("laptop")
@@ -101,6 +111,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
             HostSummary(hostId: id, name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 2)
         }
         let row = AccountRecord(id: "work", label: "Work", provider: .claude, configDir: "/test", readiness: .ready)
+        store.state.connection = .connected(hasInitialSnapshot: true)
         store.state.hosts = [host("studio")]
         store.state.accounts = [row]
         let request = AccountActionTarget(row: row, origin: mode, hosts: store.state.hosts)
@@ -141,6 +152,16 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         let sibling = AccountActionTarget(row: peer, origin: mode, hosts: hosts)
         store.state.hosts = hosts
         store.selectHost("studio")
+        store.state.accounts = [source, peer]
+        for connection in [ConnectionState.disconnected, .connecting, .connected(hasInitialSnapshot: false)] {
+            store.state.connection = connection
+            await store.claimReset(target)
+            await store.claimReset(target, via: sibling)
+        }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.hosts = hosts + [hosts[1]]
+        await store.claimReset(target, via: sibling)
+        store.state.hosts = hosts
         store.state.accounts = [row("studio", "/replacement"), peer]
         await store.claimReset(target)
         await store.claimReset(target, via: sibling)
@@ -167,7 +188,7 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         }
         let selected = row(composed, "laptop")
         let other = row(composed, decomposed, earned: true)
-        var state = PoolState(accounts: [selected, row(decomposed, composed)],
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), accounts: [selected, row(decomposed, composed)],
                               hosts: [host(composed, "Office"), host(decomposed, "Studio", online: false)])
         XCTAssertNil(state.resetSibling(for: selected))
         state.accounts = [selected, other]
@@ -190,6 +211,37 @@ final class ClaimResetHostSafetyTests: XCTestCase {
         XCTAssertEqual(store.notice?.tone, .error)
         XCTAssertNotNil(store.errorMessage)
         XCTAssertEqual(ClaimResetProtocol.fixture.recordedRequests().count, 1)
+    }
+
+    @MainActor
+    // spec[verify ui.action.primary]
+    func testResetNoticeOffersOnlyTheSelectedProvidersUsagePage() async {
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://example.invalid")!, token: "fixture")
+        let actions = PoolStore.LocalResetActions(configure: { false }, restart: { 1 }, signIn: { _ in XCTFail() })
+        let (store, session) = makeStore(mode: mode, actions: actions)
+        defer { session.invalidateAndCancel() }
+        let host = HostSummary(hostId: "studio", name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        let claude = "https://claude.ai/settings/usage", codex = "https://chatgpt.com/codex/settings/usage"
+        for (provider, expected, other) in [(ProviderKind.claude, claude, codex), (.codex, codex, claude)] {
+            let row = AccountRecord(id: "claude:fixture", label: "Work", provider: provider, hostId: host.hostId, readiness: .ready)
+            store.state = PoolState(connection: .connected(hasInitialSnapshot: true), accounts: [row], hosts: [host])
+            let target = AccountActionTarget(row: row, origin: mode, hosts: store.state.hosts)
+            for page in [expected, expected + "/"] {
+                ClaimResetProtocol.fixture.reset([("not_offered", nil)], provider: provider, claimURL: page)
+                await store.claimReset(target)
+                XCTAssertEqual(store.notice?.primaryAction?.label, "Open \(provider.displayName) usage")
+                XCTAssertEqual(store.notice?.secondaryAction?.label, "Retry")
+            }
+            for page in [other, "https://example.invalid/", "http://claude.ai/settings/usage", expected + "?next=other"] {
+                ClaimResetProtocol.fixture.reset([("not_offered", nil)], provider: provider, claimURL: page)
+                await store.claimReset(target)
+                XCTAssertNil(store.notice?.primaryAction)
+                XCTAssertEqual(store.notice?.secondaryAction?.label, "Retry")
+            }
+            ClaimResetProtocol.fixture.reset([("restored", nil)], provider: provider == .claude ? .codex : .claude)
+            await store.claimReset(target)
+            XCTAssertEqual(store.notice?.tone, .error)
+        }
     }
 
     @MainActor

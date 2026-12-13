@@ -1,16 +1,62 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import CryptoKit
 import Foundation
 import Observation
 import VaporMacCore
+
+extension MissionCommand {
+    var retryTitle: String {
+        switch action.kind {
+        case .create: "Retry creating Mission"
+        case .edit: "Retry saving brief"
+        case .pause: "Retry pausing Mission"
+        case .resume: "Retry resuming Mission"
+        case .end: "Retry ending Mission"
+        case .wake: "Retry waking Mission"
+        case .signal: "Retry sending event"
+        case .grant: "Retry adding " + (action.microfuel.map(MissionFuel.format) ?? "") + " fuel"
+        case .disableSpareCapacity: "Retry removing capacity condition"
+        }
+    }
+}
+
+extension MissionWake {
+    // The host reserves this namespace for replies to an outstanding request.
+    var waitsForReply: Bool { kind == .event && key?.hasPrefix("vapor.request.v1/") == true }
+
+    var signalKey: String? {
+        guard kind == .event, let key, Self.validEventPart(key) else { return nil }
+        return key
+    }
+
+    static func validEventPart(_ value: String) -> Bool {
+        (1...128).contains(value.utf8.count) && value.utf8.allSatisfy {
+            switch $0 {
+            case 48...57, 65...90, 97...122, 45, 46, 58, 95: true
+            default: false
+            }
+        }
+    }
+
+    static let eventGuidance = "Use 1 to 128 letters (A to Z or a to z), digits, hyphens, underscores, periods, or colons."
+}
 
 @MainActor
 @Observable
 final class MissionWorkspaceModel {
     enum Screen { case list, detail, editor }
     enum Interview { case mission, routing, sharedFuel }
-    var screen = Screen.list
+    private(set) var navigationRevision = 0
+    var screen = Screen.list {
+        didSet {
+            if screen != oldValue {
+                navigationRevision &+= 1
+                confirmingEnd = false
+            }
+        }
+    }
     var host: String?
     var rows: [VaporMission] = []
     var current: VaporMission?
@@ -25,24 +71,230 @@ final class MissionWorkspaceModel {
     var pending: MissionCommand?
     var busy = false
     var loaded = false
-    var alert: String?
+    // A background retry owns its warning. It cannot dismiss a failed action.
+    private var actionAlert: String?
+    private var readAlert: String?
+    var alert: String? {
+        get { actionAlert ?? readAlert }
+        set {
+            actionAlert = newValue
+            if newValue == nil { readAlert = nil }
+        }
+    }
     var answer = ""
     var keep = false
     var grant = ""
     var eventId = ""
     var notes = ""
     var showingGrant = false
+    var showingSignal = false
+    var showingBudget = false
+    var showingRouting = false
     var confirmingEnd = false
     var draft = MissionDraft() {
         didSet {
-            if draft.project != oldValue.project || draft.cwd != oldValue.cwd { clearInteraction() }
+            if !SessionIdentity.same(draft.project, oldValue.project) || !SessionIdentity.same(draft.cwd, oldValue.cwd) { clearInteraction() }
             else if draft.workClass != oldValue.workClass { preview = nil }
         }
     }
     private var editorOrigin: MissionDraft?
+    var fieldDrafts = Set<UUID>() {
+        didSet { if oldValue != fieldDrafts { interaction &+= 1 } }
+    }
     var hasUnsentInput: Bool {
-        (screen == .editor && draft != editorOrigin) || !answer.isEmpty
+        (screen == .editor && draft != editorOrigin) || !answer.isEmpty || keep
             || !eventId.isEmpty || !notes.isEmpty || !grant.isEmpty
+    }
+    var needsInitialLoad: Bool { screen == .list && !loaded && !busy && !hasUnsentInput }
+    var canRefresh: Bool { !busy && pending == nil && !hasUnsentInput && !confirmingEnd && fieldDrafts.isEmpty }
+
+    /// Lives only inside one host visit. Keep the person's unsent edits across
+    /// a socket interruption, never a command, a confirmation, or the old page.
+    @MainActor @Observable
+    final class Interruption {
+        private struct Edit {
+            let mode: RelayConnectionMode
+            let host: String
+            let mission: String?
+            let revision: UInt64?
+            let brief: SHA256Digest?
+            let question: SHA256Digest?
+            let editor: MissionDraft?
+            let origin: MissionDraft?
+            let answer, notes, event, grant: String
+        }
+
+        private weak var active: MissionWorkspaceModel?
+        private var saved: Edit?
+        private(set) var waiting = false
+        var hasInput: Bool { saved != nil }
+
+        private static func stamp(_ value: some Encodable) -> SHA256Digest? {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.sortedKeys]
+            return (try? encoder.encode(value)).map { SHA256.hash(data: $0) }
+        }
+
+        func attach(_ page: MissionWorkspaceModel) -> Bool {
+            active = page
+            waiting = false
+            if page.hasUnsentInput { saved = nil }
+            return hasInput
+        }
+
+        func detach(_ page: MissionWorkspaceModel) {
+            page.stop()
+            guard active === page else { return }
+            active = nil
+            let field = !page.fieldDrafts.isEmpty && page.screen == .detail
+            guard page.hasUnsentInput || field, page.pending == nil, let host = page.host else { return }
+            let editing = page.screen == .editor
+            defer {
+                page.clearInteraction()
+                page.editorOrigin = nil
+                page.draft = MissionDraft()
+                page.current = nil
+                page.rows = []
+                page.passes = []
+                page.fieldDrafts = []
+                page.loaded = false
+                page.screen = .list
+            }
+            guard field || editing || !page.answer.isEmpty || !page.notes.isEmpty
+                    || !page.eventId.isEmpty || !page.grant.isEmpty else { return }
+            saved = Edit(mode: page.client.mode, host: host, mission: page.current?.id,
+                         revision: page.current?.revision, brief: page.current.flatMap { Self.stamp($0.brief) },
+                         question: page.linkedQuestion.flatMap(Self.stamp),
+                         editor: editing ? page.draft : nil, origin: editing ? page.editorOrigin : nil,
+                         answer: page.answer, notes: page.notes, event: page.eventId, grant: page.grant)
+        }
+
+        /// Reauthorize before publishing anything to the replacement editor.
+        /// A retry reads its sources again. It never retries a write.
+        func recover(_ page: MissionWorkspaceModel, seed: TaskRecord? = nil) async {
+            guard let saved, active === page else { return }
+            if page.hasUnsentInput { self.saved = nil; return }
+            let ticket = page.interaction
+            func current() -> Bool {
+                !Task.isCancelled && active === page && page.interaction == ticket && !page.hasUnsentInput
+                    && page.screen == .list && page.pending == nil
+            }
+            guard current() else { return }
+            waiting = false
+            let client = page.client, host = saved.host
+            do {
+                guard client.mode == saved.mode,
+                      SessionIdentity.same(host, page.host) || (page.host == nil && client.mode.isLocalLoopback),
+                      try await page.journal.pending(client.mode, host: host) == nil else {
+                    throw VaporClientError.invalidResponse
+                }
+                guard current() else { return }
+                var record: VaporMission?
+                var detail: Detail?
+                if let id = saved.mission {
+                    let fresh = try await client.mission(host: host, id: id)
+                    guard current() else { return }
+                    guard fresh.revision == saved.revision, let digest = saved.brief,
+                          Self.stamp(fresh.brief) == digest else { throw VaporClientError.invalidResponse }
+                    record = fresh
+                    if saved.editor == nil {
+                        detail = try await page.readDetail(fresh, strict: true)
+                        if !saved.answer.isEmpty {
+                            guard let question = detail?.question, question.isUnansweredOwnerQuestion,
+                                  let previous = saved.question, Self.stamp(question) == previous else {
+                                throw VaporClientError.invalidResponse
+                            }
+                        }
+                    }
+                } else {
+                    let list = try await client.missions(host: host)
+                    guard current() else { return }
+                    guard saved.editor != nil, SessionIdentity.same(list.host, host) else { throw VaporClientError.invalidResponse }
+                    if let id = saved.origin?.sourceTaskId {
+                        let rows = try await client.fetchTasks().filter {
+                            SessionIdentity.same($0.id, id) && (SessionIdentity.same($0.hostId, host)
+                                || (!client.mode.isCloudRelay && $0.hostId == nil))
+                        }
+                        guard rows.count == 1, let row = rows.first, let seed,
+                              row.hasSameArchiveBinding(as: seed), row.provider == seed.provider,
+                              SessionIdentity.same(row.accountId, seed.accountId),
+                              SessionIdentity.Native(row) == SessionIdentity.Native(seed),
+                              MissionDraft(seed: row) == saved.origin else { throw VaporClientError.invalidResponse }
+                    }
+                }
+                guard current() else { return }
+                page.host = host
+                page.current = record
+                if let editor = saved.editor {
+                    page.draft = editor
+                    page.editorOrigin = saved.origin
+                    page.screen = .editor
+                } else if let detail {
+                    page.apply(detail)
+                    page.screen = .detail
+                }
+                page.answer = saved.answer
+                page.notes = saved.notes
+                page.grant = saved.grant
+                page.eventId = saved.event
+                page.showingSignal = !saved.event.isEmpty
+                page.showingGrant = !saved.grant.isEmpty
+                self.saved = nil
+            } catch {
+                guard current() else { return }
+                switch error {
+                case VaporClientError.transportUnavailable, VaporClientError.requestTimedOut:
+                    waiting = true
+                case let error as URLError where [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost].contains(error.code):
+                    waiting = true
+                default:
+                    self.saved = nil
+                    page.alert = "Vapor couldn't verify the same Mission and access. Reopen the Mission to continue."
+                }
+            }
+        }
+    }
+
+    enum Destination { case list, edit, cancel }
+
+    /// A discard choice belongs to one visit. It carries no draft or answer text.
+    struct Departure {
+        fileprivate let destination: Destination
+        fileprivate let ticket: Int
+        fileprivate let position: Int
+        fileprivate let host: String?
+    }
+
+    func requestDeparture(_ destination: Destination) -> Departure? {
+        guard !busy else { return nil }
+        interaction &+= 1
+        confirmingEnd = false
+        let request = Departure(destination: destination, ticket: interaction, position: navigationRevision, host: host)
+        if hasUnsentInput || !fieldDrafts.isEmpty { return request }
+        discardAndLeave(request)
+        return nil
+    }
+
+    func discardAndLeave(_ request: Departure) {
+        guard !busy, interaction == request.ticket, navigationRevision == request.position,
+              SessionIdentity.same(host, request.host) else { return }
+        interaction &+= 1
+        switch (screen, request.destination) {
+        case (.detail, .list):
+            work { try await self.list(after: self.listCursor) }
+        case (.detail, .edit):
+            guard let current, pending == nil, SessionIdentity.same(current.host, host) else { return }
+            edit(current, seed: nil, project: nil)
+        case (.editor, .cancel):
+            guard pending == nil else { return }
+            if let current {
+                work { try await self.open(current.id) }
+            } else {
+                clearInteraction()
+                screen = .list
+            }
+        default: break
+        }
     }
     private(set) var listCursor: String?
     private(set) var passCursor: String?
@@ -61,6 +313,7 @@ final class MissionWorkspaceModel {
     }
 
     private func clearInteraction() {
+        readAlert = nil
         notes = ""
         grant = ""
         eventId = ""
@@ -68,6 +321,9 @@ final class MissionWorkspaceModel {
         keep = false
         confirmingEnd = false
         showingGrant = false
+        showingSignal = false
+        showingBudget = false
+        showingRouting = false
         interview = nil
         routing = nil
         fuelPool = nil
@@ -77,7 +333,11 @@ final class MissionWorkspaceModel {
     }
 
     private func adopt(_ mission: VaporMission) {
-        if current?.host != mission.host || current?.id != mission.id || current?.brief.project != mission.brief.project || current?.brief.cwd != mission.brief.cwd {
+        if current?.host.utf8.elementsEqual(mission.host.utf8) != true
+            || current?.id.utf8.elementsEqual(mission.id.utf8) != true
+            || current?.brief.project.utf8.elementsEqual(mission.brief.project.utf8) != true
+            || current?.brief.cwd.utf8.elementsEqual(mission.brief.cwd.utf8) != true {
+            if screen == .detail { navigationRevision &+= 1 }
             clearInteraction()
         } else if current?.nextWorkClass != mission.nextWorkClass || current?.brief.workClass != mission.brief.workClass {
             preview = nil
@@ -87,13 +347,24 @@ final class MissionWorkspaceModel {
             answer = ""
             keep = false
         }
-        if current?.fundingPool != mission.fundingPool { fuelPool = nil }
+        if current?.brief.wake.signalKey != mission.brief.wake.signalKey || mission.status == .ended {
+            eventId = ""
+            showingSignal = false
+        }
+        if current?.revision != mission.revision || current?.status != mission.status {
+            confirmingEnd = false
+        }
+        if current?.fundingPool != mission.fundingPool {
+            fuelPool = nil
+            grant = ""
+            showingGrant = false
+        }
         current = mission
     }
 
     var linkedQuestion: ForumQuestion? {
-        guard let current, current.host == host, current.brief.wake.kind == .question,
-              let question, question.project == current.brief.project, question.id == current.brief.wake.questionId else { return nil }
+        guard let current, SessionIdentity.same(current.host, host), current.brief.wake.kind == .question,
+              let question, SessionIdentity.same(question.project, current.brief.project), question.id == current.brief.wake.questionId else { return nil }
         return question
     }
 
@@ -104,10 +375,10 @@ final class MissionWorkspaceModel {
         switch mission.brief.wake.kind {
         case .question:
             guard let question, question.id == mission.brief.wake.questionId,
-                  question.project == mission.brief.project else { return "Linked Forum question" }
+                  SessionIdentity.same(question.project, mission.brief.project) else { return "Linked Forum question" }
             // Older ledgers omit an answered wake until admission. A later pass can also reuse a consumed question.
             return question.answer == nil ? "Waiting for a Forum answer" : "Forum answer received"
-        case .event: return "Waiting for an event"
+        case .event: return mission.brief.wake.waitsForReply ? "Waiting for a reply" : "Waiting for an event"
         case .at, .interval: return "Scheduled"
         case .manual: return "Waiting for you"
         }
@@ -118,14 +389,40 @@ final class MissionWorkspaceModel {
         guard let host, let mission = current, let poolId = mission.fundingPool else { return }
         let pool = try await client.missionFuelPool(host: host, id: poolId)
         try Task.checkCancellation()
-        guard self.host == host, current?.id == mission.id, current?.fundingPool == poolId else { return }
+        guard SessionIdentity.same(self.host, host), current?.id == mission.id, current?.fundingPool == poolId else { return }
         guard pool.weights[mission.id] != nil else {
             throw VaporClientError.httpError(statusCode: 409, message: "This Mission’s share changed on its host. Reload the Mission to see its current allocation.")
         }
         fuelPool = pool
     }
 
+    static func fuelBalance(_ microfuel: Int64) -> String {
+        let value = MissionFuel.format(microfuel)
+        if microfuel < 0 { return String(value.dropFirst()) + " fuel over budget" }
+        return value + " fuel available"
+    }
+
+    @ObservationIgnored private var interaction = 0
+
+    private var reading: Bool {
+        screen == .detail && passCursor == nil && canRefresh && !showingGrant && !showingSignal
+    }
+
+    // Reconcile a quiet read in one pass. A periodic check must never disable
+    // controls, empty the history, or replace an answer the person started typing.
+    func refreshWhileReading() async {
+        guard reading, let record = current else { return }
+        let ticket = interaction
+        do { try await refreshLive(record.id, whileReading: true) }
+        catch {
+            guard !Task.isCancelled, reading, interaction == ticket, current == record else { return }
+            readAlert = error.localizedDescription
+        }
+    }
+
     func stop() {
+        interaction &+= 1
+        confirmingEnd = false
         active?.cancel()
         active = nil
         busy = false
@@ -133,11 +430,15 @@ final class MissionWorkspaceModel {
 
     func work(_ operation: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
+        interaction &+= 1
         busy = true
         alert = nil
         active = Task {
             defer { if !Task.isCancelled { self.busy = false } }
-            do { try await operation() }
+            do {
+                try Task.checkCancellation()
+                try await operation()
+            }
             catch where Task.isCancelled {}
             catch VaporClientError.httpError(404, _) {
                 self.alert = self.screen == .list ? "Missions need Vapor 0.7.0 or later on the selected host. Check its version and reconnect." : "This record is unavailable on the selected host. Refresh to check again."
@@ -152,6 +453,11 @@ final class MissionWorkspaceModel {
         host = page.host
         pending = try await journal.pending(client.mode, host: page.host)
         try Task.checkCancellation()
+        if screen == .list && listCursor != after { navigationRevision &+= 1 }
+        if current != nil {
+            clearInteraction()
+            current = nil
+        }
         rows = page.missions
         listCursor = after
         nextList = page.nextCursor
@@ -163,7 +469,7 @@ final class MissionWorkspaceModel {
         guard let host else { return }
         let mission = try await client.mission(host: host, id: id)
         try Task.checkCancellation()
-        guard self.host == host else { return }
+        guard SessionIdentity.same(self.host, host) else { return }
         try await showDetail(mission)
     }
 
@@ -178,52 +484,82 @@ final class MissionWorkspaceModel {
 
     private func showDetail(_ mission: VaporMission) async throws {
         let host = mission.host
+        if screen == .editor { clearInteraction() }
         adopt(mission)
         passes = []
         recentPassFuel = RecentPassFuel()
         passCursor = nil
         nextPass = nil
         screen = .detail
-        // Keep the live brief visible if either ancillary read is unavailable.
-        var failures: [String] = []
-        if let questionId = mission.brief.wake.questionId, mission.brief.wake.kind == .question {
-            do {
-                let reply = try await client.missionQuestion(host: host, project: mission.brief.project, id: questionId)
-                try Task.checkCancellation()
-                guard self.host == host, current == mission else { return }
-                question = reply
-                if reply.answer != nil { answer = ""; keep = false }
-            } catch {
-                try Task.checkCancellation()
-                guard self.host == host, current == mission else { return }
-                question = nil
-                failures.append("Forum question: " + error.localizedDescription)
-            }
-        }
-        do { try await history(after: nil) }
-        catch { failures.append("Pass history: " + error.localizedDescription) }
-        try Task.checkCancellation()
-        if !failures.isEmpty { alert = failures.joined(separator: "\n") }
+        let other = try await readDetail(mission)
+        guard SessionIdentity.same(self.host, host), current == mission else { return }
+        apply(other)
     }
 
-    func refreshLive(_ id: String) async throws {
+    private struct Detail {
+        var question: ForumQuestion?
+        var history: MissionPassPage?
+        var failures: [String] = []
+    }
+
+    private func readDetail(_ mission: VaporMission, cached: ForumQuestion? = nil, strict: Bool = false) async throws -> Detail {
+        var detail = Detail()
+        if let questionId = mission.brief.wake.questionId, mission.brief.wake.kind == .question {
+            if let cached, cached.answer != nil, cached.id == questionId, SessionIdentity.same(cached.project, mission.brief.project) {
+                detail.question = cached
+            } else {
+                do {
+                    detail.question = try await client.missionQuestion(host: mission.host, project: mission.brief.project, id: questionId)
+                } catch {
+                    if strict { throw error }
+                    detail.failures.append("Forum question: " + error.localizedDescription)
+                }
+                try Task.checkCancellation()
+            }
+        }
+        do { detail.history = try await client.missionPasses(host: mission.host, mission: mission.id) }
+        catch {
+            if strict { throw error }
+            detail.failures.append("Pass history: " + error.localizedDescription)
+        }
+        try Task.checkCancellation()
+        return detail
+    }
+
+    private func apply(_ detail: Detail) {
+        if question != detail.question { question = detail.question }
+        if question?.answer != nil { answer = ""; keep = false }
+        if let page = detail.history { apply(page, after: nil) }
+        readAlert = detail.failures.isEmpty ? nil : detail.failures.joined(separator: "\n")
+    }
+
+    func refreshLive(_ id: String, whileReading: Bool = false) async throws {
         guard let host, let prior = current, prior.id == id else { return }
+        let ticket = interaction
+        let position = navigationRevision
+        func acceptsUpdate() -> Bool {
+            SessionIdentity.same(self.host, host) && current == prior && navigationRevision == position
+                && interaction == ticket && (!whileReading || reading)
+        }
         let updated = try await client.mission(host: host, id: id)
         try Task.checkCancellation()
-        guard self.host == host, current == prior else { return }
-        if updated.revision != prior.revision || (updated.brief.wake.kind == .question && linkedQuestion?.answer == nil) {
-            try await showDetail(updated)
-        } else {
-            current = updated
-            try await history(after: nil)
-        }
+        guard acceptsUpdate() else { return }
+        let reuse = prior.revision == updated.revision && prior.brief.wake == updated.brief.wake
+        let detail = try await readDetail(updated, cached: reuse ? linkedQuestion : nil)
+        guard acceptsUpdate() else { return }
+        if prior != updated { adopt(updated) }
+        apply(detail)
     }
 
     func history(after: String?) async throws {
         guard let host, let current else { return }
         let page = try await client.missionPasses(host: host, mission: current.id, after: after)
         try Task.checkCancellation()
-        guard self.host == host, self.current?.id == current.id else { return }
+        guard SessionIdentity.same(self.host, host), self.current?.id == current.id else { return }
+        apply(page, after: after)
+    }
+
+    private func apply(_ page: MissionPassPage, after: String?) {
         if after == nil { recentPassFuel = RecentPassFuel(page.passes) }
         passes = page.passes
         nextPass = page.nextCursor
@@ -240,15 +576,24 @@ final class MissionWorkspaceModel {
     }
 
     func issue(_ action: MissionCommand.Action) {
-        guard pending == nil, let host else { return }
+        guard !busy, pending == nil, let host else { return }
+        if let current, !SessionIdentity.same(current.host, host) { return }
+        if action.kind == .signal {
+            guard let key = current?.brief.wake.signalKey, action.key == key,
+                  let id = action.eventId, MissionWake.validEventPart(id) else { return }
+        }
+        if action.kind == .wake && current?.brief.wake.waitsForReply == true { return }
+        if action.kind == .end && !confirmingEnd { return }
         pending = MissionCommand(missionId: current?.id ?? UUID().uuidString.lowercased(), host: host,
                                  expectedRevision: current?.revision ?? 0, action: action)
         retry()
     }
 
     func retry() {
-        guard let pending, pending.host == host else { return }
+        guard let pending, let host, SessionIdentity.same(pending.host, host) else { return }
+        if let current, !SessionIdentity.same(current.host, host) || current.id != pending.missionId { return }
         work {
+            guard SessionIdentity.same(self.host, host) else { return }
             do {
                 try await self.journal.reserve(pending, mode: self.client.mode)
             } catch VaporClientError.httpError(409, _) {
@@ -259,6 +604,7 @@ final class MissionWorkspaceModel {
                 return
             }
             try Task.checkCancellation()
+            guard SessionIdentity.same(self.host, host) else { return }
             let record: VaporMission
             do {
                 record = try await self.client.sendMission(pending)
@@ -270,8 +616,17 @@ final class MissionWorkspaceModel {
             }
             try await self.journal.resolve(pending, mode: self.client.mode)
             try Task.checkCancellation()
+            guard SessionIdentity.same(self.host, host) else { return }
             self.pending = nil
             self.adopt(record)
+            if pending.action.kind == .grant {
+                self.grant = ""
+                self.showingGrant = false
+            }
+            if pending.action.kind == .signal {
+                self.eventId = ""
+                self.showingSignal = false
+            }
             self.changed()
             self.screen = .detail
             try await self.open(record.id)
@@ -298,7 +653,7 @@ final class MissionWorkspaceModel {
         case .routing:
             purpose = "Help me choose my Vapor routing preferences on this host. Run vapor routing show. Interview me about taste, complex and routine work. Preview eligible models with vapor routing preview. After I accept the family order, save with vapor routing set --json-stdin."
         case .sharedFuel:
-            guard let mission = current, mission.brief.project == project, mission.brief.cwd == cwd else { return }
+            guard let mission = current, SessionIdentity.same(mission.host, host), SessionIdentity.same(mission.brief.project, project), SessionIdentity.same(mission.brief.cwd, cwd) else { return }
             purpose = "Help me share a daily fuel allowance with Vapor Mission \(mission.id) on this host. Read this Mission and the participating Missions with vapor mission show. Inspect their current pools with vapor mission pool. Ask which Missions to include, their weights, and the total daily fuel. Show every affected Mission, including any that would leave the pool. Wait for me to approve, then use vapor mission share with the latest pool revision. If it changed, review the new allocation with me."
         case .mission:
             if let current {
@@ -313,8 +668,8 @@ final class MissionWorkspaceModel {
             self.interview = nil
             let response = try await self.client.dispatchTask(.init(prompt: prompt, project: project, cwd: cwd, hostId: host))
             try Task.checkCancellation()
-            guard (response.task.hostId == host || (response.task.hostId == nil && !self.client.mode.isCloudRelay)),
-                  response.task.project == project, response.task.cwd == cwd else { throw VaporClientError.invalidResponse }
+            guard (SessionIdentity.same(response.task.hostId, host) || (response.task.hostId == nil && !self.client.mode.isCloudRelay)),
+                  SessionIdentity.same(response.task.project, project), SessionIdentity.same(response.task.cwd, cwd) else { throw VaporClientError.invalidResponse }
             self.interview = response.task
         }
     }
@@ -332,11 +687,14 @@ final class MissionWorkspaceModel {
         guard let host, let question = linkedQuestion, let current, question.isUnansweredOwnerQuestion else { return }
         let text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        let keepDecision = keep
         work {
-            let reply = try await self.client.answerForumQuestion(questionId: question.id, payload: .init(answer: text, keepDecision: self.keep),
+            guard SessionIdentity.same(self.host, host), self.current == current, self.linkedQuestion == question else { return }
+            let reply = try await self.client.answerForumQuestion(questionId: question.id, payload: .init(answer: text, keepDecision: keepDecision),
                                                                   hostId: host, project: question.project)
             try Task.checkCancellation()
-            guard reply.id == question.id, reply.project == question.project, reply.answer == text else { throw VaporClientError.invalidResponse }
+            guard SessionIdentity.same(self.host, host), self.current == current, self.linkedQuestion == question else { return }
+            guard reply.id == question.id, SessionIdentity.same(reply.project, question.project), reply.answer == text else { throw VaporClientError.invalidResponse }
             try await self.open(current.id)
         }
     }
@@ -360,6 +718,18 @@ struct MissionDraft: Equatable {
     var event: String
     var date: String
     var interval: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        // Keep byte-distinct prompts and directory names distinct in the editor.
+        let same = SessionIdentity.same
+        return same(lhs.title, rhs.title) && same(lhs.instructions, rhs.instructions)
+            && same(lhs.project, rhs.project) && same(lhs.cwd, rhs.cwd) && lhs.workClass == rhs.workClass
+            && same(lhs.daily, rhs.daily) && same(lhs.capacity, rhs.capacity) && same(lhs.estimate, rhs.estimate)
+            && same(lhs.sourceTaskId, rhs.sourceTaskId) && lhs.spareOnly == rhs.spareOnly
+            && same(lhs.reserve, rhs.reserve) && same(lhs.within, rhs.within) && lhs.wake == rhs.wake
+            && same(lhs.question, rhs.question) && same(lhs.event, rhs.event)
+            && same(lhs.date, rhs.date) && same(lhs.interval, rhs.interval)
+    }
 
     init(record: VaporMission? = nil, seed: TaskRecord? = nil, project: ProjectInfo? = nil) {
         let brief = record?.brief
@@ -396,7 +766,7 @@ struct MissionDraft: Equatable {
         switch wake {
         case .manual: when = .init(.manual)
         case .event:
-            guard !event.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw invalid("Enter the event name this Mission waits for.") }
+            guard MissionWake.validEventPart(event) else { throw invalid("Enter an event name. " + MissionWake.eventGuidance) }
             when = .init(.event, key: event)
         case .question:
             guard !question.isEmpty else { throw invalid("Enter the Forum question ID for this project.") }

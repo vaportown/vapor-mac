@@ -101,6 +101,7 @@ final class PoolStore {
     var state = PoolState() {
         didSet {
             if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
+            invalidateForumIfNeeded()
             // Marks made on this Mac record its host, so they never match another Mac's
             // session with the same id. Only the local daemon says which host is this Mac.
             if connectionMode.isLocalLoopback, state.hosts.count == 1,
@@ -121,7 +122,6 @@ final class PoolStore {
     /// The session list was loaded on the connection in use. Until then nothing is known
     /// about which sessions exist: a prompt records no listed sessions, no session is
     /// taken for an unanswered prompt, and no row says that no session opened.
-    private(set) var sessionListObservation = UUID()
     private(set) var selectionNeedsSessionList = false {
         didSet { if selectionNeedsSessionList != oldValue { refreshSessionApprovalHost() } }
     }
@@ -131,9 +131,19 @@ final class PoolStore {
     @ObservationIgnored private var sessionApprovalHost: String?
     private(set) var sessionApprovalRevision: UInt64 = 0
 
+    /// Only the named, online Mac on the default connection can confirm a local policy.
+    var confirmedApprovalHost: String? {
+        guard allowConnections, sessionsCurrent, !selectionNeedsSessionList, state.hasCurrentHosts,
+              connectionMode == .local(.defaultLocal), let host = daemonFeatures?.host,
+              !host.isEmpty, host.utf8.prefix(257).count <= 256, state.hosts.count == 1,
+              state.hosts[0].online, state.hosts[0].hostId.utf8.elementsEqual(host.utf8),
+              state.selectedHostId.map({ $0.utf8.elementsEqual(host.utf8) }) ?? true else { return nil }
+        return host
+    }
+
     private func refreshSessionApprovalHost() {
         let supported = daemonFeatures?.features.contains(SessionApprovalMount.feature) == true
-        let host = supported ? SessionTableSelectionInput.host(self) : nil
+        let host = supported ? confirmedApprovalHost : nil
         guard !SessionIdentity.same(host, sessionApprovalHost) else { return }
         sessionApprovalHost = host
         sessionApprovalRevision &+= 1
@@ -145,7 +155,6 @@ final class PoolStore {
             if !sessionsLoaded {
                 focusRequests &+= 1
                 retainedNeedsYou = nil
-                sessionListObservation = UUID()
             }
             reconcileDispatches()
             refreshSessionApprovalHost()
@@ -179,9 +188,43 @@ final class PoolStore {
         get { currentDraft.body.attachments }
         set { currentDraft.edit(attachments: newValue) }
     }
+
+    /// One drop can deliver several files while the person keeps typing. A send,
+    /// recovery, or change of destination ends that document's claim to them.
+    struct AttachmentTarget: Equatable {
+        let scope: UInt64
+        let document: UUID
+        let host: Data?
+    }
+
+    var attachmentTarget: AttachmentTarget {
+        AttachmentTarget(scope: draftScopeRevision, document: currentDraft.editorState.documentID,
+                         host: dispatchHost.map { Data($0.utf8) })
+    }
+
+    static let remoteAttachmentNotice = "Attachments need a daemon on this Mac. Connect to this Mac or remove the files."
+
+    var attachmentSendProblem: String? {
+        guard !composerAttachments.isEmpty else { return nil }
+        switch connectionMode {
+        case .local(let host): return host.isLocalLoopback ? nil : Self.remoteAttachmentNotice
+        case .cloudRelay: return endpoint.isLocalLoopback ? nil : Self.remoteAttachmentNotice
+        }
+    }
+
+    /// A relay can only forward file paths back to the Mac that owns them.
+    private func localAttachmentHost() async -> String? {
+        let local = endpoint
+        guard local.isLocalLoopback else { return nil }
+        let reader = VaporClient(mode: .local(local), session: session, useNativeTransport: useNativeTransport)
+        guard let hosts = try? await reader.fetchHosts(), hosts.count == 1,
+              let host = hosts.first, host.online, !host.hostId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              state.uniqueHost(host.hostId)?.online == true else { return nil }
+        return host.hostId
+    }
+
     /// Bumped to ask the prompt field to take keyboard focus.
     var promptFocusRequest = 0
-    var expandedPrompt = false
     /// A system file chooser is open: the panel must stay up while the person uses it.
     var attachmentChooser: NSOpenPanel?
     var isChoosingFiles: Bool { attachmentChooser != nil }
@@ -776,6 +819,7 @@ final class PoolStore {
         menuHistoryVisit &+= 1
         summaries.update(store: self)
         reconcileCompletionAlerts()
+        invalidateForumIfNeeded(checkMode: true)
         let mode = connectionMode
         guard currentDraftMode != mode else { return }
         currentDraftMode = mode
@@ -1056,7 +1100,7 @@ final class PoolStore {
 
     func canSelectHost(_ id: String?) -> Bool {
         guard let id else { return true }
-        return state.hosts.filter { SessionIdentity.same($0.hostId, id) }.count == 1
+        return state.uniqueHost(id) != nil
     }
 
     func selectHost(_ hostId: String?) {
@@ -1459,7 +1503,6 @@ final class PoolStore {
         if result.needsBaseline { activeConnection?.refresh() }
         // A new admitted task frame names a new snapshot even if a removed task
         // reappears with byte-identical values between two UI updates.
-        if result.confirmedTasks || result.needsBaseline { sessionListObservation = UUID() }
         if result.needsBaseline { selectionNeedsSessionList = true }
         if result.loadedSessionList { selectionNeedsSessionList = false; sessionsLoaded = true }
         switch frame.change {
@@ -1558,7 +1601,6 @@ final class PoolStore {
 
             if case .success(let tasks) = tasksRes, self.taskMutationGeneration == startGeneration {
                 PoolReducer.setTasks(state: &self.state, tasks: tasks)
-                self.sessionListObservation = UUID()
                 self.selectionNeedsSessionList = false
                 self.sessionsLoaded = true
                 self.deliver([], confirmedSessions: true, listedNeedsYou: NeedsYouNotificationSnapshot(tasks))
@@ -1589,6 +1631,8 @@ final class PoolStore {
         // The composer empties on the first ⌘↩, so a second one finds nothing to send.
         guard speechInsertion == nil, !currentDraft.hasUnfinishedSpeech, !currentDraft.hasMarkedText,
               ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
+        // Direct endpoints share a draft, including its local attachment paths.
+        if let problem = attachmentSendProblem { errorMessage = problem; return }
         TelemetryController.shared.record(.featureUsed(.dispatch))
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
         if explainMissingRexIfNeeded() { return }
@@ -1625,6 +1669,7 @@ final class PoolStore {
         fileprivate let owner: CurrentPromptDraft
         fileprivate let revision: UInt64
         fileprivate let mode: RelayConnectionMode
+        fileprivate let denials: UInt64
         fileprivate let menuVisit: UInt64
         fileprivate let scope: UInt64
         fileprivate let choice: UInt64
@@ -1637,7 +1682,7 @@ final class PoolStore {
 
     func enqueueForSending(_ pending: PendingDispatch) -> QueuedDraft {
         let save = QueuedDraft(pending: pending, owner: currentDraft, revision: currentDraft.revision,
-                               mode: connectionMode, menuVisit: menuHistoryVisit, scope: draftScopeRevision,
+                               mode: connectionMode, denials: relayDenials, menuVisit: menuHistoryVisit, scope: draftScopeRevision,
                                choice: providerChoiceRevision, preference: modelPreference)
         pendingDispatches.enqueue(pending)
         return save
@@ -1648,6 +1693,12 @@ final class PoolStore {
         guard await dispatchFile.containsSavedRow(pending) else {
             pendingDispatches.remove(pending.id)
             errorMessage = "Vapor could not save your prompt for sending. It remains in the composer."
+            return nil
+        }
+        // A rejected relay read can finish while the disk write is in flight.
+        // No launch left this Mac, so keep the draft and remove the unsent row.
+        guard !save.mode.isCloudRelay || (save.denials == relayDenials && !state.subscriptionRequired) else {
+            pendingDispatches.remove(pending.id)
             return nil
         }
         // Saving a prompt can overlap an edit, another provider choice, or a
@@ -1670,8 +1721,18 @@ final class PoolStore {
     /// A button for one attempt must never act on a different attempt. A row
     /// without a known connection is visible everywhere for draft recovery.
     /// spec[impl ui.action.check-before-repeat]
-    func retryDispatch(_ row: PendingDispatch) async {
-        guard row.connection == connectionMode.connectionKey, visiblePendingDispatches.contains(row),
+    private func currentAttempt(_ attempt: PendingDispatch) -> PendingDispatch? {
+        guard let row = visiblePendingDispatches.first(where: { SessionIdentity.same($0.id, attempt.id) }),
+              row == attempt, SessionIdentity.same(row.connection, attempt.connection),
+              SessionIdentity.same(row.hostId, attempt.hostId),
+              row.prompt.utf8.elementsEqual(attempt.prompt.utf8),
+              row.composerText.utf8.elementsEqual(attempt.composerText.utf8) else { return nil }
+        return row
+    }
+
+    func retryDispatch(_ attempt: PendingDispatch) async {
+        guard let row = currentAttempt(attempt),
+              PendingDispatchActions(row, connection: connectionMode, state: state, canEdit: false).recovery != nil,
               let pending = pendingDispatches.requeue(row.id, nowSecs: UInt64(Date().timeIntervalSince1970),
                                                       knownSessions: listedSessions(withPrompt: row.prompt)) else { return }
         await send(pending, mayRestoreDraft: selectedProvider == nil)
@@ -1693,11 +1754,7 @@ final class PoolStore {
 
     @discardableResult
     func editFailedDispatch(ifCurrent attempt: PendingDispatch) -> Bool {
-        guard let row = visiblePendingDispatches.first(where: { SessionIdentity.same($0.id, attempt.id) }),
-              row == attempt, SessionIdentity.same(row.connection, attempt.connection),
-              SessionIdentity.same(row.hostId, attempt.hostId),
-              row.prompt.utf8.elementsEqual(attempt.prompt.utf8),
-              row.composerText.utf8.elementsEqual(attempt.composerText.utf8) else { return false }
+        guard let row = currentAttempt(attempt) else { return false }
         return editFailedDispatch(row.id)
     }
 
@@ -1707,8 +1764,7 @@ final class PoolStore {
     func editFailedDispatch(_ id: String) -> Bool {
         guard canEditFailedDispatch,
               let pending = visiblePendingDispatches.first(where: { $0.id == id && $0.isFailed }) else { return false }
-        dispatchPrompt = pending.composerText
-        composerAttachments = pending.attachments
+        guard currentDraft.replaceDocument(text: pending.composerText, attachments: pending.attachments) else { return false }
         if currentDraft.flush() { pendingDispatches.remove(id) }
         if let route = pending.route { modelPreference = route }
         selectedProvider = pending.provider
@@ -1724,6 +1780,12 @@ final class PoolStore {
     private func send(_ pending: PendingDispatch, mayRestoreDraft: Bool) async {
         let destination = client
         let denialsAtSend = relayDenials
+        let generation = connectionGeneration
+        let delivery = activeConnection
+        var currentDestination: Bool {
+            destination.mode == connectionMode && (!destination.mode.isCloudRelay ||
+                (delivery === activeConnection && denialsAtSend == relayDenials && !state.subscriptionRequired))
+        }
         let scope = draftScopeRevision
         let choice = providerChoiceRevision
         let revision = currentDraft.revision
@@ -1757,18 +1819,19 @@ final class PoolStore {
                       pending.canTrackLaunch else { throw NativeModelDispatch.StartError.unconfirmed }
             }
             var target = pending.hostId
+            // A stored retry bypasses the composer.
+            if !pending.attachments.isEmpty, destination.mode.route == .remoteDaemon {
+                pendingDispatches.fail(pending.id, message: Self.remoteAttachmentNotice, cause: .refused)
+                return
+            }
             if !pending.attachments.isEmpty, destination.mode.isCloudRelay {
-                // Attachments are sent as paths on this Mac; another Mac can't open them.
-                let thisMac = try? await VaporClient(mode: .local(self.endpoint), session: self.session, useNativeTransport: self.useNativeTransport)
-                    .fetchHosts().first?.hostId
-                guard connectionMode == destination.mode, !Task.isCancelled else {
+                let thisMac = await localAttachmentHost()
+                guard currentDestination, generation == connectionGeneration, !Task.isCancelled else {
                     // Nothing was sent. The prompt stays on the connection it was meant for.
                     pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
                     return
                 }
-                guard let thisMac, !thisMac.isEmpty,
-                      target == nil || SessionIdentity.same(target, thisMac),
-                      state.hosts.contains(where: { SessionIdentity.same($0.hostId, thisMac) }) else {
+                guard let thisMac, target == nil || SessionIdentity.same(target, thisMac) else {
                     // Nothing was sent: hand the draft back so the person can fix the target,
                     // or, with a new draft already in the composer, keep it as a failed row.
                     let message = "Attachments are files on this Mac. Choose this Mac in the Mac picker to send them, or remove them."
@@ -1822,6 +1885,13 @@ final class PoolStore {
                     return
                 }
             }
+            // Metadata lookup can outlive the host list that approved a file transfer.
+            let canForwardFiles = pending.attachments.isEmpty ||
+                (generation == connectionGeneration && state.uniqueHost(target)?.online == true)
+            guard !destination.mode.isCloudRelay || (currentDestination && !Task.isCancelled && canForwardFiles) else {
+                pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
+                return
+            }
             let req = DispatchRequest(
                 prompt: pending.prompt,
                 project: pending.project,
@@ -1840,17 +1910,11 @@ final class PoolStore {
             }
             var task = resp.task
             if task.hostId == nil { task.hostId = target }
-            // The person switched to another daemon meanwhile. The reply named the
-            // prompt's session, so the row is accounted for; the session is listed on
-            // the connection it was sent on.
-            guard destination.mode == connectionMode, !Task.isCancelled else {
-                pendingDispatches.resolve(pending.id, with: task)
-                return
-            }
-            noteDaemonAnswered()
-            // Link first, then insert: the session is drawn under the queued row's key from
-            // its first frame, so the list morphs the row instead of swapping it.
+            // Settle an accepted prompt exactly once, even after losing access.
+            // Only the original relay visit can display, select, or refresh the result.
             pendingDispatches.resolve(pending.id, with: task)
+            guard currentDestination, !Task.isCancelled else { return }
+            noteDaemonAnswered()
             acceptDispatchedTask(task, hostId: target)
             recorder.record(
                 level: .info,
@@ -1893,8 +1957,8 @@ final class PoolStore {
                     return
                 }
             }
-            guard destination.mode == connectionMode else {
-                // The person switched to another daemon before an answer. The prompt may
+            guard currentDestination else {
+                // The person switched to another daemon or lost relay access before an answer. The prompt may
                 // have been taken, so the row is kept on its own connection, unanswered,
                 // unless the answer was a known failure.
                 let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
@@ -1945,7 +2009,7 @@ final class PoolStore {
             // A relay denial can close the stream before this reply arrives.
             // Keep the row, but don't start separate reads on the denied connection.
             // spec[impl ui.action.check-before-repeat]
-            if cause.mayStillStart, !destination.mode.isCloudRelay || denialsAtSend == relayDenials {
+            if cause.mayStillStart, currentDestination {
                 refreshTasksAndProjects()
             }
         }
@@ -2303,6 +2367,16 @@ final class PoolStore {
         await syncUsage(userInitiated: true, hostId: hostId)
     }
 
+    var canSyncUsage: Bool {
+        !isSyncingUsage && !usageTargets(state.selectedHostId).isEmpty
+    }
+
+    private func usageTargets(_ hostID: String?) -> [String?] {
+        guard connectionMode.isCloudRelay else { return [hostID] }
+        if let hostID { return state.uniqueHost(hostID)?.online == true ? [hostID] : [] }
+        return state.currentMacChoices.filter(\.online).map { $0.hostId }
+    }
+
     func syncUsage(userInitiated: Bool = false, hostId: String? = nil) async {
         // Asking by hand puts the automatic sync back on its usual schedule, also while
         // an automatic one is in flight and this call has nothing more to do.
@@ -2310,13 +2384,8 @@ final class PoolStore {
         guard !isSyncingUsage else { return }
         let targetClient = client
         let targetHostId = hostId ?? state.selectedHostId
-        let targetHosts: [String?]
-        if targetClient.mode.isCloudRelay, targetHostId == nil {
-            targetHosts = state.hosts.filter(\.online).map { Optional($0.hostId) }
-            guard !targetHosts.isEmpty else { return }
-        } else {
-            targetHosts = [targetHostId]
-        }
+        let targetHosts = usageTargets(targetHostId)
+        guard !targetHosts.isEmpty else { return }
         let operation = UUID()
         usageSyncOperation = operation
         isSyncingUsage = true
@@ -2338,6 +2407,8 @@ final class PoolStore {
             for target in targetHosts {
                 guard !Task.isCancelled, usageSyncOperation == operation,
                       connectionMode == targetClient.mode else { return }
+                // Another Mac can leave the list while a previous probe runs.
+                if targetClient.mode.isCloudRelay, state.uniqueHost(target)?.online != true { continue }
                 let snapshot = try await targetClient.probeSnapshot(hostId: target)
                 guard !Task.isCancelled, usageSyncOperation == operation,
                       connectionMode == targetClient.mode else { return }
@@ -2492,10 +2563,10 @@ final class PoolStore {
 
     /// Browser inventory reports profiles and tabs. Signing in is a person action for one local account.
     func offersBrowserSetup(for account: AccountRecord) -> Bool {
-        guard usesManagedHostEndpoint, account.provider == .claude, case .connected(hasInitialSnapshot: true) = state.connection,
-              AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts).isLocal
+        guard usesManagedHostEndpoint, account.provider == .claude, case .connected(hasInitialSnapshot: true) = state.connection
         else { return false }
-        return usesLocalBrowserForSignIn
+        let target = AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts)
+        return target.isLocal && target.canUseHost(in: state) && usesLocalBrowserForSignIn
     }
 
     private func localBrowserAccount(id: String, hostId: String?) -> AccountRecord? {
@@ -2607,7 +2678,7 @@ final class PoolStore {
 
         func current(in state: PoolState, mode: RelayConnectionMode) -> Bool {
             guard let current = target.current(in: state, mode: mode) else { return false }
-            guard let peer else { return true }
+            guard let peer else { return target.canUseHost(in: state) }
             guard peer.current(in: state, mode: mode, sibling: true) != nil,
                   let sibling = state.resetSibling(for: current) else { return false }
             return peer.matches(sibling.account) && SessionIdentity.same(peer.hostID, sibling.host.hostId)
@@ -2641,10 +2712,14 @@ final class PoolStore {
         let targetClient = client
         let browserHostId = targetHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
         let browserAccount = localBrowserAccount(id: accountId, hostId: browserHostId)
+        let claimAccount = selection.map { ($0.peer ?? $0.target).row } ?? browserAccount
+        func matches(_ reply: ClaimResetResponse) -> Bool {
+            SessionIdentity.same(reply.accountId, accountId) && (claimAccount.map(reply.matches) ?? true)
+        }
         await performBusyAction(eventName: "claim_reset", failure: "Couldn't claim the reset", isCurrent: isCurrent) { [self] in
             var resp = try await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person)
             guard isCurrent() else { return }
-            guard SessionIdentity.same(resp.accountId, accountId) else { throw VaporClientError.invalidResponse }
+            guard matches(resp) else { throw VaporClientError.invalidResponse }
 
             // Repair only the daemon that owns this captured local target.
             if self.canManageLocalAccount(hostId: targetHostId),
@@ -2657,7 +2732,7 @@ final class PoolStore {
                     try? await Task.sleep(for: .milliseconds(1200))
                     if isCurrent(), self.canManageLocalAccount(hostId: targetHostId),
                        let retry = try? await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person) {
-                        guard SessionIdentity.same(retry.accountId, accountId) else { throw VaporClientError.invalidResponse }
+                        guard matches(retry) else { throw VaporClientError.invalidResponse }
                         resp = retry
                     }
                 }
@@ -2705,16 +2780,12 @@ final class PoolStore {
                         }
                     }, secondaryAction: retry))
             } else {
-                let claimURL = resp.claimUrl.flatMap { raw -> URL? in
-                    guard let url = URL(string: raw), let scheme = url.scheme?.lowercased(),
-                          ["http", "https"].contains(scheme) else { return nil }
-                    return url
-                }
+                let claimURL = claimAccount.flatMap { resp.usagePage(for: $0) }
                 self.showNotice(VaporNotice(tone: resp.status == "not_offered" ? .info : .error,
                     message: resp.reason.flatMap { $0.isEmpty ? nil : $0 }
                         ?? "Reset could not be claimed (\(resp.status)).",
                     primaryAction: claimURL.map { url in
-                        VaporNoticeAction(label: "Open Claude Usage") {
+                        VaporNoticeAction(label: "Open \(resp.provider.displayName) usage") {
                             guard isCurrent() else { return }
                             NSWorkspace.shared.open(url)
                         }
@@ -2937,7 +3008,8 @@ final class PoolStore {
     func canQualifyAccount(_ account: AccountRecord) -> Bool {
         guard daemonCapabilities.supports(.accountDiscovery),
               canManageLocalAccount(hostId: account.hostId ?? account.pinnedHost), account.provider == .codex,
-              account.id.hasPrefix("codex:managed:") else { return false }
+              account.id.hasPrefix("codex:managed:"),
+              AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts).canUseHost(in: state) else { return false }
         if let reason = AccountAvailability.managedReason(for: account) { return reason == "qualification_expired" }
         guard case .limited = account.readiness else { return false }
         return accountInventory?.inventory?.contains {
@@ -3675,66 +3747,154 @@ final class PoolStore {
 
     // MARK: - Forum & Hold-to-Speak Live Dictation Actions
 
-    var forumConnection: ForumConnection?
+    private(set) var forumConnection: ForumConnection?
+    private(set) var lastForumReply: ForumReplyReceipt?
+    private var forumVisit: UInt64 = 0
+    @ObservationIgnored private var forumRead: (id: UUID, origin: ForumConnection)?
+    private var forumReadFailure: (origin: ForumConnection, reason: String)?
+    @ObservationIgnored private var forumWrite: ForumConnection?
+    @ObservationIgnored private(set) var forumActionVisit: UInt64 = 0
     var forumSessionConfirmation: ForumSessionConfirmation?
     var startingForumSession = false
 
-    func openForum() async {
-        guard allowConnections else { return }
-        let target = ForumConnection(mode: connectionMode, hostId: state.selectedHostId)
-        if target != forumConnection {
-            forumSessionConfirmation = nil
-            forumConnection = target
-            forumSnapshot = ForumSnapshot()
-            selectedForumThreadId = nil
-            forumFilter = ""
-        }
-        await refreshForum()
+    private var forumHost: String? {
+        let sole = state.hosts.count == 1 ? state.hosts[0].hostId : nil
+        guard let host = state.selectedHostId ?? sole, !host.isEmpty,
+              state.hosts.contains(where: { SessionIdentity.same($0.hostId, host) }) else { return nil }
+        return host
     }
 
-    func refreshForum() async {
-        let target = client
-        let host = state.selectedHostId
-        guard allowConnections, isConnected else { return }
+    var currentForumConnection: ForumConnection {
+        ForumConnection(mode: connectionMode, hostId: forumHost, visit: forumVisit)
+    }
+
+    // spec[impl ui.empty.next-action]
+    var forumReadState: ForumReadState {
+        guard allowConnections else { return .ready }
+        guard !state.subscriptionRequired else { return .restricted }
+        guard isConnected else { return .disconnected }
+        let target = currentForumConnection
+        guard target.hostId != nil else { return state.hosts.isEmpty ? .disconnected : .chooseMac }
+        if forumConnection == target { return .ready }
+        if let failure = forumReadFailure, failure.origin == target { return .failed(failure.reason) }
+        return .loading
+    }
+
+    // Retire a read even if the person switches back before the next SwiftUI frame.
+    private func invalidateForumIfNeeded(checkMode: Bool = false) {
+        guard let previous = forumConnection ?? forumRead?.origin ?? forumReadFailure?.origin else { return }
+        if state.subscriptionRequired || !SessionIdentity.same(previous.hostId, forumHost)
+            || (checkMode && previous.mode != connectionMode) {
+            retireForum()
+            return
+        }
+        if !isConnected { forumReadFailure = nil }
+        // Keep the reader and drafts across a reconnect, but retire a live gesture.
+        if !isConnected || (previous.mode.isCloudRelay && state.uniqueHost(previous.hostId)?.online != true) {
+            if !isConnected || forumConnection != nil { forumRead = nil }
+            if forumWrite != nil || startingForumSession { forumActionVisit &+= 1 }
+            forumSessionConfirmation = nil
+        }
+    }
+
+    private func retireForum() {
+        forumVisit &+= 1
+        forumRead = nil
+        forumReadFailure = nil
+        forumWrite = nil
+        forumSessionConfirmation = nil
+        forumConnection = nil
+        lastForumReply = nil
+        forumSnapshot = ForumSnapshot()
+        selectedForumThreadId = nil
+        forumFilter = ""
+    }
+
+    // A refusal withdraws this reader. A transport failure can keep the last read.
+    func handleForumDenial(_ error: Error) -> Bool {
+        guard let denial = error as? VaporClientError else { return false }
+        // A Forum operation can be forbidden while the pairing remains valid.
+        switch denial {
+        case .httpError(statusCode: 403, _): break
+        case .unauthorized where !connectionMode.isCloudRelay: break
+        default:
+            return handleReadDenial(denial)
+        }
+        retireForum()
+        forumReadFailure = (currentForumConnection, denial.localizedDescription)
+        return true
+    }
+
+    func openForum() async {
+        guard allowConnections, isConnected, !Task.isCancelled, !state.subscriptionRequired else { return }
+        let origin = currentForumConnection
+        guard let host = origin.hostId else { return }
+        let id = UUID()
+        forumReadFailure = nil
+        forumRead = (id, origin)
+        defer { if forumRead?.id == id { forumRead = nil } }
         do {
-            let snapshot = try await target.fetchForumSnapshot(hostId: host)
-            guard !Task.isCancelled, connectionMode == target.mode, host == state.selectedHostId else { return }
+            let snapshot = try await client.fetchForumSnapshot(hostId: host)
+            guard !Task.isCancelled, forumRead?.id == id, currentForumConnection == origin else { return }
+            forumConnection = origin
             forumSnapshot = snapshot
         } catch {
-            guard !Task.isCancelled, connectionMode == target.mode, host == state.selectedHostId else { return }
-            showNotice(VaporNotice(tone: .warning, message: "Forum could not load. " + error.localizedDescription))
+            guard !Task.isCancelled, forumRead?.id == id, currentForumConnection == origin else { return }
+            if handleForumDenial(error) { return }
+            if forumConnection == origin {
+                // Keep the open thread and any unsent text available after a failed refresh.
+                showNotice(VaporNotice(tone: .warning, message: "Forum could not refresh. " + error.localizedDescription))
+            } else {
+                forumReadFailure = (origin, error.localizedDescription)
+            }
         }
     }
 
     func answerForumQuestion(_ question: ForumQuestion, answer: String, keepDecision: Bool) async -> Bool {
-        let target = client
-        let host = state.selectedHostId
-        guard allowConnections, isConnected else { return false }
-        do {
-            _ = try await target.answerForumQuestion(questionId: question.id,
-                payload: ForumAnswerRequest(answer: answer, keepDecision: keepDecision), hostId: host)
-            guard connectionMode == target.mode, host == state.selectedHostId else { return false }
-            await refreshForum()
-            return true
-        } catch {
-            guard connectionMode == target.mode, host == state.selectedHostId else { return false }
-            showNotice(VaporNotice(tone: .warning, message: "Could not confirm your answer. " + error.localizedDescription))
-            return false
+        guard forumSnapshot.containsOpenQuestion(question) else { return false }
+        return await writeForum("Could not confirm your answer.") { target, host in
+            let receipt = try await target.answerForumQuestion(questionId: question.id,
+                payload: ForumAnswerRequest(answer: answer, keepDecision: keepDecision), hostId: host, project: question.project)
+            guard SessionIdentity.same(receipt.project, question.project), SessionIdentity.same(receipt.id, question.id),
+                  SessionIdentity.same(receipt.question, question.question), receipt.answer?.isEmpty == false
+            else { throw VaporClientError.invalidResponse }
+            return .answer
         }
     }
 
     func postForumReply(thread: ForumThread, bodyMd: String) async -> Bool {
-        let target = client
-        let host = state.selectedHostId
-        guard allowConnections, isConnected else { return false }
+        guard forumSnapshot.containsThread(thread) else { return false }
+        return await writeForum("Could not confirm your reply.") { target, host in
+            let receipt = try await target.createForumPost(ForumPostRequest(threadId: thread.id, bodyMd: bodyMd),
+                                                          hostId: host, project: thread.project)
+            guard SessionIdentity.same(receipt.project, thread.project), SessionIdentity.same(receipt.threadId, thread.id),
+                  !receipt.id.isEmpty else { throw VaporClientError.invalidResponse }
+            return .reply(ForumReplyReceipt(receipt))
+        }
+    }
+
+    // A receipt may contain redacted text. Match the destination, never the draft bytes.
+    private enum ForumReceipt { case answer, reply(ForumReplyReceipt) }
+
+    private func writeForum(_ failure: String, send: (VaporClient, String) async throws -> ForumReceipt) async -> Bool {
+        guard allowConnections, isConnected, !state.subscriptionRequired, !Task.isCancelled, forumWrite == nil,
+              let origin = forumConnection, origin == currentForumConnection, let host = origin.hostId,
+              !origin.mode.isCloudRelay || state.uniqueHost(host)?.online == true else { return false }
+        let visit = forumActionVisit
+        forumWrite = origin
+        defer { if forumWrite == origin { forumWrite = nil } }
         do {
-            _ = try await target.createForumPost(ForumPostRequest(threadId: thread.id, bodyMd: bodyMd), hostId: host)
-            guard connectionMode == target.mode, host == state.selectedHostId else { return false }
-            await refreshForum()
+            let receipt = try await send(client, host)
+            guard origin == currentForumConnection, visit == forumActionVisit else { return false }
+            await openForum()
+            // A reconnect during the follow-up read cannot undo a confirmed write.
+            guard origin == currentForumConnection else { return false }
+            if case let .reply(reply) = receipt { lastForumReply = reply }
             return true
         } catch {
-            guard connectionMode == target.mode, host == state.selectedHostId else { return false }
-            showNotice(VaporNotice(tone: .warning, message: "Could not confirm your reply. " + error.localizedDescription))
+            guard origin == currentForumConnection, visit == forumActionVisit else { return false }
+            if handleForumDenial(error) { return false }
+            showNotice(VaporNotice(tone: .warning, message: failure + " " + error.localizedDescription))
             return false
         }
     }

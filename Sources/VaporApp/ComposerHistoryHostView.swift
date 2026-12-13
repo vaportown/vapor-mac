@@ -15,10 +15,24 @@ struct ComposerHistoryHostView: View {
         let local = store.connectionMode == .local(.defaultLocal)
         let rows = store.state.filteredTasks.filter { local || (host != nil && $0.hostId == host) }
         let supportsMeaningSearch = local && store.daemonFeatures?.features.contains("history-hybrid-v1") == true
-        VaporComposerHistory(records: rows, menus: menus, slot: store.marks.slot(for:), close: close,
-                             prepare: supportsMeaningSearch ? CloudHostLinker.prepareHistoryBatch : nil,
-                             load: local && store.allowConnections ? Self.load : nil)
-            .id(SessionHistoryScope(client: store.client, hostID: host, hosts: store.state.hosts))
+        let draft = store.currentDraft
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Recent prompts").font(VaporFont.regular(14))
+                Spacer()
+                if let close {
+                    Button("Close", action: close)
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .accessibilityLabel("Close recent prompts")
+                }
+            }
+            VaporDraftHistory(draft: draft, canEdit: { store.currentDraft === draft && DispatchBar.canRecoverDraft(store) })
+                .id(ObjectIdentifier(draft))
+            VaporComposerHistory(records: rows, menus: menus, slot: store.marks.slot(for:),
+                                 prepare: supportsMeaningSearch ? CloudHostLinker.prepareHistoryBatch : nil,
+                                 load: local && store.allowConnections && store.isConnected ? Self.load : nil, showsHeading: false)
+                .id(SessionHistoryScope(client: store.client, hostID: host, hosts: store.state.hosts))
+        }
     }
 
     /// The installed CLI authenticates the read against its own local daemon.

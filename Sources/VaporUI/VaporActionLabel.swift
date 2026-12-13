@@ -83,7 +83,7 @@ private extension VaporGlyph {
         switch actionGlyph {
         case "add": self = .add
         case "archive": self = .archive
-        case "attach": self = .paperclip
+        case "attach": self = .add
         case "back": self = .chevronLeft
         case "clear", "close", "dismiss": self = .close
         case "copy": self = .copy

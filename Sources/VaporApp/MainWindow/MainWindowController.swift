@@ -272,7 +272,6 @@ final class MainWindowController: NSObject, NSWindowDelegate {
     // MARK: - Window delegate
 
     func windowWillClose(_ notification: Notification) {
-        model.forgetWindowTableSelections()
         removeKeyMonitor()
         overlayCoordinator.dismiss()
         store.isMainWindowOpen = false
@@ -323,7 +322,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         }
     }
 
-    private func handleKeyDown(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
+    func handleKeyDown(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
         // The Settings shortcut recorder takes every key in this window while it listens.
         if PanelShortcutController.shared.isRecording(in: window) { return event }
         let textView = window.firstResponder as? NSTextView
@@ -341,14 +340,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         }
         // The Mission workspace owns its menus and text editing while it covers Sessions.
         if model.showsMissions { return event }
-        if model.showsSessionTable {
-            if event.keyCode == MainWindowKeys.escapeKey && textView?.isEditable != true {
-                model.showsSessionTable = false
-                return nil
-            }
-            return event
-        }
         if model.showsSessionHistory {
+            if overlayCoordinator.isOpen(id: VaporSessionHistoryView.hostMenuID),
+               overlayCoordinator.handleKeyDown(event) { return nil }
             if event.keyCode == MainWindowKeys.escapeKey && textView?.isEditable != true { model.showsSessionHistory = false; return nil }
             return event
         }
@@ -434,6 +428,10 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             model.request(.settings(.extensions), store: store)
         case .openSessionMenu:
             if let task = model.selectedTask(store) {
+                if model.compactShowsDetail, !model.fieldDrafts.isEmpty {
+                    model.request(.list(clearSelection: false), store: store)
+                    return
+                }
                 model.compactShowsDetail = false
                 overlayCoordinator.keyboardContextMenuID = "main.session.\(task.hostIdentity)"
             }

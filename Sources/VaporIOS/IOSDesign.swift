@@ -24,6 +24,18 @@ enum IOSMetric {
     static let controlRadius: CGFloat = 8
     static let groupRadius: CGFloat = 10
     static let headerHeight: CGFloat = 52
+
+    // The bundled font paints a plus 0.6 em wide. The fallback image uses
+    // its frame in points, so both sizes produce an 18 pt mark on a 44 pt button.
+    static func iconSize(_ glyph: VaporGlyph) -> CGFloat {
+        guard VaporFontRegistry.isRegularAvailable else { return 18 }
+        switch glyph {
+        case .mic: return 22
+        case .chevronDown, .chevronRight: return 24
+        case .play: return 26
+        default: return 30
+        }
+    }
 }
 
 enum IOSType {
@@ -111,7 +123,7 @@ struct IOSIconButton: View {
             held = false
             action()
         } label: {
-            VaporGlyphIcon(glyph: glyph, size: 17)
+            VaporGlyphIcon(glyph: glyph, size: IOSMetric.iconSize(glyph))
                 .foregroundStyle(tint)
                 .frame(width: IOSMetric.touch, height: IOSMetric.touch)
                 .contentShape(Rectangle())
@@ -257,14 +269,7 @@ struct IOSSearchField: View {
                 .accessibilityLabel(prompt)
                 .focused(focus)
             if !text.isEmpty {
-                Button { text = "" } label: {
-                    VaporGlyphIcon(glyph: .close, size: 12)
-                        .foregroundStyle(VaporTheme.inkMuted)
-                        .frame(width: IOSMetric.touch, height: IOSMetric.touch)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
+                IOSIconButton(glyph: .close, label: "Clear search", tint: VaporTheme.inkMuted) { text = "" }
             }
         }
         .padding(.leading, 12)
@@ -360,13 +365,20 @@ struct IOSListPlaceholder: View {
         VaporSmoothScrollView {
             content.padding(IOSMetric.gutter)
         }
-        .refreshable { store.refreshAll() }
+        .refreshable {
+            if state == .accessRequired { await store.recheckAccess() }
+            else { store.refreshAll() }
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch state {
         case .accessRequired:
-            IOSAccessBanner()
+            IOSAccessRecovery(store: store)
+        case .ambiguousMacs:
+            VaporStatusCard(title: "Mac list unavailable", message: "Vapor couldn’t identify each Mac. Refresh the list to try again.") {
+                VaporActionLabel(.refresh, target: "Macs").button { store.refreshAll() }.buttonStyle(.ios(.secondary))
+            }
         case .syncing:
             VaporStatusCard(title: "Connecting to your Macs", message: "Waiting for the latest list from Cloud Relay.")
         case .disconnected:
@@ -420,6 +432,7 @@ struct IOSTabBar: View {
             .frame(height: 50)
         }
         .background(VaporTheme.footerBg.ignoresSafeArea(edges: .bottom))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.compact.modeBar")
     }
 

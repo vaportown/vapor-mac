@@ -3,6 +3,7 @@
 
 import AppKit
 import SwiftUI
+import VaporMacCore
 import XCTest
 @testable import VaporUI
 
@@ -38,6 +39,65 @@ final class DocumentScrollTests: XCTestCase {
         }
         XCTAssertEqual(view.contentView.bounds.minY, distance, accuracy: 1)
         XCTAssertEqual(view.documentMeasurements, measured)
+    }
+
+    func testDocumentStartsAtTheTopDuringGrowthAndCollapse() async throws {
+        struct Landmark: NSViewRepresentable {
+            let label: NSView
+            func makeNSView(context: Context) -> NSView { label }
+            func updateNSView(_ view: NSView, context: Context) {}
+        }
+
+        _ = NSApplication.shared
+        let title = NSView()
+        let controller = VaporScrollController()
+        func page(_ height: CGFloat, revision: Int = 0) -> some View {
+            VaporSmoothScrollView(scrollToTopTrigger: revision, controller: controller) {
+                VStack(spacing: 0) {
+                    Landmark(label: title).frame(height: 24)
+                    Color.clear.frame(height: height)
+                }
+                .vaporPageMargin().padding(.vertical, 12)
+            }
+        }
+        let bounds = NSRect(x: 0, y: 0, width: 320, height: 280)
+        let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let host = NSHostingView(rootView: page(400))
+        host.sizingOptions = []
+        host.frame = bounds
+        window.contentView = host
+        await settle(host)
+        let scroll = try XCTUnwrap(viewport(host))
+        let document = try XCTUnwrap(scroll.documentView)
+
+        // The title must stay in place before the height preference reaches AppKit.
+        func assertOrigin(_ offset: CGFloat) {
+            host.layoutSubtreeIfNeeded()
+            document.layoutSubtreeIfNeeded()
+            let frame = title.convert(title.bounds, to: document)
+            XCTAssertEqual(frame.minX, 16, accuracy: 0.5)
+            XCTAssertEqual(frame.minY, 12, accuracy: 0.5)
+            XCTAssertEqual(scroll.contentView.bounds.minY, offset, accuracy: 0.5)
+        }
+        assertOrigin(0)
+        host.rootView = page(1_900)
+        assertOrigin(0)
+        await settle(host)
+        XCTAssertEqual(document.frame.height, 1_948)
+        controller.scrollTo(y: 128, animated: false)
+        host.rootView = page(1_200)
+        assertOrigin(128)
+        await settle(host)
+        assertOrigin(128)
+        controller.reveal(top: 1_224, bottom: 1_248)
+        XCTAssertEqual(scroll.contentView.bounds.maxY, 1_248, accuracy: 0.5)
+        host.rootView = page(400, revision: 1)
+        assertOrigin(0)
+        await settle(host)
+        assertOrigin(0)
+        XCTAssertEqual(document.frame.height, 448)
     }
 
     func testOnlyChangedWidthAndContentReflowTheDocument() async throws {
@@ -116,6 +176,72 @@ final class DocumentScrollTests: XCTestCase {
         await settle(view)
         XCTAssertEqual(document.frame.height, 48, accuracy: 1)
         XCTAssertEqual(view.contentView.bounds.minY, 0, accuracy: 1)
+    }
+
+    func testEveryPaintedColumnAtTheDocumentEdgeCanStartADrag() async throws {
+        let (window, scroll) = makeScroll()
+        defer { window.close() }
+        for requested in [NSScroller.Style.overlay, .legacy] {
+            scroll.scrollerStyle = requested
+            await settle(scroll)
+            let bar = try XCTUnwrap(scroll.verticalScroller as? VaporOverlayScroller)
+            XCTAssertEqual(scroll.contentView.bounds.width, scroll.bounds.width, accuracy: 0.5)
+            XCTAssertEqual(bar.convert(bar.bounds, to: scroll).maxX, scroll.bounds.maxX, accuracy: 0.5)
+            let document = try XCTUnwrap(scroll.documentView)
+            let end = document.frame.height - scroll.contentView.bounds.height
+            XCTAssertGreaterThan(end, 0)
+            for offset in [0, end, end / 2] {
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: offset))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                scroll.layoutSubtreeIfNeeded()
+                let knob = bar.convert(bar.rect(for: .knob), to: scroll)
+                XCTAssertEqual(knob.maxX, scroll.bounds.maxX, accuracy: 0.5)
+                for column in 0..<4 {
+                    let pixel = NSPoint(x: scroll.bounds.maxX - CGFloat(column) - 0.5, y: knob.midY)
+                    XCTAssertEqual(bar.testPart(scroll.convert(pixel, to: nil)), .knob)
+                }
+            }
+        }
+
+        // A native scroller with no fade makes the composited pixels deterministic.
+        let bar = try XCTUnwrap(scroll.verticalScroller)
+        bar.scrollerStyle = .legacy
+        bar.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(bar.bitmapImageRepForCachingDisplay(in: bar.bounds))
+        bar.cacheDisplay(in: bar.bounds, to: bitmap)
+        let scale = CGFloat(bitmap.pixelsWide) / bar.bounds.width
+        for column in 1...Int(4 * scale) {
+            let color = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide - column, y: bitmap.pixelsHigh / 2))
+            XCTAssertGreaterThan(color.alphaComponent, 0.25)
+        }
+    }
+
+    func testMissionScrollAreasReachThePaneEdge() async throws {
+        _ = NSApplication.shared
+        let client = VaporClient(mode: .local(try XCTUnwrap(DaemonEndpoint.parse("unix:///dev/null/mission-test"))))
+        let offline = VaporMissionWorkspace(client: client, hosts: [], host: "studio", projects: [],
+                                            online: false, seed: nil, close: {}, openSession: { _ in })
+        func check(_ view: some View) async throws {
+            let rect = NSRect(x: 0, y: 0, width: 320, height: 280)
+            let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = NSHostingView(rootView: view)
+            host.sizingOptions = []
+            window.contentView = host
+            for width: CGFloat in [320, 486] {
+                window.setContentSize(NSSize(width: width, height: rect.height))
+                await settle(host)
+                let scroll = try XCTUnwrap(viewport(host))
+                let frame = scroll.convert(scroll.bounds, to: host)
+                XCTAssertEqual(frame.minX, 0, accuracy: 0.5)
+                XCTAssertEqual(frame.maxX, width, accuracy: 0.5)
+            }
+        }
+        try await check(offline)
+        #if DEBUG
+        try await check(MissionJourneyView(.longBrief))
+        #endif
     }
 
     func testRailTouchesTrailingEdgeRegardlessOfSystemKnobWidth() throws {

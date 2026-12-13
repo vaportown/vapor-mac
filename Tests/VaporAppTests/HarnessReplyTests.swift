@@ -4,6 +4,7 @@
 import Foundation
 import XCTest
 import VaporMacCore
+import VaporUI
 @testable import VaporApp
 
 /// Change the connection after URLSession sends the request, before the reply arrives.
@@ -57,8 +58,118 @@ final class HarnessReplyTests: XCTestCase {
                                     signIn: { _ in XCTFail() }))
         let row = AccountRecord(id: "work", label: "Work", provider: .claude, hostId: "studio",
                                 readiness: held ? .held(reason: "test") : .ready)
+        Self.publish(row, to: store)
+        return (store, session, AccountActionTarget(row: row, origin: relay, hosts: store.state.hosts))
+    }
+
+    private static func publish(_ row: AccountRecord, to store: PoolStore) {
+        let host = HostSummary(hostId: "studio", name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true), accounts: [row], hosts: [host])
+    }
+
+    // spec[verify ui.action.primary]
+    func testHarnessMenuUsesTheSameCommandsInThePanelAndReplay() throws {
+        let store = PoolStore(environment: [
+            "VAPOR_DAEMON_URL": DaemonEndpoint.defaultLocal.rawString,
+            "VAPOR_BROWSER_URL": "http://127.0.0.1:7846",
+            "VAPOR_MAC_LOG_PATH": "/dev/null",
+        ], allowConnections: false)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.localBrowserPath = "/fixture/browser"
+        var row = AccountRecord(id: "claude:work", label: "Work", provider: .claude, readiness: .ready)
         store.state.accounts = [row]
-        return (store, session, AccountActionTarget(row: row, origin: relay, hosts: []))
+        let menu = try XCTUnwrap(SnapshotRenderer.harnessMenu(store: store, anchorY: 112).activeMenu)
+        XCTAssertEqual(menu.id, "account.\(row.hostIdentity)")
+        XCTAssertEqual(menu.items.map(\.title), ["New Claude session", "Sign in to claude.ai…", "Pause routing", "Remove harness"])
+        XCTAssertTrue(menu.items.allSatisfy { $0.subtitle == nil })
+        XCTAssertEqual(menu.items.map(\.detail), ["Vapor picks an eligible harness.", nil, nil, nil])
+        XCTAssertEqual(menu.items.filter(\.isDestructive).map(\.title), ["Remove harness"])
+        XCTAssertEqual(menu.items.filter(\.isDividerBefore).map(\.title), ["Remove harness"])
+
+        var actions: [HarnessMenu.Action] = []
+        func commands(settings: Bool = false) -> [VaporMenuItem] {
+            store.state.accounts = [row]
+            let target = AccountActionTarget(row: row, origin: store.connectionMode, hosts: [])
+            return HarnessMenu.items(for: target, in: store, showsBrowserSettings: settings) { actions.append($0) }
+        }
+        let items = commands()
+        XCTAssertEqual(items.map(\.id), menu.items.map(\.id))
+        XCTAssertEqual(items.map(\.title), menu.items.map(\.title))
+        XCTAssertTrue(actions.isEmpty)
+        items.forEach { $0.action() }
+        guard actions.count == 4, case .compose = actions[0], case .signIn = actions[1],
+              case .routing(hold: true) = actions[2], case .remove = actions[3] else {
+            return XCTFail("Each menu label must issue its own command once.")
+        }
+        XCTAssertFalse(commands(settings: true).contains { $0.title == "Sign in to claude.ai…" })
+        store.localBrowserPath = nil
+        XCTAssertFalse(commands().contains { $0.title == "Sign in to claude.ai…" })
+        store.localBrowserPath = "/fixture/browser"
+        row.readiness = .held(reason: "Paused")
+        let held = commands()
+        XCTAssertEqual(held.map(\.title), ["Sign in to claude.ai…", "Resume routing", "Remove harness"])
+        actions = []
+        held.first { $0.title == "Resume routing" }?.action()
+        guard actions.count == 1, case .routing(hold: false) = actions.first else {
+            return XCTFail("Resume must release the hold.")
+        }
+        row.readiness = .ready
+        store.nowSecs = 1_000
+        row.usage = UsageSnapshot(observedAtSecs: 999, fiveHour: nil,
+            weekly: QuotaWindow(used: 10_000, resetsAtSecs: 2_000, windowSecs: 604_800))
+        actions = []
+        let local = commands()
+        XCTAssertEqual(local.map(\.title), ["Sign in to claude.ai…", "Check for reset", "Pause routing", "Remove harness"])
+        local.first { $0.title == "Check for reset" }?.action()
+        guard actions.count == 1, case .reset(via: nil) = actions.first else {
+            return XCTFail("A local reset must stay on this Mac.")
+        }
+
+        for (provider, session) in [(ProviderKind.codex, "New Codex session"), (.antigravity, "New Antigravity session")] {
+            row = AccountRecord(id: "other", label: "Other (local)", provider: provider, readiness: .ready)
+            let other = commands()
+            XCTAssertEqual(other.map(\.title), [session, "Pause routing", "Remove harness"])
+            XCTAssertEqual(other.map(\.subtitle), [nil, nil, "CLI"])
+            XCTAssertEqual(other.map(\.detail), ["Vapor picks an eligible harness.", nil, nil])
+        }
+        row = AccountRecord(id: "custom", label: "Custom", provider: .unknown("custom"), readiness: .ready)
+        XCTAssertEqual(commands().map(\.title), ["Pause routing", "Remove harness"])
+    }
+
+    // spec[verify ui.action.primary]
+    func testResetMenuDistinguishesLocalAndPeerActions() throws {
+        let (store, session, initial) = fixture()
+        defer { session.invalidateAndCancel() }
+        store.localBrowserPath = "/fixture/browser"
+        store.nowSecs = 1_000
+        store.state.hosts = ["studio", "travel"].map {
+            HostSummary(hostId: $0, name: $0, online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        }
+        var row = initial.row
+        row.usage = UsageSnapshot(observedAtSecs: 999, fiveHour: nil,
+            weekly: QuotaWindow(used: 10_000, resetsAtSecs: 2_000, windowSecs: 604_800), earnedResetAvailable: false)
+        var peer = row
+        peer.hostId = "travel"
+        var actions: [HarnessMenu.Action] = []
+        func commands() -> [VaporMenuItem] {
+            let target = AccountActionTarget(row: row, origin: store.connectionMode, hosts: store.state.hosts)
+            return HarnessMenu.items(for: target, in: store) { actions.append($0) }
+        }
+        store.state.accounts = [row]
+        XCTAssertEqual(commands().map(\.title), ["Pause routing", "Remove harness"])
+        store.state.accounts.append(peer)
+        XCTAssertEqual(commands().map(\.title), ["Check reset via travel", "Pause routing", "Remove harness"])
+        store.state.accounts[1].usage = UsageSnapshot(observedAtSecs: 999, fiveHour: nil, weekly: nil, earnedResetAvailable: true)
+        let claim = commands()
+        XCTAssertEqual(claim.map(\.title), ["Claim reset via travel", "Pause routing", "Remove harness"])
+        store.state.accounts.removeLast()
+        claim.first?.action()
+        guard actions.count == 1, case let .reset(via: peer?) = actions.first else {
+            return XCTFail("The relay reset needs a peer.")
+        }
+        XCTAssertEqual(peer.hostID, "travel")
+        XCTAssertEqual(peer.row.id, row.id)
+        XCTAssertNil(peer.current(in: store.state, mode: store.connectionMode, sibling: true))
     }
 
     // spec[verify ui.action.primary]
@@ -117,6 +228,7 @@ final class HarnessReplyTests: XCTestCase {
         HarnessReply.next = { first in
             XCTAssertEqual(first.request.url?.lastPathComponent, "hold")
             store.connectionModeOverride = .local(.defaultLocal)
+            store.state.hosts = []
             store.state.accounts = [local]
             let next = AccountActionTarget(row: local, origin: store.connectionMode, hosts: [])
             HarnessReply.next = { latest in
@@ -172,7 +284,7 @@ final class HarnessReplyTests: XCTestCase {
         defer { session.invalidateAndCancel() }
         HarnessReply.next = { reply in
             store.reconnect()
-            store.state.accounts = [target.row]
+            Self.publish(target.row, to: store)
             reply.answer(200)
         }
         await store.claimReset(target)
@@ -193,7 +305,7 @@ final class HarnessReplyTests: XCTestCase {
             HarnessReply.next = { reply in
                 XCTAssertEqual(reply.request.httpMethod, "DELETE")
                 store.reconnect()
-                store.state.accounts = [target.row]
+                Self.publish(target.row, to: store)
                 store.errorMessage = "Current"
                 reply.answer(status)
             }
@@ -215,7 +327,7 @@ final class HarnessReplyTests: XCTestCase {
         XCTAssertEqual(active, 2)
         XCTAssertTrue(isCurrent())
         store.reconnect()
-        store.state.accounts = [target.row]
+        Self.publish(target.row, to: store)
         XCTAssertNotNil(target.current(in: store.state, mode: store.connectionMode))
         XCTAssertFalse(isCurrent())
         let fresh = store.harnessReplyCheck(.init(target: target, peer: nil))

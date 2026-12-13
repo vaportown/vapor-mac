@@ -219,18 +219,31 @@ public extension ForumSnapshot {
     /// The selected host grants the set of visible discussions. A paired replica may add replies
     /// to those threads and answers to those questions while the host is disconnected.
     func mergingPairedForum(_ local: ForumSnapshot) -> ForumSnapshot {
+        struct Key: Hashable {
+            let project: Data
+            let id: Data
+            init(_ project: String, _ id: String) {
+                self.project = Data(project.utf8)
+                self.id = Data(id.utf8)
+            }
+        }
         var result = self
-        let threadsHere = Set(threads.map(\.id))
-        let knownPosts = Set(posts.map(\.id))
-        result.posts.append(contentsOf: local.posts.filter { threadsHere.contains($0.threadId) && !knownPosts.contains($0.id) })
-        let answers = Dictionary(local.questions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let threadsHere = Set(threads.map { Key($0.project, $0.id) })
+        var knownPosts = Set(posts.map { Data($0.id.utf8) })
+        result.posts.append(contentsOf: local.posts.filter {
+            threadsHere.contains(Key($0.project, $0.threadId)) && knownPosts.insert(Data($0.id.utf8)).inserted
+        })
+        let answers = Dictionary(local.questions.map { (Key($0.project, $0.id), $0) }, uniquingKeysWith: { first, _ in first })
         result.questions = questions.map { old in
-            guard let next = answers[old.id], next.updatedAt >= old.updatedAt, next.answer != nil else { return old }
+            guard let next = answers[Key(old.project, old.id)], next.question.utf8.elementsEqual(old.question.utf8),
+                  next.updatedAt >= old.updatedAt, next.answer != nil else { return old }
             return next
         }
-        let kept = Set(result.questions.compactMap(\.keptDecisionId))
-        let knownDecisions = Set(decisions.map(\.id))
-        result.decisions.append(contentsOf: local.decisions.filter { kept.contains($0.id) && !knownDecisions.contains($0.id) })
+        let kept = Set(result.questions.compactMap { question in question.keptDecisionId.map { Key(question.project, $0) } })
+        var knownDecisions = Set(decisions.map { Data($0.id.utf8) })
+        result.decisions.append(contentsOf: local.decisions.filter {
+            kept.contains(Key($0.project, $0.id)) && knownDecisions.insert(Data($0.id.utf8)).inserted
+        })
         return result
     }
 }

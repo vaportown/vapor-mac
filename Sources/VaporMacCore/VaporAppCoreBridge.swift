@@ -527,8 +527,12 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     public func projectForumPage(
         snapshot: ForumSnapshot,
         selectedThreadId: String? = nil,
-        filter: String = ""
+        filter: String = "",
+        canAnswer: Bool = true
     ) -> VaporViewNode {
+        // The Field opens the same question without a reply editor.
+        // spec[impl field.forum.discussions]
+        let questionAction = canAnswer ? "Answer" : "View question"
         let words = filter
             .lowercased()
             .split(whereSeparator: \.isWhitespace)
@@ -582,7 +586,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
                         rows.append(.actionButton(id: "forum.thread." + id, label: name))
                     } else if words.allSatisfy({ haystack.contains($0) }) {
                         if key == "open_questions", snapshot.questions.contains(where: { $0.id == id && $0.isUnansweredOwnerQuestion }) {
-                            rows.append(.statusBanner(tone: .warn, title: name, message: subtitle, actionLabel: "Answer", actionId: "forum.question." + id))
+                            rows.append(.statusBanner(tone: .warn, title: name, message: subtitle, actionLabel: questionAction, actionId: "forum.question." + id))
                         } else {
                             rows.append(.keyValueCard(title: nil, rows: [VaporKeyValueRow(id: id, label: name, value: subtitle, monospace: false)]))
                         }
@@ -602,7 +606,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
                     tone: .warn,
                     title: "Question · \(q.project)",
                     message: q.question,
-                    actionLabel: "Answer",
+                    actionLabel: questionAction,
                     actionId: "forum.question.\(q.id)"
                 )
             }
@@ -650,10 +654,10 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
         if sections.isEmpty {
             return .statusBanner(
                 tone: .neutral,
-                title: words.isEmpty ? "No forum threads yet" : "No threads match “\(filter)”",
+                title: words.isEmpty ? "No discussions yet" : "No matches for “\(filter)”",
                 message: words.isEmpty
-                    ? "Agents on your Macs post their decisions and questions for you here."
-                    : "Try searching by project name, decision title, or session label."
+                    ? "Check here when an agent posts a question or a decision."
+                    : "Try a thread title or a word from a post."
             )
         }
 

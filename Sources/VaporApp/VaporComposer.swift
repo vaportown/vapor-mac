@@ -477,7 +477,7 @@ final class VaporComposerTextView: NSTextView {
 
     var onSubmit: (() -> Void)?
     var onFocusChange: ((Bool) -> Void)?
-    var onAttach: (([ComposerAttachment]) -> Void)?
+    var onAttach: (@MainActor @Sendable ([ComposerAttachment]) -> Void)?
     var onNotice: ((String) -> Void)?
     var onDropTargetChange: ((Bool) -> Void)?
     var onMoveToWindow: (() -> Void)?
@@ -849,11 +849,13 @@ final class VaporComposerTextView: NSTextView {
             onNotice?("Couldn't attach dropped file")
             return false
         }
+        // Capture the binding at drop time, before the editor can change documents.
+        let attach = onAttach
         for receiver in receivers {
             receiver.receivePromisedFiles(atDestination: directory, options: [:], operationQueue: Self.promiseQueue) { @Sendable [weak self] url, error in
                 let failed = error != nil
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.onAttach != nil else { return }
                     if failed {
                         self.onNotice?("Couldn't attach dropped file")
                     } else {
@@ -864,7 +866,7 @@ final class VaporComposerTextView: NSTextView {
                             ofItemAtPath: url.path
                         )
                         let imported = ComposerAttachmentStore.importFiles([url])
-                        self.deliver(ComposerPasteboardContents(attachments: imported.attachments))
+                        if !imported.attachments.isEmpty { attach?(imported.attachments) }
                     }
                 }
             }
@@ -1076,7 +1078,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
     var focusRequest: Int
     var onFocusChange: (Bool) -> Void
     var onSubmit: () -> Void
-    var onAttach: ([ComposerAttachment]) -> Void
+    var onAttach: @MainActor @Sendable ([ComposerAttachment]) -> Void
     var onNotice: (String) -> Void
     var onWidthChange: (CGFloat) -> Void
     var onDropTargetChange: (Bool) -> Void
@@ -1098,9 +1100,6 @@ struct VaporComposerTextArea: NSViewRepresentable {
         textView.string = text
         textView.onSubmit = { [weak coordinator] in
             coordinator?.parent.onSubmit()
-        }
-        textView.onAttach = { [weak coordinator] attachments in
-            coordinator?.parent.onAttach(attachments)
         }
         textView.onNotice = { [weak coordinator] message in
             coordinator?.parent.onNotice(message)
@@ -1211,6 +1210,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
         func update(_ scrollView: VaporComposerScrollView) {
             scrollView.trailingInset = parent.trailingInset
             let textView = scrollView.composerTextView
+            textView.onAttach = parent.onAttach
             textView.placeholder = parent.placeholder
 
             if textView.isEditable != parent.isEnabled {
@@ -1604,7 +1604,8 @@ private struct ComposerAttachmentChip: View {
 /// screenshots as attachment chips, and submits on ⌘↩. The parent draws the field background, the
 /// border and the send shortcut.
 struct VaporComposer: View {
-    var expandedHeight: CGFloat?
+    var expanded: Bool
+    var minimumHeight: CGFloat
     var trailingInset: CGFloat
     @Binding var text: String
     @Binding var attachments: [ComposerAttachment]
@@ -1640,7 +1641,8 @@ struct VaporComposer: View {
         onFocusChange: @escaping (Bool) -> Void,
         onSubmit: @escaping () -> Void,
         onNotice: @escaping (String) -> Void,
-        expandedHeight: CGFloat? = nil,
+        expanded: Bool = false,
+        minimumHeight: CGFloat = 0,
         trailingInset: CGFloat = 0,
         onDropTargetChange: @escaping (Bool) -> Void = { _ in },
         showsDropHighlight: Bool = true,
@@ -1657,7 +1659,8 @@ struct VaporComposer: View {
         self.onNotice = onNotice
         self.onDropTargetChange = onDropTargetChange
         self.showsDropHighlight = showsDropHighlight
-        self.expandedHeight = expandedHeight
+        self.expanded = expanded
+        self.minimumHeight = minimumHeight
         self.trailingInset = trailingInset
         self.speech = speech
         self.beforeReplacingDraft = beforeReplacingDraft
@@ -1693,17 +1696,18 @@ struct VaporComposer: View {
                 trailingInset: trailingInset
             )
             .padding(.trailing, -trailingInset)
-            .frame(height: expandedHeight ?? VaporComposerMetrics.height(for: text, width: textWidth))
+            .frame(height: expanded ? nil : max(minimumHeight, VaporComposerMetrics.height(for: text, width: textWidth)))
+            .frame(minHeight: minimumHeight, maxHeight: expanded ? .infinity : nil)
             // The box follows the text in one step; an ambient animation would lag the caret.
             .transaction { $0.animation = nil }
 
             if speech.control.phase == .listening {
                 HStack(spacing: 6) {
                     VaporVoiceWaveform(levels: speech.levels)
-                    Text(verbatim: speech.caption.isEmpty ? listeningHint : String(speech.caption.suffix(expandedHeight == nil ? 180 : 750)))
-                        .font(VaporFont.regular(expandedHeight == nil ? 12 : 14))
+                    Text(verbatim: speech.caption.isEmpty ? listeningHint : String(speech.caption.suffix(expanded ? 750 : 180)))
+                        .font(VaporFont.regular(expanded ? 14 : 12))
                         .foregroundStyle(speech.caption.isEmpty ? VaporTheme.inkMuted : VaporTheme.ink)
-                        .lineLimit(expandedHeight == nil ? 3 : 10)
+                        .lineLimit(expanded ? 5 : 3)
                         .truncationMode(.head)
                 }
                 .padding(.top, 2)
@@ -1725,7 +1729,7 @@ struct VaporComposer: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // A short panel must shrink the list below, never the prompt: squeezed, the
         // attachment chips draw over the field's border and the controls under it.
-        .fixedSize(horizontal: false, vertical: true)
+        .fixedSize(horizontal: false, vertical: !expanded)
         .overlay {
             if showsDropHighlight, isDropTargeted {
                 RoundedRectangle(cornerRadius: 5, style: .continuous)

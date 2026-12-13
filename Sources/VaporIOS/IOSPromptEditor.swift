@@ -49,7 +49,7 @@ struct IOSPromptEditor: UIViewRepresentable {
             if isInstalling { return true }
             pendingEdit = range
             if textView.textStorage.length > 0, range == NSRange(location: 0, length: textView.textStorage.length),
-               text != textView.text { parent.beforeReplacingDraft() }
+               !text.utf8.elementsEqual(textView.text.utf8) { parent.beforeReplacingDraft() }
             if textView.markedTextRange == nil,
                let edit = promptUndo.pendingEdit(textView.text, replacing: range, with: text, in: parent.draft,
                                                  manager: textView.undoManager) {
@@ -80,7 +80,7 @@ struct IOSPromptEditor: UIViewRepresentable {
         func textViewDidChangeSelection(_ textView: UITextView) {
             parent.selection.range = textView.selectedRange
             if textView.markedTextRange != nil { parent.draft.compositionChanged(composition, active: true) }
-            else if textView.text == parent.text { parent.draft.compositionChanged(composition, active: false) }
+            else if textView.text.utf8.elementsEqual(parent.text.utf8) { parent.draft.compositionChanged(composition, active: false) }
         }
 
         @objc func undoEdit() { commandManager?.undo() }
@@ -172,12 +172,20 @@ struct IOSPromptEditor: UIViewRepresentable {
                 (voice, "Voice", "Hold to dictate", #selector(beginVoice)),
                 (dispatch, parent.sendAction.action.style.label, parent.sendAction.name, #selector(send)),
             ] {
-                if title == "Undo" || title == "Redo" {
-                    button.setImage(UIImage(systemName: title == "Undo" ? "arrow.uturn.backward" : "arrow.uturn.forward"), for: .normal)
+                let symbol: String? = switch title {
+                case "Undo": "arrow.uturn.backward"
+                case "Redo": "arrow.uturn.forward"
+                case "↑": "arrow.up"
+                case "↓": "arrow.down"
+                default: nil
+                }
+                if let symbol, let icon = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18)) {
+                    button.setImage(icon, for: .normal)
                 } else {
                     button.setTitle(title, for: .normal)
                 }
                 button.accessibilityLabel = label
+                button.toolTip = label
                 button.tintColor = UIColor(VaporTheme.ink)
                 button.titleLabel?.font = UIFont(name: VaporFontRegistry.regularPostScriptName, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular)
                 button.addTarget(self, action: handler, for: button === voice ? .touchDown : .touchUpInside)

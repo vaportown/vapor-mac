@@ -419,7 +419,9 @@ struct OnboardingCard: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let trailing { trailing.padding(.top, 1) }
+            // Keep Allow and Open Settings at their intrinsic size as the explanation wraps.
+            // spec[impl ui.button.effect]
+            if let trailing { trailing.fixedSize().padding(.top, 1) }
         }
         .padding(12)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.fieldBg.opacity(done ? 0.4 : 1)))

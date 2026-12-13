@@ -106,25 +106,29 @@ final class ForumPagingTests: XCTestCase {
         let client = VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://reader.example")!, token: "fixture"),
                                  session: session)
         let window = try reader(posts: [["id": "p", "thread_id": "t", "project": "demo", "author": "Saved",
-                                         "created_at_secs": 1, "body": "Saved reply"]], client: client)
+                                         "created_at_secs": 1, "body": "**Saved reply**"]], client: client)
         defer { window.close() }
         let view = try XCTUnwrap(window.contentView)
         func press(_ id: String) throws {
             XCTAssertTrue(try waitFor(id, in: view).accessibilityPerformPress?() == true)
         }
         _ = try waitFor("Quote saved post", in: view)
+        _ = try waitFor("vapor.forum.markdown", in: view)
         try press("vapor.forum.hostPages")
         _ = try waitFor("Preview", in: view)
         XCTAssertNil(find("Quote saved post", in: view))
+        XCTAssertNil(find("vapor.forum.markdown", in: view))
         _ = try waitFor("```vapor-view-v1\n{}\n```", in: view)
         try press("vapor.forum.nextBelow")
         _ = try waitFor("Later", in: view)
         XCTAssertNil(find("vapor.forum.next", in: view))
         XCTAssertNil(find("Quote saved post", in: view))
+        XCTAssertNil(find("vapor.forum.markdown", in: view))
         try press("vapor.forum.previous")
         _ = try waitFor("Preview", in: view)
         try press("vapor.forum.savedPosts")
         _ = try waitFor("Quote saved post", in: view)
+        _ = try waitFor("vapor.forum.markdown", in: view)
         XCTAssertNil(find("Preview", in: view))
     }
 

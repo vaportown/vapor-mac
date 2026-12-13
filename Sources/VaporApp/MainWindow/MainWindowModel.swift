@@ -60,20 +60,41 @@ final class MainWindowModel {
     var showsMissions = false
     var missionSeed: TaskRecord?
     var hasMissionInput = false
+    var fieldDrafts = Set<UUID>() {
+        didSet {
+            guard oldValue != fieldDrafts else { return }
+            pendingNavigation = nil
+            if oldValue.isEmpty, !fieldDrafts.isEmpty {
+                // A delayed keyboard selection must not replace a newly edited passage.
+                panelDelay?.cancel()
+                if !showsMissions, pane == .sessions { selection = panelSelection }
+            }
+        }
+    }
     var pendingNavigation: Navigation?
     var sessionsCovered: Bool {
-        showsMissions || showsSessionHistory || showsSessionTable || pendingNavigation != nil
+        showsMissions || showsSessionHistory || pendingNavigation != nil
     }
-    var showsSessionTable = false
-    let tableSelectionPreparer = SessionTableSelectionPreparer()
-    private(set) var sessionTableInstance = UUID()
-    var savedTableSelection: Data?
-    private(set) var sessionTableLayout: SessionTableLayout
-    private(set) var canEditSessionTable: Bool
     var showsSessionHistory = false
+    enum PromptLayout: Equatable {
+        case grid
+        case expanded
+        case reading(returnToExpanded: Bool)
+
+        var togglingHistory: Self {
+            switch self {
+            case .grid: .reading(returnToExpanded: false)
+            case .expanded: .reading(returnToExpanded: true)
+            case .reading(let expanded): expanded ? .expanded : .grid
+            }
+        }
+    }
+
+    var promptLayout: PromptLayout = .grid
     var pane: MainPane = .sessions {
         didSet {
             if pane != .sessions { filterFocusRequest = nil }
+            if pane != .newSession { promptLayout = .grid }
             if case .mission = oldValue, pane != oldValue { refreshMissions() }
         }
     }
@@ -141,77 +162,27 @@ final class MainWindowModel {
     var compactLayout = false {
         didSet {
             // A resize can hide the grid in the middle of the panel delay.
+            if compactLayout, !oldValue, pane == .sessions, !fieldDrafts.isEmpty { compactShowsDetail = true }
             if compactLayout, !oldValue, compactShowsDetail, pane == .sessions { openPanelNow() }
         }
     }
 
+    var keepsDetailAtCompactWidth: Bool {
+        isMissionPane || (pane == .sessions && panelSelection != nil &&
+            (compactShowsDetail || (!compactLayout && !fieldDrafts.isEmpty)))
+    }
+
     @ObservationIgnored private let layoutDefaults: UserDefaults?
     private static let densityKey = "vapor.grid.density"
-    private static let tableColumnsKey = "vapor.sessions.table.columns"
     private static let gridWidthKey = "vapor.main.gridWidth"
-
-    /// Read the one existing display preference without constructing the owner window or its store.
-    static func scopedSessionsPresentation(defaults: UserDefaults?) -> ScopedSessionsLayoutSource {
-        SessionTableLayout.scopedPresentation(defaults?.object(forKey: Self.tableColumnsKey))
-    }
 
     /// `defaults == nil` (journeys) starts at the standard size and remembers nothing.
     init(defaults: UserDefaults? = .standard) {
         let directory = defaults.flatMap { _ in SessionMarksStore.appURL()?.deletingLastPathComponent().appendingPathComponent("MissionMarks", isDirectory: true) }
         missionGrid = MissionGrid(marksDirectory: directory)
-        let layout = SessionTableLayout.load(defaults?.object(forKey: Self.tableColumnsKey))
-        sessionTableLayout = layout ?? SessionTableLayout()
-        canEditSessionTable = layout != nil
         layoutDefaults = defaults
         density = defaults?.string(forKey: Self.densityKey).flatMap(GridDensity.init(rawValue:)) ?? .standard
         chosenGridWidth = (defaults?.object(forKey: Self.gridWidthKey) as? NSNumber)?.doubleValue
-    }
-
-    struct TableEditReview: Equatable {
-        let before: SessionTableLayout
-        let after: SessionTableLayout
-    }
-
-    func forgetWindowTableSelections() {
-        savedTableSelection = nil
-        sessionTableInstance = UUID()
-    }
-
-    var currentTableLayout: SessionTableLayout? {
-        guard canEditSessionTable else { return nil }
-        if let layoutDefaults { return SessionTableLayout.load(layoutDefaults.object(forKey: Self.tableColumnsKey)) }
-        return sessionTableLayout
-    }
-
-    func reviewTableEdit(_ proposal: SessionTableLayout.Proposal) -> TableEditReview? {
-        // Separate windows can have different cached models but share the same defaults.
-        if let defaults = layoutDefaults {
-            guard let current = SessionTableLayout.load(defaults.object(forKey: Self.tableColumnsKey)) else {
-                canEditSessionTable = false
-                return nil
-            }
-            sessionTableLayout = current
-            canEditSessionTable = true
-        }
-        guard canEditSessionTable else { return nil }
-        return .init(before: sessionTableLayout, after: proposal.applying(to: sessionTableLayout))
-    }
-
-    func applyTableEdit(_ proposal: SessionTableLayout.Proposal, reviewed: TableEditReview) -> Bool {
-        guard let current = reviewTableEdit(proposal), current == reviewed, current.before != current.after else { return false }
-        saveSessionTableLayout(current.after)
-        return canEditSessionTable && sessionTableLayout == current.after
-    }
-
-    func saveSessionTableLayout(_ layout: SessionTableLayout) {
-        guard canEditSessionTable, let valid = layout.validated else { return }
-        guard SessionTableLayout.load(layoutDefaults?.object(forKey: Self.tableColumnsKey)) != nil else {
-            canEditSessionTable = false
-            return
-        }
-        sessionTableLayout = valid
-        if let saved = valid.savedPreference { layoutDefaults?.set(saved, forKey: Self.tableColumnsKey) }
-        else { layoutDefaults?.removeObject(forKey: Self.tableColumnsKey) }
     }
 
     /// Set by a keyboard move so the grid scrolls the new selection into view once.
@@ -390,7 +361,7 @@ final class MainWindowModel {
     }
 
     func canShowMission(_ key: MissionGridKey, on source: MissionGridScope) -> Bool {
-        selectedMissionMode == source.mode && source.includes(key.host)
+        selectedMissionMode == source.mode && source.keepsVisit(key.host)
     }
 
     func reconcileMission(on source: MissionGridScope) {
@@ -446,7 +417,7 @@ final class MainWindowModel {
         guard let current = selection else { return }
         if !store.state.filteredTasks.contains(where: { $0.hostIdentity == current }) {
             selection = nil
-        } else if !filter.isEmpty, !drawn(store).contains(where: { $0.hostIdentity == current }) {
+        } else if fieldDrafts.isEmpty, !filter.isEmpty, !drawn(store).contains(where: { $0.hostIdentity == current }) {
             selection = nil
         }
     }
@@ -494,6 +465,14 @@ final class MainWindowModel {
         let step = across ? delta : delta * max(1, gridColumns)
         let current = pendingSelection ?? selection
         guard let next = SessionBrowser.move(selection: current, by: step, among: walkOrder(store)), next != current else { return }
+        if !fieldDrafts.isEmpty {
+            if let pending = store.visiblePendingDispatches.first(where: { $0.id == next }) {
+                request(.row(.pending(pending), fromMenu: false, reveal: true), store: store)
+            } else if let task = store.state.filteredTasks.first(where: { $0.hostIdentity == next }) {
+                request(.row(.session(task), fromMenu: false, reveal: true), store: store)
+            }
+            return
+        }
         if store.visiblePendingDispatches.contains(where: { $0.id == next }) {
             panelDelay?.cancel()
             selectPending(next, reveal: true)
@@ -555,14 +534,25 @@ final class MainWindowModel {
 
     func archive(_ task: TaskRecord, store: PoolStore) {
         store.archive(task) { [weak self] in
-            guard let self else { return }
-            if self.selection == task.hostIdentity { self.selection = nil }
+            self?.archiveChanged(task, archived: true)
         }
     }
 
     func unarchive(_ task: TaskRecord, store: PoolStore) {
         store.marks.unarchive(task)
-        if selection == task.hostIdentity { selection = nil }
+        archiveChanged(task, archived: false)
+    }
+
+    private func archiveChanged(_ task: TaskRecord, archived: Bool) {
+        guard selection == task.hostIdentity else { return }
+        // A Field edit can start while Archive waits for the host. Keep its
+        // panel mounted and let the list and its commands follow the row.
+        if pane == .sessions, !showsMissions, panelSelection == selection, !fieldDrafts.isEmpty {
+            showsArchive = archived
+            return
+        }
+        selection = nil
+        if pane == .sessions { compactShowsDetail = false }
     }
 
     private func toggleArchive() {
@@ -613,6 +603,7 @@ final class MainWindowModel {
             case reuse(TaskRecord)
             case editFailed(PendingDispatch)
             case compose(AccountActionTarget)
+            case write(PromptLayout)
             case host(String?)
             case page(WorkspacePageHandoff)
             case pane(MainPane)
@@ -621,7 +612,7 @@ final class MainWindowModel {
             case filter
             case archive
             case missions
-            case table
+            case draftMission(TaskRecord)
             case history
             case closeMissions
         }
@@ -655,6 +646,8 @@ final class MainWindowModel {
         guard pendingNavigation == nil else { return }
         if case .host(let id) = destination, SessionIdentity.same(id, store.state.selectedHostId) { return }
         if case .pane(.mission(let key)) = destination, pane == .mission(key), !showsMissions { return }
+        if !fieldDrafts.isEmpty, !showsMissions, pane == .sessions,
+           case .row(.session(let task), _, _) = destination, SessionIdentity.same(panelSelection, task.hostIdentity) { return }
         if needsNavigationConfirmation {
             pendingNavigation = Navigation(destination: destination, origin: navigationScope(store),
                                            connectionGeneration: store.connectionGeneration,
@@ -665,7 +658,7 @@ final class MainWindowModel {
     }
 
     var needsNavigationConfirmation: Bool {
-        hasMissionInput && (showsMissions || isMissionPane)
+        !fieldDrafts.isEmpty || (hasMissionInput && (showsMissions || isMissionPane))
     }
 
     var isMissionPane: Bool {
@@ -682,7 +675,7 @@ final class MainWindowModel {
         pendingNavigation = nil
         guard request.connectionGeneration == store.connectionGeneration,
               request.origin == navigationScope(store), request.workspace == showsMissions,
-              request.previousPane == pane, showsMissions || isMissionPane else { return }
+              request.previousPane == pane, showsMissions || isMissionPane || !fieldDrafts.isEmpty else { return }
         // The source and destination must both survive the confirmation.
         switch request.destination {
         case .row(let row, let menu, let reveal):
@@ -691,6 +684,10 @@ final class MainWindowModel {
         case .reuse(let task):
             guard DispatchBar.canRecoverDraft(store), GridMenu.isCurrent(task, store: store, model: self) else { return }
             present(request.destination, store: store)
+        case .draftMission(let task):
+            guard case .session(let current) = Navigation.Row.session(task).current(in: store),
+                  SessionIdentity.same(current.prompt, task.prompt), !store.state.subscriptionRequired else { return }
+            present(.draftMission(current), store: store)
         case .pane(.mission(let key)):
             guard missionGrid.scope == MissionGridScope(store), missionGrid.rows.contains(where: { $0.gridKey == key }) else { return }
             present(request.destination, store: store)
@@ -701,7 +698,6 @@ final class MainWindowModel {
 
     private func uncoverSessions() {
         filterFocusRequest = nil
-        showsSessionTable = false
         showsSessionHistory = false
         showsMissions = false
         missionSeed = nil
@@ -715,7 +711,8 @@ final class MainWindowModel {
         case .editFailed(let attempt):
             guard store.editFailedDispatch(ifCurrent: attempt) else { return }
         case .compose(let target):
-            guard let account = target.current(in: store.state, mode: store.connectionMode),
+            guard target.canUseHost(in: store.state),
+                  let account = target.current(in: store.state, mode: store.connectionMode),
                   account.readiness.isReady, !store.state.subscriptionRequired,
                   DispatchBar.providers.contains(account.provider),
                   !AccountAvailability.ordinaryQuotaExhausted(account, now: store.nowSecs) else { return }
@@ -754,6 +751,9 @@ final class MainWindowModel {
         case .host: break
         case .page: showForum()
         case .compose: showNewSession(store: store)
+        case .write(let layout):
+            showNewSession(store: store)
+            promptLayout = layout
         case .editFailed: openComposer()
         case .reuse(let task):
             SessionActions.reusePrompt(task, store: store, model: self)
@@ -776,7 +776,9 @@ final class MainWindowModel {
             pane = .sessions
         case .archive: toggleArchive()
         case .missions: showsMissions = true
-        case .table: showsSessionTable = true
+        case .draftMission(let task):
+            missionSeed = task
+            showsMissions = true
         case .history: showsSessionHistory = true
         case .filter: focusFilter()
         case .closeMissions:
@@ -844,6 +846,19 @@ final class MainWindowModel {
         if showsMissions || isMissionPane {
             request(.closeMissions, store: store)
             return true
+        }
+        if !fieldDrafts.isEmpty {
+            request(.list(clearSelection: true), store: store)
+            return true
+        }
+        switch promptLayout {
+        case .reading:
+            promptLayout = promptLayout.togglingHistory
+            return true
+        case .expanded:
+            promptLayout = .grid
+            return true
+        case .grid: break
         }
         if compactShowsDetail {
             compactShowsDetail = false

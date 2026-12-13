@@ -48,8 +48,7 @@ struct LocalHealthComposer {
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, blocked() == nil else { return false }
             model.request(.pane(.newSession), store: store)
             guard model.pendingNavigation == nil, model.pane == .newSession else { return false }
-            store.dispatchPrompt = text
-            return true
+            return store.currentDraft.replaceDocument(text: text)
         }
     }
 }

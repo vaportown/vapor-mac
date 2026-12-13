@@ -9,6 +9,55 @@ import FoundationNetworking
 
 final class CompanionAppStoreTests: XCTestCase {
     // spec[verify ui.empty.next-action]
+    func testCloudRelayOnlyReopensOnConfirmedAccess() throws {
+        var check = CompanionAccessCheck()
+        for json in [
+            #"{"subscription_required":false}"#,
+            #"{"plan":"free","active":true,"subscription_required":false}"#,
+            #"{"plan":"pro","active":false,"subscription_required":false}"#,
+            #"{"plan":"pro","active":true,"subscription_required":true}"#,
+        ] {
+            let status = try JSONDecoder().decode(CloudBillingStatus.self, from: Data(json.utf8))
+            let id = try XCTUnwrap(check.begin())
+            XCTAssertEqual(check.finish(id, status: status, blocked: true), .deny)
+            XCTAssertEqual(check.phase, .denied)
+        }
+
+        // The server includes trials and grace periods in active.
+        for raw in ["trialing", "past_due", "active"] {
+            let json = #"{"plan":"pro","active":true,"status":"\#(raw)"}"#
+            let status = try JSONDecoder().decode(CloudBillingStatus.self, from: Data(json.utf8))
+            let id = try XCTUnwrap(check.begin())
+            XCTAssertEqual(check.finish(id, status: status, blocked: true), .reconnect)
+            XCTAssertEqual(check.phase, .idle)
+            XCTAssertNil(check.finish(id, status: status, blocked: true))
+            let repeatID = try XCTUnwrap(check.begin())
+            XCTAssertEqual(check.finish(repeatID, status: status, blocked: false), .keepConnection)
+        }
+    }
+
+    // spec[verify ui.empty.next-action]
+    func testAccessRetryIgnoresOldDeviceRepliesAndEarlierChecksAfterRelayDenial() throws {
+        var check = CompanionAccessCheck()
+        let granted = CloudBillingStatus(plan: "pro", active: true)
+        let original = try XCTUnwrap(check.begin())
+        XCTAssertNil(check.begin(), "Foreground and a tap must share one request.")
+        check.deny()
+        XCTAssertNil(check.finish(original, status: granted, blocked: true))
+        let oldPairing = try XCTUnwrap(check.begin())
+        check = CompanionAccessCheck()
+        let current = try XCTUnwrap(check.begin())
+        XCTAssertNil(check.finish(oldPairing, status: granted, blocked: true))
+        XCTAssertFalse(check.fail(oldPairing), "An obsolete 401 cannot end a different pairing.")
+        XCTAssertEqual(check.phase, .checking)
+        XCTAssertTrue(check.fail(current))
+        XCTAssertEqual(check.phase, .unavailable)
+        XCTAssertNil(check.finish(current, status: granted, blocked: true))
+        let retry = try XCTUnwrap(check.begin())
+        XCTAssertEqual(check.finish(retry, status: granted, blocked: true), .reconnect)
+    }
+
+    // spec[verify ui.empty.next-action]
     func testEmptyListsWaitForAccessAndAFullSnapshotBeforeOnboarding() {
         var state = PoolState()
         for connection in [ConnectionState.connecting, .connected(hasInitialSnapshot: false),
@@ -67,6 +116,268 @@ final class CompanionAppStoreTests: XCTestCase {
         XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions, hasArchive: true), .archived)
         state.subscriptionRequired = true
         XCTAssertFalse(CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: online.hostId))
+    }
+
+    // spec[verify ui.empty.next-action]
+    func testSendAndProbeRequireOneExactMacForEachDestination() {
+        func mac(_ id: String, online: Bool = true) -> HostSummary {
+            HostSummary(hostId: id, name: "Work", online: online, lastSeenSecs: 2, projectCount: 0, activeTasks: 0)
+        }
+        let first = "café", other = "cafe\u{301}"
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [mac(first), mac(other, online: false)])
+        func ready(_ id: String?) -> Bool {
+            CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: id)
+        }
+        XCTAssertTrue(ready(first))
+        XCTAssertFalse(ready(other))
+        XCTAssertTrue(ready(nil))
+        state.hosts = [mac(first), mac(first, online: false)]
+        XCTAssertFalse(ready(first))
+        XCTAssertFalse(ready(nil))
+        state.hosts = [mac("")]
+        XCTAssertFalse(ready(""))
+        XCTAssertFalse(ready(nil))
+        state.hosts = [mac(first), mac(other), mac(other)]
+        XCTAssertTrue(ready(first))
+        XCTAssertFalse(ready(other))
+        XCTAssertFalse(ready(nil), "Automatic routing needs a complete list.")
+    }
+
+    // spec[verify ui.action.primary]
+    func testLaunchAcknowledgementCannotRestoreSessionsAfterAccessChanges() throws {
+        let host = HostSummary(hostId: "studio", name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        let initial = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [host])
+        let visit = UUID()
+        let launch = try XCTUnwrap(CompanionLaunchTarget(host: nil, state: initial, visit: visit))
+        XCTAssertEqual(launch.host, host.hostId)
+        let response = launchReply(host: nil) // Older v1 replies can omit the explicitly selected Mac.
+        var state = initial
+        launch.publish(response, to: &state, visit: visit, nowSecs: 1)
+        XCTAssertEqual(state.tasks.map(\.hostId), [host.hostId])
+        PoolReducer.markSubscriptionRequired(state: &state)
+        launch.publish(response, to: &state, visit: visit, nowSecs: 2)
+        XCTAssertTrue(state.tasks.isEmpty)
+        XCTAssertNil(CompanionLaunchTarget(host: host.hostId, state: state, visit: visit))
+
+        state = initial
+        let restored = UUID()
+        XCTAssertFalse(launch.current(in: state, visit: restored))
+        launch.publish(response, to: &state, visit: restored, nowSecs: 3)
+        XCTAssertTrue(state.tasks.isEmpty, "The same Mac after reconnect needs its own session list.")
+        PoolReducer.markDisconnected(state: &state)
+        launch.publish(response, to: &state, visit: visit, nowSecs: 4)
+        XCTAssertTrue(state.tasks.isEmpty)
+    }
+
+    func testLaunchUsesOneCurrentExactMacOrWaitsForTheSessionList() throws {
+        func mac(_ id: String, online: Bool = true) -> HostSummary {
+            HostSummary(hostId: id, name: "Work", online: online, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        }
+        let first = "café", second = "cafe\u{301}", visit = UUID()
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [mac(first), mac(second)])
+        let auto = try XCTUnwrap(CompanionLaunchTarget(host: nil, state: state, visit: visit))
+        let chosen = try XCTUnwrap(CompanionLaunchTarget(host: first, state: state, visit: visit))
+        XCTAssertNil(auto.host)
+        chosen.publish(launchReply(host: second), to: &state, visit: visit, nowSecs: 1)
+        for id in [nil, "", "absent"] {
+            auto.publish(launchReply(host: id), to: &state, visit: visit, nowSecs: 2)
+        }
+        for replacement in [[mac(first, online: false), mac(second)], [mac(first), mac(first)], [mac(second)]] {
+            state.hosts = replacement
+            chosen.publish(launchReply(host: first), to: &state, visit: visit, nowSecs: 3)
+            auto.publish(launchReply(host: first), to: &state, visit: visit, nowSecs: 4)
+        }
+        XCTAssertTrue(state.tasks.isEmpty)
+        state.hosts = [mac(first), mac(second)]
+        auto.publish(launchReply(host: second), to: &state, visit: visit, nowSecs: 5)
+        XCTAssertEqual(state.tasks.count, 1)
+        XCTAssertTrue(SessionIdentity.same(state.tasks.first?.hostId, second))
+    }
+
+    private func launchReply(host: String?) -> DispatchResponse {
+        DispatchResponse(task: TaskRecord(id: "session", prompt: "Review", title: "", provider: .codex, cwd: "", project: "",
+                                          rexSession: "", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 1, hostId: host))
+    }
+
+    func testForwardedMacRefusalsCannotExpireThePairing() {
+        for status in [401, 402, 403, 404, 409, 502] {
+            let error = VaporClient.classifyHTTPError(statusCode: status, data: Data())
+            XCTAssertEqual(CompanionStorePolicy.expiresPairing(error, relayConnection: true), status == 401 || status == 403)
+            XCTAssertEqual(CompanionStorePolicy.expiresPairing(error, relayConnection: false), status == 401)
+        }
+        XCTAssertFalse(CompanionStorePolicy.expiresPairing(VaporClientError.invalidResponse, relayConnection: true))
+    }
+
+    func testSettingsPlanFollowsTheLatestAccessCheck() throws {
+        var check = CompanionAccessCheck()
+        let pro = CloudBillingStatus(plan: "pro", active: true)
+        XCTAssertEqual(check.plan(nil, blocked: false), .unavailable)
+        let checkID = try XCTUnwrap(check.begin())
+        XCTAssertEqual(check.plan(pro, blocked: false), .checking)
+        XCTAssertTrue(check.fail(checkID))
+        XCTAssertEqual(check.plan(pro, blocked: false), .unavailable)
+        let retry = try XCTUnwrap(check.begin())
+        XCTAssertEqual(check.finish(retry, status: pro, blocked: true), .reconnect)
+        XCTAssertEqual(check.plan(pro, blocked: false), .pro)
+        check.deny()
+        XCTAssertEqual(check.plan(pro, blocked: true), .unavailable)
+        XCTAssertEqual(check.plan(.init(plan: "free", active: false), blocked: true), .free)
+        XCTAssertEqual(check.plan(.init(plan: "pro", active: false), blocked: true), .inactive)
+        XCTAssertEqual(check.plan(.init(plan: "other", active: false), blocked: true), .unavailable)
+    }
+
+    func testCachedAndAmbiguousMacChoicesCannotClaimAvailability() {
+        let first = HostSummary(hostId: "café", name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        let other = HostSummary(hostId: "cafe\u{301}", name: "Laptop", online: false, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        var state = PoolState(hosts: [first, other])
+        let saved = CompanionMacChoices(state)
+        XCTAssertFalse(saved.isCurrent)
+        XCTAssertEqual(saved.hosts.map(\.identityKey), [first.identityKey, other.identityKey])
+        XCTAssertEqual(saved.host(other.hostId)?.name, other.name)
+        XCTAssertNil(saved.host(nil))
+        state.connection = .connected(hasInitialSnapshot: true)
+        state.hosts.append(first)
+        let ambiguous = CompanionMacChoices(state)
+        XCTAssertEqual(ambiguous.hosts.map(\.identityKey), [other.identityKey])
+        XCTAssertNil(ambiguous.host(first.hostId))
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .pool), .ambiguousMacs)
+        state.hosts = [first, first]
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .hosts), .ambiguousMacs)
+        state.subscriptionRequired = true
+        XCTAssertFalse(CompanionMacChoices(state).isCurrent)
+    }
+
+    func testASnapshotDoesNotAuthorizeTheMacSavedBeforeReconnection() throws {
+        let mac = HostSummary(hostId: "studio", name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [mac])
+        var feed = SurfaceFeed()
+        func receive(_ raw: String) throws {
+            _ = feed.apply(try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 4)
+        }
+        try receive(#"{"kind":"reconnecting","sequence":1,"attempt":1,"delay_ms":1000}"#)
+        try receive(#"{"kind":"connected","sequence":2}"#)
+        let pool = String(decoding: try JSONEncoder().encode(PoolSnapshot(generatedAtSecs: 4, accounts: [])), as: UTF8.self)
+        try receive(#"{"kind":"http","resource":"snapshot","sequence":3,"started_sequence":2,"status":200,"body":\#(pool)}"#)
+        XCTAssertTrue(state.hasInitialSnapshot)
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions), .syncing)
+        XCTAssertFalse(CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: nil))
+        XCTAssertFalse(CompanionMacChoices(state).permits(mac.hostId))
+        let hosts = String(decoding: try JSONEncoder().encode([mac]), as: UTF8.self)
+        try receive(#"{"kind":"http","resource":"hosts","sequence":4,"started_sequence":2,"status":200,"body":\#(hosts)}"#)
+        XCTAssertTrue(CompanionMacChoices(state).permits(mac.hostId))
+    }
+
+    // spec[verify ui.action.primary]
+    func testPoolControlsNeedOneOnlineHostAndAnUnchangedProfile() throws {
+        let first = "café", second = "cafe\u{301}"
+        func mac(_ id: String, online: Bool = true) -> HostSummary {
+            HostSummary(hostId: id, name: "Work", online: online, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        }
+        func account(_ host: String?, config: String = "first") -> AccountRecord {
+            AccountRecord(id: "work", label: "Work", provider: .claude, hostId: host, configDir: config, readiness: .ready)
+        }
+        let a = account(first), b = account(second)
+        let visit = UUID()
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), accounts: [a, b],
+                              hosts: [mac(first), mac(second, online: false)])
+        func target(_ row: AccountRecord) -> CompanionAccountTarget? {
+            CompanionAccountTarget(row, state: state, visit: visit)
+        }
+        let original = try XCTUnwrap(target(a))
+        XCTAssertTrue(SessionIdentity.same(original.host, first))
+        XCTAssertNil(target(b))
+        XCTAssertNil(target(account(nil)))
+        XCTAssertNil(original.current(in: state, visit: UUID()))
+        state.hosts = [mac(first), mac(second)]
+        XCTAssertTrue(SessionIdentity.same(try XCTUnwrap(target(b)).host, second))
+        state.selectedHostId = second
+        XCTAssertNil(target(a))
+        XCTAssertNil(original.current(in: state, visit: visit))
+        state.selectedHostId = nil
+        state.accounts = [account(first, config: "replacement")]
+        XCTAssertNil(original.current(in: state, visit: visit))
+        state.accounts = [a, a]
+        XCTAssertNil(target(a))
+        state.accounts = [a]
+        state.accounts[0].usage = UsageSnapshot(observedAtSecs: 3)
+        XCTAssertEqual(original.current(in: state, visit: visit)?.usage?.observedAtSecs, 3)
+        state.hosts = [mac(first), mac(first)]
+        XCTAssertNil(target(a))
+        state.hosts = [mac(first)]
+        state.connection = .connected(hasInitialSnapshot: false)
+        XCTAssertNil(target(a))
+        state.connection = .connected(hasInitialSnapshot: true)
+        state.accounts = [account(nil)]
+        XCTAssertNil(target(account(nil)), "An unqualified relay row does not identify its owner.")
+    }
+
+    func testResetRecoveryOnlyOffersTheExpectedUsagePageForTheSameProfile() {
+        func link(_ raw: String, status: String = "manual", provider: ProviderKind = .claude, id: String = "café",
+                  owner: ProviderKind = .claude) -> URL? {
+            let row = AccountRecord(id: "café", label: "Work", provider: owner, hostId: "studio", readiness: .ready)
+            let response = ClaimResetResponse(accountId: id, provider: provider, status: status,
+                                              reason: nil, claimUrl: raw, source: "fixture")
+            return response.usagePage(for: row)
+        }
+        let page = "https://claude.ai/settings/usage"
+        let codex = "https://chatgpt.com/codex/settings/usage"
+        XCTAssertEqual(link(codex, provider: .codex, owner: .codex)?.absoluteString, codex)
+        XCTAssertNil(link(codex, provider: .antigravity, owner: .antigravity))
+        XCTAssertNil(link(page, provider: .unknown("claude"), owner: .unknown("claude")))
+        XCTAssertNil(link(page, provider: .codex, owner: .codex))
+        XCTAssertEqual(link(page)?.absoluteString, page)
+        XCTAssertEqual(link(page + "/")?.absoluteString, page)
+        XCTAssertNil(link(page, status: "submitted"))
+        XCTAssertNil(link(page, status: "restored"))
+        XCTAssertNil(link(page, provider: .codex))
+        XCTAssertNil(link(page, id: "cafe\u{301}"))
+        for raw in ["vapor://workspace/page", "file:///tmp/usage", "http://claude.ai/settings/usage",
+                    "https://claude.ai@other.test/settings/usage", "https://other.test@claude.ai/settings/usage",
+                    "https://claude.ai:8443/settings/usage", "https://claude.ai.example.test/settings/usage",
+                    "https://claude.ai./settings/usage", "https://claude.ai/%73ettings/usage", page + "#section",
+                    page + "?next=elsewhere", page + "\n", "https://chatgpt.com/codex/settings/usage"] {
+            XCTAssertNil(link(raw))
+        }
+    }
+
+    // spec[verify ui.empty.next-action]
+    func testSessionCacheDatesOnlyWholeListsAndKeepsFallbackSeparateFromTheSocket() throws {
+        var saves = CompanionSessionSaves(), feed = SurfaceFeed(), state = PoolState()
+        func receive(_ raw: String) throws -> UInt64? {
+            let frame = try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8))
+            let update = feed.apply(frame, state: &state, now: frame.sequence)
+            return saves.confirmedAt(for: frame.change, update: update, now: frame.sequence)
+        }
+        XCTAssertNil(try receive(#"{"kind":"connecting","sequence":1}"#))
+        XCTAssertEqual(try receive(#"{"kind":"http","resource":"tasks","sequence":2,"started_sequence":1,"status":200,"body":[]}"#), 2)
+        XCTAssertEqual(try receive(#"{"kind":"http","resource":"hosts","sequence":3,"started_sequence":1,"status":200,"body":[]}"#), 2)
+        XCTAssertNil(try receive(#"{"kind":"connected","sequence":4}"#))
+        XCTAssertTrue(saves.receivedTasks, "Connecting must not let a delayed disk read overwrite the fallback list.")
+        XCTAssertNil(try receive(#"{"kind":"http","resource":"hosts","sequence":5,"started_sequence":4,"status":200,"body":[]}"#))
+        XCTAssertNil(try receive(#"{"kind":"event","sequence":6,"body":{"type":"task_removed","task_id":"a"}}"#))
+        XCTAssertEqual(try receive(#"{"kind":"http","resource":"tasks","sequence":7,"started_sequence":4,"status":200,"body":[]}"#), 7)
+        XCTAssertEqual(try receive(#"{"kind":"http","resource":"projects","sequence":8,"started_sequence":4,"status":200,"body":[]}"#), 7)
+        XCTAssertEqual(try receive(#"{"kind":"event","sequence":9,"body":{"type":"task_removed","task_id":"b"}}"#), 7)
+        XCTAssertNil(try receive(#"{"kind":"reconnecting","sequence":10,"attempt":1,"delay_ms":100}"#))
+        XCTAssertNil(try receive(#"{"kind":"http","resource":"hosts","sequence":11,"started_sequence":10,"status":200,"body":[]}"#))
+        XCTAssertEqual(try receive(#"{"kind":"http","resource":"tasks","sequence":12,"started_sequence":10,"status":200,"body":[]}"#), 12)
+    }
+
+    func testSessionCacheWaitsForAWholeListAfterAnEventGap() {
+        var saves = CompanionSessionSaves()
+        var event = SurfaceUpdate()
+        event.confirmedTasks = true
+        let removal = SurfaceFrame.Change.event(.taskRemoved(taskId: "one"), host: "studio")
+        XCTAssertNil(saves.confirmedAt(for: removal, update: event, now: 1))
+        XCTAssertTrue(saves.receivedTasks)
+        var list = event
+        list.loadedSessionList = true
+        XCTAssertEqual(saves.confirmedAt(for: .tasks([]), update: list, now: 2), 2)
+        var gap = SurfaceUpdate()
+        gap.needsBaseline = true
+        XCTAssertNil(saves.confirmedAt(for: .ignored, update: gap, now: 3))
+        XCTAssertNil(saves.confirmedAt(for: removal, update: event, now: 4))
+        XCTAssertEqual(saves.confirmedAt(for: .tasks([]), update: list, now: 5), 5)
     }
 
     // MARK: Companion copy and update policy

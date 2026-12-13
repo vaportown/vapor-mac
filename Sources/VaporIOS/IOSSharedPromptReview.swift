@@ -14,7 +14,7 @@ struct IOSSharedPromptReview: View {
     @State private var itemID: UUID?
     @State private var item: PromptShareInbox.Item?
     @State private var message: String?
-    @State private var confirmDiscard = false
+    @State private var pendingDiscard: UUID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -39,21 +39,25 @@ struct IOSSharedPromptReview: View {
                         Text(message).font(IOSType.meta)
                         Button("Try again", action: refresh).buttonStyle(.ios(.secondary))
                     }
-                    if itemID != nil, itemID != draft.appliedShareID {
-                        Button("Discard shared item") { confirmDiscard = true }.buttonStyle(.ios(.secondary))
+                    if let itemID, itemID != draft.appliedShareID {
+                        Button("Discard shared item") { pendingDiscard = itemID }.buttonStyle(.ios(.secondary))
                     }
                 }
             }
         }
         .onAppear(perform: refresh)
         .onChange(of: phase) { _, value in if value == .active { refresh() } }
-        .confirmationDialog("Discard this shared item from this device?", isPresented: $confirmDiscard) {
-            Button("Discard shared item", role: .destructive, action: discard)
+        .confirmationDialog("Discard this shared item from this device?", isPresented: Binding(
+            get: { pendingDiscard != nil },
+            set: { if !$0 { pendingDiscard = nil } }
+        ), presenting: pendingDiscard) { id in
+            Button("Discard shared item", role: .destructive) { discard(id) }
             Button("Cancel", role: .cancel) {}
         }
     }
 
     private func refresh() {
+        pendingDiscard = nil
         itemID = nil
         item = nil
         message = nil
@@ -72,11 +76,10 @@ struct IOSSharedPromptReview: View {
         } catch { message = "The transfer is unfinished. Your selection stays on this device. Try adding it again." }
     }
 
-    private func discard() {
-        guard store.currentDraft === draft, let scope = draft.shareDestination, let itemID,
-              itemID != draft.appliedShareID else { return }
+    private func discard(_ id: UUID) {
+        guard store.currentDraft === draft, itemID == id else { return }
         do {
-            try inbox.discard(itemID, for: scope)
+            try PromptShareTransfer.discard(id, from: inbox, draft: draft)
             refresh()
         } catch { message = "This item could not be removed. Try again." }
     }

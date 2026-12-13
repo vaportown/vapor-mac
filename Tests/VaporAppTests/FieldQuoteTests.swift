@@ -17,6 +17,118 @@ final class FieldQuoteTests: XCTestCase {
         ForumPost(id: "p", threadId: "t", project: "books", authorLabel: "Reader", bodyMd: body, createdAt: 1)
     }
 
+    func testInterruptedQuoteRequiresTheSameBindingAndFreshPassageReceipt() async throws {
+        let held = FieldQuoteRecovery()
+        var draft = FieldQuoteDraft()
+        draft.selected = (body as NSString).range(of: "café", options: .backwards)
+        draft.comment = "cafe\u{301}"
+        let source = try XCTUnwrap(FieldQuoteSource(post: post(), subject: subject))
+        func owner(account: String = "café", native: String = "first") -> FieldQuoteRecord {
+            var row = TaskRecord(id: "reading", prompt: "", title: "", provider: .codex, cwd: "", project: "books",
+                                 rexSession: "", accountId: account, sessionId: "wrapper", state: .working,
+                                 headline: "", createdAtSecs: 1, updatedAtSecs: 1, hostId: "desk")
+            row.facets["vapor.native_session"] = .object(["id": .string(native)])
+            return .session(row)
+        }
+        func access(_ receipt: String, generation: UInt64 = 1, retry: Bool = true) -> FieldQuoteAccess {
+            FieldQuoteAccess(host: "desk", generation: generation, interrupted: { retry }) { operation, _ in
+                XCTAssertEqual(operation, .prepare)
+                return Data("{\"source_revision\":\"\(receipt)\"}".utf8)
+            }
+        }
+        let live = access(revision)
+        func pause(_ route: FieldQuoteAccess) {
+            held.hold(draft, source: source, revision: revision, subject: subject, record: owner(), access: route)
+        }
+        pause(access(revision, retry: false))
+        XCTAssertTrue(held.markers.isEmpty)
+        pause(live)
+        XCTAssertEqual(held.markers, draft.markers)
+        let old = try XCTUnwrap(held.begin(subject, record: owner(), access: live))
+        let visit = try XCTUnwrap(held.begin(subject, record: owner(), access: live))
+        XCTAssertEqual(visit.thread, post().threadId)
+        let late = await held.resume(old, post: post(), access: live)
+        XCTAssertNil(late)
+        XCTAssertEqual(held.markers, draft.markers)
+        let resumed = await held.resume(visit, post: post(), access: live)
+        let copy = try XCTUnwrap(resumed)
+        XCTAssertEqual(copy.draft.id, draft.id)
+        XCTAssertEqual(copy.draft.selected, draft.selected)
+        XCTAssertTrue(SessionIdentity.same(copy.draft.comment, draft.comment))
+        XCTAssertTrue(held.markers.isEmpty)
+        let replay = await held.resume(visit, post: post(), access: live)
+        XCTAssertNil(replay)
+
+        for other in [owner(account: "cafe\u{301}"), owner(native: "second")] {
+            pause(live)
+            XCTAssertNil(held.begin(subject, record: other, access: live))
+            XCTAssertTrue(held.markers.isEmpty)
+        }
+        pause(live)
+        XCTAssertNil(held.begin(subject, record: owner(), access: access(revision, generation: 2)))
+        XCTAssertTrue(held.markers.isEmpty)
+        for denied in [access(String(repeating: "2", count: 32)), access("malformed")] {
+            pause(live)
+            let ticket = try XCTUnwrap(held.begin(subject, record: owner(), access: denied))
+            let rejected = await held.resume(ticket, post: post(), access: denied)
+            XCTAssertNil(rejected)
+            XCTAssertTrue(held.markers.isEmpty)
+        }
+        pause(live)
+        let original = try XCTUnwrap(held.begin(subject, record: owner(), access: live))
+        let changed = ForumPost(id: "p", threadId: "t", project: "books", authorLabel: "Reader", bodyMd: "replacement", createdAt: 1)
+        let stale = await held.resume(original, post: changed, access: live)
+        XCTAssertNil(stale)
+        XCTAssertTrue(held.markers.isEmpty)
+    }
+
+    func testInterruptedQuoteDisarmsWhenTheMissionOrPostDisappears() throws {
+        let mission = FieldSubject(kind: .mission, id: "brief", host: "desk", project: "books")
+        let source = try XCTUnwrap(FieldQuoteSource(post: post(), subject: mission))
+        let live = FieldQuoteAccess(host: "desk", interrupted: { true }) { _, _ in XCTFail("Unexpected write"); return Data() }
+        var draft = FieldQuoteDraft()
+        draft.comment = "unsent"
+        let held = FieldQuoteRecovery()
+        held.hold(draft, source: source, revision: revision, subject: mission, record: .mission(3), access: live)
+        XCTAssertNil(held.begin(mission, record: .mission(4), access: live))
+        XCTAssertTrue(held.markers.isEmpty)
+        held.hold(draft, source: source, revision: revision, subject: mission, record: .mission(3), access: live)
+        let ticket = try XCTUnwrap(held.begin(mission, record: .mission(3), access: live))
+        held.reconcile(ticket, posts: [])
+        XCTAssertTrue(held.markers.isEmpty)
+    }
+
+    func testAnOlderSourceCheckCannotConsumeANewerComment() async throws {
+        let held = FieldQuoteRecovery()
+        let record = FieldQuoteRecord.mission(3)
+        let mission = FieldSubject(kind: .mission, id: "brief", host: "desk", project: "books")
+        let source = try XCTUnwrap(FieldQuoteSource(post: post(), subject: mission))
+        let receipt = revision
+        let live = FieldQuoteAccess(host: "desk", interrupted: { true }) { operation, _ in
+            XCTAssertEqual(operation, .prepare)
+            return Data("{\"source_revision\":\"\(receipt)\"}".utf8)
+        }
+        var before = FieldQuoteDraft()
+        before.comment = "first edit"
+        held.hold(before, source: source, revision: receipt, subject: mission, record: record, access: live)
+        let ticket = try XCTUnwrap(held.begin(mission, record: record, access: live))
+        before.comment = "next edit"
+        let after = before
+        let interrupted = FieldQuoteAccess(host: "desk") { operation, request in
+            await MainActor.run {
+                held.discard()
+                held.hold(after, source: source, revision: receipt, subject: mission, record: record, access: live)
+            }
+            return try await live.run(operation, request)
+        }
+        let late = await held.resume(ticket, post: post(), access: interrupted)
+        XCTAssertNil(late)
+        XCTAssertEqual(held.markers, after.markers)
+        let current = try XCTUnwrap(held.begin(mission, record: record, access: live))
+        let copy = await held.resume(current, post: post(), access: live)
+        XCTAssertEqual(copy?.draft.comment, after.comment)
+    }
+
     func testSelectionUsesTheDisplayedOccurrenceAndSourceReceipt() throws {
         let source = try XCTUnwrap(FieldQuoteSource(post: post(), subject: subject))
         let range = (body as NSString).range(of: "café", options: .backwards)

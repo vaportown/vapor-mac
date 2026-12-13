@@ -34,7 +34,7 @@ struct OnboardingSignInView: View {
                         .font(VaporFont.bold(28))
                         .foregroundStyle(VaporTheme.ink)
 
-                    Text("The iPhone companion to Vapor on your Mac. Follow your coding sessions, start new ones on your Mac, and get quota alerts.")
+                    Text("Start and follow sessions on your Mac and get quota alerts.")
                         .font(IOSType.body)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)
@@ -42,14 +42,12 @@ struct OnboardingSignInView: View {
                 }
 
                 if !store.isSigningIn {
-                    // App Review and first-time readers: this app needs Vapor set up on a Mac first.
-                    IOSGroup(title: "Set up on your Mac first") {
-                        setupStep(1, "Install Vapor on your Mac from vapor.town and sign in there.")
-                        IOSRowDivider()
-                        setupStep(2, "Sign in here with the same vapor.town account. Your Mac's sessions appear on this iPhone.")
-                    }
-                    .padding(.horizontal, 24)
-                    .accessibilityIdentifier("ios.onboarding.setup")
+                    Text("Install Vapor on your Mac from vapor.town first.")
+                        .font(IOSType.body)
+                        .foregroundStyle(VaporTheme.ink)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 24)
+                        .accessibilityIdentifier("ios.onboarding.setup")
                 }
 
                 if store.isSigningIn, let auth = store.deviceAuth {
@@ -115,6 +113,11 @@ struct OnboardingSignInView: View {
                         .buttonStyle(IOSButtonStyle(variant: .primary, fill: true))
                         .disabled(store.isSigningIn)
                         .padding(.horizontal, 24)
+                        Text(CompanionStorePolicy.signInFooter)
+                            .font(IOSType.meta)
+                            .foregroundStyle(VaporTheme.inkMuted)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
                         IOSAccountPortalLink(store: store, inSettings: false)
                     }
                 }
@@ -128,15 +131,6 @@ struct OnboardingSignInView: View {
                 }
 
                 Spacer()
-
-                VStack(spacing: 6) {
-                    Text(CompanionStorePolicy.signInFooter)
-                        .font(IOSType.meta)
-                        .foregroundStyle(VaporTheme.inkMuted)
-                        .multilineTextAlignment(.center)
-                }
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
             }
         }
         .sheet(isPresented: Binding(
@@ -166,22 +160,4 @@ private struct SafariSheetView: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
-}
-
-extension OnboardingSignInView {
-    fileprivate func setupStep(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text("\(number)")
-                .font(IOSType.bodyBold)
-                .foregroundStyle(VaporTheme.accent)
-                .frame(width: 16, alignment: .leading)
-            Text(text)
-                .font(IOSType.meta)
-                .foregroundStyle(VaporTheme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-    }
 }

@@ -3,8 +3,10 @@
 # SPDX-License-Identifier: FSL-1.1-MIT
 
 """Verify that every non-system dependency reachable from the Mac executable ships in its app."""
+import os
 from pathlib import Path
 import plistlib
+import re
 import subprocess
 import sys
 
@@ -31,15 +33,35 @@ def commands(binary, arch):
             yield kind, value.rsplit(" (offset ", 1)[0]
 
 
+def pdf_hashes(renderer):
+    if renderer.is_symlink() or not renderer.is_file() or not os.access(renderer, os.X_OK):
+        raise ValueError("Expected a regular VaporPDFRenderer executable")
+    hashes = []
+    for arch in subprocess.check_output(["lipo", "-archs", renderer], text=True).split():
+        listing = subprocess.check_output(["codesign", "--display", "--verbose=4", "--arch", arch, renderer],
+                                          stderr=subprocess.STDOUT, text=True)
+        found = re.findall(r"^CDHash=([a-f0-9]{40})$", listing, re.MULTILINE)
+        if len(found) != 1:
+            raise ValueError(f"Missing VaporPDFRenderer code identity for {arch}")
+        hashes.extend(found)
+    if not hashes:
+        raise ValueError("Missing VaporPDFRenderer architecture")
+    return " ".join(hashes)
+
+
 def verify(app):
     app = Path(app).resolve(strict=True)
     with (app / "Contents/Info.plist").open("rb") as f:
-        name = plistlib.load(f)["CFBundleExecutable"]
+        info = plistlib.load(f)
+    name = info["CFBundleExecutable"]
     if not name or Path(name).name != name:
         raise ValueError("Invalid bundle executable name")
     executable = (app / "Contents/MacOS" / name).resolve(strict=True)
     if not executable.is_relative_to(app):
         raise ValueError("Main executable escapes its bundle")
+    renderer = executable.with_name("VaporPDFRenderer")
+    if info.get("VaporPDFRendererHashes") != pdf_hashes(renderer):
+        raise ValueError("VaporPDFRenderer code identity differs from the parent Info.plist")
     arches = subprocess.check_output(["lipo", "-archs", executable], text=True).split()
     if not arches:
         raise ValueError("Missing Mach-O executable architecture")
@@ -51,7 +73,7 @@ def verify(app):
         return resolved
 
     for arch in arches:
-        pending, seen = [(executable, ())], set()
+        pending, seen = [(executable, ()), (renderer, ())], set()
         while pending:
             binary, inherited = pending.pop()
             if binary in seen:
@@ -83,4 +105,7 @@ def verify(app):
 
 
 if __name__ == "__main__":
-    verify(sys.argv[1])
+    if len(sys.argv) == 3 and sys.argv[1] == "--pdf-hashes":
+        print(pdf_hashes(Path(sys.argv[2])))
+    else:
+        verify(sys.argv[1])

@@ -7,6 +7,110 @@ import XCTest
 @MainActor
 // The Linux XCTest discovery thunk can send this stateless case to its main-actor tests.
 final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
+    // spec[verify writing.send.draft-only]
+    func testReplacingADocumentRejectsPendingInputAndKeepsTheOriginalDraft() async {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "Previous")
+        draft.edit(attachments: [ComposerAttachment(kind: .file, path: "/tmp/previous.txt")])
+        let previous = draft.body, initial = draft.editorState
+        let editor = UUID(), take = UUID()
+        draft.compositionChanged(editor, active: true)
+        XCTAssertFalse(draft.replaceDocument(text: "Different"))
+        draft.compositionChanged(editor, active: false)
+        draft.beginSpeech(take, at: nil)
+        XCTAssertFalse(draft.replaceDocument(text: "Different"))
+        draft.endSpeech(take)
+        XCTAssertEqual(draft.body, previous)
+        XCTAssertEqual(draft.editorState.documentID, initial.documentID)
+        XCTAssertTrue(draft.replaceDocument(text: "Different"))
+        XCTAssertNotEqual(draft.editorState.documentID, initial.documentID)
+        XCTAssertFalse(draft.restoreEditorState(initial, replacing: draft.editorState))
+        XCTAssertTrue(draft.body.attachments.isEmpty)
+        draft.recoverClearedDraft()
+        XCTAssertEqual(draft.body, previous)
+    }
+
+    func testRecentPromptsNeverReplacesAnUncommittedWord() async {
+        for sent in [false, true] {
+            let draft = CurrentPromptDraft()
+            draft.edit(text: "A previous prompt")
+            if sent {
+                XCTAssertTrue(draft.consume(revision: draft.revision))
+            } else {
+                draft.edit(text: "")
+            }
+            draft.edit(text: "Keep writing")
+            let editor = UUID(), before = draft.revision
+            draft.compositionChanged(editor, active: true)
+            if sent { draft.restoreSubmittedDraft() } else { draft.recoverClearedDraft() }
+            XCTAssertEqual(draft.body.text, "Keep writing")
+            XCTAssertEqual(draft.revision, before)
+            draft.compositionChanged(editor, active: false)
+            if sent { draft.restoreSubmittedDraft() } else { draft.recoverClearedDraft() }
+            XCTAssertEqual(draft.body.text, "A previous prompt")
+            draft.recoverClearedDraft()
+            XCTAssertEqual(draft.body.text, "Keep writing")
+        }
+    }
+
+    func testBrowsingIsReadOnlyAndUsingThePreviewKeepsTheCurrentWriting() async throws {
+        for kind in CurrentPromptDraft.Previous.allCases {
+            let draft = CurrentPromptDraft()
+            let file = ComposerAttachment(kind: .image, path: "/fixture/photo.png", displayName: "photo.png")
+            draft.edit(text: "  next\n\n")
+            draft.edit(attachments: [file])
+            if kind == .unsent {
+                draft.checkpointBeforeReplacement()
+                draft.edit(attachments: [])
+            } else {
+                XCTAssertTrue(draft.consume(revision: draft.revision))
+            }
+            draft.edit(text: "continue 👋")
+            let before = draft.revision
+            let preview = try XCTUnwrap(draft.previous(kind))
+            XCTAssertEqual(draft.revision, before)
+            XCTAssertEqual(draft.body.text, "continue 👋")
+            XCTAssertFalse(CurrentPromptDraft().use(preview))
+            XCTAssertTrue(draft.use(preview))
+            XCTAssertEqual(draft.body.text, "  next\n\n")
+            XCTAssertEqual(draft.body.attachments, [file])
+            XCTAssertEqual(draft.previous(.unsent)?.body.text, "continue 👋")
+            XCTAssertFalse(draft.use(preview))
+            XCTAssertFalse(draft.consume(revision: before))
+        }
+    }
+
+    func testClearingEquivalentSpellingsKeepsTheLastBytesAndFileReference() async throws {
+        let draft = CurrentPromptDraft()
+        let typed = ["é", "e\u{301}"]
+        for text in typed {
+            draft.edit(text: text)
+            draft.edit(text: "")
+            let preview = try XCTUnwrap(draft.previous(.unsent))
+            XCTAssertEqual(Array(preview.body.text.utf8), Array(text.utf8))
+        }
+        for name in typed {
+            let path = "/fixture/" + name
+            draft.edit(attachments: [ComposerAttachment(id: "file", kind: .file, path: path)])
+            draft.edit(attachments: [])
+            let preview = try XCTUnwrap(draft.previous(.unsent))
+            let actual = try XCTUnwrap(preview.body.attachments.first)
+            XCTAssertEqual(Array(actual.path.utf8), Array(path.utf8))
+        }
+    }
+
+    func testHistoryRejectsAChangedPreviewEvenIfTheUnicodeLooksIdentical() async throws {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "é")
+        XCTAssertTrue(draft.consume(revision: draft.revision))
+        let preview = try XCTUnwrap(draft.previous(.submitted))
+        draft.edit(text: "e\u{301}")
+        XCTAssertTrue(draft.consume(revision: draft.revision))
+        draft.edit(text: "work in progress")
+        XCTAssertFalse(draft.use(preview))
+        XCTAssertEqual(draft.body.text, "work in progress")
+    }
+
     func testRelaunchKeepsMarkdownAndReferencesAndEarlierWipes() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

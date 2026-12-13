@@ -248,6 +248,7 @@ private struct SessionSummaryViewport: NSViewRepresentable {
 @MainActor
 final class SessionGridMeasurement {
     static var active: SessionGridMeasurement?
+    var avatarMounts = 0
     var rebinds = 0
     var cellBodies = 0
     var lastEditedBodies = 0
@@ -278,6 +279,18 @@ final class SessionGridBand {
             let rows = (ids.count + columns - 1) / columns
             let used = min(ids.count, columns)
             return CGSize(width: CGFloat(used) * (size.width + gap) - gap, height: CGFloat(rows) * step - gap)
+        }
+
+        /// AppKit uses physical coordinates. The cells start at the
+        /// leading edge, with gaps and unoccupied places left empty.
+        func key(at point: CGPoint, direction: LayoutDirection) -> String? {
+            let width = extent.width
+            for index in ids.indices {
+                var frame = rect(index, origin: .zero)
+                if direction == .rightToLeft { frame.origin.x = width - frame.maxX }
+                if frame.contains(point) { return ids[index] }
+            }
+            return nil
         }
 
         func rect(_ index: Int, origin: CGPoint) -> CGRect {

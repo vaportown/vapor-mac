@@ -325,7 +325,7 @@ struct SettingsView: View {
                 ]
             )
 
-            if store.isSignedInToCloud {
+            if store.isSignedInToCloud, !store.isSigningInToCloud {
                 VStack(alignment: .leading, spacing: 8) {
                     if store.isLinkingCloudHost {
                         Text("Connecting this Mac…")
@@ -360,38 +360,6 @@ struct SettingsView: View {
                         .buttonStyle(VaporActionButtonStyle(variant: .destructive, compact: true))
                         .accessibilityIdentifier("vapor.settings.cloud.signOut")
                     }
-                }
-            } else if store.isSigningInToCloud, let auth = store.cloudAuthSession {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Approve in browser with code:")
-                        .font(VaporFont.regular(12))
-                        .foregroundStyle(VaporTheme.inkMuted)
-
-                    HStack(spacing: 10) {
-                        Text(auth.userCode)
-                            .font(VaporFont.bold(15))
-                            .foregroundStyle(VaporTheme.ink)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(
-                                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                    .fill(VaporTheme.calloutBg)
-                            )
-
-                        Button("Cancel") {
-                            store.cancelCloudSignIn()
-                        }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    }
-                }
-            } else {
-                HStack(spacing: 8) {
-                    Button("Sign in to vapor.town") {
-                        Task { await store.startCloudSignIn() }
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                    .disabled(store.isSigningInToCloud)
-                    .accessibilityIdentifier("vapor.settings.cloud.signIn")
                 }
             }
         }

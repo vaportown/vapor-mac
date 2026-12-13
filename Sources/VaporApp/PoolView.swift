@@ -218,13 +218,13 @@ struct PoolView: View {
 
     @ViewBuilder
     private var content: some View {
-        if !isConnected {
-            DaemonRecoveryView(store: store)
-        } else if store.browsingPromptHistory {
+        if store.browsingPromptHistory {
             VaporSmoothScrollView {
                 ComposerHistoryHostView(store: store, menus: overlayCoordinator, close: { store.browsingPromptHistory = false })
                     .padding(.horizontal, VaporTheme.horizontalMargin).padding(.vertical, 10)
             }
+        } else if !isConnected {
+            DaemonRecoveryView(store: store)
         } else {
             homeContent
         }
@@ -237,9 +237,8 @@ struct PoolView: View {
 
         return VaporSmoothScrollView(controller: homeScrollController) {
             VStack(alignment: .leading, spacing: 0) {
-                if store.state.hosts.count > 1 {
-                    hostFilterBar
-                }
+                let filter = MacHostFilter(store.state)
+                if filter.showsFilter { hostFilterBar(filter) }
                 // A new Mac's first steps: the service, Rex, then a harness.
                 SetupSection(store: store)
                 if let forms = store.notificationForms {
@@ -289,22 +288,14 @@ struct PoolView: View {
 
     // MARK: - Compact Swiss-Grid Account Row
 
-    private var hostFilterBar: some View {
-        let selected = store.state.hosts.first { $0.hostId == store.state.selectedHostId }
-        return HStack {
+    private func hostFilterBar(_ filter: MacHostFilter) -> some View {
+        HStack {
             VaporMenuTrigger(id: "hosts", coordinator: overlayCoordinator, minWidth: 180, maxWidth: 280,
-                             alignment: .leading, accessibilityId: "vapor.hosts.select", items: {
-                [VaporMenuItem(id: "hosts.all", title: "All Macs", isSelected: store.state.selectedHostId == nil,
-                              action: { store.onNavigate?(.host(nil)) })] + store.state.hosts.map { host in
-                    VaporMenuItem(id: "hosts.\(host.hostId)", title: host.name,
-                                  dotColor: host.online ? VaporTheme.ok : VaporTheme.inactiveInk,
-                                  isSelected: store.state.selectedHostId == host.hostId,
-                                  action: { store.onNavigate?(.host(host.hostId)) })
-                }
-            }) { _, _ in
+                             alignment: .leading, accessibilityId: "vapor.hosts.select",
+                             items: { filter.items(in: store) }) { _, _ in
                 HStack(spacing: 6) {
                     Image(systemName: "desktopcomputer")
-                    Text(selected?.name ?? "All Macs")
+                    Text(filter.title)
                         .lineLimit(1)
                     VaporGlyphIcon(glyph: .chevronDown, size: 10)
                         .foregroundStyle(VaporTheme.inkMuted)
@@ -314,12 +305,21 @@ struct PoolView: View {
                 .padding(.vertical, 7)
                 .contentShape(Rectangle())
             }
+            .disabled(!filter.canChange)
+            .accessibilityLabel("Filter by Mac")
+            .accessibilityValue(filter.title)
             Spacer(minLength: 8)
-            Text("\(store.state.hosts.filter(\.online).count) online")
+            Text(filter.status)
                 .font(VaporFont.regular(11.5))
                 .foregroundStyle(VaporTheme.inkMuted)
         }
         .padding(.horizontal, VaporTheme.horizontalMargin)
+        .onChange(of: filter) { _, _ in closeHostMenu() }
+        .onDisappear { closeHostMenu() }
+    }
+
+    private func closeHostMenu() {
+        if overlayCoordinator.activeMenu?.id == "hosts" { overlayCoordinator.dismiss() }
     }
 
     private func glyphForNotice(_ tone: VaporNoticeTone) -> VaporGlyph {
@@ -360,11 +360,10 @@ struct PoolView: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if let onDismiss {
-                        Button(action: onDismiss) {
-                            VaporGlyphIcon(glyph: .close, size: 11)
-                                .foregroundStyle(VaporTheme.inkMuted)
-                        }
-                        .buttonStyle(.plain)
+                        // spec[impl ui.button.icon]
+                        VaporActionLabel(.dismiss, at: .compactToolbar, target: "notice")
+                            .toolButton(side: 22, iconSize: 11, perform: onDismiss)
+                            .accessibilityIdentifier("vapor.notice.dismiss")
                     }
                 }
 

@@ -5,7 +5,7 @@ import AppKit
 import Foundation
 import SwiftUI
 import XCTest
-import VaporMacCore
+@testable import VaporMacCore
 import VaporUI
 @testable import VaporApp
 
@@ -179,7 +179,9 @@ final class QueuedDispatchTests: XCTestCase {
         XCTAssertEqual(store.selectedProvider, .codex)
         XCTAssertEqual(store.composerAttachments, [file])
         store.currentDraft.compositionChanged(editor, active: false)
+        let document = store.currentDraft.editorState.documentID
         SessionActions.dispatchAgain(task, store: store, model: model)
+        XCTAssertNotEqual(store.currentDraft.editorState.documentID, document)
         XCTAssertEqual(store.selectedProvider, .antigravity)
         XCTAssertEqual(store.dispatchPrompt, prompt)
         XCTAssertTrue(store.composerAttachments.isEmpty)
@@ -231,6 +233,63 @@ final class QueuedDispatchTests: XCTestCase {
     }
 
     @MainActor
+    // spec[verify ui.action.check-before-repeat]
+    func testRepeatNeedsTheExactFailedDraftAndOneCurrentOnlineMac() async {
+        let (store, session) = makeStore(succeeds: false)
+        defer { session.invalidateAndCancel() }
+        let mode = store.connectionMode
+        let id = "caf\u{e9}", other = "cafe\u{301}"
+        func host(_ id: String, _ name: String, online: Bool = true) -> HostSummary {
+            HostSummary(hostId: id, name: name, online: online, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        }
+        func failed(_ host: String, _ text: String) -> PendingDispatch {
+            PendingDispatch(id: "dispatch-retry", prompt: text, composerText: text, project: nil, provider: nil,
+                            hostId: host, connection: mode.connectionKey, createdAtSecs: 10, phase: .failed("No reply", .timedOut))
+        }
+        let failedRow = failed(id, id)
+        store.pendingDispatches.enqueue(failedRow)
+        let original = store.dispatchPrompt
+        let studio = host(id, "Studio"), second = host(other, "Second")
+        let connected = ConnectionState.connected(hasInitialSnapshot: true)
+        let states = [
+            PoolState(connection: connected, hosts: [second]),
+            PoolState(connection: connected, hosts: [studio, studio]),
+            PoolState(connection: connected, hosts: [host(id, "Studio", online: false), second]),
+            PoolState(connection: connected, hosts: []),
+            PoolState(connection: .reconnecting(attempt: 1, nextRetrySecs: 1), hosts: [studio]),
+            PoolState(connection: connected, hosts: [studio], subscriptionRequired: true),
+        ]
+        for state in states {
+            store.state = state
+            let actions = PendingDispatchActions(failedRow, connection: mode, state: state, canEdit: true)
+            XCTAssertNil(actions.recovery)
+            XCTAssertNil(actions.repeatWarning)
+            XCTAssertEqual(actions.inline, .editDraft)
+            await store.retryDispatch(failedRow)
+            XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
+            XCTAssertEqual(store.visiblePendingDispatches, [failedRow])
+            XCTAssertEqual(store.dispatchPrompt, original)
+        }
+        store.state = PoolState(connection: connected, hosts: [second, studio])
+        store.state.awaitingHosts = true
+        let waiting = PendingDispatchActions(failedRow, connection: mode, state: store.state, canEdit: true)
+        XCTAssertNil(waiting.recovery)
+        await store.retryDispatch(failedRow)
+        store.state.awaitingHosts = false
+        await store.retryDispatch(failed(other, id))
+        await store.retryDispatch(failed(id, other))
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
+        XCTAssertEqual(store.visiblePendingDispatches, [failedRow])
+        let ready = PendingDispatchActions(failedRow, connection: mode, state: store.state, canEdit: true)
+        XCTAssertEqual(ready.destination, "Studio (\(id))")
+        XCTAssertEqual(ready.recovery, .sendAgain)
+        await store.retryDispatch(failedRow)
+        await store.refreshTasksTask?.value
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 1)
+        XCTAssertEqual(store.dispatchPrompt, original)
+    }
+
+    @MainActor
     func testAPromptWithoutARecordedConnectionCannotSendOnTheCurrentOne() async {
         let (store, session) = makeStore(succeeds: true)
         defer { session.invalidateAndCancel() }
@@ -242,6 +301,32 @@ final class QueuedDispatchTests: XCTestCase {
         XCTAssertEqual(store.visiblePendingDispatches, [row])
         store.dismissPendingDispatch(row.id)
         XCTAssertTrue(store.pendingDispatches.isEmpty)
+    }
+
+    // spec[verify ui.action.check-before-repeat]
+    @MainActor
+    func testAcceptedLaunchAfterRelayDenialSettlesTheDraftWithoutRestoringTheSession() async throws {
+        for status in [401, 402, 403] {
+            let (store, session) = makeStore(succeeds: true)
+            defer {
+                QueuedDispatchProtocol.beforeDispatchReply = nil
+                session.invalidateAndCancel()
+            }
+            store.sessionsLoaded = true
+            let denial = try JSONDecoder().decode(SurfaceFrame.self, from: Data(
+                #"{"kind":"http","sequence":1,"status":\#(status),"resource":"events","body":null}"#.utf8))
+            QueuedDispatchProtocol.beforeDispatchReply = { store.receive(denial) }
+
+            await store.dispatchAndWaitForRefresh()
+
+            XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 1)
+            XCTAssertTrue(store.pendingDispatches.isEmpty, "An accepted prompt must never offer Retry.")
+            XCTAssertTrue(store.dispatchPrompt.isEmpty)
+            XCTAssertFalse(store.sessionsLoaded)
+            XCTAssertTrue(store.state.tasks.isEmpty, "A late launch reply republished a session after \(status).")
+            XCTAssertNil(store.lastDispatch)
+            XCTAssertNil(store.refreshTasksTask)
+        }
     }
 
     // spec[verify ui.action.check-before-repeat]
@@ -583,6 +668,22 @@ final class QueuedDispatchTests: XCTestCase {
 
     // spec[verify writing.send.draft-only]
     @MainActor
+    func testRelayDenialDuringSaveLeavesTheOriginalPromptInPlace() async throws {
+        let (store, session) = makeStore(succeeds: true)
+        defer { session.invalidateAndCancel() }
+        let original = store.dispatchPrompt
+        let save = store.enqueueForSending(menuRow(store, host: "host_this_mac"))
+        store.receive(try JSONDecoder().decode(SurfaceFrame.self, from: Data(
+            #"{"kind":"http","sequence":1,"status":402,"resource":"events","body":null}"#.utf8)))
+        let saved = await store.finishSaving(save)
+        XCTAssertNil(saved)
+        XCTAssertEqual(store.dispatchPrompt, original)
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
+    }
+
+    // spec[verify writing.send.draft-only]
+    @MainActor
     func testSavingLeavesEveryNewProviderChoiceInPlace() async {
         for provider: ProviderKind in [.codex, .claude] {
             let (store, session) = makeStore(succeeds: false)
@@ -677,6 +778,7 @@ final class QueuedDispatchTests: XCTestCase {
         let mode = RelayConnectionMode.cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture-token")
         let store = PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845",
             "VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false, connectionModeOverride: mode, pendingDispatchesURL: file)
+        store.state.connection = .connected(hasInitialSnapshot: true)
         store.state.hosts = [HostSummary(hostId: "host_this_mac", name: "This Mac", online: true,
                                          lastSeenSecs: 1, projectCount: 0, activeTasks: 0)]
         store.dispatchPrompt = "fix the flaky test"

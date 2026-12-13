@@ -229,6 +229,43 @@ final class RexSetupTests: XCTestCase {
         XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
     }
 
+    // spec[verify ui.button.effect]
+    @MainActor
+    func testWelcomePermissionActionsHaveRoomForTheirLabels() throws {
+        let (store, session) = makeStore(rex: nil)
+        defer { session.invalidateAndCancel() }
+        let model = OnboardingModel()
+        model.page = .permissions
+        let fixtures: [[PermissionKind: PermissionStatus]] = [
+            [.automation: .granted, .notifications: .notDetermined, .microphone: .denied, .loginItem: .needsApproval],
+            [:],
+            [.automation: .denied, .notifications: .denied, .microphone: .denied, .loginItem: .needsApproval],
+        ]
+        for fixture in fixtures {
+            let permissions = PermissionCenter()
+            permissions.freeze(fixture)
+            let view = OnboardingView(store: store, model: model, permissions: permissions, onFinish: {})
+            let window = mount(view, width: 640)
+            defer { withExtendedLifetime(window) {} }
+            window.setContentSize(NSSize(width: 640, height: 520))
+            let root = try XCTUnwrap(window.contentView)
+            root.layoutSubtreeIfNeeded()
+            let footer = try XCTUnwrap(element(root, "vapor.onboarding.continue")?.accessibilityFrame?())
+            var found = 0
+            _ = findElement(root) { item in
+                guard item.accessibilityRole?() == .button, let label = item.accessibilityLabel?(),
+                      label == "Allow" || label == "Open Settings" else { return false }
+                found += 1
+                let frame = item.accessibilityFrame?() ?? .zero
+                XCTAssertGreaterThanOrEqual(frame.height, 18, label)
+                XCTAssertGreaterThan(frame.minY, footer.maxY, label)
+                XCTAssertLessThanOrEqual(frame.maxX, window.frame.maxX, label)
+                return false
+            }
+            XCTAssertEqual(found, PermissionKind.allCases.filter { permissions.status($0).actionLabel != nil }.count)
+        }
+    }
+
     @MainActor
     func testWelcomeReviewOpensTheExistingHarnessListWithoutStartingAnyWork() throws {
         let (store, session) = makeStore(rex: URL(fileURLWithPath: "/Applications/Rex.app"))
@@ -314,6 +351,43 @@ final class RexSetupTests: XCTestCase {
         layout()
         XCTAssertNotNil(element(host, "vapor.account.row.fixture"))
         XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+    }
+
+    // spec[verify ui.button.icon]
+    @MainActor
+    func testMenuBarBrowserButtonsAndNoticeDismissalNameTheirTargets() throws {
+        let tabs = [
+            BrowserTab(tabId: "a", profile: "work", url: "https://example.test/notes", title: "Notes", epoch: 1),
+            BrowserTab(tabId: "b", profile: "home", url: "https://example.test/notes", title: "Notes", epoch: 1),
+            BrowserTab(tabId: "c", profile: "", url: "https://www.example.test/check", title: " ", epoch: 1),
+        ]
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, page: .pool, tasks: [], browserTabs: tabs)
+        func button(_ root: NSView, _ id: String, _ label: String) throws -> AnyObject {
+            let item = try XCTUnwrap(element(root, id), id)
+            XCTAssertEqual(item.accessibilityRole?(), .button)
+            XCTAssertEqual(item.accessibilityLabel?(), label)
+            let frame = try XCTUnwrap(item.accessibilityFrame?())
+            XCTAssertGreaterThanOrEqual(frame.width, 20)
+            XCTAssertGreaterThanOrEqual(frame.height, 20)
+            return item
+        }
+        let browser = mount(BrowserSection(store: store), width: VaporTheme.panelWidth)
+        defer { withExtendedLifetime(browser) {} }
+        let root = try XCTUnwrap(browser.contentView)
+        _ = try button(root, "vapor.browser.closeTab.a", "Close tab Notes in work")
+        _ = try button(root, "vapor.browser.closeTab.b", "Close tab Notes in home")
+        _ = try button(root, "vapor.browser.closeTab.c", "Close tab example.test")
+        store.browserStatus = .notInstalled
+        root.layoutSubtreeIfNeeded()
+        _ = try button(root, "vapor.browser.copyInstall", "Copy install command")
+
+        store.showNotice(VaporNotice(tone: .warning, message: "Tab closed.",
+                                    primaryAction: VaporNoticeAction(label: "Retry") { XCTFail("Unexpected retry") }))
+        let panel = mount(SnapshotRenderer.makeRoot(store: store), width: VaporTheme.panelWidth)
+        defer { withExtendedLifetime(panel) {} }
+        let dismiss = try button(XCTUnwrap(panel.contentView), "vapor.notice.dismiss", "Dismiss notice")
+        XCTAssertTrue(dismiss.accessibilityPerformPress?() == true)
+        XCTAssertNil(store.notice)
     }
 
     @MainActor
@@ -528,6 +602,68 @@ extension RexSetupTests {
             XCTAssertTrue(keep.accessibilityPerformPress?() == true)
             XCTAssertNil(model.pendingNavigation)
             XCTAssertTrue(model.showsMissions)
+        }
+    }
+
+    // spec[verify ui.empty.next-action] spec[verify identity.local.not-needed]
+    @MainActor
+    func testSettingsKeepsSignInAndApprovalInReachWithoutRepeatingControls() throws {
+        for width in [CGFloat(PaneSplit.minimumPanelWidth), 664] {
+            let (store, session) = makeStore(rex: nil)
+            defer { session.invalidateAndCancel() }
+            store.cloudToken = nil
+            store.state.connection = .connected(hasInitialSnapshot: true)
+            let model = MainWindowModel(defaults: nil)
+            model.showSettings(.general)
+            let view = MainSettingsView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator(),
+                                        canCheckForUpdates: false, onCheckForUpdates: {}, onQuit: {})
+            let window = mount(view, width: width)
+            defer { withExtendedLifetime(window) {} }
+            window.setContentSize(NSSize(width: width, height: 520))
+            let root = try XCTUnwrap(window.contentView)
+            func control(_ id: String) throws -> AnyObject {
+                root.layoutSubtreeIfNeeded()
+                var matches: [AnyObject] = []
+                _ = findElement(root) { item in
+                    if item.accessibilityIdentifier?() == "vapor.settings.cloud." + id { matches.append(item) }
+                    return false
+                }
+                XCTAssertEqual(matches.count, 1, id)
+                let item = try XCTUnwrap(matches.first)
+                let frame = try XCTUnwrap(item.accessibilityFrame?())
+                XCTAssertGreaterThan(frame.height, 0, id)
+                XCTAssertTrue(window.frame.insetBy(dx: -1, dy: -1).contains(frame), id)
+                return item
+            }
+            _ = try control("signIn")
+            _ = try control("upgrade")
+            store.isSigningInToCloud = true
+            _ = try control("cancel")
+            XCTAssertNil(element(root, "vapor.settings.cloud.signIn"))
+            XCTAssertNil(element(root, "vapor.settings.cloud.code"))
+
+            store.cloudAuthSession = DeviceAuthStartResponse(
+                deviceCode: "private-fixture", userCode: "VAPR-1234", verificationUrl: "https://vapor.town/device",
+                expiresAtMs: 2_000_000_000_000, interval: 3
+            )
+            _ = try control("code")
+            XCTAssertTrue(containsText(root, "VAPR-1234"))
+            XCTAssertFalse(containsText(root, "private-fixture"))
+            // Sign in again keeps the old account until the new approval completes.
+            store.cloudToken = "fixture"
+            store.state.subscriptionRequired = true
+            _ = try control("code")
+            XCTAssertNil(element(root, "vapor.settings.cloud.signOut"))
+            model.showSettings(.accounts)
+            _ = try control("code")
+            let cancel = try control("cancel")
+            XCTAssertTrue(cancel.accessibilityPerformPress?() == true)
+            XCTAssertFalse(store.isSigningInToCloud)
+            XCTAssertNil(store.cloudAuthSession)
+            XCTAssertTrue(store.isSignedInToCloud)
+            _ = try control("upgrade")
+            XCTAssertNil(element(root, "vapor.settings.cloud.code"))
+            XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
         }
     }
 

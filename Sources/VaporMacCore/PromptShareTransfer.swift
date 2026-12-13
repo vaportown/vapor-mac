@@ -16,6 +16,13 @@ import Foundation
         return try inbox.next(for: scope)
     }
 
+    /// A Shortcut can put a different item first before the review refreshes.
+    public static func discard(_ id: UUID, from inbox: PromptShareInbox, draft: CurrentPromptDraft) throws {
+        guard let scope = draft.shareDestination else { throw PromptShareInbox.InboxError.unavailable }
+        guard draft.appliedShareID == nil, try inbox.next(for: scope) == id else { return }
+        try inbox.discard(id, for: scope)
+    }
+
     public static func append(_ id: UUID, from inbox: PromptShareInbox, to draft: CurrentPromptDraft) throws {
         guard let scope = draft.shareDestination else { throw PromptShareInbox.InboxError.unavailable }
         let item = try inbox.claim(id, for: scope)

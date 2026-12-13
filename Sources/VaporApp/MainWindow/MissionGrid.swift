@@ -10,12 +10,18 @@ import VaporMacCore
 struct MissionGridKey: Hashable {
     let host: String
     let id: String
+    let subject: String
 
-    var subject: String { "mission/" + id + "@" + host }
+    // Released placements use the readable form. Keep ASCII subjects unchanged
+    // and separate hosts Swift would otherwise treat as one dictionary key.
+    static func placement(_ raw: String) -> String {
+        raw.utf8.allSatisfy { $0 < 128 } ? raw : "mission-utf8/" + Data(raw.utf8).base64EncodedString()
+    }
 
     init(_ mission: VaporMission) {
         host = mission.host
         id = mission.id
+        subject = Self.placement("mission/" + mission.id + "@" + mission.host)
     }
 }
 
@@ -32,30 +38,61 @@ extension VaporMission {
     var gridKey: MissionGridKey { MissionGridKey(self) }
 }
 
+extension PoolStore {
+    var canReadMissions: Bool {
+        isConnected && !state.subscriptionRequired && (!connectionMode.isCloudRelay || state.hasCurrentHosts)
+    }
+
+    /// Keep the interrupted editor's Mac until the next list confirms or withdraws it.
+    var missionHosts: [HostSummary] {
+        guard !state.subscriptionRequired else { return [] }
+        return connectionMode.isCloudRelay && state.hasCurrentHosts ? state.currentMacChoices : state.hosts
+    }
+}
+
 /// One account, endpoint and set of reachable hosts. Host activity timestamps do
 /// not change the scope or make a new request.
 struct MissionGridScope: Hashable {
     let mode: RelayConnectionMode
     let targets: [String?]
+    private let interrupted: Set<Data>
 
     init(mode: RelayConnectionMode, host: String?, hosts: [HostSummary], online: Bool) {
         self.mode = mode
-        guard online else { targets = []; return }
+        guard online else {
+            targets = []
+            interrupted = Set(hosts.compactMap { row in
+                guard row.online, !row.hostId.isEmpty, host == nil || SessionIdentity.same(host, row.hostId) else { return nil }
+                return Data(row.hostId.utf8)
+            })
+            return
+        }
+        interrupted = []
         if mode.isCloudRelay {
-            let live = Set(hosts.filter(\.online).map(\.hostId))
-            targets = host.map { live.contains($0) ? [$0] : [] } ?? live.sorted().map(Optional.some)
+            let live = PoolState.uniqueMacChoices(hosts).filter(\.online).map(\.hostId)
+            targets = host.map { id in live.contains { SessionIdentity.same($0, id) } ? [id] : [] }
+                ?? live.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.map(Optional.some)
         } else {
             targets = [host]
         }
     }
 
-    func includes(_ host: String) -> Bool {
-        targets.contains(host) || (!mode.isCloudRelay && targets.contains(nil))
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.mode == rhs.mode && lhs.interrupted == rhs.interrupted
+            && lhs.targets.elementsEqual(rhs.targets, by: SessionIdentity.same)
     }
 
+    func includes(_ host: String) -> Bool {
+        targets.contains { SessionIdentity.same($0, host) } || (!mode.isCloudRelay && targets.contains(nil))
+    }
+
+    /// An automatic transport retry keeps the selected editor, never a read target.
+    func keepsVisit(_ host: String) -> Bool { includes(host) || interrupted.contains(Data(host.utf8)) }
+
     @MainActor init(_ store: PoolStore) {
-        self.init(mode: store.connectionMode, host: store.state.selectedHostId, hosts: store.state.hosts,
-                  online: store.isConnected && !store.state.subscriptionRequired)
+        self.init(mode: store.connectionMode, host: store.state.selectedHostId,
+                  hosts: store.state.subscriptionRequired ? [] : store.state.hosts,
+                  online: store.canReadMissions)
     }
 }
 
@@ -70,12 +107,12 @@ final class MissionGrid {
     typealias Read = @Sendable (String?, String?) async throws -> MissionPage
     private(set) var scope: MissionGridScope?
     private(set) var rows: [VaporMission] = []
-    private(set) var more: [String: String] = [:]
+    private(set) var more: [Data: String] = [:]
     private(set) var failed = false
     private(set) var busy = false
     private var request = UUID()
     private var marks = MissionGridMarks()
-    private var firstPages: Set<String> = []
+    private var firstPages: Set<Data> = []
     private var observed: [MissionGridKey: Int] = [:]
     private let marksDirectory: URL?
     private var marksFile: URL?
@@ -83,6 +120,18 @@ final class MissionGrid {
     private(set) var dragScope = UUID()
 
     init(marksDirectory: URL? = nil) { self.marksDirectory = marksDirectory }
+
+    static func manager(_ id: String?, on host: String, in tasks: [TaskRecord], local: Bool) -> TaskRecord? {
+        guard let id, !id.isEmpty, !host.isEmpty else { return nil }
+        var found: Int?
+        for i in tasks.indices where tasks[i].id == id {
+            guard tasks[i].id.utf8.elementsEqual(id.utf8),
+                  SessionIdentity.same(tasks[i].hostId, host) || (local && tasks[i].hostId == nil) else { continue }
+            guard found == nil else { return nil }
+            found = i
+        }
+        return found.map { tasks[$0] }
+    }
 
     func isPinned(_ key: MissionGridKey) -> Bool { marks.pinned(key.subject) }
 
@@ -144,14 +193,16 @@ final class MissionGrid {
             more = [:]
         }
         scope = source
-        let queries: [(String?, String?)] = nextPage ? more.keys.sorted().map { ($0, more[$0]) } : source.targets.map { ($0, nil) }
+        let queries: [(String?, String?)] = nextPage
+            ? more.keys.sorted { $0.lexicographicallyPrecedes($1) }.map { (String(decoding: $0, as: UTF8.self), more[$0]) }
+            : source.targets.map { ($0, nil) }
         if !nextPage { more = [:] }
         var hadFailure = nextPage && failed
         failed = false
         busy = true
         defer { if request == id { busy = false } }
         var combined = nextPage ? rows : []
-        var readHosts = Set<String>()
+        var readHosts = Set<Data>()
         var pending = nextPage ? more : [:]
         // Each host owns its cursor. A failed host leaves its peers' results usable.
         for start in stride(from: 0, to: queries.count, by: 4) {
@@ -165,17 +216,21 @@ final class MissionGrid {
             guard !Task.isCancelled, request == id else { return }
             for page in pages {
                 guard let page else { hadFailure = true; continue }
-                readHosts.insert(page.host)
+                let host = Data(page.host.utf8)
+                readHosts.insert(host)
                 combined += page.missions
-                pending[page.host] = page.nextCursor
+                pending[host] = page.nextCursor
             }
         }
         guard !Task.isCancelled, request == id else { return }
         // v1 pages sort by id. A refreshed first page can introduce a new Mission.
         // Rows first seen during pagination or on a newly reachable host form the baseline.
-        let unseen = combined.map(\.gridKey).filter { observed[$0] == nil }.sorted { ($0.host, $0.id) < ($1.host, $1.id) }
-        let newest = unseen.filter { !nextPage && firstPages.contains($0.host) }
-        let later = unseen.filter { nextPage || !firstPages.contains($0.host) }
+        let unseen = combined.map(\.gridKey).filter { observed[$0] == nil }.sorted { left, right in
+            if SessionIdentity.same(left.host, right.host) { return left.id < right.id }
+            return left.host.utf8.lexicographicallyPrecedes(right.host.utf8)
+        }
+        let newest = unseen.filter { !nextPage && firstPages.contains(Data($0.host.utf8)) }
+        let later = unseen.filter { nextPage || !firstPages.contains(Data($0.host.utf8)) }
         let front = (observed.values.min() ?? 0) - newest.count
         let back = (observed.values.max() ?? -1) + 1
         for (index, key) in newest.enumerated() { observed[key] = front + index }

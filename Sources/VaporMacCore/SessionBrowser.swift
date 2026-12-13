@@ -130,10 +130,13 @@ public enum SessionFacts {
         return facts
     }
 
+    public static func hasPrompt(_ task: TaskRecord) -> Bool {
+        task.prompt.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) }
+    }
+
     /// The heading remains selectable when it contains the whole prompt.
     public static func distinctPrompt(_ task: TaskRecord, title: String) -> String? {
-        guard !task.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              !task.prompt.utf8.elementsEqual(title.utf8) else { return nil }
+        guard hasPrompt(task), !task.prompt.utf8.elementsEqual(title.utf8) else { return nil }
         return task.prompt
     }
 

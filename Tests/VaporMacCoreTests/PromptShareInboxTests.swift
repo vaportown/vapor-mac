@@ -51,6 +51,33 @@ final class PromptShareInboxTests: XCTestCase {
 
 #if canImport(CryptoKit)
 extension CurrentPromptDraftTests {
+    func testDiscardConfirmationCannotFollowAReplacementShare() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let url = try XCTUnwrap(URL(string: "https://relay.test"))
+        let draft = CurrentPromptDraft(paired: .cloudRelay(baseURL: url, token: "fixture-one"), root: root)
+        let inbox = PromptShareInbox(root: root.appendingPathComponent("shares"))
+        let scope = try XCTUnwrap(draft.shareDestination)
+        let original = try inbox.stage("From Notes", kind: .text)
+        let confirmed = try XCTUnwrap(PromptShareTransfer.next(in: inbox, draft: draft))
+        XCTAssertEqual(confirmed, original)
+
+        // A Shortcut takes priority when the app returns to the foreground.
+        try inbox.stageContext("From Shortcuts", for: scope)
+        let replacement = try XCTUnwrap(PromptShareTransfer.next(in: inbox, draft: draft))
+        XCTAssertNotEqual(replacement, confirmed)
+        try PromptShareTransfer.discard(confirmed, from: inbox, draft: draft)
+        XCTAssertEqual(try inbox.next(for: scope), replacement)
+        XCTAssertEqual(try inbox.read(original, for: scope).body, "From Notes")
+
+        try PromptShareTransfer.discard(replacement, from: inbox, draft: draft)
+        XCTAssertEqual(try inbox.next(for: scope), original)
+        let claimed = try inbox.claim(original, for: scope)
+        XCTAssertTrue(draft.appendSharedText(claimed.body, id: original))
+        try PromptShareTransfer.discard(original, from: inbox, draft: draft)
+        XCTAssertTrue(try inbox.isClaimed(original, for: scope))
+    }
+
     func testShareReplayAcrossEveryDurableStepPreservesEditsAndAccountCustody() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

@@ -46,8 +46,10 @@ struct BrowserSection: View {
                         } label: {
                             VaporGlyphIcon(glyph: copiedBrowserInstall ? .check : .copy, size: 12)
                         }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .buttonStyle(VaporToolButtonStyle(side: 22))
                         .help("Copy install command")
+                        .accessibilityLabel("Copy install command")
+                        .accessibilityIdentifier("vapor.browser.copyInstall")
                     }
                 }
                 .padding(.horizontal, VaporTheme.horizontalMargin)
@@ -122,6 +124,7 @@ struct BrowserSection: View {
                 }
             }
         }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("vapor.browser.card")
     }
 }
@@ -137,6 +140,7 @@ private struct BrowserTabRowView: View {
         let label = tab.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? tab.displayHost
             : tab.title
+        let target = tab.profile.isEmpty ? label : "\(label) in \(tab.profile)"
 
         HStack(spacing: 8) {
             Button(action: onShow) {
@@ -156,19 +160,14 @@ private struct BrowserTabRowView: View {
             .buttonStyle(.plain)
             .help("Show \(label) in VaporBrowser")
             .disabled(isBusy)
-            .accessibilityLabel("Open browser tab: \(label)")
+            .accessibilityLabel("Open browser tab \(target)")
             .accessibilityIdentifier("vapor.browser.showTab.\(tab.tabId)")
 
-            Button(action: onClose) {
-                VaporGlyphIcon(glyph: .close, size: 12)
-                    .foregroundStyle(isHovered ? VaporTheme.ink : VaporTheme.inkMuted)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Close tab")
-            .disabled(isBusy)
-            .accessibilityIdentifier("vapor.browser.closeTab.\(tab.tabId)")
+            // spec[impl ui.button.icon]
+            VaporActionLabel(.close, at: .compactToolbar, target: "tab \(target)", hint: "Close tab")
+                .toolButton(side: 22, iconSize: 12, perform: onClose)
+                .disabled(isBusy)
+                .accessibilityIdentifier("vapor.browser.closeTab.\(tab.tabId)")
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 2)

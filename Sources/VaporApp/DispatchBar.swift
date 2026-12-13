@@ -21,7 +21,7 @@ struct DispatchBar: View {
 
     static let providers: [ProviderKind] = [.claude, .codex, .antigravity]
     /// The height of every control in the row under the prompt.
-    static let controlHeight: CGFloat = 26
+    static let controlHeight: CGFloat = 28
     private static let promptMarkWidth: CGFloat = 12
     private static let promptGap: CGFloat = 7
     /// Match the first glyph, including TextKit's padding inside the text container.
@@ -31,7 +31,10 @@ struct DispatchBar: View {
     let overlayCoordinator: VaporOverlayCoordinator
     var placeholder: String = "What should the agent do?"
     var style: Style = .flush
-    var expandedHeight: CGFloat?
+    var expanded = false
+    var showingHistory = false
+    var toggleHistory: (() -> Void)?
+    var toggleExpansion: (() -> Void)?
     var onCompose: (() -> Void)?
     @State private var isPromptFocused = false
     /// This bar's composer, so the speech control acts on the prompt beside it.
@@ -40,22 +43,13 @@ struct DispatchBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             surface
-            if Self.canRecoverDraft(store), store.currentDraft.canRestoreSubmitted && store.currentDraft.body.isEmpty {
-                Button("Restore submitted prompt") { store.currentDraft.restoreSubmittedDraft() }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary))
-                    .help("Put the last submitted prompt back in the editor.")
-            }
-            if Self.canRecoverDraft(store), store.currentDraft.hasClearedDraft {
-                VaporActionLabel(.restoreDraft).button { store.currentDraft.recoverClearedDraft() }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary))
-            }
             if store.currentDraft.storageUnavailable {
                 Text("Draft recovery is unavailable. Copy your prompt before leaving.").foregroundStyle(VaporTheme.inkMuted)
             }
         }
             // A short panel shrinks the list below, never this. Squeezed, the attachments
             // draw over the controls.
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize(horizontal: false, vertical: !expanded)
     }
 
     static func canRecoverDraft(_ store: PoolStore) -> Bool {
@@ -74,6 +68,7 @@ struct DispatchBar: View {
         if store.isBusy { return "Wait for the current request to finish." }
         if store.speechInsertion != nil || store.currentDraft.hasUnfinishedSpeech { return "Finish dictation to send this prompt." }
         if store.currentDraft.hasMarkedText { return "Finish editing the current word." }
+        if let problem = store.attachmentSendProblem { return problem }
         guard ComposerPrompt.canSubmit(text: store.dispatchPrompt, attachments: store.composerAttachments) else {
             return "Write a prompt or attach a file."
         }
@@ -90,13 +85,6 @@ struct DispatchBar: View {
         let box = VStack(alignment: .leading, spacing: 8) {
             promptRow
                 .simultaneousGesture(TapGesture().onEnded { onCompose?() })
-            if store.dispatchPrompt.isEmpty && !store.speech.isRecordingOpen {
-                Text(TranscriptActions.recordingHint)
-                    .font(VaporFont.regular(11.5))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, Self.promptTextLeading)
-            }
             if store.speech.phase == .listening, !store.speech.isHold,
                store.speechComposerID == composerID || store.speech.continuesInBackground {
                 let keepsRecording = store.speech.continuesInBackground
@@ -120,11 +108,9 @@ struct DispatchBar: View {
         .padding(.top, 10)
         .padding(.bottom, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The whole box is the prompt: a click on its margin or its mark puts the cursor
-        // in the text.
-        .contentShape(Rectangle())
-        .onTapGesture {
-            store.promptFocusRequest &+= 1
+        // Let the editor and tools handle their own clicks. Only bare margins request focus.
+        .background {
+            Color.clear.contentShape(Rectangle()).onTapGesture { store.promptFocusRequest &+= 1 }
         }
 
         switch style {
@@ -166,12 +152,28 @@ struct DispatchBar: View {
                 onFocusChange: { isPromptFocused = $0 },
                 onSubmit: { submitDispatch() },
                 onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
-                expandedHeight: expandedHeight,
+                expanded: expanded,
+                minimumHeight: 54,
                 trailingInset: VaporTheme.horizontalMargin,
                 beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement,
                 speech: composerSpeech
             )
             .id(ObjectIdentifier(store.currentDraft))
+            .overlay(alignment: .topLeading) {
+                if store.dispatchPrompt.isEmpty, store.composerAttachments.isEmpty,
+                   !store.currentDraft.hasMarkedText, store.speech.phase == .idle {
+                    ViewThatFits(in: .vertical) {
+                        Text(TranscriptActions.recordingHint).fixedSize(horizontal: false, vertical: true)
+                        Text("Dictate a prompt or meeting. Ask everyone first.").fixedSize(horizontal: false, vertical: true)
+                        EmptyView()
+                    }
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .padding(.leading, VaporComposerMetrics.lineFragmentPadding)
+                    .padding(.top, VaporComposerMetrics.lineHeight + 4)
+                    .allowsHitTesting(false)
+                }
+            }
         }
         .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
     }
@@ -207,12 +209,12 @@ struct DispatchBar: View {
 
     private func wrappedTools(sendBesideModel: Bool, speech: SpeechControl) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
+            HStack(spacing: 1) {
                 destination
                 Spacer(minLength: 4)
                 if sendBesideModel { sendButton }
             }
-            HStack(spacing: 4) {
+            HStack(spacing: 1) {
                 promptTools
                 speechControl(speech).fixedSize()
                 Spacer(minLength: 4)
@@ -222,7 +224,7 @@ struct DispatchBar: View {
     }
 
     private func controlLine(shortcut: Bool, speech: SpeechControl) -> some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 1) {
             destination
             Spacer(minLength: 4)
             promptTools
@@ -252,27 +254,49 @@ struct DispatchBar: View {
     }
 
     private var promptTools: some View {
-        HStack(spacing: 4) {
+        let title = expanded ? "Collapse prompt" : "Expand prompt"
+        let history = style == .flush ? store.browsingPromptHistory : showingHistory
+        let attachment = VaporActionLabel(.attach, at: .compactToolbar,
+                                          hint: "Choose files, images, or folders.", disabledReason: attachmentDisabledReason,
+                                          glyphAvailable: true)
+        return HStack(spacing: 1) {
             Button {
-                if style == .flush {
-                    store.expandedPrompt = true
-                    store.openMainWindow(pane: .newSession)
-                } else {
-                    store.expandedPrompt.toggle()
+                if let toggleExpansion { toggleExpansion() }
+                else {
+                    store.onNavigate?(.write(.expanded))
                 }
-                store.promptFocusRequest &+= 1
             } label: {
-                VaporGlyphIcon(glyph: expandedHeight == nil ? .window : .chevronDown, size: 14)
+                Image(systemName: expanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 15, weight: .medium))
             }
             .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
-            .accessibilityLabel(expandedHeight == nil ? "Expand prompt" : "Collapse prompt")
-            .help(expandedHeight == nil ? "Expand prompt" : "Collapse prompt")
+            .accessibilityLabel(title)
             .accessibilityIdentifier("vapor.prompt.expand")
+            .promptHelp(title, id: "expand", in: overlayCoordinator)
 
-            VaporActionLabel(.attach, at: .compactToolbar, hint: "Choose files, paste, or drop them on the prompt.",
-                             disabledReason: attachmentDisabledReason)
-                .toolButton(side: Self.controlHeight, iconSize: 14, perform: chooseAttachments)
+            Button {
+                if let toggleHistory { toggleHistory() }
+                else if history { store.browsingPromptHistory = false }
+                else { store.browsePromptHistory() }
+            } label: {
+                VaporGlyphIcon(glyph: .history, size: VaporFontRegistry.isRegularAvailable ? 26 : 17)
+                    .foregroundStyle(history ? VaporTheme.accent : VaporTheme.inkMuted)
+            }
+            .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
+            .accessibilityLabel("Recent prompts")
+            .accessibilityAddTraits(history ? .isSelected : [])
+            .accessibilityIdentifier("vapor.prompt.history")
+            .promptHelp(history ? "Hide recent prompts" : "Recent prompts", id: "history", in: overlayCoordinator)
+
+            Button(action: chooseAttachments) {
+                attachment.content(iconSize: VaporFontRegistry.isRegularAvailable ? 30 : 18)
+            }
+                .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
+                .disabled(!attachment.isEnabled)
+                .accessibilityLabel(attachment.name)
+                .accessibilityHint(attachment.hint)
                 .accessibilityIdentifier("vapor.dispatch.attach")
+                .promptHelp(attachmentDisabledReason ?? "Attach files or folders", id: "attach", in: overlayCoordinator)
         }
         .fixedSize()
     }
@@ -286,6 +310,8 @@ struct DispatchBar: View {
             onPress: { store.toggleSpeech(from: composerID) },
             onFinish: { store.finishSpeech() }
         )
+        .promptHelp(speech.phase == .idle ? SpeechControlWords.idleTooltip : SpeechControlWords.label(speech),
+                    id: "speech", in: overlayCoordinator)
         .layoutPriority(2)
     }
 
@@ -305,8 +331,8 @@ struct DispatchBar: View {
         return Button { store.openModelPicker(in: overlayCoordinator) } label: {
             HStack(spacing: 5) {
                 if let provider { VaporProviderIcon(provider: provider, size: 12, tint: VaporTheme.providerColor(provider)) }
-                Text(label).font(VaporFont.regular(11.5)).lineLimit(1)
-                VaporGlyphIcon(glyph: .chevronDown, size: 12).foregroundStyle(VaporTheme.inkMuted)
+                Text(label).font(VaporFont.regular(12.5)).lineLimit(1)
+                VaporGlyphIcon(glyph: .chevronDown, size: 17).foregroundStyle(VaporTheme.inkMuted)
             }
             .padding(.horizontal, 8).frame(height: Self.controlHeight)
             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5) }
@@ -316,7 +342,7 @@ struct DispatchBar: View {
         .accessibilityLabel("Model, " + label)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("vaporPanel")) } action: { overlayCoordinator.modelPickerAnchor = $0 }
         .accessibilityIdentifier("vapor.dispatch.model")
-        .help(VaporShortcut.modelPicker.labelling("Choose a model"))
+        .promptHelp(VaporShortcut.modelPicker.labelling("Choose a model"), id: "model", in: overlayCoordinator)
         .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
     }
 
@@ -331,22 +357,21 @@ struct DispatchBar: View {
     }
 
     private var attachmentDisabledReason: String? {
-        guard attachmentsReachTheAgent else { return Self.remoteAttachmentNotice }
+        guard attachmentsReachTheAgent else { return PoolStore.remoteAttachmentNotice }
         guard isConnected else { return "Reconnect to attach files." }
         return store.isChoosingFiles ? "Finish choosing files." : nil
     }
 
-    private static let remoteAttachmentNotice =
-        "Attachments need a daemon on this Mac: an agent on another machine cannot open these files"
-
     /// The prompt's attachments. Files pasted or dropped while the daemon is on another
     /// machine are refused with the reason instead of being sent as paths that lead nowhere.
-    private var composerAttachments: Binding<[ComposerAttachment]> {
-        Binding(
+    var composerAttachments: Binding<[ComposerAttachment]> {
+        let target = store.attachmentTarget
+        return Binding(
             get: { store.composerAttachments },
             set: { updated in
+                guard store.attachmentTarget == target else { return }
                 if updated.count > store.composerAttachments.count, !attachmentsReachTheAgent {
-                    store.showNotice(VaporNotice(tone: .warning, message: Self.remoteAttachmentNotice))
+                    store.showNotice(VaporNotice(tone: .warning, message: PoolStore.remoteAttachmentNotice))
                     return
                 }
                 store.composerAttachments = updated
@@ -367,11 +392,14 @@ struct DispatchBar: View {
         chooser.prompt = "Attach"
         chooser.message = "Attach files, images or folders to the prompt"
         store.attachmentChooser = chooser
+        let target = store.attachmentTarget
         let host = NSApp.keyWindow
         NSApp.activate(ignoringOtherApps: true)
         chooser.begin { response in
             Task { @MainActor in
+                guard store.attachmentChooser === chooser else { return }
                 store.attachmentChooser = nil
+                guard store.attachmentTarget == target, attachmentsReachTheAgent else { return }
                 if response == .OK {
                     let picked = ComposerAttachmentStore.importFileURLs(chooser.urls)
                     for attachment in picked
@@ -451,5 +479,44 @@ extension PoolStore {
                 return meta?.features.contains("dispatch-model-selection") == true
             } catch { return nil }
         }
+    }
+}
+
+/// The key window can be behind the menu bar panel. Draw hints in the panel
+/// which owns the button, even when AppKit suppresses background tooltips.
+private struct PromptHelp: ViewModifier {
+    let title: String
+    let id: String
+    let coordinator: VaporOverlayCoordinator
+    @State private var hovering = false
+    @State private var visible = false
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovering = $0 }
+            .task(id: hovering) {
+                visible = false
+                guard hovering else { return }
+                do { try await Task.sleep(for: .milliseconds(320)) } catch { return }
+                visible = hovering
+            }
+            .vaporHoverCard(id: "prompt." + id, coordinator: coordinator, isPresented: hovering && visible) {
+                Text(verbatim: title)
+                    .font(VaporFont.regular(12))
+                    .foregroundStyle(VaporTheme.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 230, alignment: .leading)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(VaporTheme.fieldBg))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(VaporTheme.rule, lineWidth: 0.5))
+                    .accessibilityIdentifier("vapor.prompt.hint." + id)
+            }
+    }
+}
+
+private extension View {
+    func promptHelp(_ title: String, id: String, in coordinator: VaporOverlayCoordinator) -> some View {
+        modifier(PromptHelp(title: title, id: id, coordinator: coordinator))
     }
 }

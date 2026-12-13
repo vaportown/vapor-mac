@@ -94,6 +94,11 @@ public struct PairedDeviceCache: Sendable {
         }
     }
 
+    /// Order a scoped withdrawal after prior saves and before any later reads.
+    public func clear(name: String) {
+        Self.io.async { try? remove(name) }
+    }
+
     public func clear() {
         Self.io.async { try? FileManager.default.removeItem(at: directory) }
     }

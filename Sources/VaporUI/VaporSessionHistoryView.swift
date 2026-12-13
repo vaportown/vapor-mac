@@ -5,13 +5,14 @@ import SwiftUI
 import VaporMacCore
 
 public struct VaporSessionHistoryView: View {
+    public static let hostMenuID = "history-host"
     public typealias Loader = @Sendable (String?, String, SessionHistoryCursor?) async throws -> SessionHistoryPage
     private let hosts: [HostSummary]
     private let requiresHost: Bool
     private let load: Loader
     private let close: () -> Void
     @State private var browser: SessionHistoryBrowser
-    @State private var menus = VaporOverlayCoordinator()
+    private var menu = VaporPageMenu(VaporSessionHistoryView.hostMenuID)
 
     public init(hosts: [HostSummary], hostID: String?, requiresHost: Bool, load: @escaping Loader, close: @escaping () -> Void) {
         self.hosts = hosts
@@ -64,7 +65,7 @@ public struct VaporSessionHistoryView: View {
                 }
             } else {
                 if requiresHost && hosts.count > 1 {
-                    VaporMenuTrigger(id: "history-host", coordinator: menus, items: {
+                    VaporMenuTrigger(id: menu.id, coordinator: menu.coordinator, accessibilityId: "vapor.history.host", items: {
                         hosts.map { host in
                             VaporMenuItem(id: host.identityKey, title: host.name, detail: host.online ? nil : "Offline",
                                           isSelected: SessionIdentity.same(host.hostId, browser.hostID)) { browser.selectHost(host.hostId) }
@@ -120,7 +121,8 @@ public struct VaporSessionHistoryView: View {
         }
         .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
         .padding(.vertical, VaporPageMargin.regular.rawValue).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(VaporTheme.panelBg)
-        .overlay { VaporMenuOverlayHost(coordinator: menus) }
+        .overlay { menu.overlay }
+        .onDisappear { menu.dismiss() }
         .coordinateSpace(name: "vaporPanel")
         .task(id: browser.revision) {
             let revision = browser.revision

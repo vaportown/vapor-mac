@@ -223,36 +223,8 @@ enum SnapshotRenderer {
             }),
             ("14-account-menu-open.png", {
                 let store = makeStore(nowSecs: baseNow, page: .pool, tasks: [], browserTabs: [])
-                let coordinator = VaporOverlayCoordinator()
-                coordinator.open(
-                    id: "account.claude:work",
-                    anchorRect: CGRect(x: 358, y: 112, width: 26, height: 26),
-                    minWidth: 184,
-                    maxWidth: 280,
-                    alignment: .trailing,
-                    items: [
-                        VaporMenuItem(
-                            id: "signin-reset.claude:work",
-                            title: "Sign in to claude.ai…",
-                            glyph: .key,
-                            action: {}
-                        ),
-                        VaporMenuItem(
-                            id: "hold.claude:work",
-                            title: "Pause routing",
-                            glyph: .pause,
-                            action: {}
-                        ),
-                        VaporMenuItem(
-                            id: "remove.claude:work",
-                            title: "Remove harness",
-                            glyph: .trash,
-                            isDestructive: true,
-                            isDividerBefore: true,
-                            action: {}
-                        ),
-                    ]
-                )
+                store.localBrowserPath = "/fixture/browser"
+                let coordinator = harnessMenu(store: store, anchorY: 112)
                 return AnyView(makeRoot(store: store, overlayCoordinator: coordinator))
             }),
             ("15-inline-add-account-open.png", {
@@ -436,13 +408,16 @@ enum SnapshotRenderer {
                           to: url, size: NSSize(width: 460, height: 280))
             writtenPaths.append(url.path)
         }
+        writtenPaths.append(contentsOf: try renderCompact(to: dirURL, baseNow: baseNow))
         let missionScenes: [(String, MissionJourneyView.Scene)] = [
             ("50-mission-detail.png", .detail), ("51-mission-retry.png", .recovery), ("53-mission-pool-update.png", .poolUpdate),
             ("55-mission-answer-received.png", .answerReceived), ("56-mission-pass-fuel.png", .passFuel),
+            ("57-mission-brief.png", .longBrief),
         ]
         for (file, scene) in missionScenes {
             let url = dirURL.appendingPathComponent(file)
-            try renderPNG(view: MissionJourneyView(scene).preferredColorScheme(.dark), to: url, size: NSSize(width: 420, height: 680))
+            try renderPNG(view: MissionJourneyView(scene).preferredColorScheme(.dark), to: url,
+                          size: scene == .longBrief ? NSSize(width: 486, height: 920) : NSSize(width: 420, height: 680))
             writtenPaths.append(url.path)
         }
         #endif
@@ -527,7 +502,6 @@ enum SnapshotRenderer {
     }
 
     private static func renderMainWindowChrome(to dirURL: URL, baseNow: UInt64) throws -> [String] {
-        let size = MainWindowMetrics.defaultSize
         let store = makeStore(
             nowSecs: baseNow, page: .pool,
             tasks: mainWindowTasks(nowSecs: baseNow)
@@ -553,18 +527,22 @@ enum SnapshotRenderer {
             return "\(inContent ? "content" : "chrome"):\(type(of: view))"
         }
         let mid = model.titlebarHeight / 2
-        // The project chip occupies the right strip. Probe the sidebar spacer
-        // between the window buttons and Archived, then the field below Missions.
-        let sidebarSpacer = model.windowButtonsInset + 64
-        let filterCenter = model.titlebarHeight + 39
+        // The filter shares the strip with the session button. Measure the native
+        // field after layout, since the sidebar narrows when a session is open.
+        guard let field = visibleTextField(in: hosting, placeholder: "Filter") else {
+            throw NSError(domain: "VaporSnapshotRenderer", code: 7,
+                userInfo: [NSLocalizedDescriptionKey: "Missing session filter in the title bar."])
+        }
+        let filter = field.convert(field.bounds, to: frameView)
+        let sidebarSpacer = model.windowButtonsInset + 4
         let lines = [
             "titlebar_height=\(model.titlebarHeight)",
             "window_buttons_inset=\(model.windowButtonsInset)",
             "frame=\(Int(bounds.width))x\(Int(bounds.height))",
-            "hit_new_session=\(hit(size.width / 2 - 60, fromTop: mid))",
-            "hit_title=\(hit(size.width / 2 + 80, fromTop: mid))",
+            "hit_new_session=\(hit(filter.minX - 60, fromTop: mid))",
+            "hit_title=\(hit(bounds.midX + 80, fromTop: mid))",
             "hit_empty_strip=\(hit(sidebarSpacer, fromTop: mid))",
-            "hit_filter=\(hit(120, fromTop: filterCenter))",
+            "hit_filter=\(hit(filter.midX, fromTop: bounds.height - filter.midY))",
         ]
         let textURL = dirURL.appendingPathComponent("42-main-window-chrome.txt")
         try lines.joined(separator: "\n").appending("\n").write(to: textURL, atomically: true, encoding: .utf8)
@@ -684,19 +662,21 @@ enum SnapshotRenderer {
             }),
             ("33-main-new-session.png", size, {
                 let s = store(mainWindowTasks(nowSecs: baseNow))
-                s.dispatchPrompt = "Fix the flaky reconnect test @vapor"
+                s.dispatchPrompt = "@vapor Fix the flaky reconnect test"
                 return makeMainWindow(store: s) { model, _ in
                     model.pane = .newSession
                 }
             }),
             ("33a-main-transcripts.png", size, {
                 let s = store(mainWindowTasks(nowSecs: baseNow))
-                s.expandedPrompt = true
                 s.dispatchPrompt = "Write the release notes from these two recordings.\n\n"
                 s.currentDraft.appendSpeech("We tested the reconnect flow on the train. The prompt stayed in the editor through both tunnels.", id: UUID())
                 s.dispatchPrompt += "\n\nInclude the fix from design review.\n\n"
                 s.currentDraft.appendSpeech("Move the recording controls above the keyboard so the stop button stays in reach.", id: UUID())
-                return makeMainWindow(store: s) { model, _ in model.pane = .newSession }
+                return makeMainWindow(store: s) { model, _ in
+                    model.pane = .newSession
+                    model.promptLayout = .expanded
+                }
             }),
             ("34-main-empty.png", size, {
                 makeMainWindow(store: store([]))
@@ -974,13 +954,15 @@ enum SnapshotRenderer {
     static func renderPNG<V: View>(
         view: V,
         to url: URL,
-        size: CGSize = CGSize(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight)
+        size: CGSize = CGSize(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight),
+        prepare: ((NSView) throws -> Void)? = nil
     ) throws {
         let width = size.width
         let height = size.height
         let frame = NSRect(x: 0, y: 0, width: width, height: height)
 
         let hostingView = NSHostingView(rootView: view)
+        if prepare != nil { hostingView.sizingOptions = [] }
         hostingView.frame = frame
         hostingView.appearance = NSAppearance(named: snapshotAppearance)
         hostingView.wantsLayer = true
@@ -1000,7 +982,28 @@ enum SnapshotRenderer {
         hostingView.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         hostingView.layoutSubtreeIfNeeded()
+        if let prepare {
+            try prepare(hostingView)
+            hostingView.layoutSubtreeIfNeeded()
+        }
 
+        try writePNG(hostingView, to: url, size: size)
+    }
+
+    // SwiftUI text fields may omit their identifier in the offscreen accessibility tree.
+    static func visibleTextField(in view: NSView, placeholder: String) -> NSTextField? {
+        if let field = view as? NSTextField, field.placeholderString == placeholder,
+           field.isEditable, field.isEnabled, !field.isHiddenOrHasHiddenAncestor, !field.bounds.isEmpty,
+           field.visibleRect.insetBy(dx: -1, dy: -1).contains(field.bounds) { return field }
+        for child in view.subviews {
+            if let field = visibleTextField(in: child, placeholder: placeholder) { return field }
+        }
+        return nil
+    }
+
+    static func writePNG(_ hostingView: NSView, to url: URL, size: CGSize) throws {
+        let width = size.width
+        let height = size.height
         let scale = 2
         let pixelWidth = Int(width) * scale
         let pixelHeight = Int(height) * scale
@@ -1078,6 +1081,21 @@ enum SnapshotRenderer {
             ComposerAttachment(kind: .image, path: "/tmp/vapor/pasted-\($0).png", displayName: "Pasted image")
         }
         return store
+    }
+
+    static func harnessMenu(store: PoolStore, anchorY: CGFloat) -> VaporOverlayCoordinator {
+        guard let account = store.state.accounts.first(where: { $0.id == "claude:work" }) else {
+            preconditionFailure("The harness menu fixture requires claude:work.")
+        }
+        let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: store.state.hosts)
+        let coordinator = VaporOverlayCoordinator()
+        coordinator.open(
+            id: "account.\(account.hostIdentity)",
+            anchorRect: CGRect(x: 358, y: anchorY, width: 26, height: 26),
+            minWidth: 184, maxWidth: 280, alignment: .trailing,
+            items: HarnessMenu.items(for: target, in: store) { _ in }
+        )
+        return coordinator
     }
 
     static func makeStore(

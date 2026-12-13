@@ -102,6 +102,10 @@ targets.append(
 targets.append(.target(name: "VaporSpeechXPC", dependencies: ["VaporSpeechCore"]))
 targets.append(.executableTarget(name: "VaporSpeech", dependencies: ["VaporSpeechXPC"]))
 products.append(.executable(name: "VaporSpeech", targets: ["VaporSpeech"]))
+// The page decoder loads Core Graphics without starting the app or loading the SDK.
+targets.append(.target(name: "VaporPDFWire"))
+targets.append(.executableTarget(name: "VaporPDFRenderer", dependencies: ["VaporPDFWire"]))
+products.append(.executable(name: "VaporPDFRenderer", targets: ["VaporPDFRenderer"]))
 targets.append(
     .executableTarget(
         name: "VaporApp",
@@ -111,7 +115,8 @@ targets.append(
             "VaporUI",
             "VaporSpeechXPC",
             "VaporSpeech",
-            .product(name: "VaporUISelections", package: "vapor-ui"),
+            "VaporPDFWire",
+            "VaporPDFRenderer",
             .product(name: "Sparkle", package: "Sparkle"),
         ],
         exclude: [

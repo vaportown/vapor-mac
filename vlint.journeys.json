@@ -325,7 +325,7 @@
         },
         {
           "action": "Review permissions.",
-          "expect": "The page explains which actions need permission before asking for it.",
+          "expect": "The page explains each permission. Allow and Open Settings fit beside the descriptions without clipping.",
           "image": "60-onboarding-2-permissions.png"
         },
         {
@@ -339,8 +339,8 @@
           "image": "15-inline-add-account-open.png"
         },
         {
-          "action": "Open the menu for the local Claude harness.",
-          "expect": "The menu shows Sign in to claude.ai…, Pause routing, and Remove harness without clipping the labels.",
+          "action": "Open the menu for a ready Claude harness with Vapor Browser installed.",
+          "expect": "The menu shows New Claude session, Sign in to claude.ai…, Pause routing, and a divider above Remove harness. All four labels fit.",
           "image": "14-account-menu-open.png"
         },
         {
@@ -356,8 +356,12 @@
       "sources": [
         "Sources/VaporApp/PoolView.swift",
         "Sources/VaporApp/InlineAddAccountSection.swift",
+        "Sources/VaporApp/OnboardingWindow.swift",
+        "Sources/VaporApp/PermissionCenter.swift",
         "Sources/VaporApp/PoolStore.swift",
-        "Sources/VaporApp/SnapshotRenderer.swift"
+        "Sources/VaporApp/SnapshotRenderer.swift",
+        "Tests/VaporAppTests/RexSetupTests.swift",
+        "Tests/VaporAppTests/HarnessReplyTests.swift"
       ]
     },
     "recovery-actionable-errors": {
@@ -411,12 +415,12 @@
         },
         {
           "action": "Expire the sign-in token and open Settings in the app window.",
-          "expect": "Sign in is available again.",
+          "expect": "The vapor.town account header offers Sign in above the scrolling section.",
           "image": "10-cloud-sign-in-recovery.png"
         },
         {
           "action": "Begin a fresh device approval.",
-          "expect": "The short code and Cancel control appear without exposing an access token.",
+          "expect": "The sign-in header shows the short code and Cancel above the scrolling section. The access token and device credential stay private.",
           "image": "11-cloud-device-approval.png"
         }
       ],
@@ -427,9 +431,12 @@
       "sources": [
         "Sources/VaporApp/PoolStore.swift",
         "Sources/VaporApp/PoolView.swift",
+        "Sources/VaporApp/DaemonRecoveryView.swift",
+        "Sources/VaporApp/MainWindow/MainSettingsView.swift",
         "Sources/VaporApp/SettingsView.swift",
         "Sources/VaporApp/SnapshotRenderer.swift",
         "Tests/VaporAppTests/CloudRecoveryTests.swift",
+        "Tests/VaporAppTests/RexSetupTests.swift",
         "Tests/VaporMacCoreTests/CloudRelayAndMultiHostTests.swift"
       ]
     },
@@ -439,7 +446,7 @@
       "steps": [
         {
           "action": "Open the Vapor menu with existing browser tabs.",
-          "expect": "Each tab has a title to show it and a button to close it. Command-Shift-B opens Vapor Browser.",
+          "expect": "Each tab has a button to show it and a close button named for its title and profile. Command-Shift-B opens Vapor Browser.",
           "image": "12-browser-existing-tabs.png"
         },
         {
@@ -454,12 +461,12 @@
         },
         {
           "action": "Open Vapor on a Mac without Vapor Browser installed.",
-          "expect": "Install Vapor Browser is visible; Command-Shift-B follows the same installer path and gives the next step.",
+          "expect": "Install Vapor Browser appears beside Copy install command. Command-Shift-B opens the same installer.",
           "image": "15-browser-missing.png"
         },
         {
           "action": "Choose a tab that closed before its show request completed.",
-          "expect": "A readable dismissible error explains recovery, with browser actions still available.",
+          "expect": "The notice explains how to choose another tab. Dismiss notice leaves the browser controls available.",
           "image": "16-browser-open-error.png"
         },
         {
@@ -473,10 +480,13 @@
         "scripts/replay-home.sh"
       ],
       "sources": [
+        "Sources/VaporApp/BrowserSection.swift",
         "Sources/VaporApp/PoolView.swift",
         "Sources/VaporApp/PoolStore.swift",
         "Sources/VaporApp/SnapshotRenderer.swift",
-        "Tests/VaporAppTests/BrowserOpenTests.swift"
+        "Sources/VaporUI/VaporActionLabel.swift",
+        "Tests/VaporAppTests/BrowserOpenTests.swift",
+        "Tests/VaporAppTests/RexSetupTests.swift"
       ]
     },
     "main-window-sessions": {
@@ -485,7 +495,7 @@
       "steps": [
         {
           "action": "Open the main window from the panel's Open App button (or Command-O, an Option-click on the menu bar icon, or opening the app again) while two sessions wait on the person.",
-          "expect": "Sessions fill the window as a grid of cells: Pinned, then Sessions, then Recent grouped under Today, Yesterday and Earlier. Each cell shows its mark, name, project chip, last report and model; a session waiting on the person has an amber rim and its request as the report. Nothing is selected, so no panel opens. The panel footer that leads here shows Open Vapor beside the browser button.",
+          "expect": "The prompt sits above Pinned, Sessions, and Recent. Recent groups sessions under Today, Yesterday, and Earlier. A session that needs a reply has an amber rim and shows the request. No session is selected.",
           "image": "30-main-needs-you.png"
         },
         {
@@ -519,8 +529,8 @@
           "image": "41-main-summary.png"
         },
         {
-          "action": "Press Command-N.",
-          "expect": "New session has one prompt field. The empty composer explains how @project selects a project and how to open a session in Rex.",
+          "action": "Press Command-N and write a prompt for @vapor.",
+          "expect": "One prompt field above the grid holds the reconnect request and its @vapor project.",
           "image": "33-main-new-session.png"
         },
         {
@@ -530,12 +540,12 @@
         },
         {
           "action": "Open the window with no sessions at all.",
-          "expect": "The grid explains how sessions get there and the right side offers the prompt, so the first useful action is one keystroke away.",
+          "expect": "The prompt offers dictation. The empty grid explains how to start a session and how a leading @project chooses where it runs.",
           "image": "34-main-empty.png"
         },
         {
           "action": "Open the window before any harness has been added.",
-          "expect": "New session says No harnesses on this host, explains where Vapor finds your Claude Code, Codex, and Antigravity logins, and offers Sync harnesses (View harnesses on another host) leading directly to Settings.",
+          "expect": "No harnesses on this host appears below the prompt. Sync harnesses opens Settings and looks for Claude Code, Codex, and Antigravity logins on this Mac.",
           "image": "43-main-no-accounts.png"
         },
         {
@@ -555,12 +565,12 @@
         },
         {
           "action": "Lose the daemon while the window is open.",
-          "expect": "The list says sessions return once connected and the right side offers the same start and install recovery as the panel.",
+          "expect": "The window offers the same options to start or install the daemon as the menu bar panel.",
           "image": "38-main-offline.png"
         },
         {
           "action": "Shrink the window to its minimum size.",
-          "expect": "At 360 pt the grid becomes one list column that fills the window. The bottom bar offers Sessions, Pool, Forum and Settings.",
+          "expect": "At 360 pt the grid forms one column below the prompt. The ellipsis opens Workspace. The bottom bar offers Sessions, Pool, Forum, and Settings.",
           "image": "39-main-narrow.png"
         },
         {
@@ -584,7 +594,7 @@
           "image": "46-device-extension-approval.png"
         },
         {
-          "action": "Open Session history to recover a build outside the live list.",
+          "action": "Choose Session history from Workspace to find an earlier build.",
           "expect": "The previous build appears as a selectable row with a search field and a return to the live sessions.",
           "image": "48-older-session-history.png"
         },
@@ -595,7 +605,7 @@
         },
         {
           "action": "Draw the real window with its title bar.",
-          "expect": "The window buttons sit centred in the title strip and clear of New session; the text file beside the image records the measured title bar height and that clicks in the strip reach the app's own controls, with the empty part moving the window.",
+          "expect": "The window buttons fit beside the session controls and Filter. The text file records the title bar height and whether clicks reach the controls or the space for dragging the window.",
           "image": "42-main-window-chrome.png"
         }
       ],
@@ -671,13 +681,77 @@
         "Tests/VaporAppTests/LocalHealthViewTests.swift"
       ]
     },
+    "review-mission-answer": {
+      "title": "Review an answer to a Mission",
+      "start": "A compact Mac window lists a synthetic Mission request. The replay stops before sending an answer.",
+      "steps": [
+        {
+          "action": "Open the request to publish the preview build in Needs you.",
+          "expect": "The request offers Approve."
+        },
+        {
+          "action": "Choose Approve.",
+          "expect": "Review answer names Mission preview-build as the recipient. Send answer and Cancel are visible. No answer has been sent.",
+          "image": "compact-answer-review.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": [
+        "Sources/VaporApp/NeedsYouForms.swift",
+        "Sources/VaporMacCore/NotificationForm.swift",
+        "Sources/VaporUI/NotificationFormView.swift",
+        "Sources/VaporUI/NotificationFormDisplay.swift",
+        "Tests/VaporAppTests/NotificationFormTests.swift",
+        "Sources/VaporApp/SnapshotRenderer.swift",
+        "Sources/VaporApp/SnapshotRenderer+Compact.swift",
+        "Tests/VaporAppTests/CompactJourneyTests.swift"
+      ]
+    },
+    "compose-above-sessions": {
+      "title": "Expand a prompt and review an earlier draft",
+      "start": "The Mac window opens at its minimum size with twelve synthetic sessions and an earlier draft.",
+      "steps": [
+        {
+          "action": "Type a two-line prompt and select the words first failure.",
+          "expect": "The prompt sits above the session grid. Send and the selected text fit in the window.",
+          "image": "compact-prompt-sessions.png"
+        },
+        {
+          "action": "Choose Expand prompt.",
+          "expect": "The editor grows and keeps the selection. Collapse prompt and Send stay in view.",
+          "image": "compact-prompt-expanded.png"
+        },
+        {
+          "action": "Open Recent prompts and preview the earlier draft.",
+          "expect": "Search and Use draft appear below the editor. History names sessions available on this device as its source. The current prompt and its selection stay intact. Nothing has been sent.",
+          "image": "compact-prompt-history.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": [
+        "Sources/VaporApp/MainWindow/MainSidebarView.swift",
+        "Sources/VaporApp/MainWindow/MainWindowView.swift",
+        "Sources/VaporApp/MainWindow/SessionGridView.swift",
+        "Sources/VaporApp/DispatchBar.swift",
+        "Sources/VaporApp/VaporComposer.swift",
+        "Sources/VaporApp/ComposerHistoryHostView.swift",
+        "Sources/VaporUI/VaporDraftHistory.swift",
+        "Sources/VaporUI/VaporComposerHistory.swift",
+        "Sources/VaporMacCore/CurrentPromptDraft.swift",
+        "Sources/VaporApp/SnapshotRenderer+Grid.swift",
+        "Sources/VaporApp/SnapshotRenderer.swift",
+        "Sources/VaporApp/SnapshotRenderer+Compact.swift",
+        "Tests/VaporAppTests/HomeComposerTests.swift",
+        "Tests/VaporAppTests/CompactJourneyTests.swift"
+      ]
+    },
     "session-grid": {
       "title": "Pin, move, archive, and resize session cells",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions and marks held in memory; nothing is ordered on screen, no daemon is contacted, and no marks file is read or written. SessionGridTests covers order, moves, sections, colours and the marks file; MainWindowKeysTests covers the keys. Dragging, clicks and VoiceOver need a live run.",
       "steps": [
         {
           "action": "Open the main window before any session exists.",
-          "expect": "The grid says No sessions yet and how to start one; the right side offers the prompt.",
+          "expect": "No sessions yet appears below the prompt with a hint for starting a session.",
           "image": "70-grid-empty.png"
         },
         {
@@ -706,8 +780,8 @@
           "image": "75-grid-context-menu.png"
         },
         {
-          "action": "Click Archived beside New session.",
-          "expect": "The grid lists archived sessions and their count, newest first, 24 at a time. Back returns to sessions. Command-Delete unarchives the selection.",
+          "action": "Choose Archived from Workspace.",
+          "expect": "The grid lists archived sessions, newest first, 24 at a time. Back to sessions returns to the live list. Command-Delete restores the selection.",
           "image": "76-grid-archive.png"
         },
         {
@@ -902,13 +976,40 @@
       "run": ["bash", "scripts/replay-ios.sh", "share"],
       "sources": ["ios/Share/ShareViewController.swift", "Sources/VaporIOS/IOSSharedPromptReview.swift", "Sources/VaporMacCore/PromptShareTransfer.swift", "ios/UITests/PromptShareTests.swift"]
     },
+    "ios-prompt-history": {
+      "title": "Find earlier writing and inspect attachment help on iPhone",
+      "start": "On a dedicated iPhone simulator, open a new session with synthetic prompts. Each check starts with its own draft.",
+      "steps": [
+        {"action": "Enter a draft, open Recent prompts, and search with the typo \"realy\".", "expect": "Review relay changes appears and the draft keeps its text.", "image": "ios-recent-search.png"},
+        {"action": "Replace One with Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for One.", "image": "ios-recent-preview.png"},
+        {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "writing"],
+      "sources": ["ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
+    },
+    "ios-access-and-hosts": {
+      "title": "Restore Cloud Relay and choose a Mac for a draft",
+      "start": "On a fresh iPhone simulator, the signed-in app receives a failed access check followed by a simulated approval. The draft stays on the phone.",
+      "steps": [
+        {"action": "Refresh Cloud Relay access while the plan check is unavailable.", "expect": "Sessions keeps work hidden and offers another check or Settings.", "image": "ios-access-retry.png"},
+        {"action": "Open Settings.", "expect": "Settings shows an unavailable plan and a refresh action.", "image": "ios-settings-retry.png"},
+        {"action": "Refresh access after approval.", "expect": "Settings shows Vapor Pro and removes the retry action.", "image": "ios-harness-settings.png"},
+        {"action": "Open Connected Macs.", "expect": "The selected Mac Studio is online. The MacBook is offline.", "image": "ios-connected-macs.png"},
+        {"action": "Choose the MacBook.", "expect": "Only its sessions appear.", "image": "ios-switched-sessions.png"},
+        {"action": "Open New session and choose a Mac for the draft.", "expect": "The picker marks the offline MacBook. Choosing Mac Studio enables Send and keeps the Sessions filter on MacBook.", "image": "ios-session-mac-picker.png"},
+        {"action": "Reconnect with a saved list of Macs.", "expect": "Saved Macs remain available to browse. Sending waits for the current list.", "image": "ios-saved-macs.png"},
+        {"action": "Open Pool and choose All Macs.", "expect": "Both harnesses name their Mac. Mac Studio offers Hold. MacBook says Offline and explains how to make changes.", "image": "ios-pool-owners.png"}
+      ],
+      "run": ["bash", "scripts/replay-ios.sh", "access"],
+      "sources": ["ios/UITests/CompanionRecoveryTests.swift", "Sources/VaporIOS/IOSAccessViews.swift", "Sources/VaporIOS/IOSSettingsView.swift", "Sources/VaporIOS/IOSHostsView.swift", "Sources/VaporIOS/IOSPoolView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporMacCore/CompanionAppStore.swift", "Sources/VaporIOS/IOSPreview.swift"]
+    },
     "ios-cloud-state-recovery": {
       "title": "Inspect iPhone cloud control and access recovery",
       "start": "Debug-only synthetic state in the real iOS SwiftUI app on a fresh run-owned iPhone simulator. Requires Xcode, XcodeGen, and an installed iOS runtime. No Keychain, network or push registration is used; this previews state and layout rather than replaying real sign-in or APNs delivery.",
       "steps": [
         {
           "action": "Open the companion before signing in.",
-          "expect": "The sign-in action and Pro requirement are readable above the phone edge.",
+          "expect": "The screen explains how to set up Vapor on a Mac first. The sign-in button and the reminder to use the same sign-in fit above the bottom edge.",
           "image": "01-ios-onboarding.png"
         },
         {
@@ -978,7 +1079,7 @@
         },
         {
           "action": "Expire the subscription using the production reducer transition.",
-          "expect": "The neutral no Cloud Relay notice appears without a price or purchase link (the fixture has no United States storefront), and prior cloud harnesses, leases and sessions are cleared.",
+          "expect": "The Cloud Relay notice offers Refresh to check access and Settings to switch sign-ins. No price or purchase link appears. Prior cloud harnesses, leases, and sessions are cleared.",
           "image": "04-ios-subscription-recovery.png"
         },
         {
@@ -993,7 +1094,7 @@
         },
         {
           "action": "Inspect the onboarding Mission on Mac Studio.",
-          "expect": "The standing brief, linked Forum question, and fuel balance appear above the shared daily allowance. The onboarding Mission has two shares and the guides Mission has one.",
+          "expect": "The linked Forum question and answer field appear above the budget. The onboarding Mission has two shares and the guides Mission has one.",
           "image": "12-ios-mission-detail.png"
         },
         {
@@ -1015,6 +1116,11 @@
           "action": "Read the Fuel gauges beside the six Mission passes.",
           "expect": "The high, tied, and low measurements draw different arcs. The legacy measurement retains its amount. A dash marks missing comparisons for that measurement, the estimate, and the reservation.",
           "image": "19-ios-mission-pass-fuel.png"
+        },
+        {
+          "action": "Read the brief for the weekly build log.",
+          "expect": "The Mission names the trigger and offers Wake, Pause, and Edit brief above the instructions. The checklist, commands, and headings use Markdown formatting.",
+          "image": "20-ios-mission-brief.png"
         }
       ],
       "run": [
@@ -1042,7 +1148,7 @@
       "steps": [
         {
           "action": "Inspect the onboarding Mission on Mac Studio.",
-          "expect": "The standing brief, linked Forum question, and fuel balance appear above the shared daily allowance. The onboarding Mission has two shares and the guides Mission has one.",
+          "expect": "The linked Forum question and answer field appear above the budget. The onboarding Mission has two shares and the guides Mission has one.",
           "image": "50-mission-detail.png"
         },
         {
@@ -1064,6 +1170,11 @@
           "action": "Read the Fuel gauges beside the six Mission passes.",
           "expect": "The high, tied, and low measurements draw different arcs. The legacy measurement retains its amount. A dash marks missing comparisons for that measurement, the estimate, and the reservation.",
           "image": "56-mission-pass-fuel.png"
+        },
+        {
+          "action": "Read the brief for the weekly build log.",
+          "expect": "The Mission names the trigger and offers Wake, Pause, and Edit brief above the instructions. The checklist, commands, and headings use Markdown formatting.",
+          "image": "57-mission-brief.png"
         }
       ],
       "run": [

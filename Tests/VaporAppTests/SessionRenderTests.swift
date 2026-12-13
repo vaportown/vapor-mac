@@ -6,7 +6,7 @@ import Observation
 import SwiftUI
 import XCTest
 import VaporMacCore
-import VaporUI
+@testable import VaporUI
 @testable import VaporApp
 
 // A hidden test window supplies the same viewport signal as the display
@@ -18,6 +18,92 @@ private final class SessionMeasurementWindow: NSWindow {
 
 @MainActor
 final class SessionRenderTests: XCTestCase {
+#if DEBUG
+    // spec[verify session.grid.layout]
+    func testRecycledAvatarRepaintsTheNewIdentityAndStatusWithoutRemounting() async throws {
+        _ = NSApplication.shared
+        let now: UInt64 = 1_799_222_400
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let model = MainWindowModel(defaults: nil)
+        let overlay = VaporOverlayCoordinator()
+        let renderWindow = SessionRenderWindow()
+        let measurement = SessionGridMeasurement()
+        let previous = SessionGridMeasurement.active
+        SessionGridMeasurement.active = measurement
+        defer { SessionGridMeasurement.active = previous }
+        func task(_ id: String, _ state: TaskState) -> TaskRecord {
+            TaskRecord(id: id, prompt: "Build", title: "Build", provider: .codex, cwd: "/w", project: "p",
+                       rexSession: "fixture", state: state, headline: "", createdAtSecs: now, updatedAtSecs: now)
+        }
+        func row(_ id: String, _ state: TaskState, slots: VaporSessionSlotProjection = .init()) -> some View {
+            RecycledCell(store: store, model: model, overlay: overlay, renderWindow: renderWindow, task: task(id, state))
+                .environment(\.vaporSessionSlotProjection, slots)
+        }
+        let host = NSHostingView(rootView: row("café", .working))
+        host.sizingOptions = []
+        let frame = CGRect(x: 0, y: 0, width: 320, height: 54)
+        let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func icon() async throws -> Data {
+            for _ in 0..<4 {
+                host.layoutSubtreeIfNeeded()
+                await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+            }
+            // Crop to the leading icon so title and detail changes cannot satisfy the check.
+            let bounds = CGRect(x: 8, y: 0, width: 23, height: 54)
+            let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: bounds))
+            host.cacheDisplay(in: bounds, to: image)
+            return try XCTUnwrap(image.representation(using: .png, properties: [:]))
+        }
+        let first = try await icon()
+        let repeated = try await icon()
+        XCTAssertEqual(first, repeated)
+        host.rootView = row("cafe\u{301}", .working)
+        let second = try await icon()
+        XCTAssertNotEqual(first, second, "Two distinct UTF-8 IDs can compare equal in Swift")
+        host.rootView = row("cafe\u{301}", .idle)
+        let ready = try await icon()
+        XCTAssertNotEqual(second, ready)
+        XCTAssertEqual(measurement.avatarMounts, 1)
+
+        let custom = task("custom", .idle)
+        let projection = await VaporSessionSlotProjection.resolve(
+            tasks: [custom], hostId: nil, remote: false, runtime: VaporAppCoreBridge()
+        ) { _, _, _ in
+            ["custom": [VaporSlotId.sessionRowLeadingVisual.rawValue: .object([
+                "kind": .string("icon_tile"), "fallback_glyph": .string("*"), "accent_hex": .string("#ff1133")
+            ])]]
+        }
+        guard case .iconTile = projection.node(.sessionRowLeadingVisual, task: custom) else {
+            return XCTFail("Expected a custom tile")
+        }
+        host.rootView = row("custom", .idle, slots: projection)
+        let tile = try await icon()
+        XCTAssertNotEqual(ready, tile)
+        XCTAssertEqual(measurement.avatarMounts, 1)
+        host.rootView = row("other", .idle, slots: projection)
+        let replacement = try await icon()
+        XCTAssertNotEqual(tile, replacement)
+        XCTAssertEqual(measurement.avatarMounts, 2)
+    }
+
+    private struct RecycledCell: View {
+        @Namespace private var space
+        let store: PoolStore
+        let model: MainWindowModel
+        let overlay: VaporOverlayCoordinator
+        let renderWindow: SessionRenderWindow
+        let task: TaskRecord
+        var body: some View {
+            SessionCell(input: .init(task: task), identity: task.hostIdentity, store: store, model: model,
+                        overlayCoordinator: overlay, section: .sessions, edges: nil, density: .list,
+                        renderWindow: renderWindow, cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true)
+        }
+    }
+#endif
+
     // spec[verify session.grid.layout]
     func testGridFillsEachRowAcrossDensityAndWidthChanges() async throws {
         _ = NSApplication.shared
@@ -219,6 +305,54 @@ final class SessionRenderTests: XCTestCase {
         }
         XCTAssertEqual(SessionGridView.fixedPrefix(count: 27, lastPrompt: 0, columns: 3), 27)
         XCTAssertEqual(SessionGridView.fixedPrefix(count: 28, lastPrompt: 0, columns: 3), 3)
+    }
+
+    // spec[verify session.grid.layout]
+    func testDropLocationsUseTheGridFramesAndExcludeEmptySpace() {
+        let ids = (0..<29).map { "row-\($0)" }
+        for columns in 1...6 {
+            let size = CGSize(width: 889 / CGFloat(columns), height: 52)
+            let grid = SessionGridBand.Document(ids: ids, columns: columns, size: size, gap: 8, keep: [])
+            for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+                for index in ids.indices {
+                    var rect = grid.rect(index, origin: .zero)
+                    if direction == .rightToLeft { rect.origin.x = grid.extent.width - rect.maxX }
+                    XCTAssertEqual(grid.key(at: CGPoint(x: rect.midX, y: rect.midY), direction: direction), ids[index])
+                    XCTAssertNil(grid.key(at: CGPoint(x: rect.maxX + 1, y: rect.midY), direction: direction))
+                    XCTAssertNil(grid.key(at: CGPoint(x: rect.midX, y: rect.maxY + 1), direction: direction))
+                }
+            }
+            let empty = grid.rect(ids.count, origin: .zero)
+            XCTAssertNil(grid.key(at: CGPoint(x: empty.midX, y: empty.midY), direction: .leftToRight))
+        }
+    }
+
+    // spec[verify session.grid.layout]
+    func testGridDropCannotFollowAReplacementAtTheSameLocation() throws {
+        let now: UInt64 = 1_799_222_400
+        let tasks = ["café", "cafe\u{301}", "third"].enumerated().map { index, host in
+            TaskRecord(id: "same", prompt: "Sample", title: "Session", provider: .codex, cwd: "/w",
+                       project: "p", rexSession: "", state: .working, headline: "",
+                       createdAtSecs: now - UInt64(index), updatedAtSecs: now, hostId: host)
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let model = MainWindowModel(defaults: nil)
+        let ids = tasks.map(\.hostIdentity)
+        let grid = SessionGridBand.Document(ids: ids, columns: 2, size: CGSize(width: 120, height: 52), gap: 8, keep: [])
+        let drop = SessionBandDrop(grid: grid, direction: .leftToRight, store: store, model: model) {
+            model.arrangement(store)[$0]
+        }
+        let point = CGPoint(x: 12, y: 18)
+        XCTAssertEqual(drop.target(at: point)?.hostIdentity, ids[0])
+        store.state.tasks[0].facets["vapor.native_session"] = .object(["id": .string("replacement")])
+        let original = try XCTUnwrap(drop.target(at: point))
+        XCTAssertFalse(GridMenu.drop([ids[2]], on: original, store: store, model: model))
+        XCTAssertEqual(model.drawn(store).map(\.hostIdentity), ids)
+        XCTAssertNil(drop.target(at: CGPoint(x: 124, y: 18)))
+        let next = try XCTUnwrap(drop.target(at: CGPoint(x: 140, y: 18)))
+        XCTAssertEqual(next.hostIdentity, ids[1])
+        XCTAssertTrue(GridMenu.drop([ids[2]], on: next, store: store, model: model))
+        XCTAssertEqual(model.drawn(store).map(\.hostIdentity), [ids[0], ids[2], ids[1]])
     }
 
     // spec[verify session.grid.layout]

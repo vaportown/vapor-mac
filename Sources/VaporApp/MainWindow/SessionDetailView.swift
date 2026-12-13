@@ -13,8 +13,6 @@ struct SessionDetailView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
 
-    @State private var copiedPrompt = false
-    @State private var showsWholePrompt = false
     /// Return in the grid moves keyboard focus here.
     @FocusState private var hasFocus: Bool
 
@@ -58,13 +56,12 @@ struct SessionDetailView: View {
                 if let context = store.sessionHealth(task) {
                     LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen)
                 }
-                if !trimmedPrompt.isEmpty {
-                    promptBlock
+                if hasPrompt {
+                    VaporSubmittedPrompt(task.prompt) { SessionActions.copy($0) }
                 }
                 factsBlock
-                Button("Make this a Mission") {
-                    model.missionSeed = task
-                    model.showsMissions = true
+                VaporSubmittedPrompt.draftBrief(hasPrompt: hasPrompt) {
+                    model.request(.draftMission(task), store: store)
                 }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: handleSlotAction)
                 VaporSessionSlot(.sessionDetailFooter, task: task, onAction: handleSlotAction)
@@ -93,7 +90,7 @@ struct SessionDetailView: View {
     var approvalMount: SessionApprovalMount? {
         guard model.selection == task.hostIdentity, model.panelSelection == task.hostIdentity else { return nil }
         return SessionApprovalMount.selected(task: task, features: store.daemonFeatures,
-            managed: SessionTableSelectionInput.host(store) != nil, currentTasks: store.state.filteredTasks,
+            managed: store.confirmedApprovalHost != nil, currentTasks: store.state.filteredTasks,
             hostRevision: store.sessionApprovalRevision)
     }
 
@@ -224,7 +221,7 @@ struct SessionDetailView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 21)
             }
-            if !task.state.isActive, !trimmedPrompt.isEmpty {
+            if !task.state.isActive, hasPrompt {
                 Button("Reuse prompt…") {
                     SessionActions.dispatchAgain(task, store: store, model: model)
                 }
@@ -237,82 +234,15 @@ struct SessionDetailView: View {
         }
     }
 
-    // MARK: - Prompt
-
-    private var trimmedPrompt: String {
-        task.prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static let foldedPromptLines = 10
-
-    private var promptIsLong: Bool {
-        trimmedPrompt.count > 700 || trimmedPrompt.filter(\.isNewline).count >= Self.foldedPromptLines
-    }
-
-    private var promptBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                sectionLabel("Prompt")
-                Spacer(minLength: 4)
-                if promptIsLong {
-                    Button(showsWholePrompt ? "Show less" : "Show all") {
-                        showsWholePrompt.toggle()
-                    }
-                    .buttonStyle(.plain)
-                    .font(VaporFont.regular(10.5))
-                    .foregroundStyle(VaporTheme.inkSubtle)
-                }
-                Button {
-                    SessionActions.copy(task.prompt)
-                    copiedPrompt = true
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.4))
-                        copiedPrompt = false
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        VaporGlyphIcon(glyph: copiedPrompt ? .check : .copy, size: 11)
-                        Text(copiedPrompt ? "Copied" : "Copy")
-                            .font(VaporFont.regular(10.5))
-                    }
-                    .foregroundStyle(copiedPrompt ? VaporTheme.ok : VaporTheme.inkSubtle)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("vapor.main.detail.copyPrompt")
-            }
-
-            Text(trimmedPrompt)
-                .font(VaporFont.reading(12))
-                .foregroundStyle(VaporTheme.ink.opacity(0.92))
-                .lineSpacing(3)
-                .lineLimit(promptIsLong && !showsWholePrompt ? Self.foldedPromptLines : nil)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(VaporTheme.fieldBg)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5)
-                )
-        }
-    }
+    private var hasPrompt: Bool { SessionFacts.hasPrompt(task) }
 
     // MARK: - Facts
 
     private var factsBlock: some View {
-        let resolved = TaskModelResolver.resolve(
-            task: task,
-            leases: store.state.leases,
-            accounts: store.state.accounts
-        )
-        let account = store.state.accounts.first { $0.id == task.accountId && ($0.hostId == task.hostId || task.hostId == nil) }
-            ?? store.state.accounts.first { $0.id == task.accountId }
+        let relay = store.connectionMode.isCloudRelay
+        let resolved = TaskModelResolver.resolve(task: task, leases: store.state.leases,
+                                                 accounts: store.state.accounts, relay: relay)
+        let account = TaskModelResolver.account(for: task, in: store.state.accounts, relay: relay)
         let facts = SessionFacts.facts(
             task: task,
             accountLabel: account.map { $0.label.isEmpty ? $0.id : $0.label },
@@ -426,7 +356,7 @@ struct SessionHeaderView: View {
             }
 
             Button {
-                model.selection = nil
+                model.request(.list(clearSelection: true), store: store)
             } label: {
                 VaporGlyphIcon(glyph: .close, size: 12)
                     .foregroundStyle(VaporTheme.inkMuted)

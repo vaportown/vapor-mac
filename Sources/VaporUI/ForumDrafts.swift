@@ -1,0 +1,78 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+
+/// The workspace follows one connection. A project can contain several threads
+/// and questions with a draft in progress in each one.
+/// spec[impl compose.send.observed-revision] spec[impl writing.body.exact]
+struct ForumDrafts {
+    struct Destination: Hashable {
+        enum Kind { case reply, answer }
+        let kind: Kind
+        private let project: Data
+        private let id: Data
+
+        init(_ kind: Kind, project: String, id: String) {
+            self.kind = kind
+            self.project = Data(project.utf8)
+            self.id = Data(id.utf8)
+        }
+    }
+
+    struct Body {
+        var text = ""
+        var keepDecision = false
+    }
+
+    struct Submission {
+        let destination: Destination
+        let body: Body
+        fileprivate let sequence: UInt64
+    }
+
+    private var entries: [Destination: Body] = [:]
+    private var sequence: UInt64 = 0
+    private(set) var sending: Destination?
+    private(set) var confirmedReply: Destination?
+    private var editedWhileSending = false
+    private(set) var unconfirmed: Set<Destination> = []
+
+    subscript(destination: Destination) -> Body {
+        get { entries[destination] ?? Body() }
+        set {
+            let previous = self[destination]
+            guard previous.keepDecision != newValue.keepDecision ||
+                    !previous.text.utf8.elementsEqual(newValue.text.utf8) else { return }
+            if sending == destination { editedWhileSending = true }
+            if confirmedReply == destination { confirmedReply = nil }
+            entries[destination] = newValue.text.isEmpty && !newValue.keepDecision ? nil : newValue
+        }
+    }
+
+    func canSubmit(_ destination: Destination) -> Bool {
+        sending == nil && !self[destination].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    mutating func begin(_ destination: Destination) -> Submission? {
+        guard canSubmit(destination) else { return nil }
+        sequence &+= 1
+        editedWhileSending = false
+        sending = destination
+        confirmedReply = nil
+        unconfirmed.remove(destination)
+        return Submission(destination: destination, body: self[destination], sequence: sequence)
+    }
+
+    mutating func finish(_ submission: Submission, confirmed: Bool) {
+        let destination = submission.destination
+        guard sending == destination, submission.sequence == sequence else { return }
+        sending = nil
+        if confirmed && destination.kind == .reply { confirmedReply = destination }
+        if !confirmed {
+            unconfirmed.insert(destination)
+        } else if !editedWhileSending {
+            entries[destination] = nil
+        }
+    }
+}

@@ -15,7 +15,7 @@ Options:
   --out <app-path>               Output .app bundle path (default: dist/Vapor.app)
   --version <semver>             CFBundleShortVersionString (default: read from Models.swift)
   --build-number <number>        CFBundleVersion (default: read from Models.swift)
-  --binary <path>                Pre-built Vapor executable path (default: swift build -c release)
+  --binary <path>                Pre-built Vapor with VaporPDFRenderer beside it (default: build both)
   --speech-service <path>        Pre-built VaporSpeech executable path (default: beside --binary, or built)
   --browser-app <app-path>       Optional stable VaporBrowser.app >= 0.3.3 to bundle in Contents/Helpers/
   --preserve-browser-signature   Preserve an independently admitted Browser's signed bytes
@@ -148,6 +148,7 @@ if [[ -z "$BINARY_PATH" ]]; then
   source "$ROOT_DIR/scripts/apple-toolchain.sh"
   vapor_swift_build --package-path "$ROOT_DIR" -c release --product Vapor
   vapor_swift_build --package-path "$ROOT_DIR" -c release --product VaporSpeech
+  vapor_swift_build --package-path "$ROOT_DIR" -c release --product VaporPDFRenderer
   BIN_DIR="$(vapor_swift_build --package-path "$ROOT_DIR" -c release --show-bin-path)"
   BINARY_PATH="$BIN_DIR/Vapor"
 fi
@@ -161,6 +162,12 @@ if [[ ! -x "$BINARY_PATH" ]]; then
 fi
 if [[ ! -x "$SPEECH_SERVICE_PATH" ]]; then
   echo "error: VaporSpeech binary not found or not executable at $SPEECH_SERVICE_PATH" >&2
+  exit 1
+fi
+
+PDF_PRODUCT="$(dirname "$BINARY_PATH")/VaporPDFRenderer"
+if [[ ! -f "$PDF_PRODUCT" || ! -x "$PDF_PRODUCT" || -L "$PDF_PRODUCT" ]]; then
+  echo "error: expected a VaporPDFRenderer executable at $PDF_PRODUCT" >&2
   exit 1
 fi
 
@@ -182,6 +189,9 @@ mkdir -p "$OUT_PATH/Contents/MacOS" "$OUT_PATH/Contents/Frameworks" "$OUT_PATH/C
 
 cp "$BINARY_PATH" "$OUT_PATH/Contents/MacOS/Vapor"
 chmod 755 "$OUT_PATH/Contents/MacOS/Vapor"
+PDF_BIN="$OUT_PATH/Contents/MacOS/VaporPDFRenderer"
+cp "$PDF_PRODUCT" "$PDF_BIN"
+chmod 755 "$PDF_BIN"
 
 # Copy macOS AppIcon.icns, menu bar template icons, and SwiftPM resource bundle if present
 RES_SRC="$ROOT_DIR/Sources/VaporApp/Resources"
@@ -299,6 +309,8 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <string>${VERSION}</string>
   <key>CFBundleVersion</key>
   <string>${BUILD_NUMBER}</string>
+  <key>VaporPDFRendererHashes</key>
+  <string/>
   <key>LSMinimumSystemVersion</key>
   <string>14.0</string>
   <key>NSAppleEventsUsageDescription</key>
@@ -337,9 +349,9 @@ runtime_sources=()
 for runtime_dir in "$toolchain_lib"/swift-*/macosx; do
   [[ -d "$runtime_dir" ]] && runtime_sources+=(--source-libraries "$runtime_dir")
 done
-xcrun swift-stdlib-tool --copy --platform macosx --scan-executable "$OUT_PATH/Contents/MacOS/Vapor" \
+xcrun swift-stdlib-tool --copy --platform macosx --scan-executable "$OUT_PATH/Contents/MacOS/Vapor" --scan-executable "$PDF_BIN" \
   --destination "$OUT_PATH/Contents/Frameworks" "${runtime_sources[@]}"
-required_runtimes="$(otool -L "$OUT_PATH/Contents/MacOS/Vapor" | awk 'index($1, "@rpath/libswift") == 1 && $1 ~ /\.dylib$/ { print substr($1, 8) }')"
+required_runtimes="$(otool -L "$OUT_PATH/Contents/MacOS/Vapor" "$PDF_BIN" | awk 'index($1, "@rpath/libswift") == 1 && $1 ~ /\.dylib$/ { print substr($1, 8) }')"
 while IFS= read -r runtime_name; do
   [[ -n "$runtime_name" ]] || continue
   [[ "$runtime_name" != */* && -f "$OUT_PATH/Contents/Frameworks/$runtime_name" ]] || {
@@ -350,24 +362,26 @@ done <<< "$required_runtimes"
 
 # Remove build-host paths and resolve application frameworks within the bundle.
 EXEC_BIN="$OUT_PATH/Contents/MacOS/Vapor"
-HAS_FRAMEWORKS_RPATH=0
-while IFS= read -r rpath; do
-  [[ -z "$rpath" ]] && continue
-  if [[ "$rpath" == "@executable_path/../Frameworks" ]]; then
-    HAS_FRAMEWORKS_RPATH=1
-  elif [[ "$rpath" == *".build/"* || "$rpath" == /*.xctoolchain/* ]]; then
-    install_name_tool -delete_rpath "$rpath" "$EXEC_BIN"
-  fi
-done < <(
-  otool -l "$EXEC_BIN" | awk '
-    $1 == "cmd" && $2 == "LC_RPATH" { in_rpath = 1; next }
-    in_rpath && $1 == "path" { print $2; in_rpath = 0 }
-  '
-)
+for binary in "$EXEC_BIN" "$PDF_BIN"; do
+  HAS_FRAMEWORKS_RPATH=0
+  while IFS= read -r rpath; do
+    [[ -z "$rpath" ]] && continue
+    if [[ "$rpath" == "@executable_path/../Frameworks" ]]; then
+      HAS_FRAMEWORKS_RPATH=1
+    elif [[ "$rpath" == *".build/"* || "$rpath" == /*.xctoolchain/* ]]; then
+      install_name_tool -delete_rpath "$rpath" "$binary"
+    fi
+  done < <(
+    otool -l "$binary" | awk '
+      $1 == "cmd" && $2 == "LC_RPATH" { in_rpath = 1; next }
+      in_rpath && $1 == "path" { print $2; in_rpath = 0 }
+    '
+  )
 
-if [[ "$HAS_FRAMEWORKS_RPATH" -eq 0 ]]; then
-  install_name_tool -add_rpath "@executable_path/../Frameworks" "$EXEC_BIN"
-fi
+  if [[ "$HAS_FRAMEWORKS_RPATH" -eq 0 ]]; then
+    install_name_tool -add_rpath "@executable_path/../Frameworks" "$binary"
+  fi
+done
 
 # Strictly inside-out signing (never --deep).
 sign_item() {
@@ -430,6 +444,10 @@ for runtime in "$OUT_PATH/Contents/Frameworks"/libswift*.dylib; do
   [[ ! -f "$runtime" ]] || sign_item "$runtime"
 done
 bash "$ROOT_DIR/scripts/bundle-speech-service.sh" sign "$OUT_PATH"
+# Seal each renderer slice's code identity in the parent before signing it.
+sign_item "$PDF_BIN"
+renderer_hashes="$(python3 "$ROOT_DIR/scripts/verify-app-linkage.py" --pdf-hashes "$PDF_BIN")"
+plutil -replace VaporPDFRendererHashes -string "$renderer_hashes" "$OUT_PATH/Contents/Info.plist"
 sign_item "$EXEC_BIN"
 if [[ -n "${APPLE_DEVELOPER_ID:-}" ]]; then
   # The profile grants the restricted entitlements (time-sensitive notifications) to this

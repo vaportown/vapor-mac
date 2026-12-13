@@ -3,27 +3,41 @@
 
 #if os(macOS)
 import AppKit
+import CryptoKit
 import SwiftUI
 import VaporMacCore
 
 public struct FieldQuoteAccess: Sendable {
     public enum Operation: String, Sendable { case prepare, save, search, forget }
     public let host: String
+    // SwiftUI can consider two spellings of a host equal before evaluating the reader's body.
+    fileprivate let hostBytes: Data
     public let supportsOriginSession: Bool
+    let generation: UInt64
+    let interrupted: @MainActor @Sendable () -> Bool
     public let run: @Sendable (Operation, Data) async throws -> Data
-    public init(host: String, supportsOriginSession: Bool = false, run: @escaping @Sendable (Operation, Data) async throws -> Data) {
+    public init(host: String, supportsOriginSession: Bool = false, generation: UInt64 = 0,
+                interrupted: @escaping @MainActor @Sendable () -> Bool = { false },
+                run: @escaping @Sendable (Operation, Data) async throws -> Data) {
+        self.generation = generation
+        self.interrupted = interrupted
         self.supportsOriginSession = supportsOriginSession
         self.host = host
+        hostBytes = Data(host.utf8)
         self.run = run
     }
 
     func matches(_ subject: FieldSubject) -> Bool {
-        subject.host?.utf8.elementsEqual(host.utf8) == true
+        subject.host?.utf8.elementsEqual(hostBytes) == true
     }
 }
 public extension EnvironmentValues {
     @Entry var vaporFieldQuoteAccess: FieldQuoteAccess? = nil
     @Entry fileprivate var fieldQuoteReadEpoch: Int? = 0
+}
+package extension EnvironmentValues {
+    @Entry var vaporFieldRecord: FieldQuoteRecord? = nil
+    @Entry var vaporQuoteRecovery: FieldQuoteRecovery? = nil
 }
 
 /// Recheck only an open Field reader. Dropping focus immediately withdraws its current projection.
@@ -34,18 +48,196 @@ struct FieldQuoteVisibility: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.fieldQuoteReadEpoch, active ? generation : nil)
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in active = false }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.willResignActiveNotification)) { _ in
+                active = false
+                // A rapid blur and return can coalesce into one frame. Skip a generation in that case too.
+                generation &+= 1
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 active = true
-                generation += 1
+                generation &+= 1
             }
             .task(id: active) {
                 guard active else { return }
                 while !Task.isCancelled {
                     do { try await Task.sleep(for: .seconds(30)) } catch { return }
-                    generation += 1
+                    generation &+= 1
                 }
             }
+    }
+}
+
+// spec[ref field.forum.discussions]
+private struct FieldReaderScope: Equatable {
+    let host, project, id: Data
+    let kind: FieldSubject.Kind
+    let originSupported: Bool
+    let generation: UInt64
+
+    init?(_ subject: FieldSubject, _ access: FieldQuoteAccess) {
+        guard access.matches(subject) else { return nil }
+        host = access.hostBytes
+        project = Data(subject.project.utf8)
+        id = Data(subject.id.utf8)
+        kind = subject.kind
+        originSupported = access.supportsOriginSession
+        generation = access.generation
+    }
+}
+
+private protocol FieldRefresh: Equatable { var epoch: Int? { get set } }
+
+private extension FieldRefresh {
+    func follows(_ previous: Self?) -> Bool {
+        guard var previous, let prior = previous.epoch else { return false }
+        previous.epoch = prior &+ 1
+        return self == previous
+    }
+}
+
+/// Only offsets and the page fingerprint cross a permission check. New reads get
+/// their own controller, so a departing AppKit view cannot update its successor.
+@MainActor
+private final class FieldReadingPosition: NSObject {
+    struct Mark {
+        var selection: NSRange?
+        var y: CGFloat?
+        var page: SHA256Digest?
+    }
+
+    let controller = VaporScrollController()
+    var mark: Mark
+
+    init(_ mark: Mark) {
+        self.mark = mark
+        super.init()
+        controller.didAttach = { [weak self] scroll in self?.attach(scroll) }
+    }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
+
+    private func attach(_ scroll: NSScrollView) {
+        let clip = scroll.contentView
+        clip.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(moved), name: NSView.boundsDidChangeNotification, object: clip)
+        guard let y = mark.y else { mark.y = 0; return }
+        let original = clip.bounds.origin
+        // SwiftUI installs the text and measures the hosted document before the next turn.
+        Task { @MainActor [weak self, weak scroll] in
+            guard let self, let scroll, self.controller.scrollView === scroll, scroll.window != nil,
+                  scroll.contentView.bounds.origin == original else { return }
+            self.controller.scrollTo(y: y, animated: false)
+        }
+    }
+
+    @objc private func moved(_ notification: Notification) {
+        guard let clip = notification.object as? NSClipView, clip === controller.scrollView?.contentView,
+              clip.window != nil, !clip.bounds.isEmpty else { return }
+        mark.y = clip.bounds.minY
+    }
+}
+
+struct FieldQuoteDraft {
+    private(set) var id = UUID()
+    var selected = NSRange(location: 0, length: 0) {
+        didSet { if selected != oldValue { id = UUID() } }
+    }
+    var comment = "" {
+        didSet { if !comment.utf8.elementsEqual(oldValue.utf8) { id = UUID() } }
+    }
+    var markers: Set<UUID> { selected.length == 0 && comment.isEmpty ? [] : [id] }
+}
+
+/// The same wrapper can be registered again under a different account or conversation.
+package enum FieldQuoteRecord: Equatable, Sendable {
+    case mission(UInt64)
+    case wrapper(UInt64, UInt32?, ProviderKind, [Data?], SessionIdentity.Native)
+
+    package static func session(_ row: TaskRecord) -> Self {
+        let ids = [row.hostId, row.id, row.sessionId, row.accountId, row.rexSession, row.rexWindow, row.rexBlock]
+        return .wrapper(row.createdAtSecs, row.pid, row.provider, ids.map { $0.map { Data($0.utf8) } }, SessionIdentity.Native(row))
+    }
+}
+
+/// Only the unsent selection and comment survive an automatic reconnect. The Field
+/// must reload its project, then the owner must authorize each exact source again.
+@MainActor @Observable
+package final class FieldQuoteRecovery {
+    struct Visit: Equatable {
+        let id = UUID()
+        let thread: String
+    }
+    struct Item {
+        let draft: FieldQuoteDraft
+        let source: FieldQuoteSource
+        let revision: String
+    }
+    private var subject: FieldSubject?
+    private var scope: FieldReaderScope?
+    private var record: FieldQuoteRecord?
+    private var items = [String: Item]()
+    private var visit: Visit?
+    package init() {}
+    package var markers: Set<UUID> { Set(items.values.map { $0.draft.id }) }
+
+    package func discard() {
+        items.removeAll()
+        subject = nil
+        scope = nil
+        record = nil
+        visit = nil
+    }
+
+    func hold(_ draft: FieldQuoteDraft, source: FieldQuoteSource, revision: String,
+              subject: FieldSubject, record: FieldQuoteRecord, access: FieldQuoteAccess) {
+        guard access.interrupted(), !draft.markers.isEmpty,
+              let scope = FieldReaderScope(subject, access),
+              SessionIdentity.same(source.hostId, subject.host), SessionIdentity.same(source.project, subject.project)
+        else { return }
+        if self.scope != scope || self.record != record || items.values.first?.source.threadId != source.threadId { discard() }
+        visit = nil
+        self.subject = subject
+        self.scope = scope
+        self.record = record
+        items[source.postId] = Item(draft: draft, source: source, revision: revision)
+    }
+
+    func begin(_ subject: FieldSubject, record: FieldQuoteRecord?, access: FieldQuoteAccess?) -> Visit? {
+        guard let access, self.record == record, self.subject == subject,
+              scope == FieldReaderScope(subject, access), let first = items.values.first else { discard(); return nil }
+        let ticket = Visit(thread: first.source.threadId)
+        visit = ticket
+        return ticket
+    }
+
+    func reconcile(_ ticket: Visit, posts: [ForumPost]) {
+        guard visit == ticket else { return }
+        let counts = Dictionary(grouping: posts, by: \.id)
+        items = items.filter { id, item in
+            guard let matches = counts[id], matches.count == 1, let post = matches.first else { return false }
+            return post.threadId == item.source.threadId
+        }
+        if items.isEmpty { discard() }
+    }
+
+    func has(_ ticket: Visit, post: ForumPost) -> Bool {
+        visit == ticket && items[post.id]?.source.threadId == post.threadId
+    }
+
+    func resume(_ ticket: Visit, post: ForumPost, access: FieldQuoteAccess) async -> Item? {
+        guard has(ticket, post: post), let item = items[post.id], let subject else { return nil }
+        defer {
+            if !Task.isCancelled, visit == ticket {
+                items.removeValue(forKey: post.id)
+                if items.isEmpty { discard() }
+            }
+        }
+        guard scope == FieldReaderScope(subject, access),
+              FieldQuoteSource(post: post, subject: subject) == item.source,
+              let data = try? await access.run(.prepare, JSONEncoder().encode(item.source)),
+              !Task.isCancelled, visit == ticket, items[post.id]?.draft.id == item.draft.id,
+              (try? FieldQuoteSource.revision(data)) == item.revision else { return nil }
+        return item
     }
 }
 
@@ -53,45 +245,73 @@ struct FieldQuotePicker: View {
     let access: FieldQuoteAccess
     let subject: FieldSubject
     let post: ForumPost
+    var restoring: FieldQuoteRecovery.Visit?
+    var record: FieldQuoteRecord?
+    @Environment(\.vaporQuoteRecovery) private var recovery
+    @State private var checking: UUID?
     @State private var source: FieldQuoteSource?
     @State private var revision: String?
     @State private var preparing: UUID?
     @State private var editing = false
-    @State private var selected = NSRange(location: 0, length: 0)
-    @State private var comment = ""
-    @State private var id = UUID()
+    @State private var draft = FieldQuoteDraft()
     @State private var pending: FieldQuoteSelection?
     @State private var feedback = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if editing {
-                VaporSelectablePassage(bodyText: post.bodyMd, label: "Forum post passage", selected: $selected)
+                VaporSelectablePassage(bodyText: post.bodyMd, label: "Forum post passage", initialRange: draft.selected, selected: Binding(
+                    get: { draft.selected }, set: { if pending == nil { draft.selected = $0 } }
+                ))
                     .frame(height: 115).background(VaporTheme.panelBg)
-                TextField("Comment (optional)", text: $comment, axis: .vertical)
+                    .disabled(pending != nil)
+                TextField("Comment (optional)", text: $draft.comment, axis: .vertical)
                     .textFieldStyle(.plain).font(VaporFont.regular(12)).lineLimit(1...4)
                     .accessibilityLabel("Passage comment")
+                    .disabled(pending != nil)
                 HStack {
-                    Button("Save to Field") { prepareSave() }.accessibilityIdentifier("vapor.field.quote.save")
-                        .disabled(selected.length == 0 || comment.utf8.count > 4096 || pending != nil)
+                    Button(pending == nil ? "Save to Field" : "Saving…") { prepareSave() }.accessibilityIdentifier("vapor.field.quote.save")
+                        .disabled(draft.selected.length == 0 || draft.comment.utf8.count > 4096 || pending != nil)
                     Button("Cancel") { reset() }.disabled(pending != nil)
                 }
             } else if ForumPostReference.accepts(post.id), ForumPostReference.accepts(post.threadId),
                       !post.bodyMd.isEmpty && post.bodyMd.utf8.count <= 256 * 1024 {
-                Button(preparing == nil ? "Quote passage…" : "Checking post…") {
+                Button(preparing == nil && checking == nil ? "Quote passage…" : "Checking post…") {
                     reset()
                     preparing = UUID()
-                }.disabled(preparing != nil)
+                }.disabled(preparing != nil || checking != nil)
                     .accessibilityIdentifier("vapor.field.quote.select")
             }
             if !feedback.isEmpty { Text(feedback).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted) }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-        .onChange(of: editing || preparing != nil ? Data(post.bodyMd.utf8) : nil) { old, new in
+        .preference(key: VaporFieldDrafts.self, value: draft.markers)
+        .onChange(of: editing || preparing != nil || checking != nil ? Data(post.bodyMd.utf8) : nil) { old, new in
             if let old, let new, old != new { reset(); feedback = "The post changed. Select the passage again." }
         }
-        .onChange(of: selected) { _, _ in id = UUID() }
-        .onChange(of: comment) { _, _ in id = UUID() }
+        .task(id: restoring?.id) {
+            guard let restoring, let recovery, recovery.has(restoring, post: post),
+                  !editing, preparing == nil, pending == nil else { return }
+            checking = restoring.id
+            let item = await recovery.resume(restoring, post: post, access: access)
+            guard !Task.isCancelled, checking == restoring.id, !editing, preparing == nil else { return }
+            checking = nil
+            guard let item else {
+                feedback = "The host could not verify this passage. Select the passage again."
+                return
+            }
+            draft = item.draft
+            source = item.source
+            revision = item.revision
+            editing = true
+        }
+        .onDisappear {
+            guard access.interrupted() else { return }
+            if pending == nil, let record, let source, let revision {
+                recovery?.hold(draft, source: source, revision: revision, subject: subject, record: record, access: access)
+            }
+            reset()
+        }
         .task(id: preparing) {
             guard preparing != nil else { return }
             guard let current = FieldQuoteSource(post: post, subject: subject) else {
@@ -118,7 +338,12 @@ struct FieldQuotePicker: View {
                 try Task.checkCancellation()
                 struct Receipt: Decodable { let saved: Bool }
                 guard try JSONDecoder().decode(Receipt.self, from: data).saved else { throw CocoaError(.fileReadCorruptFile) }
-                reset()
+                guard self.pending?.requestId == pending.requestId else { return }
+                if draft.id.uuidString.replacingOccurrences(of: "-", with: "").lowercased() == pending.requestId {
+                    reset()
+                } else {
+                    self.pending = nil
+                }
                 feedback = "Saved to Field."
             } catch {
                 guard !Task.isCancelled else { return }
@@ -129,21 +354,21 @@ struct FieldQuotePicker: View {
     }
 
     private func prepareSave() {
-        guard let source, let revision else { return }
-        let item = FieldQuoteSelection.make(post: post, subject: subject, range: selected, comment: comment, requestId: id, source: source, revision: revision)
+        guard pending == nil, let source, let revision else { return }
+        let item = FieldQuoteSelection.make(post: post, subject: subject, range: draft.selected, comment: draft.comment,
+                                            requestId: draft.id, source: source, revision: revision)
         if item == nil { feedback = "Select up to 4 KB of this post." }
         pending = item
     }
     private func reset() {
+        checking = nil
         pending = nil
         preparing = nil
         source = nil
         revision = nil
         editing = false
-        selected = NSRange(location: 0, length: 0)
-        comment = ""
+        draft = FieldQuoteDraft()
         feedback = ""
-        id = UUID()
     }
 }
 
@@ -156,23 +381,43 @@ struct FieldPassageContext: View {
     let back: () -> Void
     let thread: () -> Void
     @Environment(\.fieldQuoteReadEpoch) private var epoch
-    private struct SourceRead: Hashable { let bytes: Data; let epoch: Int?; let id: String }
+    private struct SourceRead: FieldRefresh {
+        let owner: FieldReaderScope?
+        let fromSession: Bool
+        let post: ForumPost
+        let quote: SavedForumQuote
+        var epoch: Int?
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.epoch == rhs.epoch && lhs.owner == rhs.owner && lhs.fromSession == rhs.fromSession
+                && lhs.post == rhs.post && lhs.post.bodyMd.utf8.elementsEqual(rhs.post.bodyMd.utf8)
+                && lhs.post.project.utf8.elementsEqual(rhs.post.project.utf8)
+                && lhs.quote == rhs.quote && lhs.quote.text.utf8.elementsEqual(rhs.quote.text.utf8)
+                && lhs.quote.selection.hostId.utf8.elementsEqual(rhs.quote.selection.hostId.utf8)
+                && lhs.quote.selection.project.utf8.elementsEqual(rhs.quote.selection.project.utf8)
+                && lhs.quote.selection.sourceRevision.utf8.elementsEqual(rhs.quote.selection.sourceRevision.utf8)
+        }
+    }
     private struct Lookup: Encodable { let host_id, project, request_id: String }
     @State private var shown: SourceRead?
-    @State private var range: NSRange?
+    @State private var position: FieldReadingPosition?
     @State private var unavailable = false
     var body: some View {
-        let read = SourceRead(bytes: Data(post.bodyMd.utf8), epoch: epoch, id: quote.id)
-        let current = shown == read && epoch != nil
+        let read = SourceRead(owner: FieldReaderScope(subject, access), fromSession: fromThisSession,
+                              post: post, quote: quote, epoch: epoch)
+        let current = shown == read && epoch != nil && read.owner != nil
         VStack(alignment: .leading, spacing: 7) {
             HStack {
                 Button("Saved passages", action: back)
-                if current, range != nil { Button("Open thread", action: thread) }
+                if current { Button("Open thread", action: thread) }
             }.vaporPageMargin(.compact)
-            if current, let range {
+            if current, let position, let range = position.mark.selection {
                 Text(verbatim: post.authorLabel).font(VaporFont.bold(12)).vaporPageMargin(.compact)
                 PublicWorkflowLinks(text: quote.text).vaporPageMargin(.compact)
-                VaporSelectablePassage(bodyText: post.bodyMd, label: "Forum post passage", initialRange: range, margin: .compact, selected: .constant(range))
+                VaporSelectablePassage(bodyText: post.bodyMd, label: "Forum post passage", initialRange: range, margin: .compact,
+                    selected: Binding(get: { position.mark.selection ?? range }, set: { position.mark.selection = $0 }))
+                    .controlled(by: position.controller, restoringOffset: position.mark.y != nil)
+                    .id(ObjectIdentifier(position))
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(VaporTheme.panelBg)
             } else if unavailable {
                 Text("The saved passage is unavailable in this revision.").font(VaporFont.regular(12)).vaporPageMargin(.compact)
@@ -180,20 +425,24 @@ struct FieldPassageContext: View {
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .task(id: read) {
-            range = nil
+            let previous = read.follows(shown) ? position?.mark : nil
+            position = nil
             shown = nil
             unavailable = false
-            guard read.epoch != nil else { return }
+            guard read.epoch != nil, read.owner != nil else { return }
             do {
                 let lookup = Lookup(host_id: access.host, project: subject.project, request_id: quote.id)
                 let data = try await access.run(.search, JSONEncoder().encode(lookup))
                 try Task.checkCancellation()
                 let page = try FieldQuotePage.read(data, subject: subject, before: nil, fromThisSession: fromThisSession)
-                if page.items.count == 1, let fresh = page.items.first, fresh == quote {
-                    range = fresh.selectedRange(post: post, subject: subject, revision: fresh.selection.sourceRevision)
-                }
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = .sortedKeys
+                guard page.items.count == 1, let fresh = page.items.first,
+                      try encoder.encode(fresh) == encoder.encode(quote),
+                      let range = fresh.selectedRange(post: post, subject: subject, revision: quote.selection.sourceRevision)
+                else { unavailable = true; return }
+                position = FieldReadingPosition(previous ?? .init(selection: range))
                 shown = read
-                unavailable = range == nil
             } catch { if !Task.isCancelled { unavailable = true } }
         }
     }
@@ -241,7 +490,7 @@ private struct FieldPassageSearch: NSViewRepresentable {
 }
 
 struct FieldSavedPassages: View {
-    private struct Query: Encodable, Equatable {
+    private struct Query: Encodable, FieldRefresh {
         let host_id: String
         let project: String
         let q: String
@@ -249,11 +498,12 @@ struct FieldSavedPassages: View {
         let origin_session_id: String?
         let supported: Bool
         let refresh: Int
-        let epoch: Int?
+        let owner: FieldReaderScope?
+        var epoch: Int?
         enum CodingKeys: String, CodingKey { case host_id, project, q, before, origin_session_id }
 
         static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.before == rhs.before && lhs.refresh == rhs.refresh && lhs.epoch == rhs.epoch
+            lhs.before == rhs.before && lhs.refresh == rhs.refresh && lhs.epoch == rhs.epoch && lhs.owner == rhs.owner
                 && lhs.supported == rhs.supported && lhs.host_id.utf8.elementsEqual(rhs.host_id.utf8)
                 && lhs.project.utf8.elementsEqual(rhs.project.utf8) && lhs.q.utf8.elementsEqual(rhs.q.utf8)
                 && lhs.origin_session_id.map { Data($0.utf8) } == rhs.origin_session_id.map { Data($0.utf8) }
@@ -270,6 +520,7 @@ struct FieldSavedPassages: View {
     @State private var cursors: [Int64] = []
     @State private var page: FieldQuotePage?
     @State private var displayed: Query?
+    @State private var position: FieldReadingPosition?
     @State private var refresh = 0
     @State private var failed = false
     @State private var confirming: String?
@@ -281,7 +532,7 @@ struct FieldSavedPassages: View {
         let origin = fromSession && subject.kind == .session ? subject.id : nil
         let query = Query(host_id: access.host, project: subject.project, q: term, before: cursors.last,
                           origin_session_id: origin, supported: origin == nil || access.supportsOriginSession,
-                          refresh: refresh, epoch: epoch)
+                          refresh: refresh, owner: FieldReaderScope(subject, access), epoch: epoch)
         VStack(alignment: .leading, spacing: 7) {
             FieldPassageSearch(text: term) { text in
                 let bytes = Data(text.utf8)
@@ -302,8 +553,8 @@ struct FieldSavedPassages: View {
             }
             if !query.supported {
                 Text("Session filtering is unavailable on this host.").vaporPageMargin(.compact)
-            } else if query.epoch != nil, query == displayed, let page {
-                VaporSmoothScrollView {
+            } else if query.epoch != nil, query == displayed, let page, let position {
+                VaporSmoothScrollView(controller: position.controller) {
                     VStack(alignment: .leading, spacing: 9) {
                         ForEach(page.items) { quote in
                             VStack(alignment: .leading, spacing: 4) {
@@ -330,7 +581,7 @@ struct FieldSavedPassages: View {
                             Text(page.nextBefore == nil && cursors.isEmpty ? "No saved passages match." : "No matches on this page.")
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin(.compact)
-                }
+                }.id(ObjectIdentifier(position))
                 HStack {
                     if !cursors.isEmpty { Button("Previous") { cursors.removeLast() } }
                     if let next = page.nextBefore { Button("Older passages") { cursors.append(next) } }
@@ -345,13 +596,20 @@ struct FieldSavedPassages: View {
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .foregroundStyle(VaporTheme.ink)
         .task(id: query) {
-            page = nil; displayed = nil; failed = false; confirming = nil
-            guard query.supported, query.epoch != nil, query.q.utf8.count <= 256 else { return }
+            let previous = query.follows(displayed) ? position?.mark : nil
+            page = nil; displayed = nil; position = nil; failed = false; confirming = nil
+            guard query.owner != nil, query.supported, query.epoch != nil, query.q.utf8.count <= 256 else { return }
             do {
                 if !query.q.isEmpty { try await Task.sleep(for: .milliseconds(150)) }
                 let data = try await access.run(.search, JSONEncoder().encode(query))
                 try Task.checkCancellation()
-                page = try FieldQuotePage.read(data, subject: subject, before: query.before, fromThisSession: query.origin_session_id != nil)
+                let result = try FieldQuotePage.read(data, subject: subject, before: query.before, fromThisSession: query.origin_session_id != nil)
+                struct Page: Encodable { let items: [SavedForumQuote]; let next: Int64? }
+                let encoder = JSONEncoder()
+                encoder.outputFormatting = .sortedKeys
+                let digest = SHA256.hash(data: try encoder.encode(Page(items: result.items, next: result.nextBefore)))
+                position = FieldReadingPosition(.init(y: previous?.page == digest ? previous?.y : nil, page: digest))
+                page = result
                 displayed = query
             } catch { if !Task.isCancelled { failed = true } }
         }

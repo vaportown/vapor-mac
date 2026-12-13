@@ -31,6 +31,7 @@ public struct VaporMissionWorkspace: View {
     private let close: () -> Void
     private let openSession: (TaskRecord) -> Void
     @State private var target: String?
+    @State private var interrupted = MissionWorkspaceModel.Interruption()
 
     public init(client: VaporClient, hosts: [HostSummary], host: String?, projects: [ProjectInfo], online: Bool, allowFieldReads: Bool = true,
                 seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
@@ -48,40 +49,53 @@ public struct VaporMissionWorkspace: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // The iPhone draws its own header (back, title, host) above this view.
-            #if !os(iOS)
-            HStack {
-                Button(initialMission == nil ? "Back to sessions" : "Close Mission", action: close).buttonStyle(VaporActionButtonStyle(variant: .secondary))
-                Spacer()
-                if let hostName = hosts.first(where: { $0.hostId == target })?.name {
-                    Text(hostName).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
-                }
-            }
-            #endif
-            if !online || hosts.first(where: { $0.hostId == target })?.online == false {
-                Text("Missions are offline. Reconnect to this host to see its ledger and make changes.")
-            } else if client.mode.isCloudRelay && target == nil {
-                Text("Choose the host that owns these Missions.").font(VaporFont.bold(15))
-                ForEach(hosts) { host in
-                    Button(host.name) { target = host.hostId }.buttonStyle(VaporActionButtonStyle(variant: .secondary))
-                        .disabled(!host.online)
-                }
+        let selected = hosts.first { SessionIdentity.same($0.hostId, target) }
+        let offline = !online || selected?.online == false || (client.mode.isCloudRelay && target != nil && selected == nil)
+        Group {
+            if offline || (client.mode.isCloudRelay && target == nil) {
+                VStack(alignment: .leading, spacing: 0) {
+                    #if !os(iOS)
+                    HStack(spacing: 8) {
+                        VaporRecordNavigation(host: selected?.name, backTitle: exitTitle, back: close).controls
+                    }.vaporPageMargin().padding(.vertical, 4)
+                    #endif
+                    VaporSmoothScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if offline {
+                                Text("Reconnect to this host to see its Missions and make changes.")
+                            } else {
+                                Text("Choose the host that owns these Missions.").font(VaporFont.bold(15))
+                                ForEach(hosts, id: \.identityKey) { host in
+                                    Button(host.name) { target = host.hostId }
+                                        .buttonStyle(VaporActionButtonStyle(variant: .secondary))
+                                        .disabled(!host.online)
+                                }
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                            .vaporPageMargin().padding(.vertical, 12)
+                    }
+                }.preference(key: VaporMissionHasInput.self, value: interrupted.hasInput)
             } else {
                 MissionPageView(client: client, host: target, projects: projects.filter {
-                    $0.hostId == target || (!client.mode.isCloudRelay && $0.hostId == nil)
-                }, allowFieldReads: allowFieldReads, seed: seed, initialMission: initialMission, changed: changed, openSession: openSession)
+                    SessionIdentity.same($0.hostId, target) || (!client.mode.isCloudRelay && $0.hostId == nil)
+                }, allowFieldReads: allowFieldReads, seed: seed, initialMission: initialMission,
+                   changed: changed, openSession: openSession, hostName: selected?.name, close: close, interrupted: interrupted)
                 .id(ForumConnection(mode: client.mode, hostId: target))
             }
-            Spacer(minLength: 0)
         }
-        .padding(14).foregroundStyle(VaporTheme.ink).background(VaporTheme.panelBg)
+        .foregroundStyle(VaporTheme.ink).background(VaporTheme.panelBg)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onChange(of: selected?.online) { _, available in
+            if available != true { interrupted = MissionWorkspaceModel.Interruption() }
+        }
     }
+
+    private var exitTitle: String { initialMission == nil ? "Back to sessions" : "Close" }
 }
 
 struct MissionPageView: View {
     @State var model: MissionWorkspaceModel
+    private let interrupted: MissionWorkspaceModel.Interruption
     let projects: [ProjectInfo]
     let seed: TaskRecord?
     var initialMission: String?
@@ -89,13 +103,21 @@ struct MissionPageView: View {
     var fieldClient: VaporClient?
     var localSeed = false
     var frozen = false
+    var hostName: String?
+    var close: (() -> Void)?
     @State private var menus = VaporOverlayCoordinator()
+    @State private var departure: MissionWorkspaceModel.Departure?
     @Environment(\.scenePhase) private var scenePhase
     #if os(macOS)
     @Environment(\.vaporMissionHealth) private var health
+    @Environment(\.vaporQuoteRecovery) private var quoteRecovery
     #endif
 
-    init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void) {
+    init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void,
+         hostName: String? = nil, close: (() -> Void)? = nil, interrupted: MissionWorkspaceModel.Interruption = .init()) {
+        self.interrupted = interrupted
+        self.hostName = hostName
+        self.close = close
         self.fieldClient = allowFieldReads ? client : nil
         self.localSeed = !client.mode.isCloudRelay
         self._model = State(initialValue: MissionWorkspaceModel(client: client, host: host, changed: changed))
@@ -106,77 +128,153 @@ struct MissionPageView: View {
     }
 
     #if DEBUG
-    init(journey model: MissionWorkspaceModel) {
+    init(journey model: MissionWorkspaceModel, fromGrid: Bool = false) {
+        self.interrupted = .init()
         self._model = State(initialValue: model)
         self.projects = []
         self.seed = nil
         self.openSession = { _ in }
         self.frozen = true
+        self.hostName = "Mac Studio"
+        if fromGrid {
+            self.initialMission = model.current?.id
+            self.close = {}
+        }
     }
     #endif
 
     var body: some View {
         let subject = model.screen == .detail ? model.current.map(FieldSubject.init) : nil
         VaporFieldDetail(subject: subject, client: fieldClient, projects: projects) { workspace }
-            .preference(key: VaporMissionHasInput.self, value: model.hasUnsentInput)
+            .recordNavigation(navigation)
+            #if os(macOS)
+            .environment(\.vaporFieldRecord, subject == nil ? nil : model.current.map { .mission($0.revision) })
+            #endif
+            .preference(key: VaporMissionHasInput.self, value: model.hasUnsentInput || interrupted.hasInput)
+            .onPreferenceChange(VaporFieldDrafts.self) {
+                if model.fieldDrafts != $0 { departure = nil; model.fieldDrafts = $0 }
+            }
+            .alert("Discard unsaved edits?", isPresented: Binding(
+                get: { departure != nil }, set: { if !$0 { departure = nil } }
+            ), presenting: departure) { request in
+                Button("Keep editing", role: .cancel) {}
+                Button("Discard edits", role: .destructive) { model.discardAndLeave(request) }
+            }
+            .onAppear {
+                guard !frozen else { return }
+                if interrupted.attach(model) { recover(); return }
+                guard model.needsInitialLoad else { return }
+                model.work {
+                    if let initialMission {
+                        try await model.openFromGrid(initialMission)
+                        return
+                    }
+                    try await model.list()
+                    if model.pending == nil, let seed {
+                        if SessionIdentity.same(seed.hostId, model.host) || (localSeed && seed.hostId == nil) {
+                            model.edit(nil, seed: seed, project: projects.first)
+                        } else { model.alert = "Choose the host of this session before using it as a Mission brief." }
+                    }
+                }
+            }
+            .onDisappear { departure = nil; menus.dismiss(); interrupted.detach(model) }
+    }
+
+    private func recover() {
+        model.work {
+            await interrupted.recover(model, seed: seed)
+            #if os(macOS)
+            if !Task.isCancelled, !interrupted.hasInput, model.screen != .detail { quoteRecovery?.discard() }
+            #endif
+        }
+    }
+
+    private var navigation: VaporRecordNavigation? {
+        var bar = VaporRecordNavigation()
+        #if !os(iOS)
+        // The iPhone owns its back button and host label outside the workspace.
+        bar.host = hostName
+        bar.backTitle = initialMission == nil ? "Back to sessions" : "Close"
+        bar.back = close
+        #endif
+        if model.screen == .detail, let record = model.current {
+            if initialMission == nil {
+                bar.backTitle = "All Missions"
+                bar.back = { departure = model.requestDeparture(.list) }
+                bar.backDisabled = model.busy
+            }
+            bar.refresh = {
+                guard model.canRefresh else { return }
+                model.work { try await model.open(record.id) }
+            }
+        } else if model.screen == .list && model.loaded {
+            bar.refresh = { model.work { try await model.list(after: model.listCursor) } }
+        }
+        bar.refreshDisabled = !model.canRefresh
+        return bar.back == nil && bar.host == nil && bar.refresh == nil ? nil : bar
     }
 
     private var workspace: some View {
-        VaporSmoothScrollView {
+        VaporSmoothScrollView(scrollToTopTrigger: model.navigationRevision) {
             VStack(alignment: .leading, spacing: 12) {
                 if let alert = model.alert {
-                    Text(alert).foregroundStyle(VaporTheme.warn).textSelection(.enabled)
+                    Text(verbatim: alert).foregroundStyle(VaporTheme.warn).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                if let pending = model.pending {
-                    Text("Awaiting confirmation from the host for " + pending.action.kind.rawValue.replacingOccurrences(of: "_", with: " ") + " · " + pending.missionId).textSelection(.enabled)
-                    if initialMission == nil || initialMission == pending.missionId {
-                        action("Retry the same change") { model.retry() }
+                if let pending = model.pending, !model.busy {
+                    let visible = initialMission ?? model.current?.id
+                    let same = visible == nil || visible?.utf8.elementsEqual(pending.missionId.utf8) == true
+                    if !same || model.alert == nil {
+                        let instruction = same ? "The host has not confirmed this change." :
+                            "Open Mission " + pending.missionId + " to retry its change before editing this one."
+                        Text(verbatim: instruction).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if same {
+                        action(pending.retryTitle) { model.retry() }
+                        if visible == nil {
+                            Text(verbatim: "Mission " + pending.missionId).foregroundStyle(VaporTheme.secondaryInk)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
                 }
                 Group {
-                    switch model.screen {
-                    case .list:
-                        if let initialMission {
-                            if !model.busy {
-                                action("Reload Mission") { model.work { try await model.openFromGrid(initialMission) } }
-                            }
-                        } else { list }
-                    case .detail: if let m = model.current { detail(m) }
-                    case .editor: editor
+                    if interrupted.hasInput {
+                        if interrupted.waiting {
+                            Text("Reconnect to the host to resume your edits.")
+                            action("Check connection") { recover() }
+                        }
+                    } else {
+                        switch model.screen {
+                        case .list:
+                            if let initialMission {
+                                if !model.busy {
+                                    action("Reload Mission") { model.work { try await model.openFromGrid(initialMission) } }
+                                }
+                            } else { list }
+                        case .detail: if let m = model.current { detail(m) }
+                        case .editor: editor
+                        }
                     }
                 }.disabled(model.pending != nil)
                 if model.busy { Text("Contacting host…").foregroundStyle(VaporTheme.inkMuted) }
-            }.padding(2).font(VaporFont.regular(13)).frame(maxWidth: 700, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(VaporFont.regular(13))
+            .frame(maxWidth: 720, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .vaporPageMargin().padding(.vertical, 12)
         }
         .disabled(model.busy)
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .coordinateSpace(name: "vaporPanel")
         .onKeyPress { key in menus.handleHardwareKey(key.key) ? .handled : .ignored }
-        .onAppear {
-            guard !frozen else { return }
-            model.work {
-                if let initialMission {
-                    try await model.openFromGrid(initialMission)
-                    return
-                }
-                try await model.list()
-                if model.pending == nil, let seed {
-                    if seed.hostId == model.host || (localSeed && seed.hostId == nil) {
-                        model.edit(nil, seed: seed, project: projects.first)
-                    } else { model.alert = "Choose the host of this session before using it as a Mission brief." }
-                }
-            }
-        }
-        .onDisappear { model.stop() }
+        .onChange(of: model.navigationRevision) { _, _ in menus.dismiss() }
+        .onChange(of: model.current?.revision) { _, _ in menus.dismiss() }
         .task(id: scenePhase) {
             guard !frozen, scenePhase == .active else { return }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(30)) } catch { return }
-                guard model.screen == .detail, model.pending == nil, model.answer.isEmpty, !model.confirmingEnd,
-                      model.grant.isEmpty, model.notes.isEmpty, model.eventId.isEmpty, !model.showingGrant, !model.busy, let record = model.current else { continue }
-                // Only refresh the first history page while the owner is reading the detail.
-                if model.passCursor == nil { model.work { try await model.refreshLive(record.id) } }
+                if !menus.isMenuOpen { await model.refreshWhileReading() }
             }
         }
     }
@@ -186,11 +284,13 @@ struct MissionPageView: View {
         Text("Missions").font(VaporFont.bold(22))
         #endif
         if model.loaded {
-            HStack {
-                action("New Mission", primary: true) { model.edit(nil, seed: nil, project: projects.first) }
-                action("Refresh") { model.work { try await model.list(after: model.listCursor) } }
+            if model.rows.isEmpty {
+                Text(model.listCursor == nil
+                     ? "A Mission gives one or more sessions a goal. Start with a prompt, then set a trigger if you want the work to continue."
+                     : "No Missions on this page.")
+                    .font(VaporFont.reading(14)).foregroundStyle(VaporTheme.secondaryInk)
             }
-            if model.rows.isEmpty { Text("No Missions on this page.").foregroundStyle(VaporTheme.inkMuted) }
+            action("New Mission", primary: true) { model.edit(nil, seed: nil, project: projects.first) }
             ForEach(model.rows) { mission in
                 Button {
                     model.work { try await model.open(mission.id) }
@@ -214,112 +314,216 @@ struct MissionPageView: View {
         }
     }
 
+    private func showEventInStatus(_ m: VaporMission) -> Bool {
+        m.status == .active && m.activeRunId == nil && !m.pendingWake && m.brief.wake.signalKey != nil
+    }
+
+    private func detailStatus(_ m: VaporMission) -> String {
+        if showEventInStatus(m), let key = m.brief.wake.signalKey { return "Waiting for event " + key }
+        return MissionWorkspaceModel.state(m, question: model.linkedQuestion)
+    }
+
     @ViewBuilder private func detail(_ m: VaporMission) -> some View {
-        HStack {
-            if initialMission == nil { action("All Missions") { model.work { try await model.list() } } }
-            action("Refresh") { model.work { try await model.open(m.id) } }
-        }
-        HStack(spacing: 8) {
-            VaporEntityAvatar(.mission, id: m.id, size: 20)
-            Text(m.brief.title).font(VaporFont.bold(22))
-        }
-        Text(m.brief.project + " · " + MissionWorkspaceModel.state(m, question: model.linkedQuestion)).foregroundStyle(VaporTheme.accent)
-        if let q = model.linkedQuestion {
-            VaporHairline()
-            Text("Forum question").font(VaporFont.bold(15))
-            Text(q.question).textSelection(.enabled)
-            if let answer = q.answer { Text(answer).foregroundStyle(VaporTheme.accent).textSelection(.enabled) }
-            else if q.isUnansweredOwnerQuestion {
-                field("Answer", $model.answer)
-                action(model.keep ? "✓ Keep as project decision" : "Keep as project decision") { model.keep.toggle() }
-                action("Send answer") { model.submitAnswer() }.disabled(model.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        HStack(alignment: .top, spacing: 9) {
+            VaporEntityAvatar(.mission, id: m.id, size: 20).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(verbatim: m.brief.title)
+                    .font(VaporFont.bold(18))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .textSelection(.enabled)
+                Text(verbatim: m.brief.project + " · " + detailStatus(m))
+                    .foregroundStyle(VaporTheme.secondaryInk)
             }
         }
-        Text(m.brief.instructions).textSelection(.enabled)
-        PublicWorkflowLinks(text: m.brief.instructions)
-        Text(m.brief.cwd).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
-        Text("Fuel available  " + MissionFuel.format(m.balanceMicrofuel)).font(VaporFont.bold(15))
-        Text("Daily " + MissionFuel.format(m.brief.dailyMicrofuel) + "  ·  Cap " + MissionFuel.format(m.brief.capacityMicrofuel) + "  ·  Per pass " + MissionFuel.format(m.brief.estimateMicrofuel))
+        if let question = model.linkedQuestion { reply(to: question) }
+        if m.status != .ended { controls(m) }
+        VStack(alignment: .leading, spacing: 5) {
+            if m.status != .ended && !m.brief.wake.waitsForReply && model.linkedQuestion == nil && !showEventInStatus(m) {
+                Text(verbatim: "Trigger  " + missionWakeLabel(m.brief.wake)).textSelection(.enabled)
+            }
+            if let event = m.pendingEvent {
+                Text(verbatim: "Pending event  " + event.key + " · " + event.eventId).textSelection(.enabled)
+            }
+            if let id = m.activeRunId { Text(verbatim: "Current pass  " + id).textSelection(.enabled) }
+            VaporDisclosure("Budget", detail: MissionWorkspaceModel.fuelBalance(m.balanceMicrofuel), expanded: $model.showingBudget) {
+                budget(m)
+            }
+        }
         #if os(macOS)
         health?.content(m)
         #endif
-        if let seed = m.brief.sourceTaskId { Text("Source session  " + seed).textSelection(.enabled) }
+        if let last = m.lastResult, !last.isEmpty {
+            sectionTitle("Last result")
+            VaporMarkdown(last)
+        }
+        if !m.goals.isEmpty {
+            sectionTitle("Goals")
+            ForEach(Array(m.goals.enumerated()), id: \.offset) { _, goal in
+                Text(verbatim: (goal.done ? "Complete · " : "Open · ") + goal.title
+                     + (goal.workClass.map { " · " + $0.rawValue } ?? ""))
+            }
+        }
+        VaporHairline()
+        sectionTitle("Brief")
+        VaporMarkdown(m.brief.instructions)
+        PublicWorkflowLinks(text: m.brief.instructions)
+        Text(verbatim: m.brief.cwd).foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
+        if let seed = m.brief.sourceTaskId {
+            Text(verbatim: "Source session  " + seed).textSelection(.enabled)
+        }
+        VaporHairline()
+        VaporDisclosure("Routing and setup", expanded: $model.showingRouting) {
+            routes(project: m.brief.project, cwd: m.brief.cwd, work: m.nextWorkClass ?? m.brief.workClass)
+        }
+        VaporHairline()
+        MissionPassHistory(model: model, mission: m)
+    }
+
+    private func sectionTitle(_ text: String) -> some View {
+        Text(verbatim: text).font(VaporFont.bold(15)).accessibilityAddTraits(.isHeader)
+    }
+
+    @ViewBuilder private func reply(to question: ForumQuestion) -> some View {
+        VaporHairline()
+        sectionTitle("Forum question")
+        VaporMarkdown(question.question)
+        if let answer = question.answer {
+            sectionTitle("Answer")
+            VaporMarkdown(answer)
+        } else if question.isUnansweredOwnerQuestion {
+            field("Answer", $model.answer, multiline: true)
+            VaporActionRow {
+                Toggle("Keep as project decision", isOn: $model.keep)
+                    .toggleStyle(VaporToggleStyle())
+                    .font(VaporFont.regular(12))
+                action("Send answer", primary: true) { model.submitAnswer() }
+                    .disabled(model.answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        VaporHairline()
+    }
+
+    @ViewBuilder private func controls(_ m: VaporMission) -> some View {
+        if model.confirmingEnd {
+            Text("End this Mission permanently? Its brief and past passes will stay in history.")
+            VaporActionRow {
+                Button("End Mission") { model.issue(.init(.end)) }
+                    .buttonStyle(VaporActionButtonStyle(variant: .destructive))
+                action("Keep Mission") { model.confirmingEnd = false }
+            }
+        } else {
+            VaporActionRow {
+                if m.status == .active {
+                    if !m.pendingWake && !m.brief.wake.waitsForReply && model.linkedQuestion?.isUnansweredOwnerQuestion != true {
+                        action("Wake", primary: m.brief.wake.kind == .manual) { model.issue(.init(.wake)) }
+                    }
+                    action("Pause") { model.issue(.init(.pause)) }
+                } else {
+                    action("Resume", primary: true) { model.issue(.init(.resume)) }
+                }
+                action("Edit brief") { departure = model.requestDeparture(.edit) }
+                moreActions(m)
+            }
+            if let key = m.brief.wake.signalKey, model.showingSignal {
+                field("Occurrence ID for " + key, $model.eventId)
+                if !model.eventId.isEmpty && !MissionWake.validEventPart(model.eventId) {
+                    Text(MissionWake.eventGuidance).foregroundStyle(VaporTheme.warn)
+                }
+                VaporActionRow {
+                    action("Signal event", primary: true) {
+                        model.issue(.init(.signal, key: key, eventId: model.eventId))
+                    }.disabled(!MissionWake.validEventPart(model.eventId))
+                    action("Cancel") { model.showingSignal = false; model.eventId = "" }
+                }
+            }
+        }
+    }
+
+    private func moreActions(_ m: VaporMission) -> some View {
+        let more = VaporActionLabel(.more, at: .compactToolbar, hint: "Show other Mission actions.")
+        return VaporMenuTrigger(id: "mission-actions", coordinator: menus,
+                                accessibilityId: "vapor.mission.more", items: {
+            var items: [VaporMenuItem] = []
+            if m.status == .active && !m.pendingWake && model.linkedQuestion?.isUnansweredOwnerQuestion == true {
+                items.append(VaporMenuItem(id: "wake", title: "Wake") {
+                    guard model.current == m else { return }
+                    model.issue(.init(.wake))
+                })
+            }
+            if m.brief.wake.signalKey != nil && !model.showingSignal {
+                items.append(VaporMenuItem(id: "signal", title: "Signal event…") {
+                    guard model.current == m else { return }
+                    model.showingSignal = true
+                })
+            }
+            items.append(VaporMenuItem(id: "end", title: "End Mission…", isDestructive: true, isDividerBefore: !items.isEmpty) {
+                guard model.current == m, !model.busy, model.pending == nil else { return }
+                model.confirmingEnd = true
+            })
+            return items
+        }) { open, hovered in
+            more.content(iconSize: 18)
+                .foregroundStyle(VaporTheme.ink)
+                #if os(iOS)
+                .frame(minWidth: 44, minHeight: 44)
+                #else
+                .frame(minWidth: 28, minHeight: 28)
+                #endif
+                .background(open || hovered ? VaporTheme.rowHover : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(more.name)
+        .accessibilityHint(more.hint)
+        .help(more.tooltip)
+    }
+
+    @ViewBuilder private func budget(_ m: VaporMission) -> some View {
+        Text("Daily " + MissionFuel.format(m.brief.dailyMicrofuel) + "  ·  Cap " + MissionFuel.format(m.brief.capacityMicrofuel)
+             + "  ·  Per pass " + MissionFuel.format(m.brief.estimateMicrofuel))
         if let spare = m.brief.spareCapacity {
-            Text("Spare capacity only · protect " + MissionFuel.format(spare.interactiveReserveMicrofuel) + " fuel · reset within " + String(spare.withinSecs) + "s")
+            Text("Spare capacity only · protect " + MissionFuel.format(spare.interactiveReserveMicrofuel)
+                 + " fuel · reset within " + String(spare.withinSecs) + "s")
             if m.status != .ended {
                 action("Remove spare-capacity condition") { model.issue(.init(.disableSpareCapacity)) }
             }
         }
-        if let event = m.pendingEvent { Text("Pending event  " + event.key + " · " + event.eventId) }
         if let pool = m.fundingPool {
-            HStack {
-                Text("Shared budget  " + pool)
+            VaporActionRow {
+                Text(verbatim: "Shared budget  " + pool)
                 action(model.fuelPool == nil ? "View shares" : "Refresh shares") { model.work { try await model.readFuelShares() } }
             }
             if let ledger = model.fuelPool {
                 Text(MissionFuel.format(ledger.dailyMicrofuel) + " fuel per day across " + String(ledger.weights.count) + " Missions")
                 ForEach(ledger.weights.keys.sorted(), id: \.self) { id in
                     if let weight = ledger.weights[id] {
-                        Text(id + "  ·  " + String(weight) + (weight == 1 ? " share" : " shares")).textSelection(.enabled)
+                        Text(verbatim: id + "  ·  " + String(weight) + (weight == 1 ? " share" : " shares")).textSelection(.enabled)
                     }
                 }
             }
         }
-        Text("Return  " + missionWakeLabel(m.brief.wake))
-        if let id = m.activeRunId { Text("Current pass  " + id).textSelection(.enabled) }
         if m.status != .ended {
-            ViewThatFits(in: .horizontal) {
-                HStack { lifecycle(m) }
-                VStack(alignment: .leading) { lifecycle(m) }
-            }
-            if model.confirmingEnd {
-                Text("End this Mission permanently? Its brief and past passes will stay in history.")
-                HStack {
-                    action("End Mission") { model.issue(.init(.end)) }
-                    action("Keep Mission") { model.confirmingEnd = false }
-                }
-            }
-            if m.brief.wake.kind == .event, let key = m.brief.wake.key {
-                field("Event occurrence ID", $model.eventId)
-                action("Signal " + key) { model.issue(.init(.signal, key: key, eventId: model.eventId)) }
-                    .disabled(model.eventId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
             if model.showingGrant {
                 field("Grant fuel", $model.grant)
-                HStack {
+                VaporActionRow {
                     action("Add fuel") {
                         guard let n = MissionFuel.parse(model.grant), n > 0 else { model.alert = "Enter a positive fuel amount."; return }
                         model.issue(.init(.grant, microfuel: n))
-                        model.grant = ""
-                        model.showingGrant = false
                     }
                     action("Cancel grant") { model.showingGrant = false; model.grant = "" }
                 }
             } else { action("Grant fuel…") { model.showingGrant = true } }
         }
-        if let last = m.lastResult { Text("Last result").font(VaporFont.bold(15)); Text(last).textSelection(.enabled) }
-        if !m.goals.isEmpty {
-            Text("Goals").font(VaporFont.bold(15))
-            ForEach(Array(m.goals.enumerated()), id: \.offset) { _, g in Text((g.done ? "Complete · " : "Open · ") + g.title + (g.workClass.map { " · " + $0.rawValue } ?? "")) }
-        }
-        VaporHairline()
-        routes(project: m.brief.project, cwd: m.brief.cwd, work: m.nextWorkClass ?? m.brief.workClass)
-        MissionPassHistory(model: model, mission: m)
-    }
-
-    @ViewBuilder private func lifecycle(_ m: VaporMission) -> some View {
-        action("Edit brief") { model.edit(m, seed: nil, project: nil) }
-        if m.status == .active {
-            action("Wake") { model.issue(.init(.wake)) }
-            action("Pause") { model.issue(.init(.pause)) }
-        } else { action("Resume") { model.issue(.init(.resume)) } }
-        action("End…") { model.confirmingEnd = true }
     }
 
     @ViewBuilder private var editor: some View {
-        Text(model.current == nil ? "New Mission" : "Edit Mission").font(VaporFont.bold(22))
+        Text(model.current == nil ? "New Mission" : "Edit Mission").font(VaporFont.bold(18))
+        if model.current?.brief.wake.waitsForReply == true {
+            Text("Saving this brief withdraws the pending request. Choose a new trigger before you save.")
+                .foregroundStyle(VaporTheme.warn)
+        }
         field("Title", $model.draft.title)
-        field("Standing brief", $model.draft.instructions, multiline: true)
+        field("Brief", $model.draft.instructions, multiline: true)
         if model.current == nil && model.draft.sourceTaskId == nil && !projects.isEmpty {
             choose("Project", value: model.draft.project, items: projects.map { item in
                 VaporMenuItem(id: item.id, title: item.name, detail: item.path, isSelected: item.path == model.draft.cwd) {
@@ -351,7 +555,7 @@ struct MissionPageView: View {
             field("Fuel reserved for interactive work", $model.draft.reserve)
             field("Quota reset window in seconds", $model.draft.within)
         }
-        choose("Return", value: model.draft.wake.rawValue, items: MissionWakeKind.allCases.map { item in
+        choose("Trigger", value: model.draft.wake.rawValue, items: MissionWakeKind.allCases.map { item in
             VaporMenuItem(id: item.rawValue, title: item.rawValue.capitalized, isSelected: model.draft.wake == item) { model.draft.wake = item }
         })
         if model.draft.wake == .at || model.draft.wake == .interval {
@@ -361,22 +565,19 @@ struct MissionPageView: View {
         if model.draft.wake == .interval { field("Interval in seconds", $model.draft.interval) }
         if model.draft.wake == .event { field("Event name", $model.draft.event) }
         if model.draft.wake == .question { field("Forum question ID", $model.draft.question) }
-        HStack {
+        VaporActionRow {
             action(model.current == nil ? "Create Mission" : "Save changes", primary: true) {
                 do { model.issue(.init(model.current == nil ? .create : .edit, brief: try model.draft.brief())) }
                 catch { model.alert = error.localizedDescription }
             }
-            action("Cancel") {
-                if let id = model.current?.id { model.work { try await model.open(id) } }
-                else { model.screen = .list }
-            }
+            action("Cancel") { departure = model.requestDeparture(.cancel) }
         }.disabled(model.pending != nil)
         VaporHairline()
         routes(project: model.draft.project, cwd: model.draft.cwd, work: model.draft.workClass)
     }
 
     @ViewBuilder private func routes(project: String, cwd: String, work: MissionWork) -> some View {
-        Text("Routing").font(VaporFont.bold(15))
+        if model.screen == .editor { sectionTitle("Routing") }
         action("Preview \(work.rawValue) routing") { model.quote(project: project, cwd: cwd, workClass: work) }
             .disabled(project.isEmpty || cwd.isEmpty)
         if let prefs = model.routing {
@@ -391,10 +592,8 @@ struct MissionPageView: View {
             }
         }
         field("What would you like to work out?", $model.notes, multiline: true)
-        ViewThatFits(in: .horizontal) {
-            HStack { setupActions(project: project, cwd: cwd) }
-            VStack(alignment: .leading) { setupActions(project: project, cwd: cwd) }
-        }.disabled(project.isEmpty || cwd.isEmpty)
+        VaporActionRow { setupActions(project: project, cwd: cwd) }
+            .disabled(project.isEmpty || cwd.isEmpty)
         if let task = model.interview {
             Text("Interview ready · " + task.title)
             action("Open interview on host") { openSession(task) }
@@ -415,7 +614,7 @@ struct MissionPageView: View {
     private func field(_ title: String, _ value: Binding<String>, multiline: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
-            TextField(title, text: value, axis: multiline ? .vertical : .horizontal)
+            TextField("", text: value, axis: multiline ? .vertical : .horizontal)
                 .accessibilityLabel(title).textFieldStyle(.plain).lineLimit(multiline ? 2...6 : 1...1)
                 .padding(7).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
         }
@@ -447,15 +646,16 @@ struct MissionPassHistory: View {
                     if let time = pass.retryAtSecs, time > 0, pass.actualMicrofuel == nil {
                         Text("Next check  " + Date(timeIntervalSince1970: TimeInterval(time)).formatted())
                     }
-                    if let result = pass.checkpoint?.result { Text(result) }
+                    if let result = pass.checkpoint?.result { VaporMarkdown(result) }
                     if let eligible = pass.workClass { Text("Work class  " + eligible.rawValue) }
                     if let checkpoint = pass.checkpoint {
                         Text("Next return  " + missionWakeLabel(checkpoint.nextWake))
                         if let id = checkpoint.nextWake.questionId, checkpoint.nextWake.kind == .question {
                             action("Read Forum question") { model.openPastQuestion(id, project: pass.project ?? mission.brief.project) }
                             if let q = model.historicQuestion, q.id == id, q.project == (pass.project ?? mission.brief.project) {
-                                Text(q.question).textSelection(.enabled)
-                                Text(q.answer ?? "Waiting for an answer").foregroundStyle(VaporTheme.inkMuted).textSelection(.enabled)
+                                VaporMarkdown(q.question)
+                                if let answer = q.answer { VaporMarkdown(answer) }
+                                else { Text("Waiting for an answer").foregroundStyle(VaporTheme.inkMuted) }
                             }
                         }
                     }
@@ -499,7 +699,7 @@ private func missionWakeLabel(_ wake: MissionWake) -> String {
     case .manual: return "When you wake it"
     case .at: return time(wake.atSecs)
     case .interval: return "Every \(wake.everySecs ?? 0)s · next \(time(wake.nextAtSecs))"
-    case .event: return "Event " + (wake.key ?? "")
+    case .event: return wake.waitsForReply ? "Reply to a request" : "Event " + (wake.key ?? "")
     case .question: return "Answer to Forum question " + (wake.questionId ?? "")
     }
 }

@@ -158,7 +158,7 @@ class CaptureEntryTests(unittest.TestCase):
     def test_every_mach_o_file_in_the_bundle_is_read(self):
         sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
         self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n"
-                                                                     "_OBJC_CLASS_$_AVCaptureDevice\n", entries.SPEECH_EXECUTABLE: SERVICE,
+                                                                     "_OBJC_CLASS_$_AVCaptureDevice\n", entries.SPEECH_EXECUTABLE: SERVICE, entries.PDF_EXECUTABLE: "",
                                                sparkle: "_objc_msgSend\n_dlsym\n_NSClassFromString\n"}), [])
         self.assertIn(f"capture symbols in {sparkle}: _AudioQueueNewInput is not listed",
                       entries.scan_symbols({entries.MAIN_EXECUTABLE: "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n"
@@ -176,7 +176,7 @@ class CaptureEntryTests(unittest.TestCase):
     def test_only_the_bundled_phone_passkey_helper_can_use_its_three_lookups(self):
         path = "Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-phone-passkey"
         main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
-        bundle = {entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: SERVICE}
+        bundle = {entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: SERVICE, entries.PDF_EXECUTABLE: ""}
         lookups = "_dlopen\n_dlsym\n_objc_getClass\n"
         self.assertEqual(entries.scan_symbols(bundle), [])
         self.assertEqual(entries.scan_symbols({**bundle, path: lookups}), [])
@@ -194,7 +194,7 @@ class CaptureEntryTests(unittest.TestCase):
         main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
         sparkle = "Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
         browser = "Contents/Helpers/VaporBrowser.app/Contents/Frameworks/Sparkle.framework/Versions/B/Autoupdate"
-        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main + "_dlsym\n_NSClassFromString\n", entries.SPEECH_EXECUTABLE: SERVICE,
+        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main + "_dlsym\n_NSClassFromString\n", entries.SPEECH_EXECUTABLE: SERVICE, entries.PDF_EXECUTABLE: "",
                                                sparkle: "_dlsym\n_NSClassFromString\n", browser: "_dlsym\n"}), [])
         for path, planted in [(entries.SPEECH_EXECUTABLE, "_dlsym"), (entries.SPEECH_EXECUTABLE, "_objc_getClass"),
                               (browser, "_NSClassFromString"), ("Contents/Frameworks/libswift_Planted.dylib", "_objc_lookUpClass"),
@@ -298,11 +298,21 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertEqual(entries.swift_tokens('#"raw \\#(f(x)) \\(y)"# z'), ["raw", "f", "(", "x", ")", "y", "z"])
         self.assertEqual(entries.swift_tokens('"""\nmulti " // still \\(q)\n""" w'), ["multi", "still", "q", "w"])
 
+    def test_pdf_renderer_is_required_and_cannot_import_capture_symbols(self):
+        renderer = "Contents/MacOS/VaporPDFRenderer"
+        main = "\n".join(entries.CAPTURE_SYMBOLS[entries.MAIN_EXECUTABLE])
+        siblings = {entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: SERVICE}
+        self.assertIn(f"capture symbols: {renderer} is not in the bundle", entries.scan_symbols(siblings))
+        self.assertEqual(entries.scan_symbols({**siblings, renderer: "_CGPDFDocumentCreateWithProvider"}), [])
+        for symbol in ["_dlsym", "_OBJC_CLASS_$_AVCaptureDevice"]:
+            self.assertIn(f"capture symbols in {renderer}: {symbol} is not listed",
+                          entries.scan_symbols({**siblings, renderer: symbol}))
+
     def test_every_executable_of_the_app_is_listed_and_the_service_holds_its_pinned_set(self):
         main = "_OBJC_CLASS_$_AVAudioEngine\n_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVCaptureDevice\n"
         self.assertEqual(entries.CAPTURE_SYMBOLS[entries.SPEECH_EXECUTABLE],
                          {"_AVAudioEngineConfigurationChangeNotification", "_OBJC_CLASS_$_AVAudioEngine"})
-        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "_xpc_main\n" + SERVICE}), [])
+        self.assertEqual(entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "_xpc_main\n" + SERVICE, entries.PDF_EXECUTABLE: ""}), [])
         self.assertIn(f"capture symbols in {entries.SPEECH_EXECUTABLE}: _OBJC_CLASS_$_AVAudioEngine is listed but no longer found",
                       entries.scan_symbols({entries.MAIN_EXECUTABLE: main, entries.SPEECH_EXECUTABLE: "_xpc_main\n"}))
         self.assertIn(f"capture symbols: {entries.SPEECH_EXECUTABLE} is not in the bundle",

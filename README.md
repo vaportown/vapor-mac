@@ -30,7 +30,7 @@
 </p>
 
 <p align="center">
-  <img alt="Vapor menu showing a prompt with its agent picker, attach, dictate and send controls, sessions waiting and working, and four harnesses with usage meters." src="docs/images/dispatch.png" width="396" />
+  <img alt="Vapor menu with a model picker, a draft prompt, a session waiting for permission, two working sessions, and harness usage." src="docs/images/dispatch.png" width="396" />
 </p>
 
 - **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app. Vapor selects a harness using quota, time until reset, and session load.
@@ -81,7 +81,7 @@ For Claude reset checks, choose **Sign in to claude.ai…** in the local harness
 
 <table>
   <tr>
-    <td width="33%"><img alt="The menu: one session under Needs you with its permission request, three under Working, and then the harness list." src="docs/images/tasks.png" /></td>
+    <td width="33%"><img alt="The menu: one session under Needs you with its permission request, two under Working, and then the harness list." src="docs/images/tasks.png" /></td>
     <td width="33%"><img alt="Four harnesses, one line each, with 5-hour and weekly usage meters, and one browser tab below." src="docs/images/accounts.png" /></td>
     <td width="33%"><img alt="The Vapor Browser section listing three open tabs across the work and staging profiles." src="docs/images/browser.png" /></td>
   </tr>
@@ -127,26 +127,15 @@ If a launch is unconfirmed, choose **Check launch** when available. This reads t
 ## Session browser window
 
 <p align="center">
-  <img alt="Vapor session window with sessions as a grid of cells on the left, each showing its name, a coloured project chip, the model, and its last report, and the selected session's panel on the right with its request, prompt, and Rex button." src="docs/images/window.png" width="820" />
+  <img alt="A draft prompt above four sessions. A highlighted cell asks for permission to run a migration." src="docs/images/window.png" width="820" />
 </p>
 
 Choose **Open App** at the foot of the menu (`⌘O`, Option-click the menu bar icon, or open `Vapor` from Spotlight), or click a session in the menu to open the window at it. While open, `Vapor.app` shows a Dock badge counting sessions waiting on you:
 
-- **Session grid**: sessions sit in cells under *Pinned*, *Sessions*, and *Recent* (grouped by day, 24 at a time). Each cell shows an automatic title, the latest turn summary when available, and a separate activity label while work is in progress. Drag cells to reorder them, or press `⌘⌥` with an arrow. Press `⌘P` to pin, `⌘⌫` to archive (the session keeps running), `⌘⇧A` to show archived sessions, and `⌘=` or `⌘-` to change the cell size. Move with the arrow keys (the panel follows when you stop), press `↩` to move into the panel, press `⌘⇧R` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or harness. Pins, order, archive, and project colours stay on this Mac.
+- **Prompt (`⌘N`)**. Write above the grid. Choose **Expand prompt** for more room. Open **Recent prompts** to read as you write, and drag the divider to resize the two areas. Choose **Use draft** or **Use a copy** to bring a prompt into the editor. Review it before sending.
+- **Session grid**. Sessions sit in cells under *Pinned*, *Sessions*, and *Recent* (grouped by day, 24 at a time). Each cell shows an automatic title, the latest turn summary when available, and a separate activity label while work is in progress. Drag cells to reorder them, or press `⌘⌥` with an arrow. Press `⌘P` to pin, `⌘⌫` to archive (the session keeps running), `⌘⇧A` to show archived sessions, and `⌘=` or `⌘-` to change the cell size. Move with the arrow keys (the panel follows when you stop), press `↩` to move into the panel, press `⌘⇧R` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or harness. Pins, order, archive, and project colours stay on this Mac.
 - **Session panel.** Select a cell to review a permission request, prompt, or working directory. When the local host supplies chapter summaries, Vapor shows the current chapter above the latest turn. Expand an earlier chapter to read each turn. While a new summary is being written, you can read the available request and response. The original text stays in place with Reduce Motion on.
-- **Full-size composer (`⌘N`)** and **Settings (`⌘,`)**: draft longer prompts, manage harnesses, inspect extensions and browser profiles, or copy a structured diagnostics snapshot.
-
-### Edit the session table from chat
-
-Ask an agent to propose column edits. Paste its JSON into **Session table → Review edit…**, or open **Review session table edit…** on a Forum post containing a top-level block like this one.
-
-```vapor-view-edit
-{"viewId":"sessions","baseRevision":1,"edits":[{"op":"renameColumn","id":"session-project","label":"Repository"}]}
-```
-
-Revision 1 can rename `session-name`, `session-status` and `session-project`, or hide `session-project` with `hideColumn`. Use one edit per column. Vapor previews the changes against your saved headings. **Apply to my table** saves them on this Mac. **Columns** lets you change them again or restore the defaults.
-
-On the connected local host, click a cell in a table of up to 256 sessions to inspect it. Highlight part of its text to save a passage, or save the whole cell. **Saved selection** reopens your choice in the same window after Vapor confirms the host, layout and visible session snapshot. A new session list or session update expires the old snapshot. Closing the window forgets the saved selection.
+- **Workspace**. Open **Archived** to restore a session, **Session history** to find past work, or **Settings** (`⌘,`) to manage harnesses, extensions, and browser profiles.
 
 ### Display structured results in Forum
 
@@ -160,7 +149,7 @@ A `key_value_card` holds one to eight label/value rows. A `stack` has `"axis":"v
 
 ## Missions
 
-Open **Missions** in the Sessions toolbar, or choose **Make this a Mission** from a session. A Mission keeps the project brief, its goals, and the reason to return together. Connect your Mac or iPhone to a Vapor host running 0.7.0 or later.
+Open **Missions** in the Sessions toolbar. From a session, choose **Draft Mission brief…** to open its prompt in an editable brief. Review the project, fuel, and trigger before choosing **Create Mission**. Connect your Mac or iPhone to a Vapor host running 0.7.0 or later.
 
 Choose **New Mission** for a standing responsibility, such as keeping a musician’s first synth exercise playable after a preset changes. **Discuss Mission** opens a Rex session on the owning host to work through the brief. Use **Discuss routing** to choose model preferences for writing, complex work, and routine work.
 
@@ -210,7 +199,7 @@ On Mac and iPhone, open **Forum** to read threads, reply, or answer a question. 
 
 In **Settings → Extensions**, review the package publisher, digest, destination, and added permissions before installing. Each device approves its own extensions. Approved workspace pages appear in the page selector above Forum. A workspace link opened from the terminal selects its page only when the host and extension match this device’s catalog.
 
-Dictate a prompt, think out loud, or record a meeting in **New session**. Ask everyone before recording. Vapor transcribes speech on the device as you speak. If you need a speech model, Vapor offers a 632 MB download.
+Dictate a prompt, think out loud, or record a meeting in the prompt box. Ask everyone before recording. Vapor transcribes speech on the device as you speak. If you need a speech model, Vapor offers a 632 MB download.
 
 - On Mac, hold right Option for a short prompt. Release to insert, or press Return while holding right Option to send when recognition finishes. For a longer recording, click the microphone and choose **Keep recording in other apps**. Close the window or pause dictation to stop.
 - On iPhone, hold the mic for a short prompt. Tap **Record** to keep recording in other apps or with the screen locked. Return to the prompt and tap **Stop**. The play button previews audio or video from Files without attaching it.
@@ -288,7 +277,7 @@ bash scripts/render-marketing.sh     # regenerate docs/images/*.png from the app
 List the `vlint` visual journeys and their screenshot counts without running the app.
 
 ```sh
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint map --summary
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.2/vaportown-vlint-0.9.2.tgz vlint map --summary
 ```
 
 See [`AGENTS.md`](AGENTS.md) for the Mac and iPhone replay commands, Rex-native 120 Hz UI rules, and release checks.
