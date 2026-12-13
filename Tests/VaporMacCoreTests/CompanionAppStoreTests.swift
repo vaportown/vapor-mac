@@ -199,13 +199,54 @@ final class CompanionAppStoreTests: XCTestCase {
                                           rexSession: "", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 1, hostId: host))
     }
 
-    func testForwardedMacRefusalsCannotExpireThePairing() {
+    // spec[verify ui.empty.next-action]
+    func testPushRegistrationBelongsToTheLatestRequestAndAccessVisit() throws {
+        var check = CompanionAccessCheck()
+        let pro = CloudBillingStatus(plan: "pro", active: true)
+        let denied = VaporClient.classifyHTTPError(statusCode: 402, data: Data())
+        let first = check.beginPushRegistration()
+        let plan = try XCTUnwrap(check.begin())
+        XCTAssertEqual(check.finish(plan, status: pro, blocked: false), .keepConnection)
+        let second = check.beginPushRegistration()
+        XCTAssertTrue(check.finishPushRegistration(second))
+        XCTAssertEqual(CompanionStorePolicy.accessFailure(denied, current: check.finishPushRegistration(first),
+                                                         relayConnection: false), .ignore)
+        XCTAssertEqual(check.plan(pro, blocked: false), .pro)
+
+        let earlier = check.beginPushRegistration()
+        let latest = check.beginPushRegistration()
+        XCTAssertFalse(check.finishPushRegistration(earlier))
+        XCTAssertEqual(CompanionStorePolicy.accessFailure(denied, current: check.finishPushRegistration(latest),
+                                                         relayConnection: false), .restrict(RelayConnectionMode.defaultPricingURL))
+        XCTAssertFalse(check.finishPushRegistration(latest))
+
+        let beforePlan = check.beginPushRegistration()
+        let replacement = try XCTUnwrap(check.begin())
+        XCTAssertEqual(check.finish(replacement, status: pro, blocked: true), .reconnect)
+        XCTAssertFalse(check.finishPushRegistration(beforePlan))
+        let beforeDenial = check.beginPushRegistration()
+        check.deny()
+        XCTAssertFalse(check.finishPushRegistration(beforeDenial))
+        let beforeBackground = check.beginPushRegistration()
+        check = CompanionAccessCheck()
+        XCTAssertFalse(check.finishPushRegistration(beforeBackground))
+    }
+
+    func testAccessFailuresBelongToTheRequestAndItsCurrentVisit() {
         for status in [401, 402, 403, 404, 409, 502] {
             let error = VaporClient.classifyHTTPError(statusCode: status, data: Data())
-            XCTAssertEqual(CompanionStorePolicy.expiresPairing(error, relayConnection: true), status == 401 || status == 403)
-            XCTAssertEqual(CompanionStorePolicy.expiresPairing(error, relayConnection: false), status == 401)
+            for relay in [false, true] {
+                XCTAssertEqual(CompanionStorePolicy.accessFailure(error, current: false, relayConnection: relay), .ignore)
+                let result = CompanionStorePolicy.accessFailure(error, current: true, relayConnection: relay)
+                switch status {
+                case 401: XCTAssertEqual(result, .expirePairing)
+                case 402: XCTAssertEqual(result, .restrict(RelayConnectionMode.defaultPricingURL))
+                case 403: XCTAssertEqual(result, relay ? .expirePairing : .report)
+                default: XCTAssertEqual(result, .report)
+                }
+            }
         }
-        XCTAssertFalse(CompanionStorePolicy.expiresPairing(VaporClientError.invalidResponse, relayConnection: true))
+        XCTAssertEqual(CompanionStorePolicy.accessFailure(VaporClientError.invalidResponse, current: true, relayConnection: true), .report)
     }
 
     func testSettingsPlanFollowsTheLatestAccessCheck() throws {

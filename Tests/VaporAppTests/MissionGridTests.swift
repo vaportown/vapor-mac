@@ -170,7 +170,7 @@ private actor DeferredMissionPage {
         let visit = store.missionVisit
         let action = store.harnessReplyCheck(nil)
         let hosts = store.state.hosts
-        store.reconnectAfterWake()
+        store.retryTransport(preservingNotice: true)
         XCTAssertFalse(action())
         XCTAssertEqual(visit, store.missionVisit)
         XCTAssertFalse(store.sessionsCurrent)
@@ -205,7 +205,7 @@ private actor DeferredMissionPage {
         window.fieldDrafts = [UUID()]
         let visit = store.missionVisit
         let hosts = store.state.hosts
-        store.reconnectAfterWake()
+        store.retryTransport(preservingNotice: true)
         window.syncSelection(store)
         XCTAssertEqual(window.panelSelection, task.hostIdentity)
         XCTAssertEqual(store.missionVisit, visit)
@@ -226,6 +226,123 @@ private actor DeferredMissionPage {
         XCTAssertEqual(store.missionVisit, visit)
     }
 
+    // spec[verify field.forum.discussions]
+    func testWakeKeepsAFieldCommentHiddenUntilAConfirmedProjectList() throws {
+        let subject = FieldSubject(kind: .session, id: "reading", host: "desk", project: "books")
+        let row = ProjectInfo(name: "books", path: "/books", activeRexSession: true)
+        for projects in [[row], []] {
+            let store = wakeStore(.local(.defaultLocal))
+            let window = MainWindowModel(defaults: nil)
+            let hosts = store.state.hosts
+            store.state.projects = [row]
+            store.retryTransport(preservingNotice: true)
+            store.receive(try wakeResult("projects", [row], 1, started: 0))
+            store.receive(try wakeFrame(["kind": "connected", "sequence": 2]))
+            store.receive(try wakeResult("snapshot", PoolSnapshot(generatedAtSecs: 3, accounts: []), 3))
+            store.receive(try wakeResult("hosts", hosts, 4))
+            store.receive(try wakeResult("tasks", [TaskRecord](), 5))
+            XCTAssertTrue(store.sessionsCurrent)
+            XCTAssertTrue(store.canReadMissions)
+            XCTAssertNil(window.workspaceWait(store, restoringField: false))
+            XCTAssertEqual(window.workspaceWait(store, restoringField: true), .projects)
+            store.receive(try wakeResult("projects", [ProjectInfo](), 6, started: 1))
+            store.receive(try wakeFrame(["kind": "http", "sequence": 7, "status": 503, "resource": "projects"]))
+            XCTAssertEqual(window.workspaceWait(store, restoringField: true), .projects)
+            store.receive(try wakeResult("projects", projects, 8))
+            XCTAssertNil(window.workspaceWait(store, restoringField: true))
+            XCTAssertEqual(subject.permits(store.connectionMode, projects: store.state.projects), !projects.isEmpty)
+        }
+    }
+
+    // spec[verify mission.grid.section] spec[verify field.forum.discussions]
+    func testWakeRetryPreservesAnEditorWhenTasksOrHostsAreLate() throws {
+        for waitingOn in ["tasks", "hosts"] {
+            let store = wakeStore(.local(.defaultLocal))
+            let host = store.state.hosts
+            let visit = store.missionVisit
+            let window = MainWindowModel(defaults: nil)
+            window.fieldDrafts = [UUID()]
+            store.retryTransport(preservingNotice: true)
+            store.receive(try wakeFrame(["kind": "connected", "sequence": 2]))
+            store.receive(try wakeResult("snapshot", PoolSnapshot(generatedAtSecs: 3, accounts: []), 3))
+            store.receive(try wakeResult("projects", [ProjectInfo](), 4))
+            if waitingOn == "tasks" { store.receive(try wakeResult("hosts", host, 5)) }
+            else { store.receive(try wakeResult("tasks", [TaskRecord](), 5)) }
+            store.receive(try wakeFrame(["kind": "http", "sequence": 6, "status": 503, "resource": waitingOn]))
+            XCTAssertTrue(store.isConnected)
+            let wait = try XCTUnwrap(window.workspaceWait(store, restoringField: true))
+            XCTAssertEqual(wait, waitingOn == "tasks" ? .sessions : .hosts)
+            let connection = store.connectionGeneration
+            var requests = 0
+            func retry() {
+                store.retryWorkspace(wait, connection: connection) { requests += 1; return 7 }
+            }
+            retry()
+            retry()
+            XCTAssertEqual(requests, 1)
+            XCTAssertTrue(store.refreshingWorkspace)
+            XCTAssertEqual(visit, store.missionVisit)
+            XCTAssertTrue(store.isConnected)
+            store.receive(try wakeFrame(["kind": "http", "sequence": 7, "status": 503, "resource": waitingOn, "refresh_generation": 6]))
+            XCTAssertTrue(store.refreshingWorkspace)
+            store.receive(try wakeFrame(["kind": "http", "sequence": 8, "status": 503, "resource": waitingOn, "refresh_generation": 7]))
+            XCTAssertFalse(store.refreshingWorkspace)
+            retry()
+            XCTAssertEqual(requests, 2)
+            store.retryTransport()
+            XCTAssertFalse(store.refreshingWorkspace)
+            XCTAssertEqual(visit, store.missionVisit)
+            store.receive(try wakeFrame(["kind": "connected", "sequence": 2]))
+            store.receive(try wakeResult("snapshot", PoolSnapshot(generatedAtSecs: 3, accounts: []), 3))
+            store.receive(try wakeResult("projects", [ProjectInfo](), 4))
+            store.receive(try wakeResult("hosts", host, 5))
+            store.receive(try wakeResult("tasks", [TaskRecord](), 6))
+            XCTAssertNil(window.workspaceWait(store, restoringField: true))
+            retry()
+            XCTAssertEqual(requests, 2)
+        }
+    }
+
+    func testAMalformedMacListLetsThePersonRetryWithoutGrantingAccess() {
+        let store = wakeStore(.local(.defaultLocal))
+        store.state.hosts = []
+        store.retryWorkspace(.hosts, connection: store.connectionGeneration) { 1 }
+        XCTAssertTrue(store.refreshingWorkspace)
+        XCTAssertThrowsError(try wakeFrame(["kind": "http", "sequence": 3, "resource": "hosts",
+                                            "refresh_generation": 1, "status": 200, "body": [["missing": "id"]]])) {
+            store.receiveMalformedFrame($0)
+        }
+        XCTAssertFalse(store.refreshingWorkspace)
+        XCTAssertFalse(store.canReadMissions)
+    }
+
+    func testColdDirectMissionWaitsForOneCurrentOnlineHost() throws {
+        let store = wakeStore(.local(.defaultLocal))
+        let hosts = store.state.hosts
+        store.state.hosts = []
+        store.receive(try wakeFrame(["kind": "connected", "sequence": 2]))
+        store.receive(try wakeResult("snapshot", PoolSnapshot(generatedAtSecs: 3, accounts: []), 3))
+        let initial = store.missionVisit
+        let window = MainWindowModel(defaults: nil)
+        window.showsMissions = true
+        XCTAssertEqual(window.workspaceWait(store, restoringField: false), .hosts)
+        XCTAssertFalse(store.canReadMissions)
+        XCTAssertTrue(MissionGridScope(store).targets.isEmpty)
+        store.receive(try wakeResult("hosts", hosts, 4, started: 1))
+        XCTAssertFalse(store.canReadMissions)
+        let offline = HostSummary(hostId: "desk", name: "Studio", online: false, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        for (offset, rows) in [[], hosts + hosts, [offline]].enumerated() {
+            store.receive(try wakeResult("hosts", rows, 5 + offset))
+            XCTAssertFalse(store.canReadMissions)
+            XCTAssertTrue(MissionGridScope(store).targets.isEmpty)
+        }
+        store.receive(try wakeResult("hosts", hosts, 8))
+        XCTAssertTrue(store.canReadMissions)
+        XCTAssertEqual(MissionGridScope(store).targets, ["desk"])
+        XCTAssertTrue(store.bindsFirstMissionHost(after: initial))
+        XCTAssertNil(window.workspaceWait(store, restoringField: false))
+    }
+
     func testACompleteWakeBetweenTwoFramesInterruptsTheStoppedReaderOnce() throws {
         let store = wakeStore(.local(.defaultLocal))
         let window = MainWindowModel(defaults: nil)
@@ -236,7 +353,7 @@ private actor DeferredMissionPage {
         XCTAssertNotNil(window.pendingNavigation)
         let visit = store.missionVisit
         let hosts = store.state.hosts
-        store.reconnectAfterWake()
+        store.retryTransport(preservingNotice: true)
         store.receive(try wakeFrame(["kind": "connected", "sequence": 2]))
         store.receive(try wakeResult("snapshot", PoolSnapshot(generatedAtSecs: 3, accounts: []), 3))
         store.receive(try wakeResult("hosts", hosts, 4))
@@ -253,8 +370,8 @@ private actor DeferredMissionPage {
     func testWakeExpiresTheVisitForAnotherDirectHostAndAnAccessRejection() throws {
         let local = wakeStore(.local(.defaultLocal), id: "é")
         let initial = local.missionVisit
-        local.reconnectAfterWake()
-        local.reconnectAfterWake()
+        local.retryTransport(preservingNotice: true)
+        local.retryTransport(preservingNotice: true)
         XCTAssertEqual(initial, local.missionVisit)
         XCTAssertTrue(MissionGridScope(local).keepsVisit("é"))
         local.receive(try wakeFrame(["kind": "connected", "sequence": 2]))
@@ -262,12 +379,13 @@ private actor DeferredMissionPage {
         let peer = HostSummary(hostId: "e\u{301}", name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
         local.receive(try wakeResult("hosts", [peer], 4))
         XCTAssertNotEqual(initial, local.missionVisit)
+        XCTAssertFalse(local.bindsFirstMissionHost(after: initial))
         XCTAssertFalse(MissionGridScope(local).keepsVisit("é"))
 
         for status in [401, 402, 403] {
             let relay = wakeStore(.cloudRelay(baseURL: URL(string: "https://relay.invalid")!, token: "fixture"))
             let visit = relay.missionVisit
-            relay.reconnectAfterWake()
+            relay.retryTransport(preservingNotice: true)
             relay.receive(try wakeFrame(["kind": "http", "sequence": 1, "status": status]))
             XCTAssertTrue(relay.missionHosts.isEmpty)
             XCTAssertFalse(relay.workspaceInterrupted)
@@ -281,7 +399,7 @@ private actor DeferredMissionPage {
         let store = wakeStore(mode)
         let original = store.missionVisit
         store.connectionModeOverride = .cloudRelay(baseURL: url, token: "other")
-        store.reconnectAfterWake()
+        store.retryTransport(preservingNotice: true)
         XCTAssertTrue(store.missionHosts.isEmpty)
         store.connectionModeOverride = mode
         XCTAssertNotEqual(store.missionVisit, original)
@@ -294,7 +412,7 @@ private actor DeferredMissionPage {
 
         let denied = wakeStore(mode)
         PoolReducer.markSubscriptionRequired(state: &denied.state)
-        denied.reconnectAfterWake()
+        denied.retryTransport(preservingNotice: true)
         XCTAssertTrue(denied.state.subscriptionRequired)
         XCTAssertTrue(denied.missionHosts.isEmpty)
         XCTAssertFalse(denied.canReadMissions)
@@ -555,8 +673,8 @@ private actor DeferredMissionPage {
         XCTAssertEqual(window.pane, .mission(key))
         store.connectionModeOverride = .local(.defaultLocal)
         store.state = PoolState(connection: .connected(hasInitialSnapshot: false))
-        XCTAssertTrue(store.canReadMissions)
-        XCTAssertEqual(MissionGridScope(store).targets, [nil])
+        XCTAssertFalse(store.canReadMissions)
+        XCTAssertTrue(MissionGridScope(store).targets.isEmpty)
     }
 
     func testLatePageFromThePreviousAccountCannotReplaceTheCurrentGrid() async throws {

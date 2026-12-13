@@ -242,12 +242,9 @@ final class MissionWorkspaceModel {
                 self.saved = nil
             } catch {
                 guard current() else { return }
-                switch error {
-                case VaporClientError.transportUnavailable, VaporClientError.requestTimedOut:
+                if VaporClientError.canRetryDraftRead(error) {
                     waiting = true
-                case let error as URLError where [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost].contains(error.code):
-                    waiting = true
-                default:
+                } else {
                     self.saved = nil
                     page.alert = "Vapor couldn't verify the same Mission and access. Reopen the Mission to continue."
                 }

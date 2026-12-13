@@ -690,6 +690,12 @@
       "after": "shutil.copyfile(source, images /",
       "expect": ["journeys.replay"]
     },
+    "replay.ios-suites": {
+      "path": "scripts/replay-ios-share.py",
+      "before": "list(journeys.values())",
+      "after": "list(journeys.values())[:1]",
+      "expect": ["journeys.replay"]
+    },
     "replay.target-architecture": {
       "path": "scripts/replay-ios-share.py",
       "before": "\"ARCHS=arm64\"",
@@ -1346,6 +1352,13 @@
       "before": "The local Antigravity email",
       "after": "The local Antigravity sign-in",
       "expect": []
+    },
+    "diagram.window-send": {
+      "path": "Sources/VaporApp/VaporComposer.swift",
+      "before": "prompt.onSubmit?()",
+      "after": "return",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
     },
     "diagram.command-return": {
       "path": "Sources/VaporApp/VaporComposer.swift",

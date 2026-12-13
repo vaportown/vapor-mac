@@ -198,9 +198,26 @@ final class PoolStore {
         let host: Data?
     }
 
-    var attachmentTarget: AttachmentTarget {
-        AttachmentTarget(scope: draftScopeRevision, document: currentDraft.editorState.documentID,
-                         host: dispatchHost.map { Data($0.utf8) })
+    /// The values a session update can change in the prompt. A drop, file
+    /// chooser, or send checks the live destination before acting.
+    struct PromptRoute: Equatable {
+        let connected: Bool
+        let reachable: Bool
+        let model: SendModel
+        let scope: UInt64
+        let host: Data?
+    }
+
+    var promptRoute: PromptRoute {
+        let host = dispatchHost
+        return PromptRoute(connected: isConnected, reachable: !connectionMode.isCloudRelay || canRouteToMac(host),
+                           model: sendModel, scope: draftScopeRevision, host: host.map { Data($0.utf8) })
+    }
+
+    var attachmentTarget: AttachmentTarget { attachmentTarget(for: promptRoute) }
+
+    func attachmentTarget(for route: PromptRoute) -> AttachmentTarget {
+        AttachmentTarget(scope: route.scope, document: currentDraft.editorState.documentID, host: route.host)
     }
 
     static let remoteAttachmentNotice = "Attachments need a daemon on this Mac. Connect to this Mac or remove the files."
@@ -211,8 +228,10 @@ final class PoolStore {
         target == nil || state.uniqueHost(target)?.online == true
     }
 
-    var destinationProblem: String? {
-        if connectionMode.isCloudRelay && !canRouteToMac(dispatchHost) {
+    var destinationProblem: String? { destinationProblem(for: promptRoute) }
+
+    func destinationProblem(for route: PromptRoute) -> String? {
+        if !route.reachable {
             return "Wait for the selected Mac to reconnect or choose another Mac."
         }
         guard !composerAttachments.isEmpty else { return nil }
@@ -465,14 +484,24 @@ final class PoolStore {
     }
     /// Pin the effective choice at Send, even if recognition is still finishing.
     /// Changing the model while recording is allowed until that point.
-    private struct SendTarget {
-        let destination: SpeechDestination
+    struct SendModel: Equatable {
         let provider: ProviderKind?
         let route: SessionModelPreference?
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.provider == rhs.provider && SessionIdentity.same(lhs.provider?.rawValue, rhs.provider?.rawValue)
+                && lhs.route == rhs.route
+        }
+    }
+    private var sendModel: SendModel {
+        SendModel(provider: selectedProvider, route: selectedProvider == nil ? modelPreference : nil)
+    }
+    private struct SendTarget {
+        let destination: SpeechDestination
+        let model: SendModel
     }
     private var sendTarget: SendTarget {
-        SendTarget(destination: speechDestination, provider: selectedProvider,
-                   route: selectedProvider == nil ? modelPreference : nil)
+        SendTarget(destination: speechDestination, model: sendModel)
     }
     private struct SpeechSave {
         let target: SpeechDestination
@@ -1038,7 +1067,7 @@ final class PoolStore {
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.reconnectAfterWake()
+                    self?.retryTransport(preservingNotice: true)
                 }
             }
         }
@@ -1064,6 +1093,9 @@ final class PoolStore {
         errorMessage = nil
     }
 
+    /// An empty project list can be an answer or a read that hasn't finished.
+    private(set) var projectsCurrent = false
+
     /// Wake replaces the socket, even when the person is editing on the same Mac.
     /// Keep host names for the interrupted editor only. Actions use the new feed.
     private(set) var wakeHosts: [HostSummary]?
@@ -1073,21 +1105,21 @@ final class PoolStore {
         connectionGeneration &+= 1
         workspaceGeneration &+= 1
         wakeHosts = nil
+        workspaceRefresh = nil
     }
 
-    func reconnectAfterWake() {
+    func retryTransport(preservingNotice: Bool = false) {
         guard !state.subscriptionRequired else { return }
-        let resume = previousPoolMode == connectionMode && !missionHosts.isEmpty
-        reconnect(preservingNotice: true, afterWake: resume)
+        reconnect(preservingNotice: preservingNotice, keepingWorkspace: previousPoolMode == connectionMode)
     }
 
     func reconnect(preservingNotice: Bool = false) {
-        reconnect(preservingNotice: preservingNotice, afterWake: false)
+        reconnect(preservingNotice: preservingNotice, keepingWorkspace: false)
     }
 
-    private func reconnect(preservingNotice: Bool, afterWake: Bool) {
+    private func reconnect(preservingNotice: Bool, keepingWorkspace: Bool) {
         focusRequests &+= 1
-        if afterWake {
+        if keepingWorkspace {
             connectionGeneration &+= 1
             wakeHosts = missionHosts
         } else {
@@ -1102,6 +1134,7 @@ final class PoolStore {
         wsLoopTask = nil
         activeConnection = nil
         feed = SurfaceFeed()
+        workspaceRefresh = nil
         refreshTasksTask?.cancel()
         refreshTasksTask = nil
         syncUsageTask?.cancel()
@@ -1123,6 +1156,7 @@ final class PoolStore {
         isSyncingUsage = false
         taskMutationGeneration &+= 1
         sessionsLoaded = false
+        projectsCurrent = false
         state.tasks = []
         state.projects = []
         state.hosts = []
@@ -1271,10 +1305,11 @@ final class PoolStore {
 
     func retryCloudConnection() async {
         let mode = connectionMode
-        guard mode.isCloudRelay else { reconnect(); return }
+        guard mode.isCloudRelay else { retryTransport(); return }
+        let generation = connectionGeneration
         await refreshCloudBilling()
-        guard connectionMode == mode, isSignedInToCloud, !state.subscriptionRequired else { return }
-        reconnect()
+        guard generation == connectionGeneration, connectionMode == mode, isSignedInToCloud, !state.subscriptionRequired else { return }
+        retryTransport()
     }
 
     /// A 401 from vapor.town. One can be a deploy or edge glitch, so confirm it once before
@@ -1510,8 +1545,8 @@ final class PoolStore {
                         guard let self, !Task.isCancelled, self.activeConnection === connection, self.connectionMode == connection.mode else { return }
                         self.receive(frame)
                     } catch {
-                        guard !Task.isCancelled else { return }
-                        self?.recorder.record(level: .warn, event: "surface_frame_error", detail: error.localizedDescription)
+                        guard let self, !Task.isCancelled, self.activeConnection === connection, self.connectionMode == connection.mode else { return }
+                        self.receiveMalformedFrame(error)
                     }
                 }
                 guard let self, self.activeConnection === connection else { return }
@@ -1527,15 +1562,29 @@ final class PoolStore {
         }
     }
 
+    func receiveMalformedFrame(_ error: Error) {
+        // A rejected payload can hide the only completion of a manual refresh.
+        workspaceRefresh = nil
+        recorder.record(level: .warn, event: "surface_frame_error", detail: error.localizedDescription)
+    }
+
     /// One frame from the live connection. Not private so that a test can deliver one.
     func receive(_ frame: SurfaceFrame) {
         // State observers reconcile pending prompts as soon as the socket opens.
         // The HTTP list displayed during connection setup cannot identify a match.
         switch frame.change {
-        case .connecting, .connected, .reconnecting, .stopped: sessionsLoaded = false
-        default: break
+        case .connecting, .connected, .reconnecting, .stopped:
+            sessionsLoaded = false
+            projectsCurrent = false
+            workspaceRefresh = nil
+        default:
+            if let workspaceRefresh, frame.refreshGeneration >= workspaceRefresh.generation,
+               workspaceRefresh.resource.completes(on: frame.change) {
+                self.workspaceRefresh = nil
+            }
         }
         let result = feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
+        if result.confirmedCatalog, case .projects = frame.change { projectsCurrent = true }
         if result.needsBaseline { activeConnection?.refresh() }
         // A new admitted task frame names a new snapshot even if a removed task
         // reappears with byte-identical values between two UI updates.
@@ -1603,8 +1652,16 @@ final class PoolStore {
 
     // MARK: - Task Dispatch & Rex Focus
 
-    func refreshTasksAndProjects() {
-        if let activeConnection { activeConnection.refresh(); return }
+    private var workspaceRefresh: (resource: WorkspaceWait, generation: UInt64)?
+    var refreshingWorkspace: Bool { workspaceRefresh != nil }
+
+    func retryWorkspace(_ resource: WorkspaceWait, connection: UInt64, refresh: () -> UInt64?) {
+        guard connection == connectionGeneration, isConnected, !state.subscriptionRequired, !refreshingWorkspace else { return }
+        if let generation = refresh() { workspaceRefresh = (resource, generation) }
+    }
+
+    @discardableResult func refreshTasksAndProjects() -> UInt64? {
+        if let activeConnection { return activeConnection.refresh() }
         refreshTasksTask?.cancel()
         let startGeneration = taskMutationGeneration
         let connection = connectionGeneration
@@ -1651,14 +1708,17 @@ final class PoolStore {
             }
             if case .success(let projects) = projectsRes {
                 PoolReducer.setProjects(state: &self.state, projects: projects)
+                self.projectsCurrent = true
             }
             if case .success(let health) = healthRes {
                 self.daemonVersion = health.version
             }
             if case .success(let rows) = hosts {
                 PoolReducer.setHosts(state: &self.state, hosts: rows)
+                if self.sessionsCurrent { self.wakeHosts = nil }
             }
         }
+        return nil
     }
 
     /// Sends the composer's prompt. The prompt is listed as "Queued" and the composer is
@@ -1687,8 +1747,8 @@ final class PoolStore {
             attachments: composerAttachments,
             // The daemon picks the project: from an @name at the start, or the prompt's words.
             project: nil,
-            provider: target.provider,
-            route: target.route,
+            provider: target.model.provider,
+            route: target.model.route,
             hostId: target.destination.host,
             connection: connectionMode.connectionKey,
             knownSessions: listedSessions(withPrompt: prompt),
@@ -1826,6 +1886,9 @@ final class PoolStore {
             destination.mode == connectionMode && (!destination.mode.isCloudRelay ||
                 (delivery === activeConnection && denialsAtSend == relayDenials && !state.subscriptionRequired))
         }
+        var currentRelayRead: Bool {
+            currentDestination && generation == connectionGeneration && !Task.isCancelled
+        }
         let scope = draftScopeRevision
         let choice = providerChoiceRevision
         let revision = currentDraft.revision
@@ -1866,7 +1929,7 @@ final class PoolStore {
             }
             if !pending.attachments.isEmpty, destination.mode.isCloudRelay {
                 let thisMac = await localAttachmentHost()
-                guard currentDestination, generation == connectionGeneration, !Task.isCancelled else {
+                guard currentRelayRead else {
                     // Nothing was sent. The prompt stays on the connection it was meant for.
                     pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
                     return
@@ -1916,18 +1979,25 @@ final class PoolStore {
                 } catch {
                     if checking { throw error }
                     // Only the read ran. Keep a recoverable draft, even if the meta request timed out.
-                    if error is CancellationError {
+                    if error is CancellationError || (destination.mode.isCloudRelay && !currentRelayRead) {
                         pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
                         return
                     }
                     pendingDispatches.fail(pending.id, message: error.localizedDescription, cause: .refused)
                     restoreDraft(error.localizedDescription)
+                    // Restore against the original Mac before a denial retires its host list.
+                    // A forwarded 403 can concern this operation alone.
+                    if destination.mode.isCloudRelay, let denial = error as? VaporClientError {
+                        switch denial {
+                        case .unauthorized, .subscriptionRequired: _ = handleReadDenial(denial)
+                        default: break
+                        }
+                    }
                     return
                 }
             }
             // Metadata lookup can outlive the host list that admitted the launch.
-            guard !destination.mode.isCloudRelay || (currentDestination && !Task.isCancelled &&
-                generation == connectionGeneration && canRouteToMac(target)) else {
+            guard !destination.mode.isCloudRelay || (currentRelayRead && canRouteToMac(target)) else {
                 pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
                 return
             }
@@ -3309,12 +3379,12 @@ final class PoolStore {
                 )
             )
             try? await Task.sleep(for: .milliseconds(500))
-            reconnect(preservingNotice: true)
+            retryTransport(preservingNotice: true)
             return
         }
 
         try? await Task.sleep(for: .milliseconds(500))
-        reconnect()
+        retryTransport()
     }
 
     // MARK: - Vapor Browser Companion (127.0.0.1:7846)
@@ -4094,7 +4164,13 @@ final class PoolStore {
 
     /// Every send of the draft: the button, Command-Return in the prompt or elsewhere in the
     /// panel, and the main window's dispatch key.
-    func sendPrompt() {
+    func sendPrompt(showing route: PromptRoute) {
+        let current = promptRoute
+        guard route == current else {
+            if route.model != current.model { noticeChangedModel() }
+            else { noticeChangedDestination() }
+            return
+        }
         guard speechInsertion == nil, speechSend(), DispatchBar.canDispatch(self) else { return }
         let intended = sendTarget
         let revision = currentDraft.revision
@@ -4271,14 +4347,18 @@ final class PoolStore {
         showNotice(VaporNotice(tone: .info, message: "The host changed. Review the draft before sending."))
     }
 
+    private func noticeChangedModel() {
+        showNotice(VaporNotice(tone: .info, message: "The model changed. Review the draft before sending."))
+    }
+
     private func canSendQueuedPrompt(to target: SendTarget, revision: UInt64) -> Bool {
         let current = sendTarget
         guard target.destination == current.destination else {
             noticeChangedDestination()
             return false
         }
-        guard target.provider == current.provider, target.route == current.route else {
-            showNotice(VaporNotice(tone: .info, message: "The model changed. Review the draft before sending."))
+        guard target.model == current.model else {
+            noticeChangedModel()
             return false
         }
         guard currentDraft.revision == revision, !currentDraft.hasMarkedText, !speech.isRecordingOpen else {

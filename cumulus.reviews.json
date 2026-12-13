@@ -14,8 +14,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Verified both SVGs and the text alternative at the 0.7.26 host pin. PanelShortcut defaults to ⌘⇧V. AppDelegate handles ⌘O and ⌘↩, and the composer handles ⌘↩ inside its editor. Both diagrams show Sparkle, the daemon port 7845, and /v1/events. At 09db94e the dispatcher checks for space with a default limit of four panes before reuse. The terminal path can start without Rex. Usage, reset times, and session load inform the default choice.",
-    "fingerprint": "41a318eb7057dcc9f1ea827d33b8a3e36379f9da37e77a72f08912c0817599fa"
+    "evidence": "Checked both SVGs and the README text against PanelShortcut, AppDelegate, DispatchBar, and VaporComposer. Command-Shift-V opens the panel and Command-O opens the window. Command-Return uses the displayed destination before the Rex launch. Sparkle, port 7845, and /v1/events match. At Vapor v0.7.27 (9cbb130), dispatch.rs checks room in a matching tab before reuse and defaults to four panes. The CLI can launch without Rex.",
+    "fingerprint": "b41067a6c1658899f2a27f9740db04db1ae0861f17b793b7161c535405964071"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -26,26 +26,26 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "With the 0.7.26 installer, eight temporary homes covered all combinations of --with-vapor, --start-new-host, and a service file. Stub downloads showed app-only installs skip the host and a service file blocks a new host. The only daemon install call came from a fresh host with both flags. All 11 installer tests passed, including interrupted downloads.",
-    "fingerprint": "b71c831aad65c4386eefce7249cb6670f504225f593ce8eedcf2cfe5727f4df8"
+    "evidence": "At the v0.7.27 pin, eight temporary homes exercised all combinations of --with-vapor, --start-new-host, and a service file with stubbed downloads. Only a fresh host with both flags ran daemon install. App-only mode skipped the host, and a service file blocked a fresh install. All 11 installer tests passed.",
+    "fingerprint": "dbea1ca56161440cf2001a1459d71dcd68fab77394b7b52e112e3da738995033"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At the Mac pins for Vapor 0.7.26 (09db94e), the installer and LocalDaemonDiscovery select v0.7.26. The fresh install fixture received VAPOR_VERSION=v0.7.26. The Swift onboarding test ran its temporary command with --host-only --vapor-version v0.7.26 and verified the fallback and startup arguments.",
-    "fingerprint": "f61644f970c4603d24ba615f2d919ac0ddd8c8ba7b6dea574dbf7212ce394bc5"
+    "evidence": "At the Vapor v0.7.27 pin (9cbb130), scripts/install.sh and LocalDaemonDiscovery select the same version. The temporary installation received VAPOR_VERSION=v0.7.27. The Swift onboarding test exercised both launch modes with --host-only --vapor-version v0.7.27, including the fallback and the fresh host flag.",
+    "fingerprint": "7ebeec109b1ece5202e771436db6d2b1f01662d2b9830833b7f491e0ddb151bc"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "The local Mac action uses installLocalDaemon and the bundled script through TerminalLauncher. The 0.7.26 installer tests passed all 11 cases, including a loaded service, a running process, an occupied port, and preserving a matching or newer pair. The Swift onboarding and daemon tests cover updates from 0.7.25, local builds, pending work, and the separate advice for remote endpoints.",
-    "fingerprint": "4becf89590dd732e98a73ce7d25afda78bb71ca4549ddc63bfb755be592c57eb"
+    "evidence": "The local update action and installLocalDaemon use the bundled installer through TerminalLauncher. The 11 tests against the v0.7.27 installer covered a loaded service, running process, occupied port, interrupted download, and equal or newer pairs. The onboarding and daemon tests distinguish a stopped host, pending work, and remote endpoints.",
+    "fingerprint": "f51a35c39b8a61d624fe4ced697869b7c8de032eba24c96a96e0083af39c3fdc"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "With host 0.7.26 pinned, vlint 0.9.2 map and map --summary list 26 journeys, six commands, 166 steps, 164 image references, and 160 distinct images. The 18 walk arguments in the shell examples match registered runners. I traced VLINT_WALK_DIR through the Home, menu, and simulator scripts, including all three XCTest exports. The offscreen Home run passed 21 journeys with 124 steps and 119 images. The compact probe waited for local history results and kept the selection without dispatch. The menu click and iPhone runs use separate runners.",
-    "fingerprint": "cf8b90faf71c4e1ae908730e2da5879b269f11940bc9ff1640391e5160ab6b3c"
+    "evidence": "At the 0.7.27 SDK pin, vlint 0.9.2 map and map --summary list 26 journeys, six commands, 166 steps, 164 image references, and 160 distinct images. The documented walk arguments match registered runners. Traced VLINT_WALK_DIR for Home, the menu, and iPhone. Verified all 14 named XCTest images map to the writing, access, and share suites in a single invocation. The fixture tests reject missing, duplicate, and invalid captures. The offline iPhone projection uses its own runner.",
+    "fingerprint": "4d4f84a24838b9a24f293f2ff32e3fe2a035a24c34d9913685d29bddcb47b848"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -74,7 +74,7 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At Vapor v0.7.26 (09db94e), swap.rs checks replacement readiness, original progress, and transcript changes before switching. The original progress and handoff PTY cases passed. Both Claude Code and Codex readers cap public turns at 20 and can point to the original transcript. The Codex oversized record case passed. is_limit_state accepts only Claude Code and Codex, and fresh_limit accepts only Codex. Verified the same pane, privacy guidance, and Antigravity exception in the README.",
-    "fingerprint": "394d21d76bc3394e646ec943f4298f0fcea00740ab856e8191e77fd037418f60"
+    "evidence": "At v0.7.27 (9cbb130), swap.rs checks the replacement and then the original, input generation, and transcript progress before changing the pane destination. is_limit_state accepts Claude Code and Codex. Only Codex uses fresh_limit. Claude and Codex filter public turns, keep up to 20, and can include the source path. Verified the README privacy warning, terminal output, and Antigravity exception.",
+    "fingerprint": "9191306336fd1b0fa16cedef91b56ab80c32d5c349d7af0e2706eb17786ee1ab"
   }
 }

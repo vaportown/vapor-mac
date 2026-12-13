@@ -475,6 +475,26 @@ final class VaporComposerTextView: NSTextView {
         }
     }
 
+    /// After Tab, Command-Return belongs to the same prompt as its Send
+    /// button. During a transition there may be no unique editor.
+    static func submit(in window: NSWindow?) {
+        var prompt: VaporComposerTextView?
+        func visit(_ view: NSView) -> Bool {
+            if view.isHidden || view.alphaValue == 0 { return true }
+            if let editor = view as? VaporComposerTextView {
+                guard !editor.visibleRect.isEmpty else { return true }
+                guard prompt == nil else { return false }
+                prompt = editor
+                return true
+            }
+            for child in view.subviews where !visit(child) { return false }
+            return true
+        }
+        guard let root = window?.contentView, visit(root), let prompt,
+              prompt.isEditable, !prompt.hasMarkedText() else { return }
+        prompt.onSubmit?()
+    }
+
     var onSubmit: (() -> Void)?
     var onFocusChange: ((Bool) -> Void)?
     var onAttach: (@MainActor @Sendable ([ComposerAttachment]) -> Void)?
@@ -1098,9 +1118,6 @@ struct VaporComposerTextArea: NSViewRepresentable {
 
         textView.delegate = coordinator
         textView.string = text
-        textView.onSubmit = { [weak coordinator] in
-            coordinator?.parent.onSubmit()
-        }
         textView.onNotice = { [weak coordinator] message in
             coordinator?.parent.onNotice(message)
         }
@@ -1176,6 +1193,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
         textView.onFocusChange = nil
         textView.onMoveToWindow = nil
         nsView.onWidthChange = nil
+        coordinator.scrollView = nil
     }
 
     @MainActor
@@ -1210,6 +1228,11 @@ struct VaporComposerTextArea: NSViewRepresentable {
         func update(_ scrollView: VaporComposerScrollView) {
             scrollView.trailingInset = parent.trailingInset
             let textView = scrollView.composerTextView
+            // A queued Return belongs to the destination visible at that update.
+            textView.onSubmit = { [weak self, submit = parent.onSubmit] in
+                guard self?.scrollView != nil else { return }
+                submit()
+            }
             textView.onAttach = parent.onAttach
             textView.placeholder = parent.placeholder
 

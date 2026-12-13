@@ -26,7 +26,7 @@ final class ComposerHistoryTests: XCTestCase {
         let history = app.buttons["ios.prompt.history"]
         reveal(history, in: app)
         XCTAssertEqual(history.label, "Recent prompts")
-        XCTAssertGreaterThanOrEqual(history.frame.height, 44)
+        assertTapTarget(history)
         history.tap()
     }
 
@@ -93,12 +93,12 @@ final class ComposerHistoryTests: XCTestCase {
         for expected in [original, later] {
             openHistory(in: app)
             reveal(preview, in: app)
-            XCTAssertGreaterThanOrEqual(preview.frame.height, 44)
+            assertTapTarget(preview)
             XCTAssertFalse(use.exists)
             preview.tap()
             XCTAssertNotEqual(editor.value as? String, expected)
             reveal(use, in: app)
-            XCTAssertGreaterThanOrEqual(use.frame.height, 44)
+            assertTapTarget(use)
             if expected == original { capture("ios-recent-preview", in: app) }
             use.tap()
             let changed = expectation(for: NSPredicate(format: "value == %@", expected), evaluatedWith: editor)
@@ -129,16 +129,14 @@ final class ComposerHistoryTests: XCTestCase {
         for label in keyboardTools {
             let control = app.buttons[label]
             XCTAssertTrue(control.waitForExistence(timeout: 4))
-            XCTAssertGreaterThanOrEqual(control.frame.height, 44)
-            XCTAssertGreaterThanOrEqual(control.frame.width, 44)
+            assertTapTarget(control)
         }
         app.buttons["Hide keyboard"].tap()
         let attach = app.buttons["ios.prompt.attach"]
         XCTAssertTrue(attach.waitForExistence(timeout: 8))
         XCTAssertEqual(attach.label, "Add attachment")
         for control in [attach, app.buttons["vapor.media.choose"], app.buttons["vapor.prompt.expand"]] {
-            XCTAssertGreaterThanOrEqual(control.frame.height, 44)
-            XCTAssertGreaterThanOrEqual(control.frame.width, 44)
+            assertTapTarget(control)
         }
         let context = app.buttons["vapor.context.open"]
         XCTAssertFalse(context.exists)
@@ -153,7 +151,7 @@ final class ComposerHistoryTests: XCTestCase {
         for name in ["Camera…", "Files…"] {
             let choice = app.buttons[name]
             XCTAssertTrue(choice.exists)
-            XCTAssertGreaterThanOrEqual(choice.frame.height, 44)
+            assertTapTarget(choice)
             XCTAssertFalse(choice.isEnabled)
         }
         reveal(context, in: app)

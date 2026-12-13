@@ -45,7 +45,16 @@ extension PoolStore {
     }
 
     var canReadMissions: Bool {
-        isConnected && !state.subscriptionRequired && (state.hasCurrentHosts || (!connectionMode.isCloudRelay && wakeHosts == nil))
+        guard state.hasCurrentHosts else { return false }
+        if connectionMode.isCloudRelay { return true }
+        guard state.hosts.count == 1, let host = state.uniqueHost(state.hosts[0].hostId), host.online else { return false }
+        return state.selectedHostId == nil || SessionIdentity.same(state.selectedHostId, host.hostId)
+    }
+
+    /// The first list binds the waiting editor. A replacement Mac ends the visit.
+    func bindsFirstMissionHost(after previous: ForumConnection) -> Bool {
+        !connectionMode.isCloudRelay && missionVisit.hostId != nil
+            && previous == ForumConnection(mode: connectionMode, hostId: nil, visit: workspaceGeneration)
     }
 
     var missionVisit: ForumConnection {

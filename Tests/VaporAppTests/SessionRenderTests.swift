@@ -20,6 +20,51 @@ private final class SessionMeasurementWindow: NSWindow {
 final class SessionRenderTests: XCTestCase {
 #if DEBUG
     // spec[verify session.grid.layout]
+    func testSessionHeadlinesLeaveThePromptAlone() async throws {
+        _ = NSApplication.shared
+        let now: UInt64 = 1_799_222_400
+        func row(_ headline: String) -> TaskRecord {
+            TaskRecord(id: "fixture", prompt: "Build", title: "Build", provider: .codex, cwd: "/w", project: "p",
+                       rexSession: "fixture", state: .working, headline: headline, createdAtSecs: now, updatedAtSecs: now)
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [row("Starting")])
+        let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store))
+        host.sizingOptions = []
+        let frame = CGRect(origin: .zero, size: MainWindowMetrics.compactPreviewSize)
+        let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func settle() async {
+            for _ in 0..<12 {
+                host.layoutSubtreeIfNeeded()
+                await Task.yield()
+            }
+        }
+        await settle()
+        let measurement = SessionGridMeasurement()
+        let previous = SessionGridMeasurement.active
+        SessionGridMeasurement.active = measurement
+        defer { SessionGridMeasurement.active = previous }
+        measurement.lastEdited = store.state.tasks[0].hostIdentity
+        for word in ["Reading", "Editing", "Compiling"] {
+            store.state.tasks[0] = row(word)
+            await settle()
+        }
+        XCTAssertGreaterThanOrEqual(measurement.lastEditedBodies, 3)
+        XCTAssertEqual(measurement.composerBodies, 0)
+        store.dispatchPrompt = "Keep this draft"
+        await settle()
+        XCTAssertGreaterThan(measurement.composerBodies, 0)
+        let count = measurement.composerBodies
+        store.state.connection = .connecting
+        await settle()
+        XCTAssertGreaterThan(measurement.composerBodies, count)
+        XCTAssertFalse(DispatchBar.canDispatch(store))
+        XCTAssertEqual(store.dispatchPrompt, "Keep this draft")
+    }
+
+    // spec[verify session.grid.layout]
     func testRecycledAvatarRepaintsTheNewIdentityAndStatusWithoutRemounting() async throws {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400

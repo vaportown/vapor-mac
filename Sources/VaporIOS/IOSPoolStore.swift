@@ -677,10 +677,17 @@ final class IOSPoolStore {
     }
 
     func registerPushTokenIfReady() async {
-        guard !isPreview else { return }
+        guard !isPreview, sceneActive, !Task.isCancelled else { return }
         guard let token = cloudToken, !token.isEmpty,
               let apnsTokenHex, !apnsTokenHex.isEmpty else {
             return
+        }
+        let pairing = authGeneration
+        let request = accessCheck.beginPushRegistration()
+        func finishIfCurrent() -> Bool {
+            accessCheck.finishPushRegistration(request) && !Task.isCancelled && authGeneration == pairing
+                && SessionIdentity.same(cloudToken, token)
+                && SessionIdentity.same(self.apnsTokenHex, apnsTokenHex)
         }
         do {
             let device = try await client.registerPushToken(
@@ -688,13 +695,12 @@ final class IOSPoolStore {
                 environment: apnsEnvironment,
                 token: token
             )
-            guard cloudToken == token, !Task.isCancelled else { return }
+            guard finishIfCurrent() else { return }
             registeredDevice = device
             pushError = nil
             recorder.record(level: .info, event: "apns_token_registered", detail: device.id)
-        } catch VaporClientError.unauthorized {
-            if cloudToken == token { handleSignInExpired() }
         } catch {
+            guard !handleReadAccessError(error, current: finishIfCurrent()) else { return }
             pushError = error.companionDescription
             recorder.record(level: .warn, event: "apns_register_failed", detail: error.companionDescription)
         }
@@ -943,22 +949,23 @@ final class IOSPoolStore {
     }
 
     @discardableResult
-    func handleReadAccessError(_ error: Error, relayConnection: Bool = false) -> Bool {
-        if CompanionStorePolicy.expiresPairing(error, relayConnection: relayConnection) {
+    func handleReadAccessError(_ error: Error, relayConnection: Bool = false, current: Bool = true) -> Bool {
+        switch CompanionStorePolicy.accessFailure(error, current: current, relayConnection: relayConnection) {
+        case .report: return false
+        case .ignore: return true
+        case .expirePairing:
             handleSignInExpired()
-            return true
+        case .restrict(let upgradeURL):
+            accessCheck.deny()
+            if billing?.isPro == true { billing = nil }
+            blockRelay(upgradeURL: upgradeURL)
+            errorMessage = CompanionStorePolicy.noAccessMessage
         }
-        // The relay's 402 text can name a price, so the App Store build shows its own words.
-        guard case VaporClientError.subscriptionRequired(let upgradeURL, _) = error else { return false }
-        accessCheck.deny()
-        if billing?.isPro == true { billing = nil }
-        blockRelay(upgradeURL: upgradeURL)
-        errorMessage = CompanionStorePolicy.noAccessMessage
         return true
     }
 
-    private func handleActionError(_ error: Error) {
-        guard !handleReadAccessError(error) else { return }
+    func handleActionError(_ error: Error, current: Bool = true) {
+        guard !handleReadAccessError(error, current: current) else { return }
         errorMessage = error.companionDescription
         connectionErrorMessage = error is URLError ? errorMessage : nil
     }

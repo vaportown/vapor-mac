@@ -754,7 +754,7 @@ final class SpeechStoreTests: XCTestCase {
         store.state.selectedHostId = "first"
         startListening()
         capture?.say("First")
-        store.sendPrompt()
+        store.sendPrompt(showing: store.promptRoute)
         store.dispatchPrompt = "private note"
         await settle()
         let request = try XCTUnwrap(store.speechInsertion)
@@ -802,7 +802,7 @@ final class SpeechStoreTests: XCTestCase {
         startListening()
         capture?.say("First")
         store.selectedProvider = .claude
-        store.sendPrompt()
+        store.sendPrompt(showing: store.promptRoute)
         await settle()
         let request = try XCTUnwrap(store.speechInsertion)
         store.currentDraft.appendSpeech(request.text, id: request.id)
@@ -820,7 +820,7 @@ final class SpeechStoreTests: XCTestCase {
         store.state.selectedHostId = "first"
         startListening()
         capture?.say("First")
-        store.sendPrompt()
+        store.sendPrompt(showing: store.promptRoute)
         await settle()
         let request = try XCTUnwrap(store.speechInsertion)
         store.currentDraft.appendSpeech(request.text, id: request.id)
@@ -898,7 +898,7 @@ final class SpeechStoreTests: XCTestCase {
         store.state.selectedHostId = "first"
         startListening()
         capture?.say("Private draft")
-        store.sendPrompt()
+        store.sendPrompt(showing: store.promptRoute)
         await settle()
         let pending = try XCTUnwrap(store.speechInsertion)
         store.state.selectedHostId = "second"
@@ -919,7 +919,7 @@ final class SpeechStoreTests: XCTestCase {
         store.state.hosts = [host("first")]
         startListening()
         capture?.say("Private draft")
-        store.sendPrompt()
+        store.sendPrompt(showing: store.promptRoute)
         await settle()
         let pending = try XCTUnwrap(store.speechInsertion)
         store.currentDraft.appendSpeech(pending.text, id: pending.id)
@@ -958,7 +958,7 @@ final class SpeechStoreTests: XCTestCase {
 
     func testMarkedTextInAnotherEditorPreventsSendingAnOlderDraft() async {
         store.dispatchPrompt = "First"
-        store.sendPrompt()
+        store.sendPrompt(showing: store.promptRoute)
         store.currentDraft.compositionChanged(second, active: true)
         XCTAssertFalse(DispatchBar.canDispatch(store))
         await settle()
@@ -1017,7 +1017,7 @@ final class SpeechStoreTests: XCTestCase {
 
     func testSendingWhileListeningWithNothingSaidSaysWhy() async {
         startListening()
-        store.sendPrompt()
+        store.sendPrompt(showing: store.promptRoute)
         await settle()
         XCTAssertEqual(store.notice?.message, SpeechControlWords.nothingToSend)
         XCTAssertEqual(store.speech.phase, .idle)

@@ -14,8 +14,9 @@ struct MainSidebarView: View {
     @Bindable var model: MainWindowModel
     let overlayCoordinator: VaporOverlayCoordinator
     var isCompact: Bool = false
-    let connected: Bool
+    let route: PoolStore.PromptRoute
     let composerID: UUID
+    let needsSetup: Bool
     let showsComposer: Bool
     @FocusState private var filterFocused: Bool
     @State private var readingHeight: CGFloat?
@@ -40,7 +41,7 @@ struct MainSidebarView: View {
                     if showsComposer && (!model.showsArchive || model.pane == .newSession) {
                         DispatchBar(store: store, overlayCoordinator: overlayCoordinator, style: .field,
                                     expanded: writing, showingHistory: history, toggleHistory: toggleHistory,
-                                    toggleExpansion: toggleExpansion, composerID: composerID)
+                                    toggleExpansion: toggleExpansion, composerID: composerID, displayedRoute: route)
                             .frame(height: writing ? max(0, height - lower - 10) : nil)
                             .padding(.bottom, 10)
                     }
@@ -56,12 +57,12 @@ struct MainSidebarView: View {
                         }
                         .frame(height: lower)
                     } else if !writing {
-                        if !connected {
+                        if !route.connected {
                             VaporSmoothScrollView {
                                 DaemonRecoveryView(store: store, onShowSettings: { model.request(.settings(.general), store: store) })
                             }
                         } else {
-                            if showsComposer, store.state.filteredAccounts.isEmpty { noAccounts.padding(.horizontal, 12).padding(.bottom, 8) }
+                            if showsComposer, needsSetup { noAccounts.padding(.horizontal, 12).padding(.bottom, 8) }
                             VaporHairline(subtle: true)
                             sessionList
                         }
@@ -130,7 +131,7 @@ struct MainSidebarView: View {
                         .accessibilityIdentifier("vapor.main.new")
                 }
             }
-            if !writing && connected {
+            if !writing && route.connected {
                 filterField
                     .frame(maxWidth: 210)
                     .help(VaporShortcut.filter.labelling("Filter sessions"))

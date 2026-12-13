@@ -254,6 +254,10 @@ final class SessionGridMeasurement {
     var lastEditedBodies = 0
     var lastEdited: String?
 
+    var composerBodies = 0
+
+    func recordComposer() { composerBodies += 1 }
+
     func recordBody(_ key: String) {
         cellBodies += 1
         if let lastEdited, lastEdited.utf8.elementsEqual(key.utf8) { lastEditedBodies += 1 }

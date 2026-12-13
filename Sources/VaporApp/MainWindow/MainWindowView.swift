@@ -80,7 +80,29 @@ struct MainWindowView: View {
 
     private var missionScope: MissionGridScope { MissionGridScope(store) }
 
-    private var workspaceOnline: Bool { model.workspaceConnected(store) && store.canReadMissions }
+    private var workspaceWait: WorkspaceWait? {
+        model.workspaceWait(store, restoringField: !quoteRecovery.markers.isEmpty)
+    }
+
+    private var workspaceOnline: Bool { model.workspaceConnected(store) && store.canReadMissions && workspaceWait == nil }
+
+    private var waitingView: AnyView? {
+        guard let resource = workspaceWait else { return nil }
+        let message = switch resource {
+        case .hosts: "Waiting for the Mac list."
+        case .sessions: "Waiting for the session list."
+        case .projects: "Checking project access to restore Field edits."
+        }
+        let connection = store.connectionGeneration
+        return AnyView(VStack(alignment: .leading, spacing: 8) {
+            Text(message).font(VaporFont.regular(13))
+            Button("Retry") {
+                store.retryWorkspace(resource, connection: connection, refresh: store.refreshTasksAndProjects)
+            }
+            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            .disabled(store.refreshingWorkspace)
+        }.padding(12))
+    }
 
     private var fuelFieldAccess: SavedFuelAccess? {
         guard store.usesManagedHostEndpoint, store.allowConnections, workspaceOnline,
@@ -122,7 +144,8 @@ struct MainWindowView: View {
                                           projects: store.state.projects, online: workspaceOnline, allowFieldReads: store.allowConnections,
                                           seed: model.missionSeed, close: { model.request(.closeMissions, store: store) }) { task in
                         Task { await store.focusTask(task) }
-                    }.padding(.top, model.titlebarHeight)
+                    }.waiting(waitingView)
+                        .padding(.top, model.titlebarHeight)
                         .id(store.missionVisit)
                 } else if model.showsSessionHistory {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) {
@@ -153,7 +176,8 @@ struct MainWindowView: View {
             if denied { quoteRecovery.discard() }
         }
         .onChange(of: store.isConnected) { _, _ in model.pendingNavigation = nil }
-        .onChange(of: store.missionVisit) { _, _ in
+        .onChange(of: store.missionVisit) { previous, _ in
+            if store.bindsFirstMissionHost(after: previous) { return }
             quoteRecovery.discard()
             model.pendingNavigation = nil
             model.hasMissionInput = false
@@ -244,7 +268,8 @@ struct MainWindowView: View {
             if !compact || !panel {
                 VStack(spacing: 0) {
                     MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator,
-                                    isCompact: compact, connected: store.isConnected, composerID: composerID,
+                                    isCompact: compact, route: store.promptRoute, composerID: composerID,
+                                    needsSetup: store.state.filteredAccounts.isEmpty,
                                     showsComposer: !panel || keepsRecordingEditor)
                     if compact { compactModeBar }
                 }
@@ -511,6 +536,7 @@ struct MainWindowView: View {
                                       seed: nil, initialMission: key.id, changed: model.refreshMissions, close: {
                     model.request(.closeMissions, store: store)
                 }) { task in Task { await store.focusTask(task) } }
+                .waiting(waitingView)
                 .id(key)
                 .id(store.missionVisit)
             } else {
@@ -563,8 +589,10 @@ struct MainWindowView: View {
         case .sessions:
             if let pending = model.panelPending(store) {
                 PendingDispatchDetailView(pending: pending, store: store, model: model)
-            } else if (!model.workspaceConnected(store) || store.wakeHosts != nil) && !keepsRecordingEditor {
-                offline
+            } else if let waitingView, !keepsRecordingEditor {
+                waitingView
+            } else if !model.workspaceConnected(store) && !keepsRecordingEditor {
+                if store.isConnected { ProgressView() } else { offline }
             } else if let task = model.panelTask(store) {
                 VaporFieldDetail(subject: FieldSubject(task, mode: store.client.mode, hosts: store.state.hosts),
                                  client: store.allowConnections && !store.state.subscriptionRequired ? store.client : nil,

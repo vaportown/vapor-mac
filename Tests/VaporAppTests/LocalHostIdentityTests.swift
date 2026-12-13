@@ -40,7 +40,7 @@ final class LocalHostIdentityTests: XCTestCase {
         store.state.selectedHostId = first
         store.dispatchPrompt = "Review the sample"
         XCTAssertTrue(DispatchBar.canDispatch(store))
-        store.sendPrompt()
+        store.sendPrompt(showing: store.promptRoute)
         store.state.selectedHostId = other
         for _ in 0..<20 { await Task.yield() }
         XCTAssertEqual(store.notice?.message, "The host changed. Review the draft before sending.")

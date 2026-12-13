@@ -98,6 +98,8 @@ final class FieldQuoteTests: XCTestCase {
             let ticket = try XCTUnwrap(held.begin(subject, record: .mission(3), access: live))
             held.failed(ticket, error: VaporClientError.requestTimedOut(.localDaemon))
             XCTAssertTrue(held.has(ticket, post: post()))
+            held.failed(ticket, error: VaporClientError.httpError(statusCode: 503, message: ""))
+            XCTAssertTrue(held.has(ticket, post: post()))
             held.reconcile(ticket, posts: [post()])
             let hidden = await held.resume(ticket, post: post(), access: slow)
             XCTAssertNil(hidden)

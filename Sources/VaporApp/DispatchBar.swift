@@ -39,8 +39,13 @@ struct DispatchBar: View {
     @State private var isPromptFocused = false
     /// This bar's composer, so the speech control acts on the prompt beside it.
     @State var composerID = UUID()
+    var displayedRoute: PoolStore.PromptRoute?
+    private var route: PoolStore.PromptRoute { displayedRoute ?? store.promptRoute }
 
     var body: some View {
+#if DEBUG
+        let _ = SessionGridMeasurement.active?.recordComposer()
+#endif
         VStack(alignment: .leading, spacing: 4) {
             surface
             if store.currentDraft.storageUnavailable {
@@ -63,19 +68,20 @@ struct DispatchBar: View {
         sendDisabledReason(store) == nil
     }
 
-    static func sendDisabledReason(_ store: PoolStore) -> String? {
-        guard store.isConnected else { return "Connect to a Mac to send this prompt." }
+    static func sendDisabledReason(_ store: PoolStore, route: PoolStore.PromptRoute? = nil) -> String? {
+        let route = route ?? store.promptRoute
+        guard route.connected else { return "Connect to a Mac to send this prompt." }
         if store.isBusy { return "Wait for the current request to finish." }
         if store.speechInsertion != nil || store.currentDraft.hasUnfinishedSpeech { return "Finish dictation to send this prompt." }
         if store.currentDraft.hasMarkedText { return "Finish editing the current word." }
-        if let problem = store.destinationProblem { return problem }
+        if let problem = store.destinationProblem(for: route) { return problem }
         guard ComposerPrompt.canSubmit(text: store.dispatchPrompt, attachments: store.composerAttachments) else {
             return "Write a prompt or attach a file."
         }
         return nil
     }
 
-    private var isConnected: Bool { store.isConnected }
+    private var isConnected: Bool { route.connected }
     private var connectionSubtitle: String { store.connectionSubtitle }
 
     // MARK: - The box
@@ -150,7 +156,7 @@ struct DispatchBar: View {
                 isEnabled: true,
                 focusRequest: store.promptFocusRequest,
                 onFocusChange: { isPromptFocused = $0 },
-                onSubmit: { submitDispatch() },
+                onSubmit: submitDispatch,
                 onNotice: { store.showNotice(VaporNotice(tone: .warning, message: $0)) },
                 expanded: expanded,
                 minimumHeight: 54,
@@ -316,7 +322,7 @@ struct DispatchBar: View {
     }
 
     private var sendButton: some View {
-        let send = VaporActionLabel.sendPrompt(disabledReason: Self.sendDisabledReason(store))
+        let send = VaporActionLabel.sendPrompt(disabledReason: Self.sendDisabledReason(store, route: route))
         let primary = VaporAction.primary([(.send, send.isEnabled)])
         return send.button(perform: submitDispatch)
             .buttonStyle(VaporActionButtonStyle(variant: send.variant(primary: primary)))
@@ -347,7 +353,7 @@ struct DispatchBar: View {
     }
 
     private var canDispatch: Bool {
-        Self.canDispatch(store)
+        Self.sendDisabledReason(store, route: route) == nil
     }
 
     /// Attachments are sent as paths on this Mac. An agent started by a daemon on another
@@ -365,7 +371,7 @@ struct DispatchBar: View {
     /// The prompt's attachments. Files pasted or dropped while the daemon is on another
     /// machine are refused with the reason instead of being sent as paths that lead nowhere.
     var composerAttachments: Binding<[ComposerAttachment]> {
-        let target = store.attachmentTarget
+        let target = store.attachmentTarget(for: route)
         return Binding(
             get: { store.composerAttachments },
             set: { updated in
@@ -412,7 +418,7 @@ struct DispatchBar: View {
                 if let host, host.isVisible {
                     host.makeKey()
                 }
-                if isConnected {
+                if store.isConnected {
                     store.promptFocusRequest &+= 1
                 }
             }
@@ -420,8 +426,9 @@ struct DispatchBar: View {
     }
 
     /// Command-Return or the send button. While listening, the spoken text goes in first.
-    private func submitDispatch() {
-        store.sendPrompt()
+    private var submitDispatch: () -> Void {
+        let displayed = route
+        return { [weak store] in store?.sendPrompt(showing: displayed) }
     }
 
     private var composerSpeech: ComposerSpeech {

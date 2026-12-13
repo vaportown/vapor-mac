@@ -214,13 +214,7 @@ package final class FieldQuoteRecovery {
     /// Keep the comment hidden until both reads succeed on the same visit.
     func failed(_ ticket: Visit, error: Error, postID: String? = nil) {
         guard visit == ticket else { return }
-        switch error {
-        case let failure as VaporClientError where failure.isTemporaryTransportFailure: return
-        case VaporClientError.httpError(let code, _) where [408, 429, 502, 503, 504].contains(code): return
-        case let failure as URLError where [.timedOut, .networkConnectionLost, .notConnectedToInternet,
-                                             .cannotConnectToHost].contains(failure.code): return
-        default: break
-        }
+        guard !VaporClientError.canRetryDraftRead(error) else { return }
         if let postID { items.removeValue(forKey: postID) }
         if postID == nil || items.isEmpty { discard() }
     }

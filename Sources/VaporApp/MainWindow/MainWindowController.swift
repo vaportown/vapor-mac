@@ -457,8 +457,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
                 }
             }
         case .dispatch:
-            // The spoken text goes in before the send.
-            store.sendPrompt()
+            VaporComposerTextView.submit(in: window)
         case .escape:
             if !model.handleEscape(store: store) {
                 // Nothing to back out of: let go of whatever field holds the keyboard.

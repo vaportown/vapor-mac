@@ -21,6 +21,7 @@ public struct CompanionAccessCheck: Sendable {
     }
     public private(set) var phase: Phase = .idle
     private var request: UUID?
+    private var pushRequest: UUID?
 
     public init() {}
 
@@ -32,6 +33,20 @@ public struct CompanionAccessCheck: Sendable {
         if status.plan == "free" { return .free }
         if status.plan == "pro", !status.active { return .inactive }
         return status.isPro && !blocked && phase != .denied ? .pro : .unavailable
+    }
+
+    /// Foreground refresh and APNs can register the same device token concurrently.
+    /// Only the latest reply in this access visit can update the device or deny access.
+    public mutating func beginPushRegistration() -> UUID {
+        let id = UUID()
+        pushRequest = id
+        return id
+    }
+
+    public mutating func finishPushRegistration(_ id: UUID) -> Bool {
+        guard pushRequest == id else { return false }
+        pushRequest = nil
+        return true
     }
 
     public mutating func begin() -> UUID? {
@@ -48,12 +63,14 @@ public struct CompanionAccessCheck: Sendable {
             return .deny
         }
         request = nil
+        pushRequest = nil
         phase = .idle
         return blocked ? .reconnect : .keepConnection
     }
 
     public mutating func deny() {
         request = nil
+        pushRequest = nil
         phase = .denied
     }
 
@@ -230,13 +247,19 @@ public struct CompanionSessionSaves: Sendable {
 
 /// Relay errors and device pairing use the same neutral copy on every storefront.
 public enum CompanionStorePolicy {
-    /// The relay forwards the Mac's response status. A refused host operation
-    /// does not revoke this device's access to other hosts.
-    public static func expiresPairing(_ error: Error, relayConnection: Bool) -> Bool {
+    public enum AccessFailure: Equatable, Sendable {
+        case ignore, expirePairing, restrict(URL?), report
+    }
+
+    /// A late reply belongs to the visit that made the request. A Mac can refuse a
+    /// single operation with 403 without revoking this device's pairing.
+    public static func accessFailure(_ error: Error, current: Bool, relayConnection: Bool) -> AccessFailure {
+        guard current else { return .ignore }
         switch error {
-        case VaporClientError.unauthorized: true
-        case VaporClientError.httpError(statusCode: 403, _): relayConnection
-        default: false
+        case VaporClientError.unauthorized: return .expirePairing
+        case VaporClientError.httpError(statusCode: 403, _) where relayConnection: return .expirePairing
+        case VaporClientError.subscriptionRequired(let url, _): return .restrict(url)
+        default: return .report
         }
     }
 

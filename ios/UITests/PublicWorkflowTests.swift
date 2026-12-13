@@ -13,7 +13,7 @@ final class PublicWorkflowTests: XCTestCase {
         let open = app.buttons["workflow-open"]
         XCTAssertTrue(open.waitForExistence(timeout: 15))
         XCTAssertTrue(open.label.contains("Summarize"))
-        XCTAssertGreaterThanOrEqual(open.frame.height, 44)
+        assertTapTarget(open)
         open.tap()
         let build = app.buttons["workflow-step-build"]
         XCTAssertTrue(build.waitForExistence(timeout: 6))

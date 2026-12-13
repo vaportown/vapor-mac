@@ -15,12 +15,17 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
         private let lock = NSLock()
         private var succeeds = true
         private var dispatches = 0
+        private var metadataCode = 404
+        var metadataStatus: Int {
+            get { lock.withLock { metadataCode } }
+            set { lock.withLock { metadataCode = newValue } }
+        }
         private var denialCode: Int?
         var denial: Int? {
             get { lock.withLock { denialCode } }
             set { lock.withLock { denialCode = newValue } }
         }
-        func reset(succeeds: Bool) { lock.withLock { self.succeeds = succeeds; dispatches = 0; denialCode = nil } }
+        func reset(succeeds: Bool) { lock.withLock { self.succeeds = succeeds; dispatches = 0; denialCode = nil; metadataCode = 404 } }
         func setSucceeds(_ value: Bool) { lock.withLock { succeeds = value } }
         func next() -> (ok: Bool, n: Int)? {
             lock.withLock { dispatches += 1; return (succeeds, dispatches) }
@@ -34,7 +39,7 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let path = request.url?.path ?? ""
-        var status = path.hasSuffix("/v2/meta") ? 404 : 500
+        var status = path.hasSuffix("/v2/meta") ? Self.fixture.metadataStatus : 500
         if path == "/api/relay/v1/tasks", let denial = Self.fixture.denial { status = denial }
         var body = Data(#"{"error":"rex is not running"}"#.utf8)
         if path == "/api/relay/v1/dispatch", let (ok, n) = Self.fixture.next(), ok {
@@ -236,6 +241,59 @@ final class QueuedDispatchTests: XCTestCase {
         XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 1)
         XCTAssertEqual(store.pendingDispatches.pending.first?.failureCause, .unconfirmed)
         XCTAssertEqual(store.dispatchPrompt, "")
+    }
+
+    // spec[verify writing.send.draft-only] spec[verify ui.action.check-before-repeat]
+    @MainActor
+    func testModelLookupDenialAppliesOnlyToItsRelayVisitAndKeepsTheUnsentPrompt() async throws {
+        enum Visit: CaseIterable { case current, writing, replaced, lostAccess }
+        for status in [401, 402, 403] {
+            for visit in Visit.allCases {
+                let (store, session) = makeStore(succeeds: true)
+                defer {
+                    QueuedDispatchProtocol.beforeMetadataReply = nil
+                    session.invalidateAndCancel()
+                }
+                let host = try XCTUnwrap(store.state.hosts.first?.hostId)
+                store.selectHost(host)
+                store.sessionsLoaded = true
+                let prompt = store.dispatchPrompt
+                store.modelPreference = .init(choice: .astra)
+                QueuedDispatchProtocol.fixture.metadataStatus = status
+                let denial = try JSONDecoder().decode(SurfaceFrame.self, from: Data(
+                    #"{"kind":"http","sequence":1,"status":402,"resource":"events","body":null}"#.utf8))
+                QueuedDispatchProtocol.beforeMetadataReply = {
+                    switch visit {
+                    case .current: break
+                    case .writing: store.dispatchPrompt = "new draft"
+                    case .lostAccess: store.receive(denial)
+                    case .replaced:
+                        let previous = store.state
+                        store.reconnect()
+                        store.state = previous
+                        store.sessionsLoaded = true
+                    }
+                }
+                await store.dispatchTask()
+                let denied = visit == .lostAccess || (visit != .replaced && status != 403)
+                XCTAssertEqual(store.state.subscriptionRequired, visit == .lostAccess || (denied && status == 402))
+                XCTAssertEqual(store.state.hosts.isEmpty, denied)
+                XCTAssertEqual(store.sessionsLoaded, !denied)
+                XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
+                XCTAssertNil(store.refreshTasksTask)
+                XCTAssertNil(store.lastDispatch)
+                if visit == .current {
+                    XCTAssertEqual(store.dispatchPrompt, prompt)
+                    XCTAssertTrue(store.pendingDispatches.isEmpty)
+                } else {
+                    XCTAssertEqual(store.dispatchPrompt, visit == .writing ? "new draft" : "")
+                    let row = store.pendingDispatches.pending.first
+                    XCTAssertEqual(row?.composerText, prompt)
+                    XCTAssertEqual(row?.route?.choice, .astra)
+                    XCTAssertEqual(row?.failureCause, .refused)
+                }
+            }
+        }
     }
 
     @MainActor

@@ -27,6 +27,20 @@ final class CompanionRecoveryTests: XCTestCase {
         return item
     }
 
+    // spec[verify ui.button.effect]
+    func testSessionSharesOneHeaderWithItsField() {
+        launch("session-row-actions")
+        button("vapor.sessions.row.studio:studio-review").tap()
+        let back = button("Back")
+        let field = button("vapor.field.toggle")
+        assertTapTarget(back)
+        assertTapTarget(field)
+        XCTAssertEqual(back.frame.midY, field.frame.midY, accuracy: 1)
+        XCTAssertLessThan(back.frame.maxX, field.frame.minX)
+        back.tap()
+        button("vapor.sessions.row.studio:studio-review")
+    }
+
     // spec[verify ui.empty.next-action]
     func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft() {
         launch("access-retry")

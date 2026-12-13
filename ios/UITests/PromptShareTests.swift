@@ -58,7 +58,7 @@ final class PromptShareTests: XCTestCase {
         let save = app.buttons["vapor.share.save"]
         XCTAssertTrue(save.waitForExistence(timeout: 10), app.debugDescription)
         capture("ios-share-extension")
-        XCTAssertGreaterThanOrEqual(save.frame.height, 44)
+        assertTapTarget(save)
         XCTAssertGreaterThan(save.frame.midY, app.frame.midY, "Save \(save.frame), screen \(app.frame)")
         save.tap()
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))

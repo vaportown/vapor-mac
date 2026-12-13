@@ -32,6 +32,14 @@ public struct VaporMissionWorkspace: View {
     private let openSession: (TaskRecord) -> Void
     @State private var target: String?
     @State private var interrupted = MissionWorkspaceModel.Interruption()
+    private var waitingView: AnyView?
+
+    /// Keep the interrupted editor mounted while its host is being confirmed.
+    package func waiting(_ view: AnyView?) -> Self {
+        var result = self
+        result.waitingView = view
+        return result
+    }
 
     public init(client: VaporClient, hosts: [HostSummary], host: String?, projects: [ProjectInfo], online: Bool, allowFieldReads: Bool = true,
                 seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
@@ -61,7 +69,9 @@ public struct VaporMissionWorkspace: View {
                     #endif
                     VaporSmoothScrollView {
                         VStack(alignment: .leading, spacing: 12) {
-                            if offline {
+                            if let waitingView {
+                                waitingView
+                            } else if offline {
                                 Text("Reconnect to this host to see its Missions and make changes.")
                             } else {
                                 Text("Choose the host that owns these Missions.").font(VaporFont.bold(15))

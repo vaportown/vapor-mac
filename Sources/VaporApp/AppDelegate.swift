@@ -507,8 +507,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
                MainWindowKeys.allowsWindowSend(isTyping: editor?.isEditable == true,
                                               isComposerFocused: editor is VaporComposerTextView)
             {
-                // The spoken text goes in before the send.
-                self.store.sendPrompt()
+                VaporComposerTextView.submit(in: event.window)
                 return nil
             }
             guard event.keyCode == 53 else {

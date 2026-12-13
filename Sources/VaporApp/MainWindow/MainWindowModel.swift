@@ -49,6 +49,17 @@ enum MainWindowMetrics {
     static let detailPadding: CGFloat = 24
 }
 
+enum WorkspaceWait: Equatable {
+    case hosts, sessions, projects
+
+    func completes(on change: SurfaceFrame.Change) -> Bool {
+        switch (self, change) {
+        case (.hosts, .hosts), (.sessions, .tasks), (.projects, .projects), (_, .rejected), (_, .ignored): true
+        default: false
+        }
+    }
+}
+
 /// The main window's own state: what is selected, what is being typed into the filter, and
 /// what the right side shows. Session data stays in `PoolStore`.
 @MainActor
@@ -78,6 +89,15 @@ final class MainWindowModel {
     private var displayedConnection: UInt64?
     func workspaceConnected(_ store: PoolStore) -> Bool {
         store.isConnected && (displayedConnection == nil || displayedConnection == store.connectionGeneration)
+    }
+
+    func workspaceWait(_ store: PoolStore, restoringField: Bool) -> WorkspaceWait? {
+        guard store.isConnected, !store.state.subscriptionRequired else { return nil }
+        let mission = showsMissions || isMissionPane
+        if (mission || restoringField || store.wakeHosts != nil) && !store.canReadMissions { return .hosts }
+        if !mission && store.wakeHosts != nil && !store.sessionsCurrent { return .sessions }
+        if restoringField && !store.projectsCurrent { return .projects }
+        return nil
     }
 
     func didDisplayConnection(_ store: PoolStore) {

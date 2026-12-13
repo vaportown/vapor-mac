@@ -27,6 +27,108 @@ final class ComposerViewportTests: XCTestCase {
         return nil
     }
 
+    // spec[verify ui.action.check-before-repeat] spec[verify writing.send.draft-only]
+    func testWindowSendUsesTheOnlyVisiblePrompt() {
+        _ = NSApplication.shared
+        let frame = CGRect(x: 0, y: 0, width: 420, height: 240)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let root = NSView(frame: frame)
+        window.contentView = root
+        var first = 0
+        var second = 0
+        let a = VaporComposerScrollView()
+        a.frame = CGRect(x: 0, y: 0, width: 420, height: 100)
+        let b = VaporComposerScrollView()
+        b.frame = CGRect(x: 0, y: 120, width: 420, height: 100)
+        a.composerTextView.onSubmit = { first += 1 }
+        b.composerTextView.onSubmit = { second += 1 }
+        root.addSubview(a)
+        root.addSubview(b)
+        root.layoutSubtreeIfNeeded()
+        // Neither a missing editor nor two visible editors can authorize a send.
+        VaporComposerTextView.submit(in: window)
+        XCTAssertEqual(first + second, 0)
+        b.isHidden = true
+        VaporComposerTextView.submit(in: window)
+        XCTAssertEqual(first, 1)
+        a.composerTextView.isEditable = false
+        VaporComposerTextView.submit(in: window)
+        XCTAssertEqual(first, 1)
+        a.removeFromSuperview()
+        VaporComposerTextView.submit(in: window)
+        XCTAssertEqual(first + second, 1)
+        b.isHidden = false
+        VaporComposerTextView.submit(in: window)
+        XCTAssertEqual(second, 1)
+    }
+
+    // spec[verify writing.send.draft-only]
+    func testCommandReturnRequiresTheDisplayedMacAndModel() async throws {
+        _ = NSApplication.shared
+        let first = "café", next = "cafe\u{301}"
+        for menu in [true, false] {
+            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [], dispatchPrompt: "Keep this draft")
+            store.state.hosts = [first, next].map {
+                HostSummary(hostId: $0, name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+            }
+            store.selectHost(first)
+            let root = menu ? AnyView(DispatchBar(store: store, overlayCoordinator: VaporOverlayCoordinator()))
+                : SnapshotRenderer.makeMainWindow(store: store)
+            let host = NSHostingView(rootView: root)
+            host.sizingOptions = []
+            let frame = CGRect(origin: .zero, size: MainWindowMetrics.compactPreviewSize)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            func settle() async {
+                for _ in 0..<8 {
+                    host.layoutSubtreeIfNeeded()
+                    await Task.yield()
+                }
+            }
+            await settle()
+            let editor = try XCTUnwrap(editor(in: host)?.composerTextView)
+            let submit = try XCTUnwrap(editor.onSubmit)
+            XCTAssertTrue(DispatchBar.canDispatch(store))
+            store.selectHost(next)
+            // A faulty callback must never reach a provider during the test.
+            store.isBusy = true
+            VaporComposerTextView.submit(in: window)
+            XCTAssertEqual(store.notice?.message, "The host changed. Review the draft before sending.")
+            store.dismissNotice()
+            submit()
+            XCTAssertEqual(store.notice?.message, "The host changed. Review the draft before sending.")
+            store.dismissNotice()
+            await settle()
+            // A retained callback must not adopt the new destination after rendering.
+            submit()
+            XCTAssertEqual(store.notice?.message, "The host changed. Review the draft before sending.")
+            store.dismissNotice()
+            try XCTUnwrap(editor.onSubmit)()
+            XCTAssertNil(store.notice)
+            // Stay on the same Mac while switching model, speed, and provider.
+            func checkSelection(_ change: () -> Void) async throws {
+                let earlier = try XCTUnwrap(editor.onSubmit)
+                change()
+                earlier()
+                XCTAssertEqual(store.notice?.message, "The model changed. Review the draft before sending.")
+                store.dismissNotice()
+                await settle()
+                try XCTUnwrap(editor.onSubmit)()
+                XCTAssertNil(store.notice)
+            }
+            try await checkSelection { store.modelPreference = .init(choice: .opus) }
+            try await checkSelection { store.modelPreference.ultra = true }
+            try await checkSelection { store.selectedProvider = .claude }
+            try await checkSelection { store.selectedProvider = .codex }
+            XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
+            XCTAssertEqual(store.dispatchPrompt, "Keep this draft")
+        }
+    }
+
     func testPromptScrollsAtTheBoxEdgeAndWrapsAtTheControlInset() async throws {
         _ = NSApplication.shared
         let prompt = String(repeating: "Review the selected branch and list the changes.\n", count: 24)

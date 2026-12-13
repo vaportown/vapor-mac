@@ -156,7 +156,5 @@ done
 echo "iOS preview checkpoints verified; live push delivery remains unqualified."
 if [[ "${1:-}" == "ci" ]]; then
     source "$ROOT_DIR/scripts/apple-toolchain.sh"
-    for journey in writing access share; do
-        python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$journey"
-    done
+    python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" ci
 fi

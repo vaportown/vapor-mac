@@ -73,7 +73,7 @@ struct DaemonRecoveryView: View {
                             .disabled(store.isBusy)
 
                             Button("Retry") {
-                                store.reconnect()
+                                store.retryTransport()
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                         }
@@ -105,7 +105,7 @@ struct DaemonRecoveryView: View {
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary))
 
                             Button("Recheck") {
-                                store.reconnect()
+                                store.retryTransport()
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                         }
@@ -116,7 +116,7 @@ struct DaemonRecoveryView: View {
                         .foregroundStyle(VaporTheme.inkMuted)
                     HStack(spacing: 8) {
                         Button("Reconnect") {
-                            store.reconnect()
+                            store.retryTransport()
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted))
 
@@ -127,7 +127,7 @@ struct DaemonRecoveryView: View {
 
                         Button("Use Local") {
                             store.daemonURLString = DaemonEndpoint.defaultLocal.rawString
-                            store.reconnect()
+                            store.retryTransport()
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                     }

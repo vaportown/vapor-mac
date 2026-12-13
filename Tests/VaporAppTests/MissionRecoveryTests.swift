@@ -39,12 +39,12 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         func seenLimits() -> [Int] { lock.withLock { requests.map(\.0) } }
         func seenCursors() -> [String?] { lock.withLock { requests.map(\.1) } }
 
-        func reset() { lock.withLock { writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; answers = 0 } }
+        func reset() { lock.withLock { writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; answers = 0; outage = nil } }
         func evidence() -> ([Data], Int) { lock.withLock { (writes, grants) } }
 
         private var reportedHost = "studio"
-        private var unavailable = false
-        func setUnavailable(_ value: Bool) { lock.withLock { unavailable = value } }
+        private var outage: Int?
+        func failReads(_ status: Int?) { lock.withLock { outage = status } }
 
         func report(host: String) { lock.withLock { reportedHost = host } }
         func requirePoolUpdate(_ required: Bool) { lock.withLock { poolNeedsUpdate = required } }
@@ -66,7 +66,10 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
 
         func respond(_ request: URLRequest) throws -> (Int, Data) {
             try lock.withLock {
-                if unavailable { throw URLError(.networkConnectionLost) }
+                if let outage {
+                    if outage == 0 { throw URLError(.networkConnectionLost) }
+                    return (outage, Data())
+                }
                 guard let url = request.url else { throw VaporClientError.invalidURL }
                 if url.lastPathComponent == "dispatch" {
                     let input = try JSONDecoder().decode(DispatchRequest.self, from: payload(request))
@@ -117,10 +120,11 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                     }
                     answers += 1
                     let changed = questionRead == .otherQuestion
-                    unavailable = questionRead == .expired
+                    outage = questionRead == .expired ? 0 : nil
                     result = ["id":"q-preset", "project":"app", "audience":"owner", "author":"mission",
                               "question": changed ? "Which preset closes the guide?" : "Which preset opens the guide?",
-                              "answer":questionRead == .answered ? "[redacted]" : "Lantern",
+                              "answer": questionRead == .answered ? "[redacted]" : "Lantern",
+                              "answered_by":"owner", "promoted_decision_id":"decision-1",
                               "created_at_secs":12, "updated_at_secs":24]
                 case "q-preset":
                     questionReads += 1
@@ -203,7 +207,7 @@ final class MissionRecoveryTests: XCTestCase {
         let client = VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://relay.example/api/relay")!, token: "preview"), session: session)
         for outcome in [MissionTestProtocol.Host.QuestionRead.answered, .expired, .otherQuestion] {
             host.reset()
-            defer { host.setUnavailable(false); host.reset() }
+            defer { host.reset() }
             host.question(.unanswered)
             let model = MissionWorkspaceModel(client: client, host: "studio")
             try await model.open("welcome")
@@ -221,6 +225,7 @@ final class MissionRecoveryTests: XCTestCase {
                 XCTAssertNil(model.linkedQuestion?.answer)
             } else {
                 XCTAssertEqual(model.linkedQuestion?.answer, outcome == .answered ? "[redacted]" : "Lantern")
+                XCTAssertEqual(model.linkedQuestion?.keptDecisionId, "decision-1")
                 XCTAssertFalse(model.hasUnsentInput)
                 XCTAssertTrue(model.canRefresh)
                 XCTAssertEqual(model.alert != nil, outcome == .expired)
@@ -234,7 +239,7 @@ final class MissionRecoveryTests: XCTestCase {
     func testASecondOutageRetainsANewBriefUntilAnExplicitReadSucceeds() async throws {
         let host = MissionTestProtocol.host
         host.reset()
-        defer { host.setUnavailable(false); host.reset() }
+        defer { host.reset() }
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MissionTestProtocol.self]
         let session = URLSession(configuration: config)
@@ -255,12 +260,14 @@ final class MissionRecoveryTests: XCTestCase {
         XCTAssertEqual(first.draft.instructions, "Check the notes")
         hold.detach(first)
         XCTAssertTrue(hold.attach(fresh))
-        host.setUnavailable(true)
-        await hold.recover(fresh)
-        XCTAssertTrue(hold.hasInput)
-        XCTAssertTrue(hold.waiting)
-        XCTAssertTrue(fresh.draft.instructions.isEmpty)
-        host.setUnavailable(false)
+        for code in [0, 503, 408, 429, 502, 504] {
+            host.failReads(code)
+            await hold.recover(fresh)
+            XCTAssertTrue(hold.hasInput, "Lost the draft after status \(code)")
+            XCTAssertTrue(hold.waiting)
+            XCTAssertTrue(fresh.draft.instructions.isEmpty)
+        }
+        host.failReads(nil)
         await hold.recover(fresh)
         XCTAssertEqual(fresh.draft.instructions, "Check the notes")
         XCTAssertEqual(fresh.host, "studio")

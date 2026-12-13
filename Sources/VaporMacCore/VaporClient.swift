@@ -101,6 +101,18 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
         }
     }
 
+    /// An interrupted editor may keep edits hidden and ask for fresh evidence.
+    /// A denial, a changed record, or an invalid response ends recovery.
+    package static func canRetryDraftRead(_ error: any Error) -> Bool {
+        switch error {
+        case let failure as VaporClientError where failure.isTemporaryTransportFailure: true
+        case VaporClientError.httpError(let code, _): [408, 429, 502, 503, 504].contains(code)
+        case let failure as URLError:
+            [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost].contains(failure.code)
+        default: false
+        }
+    }
+
     /// The Rust transport distinguishes a deadline from a failure to connect.
     /// Once sending starts, a lost or oversized reply leaves the outcome unknown.
     static let nativeTimeoutMessage = "HTTP request timed out"

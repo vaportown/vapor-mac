@@ -736,7 +736,7 @@ extension ModelPickerTests {
                             #"{"host":"studio","features":[]}"#]
         if provider != nil { incompatible.append(modelFeatures) }
         incompatible.append(#"{"host":"another","features":[]}"#)
-        let responses = incompatible.map { (200, $0) } + [(404, "{}"), (405, "{}")]
+        let responses = incompatible.map { (200, $0) } + [401, 402, 403, 404, 405].map { ($0, "{}") }
         for (status, meta) in responses {
             ModelDispatchProtocol.reset(meta: status, write: 500, metadata: meta)
             await reopened.retryAndWaitForRefresh(row.id)

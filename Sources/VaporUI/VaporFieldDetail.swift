@@ -145,6 +145,14 @@ public struct VaporFieldDetail<Detail: View>: View {
     private let projects: [ProjectInfo]
     private let detail: Detail
     private var navigation: VaporRecordNavigation?
+    private var header: ((AnyView) -> AnyView)?
+
+    /// Put the Field action in the detail's header, including when no project is selected.
+    public func recordHeader<Header: View>(@ViewBuilder _ make: @escaping (AnyView) -> Header) -> Self {
+        var view = self
+        view.header = { AnyView(make($0)) }
+        return view
+    }
 
     func recordNavigation(_ navigation: VaporRecordNavigation?) -> Self {
         var view = self
@@ -187,22 +195,12 @@ public struct VaporFieldDetail<Detail: View>: View {
             let compact = false
             #endif
             VStack(alignment: .leading, spacing: 0) {
-                if navigation != nil || subject != nil {
+                if let header {
+                    header(AnyView(fieldToggle(open: open)))
+                } else if navigation != nil || subject != nil {
                     HStack(spacing: 8) {
                         if let navigation { navigation.controls }
-                        if let subject {
-                            FieldPageButton(open ? "Hide Field" : "Show Field") {
-                                reading = open ? nil : FieldForumReading(subject, mode: client?.mode)
-                                #if os(macOS)
-                                reading?.record = record
-                                #endif
-                            }
-                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                            .keyboardShortcut("j", modifiers: .command)
-                            .help(VaporShortcut.fieldPanel.labelling("Toggle Field"))
-                            .accessibilityIdentifier("vapor.field.toggle")
-                            .fixedSize()
-                        }
+                        fieldToggle(open: open)
                     }
                     .vaporPageMargin()
                     .padding(.vertical, 4)
@@ -278,6 +276,22 @@ public struct VaporFieldDetail<Detail: View>: View {
                 reading.snapshot = nil
                 reading.failed = true
             }
+        }
+    }
+
+    @ViewBuilder private func fieldToggle(open: Bool) -> some View {
+        if let subject {
+            FieldPageButton(open ? "Hide Field" : "Show Field") {
+                reading = open ? nil : FieldForumReading(subject, mode: client?.mode)
+                #if os(macOS)
+                reading?.record = record
+                #endif
+            }
+            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            .keyboardShortcut("j", modifiers: .command)
+            .help(VaporShortcut.fieldPanel.labelling("Toggle Field"))
+            .accessibilityIdentifier("vapor.field.toggle")
+            .fixedSize()
         }
     }
 

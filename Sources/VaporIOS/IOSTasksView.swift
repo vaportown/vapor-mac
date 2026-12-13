@@ -406,7 +406,7 @@ struct IOSTasksView: View {
                 } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
                     // A later request owns the host's focus. The session can still open here.
                 } catch {
-                    if current() { store.errorMessage = error.companionDescription }
+                    store.handleActionError(error, current: current())
                     return
                 }
                 guard current() else { return }
@@ -421,14 +421,18 @@ struct IOSTasksView: View {
         return VaporFieldDetail(subject: FieldSubject(task, mode: mode, hosts: store.state.hosts), client: !store.isPreview && missionsOnline ? store.client : nil,
                                 projects: store.state.projects) {
             GeometryReader { pane in
-                IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
-                                   closeTitle: closeTitle, projectSlot: projectSlot(task.project),
+                IOSSessionDetail(task: task, hostName: store.state.hostName(for: task.hostId),
+                                   projectSlot: projectSlot(task.project),
                                    archiveBusy: archive.busy,
                                    onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
-                                   onMission: { missionSeed = task; mission = IOSMissionVisit() },
-                                   onClose: { store.inspectedTaskIdentity = nil })
+                                   onMission: { missionSeed = task; mission = IOSMissionVisit() })
                     .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: visibleTasks, width: Float(pane.size.width)))
             }
+        }
+        .recordHeader { field in
+            IOSSheetHeader(title: "Session", cancelTitle: closeTitle, onCancel: {
+                store.inspectedTaskIdentity = nil
+            }) { field }
         }
     }
 
@@ -1436,16 +1440,14 @@ private struct IOSNewTaskSheet: View {
 
 // MARK: - Task Detail & Rex Handoff Sheet
 
-private struct IOSTaskDetailSheet: View {
+private struct IOSSessionDetail: View {
     let task: TaskRecord
     let hostName: String?
-    var closeTitle = "Back"
     var projectSlot: Int?
     let archiveBusy: Bool
     let onArchive: () -> Void
     let onMission: () -> Void
 
-    let onClose: () -> Void
     @State private var copiedSession = false
 
     private var mac: String { hostName ?? task.hostId ?? "your Mac" }
@@ -1464,91 +1466,87 @@ private struct IOSTaskDetailSheet: View {
         let display = SessionDisplay(task)
         let hasPrompt = SessionFacts.hasPrompt(task)
         let distinctPrompt = SessionFacts.distinctPrompt(task, title: display.title)
-        VStack(spacing: 0) {
-            IOSSheetHeader(title: "Session", cancelTitle: closeTitle, onCancel: onClose) { EmptyView() }
-            VaporSmoothScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    HStack(spacing: 12) {
-                        VaporSessionSlot(.sessionDetailHeaderVisual, task: task) {
-                            VaporProviderBadge(provider: task.provider)
+        VaporSmoothScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 12) {
+                    VaporSessionSlot(.sessionDetailHeaderVisual, task: task) {
+                        VaporProviderBadge(provider: task.provider)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if hasPrompt && distinctPrompt == nil {
+                            VaporSubmittedPrompt(task.prompt, isTitle: true) { UIPasteboard.general.string = $0 }
+                                .id(task.hostIdentity)
+                        } else {
+                            Text(verbatim: display.title)
+                                .textSelection(.enabled)
+                                .accessibilityAddTraits(.isHeader)
+                                .font(IOSType.headline)
+                                .foregroundStyle(VaporTheme.ink)
                         }
-                        VStack(alignment: .leading, spacing: 6) {
-                            if hasPrompt && distinctPrompt == nil {
-                                VaporSubmittedPrompt(task.prompt, isTitle: true) { UIPasteboard.general.string = $0 }
-                                    .id(task.hostIdentity)
-                            } else {
-                                Text(verbatim: display.title)
-                                    .textSelection(.enabled)
-                                    .accessibilityAddTraits(.isHeader)
-                                    .font(IOSType.headline)
-                                    .foregroundStyle(VaporTheme.ink)
-                            }
-                            HStack(spacing: 6) {
-                                if !task.project.isEmpty { VaporProjectChip(name: task.project, slot: projectSlot) }
-                                VaporMonoChip(text: display.activity ?? task.state.displayLabel)
-                                if let hostName {
-                                    VaporHostBadge(name: hostName)
-                                }
+                        HStack(spacing: 6) {
+                            if !task.project.isEmpty { VaporProjectChip(name: task.project, slot: projectSlot) }
+                            VaporMonoChip(text: display.activity ?? task.state.displayLabel)
+                            if let hostName {
+                                VaporHostBadge(name: hostName)
                             }
                         }
-                    }
-
-                    VaporSessionSlot(.sessionDetailAttentionCard, task: task) {
-                        if let status = display.status, status != task.state.displayLabel {
-                            IOSGroup(title: "Status") {
-                                Text(verbatim: status)
-                                    .font(IOSType.body)
-                                    .foregroundStyle(VaporTheme.ink)
-                                    .padding(14)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }
-                    VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: { id in
-                        if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
-                    })
-
-                    if let distinctPrompt {
-                        VaporSubmittedPrompt(distinctPrompt) { UIPasteboard.general.string = $0 }
-                            .id(task.hostIdentity)
-                    }
-
-                    if let path = SessionFacts.rexPath(task) {
-                        IOSGroup(title: "Rex session") {
-                            detailText(path)
-                            IOSRowDivider()
-                            IOSActionRow(title: copiedSession ? "Copied" : "Copy session info") {
-                                UIPasteboard.general.string = "\(mac) / \(path)"
-                                copiedSession = true
-                            }
-                        }
-                        Text("In Rex, connect to \(mac) and select this session.")
-                            .fixedSize(horizontal: false, vertical: true)
-                            .font(IOSType.meta)
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .padding(.horizontal, 4)
-                    } else if task.isTerminalSession {
-                        Text("This session runs in a terminal on \(mac).")
-                            .fixedSize(horizontal: false, vertical: true)
-                            .font(IOSType.meta)
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .padding(.horizontal, 4)
-                    }
-
-                    VaporSessionSlot(.sessionDetailFooter, task: task, onAction: { id in
-                        if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
-                    })
-                    VStack(spacing: 10) {
-                        VaporSubmittedPrompt.draftBrief(hasPrompt: hasPrompt, action: onMission)
-                            .buttonStyle(.ios(.secondary, fill: true))
-                        VaporActionLabel(.archive, target: "session").button(perform: onArchive)
-                            .buttonStyle(.ios(.secondary, fill: true))
-                            .disabled(archiveBusy)
                     }
                 }
-                .padding(IOSMetric.gutter)
+
+                VaporSessionSlot(.sessionDetailAttentionCard, task: task) {
+                    if let status = display.status, status != task.state.displayLabel {
+                        IOSGroup(title: "Status") {
+                            Text(verbatim: status)
+                                .font(IOSType.body)
+                                .foregroundStyle(VaporTheme.ink)
+                                .padding(14)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: { id in
+                    if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
+                })
+
+                if let distinctPrompt {
+                    VaporSubmittedPrompt(distinctPrompt) { UIPasteboard.general.string = $0 }
+                        .id(task.hostIdentity)
+                }
+
+                if let path = SessionFacts.rexPath(task) {
+                    IOSGroup(title: "Rex session") {
+                        detailText(path)
+                        IOSRowDivider()
+                        IOSActionRow(title: copiedSession ? "Copied" : "Copy session info") {
+                            UIPasteboard.general.string = "\(mac) / \(path)"
+                            copiedSession = true
+                        }
+                    }
+                    Text("In Rex, connect to \(mac) and select this session.")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .font(IOSType.meta)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .padding(.horizontal, 4)
+                } else if task.isTerminalSession {
+                    Text("This session runs in a terminal on \(mac).")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .font(IOSType.meta)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .padding(.horizontal, 4)
+                }
+
+                VaporSessionSlot(.sessionDetailFooter, task: task, onAction: { id in
+                    if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
+                })
+                VStack(spacing: 10) {
+                    VaporSubmittedPrompt.draftBrief(hasPrompt: hasPrompt, action: onMission)
+                        .buttonStyle(.ios(.secondary, fill: true))
+                    VaporActionLabel(.archive, target: "session").button(perform: onArchive)
+                        .buttonStyle(.ios(.secondary, fill: true))
+                        .disabled(archiveBusy)
+                }
             }
-            .background(VaporTheme.panelBg)
+            .padding(IOSMetric.gutter)
         }
         .background(VaporTheme.panelBg)
     }

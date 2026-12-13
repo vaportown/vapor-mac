@@ -193,6 +193,9 @@ final class SurfaceConnectionTests: XCTestCase, @unchecked Sendable {
                 }
             } catch { XCTFail("Synthetic live frame over \(mode.displayURLString) failed: \(error)"); return }
             XCTAssertTrue(sawUpdate && sawHealth)
+            if mode.isCloudRelay {
+                try await checkRelayInterruption(client, connection: connection)
+            }
             connection.stop()
             let ended = try await connection.next()
             XCTAssertNil(ended)
@@ -200,6 +203,32 @@ final class SurfaceConnectionTests: XCTestCase, @unchecked Sendable {
         do {
             _ = try await VaporClient(mode: .cloudRelay(baseURL: relay, token: "denied")).fetchHealth()
             XCTFail("A mismatched bearer must fail")
+        } catch let error as VaporClientError { XCTAssertEqual(error, .unauthorized) }
+    }
+
+    // spec[verify ui.action.check-before-repeat]
+    private func checkRelayInterruption(_ client: VaporClient, connection: SurfaceConnection) async throws {
+        do {
+            _ = try await client.dispatchTask(.init(prompt: "refuse", hostId: "desk"))
+            XCTFail("The launch endpoint refused this request")
+        } catch let error as VaporClientError { XCTAssertEqual(error, .unauthorized) }
+
+        // Drain the live SDK stream while the host holds the launch reply.
+        async let launch = client.dispatchTask(.init(prompt: "launch", hostId: "desk"))
+        var revoked = false
+        while let frame = try await connection.next() {
+            if case .rejected(.unauthorized) = frame.change { revoked = true }
+        }
+        XCTAssertTrue(revoked)
+        do {
+            _ = try await launch
+            XCTFail("The host did not return a launch receipt")
+        } catch let error as VaporClientError {
+            XCTAssertEqual(error, .invalidResponse, "A monitor denial cannot rule out a launch on the host")
+        }
+        do {
+            _ = try await client.dispatchTask(.init(prompt: "later", hostId: "desk"))
+            XCTFail("A revoked session cannot launch again")
         } catch let error as VaporClientError { XCTAssertEqual(error, .unauthorized) }
     }
     #endif

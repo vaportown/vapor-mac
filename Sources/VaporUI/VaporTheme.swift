@@ -713,7 +713,7 @@ public struct VaporActionButtonStyle: ButtonStyle {
         @Environment(\.isEnabled) private var isEnabled
 
         // The iPhone uses the iOS design system's sizes (Sources/VaporIOS/IOSDesign.swift): 14pt bold
-        // labels, 44pt (36pt compact) touch targets and an 8pt radius. The Mac keeps its dense sizes.
+        // labels and 44pt touch targets, including around a 36pt compact label.
         #if os(iOS)
         private static let font = VaporFont.bold(14)
         private static let compactFont = VaporFont.bold(13)
@@ -746,7 +746,12 @@ public struct VaporActionButtonStyle: ButtonStyle {
                 .frame(minHeight: compact ? Self.compactMinHeight : Self.minHeight)
                 .background(shape.fill(backgroundColor))
                 .overlay(shape.strokeBorder(borderColor, lineWidth: 0.75))
+                #if os(iOS)
+                .frame(minWidth: Self.minHeight, minHeight: Self.minHeight)
+                .contentShape(Rectangle())
+                #else
                 .contentShape(shape)
+                #endif
                 .onHover { hovering in
                     isHovered = hovering
                 }

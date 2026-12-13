@@ -6,3 +6,4 @@
 - Resume a Mission brief or a comment in the Field after reconnecting. Vapor checks the Mac and the source before showing your draft.
 - Retry a failed Forum read on Mac or iPhone. Replies stay with the Mac and project you chose.
 - Sign in at the top of Settings on Mac. On iPhone, check Cloud Relay access from Sessions, Pool, or Connected Macs.
+- Mac setup installs Vapor 0.7.27. If a launch loses its reply, check Sessions before sending again. On this Mac, use **Check launch** when offered.
