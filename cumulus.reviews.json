@@ -2,8 +2,8 @@
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At 94dabf1 the release workflow invokes release-bundle-app.sh. The browser pin names 0.9.1 build 19 and agrees with LocalBrowserDiscovery. The wrapper stages that version, and bundle-app.sh preserves and compares Contents/Helpers/VaporBrowser.app. The offline pin check, 15 simulated staging tests, and four helper tests passed. These checks cover the packaging path. Verify a downloaded release separately. The suite entry and install note both describe the embedded helper. A host startup flag edit left the bundle review alone.",
-    "fingerprint": "6b6f000d8e1d38eee65a5d110cf9d76eb306504b14eba8c1891a677db99de7ba"
+    "evidence": "The release workflow calls release-bundle-app.sh with the pin for Browser 0.9.2 build 20 (ae34a5e). LocalBrowserDiscovery matches. Verified the staged signed helper with codesign and Gatekeeper. The bundle script preserves the signature and compares the embedded copy in Contents/Helpers. The 15 staging tests and four browser helper tests passed.",
+    "fingerprint": "23e37919f841f7930393fa999f5bb5a78c5f6d4a229f9380e8b7758703a9445a"
   },
   "browser.shortcut": {
     "assessment": "supported",
@@ -14,8 +14,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Both 980-pixel SVGs have the same 60 text labels. The README selects the dark image by color scheme and repeats the shared image description. At Mac 932b701 the default menu shortcut is ⌘⇧V, ⌘O opens the window from the menu, and ⌘↩ sends a prompt. The local service uses port 7845 and /v1/events by default. Sparkle can relaunch the app. At Vapor v0.7.25 (d63828e), dispatch.rs sets four panes per tab by default and checks matching tabs for space before reusing an exited pane. The terminal commands in command.rs work without Rex. The FAQ and Open App instructions use the same shortcuts as the menu. Dispatch can weigh session load as well as quota. Checked every README occurrence of ⌘⇧V, ⌘O, and ⌘↩ against the shortcut and command paths. The default ranking projects the remaining windows using reset time and active sessions.",
-    "fingerprint": "5c8eea2e6ad33dd3fd7591dc3b0847412bf40bd69982924eae285f98b1bd29b2"
+    "evidence": "Verified both SVGs and the text alternative at the 0.7.26 host pin. PanelShortcut defaults to ⌘⇧V. AppDelegate handles ⌘O and ⌘↩, and the composer handles ⌘↩ inside its editor. Both diagrams show Sparkle, the daemon port 7845, and /v1/events. At 09db94e the dispatcher checks for space with a default limit of four panes before reuse. The terminal path can start without Rex. Usage, reset times, and session load inform the default choice.",
+    "fingerprint": "41a318eb7057dcc9f1ea827d33b8a3e36379f9da37e77a72f08912c0817599fa"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -26,20 +26,20 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At 94dabf1 the README matches scripts/install.sh. In temporary homes with stub downloads, all eight combinations of --with-vapor, --start-new-host, and a service file behaved as documented. App-only installs skipped the host. Only a fresh host with both flags requested daemon install. A service file blocked a new host. The installer tests also covered interrupted downloads. All 11 synthetic host installation tests passed. The command, invocation flags, and host requirements agree with the separate app and service branches.",
-    "fingerprint": "9cd49dbaa393ba6fcfa2744aea94ecf167e9dafdf792983dff068aeaaf1f957a"
+    "evidence": "With the 0.7.26 installer, eight temporary homes covered all combinations of --with-vapor, --start-new-host, and a service file. Stub downloads showed app-only installs skip the host and a service file blocks a new host. The only daemon install call came from a fresh host with both flags. All 11 installer tests passed, including interrupted downloads.",
+    "fingerprint": "b71c831aad65c4386eefce7249cb6670f504225f593ce8eedcf2cfe5727f4df8"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At 94dabf1 the default shell tag and LocalDaemonDiscovery.pinnedRelease both select v0.7.25. The fresh installer fixture observed VAPOR_VERSION=v0.7.25. The Swift onboarding test sent --host-only --vapor-version v0.7.25 to a temporary script and verified the fallback arguments.",
-    "fingerprint": "30fae369a49105d4b712ffc8c487233eb698ca664ca39b75a78c87690c4d5f5c"
+    "evidence": "At the Mac pins for Vapor 0.7.26 (09db94e), the installer and LocalDaemonDiscovery select v0.7.26. The fresh install fixture received VAPOR_VERSION=v0.7.26. The Swift onboarding test ran its temporary command with --host-only --vapor-version v0.7.26 and verified the fallback and startup arguments.",
+    "fingerprint": "f61644f970c4603d24ba615f2d919ac0ddd8c8ba7b6dea574dbf7212ce394bc5"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At 94dabf1 the local update button calls installLocalDaemon and opens the bundled script through TerminalLauncher. All 11 test-host-install.py tests passed, covering active services, occupied ports, partial installations, and matching or newer versions. The Swift onboarding and daemon feature tests passed. The 0.6.4 fixture requests a stop before updating. The 0.8.0-beta.1 fixture gives local sharing advice without offering an update.",
-    "fingerprint": "ff5fa26dc3c1e0e18aaf5ddfa422152d7321d1d1e6cb034cda31c8f416eddea3"
+    "evidence": "The local Mac action uses installLocalDaemon and the bundled script through TerminalLauncher. The 0.7.26 installer tests passed all 11 cases, including a loaded service, a running process, an occupied port, and preserving a matching or newer pair. The Swift onboarding and daemon tests cover updates from 0.7.25, local builds, pending work, and the separate advice for remote endpoints.",
+    "fingerprint": "4becf89590dd732e98a73ce7d25afda78bb71ca4549ddc63bfb755be592c57eb"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -74,7 +74,7 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At Vapor v0.7.25 (d63828e), swap.rs tests readiness and original progress before the switch. The PTY case real_pty_original_progress_during_admission_cancels_the_rotation passed. Both provider readers limit the public turns to 20. The Codex tests covered oversized records and a destination without transcript staging. A quota error from Antigravity can be reported, but is_limit_state and fresh_limit exclude it from this switch. The suite entry describes the same pane. The screenshot instructions exclude Antigravity from the switch. The separate Mac reset instructions leave that exclusion intact. The shell and Swift pins at 932b701 match d63828e.",
-    "fingerprint": "1726d173ae6a1b845c84789ec69b1a2b1a017e9790b58dba0ceaf70570f55aca"
+    "evidence": "At Vapor v0.7.26 (09db94e), swap.rs checks replacement readiness, original progress, and transcript changes before switching. The original progress and handoff PTY cases passed. Both Claude Code and Codex readers cap public turns at 20 and can point to the original transcript. The Codex oversized record case passed. is_limit_state accepts only Claude Code and Codex, and fresh_limit accepts only Codex. Verified the same pane, privacy guidance, and Antigravity exception in the README.",
+    "fingerprint": "394d21d76bc3394e646ec943f4298f0fcea00740ab856e8191e77fd037418f60"
   }
 }

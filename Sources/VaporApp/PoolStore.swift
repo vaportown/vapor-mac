@@ -526,6 +526,7 @@ final class PoolStore {
     private var cloudAuthGeneration = UUID()
     private var cloudCleanupTask: Task<Void, Never>?
     private var cloudExpiryCheck: Task<Void, Never>?
+    @ObservationIgnored private var relayDenials: UInt64 = 0
     private var cloudExpiryOperation: UUID?
     private var lastExpiryCatchUp: Date?
     /// The shown error, when it came from the daemon being unreachable.
@@ -1443,21 +1444,7 @@ final class PoolStore {
             refreshLocalDaemonPath()
         default: break
         }
-        if let error = result.accessError {
-            switch error {
-            case .unauthorized where connectionMode.isCloudRelay, .httpError(statusCode: 403, _) where connectionMode.isCloudRelay:
-                // Queued and failed prompts stay until the sign-in is confirmed expired
-                // (`expireCloudSession`): a 401 can be a passing error, and they are also
-                // what is kept on disk.
-                sessionsLoaded = false
-                state = PoolState()
-                handleCloudUnauthorized()
-            case .subscriptionRequired(let url, _):
-                sessionsLoaded = false
-                PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
-            default: break
-            }
-        }
+        if let error = result.accessError { _ = handleReadDenial(error) }
         if let version = result.daemonVersion { daemonVersion = version }
         if case .connected(hasInitialSnapshot: true) = state.connection, connectionMode.isLocalLoopback,
            !autoDiscoveryAttempted, !hasDaemonURLEnvOverride, !UserDefaults.standard.bool(forKey: discoveryDefaultsKey) {
@@ -1475,6 +1462,26 @@ final class PoolStore {
         deliver(result.intents, confirmedSessions: result.confirmedTasks && sessionsLoaded,
                 listedNeedsYou: result.listedNeedsYou, change: frame.change)
         notifyBadgeIfNeeded()
+    }
+
+    /// A read can race the reply to a prompt. Both the live feed and a manual
+    /// refresh must close the same window for a follow-up read on denial.
+    private func handleReadDenial(_ error: VaporClientError) -> Bool {
+        switch error {
+        case .unauthorized where connectionMode.isCloudRelay, .httpError(statusCode: 403, _) where connectionMode.isCloudRelay:
+            relayDenials &+= 1
+            sessionsLoaded = false
+            // Keep queued and failed prompts until sign-in expiry is confirmed.
+            state = PoolState()
+            handleCloudUnauthorized()
+        case .subscriptionRequired(let url, _):
+            if connectionMode.isCloudRelay { relayDenials &+= 1 }
+            sessionsLoaded = false
+            PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
+        default:
+            return false
+        }
+        return true
     }
 
     private func recordTaskMutation() {
@@ -1516,17 +1523,7 @@ final class PoolStore {
             // siblings in this batch. Do not publish their rows or notifications.
             let failures = [tasksRes.failureError, projectsRes.failureError, healthRes.failureError, hosts.failureError]
             for case let error as VaporClientError in failures.compactMap({ $0 }) {
-                switch error {
-                case .subscriptionRequired(let url, _):
-                    self.sessionsLoaded = false
-                    PoolReducer.markSubscriptionRequired(state: &self.state, upgradeURL: url)
-                    return
-                case .unauthorized where activeClient.mode.isCloudRelay, .httpError(statusCode: 403, _) where activeClient.mode.isCloudRelay:
-                    self.sessionsLoaded = false
-                    self.handleCloudUnauthorized()
-                    return
-                default: break
-                }
+                if self.handleReadDenial(error) { return }
             }
             guard !self.state.subscriptionRequired else { return }
 
@@ -1697,6 +1694,7 @@ final class PoolStore {
 
     private func send(_ pending: PendingDispatch, mayRestoreDraft: Bool) async {
         let destination = client
+        let denialsAtSend = relayDenials
         let scope = draftScopeRevision
         let choice = providerChoiceRevision
         let revision = currentDraft.revision
@@ -1915,8 +1913,12 @@ final class PoolStore {
             } else if Self.isDaemonAnswer(error) {
                 noteDaemonAnswered()
             }
-            // The daemon may have taken the prompt after all: look for its session.
-            if cause.mayStillStart { refreshTasksAndProjects() }
+            // A relay denial can close the stream before this reply arrives.
+            // Keep the row, but don't start separate reads on the denied connection.
+            // spec[impl ui.action.check-before-repeat]
+            if cause.mayStillStart, !destination.mode.isCloudRelay || denialsAtSend == relayDenials {
+                refreshTasksAndProjects()
+            }
         }
     }
 

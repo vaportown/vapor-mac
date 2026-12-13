@@ -493,6 +493,7 @@ public struct NeedsYouNotificationSnapshot: Sendable {
     private struct Row: Sendable {
         let updated: UInt64
         let open: Bool
+        let host: String?
     }
     private var rows: [String: Row] = [:]
     // Collect only during the first list after a gap. The notification tracker
@@ -529,9 +530,11 @@ public struct NeedsYouNotificationSnapshot: Sendable {
         case .taskUpdated(var task):
             if let host, let reported = task.hostId, !SessionIdentity.same(host, reported) { return nil }
             task.hostId = task.hostId ?? host
-            return update(task, onlyTracked: onlyTracked)
+            guard let matched = identifier(id: task.id, host: task.hostId, onlyTracked: onlyTracked) else { return nil }
+            task.hostId = task.hostId ?? rows[matched]?.host
+            return update(task, onlyTracked: onlyTracked, matching: matched)
         case .taskRemoved(let id):
-            let identifier = "needs_you:" + SessionIdentity.key(host: host, id: id)
+            guard let identifier = identifier(id: id, host: host, onlyTracked: onlyTracked) else { return nil }
             permissionWaits?[identifier] = nil
             return rows.removeValue(forKey: identifier)?.open == true ? identifier : nil
         default:
@@ -539,19 +542,41 @@ public struct NeedsYouNotificationSnapshot: Sendable {
         }
     }
 
+    // A local socket can omit the host on a task from a host-qualified list.
+    // Match PoolReducer.taskMatch while we have the whole list. After pruning,
+    // a unique remaining notification cannot establish that the task is unique.
+    private func identifier(id: String, host: String?, onlyTracked: Bool) -> String? {
+        let exact = "needs_you:" + SessionIdentity.key(host: host, id: id)
+        if onlyTracked || rows[exact] != nil { return exact }
+        let suffix = ":" + SessionIdentity.component(id)
+        let bare = "needs_you" + suffix
+        if host != nil && rows[bare] == nil { return exact }
+        var candidate: String?
+        for key in rows.keys where key.hasSuffix(suffix) {
+            if candidate != nil { return host == nil ? nil : exact }
+            candidate = key
+        }
+        return candidate ?? exact
+    }
+
     @discardableResult
-    private mutating func update(_ task: TaskRecord, onlyTracked: Bool) -> String? {
+    private mutating func update(_ task: TaskRecord, onlyTracked: Bool, matching: String? = nil) -> String? {
         let identifier = NeedsYouReminders.identifier(for: task)
-        let previous = rows[identifier]
+        let prior = matching ?? identifier
+        let previous = rows[prior]
         guard !onlyTracked || previous != nil,
               task.updatedAtSecs >= (previous?.updated ?? 0) else { return nil }
+        if prior != identifier {
+            rows[prior] = nil
+            permissionWaits?[prior] = nil
+        }
         permissionWaits?[identifier] = task.needsYou && task.attention?.kind == .permission ? SessionKey(task: task) : nil
         if onlyTracked && !task.needsYou {
             rows.removeValue(forKey: identifier)
         } else {
-            rows[identifier] = Row(updated: task.updatedAtSecs, open: task.needsYou)
+            rows[identifier] = Row(updated: task.updatedAtSecs, open: task.needsYou, host: task.hostId)
         }
-        return previous?.open == true && !task.needsYou ? identifier : nil
+        return previous?.open == true && (!task.needsYou || prior != identifier) ? prior : nil
     }
 }
 

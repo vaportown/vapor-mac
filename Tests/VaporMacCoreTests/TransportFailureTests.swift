@@ -28,7 +28,8 @@ final class TransportFailureTests: XCTestCase {
 
     func testNativeTransportFailuresAfterSendLeaveTheOutcomeUnknown() {
         for route in routes {
-            for message in ["HTTP request failed", "HTTP response interrupted", "HTTP response exceeds byte limit"] {
+            for message in ["HTTP request failed", "HTTP response interrupted", "HTTP response exceeds byte limit",
+                            "session stopped", "session ended", "connection task stopped"] {
                 XCTAssertEqual(VaporClientError.transportFailure(nativeMessage: message, route: route), .invalidResponse)
             }
         }

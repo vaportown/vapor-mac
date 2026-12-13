@@ -112,10 +112,11 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
         return false
     }
 
-    /// Tells a timeout apart from a connection that was never made.
+    /// A stopped connection can lose the reply after the host has accepted a launch.
     public static func transportFailure(nativeMessage: String, route: DaemonRoute) -> VaporClientError {
         switch nativeMessage {
-        case "HTTP request failed", "HTTP response interrupted", "HTTP response exceeds byte limit":
+        case "HTTP request failed", "HTTP response interrupted", "HTTP response exceeds byte limit",
+             "session stopped", "session ended", "connection task stopped":
             return .invalidResponse
         default:
             return nativeMessage.contains(nativeTimeoutMessage) ? .requestTimedOut(route) : .transportUnavailable(route)

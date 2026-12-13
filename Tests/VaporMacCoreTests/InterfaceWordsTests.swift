@@ -20,6 +20,8 @@ final class InterfaceWordsTests: XCTestCase {
         // Reason strings the daemon sends and the app matches.
         "Local seat identity unavailable",
         "Duplicate provider seat",
+        // The native SDK reports the end of a connection task.
+        "connection task stopped",
         // A flight recorder detail, which names the wire field.
         "account= status=",
     ]
