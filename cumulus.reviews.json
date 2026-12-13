@@ -71,6 +71,12 @@
     "evidence": "At 932b701 the local menu opens Vapor Browser with the harness ID and https://claude.ai/settings/usage. PoolStore asks the person to choose Return to agent. A Swift fixture ran the sign-in guard against 48 combinations of provider, host, connection, and browser availability. Ignoring the local browser requirement broke one case. No sign-in ran. The offscreen onboarding replay showed the full Sign in to claude.ai…, Pause routing, and Remove harness labels.",
     "fingerprint": "d4f0f254b3a2039a00b60720004b0cb379d74e218b1979ec7d3a1021ecc44c37"
   },
+  "review.scope": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "At a839b31, CI uses Cumulus 0.7.0 and requires every review. In a copy, qualifying the shortcut sentence reopened dispatch.diagram with no source findings. The filtered comparison missed it. A nearby heading edit added no result. Changing ShortcutBinding.default flagged selector 2. Restoring the filter or dropping --require-reviews failed review.scope. After recording support, affected retained the source change and check passed.",
+    "fingerprint": "da933c8014a8715d0255870049ff3ad76a4fcb134d65e8b3da9e5693a6f754d3"
+  },
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-13",

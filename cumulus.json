@@ -2,6 +2,20 @@
   "version": 1,
   "documents": ["README.md", "AGENTS.md", "vlint.journeys.json"],
   "claims": {
+    "review.scope": {
+      "statement": "The first Mac review command includes edits to tracked passages. CI requires evidence for every claim.",
+      "sources": [
+        {"path": "AGENTS.md", "line": "cumulus affected --since origin/main --selectors --json"},
+        {"path": ".github/workflows/ci.yml", "range": {"start": "- name: Install Cumulus", "end": "cumulus check --require-reviews --summary"}}
+      ],
+      "targets": [
+        {"path": "AGENTS.md", "quote": "An empty array can mean"},
+        {"path": "AGENTS.md", "quote": "to isolate source changes"},
+        {"path": "AGENTS.md", "quote": "CI requires evidence for every claim."}
+      ],
+      "maxAgeDays": 365,
+      "review": "Use the CLI pinned in CI. In a copy, qualify the README shortcut sentence without changing its quote. Compare affected with and without --changes-only, then run the CI check. Expect dispatch.diagram in the full report and the check. Try a nearby heading edit and a change to ShortcutBinding.default separately."
+    },
     "mac.minimum": {
       "statement": "The Mac app requires macOS 14 or later.",
       "sources": [
