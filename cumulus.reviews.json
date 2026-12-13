@@ -14,8 +14,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At Mac 7d4c866, both diagrams and README match KeyChord, PanelShortcut, AppDelegate, DispatchBar and VaporComposer for Command-Shift-V, Command-O and Command-Return. VaporSessionModelPicker reads tiers and their model choices. The harness menu at line 141 offers New Claude session on a ready Claude harness and lets Vapor select a harness. ModelPickerTests checks launch receipts for both local paths. The updater uses Sparkle. PoolReducer uses 127.0.0.1:7845 and /v1/events. On Vapor 9cbb130, vapor-core/src/dispatch.rs:14,444–455 tries a matching tab then an exited pane and defaults to four panes. vapor/src/command.rs:280–291 maps the terminal commands to RunProvider. The Apple suite and 21 Mac journeys passed on the same sources. DispatchBar.swift:365–375 requires local loopback and a connected daemon for attachments.",
-    "fingerprint": "3a5fe558a9a62e6d69ea8be0a50ef1be1a31492683d03731fc90656a3fd62900"
+    "evidence": "Compared both SVG label sets and the README image references with the 0.14.33 panel, keyboard handlers, update feed, and event URL. The two diagrams agree. The 0.7.27 host tries room in a matching tab before an exited pane, with four panes by default. Direct vapor claude and vapor codex runs need no Rex. Checked SetupSection’s stopped and empty states and both signature checks in RexInstaller, including the Finder handoff when Applications is unwritable. All 18 RexSetupTests passed. RexDistributionTests confirmed that the menu offers service, Rex, and harness actions in that order. The welcome card uses the connected inventory directly. Checked the local CLI path, import, and status against 0.7.27.",
+    "fingerprint": "9068b48671e3b7582ca63c1379ad7da0a1bea7e8fc1accf55b8f6a10f2d7df06"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -82,5 +82,17 @@
     "date": "2026-12-13",
     "evidence": "At v0.7.27 (9cbb130), swap.rs checks the replacement and then the original, input generation, and transcript progress before changing the pane destination. is_limit_state accepts Claude Code and Codex. Only Codex uses fresh_limit. Claude and Codex filter public turns, keep up to 20, and can include the source path. Verified the README privacy warning, terminal output, and Antigravity exception.",
     "fingerprint": "9191306336fd1b0fa16cedef91b56ab80c32d5c349d7af0e2706eb17786ee1ab"
+  },
+  "session.archive": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "Checked Vapor for Mac 0.14.33 with the 0.7.27 daemon’s state/archive.rs. Working and launching sessions offer Stop. When a session stops, the person requests Archive again. The host can close an owned pane and can require an original pane to be closed in Rex. The Mac records the local mark after closure and selection checks. Unarchive clears the mark. Five SessionGridAppTests and four CompanionArchiveTests passed, including a changed connection, a host that cannot confirm closure, and a closed session with a saved draft. Confirmed that a refused request needs a fresh archive action after the person resolves the outstanding request or pane.",
+    "fingerprint": "912ca4040670bf32f6abe6525d079b23dad73fe34481b921a0f86c7520792a0d"
+  },
+  "session.prompts": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "Vapor for Mac 0.14.33 and the README revision use identical app and test sources. Compared the key map, search fields, and grid page size with the labels in VaporDraftHistory. Use draft restores cleared writing and Use a copy loads the submitted prompt into the editor. Neither action dispatches. Ran 29 CurrentPromptDraftTests, 12 MainWindowKeysTests, 32 SessionGridTests, and the submitted prompt and history tests. Changed filters, unfinished input, and missing destinations stayed separate from sending.",
+    "fingerprint": "59c98031004cc16538028fa8878ab0071fb4ab0a778b4a39c9e204cc4cd329db"
   }
 }

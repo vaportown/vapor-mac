@@ -1,6 +1,188 @@
 {
   "version": 1,
   "cases": {
+    "archive.action": {
+      "path": "Sources/VaporApp/SessionArchive.swift",
+      "before": ".state == .launching",
+      "after": ".state == .failed",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
+    "archive.reply": {
+      "path": "Sources/VaporApp/SessionArchive.swift",
+      "before": "case .closed:",
+      "after": "case .closed, .working:",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
+    "archive.stop": {
+      "path": "Sources/VaporApp/SessionArchive.swift",
+      "before": "label: \"Stop\"",
+      "after": "label: \"End\"",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
+    "archive.changed-host": {
+      "path": "Sources/VaporApp/PoolStore.swift",
+      "before": "SessionIdentity.same(expected, host)",
+      "after": "true",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
+    "archive.record": {
+      "path": "Sources/VaporApp/MainWindow/SessionMarksStore.swift",
+      "before": "$0.archivedAtMs = nil",
+      "after": "$0.archivedAtMs = stamp",
+      "expect": ["session.archive"],
+      "expectBroken": []
+    },
+    "archive.key": {
+      "path": "Sources/VaporMacCore/KeyChord.swift",
+      "before": "let archive = KeyChord(.command, \"⌫\"",
+      "after": "let archive = KeyChord(.shift, \"⌫\"",
+      "expect": ["session.archive"],
+      "expectBroken": ["session.archive"]
+    },
+    "archive.writing": {
+      "path": "Sources/VaporMacCore/MainWindowKeys.swift",
+      "before": "context.hasSelection, !context.isTyping {",
+      "after": "context.hasSelection {",
+      "expect": ["session.archive"],
+      "expectBroken": ["session.archive"]
+    },
+    "archive.neighbor": {
+      "path": "Sources/VaporMacCore/KeyChord.swift",
+      "before": "let optionClick =",
+      "after": "let secondaryClick =",
+      "expect": [],
+      "expectBroken": []
+    },
+    "docs.archive-stop": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "and leaves the session visible",
+      "after": "and hides the session",
+      "expect": ["session.archive"]
+    },
+    "docs.archive-return": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "The process stays closed.",
+      "after": "The process starts again.",
+      "expect": ["session.archive"]
+    },
+    "docs.archive-neighbor": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "### Archive a session",
+      "after": "### Archive one session",
+      "expect": []
+    },
+    "prompts.field": {
+      "path": "Sources/VaporMacCore/SessionBrowser.swift",
+      "before": ".prompt,",
+      "after": ".title,",
+      "expect": ["session.prompts"],
+      "expectBroken": []
+    },
+    "prompts.copy": {
+      "path": "Sources/VaporUI/VaporDraftHistory.swift",
+      "before": "Button(sent ? \"Use a copy\"",
+      "after": "Button(sent ? \"Send a copy\"",
+      "expect": ["session.prompts"],
+      "expectBroken": []
+    },
+    "prompts.selection": {
+      "path": "Sources/VaporMacCore/CurrentPromptDraft.swift",
+      "before": "case .unsent: recoverClearedDraft()",
+      "after": "case .unsent: restoreSubmittedDraft()",
+      "expect": ["session.prompts"],
+      "expectBroken": []
+    },
+    "prompts.focus": {
+      "path": "Sources/VaporApp/MainWindow/MainWindowModel.swift",
+      "before": "store.promptFocusRequest &+= 1",
+      "after": "store.promptFocusRequest &+= 2",
+      "expect": ["session.prompts"],
+      "expectBroken": ["session.prompts"]
+    },
+    "docs.prompts.copy": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "This opens a draft.",
+      "after": "This sends the prompt.",
+      "expect": ["session.prompts"]
+    },
+    "docs.prompts.neighbor": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "### Find a session or reuse a prompt",
+      "after": "### Find an earlier prompt",
+      "expect": []
+    },
+    "setup.action-order": {
+      "path": "Sources/VaporApp/SetupSection.swift",
+      "before": "if isNext || step == .rex",
+      "after": "if !done || step == .rex",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "setup.step-order": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "case service\n    case rex",
+      "after": "case rex\n    case service",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": []
+    },
+    "setup.next": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "SetupStep.allCases.first { !isDone($0) }",
+      "after": "SetupStep.allCases.last { !isDone($0) }",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "setup.welcome": {
+      "path": "Sources/VaporApp/OnboardingWindow.swift",
+      "before": "observed(enrolled: 0, ready: _) = checklist.harnesses",
+      "after": "observed(enrolled: 1, ready: _) = checklist.harnesses",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": []
+    },
+    "docs.setup-order": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "With the service and Rex ready, look",
+      "after": "With the service and Rex ready or missing, look",
+      "expect": ["dispatch.diagram"]
+    },
+    "docs.setup-terminal": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "The quota meters and terminal sessions work without Rex.",
+      "after": "Terminal sessions require Rex.",
+      "expect": ["dispatch.diagram"]
+    },
+    "setup.empty-list": {
+      "path": "Sources/VaporApp/SetupSection.swift",
+      "before": "observed(enrolled: 0, ready: _) = checklist.harnesses",
+      "after": "observed(enrolled: 1, ready: _) = checklist.harnesses",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "setup.finder": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "NSWorkspace.shared.open(kept)",
+      "after": "print(kept)",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": []
+    },
+    "docs.setup-empty": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "If the list of harnesses is empty",
+      "after": "If any harness is connected",
+      "expect": ["dispatch.diagram"]
+    },
     "review.filter": {
       "path": "AGENTS.md",
       "before": "cumulus affected --since origin/main --selectors --json",
@@ -609,19 +791,19 @@
       "path": "scripts/install.sh",
       "before": "VAPOR_PINNED_RELEASE=\"v0.",
       "after": "VAPOR_PINNED_RELEASE=\"v1.",
-      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff"]
+      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
     },
     "host.app-pin": {
       "path": "Sources/VaporMacCore/AccountHelpers.swift",
       "before": "let pinnedRelease = \"v0.",
       "after": "let pinnedRelease = \"v1.",
-      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff"]
+      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
     },
     "host.default-release": {
       "path": "scripts/install.sh",
       "before": "VAPOR_TAG=\"$VAPOR_PINNED_RELEASE\"",
       "after": "VAPOR_TAG=\"latest\"",
-      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff"]
+      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
     },
     "host.start-default": {
       "path": "scripts/install.sh",
@@ -1090,7 +1272,7 @@
       "path": "README.md",
       "before": "request the same host release by default.",
       "after": "request different host releases by default.",
-      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff"]
+      "expect": ["dispatch.diagram", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
     },
     "docs.host.install-flags": {
       "kind": "document",
@@ -1546,7 +1728,8 @@
       "path": "Sources/VaporMacCore/KeyChord.swift",
       "before": "let filter = KeyChord(.command, \"K\")",
       "after": "let filter = KeyChord(.command, \"Y\")",
-      "expect": []
+      "expect": ["session.prompts"],
+      "expectBroken": ["session.prompts"]
     },
     "docs.diagram.dark": {
       "kind": "document",
