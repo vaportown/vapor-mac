@@ -96,7 +96,7 @@ final class CloudHostLinkerTests: XCTestCase {
             _ = try await CloudHostLinker.run(executable: "/bin/sleep", arguments: ["30"], endpoint: .defaultLocal,
                 timeout: .milliseconds(50), onLaunch: { pid = $0 })
             XCTFail("A stuck CLI must time out")
-        } catch { XCTAssertTrue(error.localizedDescription.contains("timed out")) }
+        } catch { XCTAssertEqual((error as? URLError)?.code, .timedOut) }
         XCTAssertEqual(kill(try XCTUnwrap(pid), 0), -1)
         XCTAssertEqual(errno, ESRCH)
     }

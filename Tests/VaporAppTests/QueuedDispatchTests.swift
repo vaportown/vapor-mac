@@ -28,6 +28,7 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
         var dispatchCount: Int { lock.withLock { dispatches } }
     }
     static let fixture = Fixture()
+    @MainActor static var beforeMetadataReply: (@MainActor () -> Void)?
     @MainActor static var beforeDispatchReply: (@MainActor () async -> Void)?
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -53,7 +54,12 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
             self.client?.urlProtocol(self, didLoad: data)
             self.client?.urlProtocolDidFinishLoading(self)
         }
-        if path == "/api/relay/v1/dispatch" {
+        if path.hasSuffix("/v2/meta") {
+            Task { @MainActor in
+                Self.beforeMetadataReply?()
+                respond()
+            }
+        } else if path == "/api/relay/v1/dispatch" {
             Task { @MainActor in
                 await Self.beforeDispatchReply?()
                 respond()
@@ -230,6 +236,48 @@ final class QueuedDispatchTests: XCTestCase {
         XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 1)
         XCTAssertEqual(store.pendingDispatches.pending.first?.failureCause, .unconfirmed)
         XCTAssertEqual(store.dispatchPrompt, "")
+    }
+
+    @MainActor
+    func testHostListExpiringDuringModelLookupCannotLaunchThePrompt() async throws {
+        let (store, session) = makeStore(succeeds: true)
+        defer { QueuedDispatchProtocol.beforeMetadataReply = nil; session.invalidateAndCancel() }
+        let prompt = store.dispatchPrompt
+        store.state.selectedHostId = try XCTUnwrap(store.state.hosts.first?.hostId)
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        QueuedDispatchProtocol.beforeMetadataReply = { store.state.awaitingHosts = true }
+        await store.dispatchTask()
+        XCTAssertTrue(store.state.awaitingHosts)
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
+        let item = try XCTUnwrap(store.pendingDispatches.pending.first)
+        XCTAssertTrue(item.isFailed)
+        XCTAssertEqual(item.composerText, prompt)
+    }
+
+    @MainActor
+    func testSendRequiresOneLiveSelectedMacEvenWithoutFiles() async throws {
+        let (store, session) = makeStore(succeeds: true)
+        defer { session.invalidateAndCancel() }
+        let online = try XCTUnwrap(store.state.hosts.first)
+        store.state.selectedHostId = online.hostId
+        store.selectedProvider = .codex
+        let prompt = store.dispatchPrompt
+        let offline = HostSummary(hostId: online.hostId, name: "Studio", online: false,
+                                  lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        for hosts in [[online], [offline], [online, online], []] {
+            store.state.hosts = hosts
+            store.state.awaitingHosts = hosts.count == 1 && hosts[0].online
+            XCTAssertFalse(DispatchBar.canDispatch(store))
+            await store.dispatchTask()
+            XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
+            XCTAssertEqual(store.dispatchPrompt, prompt)
+            XCTAssertEqual(store.selectedProvider, .codex)
+            XCTAssertTrue(store.pendingDispatches.pending.isEmpty)
+        }
+        store.state.hosts = [online]
+        XCTAssertTrue(DispatchBar.canDispatch(store))
+        await store.dispatchTask()
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 1)
     }
 
     @MainActor

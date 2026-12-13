@@ -118,6 +118,13 @@ public struct ForumQuestion: Codable, Equatable, Hashable, Identifiable, Sendabl
     public let createdAt: UInt64
     public let updatedAt: UInt64
     public var isUnansweredOwnerQuestion: Bool { responder == "owner" && answer == nil }
+
+    /// The host may redact the stored answer. Match the question it accepted.
+    public func confirmsAnswer(to original: ForumQuestion) -> Bool {
+        SessionIdentity.same(project, original.project) && SessionIdentity.same(id, original.id)
+            && SessionIdentity.same(question, original.question) && answer?.isEmpty == false
+    }
+
     enum CodingKeys: String, CodingKey {
         case id, project, question, author, answer, responder = "audience", answeredBy = "answered_by"
         case keptDecisionId = "promoted_decision_id", createdAt = "created_at_secs", updatedAt = "updated_at_secs"

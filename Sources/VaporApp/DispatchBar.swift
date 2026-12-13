@@ -68,7 +68,7 @@ struct DispatchBar: View {
         if store.isBusy { return "Wait for the current request to finish." }
         if store.speechInsertion != nil || store.currentDraft.hasUnfinishedSpeech { return "Finish dictation to send this prompt." }
         if store.currentDraft.hasMarkedText { return "Finish editing the current word." }
-        if let problem = store.attachmentSendProblem { return problem }
+        if let problem = store.destinationProblem { return problem }
         guard ComposerPrompt.canSubmit(text: store.dispatchPrompt, attachments: store.composerAttachments) else {
             return "Write a prompt or attach a file."
         }

@@ -82,6 +82,36 @@ final class FieldQuoteTests: XCTestCase {
         XCTAssertTrue(held.markers.isEmpty)
     }
 
+    func testInterruptedQuoteSurvivesTimeoutUntilTheSamePostIsVerified() async throws {
+        let held = FieldQuoteRecovery()
+        var draft = FieldQuoteDraft()
+        draft.comment = "unsent"
+        let source = try XCTUnwrap(FieldQuoteSource(post: post(), subject: subject))
+        let live = FieldQuoteAccess(host: "desk", interrupted: { true }) { [revision] operation, _ in
+            XCTAssertEqual(operation, .prepare)
+            return Data("{\"source_revision\":\"\(revision)\"}".utf8)
+        }
+        let slow = FieldQuoteAccess(host: "desk") { _, _ in throw URLError(.timedOut) }
+        let denied = FieldQuoteAccess(host: "desk") { _, _ in throw VaporClientError.unauthorized }
+        for (route, permitted) in [(live, true), (denied, false)] {
+            held.hold(draft, source: source, revision: revision, subject: subject, record: .mission(3), access: live)
+            let ticket = try XCTUnwrap(held.begin(subject, record: .mission(3), access: live))
+            held.failed(ticket, error: VaporClientError.requestTimedOut(.localDaemon))
+            XCTAssertTrue(held.has(ticket, post: post()))
+            held.reconcile(ticket, posts: [post()])
+            let hidden = await held.resume(ticket, post: post(), access: slow)
+            XCTAssertNil(hidden)
+            XCTAssertEqual(held.markers, draft.markers)
+            let retry = await held.resume(ticket, post: post(), access: route)
+            if permitted {
+                XCTAssertEqual(retry?.draft.comment, draft.comment)
+            } else {
+                XCTAssertNil(retry)
+            }
+            XCTAssertTrue(held.markers.isEmpty)
+        }
+    }
+
     func testInterruptedQuoteDisarmsWhenTheMissionOrPostDisappears() throws {
         let mission = FieldSubject(kind: .mission, id: "brief", host: "desk", project: "books")
         let source = try XCTUnwrap(FieldQuoteSource(post: post(), subject: mission))

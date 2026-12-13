@@ -11,6 +11,14 @@ struct VaporWorkspacePages<Forum: View>: View {
     @Binding var handoff: WorkspacePageHandoff?
     @ViewBuilder let forum: (InstalledWorkspacePage, WorkspacePageCatalog.Origin) -> Forum
 
+    init(client: VaporClient?, hostId: String?, handoff: Binding<WorkspacePageHandoff?>,
+         @ViewBuilder forum: @escaping (InstalledWorkspacePage, WorkspacePageCatalog.Origin) -> Forum) {
+        self.client = client
+        self.hostId = hostId
+        self._handoff = handoff
+        self.forum = forum
+    }
+
     private var menu = VaporPageMenu("workspace-pages")
     @State private var catalog = WorkspacePageCatalog.bundled
     @State private var selected: InstalledWorkspacePage = .forum

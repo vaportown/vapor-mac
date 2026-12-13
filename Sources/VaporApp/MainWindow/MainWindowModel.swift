@@ -72,6 +72,19 @@ final class MainWindowModel {
         }
     }
     var pendingNavigation: Navigation?
+
+    /// SwiftUI can combine a complete wake and refresh into one frame. Give the
+    /// editor using the stopped connection one interruption before reattaching.
+    private var displayedConnection: UInt64?
+    func workspaceConnected(_ store: PoolStore) -> Bool {
+        store.isConnected && (displayedConnection == nil || displayedConnection == store.connectionGeneration)
+    }
+
+    func didDisplayConnection(_ store: PoolStore) {
+        displayedConnection = store.connectionGeneration
+        if pendingNavigation?.connectionGeneration != displayedConnection { pendingNavigation = nil }
+    }
+
     var sessionsCovered: Bool {
         showsMissions || showsSessionHistory || pendingNavigation != nil
     }
@@ -414,7 +427,7 @@ final class MainWindowModel {
                 closePending()
             }
         }
-        guard let current = selection else { return }
+        guard let current = selection, store.wakeHosts == nil else { return }
         if !store.state.filteredTasks.contains(where: { $0.hostIdentity == current }) {
             selection = nil
         } else if fieldDrafts.isEmpty, !filter.isEmpty, !drawn(store).contains(where: { $0.hostIdentity == current }) {

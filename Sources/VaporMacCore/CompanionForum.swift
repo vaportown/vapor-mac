@@ -62,9 +62,7 @@ public enum CompanionForumWrite: Sendable {
         case let .answer(question, payload):
             let receipt = try await client.answerForumQuestion(questionId: question.id, payload: payload,
                                                                hostId: host, project: question.project)
-            guard SessionIdentity.same(receipt.project, question.project), SessionIdentity.same(receipt.id, question.id),
-                  SessionIdentity.same(receipt.question, question.question), receipt.answer?.isEmpty == false
-            else { throw VaporClientError.invalidResponse }
+            guard receipt.confirmsAnswer(to: question) else { throw VaporClientError.invalidResponse }
             return nil
         }
     }

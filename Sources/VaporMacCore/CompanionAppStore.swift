@@ -71,9 +71,11 @@ public struct CompanionMacChoices: Sendable {
     public let hosts: [HostSummary]
     public let isCurrent: Bool
     public let hasAmbiguity: Bool
+    private let selectedHostId: String?
 
     public init(_ state: PoolState) {
         isCurrent = state.hasCurrentHosts
+        selectedHostId = state.selectedHostId
         var seen = Set<String>(), duplicates = Set<String>()
         for host in state.hosts where host.hostId.isEmpty || !seen.insert(host.identityKey).inserted {
             duplicates.insert(host.identityKey)
@@ -91,6 +93,15 @@ public struct CompanionMacChoices: Sendable {
         guard isCurrent else { return false }
         if let id { return host(id)?.online == true }
         return !hasAmbiguity && hosts.contains(where: \.online)
+    }
+
+    /// Saved names can keep an interrupted editor in place while the relay reconnects.
+    /// Only a fresh list can authorize a read or an interview on the selected Mac.
+    public var permitsMissions: Bool { permits(selectedHostId) }
+
+    public func permitsMissionSession(_ id: String?) -> Bool {
+        guard let id, selectedHostId == nil || SessionIdentity.same(selectedHostId, id) else { return false }
+        return permitsMissions && permits(id)
     }
 }
 

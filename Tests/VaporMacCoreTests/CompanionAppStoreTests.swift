@@ -262,9 +262,44 @@ final class CompanionAppStoreTests: XCTestCase {
         XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions), .syncing)
         XCTAssertFalse(CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: nil))
         XCTAssertFalse(CompanionMacChoices(state).permits(mac.hostId))
+        let saved = CompanionMacChoices(state)
+        XCTAssertEqual(saved.hosts.map(\.hostId), [mac.hostId])
+        XCTAssertFalse(saved.permitsMissions)
+        XCTAssertFalse(saved.permitsMissionSession(mac.hostId))
         let hosts = String(decoding: try JSONEncoder().encode([mac]), as: UTF8.self)
         try receive(#"{"kind":"http","resource":"hosts","sequence":4,"started_sequence":2,"status":200,"body":\#(hosts)}"#)
         XCTAssertTrue(CompanionMacChoices(state).permits(mac.hostId))
+        XCTAssertTrue(CompanionMacChoices(state).permitsMissions)
+        XCTAssertTrue(CompanionMacChoices(state).permitsMissionSession(mac.hostId))
+    }
+
+    // spec[verify ui.action.primary]
+    func testMissionInterviewMustBelongToTheSelectedOnlineMac() {
+        let first = HostSummary(hostId: "café", name: "Studio", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        let other = HostSummary(hostId: "cafe\u{301}", name: "Laptop", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [first, other])
+        XCTAssertTrue(CompanionMacChoices(state).permitsMissionSession(other.hostId))
+        XCTAssertFalse(CompanionMacChoices(state).permitsMissionSession(nil))
+        state.selectedHostId = first.hostId
+        XCTAssertFalse(CompanionMacChoices(state).permitsMissionSession(other.hostId))
+        XCTAssertTrue(CompanionMacChoices(state).permitsMissionSession(first.hostId))
+        state.hosts = [first, first, other]
+        let ambiguous = CompanionMacChoices(state)
+        XCTAssertFalse(ambiguous.permitsMissions)
+        XCTAssertFalse(ambiguous.permitsMissionSession(first.hostId))
+        state.selectedHostId = nil
+        XCTAssertFalse(CompanionMacChoices(state).permitsMissions)
+        state.selectedHostId = other.hostId
+        XCTAssertTrue(CompanionMacChoices(state).permitsMissionSession(other.hostId))
+        state.hosts = [first, HostSummary(hostId: other.hostId, name: "Laptop", online: false,
+                                          lastSeenSecs: 2, projectCount: 0, activeTasks: 0)]
+        XCTAssertFalse(CompanionMacChoices(state).permitsMissions)
+        XCTAssertFalse(CompanionMacChoices(state).permitsMissionSession(other.hostId))
+        state.hosts = [first]
+        XCTAssertFalse(CompanionMacChoices(state).permitsMissionSession(other.hostId))
+        state.selectedHostId = first.hostId
+        state.subscriptionRequired = true
+        XCTAssertFalse(CompanionMacChoices(state).permitsMissionSession(first.hostId))
     }
 
     // spec[verify ui.action.primary]

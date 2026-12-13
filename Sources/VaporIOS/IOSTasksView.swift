@@ -48,6 +48,7 @@ struct IOSTasksView: View {
     private enum Destination { case back, tab(IOSTab), interview(TaskRecord) }
     private struct MissionDeparture {
         let visit: UUID
+        let accountVisit: UUID
         let scope: ForumConnection
         let destination: Destination
     }
@@ -58,10 +59,7 @@ struct IOSTasksView: View {
     private var missionVisit: ForumConnection {
         store.forumSelection.scope(mode: store.client.mode)
     }
-    private var missionsOnline: Bool {
-        if case .connected(true) = store.state.connection { return !store.state.subscriptionRequired }
-        return false
-    }
+    private var missionsOnline: Bool { store.macChoices.permitsMissions }
     @State private var showNewTaskSheet = false
     @State private var pendingShareScope: String?
     @Environment(\.scenePhase) private var scenePhase
@@ -337,7 +335,7 @@ struct IOSTasksView: View {
                         .padding(.trailing, 10)
                 }
             })
-            VaporMissionWorkspace(client: store.client, hosts: store.state.hosts, host: store.state.selectedHostId,
+            VaporMissionWorkspace(client: store.client, hosts: store.macChoices.hosts, host: store.state.selectedHostId,
                                   projects: store.state.projects, online: missionsOnline, allowFieldReads: !store.isPreview,
                                   seed: missionSeed, close: { requestDeparture(.back) }) { task in
                 requestDeparture(.interview(task))
@@ -362,7 +360,8 @@ struct IOSTasksView: View {
 
     private func requestDeparture(_ destination: Destination) {
         guard let mission, departure == nil else { return }
-        let choice = MissionDeparture(visit: mission.id, scope: missionScope, destination: destination)
+        if case .interview(let task) = destination, !store.macChoices.permitsMissionSession(task.hostId) { return }
+        let choice = MissionDeparture(visit: mission.id, accountVisit: store.accountVisit, scope: missionScope, destination: destination)
         if missionHasInput && openingInterview == nil { departure = choice }
         else { leaveMission(choice) }
     }
@@ -391,13 +390,15 @@ struct IOSTasksView: View {
             if tab == .tasks { store.inspectedTaskIdentity = nil }
             store.selectedTab = tab
         case .interview(let task):
-            guard openingInterview == nil, missionsOnline else { return }
+            guard openingInterview == nil, store.accountVisit == request.accountVisit,
+                  store.macChoices.permitsMissionSession(task.hostId) else { return }
             openingInterview = request.visit
             Task {
                 defer { if openingInterview == request.visit { openingInterview = nil } }
                 @MainActor func current() -> Bool {
                     !Task.isCancelled && mission?.id == request.visit && openingInterview == request.visit
                         && missionScope == request.scope && store.isSignedIn
+                        && store.accountVisit == request.accountVisit && store.macChoices.permitsMissionSession(task.hostId)
                 }
                 guard current() else { return }
                 do {

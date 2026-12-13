@@ -39,13 +39,26 @@ extension VaporMission {
 }
 
 extension PoolStore {
+    var workspaceInterrupted: Bool {
+        if case .reconnecting = state.connection { return true }
+        return wakeHosts != nil
+    }
+
     var canReadMissions: Bool {
-        isConnected && !state.subscriptionRequired && (!connectionMode.isCloudRelay || state.hasCurrentHosts)
+        isConnected && !state.subscriptionRequired && (state.hasCurrentHosts || (!connectionMode.isCloudRelay && wakeHosts == nil))
+    }
+
+    var missionVisit: ForumConnection {
+        let mode = connectionMode
+        let local = !mode.isCloudRelay && missionHosts.count == 1 ? missionHosts[0].hostId : nil
+        return ForumConnection(mode: mode, hostId: state.selectedHostId ?? local,
+                               online: !state.subscriptionRequired, visit: workspaceGeneration)
     }
 
     /// Keep the interrupted editor's Mac until the next list confirms or withdraws it.
     var missionHosts: [HostSummary] {
         guard !state.subscriptionRequired else { return [] }
+        if let wakeHosts, !state.hasCurrentHosts { return wakeHosts }
         return connectionMode.isCloudRelay && state.hasCurrentHosts ? state.currentMacChoices : state.hosts
     }
 }
@@ -90,8 +103,8 @@ struct MissionGridScope: Hashable {
     func keepsVisit(_ host: String) -> Bool { includes(host) || interrupted.contains(Data(host.utf8)) }
 
     @MainActor init(_ store: PoolStore) {
-        self.init(mode: store.connectionMode, host: store.state.selectedHostId,
-                  hosts: store.state.subscriptionRequired ? [] : store.state.hosts,
+        self.init(mode: store.connectionMode, host: store.missionVisit.hostId,
+                  hosts: store.missionHosts,
                   online: store.canReadMissions)
     }
 }

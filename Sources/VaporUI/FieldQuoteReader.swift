@@ -210,6 +210,21 @@ package final class FieldQuoteRecovery {
         return ticket
     }
 
+    /// A failed connection says nothing about whether the passage still exists.
+    /// Keep the comment hidden until both reads succeed on the same visit.
+    func failed(_ ticket: Visit, error: Error, postID: String? = nil) {
+        guard visit == ticket else { return }
+        switch error {
+        case let failure as VaporClientError where failure.isTemporaryTransportFailure: return
+        case VaporClientError.httpError(let code, _) where [408, 429, 502, 503, 504].contains(code): return
+        case let failure as URLError where [.timedOut, .networkConnectionLost, .notConnectedToInternet,
+                                             .cannotConnectToHost].contains(failure.code): return
+        default: break
+        }
+        if let postID { items.removeValue(forKey: postID) }
+        if postID == nil || items.isEmpty { discard() }
+    }
+
     func reconcile(_ ticket: Visit, posts: [ForumPost]) {
         guard visit == ticket else { return }
         let counts = Dictionary(grouping: posts, by: \.id)
@@ -226,18 +241,21 @@ package final class FieldQuoteRecovery {
 
     func resume(_ ticket: Visit, post: ForumPost, access: FieldQuoteAccess) async -> Item? {
         guard has(ticket, post: post), let item = items[post.id], let subject else { return nil }
-        defer {
-            if !Task.isCancelled, visit == ticket {
-                items.removeValue(forKey: post.id)
-                if items.isEmpty { discard() }
+        do {
+            guard scope == FieldReaderScope(subject, access),
+                  FieldQuoteSource(post: post, subject: subject) == item.source else {
+                throw VaporClientError.invalidResponse
             }
+            let data = try await access.run(.prepare, JSONEncoder().encode(item.source))
+            guard !Task.isCancelled, visit == ticket, items[post.id]?.draft.id == item.draft.id else { return nil }
+            guard try FieldQuoteSource.revision(data) == item.revision else { throw VaporClientError.invalidResponse }
+            items.removeValue(forKey: post.id)
+            if items.isEmpty { discard() }
+            return item
+        } catch {
+            if !Task.isCancelled { failed(ticket, error: error, postID: post.id) }
+            return nil
         }
-        guard scope == FieldReaderScope(subject, access),
-              FieldQuoteSource(post: post, subject: subject) == item.source,
-              let data = try? await access.run(.prepare, JSONEncoder().encode(item.source)),
-              !Task.isCancelled, visit == ticket, items[post.id]?.draft.id == item.draft.id,
-              (try? FieldQuoteSource.revision(data)) == item.revision else { return nil }
-        return item
     }
 }
 
@@ -245,10 +263,15 @@ struct FieldQuotePicker: View {
     let access: FieldQuoteAccess
     let subject: FieldSubject
     let post: ForumPost
+    private struct RestoreRequest: Equatable {
+        let visit: FieldQuoteRecovery.Visit?
+        let retry: Int
+    }
     var restoring: FieldQuoteRecovery.Visit?
     var record: FieldQuoteRecord?
     @Environment(\.vaporQuoteRecovery) private var recovery
     @State private var checking: UUID?
+    @State private var retry = 0
     @State private var source: FieldQuoteSource?
     @State private var revision: String?
     @State private var preparing: UUID?
@@ -274,6 +297,9 @@ struct FieldQuotePicker: View {
                         .disabled(draft.selected.length == 0 || draft.comment.utf8.count > 4096 || pending != nil)
                     Button("Cancel") { reset() }.disabled(pending != nil)
                 }
+            } else if let restoring, recovery?.has(restoring, post: post) == true {
+                Button(checking == nil ? "Retry restoring comment" : "Checking post…") { retry &+= 1 }
+                    .disabled(checking != nil)
             } else if ForumPostReference.accepts(post.id), ForumPostReference.accepts(post.threadId),
                       !post.bodyMd.isEmpty && post.bodyMd.utf8.count <= 256 * 1024 {
                 Button(preparing == nil && checking == nil ? "Quote passage…" : "Checking post…") {
@@ -289,15 +315,18 @@ struct FieldQuotePicker: View {
         .onChange(of: editing || preparing != nil || checking != nil ? Data(post.bodyMd.utf8) : nil) { old, new in
             if let old, let new, old != new { reset(); feedback = "The post changed. Select the passage again." }
         }
-        .task(id: restoring?.id) {
+        .task(id: RestoreRequest(visit: restoring, retry: retry)) {
             guard let restoring, let recovery, recovery.has(restoring, post: post),
                   !editing, preparing == nil, pending == nil else { return }
             checking = restoring.id
+            feedback = ""
             let item = await recovery.resume(restoring, post: post, access: access)
             guard !Task.isCancelled, checking == restoring.id, !editing, preparing == nil else { return }
             checking = nil
             guard let item else {
-                feedback = "The host could not verify this passage. Select the passage again."
+                feedback = recovery.has(restoring, post: post)
+                    ? "The host did not respond. Your edits are waiting for verification."
+                    : "The host could not verify this passage. Select the passage again."
                 return
             }
             draft = item.draft

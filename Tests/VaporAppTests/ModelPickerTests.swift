@@ -857,6 +857,13 @@ extension ModelPickerTests {
         XCTAssertNil(ledger.beginLaunch(row.id, on: "studio"))
     }
 
+    private func choosePairedMac(_ store: PoolStore) {
+        let mac = dispatchHost("paired-mac")
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.hosts = [mac]
+        store.state.selectedHostId = mac.hostId
+    }
+
     func testWrongOrMissingReceiptsKeepThePairedLaunchInTheQueue() async throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ModelDispatchProtocol.self]
@@ -869,7 +876,7 @@ extension ModelPickerTests {
                                   allowConnections: false,
                                   connectionModeOverride: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"),
                                   locateRex: { nil })
-            store.state.selectedHostId = "paired-mac"
+            choosePairedMac(store)
             store.modelPreference = route
             store.dispatchPrompt = "launch"
             ModelDispatchProtocol.reset(meta: 200, write: 200, receipt: try receipt(id: id, host: host))
@@ -913,7 +920,7 @@ extension ModelPickerTests {
                               allowConnections: false,
                               connectionModeOverride: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"),
                               locateRex: { nil })
-        store.state.selectedHostId = "paired-mac"
+        choosePairedMac(store)
         let choice = SessionModelPreference(choice: .astra, ultra: true)
         store.modelPreference = choice
         let draft = "    first line\n  second line\n\n"

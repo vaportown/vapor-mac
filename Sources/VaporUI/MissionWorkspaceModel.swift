@@ -685,7 +685,8 @@ final class MissionWorkspaceModel {
 
     func submitAnswer() {
         guard let host, let question = linkedQuestion, let current, question.isUnansweredOwnerQuestion else { return }
-        let text = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        let submitted = answer
+        let text = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         let keepDecision = keep
         work {
@@ -694,8 +695,12 @@ final class MissionWorkspaceModel {
                                                                   hostId: host, project: question.project)
             try Task.checkCancellation()
             guard SessionIdentity.same(self.host, host), self.current == current, self.linkedQuestion == question else { return }
-            guard reply.id == question.id, SessionIdentity.same(reply.project, question.project), reply.answer == text else { throw VaporClientError.invalidResponse }
-            try await self.open(current.id)
+            guard reply.confirmsAnswer(to: question) else { throw VaporClientError.invalidResponse }
+            guard self.answer.utf8.elementsEqual(submitted.utf8), self.keep == keepDecision else { return }
+            self.question = reply
+            self.answer = ""
+            self.keep = false
+            try await self.refreshLive(current.id)
         }
     }
 }

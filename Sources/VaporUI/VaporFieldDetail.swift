@@ -273,7 +273,7 @@ public struct VaporFieldDetail<Detail: View>: View {
             } catch {
                 guard !Task.isCancelled else { return }
                 #if os(macOS)
-                if let visit = reading.restoring { recovery?.reconcile(visit, posts: []) }
+                if let visit = reading.restoring { recovery?.failed(visit, error: error) }
                 #endif
                 reading.snapshot = nil
                 reading.failed = true
@@ -328,8 +328,13 @@ private struct ProjectForumPanel: View {
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 }
                 #endif
-                FieldPageButton("Refresh") { reading.snapshot = nil; reading.refresh += 1 }
-                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                if reading.failed && reading.snapshot == nil {
+                    Button("Retry") { reading.failed = false; reading.refresh += 1 }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                } else {
+                    FieldPageButton("Refresh") { reading.snapshot = nil; reading.refresh += 1 }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                }
             }.padding(.horizontal, 12).padding(.vertical, 5)
             VaporHairline(subtle: true)
             if let snapshot = reading.snapshot {

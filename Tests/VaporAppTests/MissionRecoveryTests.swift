@@ -27,6 +27,8 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         enum QuestionRead { case unanswered, answered, expired, otherHost, otherProject, otherQuestion }
         private var questionRead: QuestionRead?
         private var questionReads = 0
+        private var answers = 0
+        func answerCount() -> Int { lock.withLock { answers } }
         func question(_ response: QuestionRead) { lock.withLock { questionRead = response } }
         func questionReadCount() -> Int { lock.withLock { questionReads } }
         static let poolUpdateMessage = "Remote fuel pools require a stable Vapor host 0.7.2 or later. Update the selected host or run vapor mission pool and vapor mission share directly on it."
@@ -37,7 +39,7 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
         func seenLimits() -> [Int] { lock.withLock { requests.map(\.0) } }
         func seenCursors() -> [String?] { lock.withLock { requests.map(\.1) } }
 
-        func reset() { lock.withLock { writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0 } }
+        func reset() { lock.withLock { writes = []; revision = 2; eventKey = nil; grants = 0; pageLimit = nil; requests = []; reportedHost = "studio"; poolNeedsUpdate = false; questionRead = nil; questionReads = 0; answers = 0 } }
         func evidence() -> ([Data], Int) { lock.withLock { (writes, grants) } }
 
         private var reportedHost = "studio"
@@ -109,6 +111,17 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
                 }
                 let result: Any
                 switch url.lastPathComponent {
+                case "answer":
+                    guard request.httpMethod == "POST", url.path == "/api/relay/v1/forum/questions/q-preset/answer" else {
+                        throw VaporClientError.invalidURL
+                    }
+                    answers += 1
+                    let changed = questionRead == .otherQuestion
+                    unavailable = questionRead == .expired
+                    result = ["id":"q-preset", "project":"app", "audience":"owner", "author":"mission",
+                              "question": changed ? "Which preset closes the guide?" : "Which preset opens the guide?",
+                              "answer":questionRead == .answered ? "[redacted]" : "Lantern",
+                              "created_at_secs":12, "updated_at_secs":24]
                 case "q-preset":
                     questionReads += 1
                     guard let questionRead, url.path == "/api/relay/v1/forum/questions/q-preset",
@@ -180,6 +193,44 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class MissionRecoveryTests: XCTestCase {
+    // spec[verify field.forum.discussions]
+    func testConfirmedAnswerSurvivesRedactionAndRefreshLossButNotAChangedQuestion() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [MissionTestProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let host = MissionTestProtocol.host
+        let client = VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://relay.example/api/relay")!, token: "preview"), session: session)
+        for outcome in [MissionTestProtocol.Host.QuestionRead.answered, .expired, .otherQuestion] {
+            host.reset()
+            defer { host.setUnavailable(false); host.reset() }
+            host.question(.unanswered)
+            let model = MissionWorkspaceModel(client: client, host: "studio")
+            try await model.open("welcome")
+            model.answer = "Lantern"
+            model.keep = true
+            let requestsBefore = host.answerCount()
+            host.question(outcome)
+            model.submitAnswer()
+            try await finish(model)
+            XCTAssertEqual(host.answerCount() - requestsBefore, 1)
+            if outcome == .otherQuestion {
+                XCTAssertNotNil(model.alert)
+                XCTAssertEqual(model.answer, "Lantern")
+                XCTAssertTrue(model.keep)
+                XCTAssertNil(model.linkedQuestion?.answer)
+            } else {
+                XCTAssertEqual(model.linkedQuestion?.answer, outcome == .answered ? "[redacted]" : "Lantern")
+                XCTAssertFalse(model.hasUnsentInput)
+                XCTAssertTrue(model.canRefresh)
+                XCTAssertEqual(model.alert != nil, outcome == .expired)
+                model.submitAnswer()
+                XCTAssertFalse(model.busy)
+                XCTAssertEqual(host.answerCount() - requestsBefore, 1)
+            }
+        }
+    }
+
     func testASecondOutageRetainsANewBriefUntilAnExplicitReadSucceeds() async throws {
         let host = MissionTestProtocol.host
         host.reset()

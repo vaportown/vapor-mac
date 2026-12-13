@@ -79,14 +79,12 @@ struct MainWindowView: View {
     }
 
     private var missionScope: MissionGridScope { MissionGridScope(store) }
-    private var missionVisit: ForumConnection {
-        ForumConnection(mode: store.connectionMode, hostId: store.state.selectedHostId,
-                        online: !store.state.subscriptionRequired, visit: store.connectionGeneration)
-    }
+
+    private var workspaceOnline: Bool { model.workspaceConnected(store) && store.canReadMissions }
 
     private var fuelFieldAccess: SavedFuelAccess? {
-        guard store.usesManagedHostEndpoint, store.allowConnections, store.isConnected,
-              !store.state.subscriptionRequired, let features = store.daemonFeatures,
+        guard store.usesManagedHostEndpoint, store.allowConnections, workspaceOnline,
+              let features = store.daemonFeatures,
               features.features.contains("local-field-fuel-marks-v1"), let host = features.host,
               store.state.hosts.count == 1, store.state.hosts[0].online,
               store.state.hosts[0].hostId.utf8.elementsEqual(host.utf8) else { return nil }
@@ -94,15 +92,17 @@ struct MainWindowView: View {
     }
 
     private var fieldQuoteAccess: FieldQuoteAccess? {
-        guard store.usesManagedHostEndpoint, store.allowConnections, store.isConnected,
-              !store.state.subscriptionRequired, let features = store.daemonFeatures,
+        guard store.usesManagedHostEndpoint, store.allowConnections, workspaceOnline,
+              let features = store.daemonFeatures,
               features.features.contains("local-forum-quotes-v1"), let host = features.host,
               store.state.hosts.count == 1, store.state.hosts[0].online,
               store.state.hosts[0].hostId.utf8.elementsEqual(host.utf8) else { return nil }
-        let visit = store.connectionGeneration
+        let visit = store.workspaceGeneration
+        let connection = store.connectionGeneration
         return FieldQuoteAccess(host: host, supportsOriginSession: features.features.contains("local-forum-quotes-origin-session-v1"),
                                 generation: visit, interrupted: { [weak store] in
-            guard let store, case .reconnecting = store.state.connection, store.connectionGeneration == visit,
+            guard let store, store.workspaceGeneration == visit,
+                  store.workspaceInterrupted || store.connectionGeneration != connection,
                   store.allowConnections, store.usesManagedHostEndpoint, !store.state.subscriptionRequired,
                   let current = store.daemonFeatures, current.features.contains("local-forum-quotes-v1"),
                   SessionIdentity.same(current.host, host) else { return false }
@@ -119,11 +119,11 @@ struct MainWindowView: View {
             ZStack(alignment: .topLeading) {
                 if model.showsMissions {
                     VaporMissionWorkspace(client: store.client, hosts: store.missionHosts, host: store.state.selectedHostId,
-                                          projects: store.state.projects, online: store.canReadMissions, allowFieldReads: store.allowConnections,
+                                          projects: store.state.projects, online: workspaceOnline, allowFieldReads: store.allowConnections,
                                           seed: model.missionSeed, close: { model.request(.closeMissions, store: store) }) { task in
                         Task { await store.focusTask(task) }
                     }.padding(.top, model.titlebarHeight)
-                        .id(missionVisit)
+                        .id(store.missionVisit)
                 } else if model.showsSessionHistory {
                     VaporSessionHistoryView(client: store.client, hosts: store.state.hosts, hostID: store.state.selectedHostId) {
                         model.showsSessionHistory = false
@@ -148,11 +148,12 @@ struct MainWindowView: View {
         .onChange(of: model.panelSelection) { _, _ in
             if !model.showsMissions && model.pane == .sessions { quoteRecovery.discard() }
         }
-        .onChange(of: store.isConnected && fieldQuoteAccess == nil) { _, denied in
+        .onChange(of: store.connectionGeneration, initial: true) { _, _ in model.didDisplayConnection(store) }
+        .onChange(of: workspaceOnline && fieldQuoteAccess == nil) { _, denied in
             if denied { quoteRecovery.discard() }
         }
         .onChange(of: store.isConnected) { _, _ in model.pendingNavigation = nil }
-        .onChange(of: missionVisit) { _, _ in
+        .onChange(of: store.missionVisit) { _, _ in
             quoteRecovery.discard()
             model.pendingNavigation = nil
             model.hasMissionInput = false
@@ -187,6 +188,9 @@ struct MainWindowView: View {
             let request = model.missionGridRead(on: missionScope)
             let client = store.client
             await model.readMissionGrid(request, allowed: store.allowConnections) { try await client.missions(host: $0, after: $1) }
+        }
+        .onChange(of: store.wakeHosts == nil) { _, finished in
+            if finished { model.syncSelection(store) }
         }
         .onChange(of: model.ordered(store).map(\.hostIdentity)) { _, _ in
             model.syncSelection(store)
@@ -503,12 +507,12 @@ struct MainWindowView: View {
         case .mission(let key):
             if model.canShowMission(key, on: missionScope) {
                 VaporMissionWorkspace(client: store.client, hosts: store.missionHosts, host: key.host,
-                                      projects: store.state.projects, online: store.canReadMissions, allowFieldReads: store.allowConnections,
+                                      projects: store.state.projects, online: workspaceOnline, allowFieldReads: store.allowConnections,
                                       seed: nil, initialMission: key.id, changed: model.refreshMissions, close: {
                     model.request(.closeMissions, store: store)
                 }) { task in Task { await store.focusTask(task) } }
                 .id(key)
-                .id(missionVisit)
+                .id(store.missionVisit)
             } else {
                 Text("This Mission is unavailable on the selected host.").foregroundStyle(VaporTheme.inkMuted)
             }
@@ -559,7 +563,7 @@ struct MainWindowView: View {
         case .sessions:
             if let pending = model.panelPending(store) {
                 PendingDispatchDetailView(pending: pending, store: store, model: model)
-            } else if !store.isConnected && !keepsRecordingEditor {
+            } else if (!model.workspaceConnected(store) || store.wakeHosts != nil) && !keepsRecordingEditor {
                 offline
             } else if let task = model.panelTask(store) {
                 VaporFieldDetail(subject: FieldSubject(task, mode: store.client.mode, hosts: store.state.hosts),
