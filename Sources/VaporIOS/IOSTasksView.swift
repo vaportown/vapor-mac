@@ -760,6 +760,8 @@ private struct IOSNewTaskSheet: View {
     @State private var dispatchError: String?
     @State private var showsHistory = false
     @State private var historyReturn = 0
+    @State private var historyScroll = VaporScrollController()
+    @State private var historyFrames = VaporHistoryFrame.defaultValue
     @State private var showsAttachments = false
     @State private var attachmentVisit = UUID()
     @State private var attachmentLoading = false
@@ -825,7 +827,7 @@ private struct IOSNewTaskSheet: View {
                     .keyboardShortcut(.return, modifiers: .command)
             }
             GeometryReader { geometry in
-                VaporSmoothScrollView(scrollToTopTrigger: historyReturn) {
+                VaporSmoothScrollView(scrollToTopTrigger: historyReturn, controller: historyScroll) {
                     VStack(alignment: .leading, spacing: 12) {
                     #if DEBUG && targetEnvironment(simulator)
                     if store.isPreview, !store.currentDraft.hadSavedState, let id = IOSPreviewScenario.shareTestID {
@@ -966,6 +968,14 @@ private struct IOSNewTaskSheet: View {
                     recentPrompts
                     }
                     }.padding(IOSMetric.gutter)
+                        .coordinateSpace(name: "iosPromptDocument")
+                        .onPreferenceChange(VaporHistoryFrame.self) { historyFrames = $0 }
+                }
+                .onChange(of: Set(historyFrames.keys)) { old, current in
+                    if let opened = current.subtracting(old).first { revealHistory(opened, in: geometry.size.height) }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    revealHistory(.search, in: geometry.size.height)
                 }
             }
             .background(VaporTheme.panelBg)
@@ -1088,6 +1098,14 @@ private struct IOSNewTaskSheet: View {
         if needsReview && destination == nil {
             Text("Choose a Mac to send this session.").font(IOSType.meta)
         }
+    }
+
+    // Keep the search field in view on a short screen. Scrolling through results
+    // or receiving a new page does not ask for another reveal.
+    private func revealHistory(_ control: VaporHistoryFrame.Control, in height: CGFloat) {
+        guard sheetActive, showsHistory, !expanded, height > 0, let frame = historyFrames[control], !frame.isEmpty else { return }
+        let top = frame.minY - IOSMetric.gutter
+        historyScroll.reveal(top: top, bottom: min(top + height, frame.maxY + IOSMetric.gutter))
     }
 
     // spec[impl compose.draft.recover]
