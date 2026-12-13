@@ -40,11 +40,15 @@ final class SessionMarksLocationTests: XCTestCase {
             store.state.hosts = [HostSummary(hostId: id, name: "Studio", online: true,
                                              lastSeenSecs: 1, projectCount: 0, activeTasks: 1)]
         }
+        store.state.tasks = [row]
+        let model = MainWindowModel(defaults: nil)
         select("caf\u{e9}")
         store.marks.archive(row)
         XCTAssertTrue(store.marks.isArchived(row))
+        XCTAssertTrue(model.layout(store).isEmpty)
         select("cafe\u{301}")
         XCTAssertFalse(store.marks.isArchived(row))
+        XCTAssertEqual(model.layout(store).sessions.map(\.id), ["same"])
         XCTAssertTrue(SessionIdentity.same(store.marks.localHostId, "cafe\u{301}"))
     }
 

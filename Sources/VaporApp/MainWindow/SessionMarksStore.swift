@@ -17,8 +17,14 @@ import VaporMacCore
 @MainActor
 @Observable
 final class SessionMarksStore {
+    // Each lookup describes one set of marks and one exact local host.
+    // Comparing the marks as Strings would merge distinct host identifiers.
+    private(set) var revision = UUID()
     private(set) var marks: SessionMarks {
-        didSet { lookup = SessionMarks.Lookup(marks) }
+        didSet {
+            lookup = SessionMarks.Lookup(marks)
+            revision = UUID()
+        }
     }
     /// One index over the marks, rebuilt when they change, so every cell's reads are
     /// dictionary lookups and never a scan of the stored marks. Observed, since views read

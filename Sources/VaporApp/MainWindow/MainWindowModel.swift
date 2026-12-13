@@ -208,7 +208,7 @@ final class MainWindowModel {
     struct GridInputs: Equatable {
         let revision: SessionListRevision
         let host: Data?
-        let marks: SessionMarks
+        let marksRevision: UUID
         let archived: Bool
         let query: Data
         let titleRevision: UUID?
@@ -218,7 +218,7 @@ final class MainWindowModel {
     func layout(_ store: PoolStore) -> SessionGridLayout {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         let inputs = GridInputs(revision: store.state.sessionListRevision, host: store.state.selectedHostId.map { Data($0.utf8) },
-                                marks: store.marks.marks, archived: showsArchive, query: Data(filter.utf8),
+                                marksRevision: store.marks.revision, archived: showsArchive, query: Data(filter.utf8),
                                 titleRevision: query.isEmpty ? nil : store.summaries.titleRevision)
         if let arrangement = store.sessionArrangement, arrangement.inputs == inputs { return arrangement.layout }
         let all = store.state.visibleSessionGroups(query: "")
