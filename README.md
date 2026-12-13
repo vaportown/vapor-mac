@@ -68,9 +68,10 @@ Vapor embeds search queries, prompts, and summaries directly with the four-bit E
 
 ## Quickstart
 
-1. Open `Vapor.app` and follow the **Set up** checklist on Home: start the Vapor service, choose **Install Rex** (Vapor downloads Rex from Superlogical, checks its signature, and installs it in `/Applications`), and choose **Find on this Mac** to add the Claude Code, Codex, and Antigravity logins already signed in here.
-2. Press `⌘⇧V` from any app, type a prompt (or `@project`), and press `⌘↩` to launch a Rex pane.
-3. Click **Open App** (`⌘O`) in the menu footer to filter (`⌘K`), inspect, or jump to sessions in Rex (`⌘⇧R`).
+1. Open `Vapor.app`. In **Set up**, choose **Start Service** if the host is stopped. If the list of harnesses is empty, choose **Find on this Mac** to look for local Claude Code, Codex, and Antigravity sign-ins.
+2. To launch sessions from the menu bar on macOS 15 or later, choose **Install Rex**. Vapor verifies the signature before installation. If Finder opens the disk image, drag Rex to `/Applications`. On macOS 14, use the menu for quota meters and run `vapor claude` or `vapor codex` in your terminal.
+3. With Rex installed, press `⌘⇧V` from any app, type a prompt such as `@api Which test covers a duplicate order?`, and press `⌘↩`. Replace `api` with your project name.
+4. Click **Open App** (`⌘O`) in the menu footer to filter sessions with `⌘K`. Select the session to read its reply. To jump to its pane in Rex, press `⌘⇧R`.
 
 Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser).
 
@@ -130,12 +131,33 @@ If a launch is unconfirmed, choose **Check launch** when available. This reads t
   <img alt="A draft prompt above four sessions. A highlighted cell asks for permission to run a migration." src="docs/images/window.png" width="820" />
 </p>
 
-Choose **Open App** at the foot of the menu (`⌘O`, Option-click the menu bar icon, or open `Vapor` from Spotlight), or click a session in the menu to open the window at it. While open, `Vapor.app` shows a Dock badge counting sessions waiting on you:
+Choose **Open App** at the foot of the menu (`⌘O`) to see the session grid. You can also Option-click the menu bar icon or open Vapor from Spotlight. Click a session in the menu to open its panel directly. While the window is open, the Dock badge counts sessions waiting on you.
 
-- **Prompt (`⌘N`)**. Write above the grid. Choose **Expand prompt** for more room. Open **Recent prompts** to read as you write, and drag the divider to resize the two areas. Under **Unsent draft**, choose **Use draft** to resume writing. Under **Last sent**, choose **Use a copy** to edit before sending again.
-- **Session grid**. Sessions sit in cells under *Pinned*, *Sessions*, and *Recent* (grouped by day, 24 at a time). Each cell shows an automatic title, the latest turn summary when available, and a separate activity label while work is in progress. Drag cells to reorder them, or press `⌘⌥` with an arrow. Press `⌘P` to pin, `⌘⌫` to archive (the session keeps running), `⌘⇧A` to show archived sessions, and `⌘=` or `⌘-` to change the cell size. Move with the arrow keys (the panel follows when you stop), press `↩` to move into the panel, press `⌘⇧R` to focus the pane in Rex, and press `⌘K` to filter by title, prompt, project, or harness. Pins, order, archive, and project colours stay on this Mac.
-- **Session panel.** Select a cell to review a permission request, prompt, or working directory. When the local host supplies chapter summaries, Vapor shows the current chapter above the latest turn. Expand an earlier chapter to read each turn. While a new summary is being written, you can read the available request and response. The original text stays in place with Reduce Motion on.
-- **Workspace**. Open **Archived** to restore a session, **Session history** to find past work, or **Settings** (`⌘,`) to manage harnesses, extensions, and browser profiles.
+### Find a session or reuse a prompt
+
+To find yesterday’s session, press `⌘K` and search for a phrase from your prompt, such as `duplicate order`. The filter also matches the session title, project, and harness. Use the arrow keys to select a cell. Press `Return` to move into the panel or `⌘⇧R` to focus the session’s pane in Rex.
+
+The panel shows the request, working directory, and any permission you need to review. When the local host supplies chapter summaries, expand a chapter to read its turns. You can read the request and response while Vapor prepares a summary. With Reduce Motion on, the text stays in place.
+
+To ask a new question based on the last one, press `⌘N` to focus the prompt above the grid. Choose **Expand prompt** for more room. Open **Recent prompts** and expand a preview.
+
+- Under **Unsent draft**, choose **Use draft** to continue writing.
+- Under **Last sent**, choose **Use a copy** to edit the prompt. This opens a draft. To continue the original conversation, return to its session.
+
+Review the project, attachments, and destination before pressing `⌘↩`. If you lost the launch reply, [check whether the session started](#recover-a-prompt-that-didnt-start) before sending another copy.
+
+### Organize the grid
+
+`⌘P` pins a session. Drag a cell or press `⌘⌥` with an arrow key to reorder it. Use `⌘=` and `⌘-` to change the cell size. Pins, order, archive marks, and project colors stay on this Mac. **Recent** groups sessions by day and shows 24 at a time. In **Workspace**, open **Session history** to look further back or **Settings** (`⌘,`) to manage harnesses, extensions, and browser profiles.
+
+### Archive a session
+
+Archiving can close a session’s Rex pane. If you want a test to keep running, leave the session in the grid. When you’re ready to close it, select the session and press `⌘⌫`.
+
+- If the session is starting or working, Vapor offers **Stop** and leaves the session visible. Choose **Stop** only if you want to interrupt the work. Wait for the session to stop, then request the archive again.
+- If the host asks you to resolve a request or close the original pane in Rex, do that first. Vapor moves the session into **Archived** after the host confirms closure.
+
+Press `⌘⇧A` to show archived sessions. Choose **Unarchive** from a cell’s menu to restore its place in the grid. This changes the list on this Mac. The process stays closed.
 
 ### Display structured results in Forum
 

@@ -297,6 +297,61 @@
       "maxAgeDays": 180,
       "review": "Compare the sign-in reason and the two notice actions in PoolStore with the offscreen fixture. Confirm both use the shared message. Inspect the warning in the recovery replay without connecting to a host, signing in, or retrying a claim."
     },
+    "session.archive": {
+      "statement": "Archive offers Stop for a working session. The Mac records the archive after its host confirms closure. Unarchive returns the entry to the grid on this Mac.",
+      "sources": [
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let showArchived = KeyChord([.command, .shift], \"A\")"},
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let archive = KeyChord(.command, \"⌫\", spoken: \"Delete\")"},
+        {"path": "Sources/VaporMacCore/MainWindowKeys.swift", "range": {"start": "if command, shift, !option, !control {", "end": "if key == \"a\" { return .toggleArchive }"}},
+        {"path": "Sources/VaporMacCore/MainWindowKeys.swift", "range": {"start": "if keyCode == deleteKey, context.pane == .sessions, context.hasSelection, !context.isTyping {", "end": "return .archiveSelected"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "range": {"start": "case .archiveSelected:", "end": "case .dispatch:"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "range": {"start": "private func apply(_ change: GridChange?, _ store: PoolStore) {", "end": "private func toggleArchive() {"}},
+        {"path": "Sources/VaporApp/MainWindow/SessionGridView.swift", "range": {"start": "section: GridSection, edges: Edges? = nil) -> [VaporMenuItem] {", "end": "accessibilityId: \"vapor.grid.menu.archive\","}},
+        {"path": "Sources/VaporApp/MainWindow/SessionMarksStore.swift", "range": {"start": "// MARK: - Changing", "end": "/// Writes a move, pin, or unpin computed by `SessionGrid`."}},
+        {"path": "Sources/VaporApp/SessionArchive.swift"},
+        {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "guard allowConnections else { return nil }", "end": "return outcome"}},
+        {"path": "Tests/VaporAppTests/SessionGridAppTests.swift", "range": {"start": "func testArchiveLeavesAWorkingSessionVisibleAndOffersStop() throws {", "end": "private func controlStore() -> PoolStore {"}},
+        {"path": "Tests/VaporAppTests/SessionGridAppTests.swift", "range": {"start": "func testOnlyTheOwningHostsConfirmedCloseRecordsTheArchive() async throws {", "end": "XCTAssertFalse(s.marks.isArchived(missing))"}}
+      ],
+      "dependsOn": ["host.release"],
+      "targets": [
+        {"path": "README.md", "quote": "Archiving can close a session", "context": "line"},
+        {"path": "README.md", "quote": "If the session is starting or working", "context": "line"},
+        {"path": "README.md", "quote": "If the host asks you to resolve", "context": "line"},
+        {"path": "README.md", "quote": "Choose **Unarchive**", "context": "line"}
+      ],
+      "terms": ["Unarchive", "Stop this session", "archived sessions"],
+      "maxAgeDays": 180,
+      "review": "Run the working, host confirmation, and menu cases in SessionGridAppTests. Check the shortcuts with selection and typing. Follow Stop and Archive through the selected host, including a connection change, an older host, and a pane that is already closed. Check the pinned daemon’s state/archive.rs for pane closure. Unarchive should change the grid without launching a process."
+    },
+    "session.prompts": {
+      "statement": "The session filter searches earlier prompts. Recent prompts can reopen an unsent draft or a copy of the last prompt for editing. Sending needs a separate action.",
+      "sources": [
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "range": {"start": "public static let newSession = KeyChord(.command, \"N\")", "end": "public static let filter = KeyChord(.command, \"K\")"}},
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let pin = KeyChord(.command, \"P\")"},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "range": {"start": "func showNewSession(store: PoolStore) {", "end": "store.promptFocusRequest &+= 1"}},
+        {"path": "Sources/VaporMacCore/SessionBrowser.swift", "range": {"start": "let words = query", "end": "return words.allSatisfy { haystack.contains($0) }"}},
+        {"path": "Sources/VaporMacCore/SessionGrid.swift", "line": "public static let recentPage = 24"},
+        {"path": "Sources/VaporMacCore/SessionGrid.swift", "range": {"start": "public static func filter(", "end": "return words.allSatisfy { title.contains($0) }"}},
+        {"path": "Sources/VaporApp/DispatchBar.swift", "range": {"start": "let title = expanded ? \"Collapse prompt\" : \"Expand prompt\"", "end": ".promptHelp(attachmentDisabledReason ?? \"Attach files or folders\", id: \"attach\", in: overlayCoordinator)"}},
+        {"path": "Sources/VaporApp/ComposerHistoryHostView.swift", "range": {"start": "Text(\"Recent prompts\").font(VaporFont.regular(14))", "end": "VaporDraftHistory(draft: draft, canEdit: { store.currentDraft === draft && DispatchBar.canRecoverDraft(store) })"}},
+        {"path": "Sources/VaporUI/VaporDraftHistory.swift", "range": {"start": "Text(sent ? \"Last sent\" : \"Unsent draft\")", "end": ".disabled(!canEdit() || draft.hasMarkedText || draft.hasUnfinishedSpeech)"}},
+        {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func previous(_ kind: Previous) -> Preview? {", "end": "case .submitted: restoreSubmittedDraft()"}},
+        {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func restoreSubmittedDraft() {", "end": "replaceDocument(submitted)"}},
+        {"path": "Sources/VaporMacCore/CurrentPromptDraft.swift", "range": {"start": "public func recoverClearedDraft() {", "end": "entries.body = cleared"}}
+      ],
+      "targets": [
+        {"path": "README.md", "quote": "To find yesterday’s session", "context": "line"},
+        {"path": "README.md", "quote": "To ask a new question based on", "context": "line"},
+        {"path": "README.md", "quote": "Under **Unsent draft**", "context": "line"},
+        {"path": "README.md", "quote": "Under **Last sent**", "context": "line"},
+        {"path": "README.md", "quote": "Review the project, attachments", "context": "line"},
+        {"path": "README.md", "quote": "`⌘P` pins a session", "context": "line"}
+      ],
+      "terms": ["Recent prompts", "Use a copy", "Use draft", "Unsent draft"],
+      "maxAgeDays": 180,
+      "review": "Trace the keys, filter fields, and preview buttons. Check that a preview opens for editing and leaves the agent alone. Run CurrentPromptDraftTests with unfinished text, a changed filter, and a missing destination. Check the grid’s order, archive marks, and recent page size."
+    },
     "dispatch.diagram": {
       "statement": "The Mac diagram shows the default menu shortcut, the shortcut to open the window, and how to send a prompt to Rex. A terminal session can run without Rex.",
       "sources": [
@@ -321,7 +376,10 @@
         {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "if NotificationManager.isBundledApp {", "end": "userDriverDelegate: delegate"}},
         {"path": "Sources/VaporApp/UpdaterDelegate.swift", "range": {"start": "nonisolated func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,", "end": "return MainActor.assumeIsolated { gate.shouldPostpone(relaunch: relaunch) }"}},
         {"path": "Sources/VaporMacCore/PoolReducer.swift", "line": "public static let defaultLocal = DaemonEndpoint.parse(\"http://127.0.0.1:7845\")!"},
-        {"path": "Sources/VaporMacCore/PoolReducer.swift", "range": {"start": "public var wsEventsURL: URL? {", "end": "components.path = \"/v1/events\""}}
+        {"path": "Sources/VaporMacCore/PoolReducer.swift", "range": {"start": "public var wsEventsURL: URL? {", "end": "components.path = \"/v1/events\""}},
+        {"path": "Sources/VaporApp/SetupSection.swift", "range": {"start": "} else if case .observed(enrolled: 0, ready: _) = checklist.harnesses,", "end": ".accessibilityIdentifier(\"vapor.setup.findHarnesses\")"}},
+        {"path": "Sources/VaporApp/SetupSection.swift", "range": {"start": "} else if store.localDaemonPath != nil {", "end": "Button(\"Install in Terminal\") { store.installLocalDaemon() }"}},
+        {"path": "Sources/VaporApp/RexInstaller.swift", "range": {"start": "let source = mount.appendingPathComponent(\"Rex.app\")", "end": "try checkSignature(of: staging)"}}
       ],
       "dependsOn": ["host.release"],
       "targets": [
@@ -340,11 +398,13 @@
         {"path": "README.md", "quote": "- **Menu bar composer", "context": "line"},
         {"path": "README.md", "quote": "from any app, type a prompt", "context": "line"},
         {"path": "README.md", "quote": "in the menu footer to filter", "context": "line"},
-        {"path": "README.md", "quote": "No. Quota meters, attention badges", "context": "line"}
+        {"path": "README.md", "quote": "No. Quota meters, attention badges", "context": "line"},
+        {"path": "README.md", "quote": "In **Set up**, choose **Start Service**", "context": "line"},
+        {"path": "README.md", "quote": "To launch sessions from the menu bar on macOS", "context": "line"}
       ],
       "terms": ["Menu bar composer", "Open App", "send a prompt to Rex"],
       "maxAgeDays": 180,
-      "review": "Compare the labels, shortcuts, and connections in both diagram themes with the Mac handlers and Sparkle configuration. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session."
+      "review": "Compare the labels, shortcuts, and connections in both diagram themes with the Mac handlers and Sparkle configuration. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session. Check the empty and stopped setup states. Follow the signature check and the Finder handoff in RexInstaller."
     },
     "host.release": {
       "statement": "The Mac app and shell installer select the same host release by default.",
