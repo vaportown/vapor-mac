@@ -281,11 +281,49 @@ extension ModelPickerTests {
         }
     }
 
-    private func receipt(id: String, host: String?) throws -> Data {
-        let task = TaskRecord(id: id, prompt: "launch", title: "fixture", provider: .codex, cwd: "/tmp", project: "demo",
-                              rexSession: "demo", state: .launching, headline: "", createdAtSecs: 1, updatedAtSecs: 1,
-                              hostId: host)
+    private func receipt(id: String, host: String?, prompt: String = "launch", block: String? = "pane",
+                         session: String? = nil, origin: TaskOrigin? = nil) throws -> Data {
+        let task = TaskRecord(id: id, prompt: prompt, title: "fixture", provider: .codex, cwd: "/tmp", project: "demo",
+                              rexSession: "demo", rexBlock: block, sessionId: session, state: .launching, headline: "",
+                              createdAtSecs: 1, updatedAtSecs: 1, hostId: host, origin: origin)
         return try JSONEncoder().encode(DispatchResponse(task: task))
+    }
+
+    // spec[verify writing.send.reconcile]
+    func testReceiptRequiresTheExactPromptAndALaunchedSession() async throws {
+        let key = String(repeating: "a", count: 32)
+        let prompt = "café\n"
+        let named = DispatchRequest(prompt: prompt, provider: .claude, hostId: "studio")
+        let model = DispatchRequest(prompt: prompt, hostId: "studio", route: .init())
+        let invalid = try [
+            receipt(id: "original", host: "studio", prompt: prompt, block: nil),
+            receipt(id: "original", host: "studio", prompt: "different"),
+            receipt(id: "original", host: "studio", prompt: "cafe\u{301}\n"),
+            receipt(id: "original", host: "studio", prompt: prompt, origin: .terminal),
+            receipt(id: "original", host: "studio", prompt: prompt, origin: .unknown("other")),
+            receipt(id: " original", host: "studio", prompt: prompt),
+            receipt(id: "orig\u{0}inal", host: "studio", prompt: prompt),
+            receipt(id: "original", host: "studio", prompt: prompt, block: "pane\u{a0}"),
+            receipt(id: "original", host: "studio", prompt: prompt, block: "pan\ne"),
+            receipt(id: "original", host: "studio", prompt: prompt, block: nil, session: " wrapper"),
+            receipt(id: "original", host: "studio", prompt: prompt, block: nil, session: "wrap\u{7f}per")
+        ]
+        let attached = try receipt(id: "original", host: "studio", prompt: prompt, block: nil,
+                                   session: "wrapper", origin: .dispatch)
+        for (request, action) in [(named, NativeModelDispatch.Receipt.start(key)), (model, .check(key))] {
+            for (index, data) in invalid.enumerated() {
+                do {
+                    _ = try await NativeModelDispatch.start(request, endpoint: .defaultLocal, receipt: action) { _, _, _ in data }
+                    XCTFail("Accepted invalid launch reply \(index).")
+                } catch { XCTAssertEqual(error as? NativeModelDispatch.StartError, .unconfirmed) }
+            }
+            let result = try await NativeModelDispatch.start(request, endpoint: .defaultLocal, receipt: action) { _, _, _ in attached }
+            XCTAssertEqual(result.task.sessionId, "wrapper")
+            XCTAssertEqual(result.task.provider, .codex)
+        }
+        let oldReply = try receipt(id: "legacy", host: "studio", prompt: prompt, block: nil)
+        let legacy = try await NativeModelDispatch.start(model, endpoint: .defaultLocal) { _, _, _ in oldReply }
+        XCTAssertEqual(legacy.task.id, "legacy")
     }
 
     func testLostLocalReplySurvivesRestartAndCanOnlyCheckTheSameHost() async throws {
@@ -311,6 +349,7 @@ extension ModelPickerTests {
         let features = provider == nil ? modelFeatures : #"{"host":"studio","features":[{"name":"local-dispatch-provider-receipts-v1","levels":[1]}]}"#
         let selection = provider.map { ["--provider", $0 == .antigravity ? "agy" : $0.rawValue] } ?? ["--choice", "astra"]
         // The current task can have moved to a different provider since its launch.
+        let incomplete = try receipt(id: "unconfirmed", host: "studio", block: nil)
         let success = try receipt(id: "original", host: "studio")
         var calls = [[String]]()
         func makeStore() -> PoolStore {
@@ -331,6 +370,7 @@ extension ModelPickerTests {
                 switch calls.count {
                 case 1: throw VaporClientError.requestTimedOut(.localDaemon)
                 case 2: throw VaporClientError.httpError(statusCode: 422, message: "Check denied")
+                case 3: return incomplete
                 default: return success
                 }
             })
@@ -366,6 +406,10 @@ extension ModelPickerTests {
         XCTAssertTrue(reopened.dispatchPrompt.isEmpty)
         await reopened.retryAndWaitForRefresh(row.id)
         XCTAssertEqual(calls.count, 3)
+        XCTAssertEqual(reopened.pendingDispatches.pending.first?.launchID, row.launchID)
+        XCTAssertNil(reopened.lastDispatchedTaskId)
+        await reopened.retryAndWaitForRefresh(row.id)
+        XCTAssertEqual(calls.count, 4)
         if let first = calls.first, let last = calls.last { XCTAssertEqual(first, Array(last.dropLast())) }
         XCTAssertTrue(reopened.pendingDispatches.isEmpty)
         XCTAssertEqual(reopened.lastDispatchedTaskId, "original")
@@ -383,9 +427,11 @@ extension ModelPickerTests {
         for code in [200, 404] {
             let features = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#
             ModelDispatchProtocol.reset(meta: code, write: 0, metadata: features)
-            let store = PoolStore(session: session, environment: ["VAPOR_MAC_LOG_PATH": "/dev/null"],
-                                  allowConnections: false, connectionModeOverride: .local(.defaultLocal),
-                                  runModelCLI: { _, _, _ in XCTFail("The host lacks provider receipts"); return Data() })
+            let store = PoolStore(
+                session: session,
+                environment: ["VAPOR_DAEMON_URL": DaemonEndpoint.defaultLocal.rawString, "VAPOR_MAC_LOG_PATH": "/dev/null"],
+                allowConnections: false, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
+                runModelCLI: { _, _, _ in XCTFail("The host lacks provider receipts"); return Data() })
             store.selectedProvider = .claude
             store.dispatchPrompt = "launch"
             await store.dispatchAndWaitForRefresh()

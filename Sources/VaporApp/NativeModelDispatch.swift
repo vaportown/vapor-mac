@@ -60,10 +60,25 @@ enum NativeModelDispatch {
         }
         let data = try await run(args, Data(request.prompt.utf8), endpoint)
         guard let result = try? JSONDecoder().decode(DispatchResponse.self, from: data),
-              result.confirmsLaunch(on: request.hostId) else {
+              result.confirmsLaunch(on: request.hostId),
+              receipt == nil || confirmsReceipt(result.task, prompt: request.prompt) else {
             throw StartError.unconfirmed
         }
         return result
+    }
+
+    // The CLI checks the request ID and action before returning the session.
+    // A row can precede the pane, and a running session can change providers.
+    // spec[impl writing.send.reconcile]
+    private static func confirmsReceipt(_ task: TaskRecord, prompt: String) -> Bool {
+        (task.origin ?? .dispatch) == .dispatch && task.prompt.utf8.elementsEqual(prompt.utf8)
+            && usableLaunchID(task.id) && (usableLaunchID(task.rexBlock) || usableLaunchID(task.sessionId))
+    }
+
+    private static func usableLaunchID(_ id: String?) -> Bool {
+        guard let scalars = id?.unicodeScalars, let first = scalars.first, let last = scalars.last,
+              !first.properties.isWhitespace, !last.properties.isWhitespace else { return false }
+        return !scalars.contains { $0.properties.generalCategory == .control }
     }
 
     static func refusal(in data: Data) -> VaporClientError? {
