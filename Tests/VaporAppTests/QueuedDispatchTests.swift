@@ -72,7 +72,7 @@ final class QueuedDispatchTests: XCTestCase {
                             hostId: host, launchID: launch, connection: mode?.connectionKey,
                             createdAtSecs: 1, phase: .failed("No reply", reason))
         }
-        let receipt = row(.unconfirmed, launch: "original", on: local)
+        let receipt = row(.unconfirmed, launch: String(repeating: "a", count: 32), on: local)
         let check = PendingDispatchActions(receipt, connection: local, state: state, canEdit: true)
         XCTAssertEqual(check.recovery, .checkLaunch)
         XCTAssertEqual(check.primary, .checkLaunch)
@@ -80,7 +80,7 @@ final class QueuedDispatchTests: XCTestCase {
         XCTAssertEqual(check.detailOrder, [.recover(.checkLaunch), .editDraft])
         XCTAssertNil(check.repeatWarning)
         let malformed = PendingDispatch(prompt: "Test", composerText: "Test", project: nil, provider: nil,
-                                        hostId: "mac", launchID: "old", connection: local.connectionKey,
+                                        hostId: "mac", launchID: receipt.launchID, connection: local.connectionKey,
                                         createdAtSecs: 1, phase: .failed("No reply", .unconfirmed))
         XCTAssertNil(PendingDispatchActions(malformed, connection: local, state: state, canEdit: true).recovery)
         let timedOut = row(.timedOut, on: relay)
@@ -116,6 +116,41 @@ final class QueuedDispatchTests: XCTestCase {
             XCTAssertNil(actions.recovery)
             XCTAssertNil(actions.destination)
             XCTAssertNotEqual(actions.primary, .checkLaunch)
+        }
+    }
+
+    // spec[verify ui.action.primary] spec[verify ui.action.check-before-repeat]
+    func testOnlyLocalProviderReceiptsOfferCheckLaunchAfterReopening() throws {
+        let local = RelayConnectionMode.local(.defaultLocal)
+        let state = PoolState(connection: .connected(hasInitialSnapshot: true))
+        func row(_ provider: ProviderKind?, route: SessionModelPreference? = nil, host: String? = "studio",
+                 launch: String = "0123456789abcdef0123456789abcdef",
+                 on mode: RelayConnectionMode? = .local(.defaultLocal)) -> PendingDispatch {
+            PendingDispatch(prompt: "Test", composerText: "Test", project: nil, provider: provider, route: route,
+                            hostId: host, launchID: launch, connection: mode?.connectionKey,
+                            createdAtSecs: 1, phase: .failed("No reply", .unconfirmed))
+        }
+        for provider in [ProviderKind.claude, .codex, .antigravity] {
+            let bytes = try PendingDispatchFile.encode([row(provider)])
+            let restored = try XCTUnwrap(PendingDispatchFile.decode(bytes)?.first)
+            for canEdit in [true, false] {
+                let actions = PendingDispatchActions(restored, connection: local, state: state, canEdit: canEdit)
+                XCTAssertEqual(actions.destination, "this Mac")
+                XCTAssertEqual(actions.recovery, .checkLaunch)
+                XCTAssertEqual(actions.inline, .checkLaunch)
+                XCTAssertEqual(actions.detailOrder, [.recover(.checkLaunch), .editDraft])
+                XCTAssertNil(actions.repeatWarning)
+            }
+        }
+        let relay = RelayConnectionMode.cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture")
+        for invalid in [row(nil), row(.unknown("future")), row(.codex, route: .init()),
+                        row(.claude, host: nil), row(.claude, host: " "), row(.claude, launch: ""),
+                        row(.codex, launch: "short"), row(.codex, launch: String(repeating: "Z", count: 32)),
+                        row(.antigravity, on: nil), row(.antigravity, on: relay)] {
+            let actions = PendingDispatchActions(invalid, connection: local, state: state, canEdit: true)
+            XCTAssertNil(actions.recovery)
+            XCTAssertNil(actions.destination)
+            XCTAssertNotEqual(actions.inline, .checkLaunch)
         }
     }
 

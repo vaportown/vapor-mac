@@ -1,0 +1,2 @@
+- If this Mac loses the reply after you start a session from the harness list, choose Check launch to look up the original request without opening another Rex pane. This requires a host that records launches by provider.
+- Choose Reuse prompt… on an Antigravity session to put its prompt and client back in the composer.
