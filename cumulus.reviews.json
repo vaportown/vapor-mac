@@ -1,0 +1,20 @@
+{
+  "browser.shortcut": {
+    "assessment": "supported",
+    "date": "2026-12-12",
+    "evidence": "VaporShortcut.browser, the panel handler, the View menu, the browser journey, and MainWindowKeysTests agree on Command-Shift-B. An isolated MainWindowKeys.intent probe exercised six panes, 32 context combinations, 16 modifier sets, and b, B, r, and p. Only Command-Shift-B selected openBrowser.",
+    "fingerprint": "a1de8b9e37e3f4ffc720eaaebbf20e6c01eb335c8c736a35aee8b726605adcda"
+  },
+  "journeys.replay": {
+    "assessment": "supported",
+    "date": "2026-12-12",
+    "evidence": "The pinned vlint map listed 21 journeys and 119 steps. All 13 walk IDs in AGENTS.md resolve to the documented Mac or iOS runners. Each runner reads VLINT_WALK_DIR. A renderer stub confirmed the Home runner passes that directory for snapshots and sets the state, log, and marks paths inside it.",
+    "fingerprint": "65a503ee968b6c67ebc108b3e21a981ee8cf0aaddd6bf82d7fd92532767c7b78"
+  },
+  "mac.minimum": {
+    "assessment": "supported",
+    "date": "2026-12-12",
+    "evidence": "Package.swift declares .macOS(.v14). scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. The README and agent guide agree.",
+    "fingerprint": "d16bfe1174789ab3128027cc573d1005f4cbd00f320ea73781fb7685c0e7ec8d"
+  }
+}

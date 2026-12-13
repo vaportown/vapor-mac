@@ -1,4 +1,4 @@
-<!-- synced from vaportown/.github STYLE.md sha256:3adcf919cb4e6b950af4db7e6c41b102c927d19004515accf6b7e214a110d5de -->
+<!-- synced from vaportown/.github STYLE.md sha256:1c97cd207063ccaeb3a6c7d7506f99edbd8a6d9d1df51d8e313b533bc2e0541e -->
 
 # Public writing style
 
@@ -213,8 +213,8 @@ Readers trust software that names its boundaries directly; they tune out pages t
 | --- | --- | --- |
 | Suite & core product | `Vapor` | Proper noun. Never write `VaporTown` (CamelCase) in prose, headings, or UI, and never use `Vapor` as a common noun. |
 | macOS app bundle | `Vapor.app` | Use when distinguishing the native macOS application bundle from the CLI or suite; otherwise `Vapor` suffices in UI. |
-| Sibling products | `Vapor Browser`, `Vapor Forum`, `Vapor Music`, `Rex`, `ra` | Preserve exact capitalization (`ra` lowercase in prose unless set in an all-caps catalog; `Rex` capitalized for the native UI kit). |
-| Executables & daemons | `` `vapor` ``, `` `vapord` ``, `` `vapor-browser` ``, `` `ra` `` | Always set CLI binaries, daemons, flags, and config keys in inline `code`. |
+| Sibling products | `Vapor Browser`, `Vapor Forum`, `Vapor Music`, `Rex`, `Cumulus`, `vapor-spec`, `vlint` | Capitalize `Cumulus` and `Rex`. Keep `vapor-spec` and `vlint` lowercase in prose. |
+| Executables & daemons | `` `vapor` ``, `` `vapord` ``, `` `vapor-browser` ``, `` `cumulus` ``, `` `vlint` `` | Always set CLI binaries, daemons, flags, and config keys in inline `code`. |
 | GitHub org & web domain | `vaportown`, `vapor.town` | Use `vaportown` only when naming the GitHub organization (`vaportown/vapor`) and `vapor.town` only when naming the website domain or URL. |
 | Third-party platforms | `macOS`, `Apple silicon`, `WKWebView`, `Keychain`, `Claude Code`, `Codex`, `Antigravity`, `TLA+`, `Lean 4` | Use official vendor casing everywhere (`Apple silicon` uses lowercase `silicon`). |
 
