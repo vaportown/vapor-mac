@@ -83,10 +83,12 @@ jobs:
         uses: vaportown/vapor-spec@4545ec6b1b192fe811a389765d75593b23bbc619 # main 2026-12-08
 
       - name: Install Cumulus
-        uses: vaportown/cumulus@b698067ba6b4e47f7c8be0d29ef7161b4a8dd7c2 # v0.2.0 installer
+        uses: vaportown/cumulus@b884d19e71ff6d456b3a3a2b00d5d14f363adf6c # v0.7.0
 
       - name: Check documentation against the Mac sources and journey runners
-        run: cumulus check --require-reviews --summary
+        run: |
+          cumulus test
+          cumulus check --require-reviews --summary
 
       - name: Check changed paths
         id: check

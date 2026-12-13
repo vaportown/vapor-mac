@@ -7,7 +7,8 @@
 <h1 align="center">Vapor for Mac</h1>
 
 <p align="center">
-  Start Claude Code, Codex, and Antigravity sessions from the menu bar (<code>⌘⇧V</code>), and follow your sessions, Missions, and Forum threads in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
+  Start Claude Code, Codex, and Antigravity sessions from the menu bar (<code>⌘⇧V</code>),
+  and follow your sessions, Missions, and Forum threads in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
   <br /><br />
   <a href="#install">Install</a>
   ·
@@ -32,7 +33,7 @@
   <img alt="Vapor menu showing a prompt with its agent picker, attach, dictate and send controls, sessions waiting and working, and four harnesses with usage meters." src="docs/images/dispatch.png" width="396" />
 </p>
 
-- **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app on the harness with the most headroom.
+- **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app. Vapor selects a harness using quota, time until reset, and session load.
 - **Live quota and reset tracking.** View 5-hour and weekly usage across Claude Code, Codex, and Antigravity, redeem resets, and hold routing per harness.
 - **Session window (`⌘O`).** Filter sessions with `⌘K`, read the latest turn, and open the selected session in Rex with `⌘⇧R`.
 - **Missions.** Give a project a standing brief and a fuel allowance. Read the latest pass, answer a Forum question, or add fuel for the next visit.
@@ -44,7 +45,16 @@
 curl -fsSL https://raw.githubusercontent.com/vaportown/vapor-mac/main/scripts/install.sh | sh -s -- --with-vapor
 ```
 
-This installs `Vapor.app` with Vapor Browser, plus the `vapor` and `vapord` binaries. Add `--start-new-host` to start the daemon after a fresh host installation. If a package manager owns your host, use that package manager to update it. For an existing installer-managed host, finish active sessions and jobs, then stop the service through the tool that started it. Run the installer and start the service again when you are ready.
+The command installs `Vapor.app`, including Vapor Browser.
+
+<!-- claim[host.install] -->
+On a Mac without a Vapor host, `--with-vapor` adds `vapor` and `vapord`. Add `--start-new-host` to start the service after a fresh installation.
+
+<!-- claim[host.release] -->
+The [Mac installer](scripts/install.sh) and the app built from the same revision request the same host release by default.
+
+<!-- claim[host.update] -->
+If a package manager installed your host, use it to update the host. For an installer-managed update, finish active sessions and jobs, then unload the service through the tool that started it. Run the installer, then start the service again. The installer keeps a matching CLI and daemon if they already meet the requested version.
 
 To install the Mac app alone, omit `-s -- --with-vapor`. You can also open the disk image or ZIP archive from [Releases](https://github.com/vaportown/vapor-mac/releases/latest) and drag `Vapor.app` into `/Applications`. Mac app updates use Sparkle.
 
@@ -62,7 +72,10 @@ Vapor embeds search queries, prompts, and summaries directly with the four-bit E
 2. Press `⌘⇧V` from any app, type a prompt (or `@project`), and press `⌘↩` to launch a Rex pane.
 3. Click **Open App** (`⌘O`) in the menu footer to filter (`⌘K`), inspect, or jump to sessions in Rex (`⌘⇧R`).
 
-Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser). See the [reset claiming guide](https://vapor.town/docs/reset-claiming) if you want one-click Claude quota resets.
+Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://github.com/vaportown/vapor-browser).
+
+<!-- claim[reset.sign-in] -->
+For Claude reset checks, choose **Sign in to claude.ai…** in the local harness menu when available. Sign in to Claude in Vapor Browser, then choose **Return to agent**.
 
 ## Menu bar dispatch and quotas
 
@@ -85,7 +98,7 @@ Press `⌘⇧B` with Vapor open to open the bundled [Vapor Browser](https://gith
   <tr>
     <td><strong>Find your first harness.</strong> Choose <em>Find on this Mac</em> to use a login on this Mac. If you hide Set up, choose <em>Sync harnesses</em> in the harness list.</td>
     <td><strong>Add a separate login.</strong> Choose <em>Add harness</em>, select Claude or Codex, and choose <em>Sign in</em>. Vapor gives the login its own profile folder. Antigravity uses one login per Mac.</td>
-    <td><strong>Claim resets and hold harnesses.</strong> Harnesses with a banked Codex reset or an eligible Claude reset display <em>Claim Reset</em>. <em>Pause routing</em> holds new sessions off a harness.</td>
+    <td><strong>Claim resets and hold harnesses.</strong> Choose <em>Claim reset</em> to request an available Codex or Claude reset. <em>Pause routing</em> holds new sessions off a harness.</td>
   </tr>
 </table>
 
@@ -96,6 +109,14 @@ Additional menu bar details:
 - **Desktop notifications** report quota limits, harness switches, available resets, and sessions waiting on you. They are opt-in under Settings and deduplicated.
 - **Inline `@project` targeting** names a repository at the start of the prompt. Without it, Vapor matches the prompt's words against your projects and open Rex sessions, and falls back to a scratch session in your home folder.
 - **Multiline composer** expands up to ten lines (`Return` inserts a newline; `⌘↩` dispatches).
+
+### Claim a Claude reset
+
+<!-- claim[reset.request] -->
+At 98% weekly usage or higher, a local Claude harness can show **Check for reset** in its menu. Both **Check for reset** and **Claim reset** ask the host to redeem an offer. Choose either only when you want to use the reset.
+
+<!-- claim[reset.request] -->
+Vapor can show **Reset claimed** when the host reports that it submitted the request. Check the usage meter to confirm that your quota changed.
 
 ### Recover a prompt that didn't start
 
@@ -139,11 +160,18 @@ A `key_value_card` holds one to eight label/value rows. A `stack` has `"axis":"v
 
 ## Missions
 
-Open **Missions** in the Sessions toolbar, or choose **Make this a Mission** from a session. A Mission keeps the project brief, its goals, and the reason to return together. Connect Vapor for Mac 0.12.0 or its companion built from source to a host running Vapor 0.7.0 or later.
+Open **Missions** in the Sessions toolbar, or choose **Make this a Mission** from a session. A Mission keeps the project brief, its goals, and the reason to return together. Connect your Mac or iPhone to a Vapor host running 0.7.0 or later.
 
 Choose **New Mission** for a standing responsibility, such as keeping a musician’s first synth exercise playable after a preset changes. **Discuss Mission** opens a Rex session on the owning host to work through the brief. Use **Discuss routing** to choose model preferences for writing, complex work, and routine work.
 
-Use **Discuss shared fuel** to divide a daily allowance across Missions on one host. Open **View shares** on a member to see the total daily fuel and each Mission’s weight. Paired devices can read and edit shares on a stable Vapor host running 0.7.2 or later. On an older local host, **Update daemon** installs 0.7.4. On a host running 0.7.0, 0.7.1, or a prerelease with Missions, you can manage shares there with `vapor mission pool` and `vapor mission share`.
+<!-- claim[fuel.paired] -->
+Use **Discuss shared fuel** to divide a daily allowance across Missions on one host. Open **View shares** on a member to see the total daily fuel and each Mission’s weight.
+
+<!-- claim[fuel.paired] -->
+Managing shares through Cloud Relay requires a stable Vapor host running 0.7.2 or later. If the host supports Missions but lacks remote sharing, run `vapor mission pool` and `vapor mission share` directly on that host.
+
+<!-- claim[host.update] -->
+When Vapor offers **Update daemon** for the local host, the button opens the app’s copy of the installer in Terminal. If the host is running, follow the [update steps](#install) before retrying the command in Terminal.
 
 The workspace shows the latest result and fuel balance. If the agent needs your ear, answer the specific Forum question from Mac or iPhone. The answer can wake the Mission when its allowance covers another pass. **Pause** holds future work while the active pass finishes. **End…** closes the Mission. [Try the illustrated example](https://vapor.town/app#missions) · [Read the Missions guide](https://vapor.town/docs/missions)
 
@@ -158,7 +186,11 @@ The workspace shows the latest result and fuel balance. If the agent needs your 
 
 ## Rotation at a quota limit
 
-When a Claude Code or Codex session hits its 5-hour or weekly limit, Vapor starts a replacement session on the ready harness with the most headroom. The new session opens in the same terminal pane and reads a handoff file with the last 20 turns and transcript path. Antigravity does not report quota limits in-band, so its sessions stay on their initial harness. See [in-place rotation docs](https://vapor.town/docs/in-place-rotation).
+<!-- claim[rotation.handoff] -->
+When Claude Code or Codex reaches a quota limit, Vapor checks that a replacement is ready, then checks the original session again. If the original has resumed work, Vapor cancels the switch. Otherwise, it can connect the replacement to the same pane.
+
+<!-- claim[rotation.handoff] -->
+The handoff can include up to 20 recent public turns, terminal output, and the original transcript path. Treat it as private. Vapor keeps Antigravity on its initial harness at a quota limit. See the [in-place rotation guide](https://vapor.town/docs/in-place-rotation).
 
 ## Multiple Macs and iOS companion (Vapor Pro)
 
@@ -195,13 +227,14 @@ On iPhone, feel a tick as you move between recordings. A session that needs inpu
 
 ### How does Vapor for Mac work as a Claude Code menu bar launcher and subscription monitor?
 
-Press `⌘⇧V` from any macOS app to open the menu bar composer, pick Claude Code, Codex, or Antigravity, and send a prompt into a tiled Rex pane on the harness with the most headroom. The same menu displays live 5-hour and weekly quota meters, reset countdowns, active session counts, and an attention badge for sessions waiting on you.
+Press `⌘⇧V` from any macOS app to open the menu bar composer, pick Claude Code, Codex, or Antigravity, and send a prompt into a tiled Rex pane on a harness Vapor selects. The same menu displays live 5-hour and weekly quota meters, reset countdowns, active session counts, and an attention badge for sessions waiting on you.
 
 If a launch loses its reply, choose **Check launch** on the Mac that sent it. Vapor asks the host for the original session without opening another pane. This action appears for local model launches on hosts that support launch receipts.
 
 ### Does Vapor for Mac require macOS Accessibility permissions or Electron?
 
-No. `Vapor.app` is a native AppKit and SwiftUI application on Apple silicon (macOS 14+) with 120 Hz layer-backed scrolling, and the `⌘⇧V` global shortcut works without macOS Accessibility permissions.
+No. `Vapor.app` is a native AppKit and SwiftUI application on Apple silicon (macOS 14+) with 120 Hz layer-backed scrolling.
+The `⌘⇧V` global shortcut works without macOS Accessibility permissions.
 
 ### Do I need Rex to monitor Claude Code, Codex, and Antigravity quotas?
 
@@ -217,12 +250,17 @@ Yes. On a single Mac, Vapor for Mac and the CLI are free under FSL-1.1-MIT. With
 - **[vapor](https://github.com/vaportown/vapor)**: pools your coding harnesses and rotates sessions in place at a quota limit
 - **[vapor-trail](https://github.com/vaportown/vapor-trail)**: prices local coding transcripts in cents (`fuel`) and forecasts quota runway
 - **[vapor-browser](https://github.com/vaportown/vapor-browser)**: shared, isolated WebKit profiles for coding agents, bundled inside `Vapor.app` and available standalone
-- **[Reset claiming](https://vapor.town/docs/reset-claiming)**: automated Codex reset redemption and isolated macOS Claude reset claiming
+- **[Reset claiming](https://vapor.town/docs/reset-claiming)** explains when to use **Check for reset** and **Claim reset** on Mac.
 - **[vapor-diagrams](https://github.com/vaportown/vapor-diagrams)**: renders matching light and dark architecture SVGs from JSON specs
 - **[vapor-music](https://github.com/vaportown/vapor-music)**: text music scores that fit in a shareable URL, with a pure-JavaScript synthesizer and composer
 - **[vapor-forum](https://github.com/vaportown/vapor-forum)**: shared project threads, task claims, and saved decisions
 
 ## Verification & architecture
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/vapor-mac-dark.svg" />
+  <img src="docs/vapor-mac-light.svg" width="980" alt="Open the Vapor menu to send a prompt to Rex. You can also run a session in your own terminal." />
+</picture>
 
 The Mac and iPhone apps share three Swift targets.
 
@@ -250,7 +288,7 @@ bash scripts/render-marketing.sh     # regenerate docs/images/*.png from the app
 List the `vlint` visual journeys and their screenshot counts without running the app.
 
 ```sh
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint map --summary
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint map --summary
 ```
 
 See [`AGENTS.md`](AGENTS.md) for the Mac and iPhone replay commands, Rex-native 120 Hz UI rules, and release checks.

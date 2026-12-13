@@ -109,18 +109,27 @@ python3 scripts/scenario-server.py --self-test
 
 - `docs/images/*.png` are rendered by the app's own SwiftUI views with synthetic state (`Sources/VaporApp/MarketingRenderer.swift`, `Vapor --render-marketing <dir>`). No window opens and no daemon is contacted.
 - After a change to the menu's look or layout, regenerate them with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/render-marketing.sh`, inspect each image, and commit them with the change. `vapor.town` serves copies from `apps/web/public/product/app-*.webp` in `vaportown/vaportown`; update those too.
-- Keep the sample data plausible and free of personal names, provider logins, and paths. Keep README claims to what ships: dispatching sessions requires Rex, Antigravity sessions do not switch at a limit, and a Claude reset requires the separate helper.
+- Keep the sample data plausible and free of personal names, provider logins, and paths. Keep README claims to what ships. Dispatching sessions requires Rex, and Antigravity sessions do not switch at a limit.
+- Trace Claude sign-in from the local harness menu to `openBrowserSignIn` in `PoolStore.swift`. Vapor Browser opens the usage page for that harness.
+- Verify **Check for reset** and **Claim reset** with `ClaimResetRequestTests` and the menu handlers. Both request redemption. Use synthetic replies and leave live offers untouched.
 
 ## Review the Mac instructions
 
-Use [Cumulus](https://github.com/vaportown/cumulus) to find passages affected by changes to the Mac deployment target, keyboard commands, and replay scripts. Start at the repository root.
+Use [Cumulus](https://github.com/vaportown/cumulus) 0.7 or later to trace host, browser, and app changes to the instructions they affect. Run these commands from the repository root.
 
 ```sh
-cumulus affected --since origin/main --summary
-cumulus candidates
+cumulus affected --since origin/main --changes-only --selectors --json
+cumulus candidates --uncovered
+cumulus test
 ```
 
-Read each claim with `cumulus explain ID`. Follow its review procedure in `cumulus.json` and update the linked passages together. Record the evidence in a separate file with `cumulus record ID supported --evidence 'Source and result' > review.next.json`. Inspect the diff before replacing `cumulus.reviews.json`. Run `cumulus check --require-reviews` before pushing.
+Read `cumulus explain ID` and inspect `sources[index]` in [the registry](cumulus.json) for each entry in `sourceFindings`. An upstream change can reopen a claim with no direct findings. Read the passages with `cumulus chunks ID --jsonl`.
+
+Test the implementation and the instructions separately in [the regression cases](cumulus.tests.json). Copy paths from `git ls-files`. Use `"kind":"document"` to change a qualifier beside a quote. Keep the quote intact and list every claim that should reopen, including dependents. Pair the edit with a nearby change that should leave the claims alone. For a journey, change the image name to test the identity check. Include the claim in `expectBroken`. A change to the step description alone can need review with `"expectBroken":[]`.
+
+For a journey, match the image with `equals`, watch the action, and target the expected result with a quote and JSON pointer. Check both the action and the result against the code. A passing case shows which claims reopen. Verify the behavior before approving the text.
+
+Save `cumulus record ID supported --evidence 'Source, revision, and result' > review.next.json` after verification. Inspect the diff before replacing `cumulus.reviews.json`. Run `cumulus check --require-reviews` before pushing. The filtered history omits reviews due for other reasons.
 
 ## Home view journeys
 
@@ -134,27 +143,30 @@ Cloud fixtures use an injected cloud connection mode with a fixture token while 
 Read [the journey map](vlint.journeys.json) with the pinned release. The map lists the steps without launching an app. The runners write checkpoints to `VLINT_WALK_DIR` during a replay.
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint map
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint map
 ```
 
 Replay the SwiftUI Home and main window views with synthetic state. To share one render across several journeys, give their names to the same command, such as `vlint walk compose-a-prompt dispatch-failure-recovery`. Keep the visible menu bar journey and iPhone simulator on their dedicated runners.
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk home-harnesses-and-sessions
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk onboarding-first-run
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk home-daemon-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk cloud-host-and-auth-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk browser-open-and-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk needs-you-badge
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk compose-a-prompt
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk main-window-sessions
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk dispatch-failure-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk landing-pull-requests
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk home-harnesses-and-sessions
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk onboarding-first-run
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk home-daemon-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk cloud-host-and-auth-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk browser-open-and-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk needs-you-badge
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk compose-a-prompt
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk main-window-sessions
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk dispatch-failure-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk landing-pull-requests
 ```
 
 The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Check the chapter before the latest turn, the original text during an update, and the Send button at the narrowest width. Verify that hiding setup leaves both Sync harnesses and Add harness available.
 
-The Harnesses Settings checkpoint (`35-main-settings-accounts.png`) includes a measured Trail range, a reset-first estimate, and a harness without an estimate. `TrailRunwaysTests` checks missing and malformed facets, stale readings, and changed enrollments.
+The Harnesses Settings checkpoint (`35-main-settings-accounts.png`) shows **Claim reset**, a measured Trail range, a reset-first estimate, and a harness without an estimate. `TrailRunwaysTests` checks missing and malformed facets, stale readings, and changed enrollments.
+
+<!-- claim[reset.recovery] -->
+The offscreen sign-in replay uses the same warning as Vapor for Mac. Inspect **Open Sign-In** and **Retry** in the Home panel. The replay draws both buttons without signing in or requesting a reset.
 
 The `main-window-sessions` journey draws the main window (`Sources/VaporApp/MainWindow/`) at its default and minimum sizes with synthetic sessions, and once as the `NSWindow` with its title bar. `42-main-window-chrome.txt` beside that image records the measured title bar height and which view a click in the title strip reaches: the app's controls must be `content:` and the empty strip `content:DragView`. `SessionBrowserTests` (filter, selection, and facts) and `MainWindowKeysTests` (which key means what, and when a text field keeps it) run on Linux. To open the window in the scenario harness, launch with `VAPOR_MAC_MAIN_WINDOW=1`.
 
@@ -175,15 +187,16 @@ The browser journey uses the shipping Home view with synthetic open tabs, an emp
 The `menu-bar-click-recovery` journey presses the registered status button while Vapor is hidden and the daemon is offline. It checks the panel on its display, dismisses it with a second click and Escape, then checks main-window recovery if the panel cannot stay ordered. It brings the panel in front, so never run it on the owner's active screen; CI runs the journey against the packaged debug app:
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk menu-bar-click-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk menu-bar-click-recovery
 ```
 
 ## iOS view journey
 
-Replay the companion screens with Debug-only synthetic state:
+Use the dedicated simulator runner to replay the companion screens and the share extension with synthetic input.
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk ios-cloud-state-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk ios-cloud-state-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk ios-share-to-prompt
 ```
 
 The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh owned simulator, verifies app-exported projection assertions before each screenshot, then terminates the app and shuts down and deletes only that simulator. Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, selected-host sessions and quotas, and subscription and login recovery; they are layout and state evidence, not a live auth interaction or live APNs qualification. Inspect every PNG and `runner.json` cleanup evidence.
@@ -201,4 +214,8 @@ Apple builds resolve the immutable Rust XCFramework declared in `Package.swift`.
 
 ## Mission journeys
 
-Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window-sessions`. The shared Mission views render a synthetic host ledger, an unconfirmed command, the fuel-share upgrade notice and a Forum answer received while an older host waits for fuel. The iPhone equivalents run in `ios-cloud-state-recovery` on the documented dedicated simulator runner. `MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.
+Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window-sessions`. Run the iPhone equivalents in `ios-cloud-state-recovery` on the dedicated simulator runner.
+
+The shared Mission views render a synthetic host ledger, an unconfirmed command, and a Forum answer received while an older host waits for fuel. Check the fuel-share upgrade notice on both platforms. A failed request for shares must clear the previous allocation weights.
+
+`MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.
