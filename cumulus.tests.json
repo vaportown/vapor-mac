@@ -8,6 +8,34 @@
       "expect": ["review.scope"],
       "expectBroken": ["review.scope"]
     },
+    "docs.review-filter": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "cumulus affected --since origin/main --selectors --json",
+      "after": "cumulus affected --since origin/main --changes-only --selectors --json",
+      "expect": ["review.scope"]
+    },
+    "docs.review-candidates": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "cumulus candidates --uncovered",
+      "after": "cumulus candidates",
+      "expect": ["review.scope"]
+    },
+    "docs.review-test": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "\ncumulus test\n",
+      "after": "\ncumulus scan\n",
+      "expect": ["review.scope"]
+    },
+    "docs.review-heading": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "## Review the Mac instructions",
+      "after": "## Review the Mac instructions for this checkout",
+      "expect": []
+    },
     "review.gate": {
       "path": ".github/workflows/ci.yml",
       "before": "cumulus check --require-reviews --summary",
