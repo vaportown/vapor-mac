@@ -20,6 +20,9 @@ struct PendingDispatchDetailView: View {
     @State private var copied: String?
 
     private var tint: Color { QueuedDispatchRow.tint(pending) }
+    private var choices: PendingDispatchActions {
+        PendingDispatchActions(pending, connection: store.connectionMode, state: store.state, canEdit: store.canEditFailedDispatch)
+    }
 
     var body: some View {
         VaporSmoothScrollView {
@@ -113,6 +116,9 @@ struct PendingDispatchDetailView: View {
     /// What Vapor knows beyond the error text, and what to do about it.
     private func knownLine(nowSecs: UInt64) -> String {
         if pending.isFailed && pending.connection == nil { return PendingDispatchCopy.unknownConnection }
+        if pending.isFailed && choices.recovery == nil {
+            return "The original destination is unavailable. Check your sessions before editing this draft."
+        }
         if let launchHelp = pending.launchHelp { return launchHelp }
         switch pending.failureCause {
         case nil:
@@ -121,49 +127,46 @@ struct PendingDispatchDetailView: View {
                 ? "Waiting for \(store.daemonServiceName) to answer. You can leave this panel open or return to your sessions."
                 : "Waiting to reconnect to \(store.daemonServiceName). Your prompt is saved."
         case .timedOut, .interrupted, .unconfirmed:
-            if store.candidateListed(pending) { return PendingDispatchCopy.mayBeListed }
-            return pending.awaitsSession(nowSecs: nowSecs, sessionsListed: store.sessionsCurrent)
-                ? PendingDispatchCopy.mayOpenLate : PendingDispatchCopy.noMatchingSession
+            let observation = store.candidateListed(pending) ? "Review the listed session with this prompt."
+                : pending.awaitsSession(nowSecs: nowSecs, sessionsListed: store.sessionsCurrent)
+                    ? "The session may open late. Check Rex first." : "Vapor found no matching session. Check Rex first."
+            return [observation, choices.repeatWarning].compactMap { $0 }.joined(separator: " ")
         case .unreachable:
             return store.connectionMode.isLocalLoopback
                 ? "Nothing was sent. Check that vapord is running in Settings, then retry."
                 : "Nothing was sent. Check the connection in Settings, then retry."
         case .refused:
-            return "Retry sends the same prompt. Edit returns it to the composer."
+            return "Retry sends the same prompt. Edit draft returns it to the composer."
         }
     }
 
     private var actions: some View {
-        MainFlowLayout(spacing: 8, lineSpacing: 8) {
-            if pending.connection != nil {
-                Button(pending.retryLabel) {
-                    Task { await store.retryDispatch(pending) }
+        let choices = choices
+        let edit = VaporActionLabel(.editDraft, disabledReason: choices.canEdit ? nil : PendingDispatchCopy.editBlocked)
+        return MainFlowLayout(spacing: 8, lineSpacing: 8) {
+            ForEach(choices.detailOrder, id: \.self) { step in
+                switch step {
+                case .recover(let recovery):
+                    recoveryButton(recovery, choices: choices)
+                        .accessibilityIdentifier("vapor.dispatch.pending.detail.retry")
+                case .editDraft:
+                    edit.button {
+                        if store.editFailedDispatch(pending.id) { model.showNewSession(store: store) }
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: edit.variant(primary: choices.primary), compact: true))
+                    .accessibilityIdentifier("vapor.dispatch.pending.detail.edit")
                 }
-                .buttonStyle(VaporActionButtonStyle(variant: pending.recovery == .sendAgain ? .secondary : .inverted, compact: true))
-                .accessibilityHint(pending.recovery == .sendAgain ? "May open a second session" : pending.launchHelp ?? "")
-                .accessibilityIdentifier("vapor.dispatch.pending.detail.retry")
             }
 
-            Button("Edit") {
-                // The row leaves the list as its prompt goes back to the composer.
-                if store.editFailedDispatch(pending.id) { model.showNewSession(store: store) }
-            }
-            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-            .disabled(!store.canEditFailedDispatch)
-            .help(store.canEditFailedDispatch ? "Put this prompt back in the composer" : PendingDispatchCopy.editBlocked)
-            .accessibilityIdentifier("vapor.dispatch.pending.detail.edit")
-
-            Button("Dismiss") {
+            VaporActionLabel(.dismiss, target: "prompt", hint: "Remove this prompt from the list.").button {
                 store.dismissPendingDispatch(pending.id)
                 model.closePending()
             }
             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-            .help("Take this prompt off the list")
             .accessibilityIdentifier("vapor.dispatch.pending.detail.dismiss")
 
-            // A slow or unreachable daemon is the daemon's problem: offer the way to it.
             if pending.connection != nil && pending.failureCause != .refused {
-                Button("Open settings") {
+                VaporActionLabel(.openSettings).button {
                     model.showSettings(.general)
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -176,6 +179,27 @@ struct PendingDispatchDetailView: View {
                 .help("Copy the connection state and recent events, to paste into a report")
                 .accessibilityIdentifier("vapor.dispatch.pending.detail.copyDiagnostics")
             }
+        }
+    }
+
+    @ViewBuilder
+    private func recoveryButton(_ recovery: PendingDispatch.Recovery, choices: PendingDispatchActions) -> some View {
+        let perform: () -> Void = {
+            Task {
+                let current = self.choices
+                guard current.recovery == recovery, current.destination == choices.destination else { return }
+                await store.retryDispatch(pending)
+            }
+        }
+        switch recovery {
+        case .retry:
+            Button(pending.retryLabel, action: perform)
+                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                .accessibilityHint("Send the same prompt to \(choices.destination ?? "the original destination").")
+        case .checkLaunch, .sendAgain:
+            let label = VaporActionLabel(recovery == .checkLaunch ? .checkLaunch : .sendAgain, hint: choices.repeatWarning)
+            label.button(perform: perform)
+                .buttonStyle(VaporActionButtonStyle(variant: label.variant(primary: choices.primary), compact: true))
         }
     }
 
@@ -316,18 +340,9 @@ struct PendingDispatchHeaderView: View {
 
             Spacer(minLength: 8)
 
-            Button {
-                model.closePending()
-            } label: {
-                VaporGlyphIcon(glyph: .close, size: 12)
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .frame(width: 28, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(VaporToolButtonStyle())
-            .help("Close (Esc)")
-            .accessibilityLabel("Close prompt panel")
-            .accessibilityIdentifier("vapor.dispatch.pending.detail.close")
+            VaporActionLabel(.close, at: .compactToolbar, target: "prompt panel", shortcut: VaporShortcut.escape)
+                .toolButton(iconSize: 12) { model.closePending() }
+                .accessibilityIdentifier("vapor.dispatch.pending.detail.close")
         }
     }
 }

@@ -5,6 +5,7 @@ import AppKit
 import Foundation
 import XCTest
 import VaporMacCore
+import VaporUI
 @testable import VaporApp
 
 /// Answers `/v1/dispatch` through the relay with a launching task, or refuses it.
@@ -46,6 +47,66 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
 }
 
 final class QueuedDispatchTests: XCTestCase {
+    // spec[verify ui.action.primary] spec[verify ui.action.check-before-repeat]
+    func testRecoveryOffersOnlyReadOrEditInTheListAndNamesTheDestinationBeforeRepeating() {
+        let local = RelayConnectionMode.local(.defaultLocal)
+        let relay = RelayConnectionMode.cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture")
+        let host = HostSummary(hostId: "mac", name: "Studio", online: true, lastSeenSecs: 1,
+                               projectCount: 0, activeTasks: 0)
+        let state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [host])
+        func row(_ reason: PendingDispatch.FailureCause, launch: String? = nil, host: String? = "mac",
+                 on mode: RelayConnectionMode? = nil) -> PendingDispatch {
+            PendingDispatch(prompt: "Test", composerText: "Test", project: nil, provider: nil, route: .init(),
+                            hostId: host, launchID: launch, connection: mode?.connectionKey,
+                            createdAtSecs: 1, phase: .failed("No reply", reason))
+        }
+        let receipt = row(.unconfirmed, launch: "original", on: local)
+        let check = PendingDispatchActions(receipt, connection: local, state: state, canEdit: true)
+        XCTAssertEqual(check.recovery, .checkLaunch)
+        XCTAssertEqual(check.primary, .checkLaunch)
+        XCTAssertEqual(check.inline, .checkLaunch)
+        XCTAssertEqual(check.detailOrder, [.recover(.checkLaunch), .editDraft])
+        XCTAssertNil(check.repeatWarning)
+        let malformed = PendingDispatch(prompt: "Test", composerText: "Test", project: nil, provider: nil,
+                                        hostId: "mac", launchID: "old", connection: local.connectionKey,
+                                        createdAtSecs: 1, phase: .failed("No reply", .unconfirmed))
+        XCTAssertNil(PendingDispatchActions(malformed, connection: local, state: state, canEdit: true).recovery)
+        let timedOut = row(.timedOut, on: relay)
+        let edit = PendingDispatchActions(timedOut, connection: relay, state: state, canEdit: true)
+        XCTAssertEqual(edit.recovery, .sendAgain)
+        XCTAssertEqual(edit.primary, .editDraft)
+        XCTAssertEqual(edit.inline, .editDraft)
+        XCTAssertEqual(edit.detailOrder, [.editDraft, .recover(.sendAgain)])
+        XCTAssertTrue(edit.destination?.contains(host.name) == true)
+        XCTAssertTrue(edit.repeatWarning?.contains(host.name) == true)
+        XCTAssertTrue(edit.repeatWarning?.contains("second session") == true)
+        XCTAssertTrue(edit.repeatWarning?.contains("fuel") == true)
+        for connection in [ConnectionState.disconnected, .connecting, .reconnecting(attempt: 1, nextRetrySecs: 1),
+                           .connected(hasInitialSnapshot: false)] {
+            let stale = PoolState(connection: connection, hosts: [host])
+            let actions = PendingDispatchActions(timedOut, connection: relay, state: stale, canEdit: true)
+            XCTAssertNil(actions.recovery)
+            XCTAssertNil(actions.repeatWarning)
+            XCTAssertEqual(actions.inline, .editDraft)
+            XCTAssertEqual(actions.detailOrder, [.editDraft])
+        }
+        let restricted = PoolState(connection: state.connection, hosts: [host], subscriptionRequired: true)
+        XCTAssertNil(PendingDispatchActions(timedOut, connection: relay, state: restricted, canEdit: true).recovery)
+        let occupied = PendingDispatchActions(timedOut, connection: relay, state: state, canEdit: false)
+        XCTAssertNil(occupied.primary)
+        XCTAssertEqual(occupied.inline, .details)
+        let refused = PendingDispatchActions(row(.refused, on: local), connection: local, state: state, canEdit: true)
+        XCTAssertEqual(refused.recovery, .retry)
+        XCTAssertEqual(refused.detailOrder, [.editDraft, .recover(.retry)])
+        XCTAssertNotEqual(refused.inline, .sendAgain)
+        for attempt in [row(.timedOut), row(.timedOut, host: nil, on: relay), row(.timedOut, host: "gone", on: relay), receipt] {
+            let actions = PendingDispatchActions(attempt, connection: relay, state: state, canEdit: true)
+            XCTAssertNil(actions.recovery)
+            XCTAssertNil(actions.destination)
+            XCTAssertNotEqual(actions.primary, .checkLaunch)
+        }
+    }
+
     @MainActor
     func testReusingAPromptKeepsThePreviousAttachmentsAndSelectsTheCorrectClient() {
         let (store, session) = makeStore(succeeds: true)

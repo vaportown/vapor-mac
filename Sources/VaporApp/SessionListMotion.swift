@@ -245,9 +245,8 @@ extension View {
 // MARK: - Queued Dispatch Row
 
 /// A prompt on its way: drawn to the same two-line layout as a session row so that, when the
-/// daemon answers, only the mark and the second line change. A failed one says why and
-/// offers recovery actions on hover or selection. A click
-/// selects the row: the panel beside the grid shows the prompt and the reason in full.
+/// daemon answers, only the mark and the second line change. The hover action can
+/// check a launch or recover text. Select the row to review the full attempt.
 struct QueuedDispatchRow: View {
     let pending: PendingDispatch
     let store: PoolStore
@@ -279,7 +278,11 @@ struct QueuedDispatchRow: View {
         pending.recovery == .retry ? VaporTheme.err : VaporTheme.warn
     }
 
-    private var showsActions: Bool { pending.isFailed && (isHovering || isSelected) }
+    private var showsActions: Bool { pending.isFailed && isHovering && !isSelected }
+    private var inlineAction: VaporAction {
+        PendingDispatchActions(pending, connection: store.connectionMode, state: store.state,
+                               canEdit: store.canEditFailedDispatch).inline
+    }
     private var awaits: Bool { store.awaitsSession(pending) }
     private var tint: Color { Self.tint(pending) }
 
@@ -296,17 +299,18 @@ struct QueuedDispatchRow: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    // The buttons take this place while they show, so the title ends
-                    // before them instead of running underneath.
-                    LiveClock(store: store) { now in
-                        Text(DurationFormatter.formatElapsed(since: pending.sentAtSecs, nowSecs: now))
-                            .font(VaporFont.regular(10.5))
-                            .monospacedDigit()
-                            .foregroundStyle(VaporTheme.inkSubtle)
+                    if showsActions {
+                        // Match the overlay at its natural width, including the font fallback.
+                        Text(verbatim: inlineAction.style.label)
+                            .font(VaporFont.regular(11)).padding(.horizontal, 8).fixedSize().hidden()
+                    } else {
+                        LiveClock(store: store) { now in
+                            Text(DurationFormatter.formatElapsed(since: pending.sentAtSecs, nowSecs: now))
+                                .font(VaporFont.regular(10.5))
+                                .monospacedDigit()
+                                .foregroundStyle(VaporTheme.inkSubtle)
+                        }
                     }
-                    .frame(minWidth: showsActions ? actionsWidth : 0, alignment: .trailing)
-                    .opacity(showsActions ? 0 : 1)
-                    .accessibilityHidden(showsActions)
                 }
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     if let provider = pending.route?.choice.provider ?? pending.provider {
@@ -342,7 +346,7 @@ struct QueuedDispatchRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(pending.title), \(stateLabel)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : (onSelect == nil ? [] : .isButton))
-        .accessibilityAction(named: "Show details") { onSelect?() }
+        .accessibilityAction { onSelect?() }
         .accessibilityIdentifier("vapor.dispatch.pending.\(pending.isFailed ? "failed" : "queued")")
     }
 
@@ -350,9 +354,6 @@ struct QueuedDispatchRow: View {
         guard pending.launchID == nil, pending.mayStillStart, pending.failureCause != .unconfirmed else { return pending.stateLabel }
         return awaits ? "No answer yet" : "Launch unconfirmed"
     }
-
-    private var canActInline: Bool { pending.connection != nil && pending.recovery.allowsQuickAction }
-    private var actionsWidth: CGFloat { canActInline ? 3 * 22 + 2 * 3 : 2 * 22 + 3 }
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: isCell ? 8 : 6, style: .continuous)
@@ -370,42 +371,24 @@ struct QueuedDispatchRow: View {
     @ViewBuilder
     private var actions: some View {
         if showsActions {
-            HStack(spacing: 3) {
-                if canActInline {
-                    actionButton(pending.retryLabel, glyph: pending.recovery == .checkLaunch ? .refresh : .send,
-                                 id: "retry", help: pending.launchHelp ?? "Send this prompt again") {
-                        Task { await store.retryDispatch(pending) }
-                    }
-                }
-                actionButton("Edit", glyph: .edit, id: "edit",
-                             disabledHelp: store.canEditFailedDispatch ? nil : PendingDispatchCopy.editBlocked) {
-                    store.editFailedDispatch(pending.id)
-                }
-                actionButton("Dismiss", glyph: .close, id: "dismiss") {
-                    store.dismissPendingDispatch(pending.id)
+            let action = inlineAction
+            VaporActionLabel(action, at: .compactToolbar).button {
+                guard store.visiblePendingDispatches.contains(pending), action == inlineAction else { return }
+                switch action {
+                case .checkLaunch:
+                    Task { await store.retryDispatch(pending) }
+                case .editDraft:
+                    if store.editFailedDispatch(pending.id), isCell { store.openMainWindow(pane: .newSession) }
+                default:
+                    onSelect?()
                 }
             }
+            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            .accessibilityIdentifier("vapor.dispatch.pending.\(action.rawValue)")
             .padding(.top, max(2, verticalPadding - 3.5))
             .padding(.trailing, 7)
             .transition(.opacity)
         }
-    }
-
-    private func actionButton(_ label: String, glyph: VaporGlyph, id: String, help: String? = nil,
-                              disabledHelp: String? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VaporGlyphIcon(glyph: glyph, size: 11.5)
-                .foregroundStyle(VaporTheme.inkMuted)
-                .frame(width: 22, height: 22)
-                .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(VaporTheme.fieldBg))
-                .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .disabled(disabledHelp != nil)
-        .opacity(disabledHelp != nil ? 0.45 : 1)
-        .help(disabledHelp ?? help ?? label)
-        .accessibilityLabel("\(label): \(pending.title)")
-        .accessibilityIdentifier("vapor.dispatch.pending.\(id)")
     }
 
     private var helpText: String {
@@ -430,7 +413,7 @@ struct QueuedDispatchRow: View {
 
 /// Sentences the row and the panel share.
 enum PendingDispatchCopy {
-    static let unknownConnection = "Vapor could not identify the original connection. Check your sessions before using Edit to send a new request."
+    static let unknownConnection = "Vapor could not identify the original connection. Check your sessions, then use Edit draft to recover this prompt."
     static let editBlocked = "Send or clear the prompt you are writing to edit this one"
     static let mayOpenLate = "The session may open late. Check Rex before sending again to avoid a second session."
     static let mayBeListed = "A listed session has this prompt. Review it before sending again to avoid a second session."

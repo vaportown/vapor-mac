@@ -268,8 +268,8 @@ public struct VaporTaskRowContent: View {
                             if showProject, !task.project.isEmpty {
                                 VaporProjectChip(name: task.project, slot: projectSlot)
                             }
-                            if !showProject || task.project.isEmpty || !task.rexSession.hasPrefix("session:") {
-                                Text(rexLocationSubtitle)
+                            if let location = SessionFacts.rowLocation(task, showingProject: showProject) {
+                                Text(verbatim: location)
                                     .font(VaporFont.regular(compact ? 11 : 12))
                                     .foregroundStyle(VaporTheme.inkMuted)
                                     .lineLimit(1)
@@ -321,18 +321,6 @@ public struct VaporTaskRowContent: View {
                 )
             }
         }
-    }
-
-    private var rexLocationSubtitle: String {
-        // A session that Rex named only by its opaque ID (`session:<uuid>`) reads better as its project.
-        if task.rexSession.hasPrefix("session:") {
-            let project = task.project.isEmpty ? (task.cwd as NSString).lastPathComponent : task.project
-            if !project.isEmpty { return project }
-        }
-        if let window = task.rexWindow, !window.isEmpty {
-            return "\(task.rexSession) / \(window)"
-        }
-        return task.rexSession
     }
 
     private var trimmedHeadline: String {

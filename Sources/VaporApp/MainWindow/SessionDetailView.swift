@@ -35,13 +35,13 @@ struct SessionDetailView: View {
                 if !task.needsYou {
                     statusBlock
                 }
-                if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures,
-                                                     local: store.canReadLocalChapters && store.isMainWindowOpen) {
-                    SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs,
-                                        summary: store.summaries.summary(task))
+                let local = store.canReadLocalChapters && store.isMainWindowOpen
+                let summary = local || !store.allowConnections ? store.summaries.summary(task) : nil
+                if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
+                    SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary)
                         .id(scope)
-                } else if let summary = store.summaries.summary(task), summary.hasDigest {
-                    CurrentChapterText(summary: summary)
+                } else if let summary, summary.hasDigest || summary.pendingTurn != nil {
+                    CurrentChapterText(display: SessionChapterDisplay(summary: summary))
                 }
                 let activity = store.state.activity(for: task)
                 if !activity.isEmpty {

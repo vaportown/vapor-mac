@@ -151,6 +151,24 @@ public enum SessionFacts {
             .joined(separator: " / ")
     }
 
+    /// The project chip and the Rex path often start with the same name.
+    /// Keep the distinct window label in a list, and the full path in detail.
+    public static func rowLocation(_ task: TaskRecord, showingProject: Bool) -> String? {
+        guard hasRex(task) else { return nil }
+        let projectShown = showingProject && !task.project.isEmpty
+        if task.rexSession.hasPrefix("session:") {
+            guard !projectShown else { return nil }
+            let name = task.project.isEmpty ? (task.cwd as NSString).lastPathComponent : task.project
+            return name.isEmpty ? nil : name
+        }
+        let session = task.rexSession.trimmingCharacters(in: .whitespacesAndNewlines)
+        let window = task.rexWindow?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if session.isEmpty || (projectShown && session == task.project) {
+            return window.isEmpty ? nil : window
+        }
+        return window.isEmpty ? session : "\(session) / \(window)"
+    }
+
     /// Where the session's terminal runs.
     public static func location(_ task: TaskRecord) -> String {
         guard hasRex(task) else {

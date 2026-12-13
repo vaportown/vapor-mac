@@ -299,14 +299,17 @@ final class CloudRelayAndMultiHostTests: XCTestCase {
         )
         PoolReducer.setTasks(state: &state, tasks: [t1, t2])
         XCTAssertEqual(state.filteredTasks.count, 2)
+        XCTAssertTrue(state.showsSessionHost)
 
         PoolReducer.selectHost(state: &state, hostId: "studio")
+        XCTAssertFalse(state.showsSessionHost)
         XCTAssertEqual(state.filteredTasks.map(\.id), ["t1"])
         XCTAssertEqual(state.hostName(for: "studio"), "Mac Studio")
 
         // Removing selected host from host list resets selectedHostId to nil
         PoolReducer.setHosts(state: &state, hosts: [hosts[2]])
         XCTAssertNil(state.selectedHostId)
+        XCTAssertFalse(state.showsSessionHost)
 
         // 402 subscription gating
         let upgrade = URL(string: "https://vapor.town/pricing?plan=pro")!

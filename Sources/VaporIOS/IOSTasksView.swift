@@ -216,7 +216,7 @@ struct IOSTasksView: View {
             VStack(spacing: 16) {
                 IOSSheetHeader(title: "Stop before archiving", cancelTitle: "Cancel", onCancel: { archive.stop = nil }) { EmptyView() }
                 Text("Stop this session, then archive it after it stops.").font(IOSType.body)
-                Button("Stop session") {
+                VaporActionLabel(.stop, target: "session").button {
                     archive.stop = nil
                     Task { await archive.perform(offer.task, action: .stop, in: store, mode: offer.mode) }
                 }.buttonStyle(.ios(.destructive, fill: true)).padding(.horizontal, IOSMetric.gutter)
@@ -525,10 +525,12 @@ struct IOSTasksView: View {
         }
         var defaults = [VaporMenuItem(id: "session.open", title: "Open session") { choose("session.open") }]
         if !task.prompt.isEmpty {
-            defaults.append(VaporMenuItem(id: "session.copy_prompt", title: "Copy prompt") { choose("session.copy_prompt") })
+            let copy = VaporActionLabel(.copy, target: "prompt")
+            defaults.append(VaporMenuItem(id: "session.copy_prompt", title: copy.name) { choose("session.copy_prompt") })
         }
         if store.canControlArchive {
-            defaults.append(VaporMenuItem(id: "session.archive", title: "Archive session") {
+            let label = VaporActionLabel(.archive, target: "session")
+            defaults.append(VaporMenuItem(id: "session.archive", title: label.name) {
                 guard let current = target.record(in: visibleTasks, mode: store.client.mode), current.hasSameArchiveBinding(as: task) else { return }
                 archiveAfterMenu = (current, store.client.mode)
                 rowMenu = nil
@@ -572,7 +574,7 @@ struct IOSTasksView: View {
             VaporTaskRowContent(
                 task: task,
                 nowSecs: store.nowSecs,
-                hostName: store.state.hostName(for: task.hostId),
+                hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
                 showProject: true, projectSlot: projectSlot(task.project),
                 onAction: { perform($0, task: task) }
             )
@@ -698,10 +700,11 @@ private struct IOSNewTaskSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: onClose) {
-                Button("Send", action: dispatch)
-                    .buttonStyle(.ios(.primary))
+                let send = sendAction
+                let primary = VaporAction.primary([(.send, send.isEnabled)])
+                send.button(perform: dispatch)
+                    .buttonStyle(.ios(primary == .send ? .primary : .secondary))
                     .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(!canDispatch)
             }
             GeometryReader { geometry in
                 VaporSmoothScrollView {
@@ -738,7 +741,7 @@ private struct IOSNewTaskSheet: View {
                                 .accessibilityIdentifier("vapor.prompt.expand")
                         }
                         IOSPromptEditor(selection: selection, draft: store.currentDraft,
-                                        beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, canDispatch: canDispatch,
+                                        beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, sendAction: sendAction,
                                         voiceAvailable: modelAvailable && recording.mode != .handsFree && finishingTake == nil,
                                         onVoice: holdMicrophone, onDispatch: dispatch)
                             .id(ObjectIdentifier(store.currentDraft))
@@ -789,7 +792,7 @@ private struct IOSNewTaskSheet: View {
                             .buttonStyle(.ios(.secondary))
                     }
                     if !store.currentDraft.hasUnfinishedSpeech, store.currentDraft.hasClearedDraft {
-                        Button("Recover previous draft") { store.currentDraft.recoverClearedDraft() }
+                        VaporActionLabel(.restoreDraft).button { store.currentDraft.recoverClearedDraft() }
                             .buttonStyle(.ios(.secondary))
                     }
                     if store.currentDraft.storageUnavailable { Text("Draft recovery is unavailable on this device. Copy your prompt before leaving.").font(IOSType.meta) }
@@ -797,9 +800,7 @@ private struct IOSNewTaskSheet: View {
                     if store.state.subscriptionRequired {
                         IOSAccessBanner()
                     } else if !hasOnlineDestination {
-                        Text(store.state.hosts.contains(where: \.online)
-                             ? "Choose an online Mac before sending."
-                             : "Open Vapor on your Mac before sending.")
+                        Text(verbatim: destinationHelp)
                             .font(IOSType.meta)
                             .foregroundStyle(VaporTheme.inkMuted)
                     }
@@ -961,10 +962,26 @@ private struct IOSNewTaskSheet: View {
     private var hasOnlineDestination: Bool {
         CompanionListPlaceholder.hasOnlineMac(state: store.state, selectedHostId: destination)
     }
-    private var canDispatch: Bool {
-        hasOnlineDestination && !sending && !attachmentLoading && !menus.isMenuOpen && !voiceBusy && !store.currentDraft.hasUnfinishedSpeech
-            && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.isBusy
-            && (!needsReview || destination != nil)
+    private var destinationHelp: String {
+        if store.state.subscriptionRequired { return "Restore access before sending." }
+        guard store.state.hasInitialSnapshot else { return "Wait for Vapor to reconnect to your Mac." }
+        return store.state.hosts.contains(where: \.online)
+            ? "Choose an online Mac before sending." : "Open Vapor on your Mac before sending."
+    }
+    private var sendDisabledReason: String? {
+        guard hasOnlineDestination else { return destinationHelp }
+        if sending || store.isBusy { return "Wait for the current request to finish." }
+        if attachmentLoading { return "Wait for the attachment to load." }
+        if menus.isMenuOpen { return "Close the menu before sending." }
+        if voiceBusy || store.currentDraft.hasUnfinishedSpeech { return "Finish dictation to send this prompt." }
+        if store.currentDraft.hasMarkedText { return "Finish editing the current word." }
+        guard !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return "Write a prompt." }
+        if needsReview, destination == nil { return "Choose a Mac to review what you’ll share." }
+        return nil
+    }
+    private var canDispatch: Bool { sendDisabledReason == nil }
+    private var sendAction: VaporActionLabel {
+        .sendPrompt(disabledReason: sendDisabledReason, hint: needsReview ? "Review what you’ll share before sending." : nil)
     }
 
     private func dispatch() {
@@ -1283,9 +1300,9 @@ private struct IOSTaskDetailSheet: View {
                     })
                     VStack(spacing: 10) {
                         Button("Make this a Mission", action: onMission).buttonStyle(.ios(.secondary, fill: true))
-                        Button("Archive session", action: onArchive)
-                        .buttonStyle(.ios(.destructive, fill: true))
-                        .disabled(archiveBusy)
+                        VaporActionLabel(.archive, target: "session").button(perform: onArchive)
+                            .buttonStyle(.ios(.secondary, fill: true))
+                            .disabled(archiveBusy)
                     }
                 }
                 .padding(IOSMetric.gutter)

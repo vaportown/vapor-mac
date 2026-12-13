@@ -31,9 +31,11 @@ public enum CompanionListPlaceholder: Equatable, Sendable {
         self = list == .sessions ? .emptySessions : .emptyPool
     }
 
-    /// A manually selected Mac is never interchangeable with another online Mac.
+    /// Restored hosts can say online while the relay reconnects. A
+    /// different online Mac cannot stand in for the one the person chose.
     public static func hasOnlineMac(state: PoolState, selectedHostId: String?) -> Bool {
-        !state.subscriptionRequired && state.hosts.contains {
+        guard case .connected(true) = state.connection, !state.subscriptionRequired else { return false }
+        return state.hosts.contains {
             $0.online && (selectedHostId == nil || selectedHostId == $0.hostId)
         }
     }

@@ -145,13 +145,8 @@ struct IOSIconButton: View {
 struct IOSBackButton: View {
     let action: () -> Void
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 3) {
-                Image(systemName: "chevron.backward").accessibilityHidden(true)
-                Text("Back")
-            }
-        }
-        .buttonStyle(.ios(.ghost))
+        VaporActionLabel(.back).button(perform: action)
+            .buttonStyle(.ios(.ghost))
     }
 }
 
@@ -376,7 +371,7 @@ struct IOSListPlaceholder: View {
             VaporStatusCard(title: "Connecting to your Macs", message: "Waiting for the latest list from Cloud Relay.")
         case .disconnected:
             VaporStatusCard(title: "Connection lost", message: "Check your network and try again.") {
-                Button("Try again") { store.reconnect() }.buttonStyle(.ios(.primary))
+                VaporActionLabel(.reconnect).button { store.reconnect() }.buttonStyle(.ios(.primary))
             }
         case .unpaired:
             VaporStatusCard(title: CompanionStorePolicy.noMacsTitle, message: CompanionStorePolicy.noMacsMessage)
@@ -389,7 +384,7 @@ struct IOSListPlaceholder: View {
                 if canSwitch && store.state.hosts.count == 1 {
                     Button("Show all Macs") { store.selectHost(nil) }.buttonStyle(.ios(.primary))
                 } else if !canSwitch {
-                    Button("Refresh") { store.refreshAll() }.buttonStyle(.ios(.primary))
+                    VaporActionLabel(.refresh).button { store.refreshAll() }.buttonStyle(.ios(.secondary))
                 }
             }
             .accessibilityIdentifier("ios.macs.offline")

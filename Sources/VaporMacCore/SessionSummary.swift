@@ -94,7 +94,7 @@ public struct SessionSummary: Sendable, Equatable {
         let chapter: SessionChapters.Chapter
         let latest: SessionChapters.Turn
         let pendingFrom: Int?
-        let pendingTurn: SessionChapters.PendingTurn?
+        var pendingTurn: SessionChapters.PendingTurn?
         enum CodingKeys: String, CodingKey {
             case taskID = "task_id", sessionID = "session_id", source, chapter, latest = "latest_turn"
             case pendingFrom = "pending_from", pendingTurn = "pending_turn"
@@ -103,7 +103,7 @@ public struct SessionSummary: Sendable, Equatable {
 
     public let hostID: String
     public let selection: SessionSummaryRequest.Selection
-    fileprivate let row: Row
+    fileprivate var row: Row
     public var taskID: String { row.taskID }
     public var sessionID: String? { row.sessionID }
     public var hasDigest: Bool { row.source == .summaries }
@@ -112,23 +112,41 @@ public struct SessionSummary: Sendable, Equatable {
     public var pendingTurn: SessionChapters.PendingTurn? { row.pendingTurn }
     public var pendingFrom: Int? { row.pendingFrom }
 
+    /// A confirmed title and latest turn can outlive a short-lived preview.
+    public func withoutPreview() -> Self {
+        var result = self
+        result.row.pendingTurn = nil
+        return result
+    }
+
     public func matches(_ task: TaskRecord) -> Bool {
         SessionSummaryRequest.Selection(task, host: hostID) == selection
     }
 
-    /// The same turn number can belong to a different exchange or switch from
-    /// indexed activity to a digest. A detail read must follow that change.
-    public struct Head: Hashable, Sendable {
-        fileprivate let source: SessionChapters.Source
-        fileprivate let latestTurn: Int
-        fileprivate let latestExchange: String
-        fileprivate let pendingFrom: Int?
-        fileprivate let pendingExchange: String?
+    /// A correction or redaction can preserve every ID. Compare the full
+    /// in-memory value without adding any text or digest to a request.
+    public struct Head: Equatable, Sendable {
+        fileprivate let summary: SessionSummary
     }
 
-    public var head: Head {
-        Head(source: row.source, latestTurn: latest.turn, latestExchange: latest.exchangeID,
-             pendingFrom: pendingFrom, pendingExchange: pendingTurn?.exchangeID)
+    public var head: Head { Head(summary: self) }
+}
+
+/// spec[impl session.summary.generated+2] spec[impl summary.pending.original]
+/// A missing or superseded history page leaves the current batch available.
+/// Indexed activity can include a visible original before the first summary.
+public struct SessionChapterDisplay: Sendable {
+    public let history: SessionChapters?
+    public let chapter: SessionChapters.Chapter?
+    public let latest: SessionChapters.Turn?
+    public let preview: SessionChapters.PendingTurn?
+
+    public init(summary: SessionSummary?, history: SessionChapters? = nil, displayedHead: SessionSummary.Head? = nil) {
+        self.history = displayedHead == summary?.head ? history : nil
+        let fallback = self.history == nil && summary?.hasDigest == true ? summary : nil
+        chapter = fallback?.chapter
+        latest = fallback?.latest
+        preview = summary?.pendingTurn
     }
 }
 

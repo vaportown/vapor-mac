@@ -211,8 +211,8 @@ final class MainWindowModel {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             let matched = Set(SessionBrowser.ordered(visibleGroups(store)).map(\.hostIdentity))
-            open = SessionGrid.filter(open, query: query, matched: matched) { store.summaries.summary($0)?.chapter.title }
-            ended = SessionGrid.filter(ended, query: query, matched: matched) { store.summaries.summary($0)?.chapter.title }
+            open = SessionGrid.filter(open, query: query, matched: matched) { store.summaries.chapterTitle($0) }
+            ended = SessionGrid.filter(ended, query: query, matched: matched) { store.summaries.chapterTitle($0) }
         }
         return SessionGrid.arrange(open: open, ended: ended, lookup: store.marks.lookup, archived: showsArchive)
     }

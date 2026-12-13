@@ -731,12 +731,12 @@
         },
         {
           "action": "Click the timed-out cell.",
-          "expect": "The selected cell offers Edit and Dismiss. The panel shows the full error with Copy error and warns about a second session before Send again. Settings and diagnostics are available.",
+          "expect": "The selected cell leaves the actions to the panel. Edit draft comes first and is prominent. The warning beside Send again names this Mac and explains that another session can spend more fuel. The panel also offers Copy error, Dismiss, Open settings, and Copy diagnostics.",
           "image": "86-dispatch-no-answer-panel.png"
         },
         {
           "action": "Click the refused cell.",
-          "expect": "The panel shows the reason and explains the difference between Retry and Edit. Retry, Edit, and Dismiss are available.",
+          "expect": "The panel gives the reason and offers Edit draft, Retry, and Dismiss. Retry sends the original prompt.",
           "image": "87-dispatch-refused-panel.png"
         },
         {
@@ -761,7 +761,7 @@
         },
         {
           "action": "Open a recovered prompt whose original connection is unknown.",
-          "expect": "The panel offers Edit and Dismiss. The person can recover the prompt without sending it on a different connection.",
+          "expect": "The panel offers Edit draft and Dismiss. The person can recover the prompt without sending it on a different connection.",
           "image": "99-dispatch-unknown-connection.png"
         },
         {
@@ -786,6 +786,10 @@
       ],
       "sources": [
         "Sources/VaporMacCore/PendingDispatch.swift",
+        "Sources/VaporUI/VaporActionLabel.swift",
+        "Sources/VaporApp/PendingDispatchActions.swift",
+        "Tests/VaporAppTests/VaporActionLabelTests.swift",
+        "Tests/VaporAppTests/QueuedDispatchTests.swift",
         "Sources/VaporMacCore/PendingDispatchFile.swift",
         "Sources/VaporMacCore/PaneSplit.swift",
         "Sources/VaporMacCore/VaporClient.swift",
@@ -891,7 +895,7 @@
         },
         {
           "action": "Focus the empty prompt on an iPhone.",
-          "expect": "The keyboard offers Esc, Undo, Redo, vertical caret movement, Voice, and Send. Send stays disabled until the prompt contains text.",
+          "expect": "The keyboard offers Esc, Undo, Redo, vertical caret movement, Voice, and Send. Both Send controls stay disabled on the empty prompt. VoiceOver names the action and explains that the prompt needs text.",
           "image": "09-ios-composer-keyboard.png"
         },
         {

@@ -13,7 +13,7 @@ struct IOSPromptEditor: UIViewRepresentable {
     let draft: CurrentPromptDraft
     private var text: String { draft.body.text }
     var beforeReplacingDraft: () -> Void = {}
-    let canDispatch: Bool
+    let sendAction: VaporActionLabel
     let voiceAvailable: Bool
     let onVoice: (Bool) -> Void
     let onDispatch: () -> Void
@@ -141,7 +141,10 @@ struct IOSPromptEditor: UIViewRepresentable {
         @objc func dismissKeyboard() { editor?.resignFirstResponder() }
         @objc func up() { move(.up) }
         @objc func down() { move(.down) }
-        @objc func send() { if parent.canDispatch { parent.onDispatch() } }
+        @objc func send() {
+            guard parent.sendAction.isEnabled, editor?.markedTextRange == nil else { return }
+            parent.onDispatch()
+        }
         @objc func beginVoice() { if parent.voiceAvailable { parent.onVoice(true) } }
         @objc func endVoice() { parent.onVoice(false) }
 
@@ -167,7 +170,7 @@ struct IOSPromptEditor: UIViewRepresentable {
                 (UIButton(type: .system), "↑", "Move up one line", #selector(up)),
                 (UIButton(type: .system), "↓", "Move down one line", #selector(down)),
                 (voice, "Voice", "Hold to dictate", #selector(beginVoice)),
-                (dispatch, VaporShortcut.dispatch.symbols, "Send prompt", #selector(send)),
+                (dispatch, parent.sendAction.action.style.label, parent.sendAction.name, #selector(send)),
             ] {
                 if title == "Undo" || title == "Redo" {
                     button.setImage(UIImage(systemName: title == "Undo" ? "arrow.uturn.backward" : "arrow.uturn.forward"), for: .normal)
@@ -240,7 +243,8 @@ struct IOSPromptEditor: UIViewRepresentable {
 
     func updateUIView(_ editor: UITextView, context: Context) {
         context.coordinator.parent = self
-        context.coordinator.dispatch.isEnabled = canDispatch
+        context.coordinator.dispatch.isEnabled = sendAction.isEnabled
+        context.coordinator.dispatch.accessibilityHint = sendAction.hint
         context.coordinator.voice.isEnabled = voiceAvailable
         context.coordinator.updateText(in: editor)
         context.coordinator.shimmer.update(draft.transcriptChange, in: editor)

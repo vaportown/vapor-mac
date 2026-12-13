@@ -15,8 +15,15 @@ struct IOSPoolView: View {
         VStack(spacing: 0) {
             IOSHeader("Pool") {
                 if canProbe {
-                    IOSIconButton(glyph: .refresh, label: "Refresh quotas") { Task { await store.probeNow() } }
-                        .disabled(store.isBusy)
+                    let refresh = VaporActionLabel(.refresh, at: .compactToolbar, target: "quotas",
+                                                   disabledReason: store.isBusy ? "Wait for the current request to finish." : nil)
+                    if let glyph = refresh.glyph {
+                        IOSIconButton(glyph: glyph, label: refresh.name) { Task { await store.probeNow() } }
+                            .disabled(!refresh.isEnabled)
+                            .accessibilityHint(refresh.hint)
+                    } else {
+                        refresh.button { Task { await store.probeNow() } }.buttonStyle(.ios(.ghost))
+                    }
                 }
             }
             VStack(spacing: 0) {

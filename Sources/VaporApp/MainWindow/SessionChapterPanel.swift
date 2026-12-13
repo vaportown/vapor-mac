@@ -18,7 +18,7 @@ struct SessionChapterPanel: View {
     @State private var unavailable = false
     @State private var retry = 0
 
-    private struct ReadKey: Hashable {
+    private struct ReadKey: Equatable {
         let request: SessionChapterRequest
         let updatedAt: UInt64
         let retry: Int
@@ -39,8 +39,11 @@ struct SessionChapterPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let result, displayedHead == summary?.head {
-                SessionChapterList(result: result, expanded: $expanded, preview: summary?.pendingTurn, refresh: { retry += 1 })
+            let display = SessionChapterDisplay(summary: summary, history: result, displayedHead: displayedHead)
+            if let history = display.history {
+                SessionChapterList(result: history, expanded: $expanded, preview: display.preview, refresh: { retry += 1 })
+            } else if display.chapter != nil || display.preview != nil {
+                CurrentChapterText(display: display)
             }
             if failed || unavailable {
                 Text(failed ? "Couldn’t load chapter history." : "Chapter history is unavailable for this session.")
@@ -183,16 +186,18 @@ struct SessionChapterList: View {
 /// A host may serve one chapter per visible session without serving the
 /// complete history. Keep the same chapter and latest-turn order in both cases.
 struct CurrentChapterText: View {
-    let summary: SessionSummary
+    let display: SessionChapterDisplay
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Current chapter")
-                .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-            Text(verbatim: summary.chapter.summary)
-                .font(VaporFont.regular(13)).textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-            TurnText(turn: summary.latest, label: "Latest turn")
-            if let pending = summary.pendingTurn { OriginalTurn(turn: pending) }
+            if let chapter = display.chapter, let latest = display.latest {
+                Text("Current chapter")
+                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                Text(verbatim: chapter.summary)
+                    .font(VaporFont.regular(13)).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                TurnText(turn: latest, label: "Latest turn")
+            }
+            if let pending = display.preview { OriginalTurn(turn: pending) }
         }
         .privacySensitive()
     }

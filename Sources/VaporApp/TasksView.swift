@@ -25,7 +25,7 @@ struct TasksView: View {
 
     /// Rows name their Mac only when there is more than one to tell apart.
     private var showHostBadges: Bool {
-        store.state.hosts.count > 1 && store.state.selectedHostId == nil
+        store.state.showsSessionHost
     }
 
     var body: some View {
@@ -244,11 +244,12 @@ struct TaskRowView: View {
                 )
             }
             if !task.prompt.isEmpty {
+                let copy = VaporActionLabel(.copy, at: .distinguishNeighbors, target: "prompt")
                 items.append(
                     VaporMenuItem(
                         id: "copy.\(task.id)",
-                        title: "Copy prompt",
-                        glyph: .copy,
+                        title: copy.name,
+                        glyph: copy.glyph,
                         action: {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(task.prompt, forType: .string)
@@ -257,11 +258,12 @@ struct TaskRowView: View {
                 )
             }
             if !store.marks.isArchived(task) {
+                let archive = VaporActionLabel(.archive, at: .distinguishNeighbors)
                 items.append(
                     VaporMenuItem(
                         id: "archive.\(task.id)",
-                        title: "Archive",
-                        glyph: .archive,
+                        title: archive.name,
+                        glyph: archive.glyph,
                         isDividerBefore: true,
                         action: { store.archive(task) }
                     )
@@ -301,9 +303,9 @@ struct TaskRowView: View {
 
     private var dismissHelp: String {
         switch TaskRowControl.control(for: task) {
-        case .stop: return "Stop"
+        case .stop: return VaporAction.stop.style.label
         case .close: return "Close in Rex"
-        case nil: return "Archive"
+        case nil: return VaporAction.archive.style.label
         }
     }
 

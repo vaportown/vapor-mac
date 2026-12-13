@@ -66,6 +66,13 @@ final class SessionBrowserTests: XCTestCase {
         XCTAssertNil(SessionFacts.rexPath(row(session: "  ", block: "\n")))
         XCTAssertEqual(SessionFacts.rexPath(row(block: "pane")), "review / pane")
         XCTAssertEqual(SessionFacts.rexPath(row(session: "sample", block: "pane")), "sample / review / pane")
+        XCTAssertNil(SessionFacts.rowLocation(row(), showingProject: true))
+        XCTAssertNil(SessionFacts.rowLocation(task("bare"), showingProject: true))
+        XCTAssertNil(SessionFacts.rowLocation(task("opaque", rexSession: "session:opaque"), showingProject: true))
+        XCTAssertEqual(SessionFacts.rowLocation(row(session: "sample"), showingProject: true), "review")
+        XCTAssertEqual(SessionFacts.rowLocation(row(session: "sample"), showingProject: false), "sample / review")
+        XCTAssertEqual(SessionFacts.rowLocation(row(session: "build"), showingProject: true), "build / review")
+        XCTAssertEqual(SessionFacts.rowLocation(task("opaque", rexSession: "session:opaque"), showingProject: false), "acme-api")
     }
 
     func testRepeatedTaskIDsOnTwoHostsKeepTheirOwnSelectionAndProjection() {

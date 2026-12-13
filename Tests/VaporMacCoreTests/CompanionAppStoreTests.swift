@@ -27,6 +27,20 @@ final class CompanionAppStoreTests: XCTestCase {
         }
     }
 
+    // spec[verify ui.empty.next-action]
+    func testCachedOnlineFlagCannotAuthorizeSendingOrRefreshingQuotas() {
+        let online = HostSummary(hostId: "studio", name: "Studio", online: true, lastSeenSecs: 1,
+                                 projectCount: 0, activeTasks: 0)
+        var state = PoolState(hosts: [online])
+        for connection in [ConnectionState.disconnected, .connecting, .reconnecting(attempt: 1, nextRetrySecs: 4),
+                           .connected(hasInitialSnapshot: false), .connected(hasInitialSnapshot: true), .disconnected] {
+            state.connection = connection
+            let ready = connection == .connected(hasInitialSnapshot: true)
+            XCTAssertEqual(CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: online.hostId), ready)
+            XCTAssertEqual(CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: nil), ready)
+        }
+    }
+
     func testEmptySessionsAndPoolReflectTheSelectedMacAndArchivedWork() {
         let offline = HostSummary(hostId: "studio", name: "Studio", online: false, lastSeenSecs: 1,
                                   projectCount: 1, activeTasks: 0)

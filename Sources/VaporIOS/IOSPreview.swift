@@ -67,9 +67,12 @@ enum IOSPreview {
         guard let editor = focusedEditor, editor.isFirstResponder,
               let row = editor.inputAccessoryView as? UIStackView, row.window != nil else { return false }
         let tools = row.arrangedSubviews.compactMap { $0 as? UIButton }
+        guard tools.count == 7 else { return false }
         let labels = tools.compactMap(\.accessibilityLabel)
         return labels == ["Hide keyboard", "Undo edit", "Redo edit", "Move up one line", "Move down one line", "Hold to dictate", "Send prompt"]
             && tools[5].isEnabled && !tools[6].isEnabled
+            && tools[6].title(for: .normal) == VaporAction.send.style.label
+            && tools[6].accessibilityHint == "Write a prompt."
     }
 
     static let now: UInt64 = 1_765_000_600
@@ -89,7 +92,7 @@ enum IOSPreview {
         }
         store.cloudToken = "fixture-only"
         store.billing = CloudBillingStatus(email: "dev@example.test", plan: "pro", active: true)
-        let question = scenario == .tasks || scenario == .sessionDetail
+        let question = scenario == .tasks || scenario == .pool || scenario == .sessionDetail
         store.state = PoolState(
             connection: .connected(hasInitialSnapshot: true),
             accounts: [account(host: "studio"), account(host: "laptop")],
@@ -202,8 +205,10 @@ enum IOSPreview {
         case .tasks, .sessionRowActions, .sessionArchive:
             valid = store.isSignedIn && store.billing?.isPro == true && store.state.hosts.count == 2
                 && store.state.filteredTasks.count == 2 && store.state.filteredTasks.allSatisfy { $0.hostId == "studio" }
+                && (scenario != .tasks || store.state.filteredTasks.filter(\.needsYou).map(\.id) == ["studio-review"])
         case .pool:
             valid = store.isSignedIn && store.selectedTab == .pool && store.state.accounts.count == 2
+                && store.state.filteredTasks.filter(\.needsYou).map(\.id) == ["studio-review"]
                 && store.state.filteredAccounts.count == 1 && store.state.filteredAccounts.first?.hostId == "studio"
         case .subscriptionExpired:
             valid = store.isSignedIn && store.state.subscriptionRequired && store.state.accounts.isEmpty

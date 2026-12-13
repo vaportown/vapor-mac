@@ -90,6 +90,77 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertNil(cache.refresh)
     }
 
+    // spec[verify session.grid.activity]
+    func testCorrectingATypoFindsOnlyTitlesAdmittedInThisGrid() async throws {
+        let row = task("build", session: "native")
+        let other = task("other")
+        let grid = UUID()
+        let menu = UUID()
+        var reads = 0
+        var withdrawn = false
+        let cache = SessionSummaryCache(read: { request in
+            reads += 1
+            if withdrawn { return Data(#"{"host_id":"studio","sessions":[]}"#.utf8) }
+            return try self.data(request)
+        }, wait: { _ in })
+        func show(_ visible: Set<String>, searching: Bool, archived: Bool = false) async {
+            cache.setVisible(visible, in: grid, grid: .init(archived: archived, filtering: searching))
+            cache.update(local: true, features: features, tasks: [row, other])
+            await cache.refresh?.value
+        }
+        cache.setVisible([other.id], in: menu)
+        await show([row.id], searching: false)
+        XCTAssertNotNil(cache.summary(row))
+        cache.setVisible([], in: menu)
+        await show([], searching: true)
+        XCTAssertNil(cache.summary(row), "A filtered row does not need the turn or chapter body")
+        XCTAssertNil(cache.chapterTitle(other))
+        XCTAssertEqual(cache.chapterTitle(row), "Check build build")
+        XCTAssertNil(cache.chapterTitle(task("build", session: "rebound")))
+        await show([], searching: true)
+        XCTAssertEqual(reads, 2, "Revalidate once on entering search, not on each keystroke")
+        await show([row.id], searching: true)
+        XCTAssertNotNil(cache.summary(row))
+        withdrawn = true
+        await show([], searching: true)
+        XCTAssertNil(cache.chapterTitle(row))
+        withdrawn = false
+        await show([], searching: true)
+        XCTAssertNil(cache.chapterTitle(row), "A withdrawn result must not return while hidden")
+        await show([row.id], searching: false)
+        await show([], searching: true, archived: true)
+        XCTAssertNil(cache.chapterTitle(row))
+    }
+
+    func testTitleSearchIsBoundedAndEndsOnDetachDisconnectOrHostChange() async {
+        let tasks = (0...SessionSummaryRequest.limit).map { task("row\($0)") }
+        let grid = UUID()
+        let other = DaemonFeatures(version: "fixture", features: ["history-session-summaries-v1"], host: "other")
+        let cache = SessionSummaryCache(read: { try self.data($0) }, wait: { _ in })
+        func update(_ visible: Set<String>, filtering: Bool) async {
+            cache.setVisible(visible, in: grid, grid: .init(archived: false, filtering: filtering))
+            cache.update(local: true, features: features, tasks: tasks)
+            await cache.refresh?.value
+        }
+        for change in 0...3 {
+            await update(Set(tasks.map(\.hostIdentity)), filtering: false)
+            await update([], filtering: true)
+            XCTAssertEqual(tasks.compactMap(cache.chapterTitle).count, SessionSummaryRequest.limit)
+            XCTAssertTrue(tasks.compactMap(cache.summary).isEmpty)
+            switch change {
+            case 0:
+                cache.setVisible([], in: grid)
+                cache.update(local: true, features: features, tasks: tasks)
+            case 1: cache.update(local: false, features: features, tasks: tasks)
+            case 2: cache.update(local: true, features: other, tasks: tasks)
+            default: await update([], filtering: false)
+            }
+            XCTAssertTrue(tasks.compactMap(cache.chapterTitle).isEmpty)
+            cache.update(local: true, features: features, tasks: tasks)
+            XCTAssertNil(cache.refresh)
+        }
+    }
+
     func testAnUnsupportedLegacyIdentifierOnlySkipsItsOwnRow() async {
         var requests: [SessionSummaryRequest] = []
         let cache = SessionSummaryCache(read: { request in
@@ -204,6 +275,80 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
 
     // spec[verify summary.pending.original]
+    // spec[verify summary.pending.original]
+    func testAReplyAfterThePreviewDeadlineKeepsOnlyThePublishedPair() async {
+        let row = task("build")
+        var clock = ContinuousClock.now
+        var reads = 0
+        var inspect: (() -> Void)?
+        let cache = SessionSummaryCache(read: { request in
+            reads += 1
+            if reads == 1 { clock = clock.advanced(by: .seconds(4)) }
+            else { inspect?() }
+            return try self.data(request, pending: reads == 1, preview: reads == 1)
+        }, wait: { _ in }, now: { clock })
+        inspect = { [weak cache] in
+            XCTAssertNil(cache?.summary(row)?.pendingTurn)
+            XCTAssertEqual(cache?.summary(row)?.latest.turn, 3)
+        }
+        cache.setVisible([row.id], in: UUID())
+        cache.update(local: true, features: features, tasks: [row])
+        await cache.refresh?.value
+        XCTAssertEqual(reads, 2)
+        XCTAssertNil(cache.expiry)
+        XCTAssertNil(cache.summary(row)?.pendingTurn)
+        XCTAssertEqual(cache.summary(row)?.latest.turn, 3)
+        XCTAssertEqual(cache.chapterTitle(row), "Check build build")
+    }
+
+    func testAStalledReadCannotKeepAnOriginalAliveOrRestoreIt() async {
+        let row = task("build")
+        var clock = ContinuousClock.now
+        var reads = 0
+        var inspect: (() async -> Void)?
+        let cache = SessionSummaryCache(read: { request in
+            reads += 1
+            if reads == 2 { await inspect?() }
+            return try self.data(request, pending: reads < 3, preview: reads < 3)
+        }, wait: { _ in }, now: { clock }, sleepUntil: { deadline in clock = deadline })
+        inspect = { [weak cache] in
+            await cache?.expiry?.value
+            XCTAssertNil(cache?.summary(row)?.pendingTurn)
+            XCTAssertEqual(cache?.summary(row)?.latest.turn, 3)
+            clock = clock.advanced(by: .seconds(5))
+        }
+        cache.setVisible([row.id], in: UUID())
+        cache.update(local: true, features: features, tasks: [row])
+        await cache.refresh?.value
+        XCTAssertEqual(reads, 3)
+        XCTAssertNil(cache.expiry)
+        XCTAssertNil(cache.summary(row)?.pendingTurn)
+        XCTAssertEqual(cache.summary(row)?.latest.turn, 3)
+    }
+
+    func testExpiredOriginalIsHiddenEvenBeforeTheTimerCanRun() async {
+        let row = task("build")
+        var clock = ContinuousClock.now
+        var inspect: (() -> Void)?
+        var reads = 0
+        let cache = SessionSummaryCache(read: { request in
+            reads += 1
+            if reads == 2 { inspect?() }
+            return try self.data(request, pending: reads == 1, preview: reads == 1)
+        }, wait: { _ in }, now: { clock })
+        inspect = { [weak cache] in
+            XCTAssertNotNil(cache?.summary(row)?.pendingTurn)
+            clock = clock.advanced(by: .seconds(4))
+            XCTAssertNil(cache?.summary(row)?.pendingTurn)
+            XCTAssertEqual(cache?.summary(row)?.latest.turn, 3)
+        }
+        cache.setVisible([row.id], in: UUID())
+        cache.update(local: true, features: features, tasks: [row])
+        await cache.refresh?.value
+        XCTAssertEqual(reads, 2)
+        XCTAssertNil(cache.expiry)
+    }
+
     func testOnlyAnActiveOriginalRefreshesAndPreviewLifetimeIsBounded() async {
         let row = task("build")
         for completes in [true, false] {
@@ -216,9 +361,9 @@ final class SessionSummaryCacheTests: XCTestCase {
             cache.setVisible([row.id], in: UUID())
             cache.update(local: true, features: features, tasks: [row])
             await cache.refresh?.value
-            XCTAssertEqual(count, completes ? 2 : 6)
+            XCTAssertEqual(count, completes ? 2 : 16)
             XCTAssertNil(cache.summary(row)?.pendingTurn)
-            if completes { XCTAssertEqual(cache.summary(row)?.latest.turn, 3) }
+            XCTAssertEqual(cache.summary(row)?.latest.turn, 3, "Expiring a preview must preserve the confirmed pair")
         }
     }
 }

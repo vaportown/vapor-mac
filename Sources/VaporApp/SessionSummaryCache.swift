@@ -6,14 +6,47 @@ import Observation
 import VaporMacCore
 
 /// One reader shared by the grid, the menu, and the selected session. Only the
-/// currently visible rows are eligible. No summaries or original turns are saved.
+/// visible rows can hold a chapter body. A grid search can also use the titles
+/// of up to one batch of previously visible rows until the filter closes.
 @MainActor @Observable
 final class SessionSummaryCache {
     typealias Read = (SessionSummaryRequest) async throws -> Data
     typealias Wait = (Duration) async throws -> Void
+    typealias Instant = ContinuousClock.Instant
+    private static let lifetime: Duration = .seconds(4)
+    private static let maxReads = 16
+
+    struct Grid: Equatable {
+        let archived: Bool
+        let filtering: Bool
+    }
+
+    private struct Surface {
+        let visible: Set<String>
+        let grid: Grid?
+        let candidates: Set<String>
+    }
+
+    private struct Title: Equatable {
+        let host: String
+        let selection: SessionSummaryRequest.Selection
+        let text: String?
+
+        init(_ row: SessionSummary) {
+            host = row.hostID
+            selection = row.selection
+            text = row.chapter.title
+        }
+
+        func matches(_ task: TaskRecord) -> Bool {
+            SessionSummaryRequest.Selection(task, host: host) == selection
+        }
+    }
 
     private struct Plan: Equatable {
         let requests: [SessionSummaryRequest]
+        let visible: Set<String>
+        let filtering: Bool
         let revisions: [String: Revision]
 
         struct Revision: Equatable {
@@ -22,16 +55,26 @@ final class SessionSummaryCache {
         }
     }
 
-    @ObservationIgnored private var surfaces: [UUID: Set<String>] = [:]
+    @ObservationIgnored private var surfaces: [UUID: Surface] = [:]
     @ObservationIgnored private var plan: Plan?
     @ObservationIgnored private(set) var refresh: Task<Void, Never>?
     @ObservationIgnored private let read: Read
     @ObservationIgnored private let wait: Wait
+    @ObservationIgnored private let now: () -> Instant
+    @ObservationIgnored private let sleepUntil: (Instant) async throws -> Void
+    @ObservationIgnored private var deadlines: [String: Instant] = [:]
+    @ObservationIgnored private(set) var expiry: Task<Void, Never>?
     private var rows: [String: SessionSummary] = [:]
+    private var titles: [String: Title] = [:]
 
-    init(read: @escaping Read = SessionSummaryCache.readBatch, wait: @escaping Wait = { try await Task.sleep(for: $0) }) {
+    init(read: @escaping Read = SessionSummaryCache.readBatch,
+         wait: @escaping Wait = { try await Task.sleep(for: $0) },
+         now: @escaping () -> Instant = { .now },
+         sleepUntil: @escaping (Instant) async throws -> Void = { try await Task.sleep(until: $0, clock: .continuous) }) {
         self.read = read
         self.wait = wait
+        self.now = now
+        self.sleepUntil = sleepUntil
     }
 
     private static func readBatch(_ request: SessionSummaryRequest) async throws -> Data {
@@ -41,11 +84,50 @@ final class SessionSummaryCache {
 
     func summary(_ task: TaskRecord) -> SessionSummary? {
         guard let row = rows[task.id], row.matches(task) else { return nil }
+        // The main actor may have been busy when the expiry timer fired.
+        if let deadline = deadlines[task.id], now() >= deadline { return row.withoutPreview() }
         return row
     }
 
-    func setVisible(_ ids: Set<String>, in surface: UUID) {
-        surfaces[surface] = ids.isEmpty ? nil : ids
+    /// Expiration must not wait for the next helper reply. One timer covers
+    /// every visible batch. It captures neither the original nor the response.
+    private func scheduleExpiry() {
+        expiry?.cancel()
+        expiry = nil
+        guard let next = deadlines.values.min() else { return }
+        expiry = Task { [weak self, sleepUntil] in
+            do { try await sleepUntil(next) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            self.expire(through: self.now())
+            self.scheduleExpiry()
+        }
+    }
+
+    private func expire(through cutoff: Instant? = nil) {
+        guard !deadlines.isEmpty else { return }
+        var updated = rows
+        for (id, deadline) in deadlines where cutoff.map({ deadline <= $0 }) ?? true {
+            deadlines[id] = nil
+            updated[id] = updated[id]?.withoutPreview()
+        }
+        if updated != rows { rows = updated }
+    }
+
+    func chapterTitle(_ task: TaskRecord) -> String? {
+        guard let title = titles[task.id], title.matches(task) else { return nil }
+        return title.text
+    }
+
+    func setVisible(_ ids: Set<String>, in surface: UUID, grid: Grid? = nil) {
+        var candidates: Set<String> = []
+        if let grid, grid.filtering, let previous = surfaces[surface], previous.grid?.archived == grid.archived {
+            candidates = previous.candidates
+            let room = SessionSummaryRequest.limit - candidates.count
+            if room > 0 {
+                candidates.formUnion(previous.visible.subtracting(candidates).sorted().prefix(room))
+            }
+        }
+        surfaces[surface] = ids.isEmpty && candidates.isEmpty ? nil : Surface(visible: ids, grid: grid, candidates: candidates)
     }
 
     func update(store: PoolStore, force: Bool = false) {
@@ -57,11 +139,17 @@ final class SessionSummaryCache {
     /// Recheck on connection, visibility, or session changes. Ordinary clock and
     /// usage updates do not schedule work. Retry only an authorized live preview.
     func update(local: Bool, features: DaemonFeatures?, tasks: [TaskRecord], force: Bool = false) {
-        let visible = Set(surfaces.values.joined())
+        let visible = Set(surfaces.values.flatMap(\.visible))
+        let candidates = Set(surfaces.values.flatMap(\.candidates))
         let next: Plan? = {
-            guard local, !visible.isEmpty, let features, let host = features.host else { return nil }
-            let selected = tasks.filter {
-                visible.contains($0.hostIdentity) && SessionSummaryRequest.Selection($0, host: host) != nil
+            guard local, let features, let host = features.host else { return nil }
+            let selected = tasks.filter { task in
+                if visible.contains(task.hostIdentity) {
+                    return SessionSummaryRequest.Selection(task, host: host) != nil
+                }
+                // A reference cannot grant access to a new host, wrapper, or conversation.
+                guard candidates.contains(task.hostIdentity), let title = titles[task.id] else { return false }
+                return title.host == host && title.text != nil && title.matches(task)
             }
             guard !selected.isEmpty, Set(selected.map(\.id)).count == selected.count else { return nil }
             let limit = SessionSummaryRequest.limit
@@ -77,29 +165,43 @@ final class SessionSummaryCache {
                 let time = task.state == .working ? task.updatedAtSecs / 20 : task.updatedAtSecs
                 return (task.id, Plan.Revision(state: task.state, updated: time))
             }
-            return Plan(requests: requests, revisions: Dictionary(uniqueKeysWithValues: revisions))
+            let onScreen = Set(selected.lazy.filter { visible.contains($0.hostIdentity) }.map(\.id))
+            return Plan(requests: requests, visible: onScreen, filtering: !candidates.isEmpty,
+                        revisions: Dictionary(uniqueKeysWithValues: revisions))
         }()
         guard force || next != plan else { return }
         refresh?.cancel()
         refresh = nil
+        expiry?.cancel()
+        expiry = nil
+        expire()
         plan = next
-        guard let next else { rows = [:]; return }
+        guard let next else {
+            if !rows.isEmpty { rows = [:] }
+            if !titles.isEmpty { titles = [:] }
+            return
+        }
 
         // A new native conversation under the same wrapper also loses the old
         // text immediately. The cancelled task stays cancelled across A -> B -> A.
-        let retained = rows.filter { _, row in
+        let retained = titles.filter { _, title in
             next.requests.contains { request in
-                request.hostID == row.hostID && request.tasks.contains(row.selection)
+                request.hostID == title.host && request.tasks.contains(title.selection)
             }
         }
-        if retained != rows { rows = retained }
-        refresh = Task { [weak self, read, wait] in
+        if retained != titles { titles = retained }
+        let shown = rows.filter { next.visible.contains($0.key) && retained[$0.key] != nil }
+        if shown != rows { rows = shown }
+        refresh = Task { [weak self, read, wait, now] in
             var batch = next.requests
-            for delay in [Duration.milliseconds(140), .seconds(2), .seconds(3), .seconds(5), .seconds(8), .seconds(12)] {
-                do { try await wait(delay) } catch { return }
+            for attempt in 0..<Self.maxReads {
+                do { try await wait(attempt == 0 ? .milliseconds(140) : .seconds(2)) } catch { return }
                 var pending: [SessionSummaryRequest] = []
                 for request in batch {
                     guard !Task.isCancelled, self?.plan == next else { return }
+                    // Start the clock at issue time. A slow response cannot
+                    // renew permission for a preview the host has withdrawn.
+                    let deadline = now().advanced(by: Self.lifetime)
                     let loaded: [SessionSummary]
                     do {
                         loaded = try request.read(await read(request))
@@ -109,10 +211,29 @@ final class SessionSummaryCache {
                     }
                     guard let self, !Task.isCancelled, self.plan == next else { return }
                     var updated = self.rows
-                    for selection in request.tasks { updated[selection.taskID] = nil }
-                    for row in loaded { updated[row.taskID] = row }
+                    var admitted = self.titles
+                    for selection in request.tasks {
+                        updated[selection.taskID] = nil
+                        admitted[selection.taskID] = nil
+                        self.deadlines[selection.taskID] = nil
+                    }
+                    let timely = now() < deadline
+                    var awaitPublication = false
+                    for row in loaded {
+                        admitted[row.taskID] = Title(row)
+                        guard next.visible.contains(row.taskID) else { continue }
+                        updated[row.taskID] = timely ? row : row.withoutPreview()
+                        if row.pendingTurn != nil {
+                            // A late reply may signal work in progress. Keep
+                            // following it without displaying an expired original.
+                            awaitPublication = true
+                            if timely { self.deadlines[row.taskID] = deadline }
+                        }
+                    }
+                    if admitted != self.titles { self.titles = admitted }
                     if updated != self.rows { self.rows = updated }
-                    if loaded.contains(where: { $0.pendingTurn != nil }) { pending.append(request) }
+                    self.scheduleExpiry()
+                    if awaitPublication { pending.append(request) }
                 }
                 if pending.isEmpty { return }
                 batch = pending
@@ -120,13 +241,15 @@ final class SessionSummaryCache {
             // A preview is permission to display original text during a read,
             // never to cache the original indefinitely if the helper stalls.
             guard let self, !Task.isCancelled, self.plan == next else { return }
-            self.rows = self.rows.filter { $0.value.pendingTurn == nil }
+            self.expire()
+            self.scheduleExpiry()
         }
     }
 
     func installFixture(_ values: [SessionSummary], store: PoolStore) {
         guard !store.allowConnections else { return }
         rows = Dictionary(uniqueKeysWithValues: values.map { ($0.taskID, $0) })
+        titles = rows.mapValues(Title.init)
     }
 }
 

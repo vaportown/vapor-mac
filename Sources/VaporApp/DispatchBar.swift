@@ -42,7 +42,7 @@ struct DispatchBar: View {
                     .help("Put the last submitted prompt back in the editor.")
             }
             if Self.canRecoverDraft(store), store.currentDraft.hasClearedDraft {
-                Button("Recover previous draft") { store.currentDraft.recoverClearedDraft() }
+                VaporActionLabel(.restoreDraft).button { store.currentDraft.recoverClearedDraft() }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary))
             }
             if store.currentDraft.storageUnavailable {
@@ -62,9 +62,18 @@ struct DispatchBar: View {
 
     /// True when the draft can be sent now.
     static func canDispatch(_ store: PoolStore) -> Bool {
-        store.isConnected && !store.isBusy && store.speechInsertion == nil && !store.currentDraft.hasUnfinishedSpeech
-            && !store.currentDraft.hasMarkedText
-            && ComposerPrompt.canSubmit(text: store.dispatchPrompt, attachments: store.composerAttachments)
+        sendDisabledReason(store) == nil
+    }
+
+    static func sendDisabledReason(_ store: PoolStore) -> String? {
+        guard store.isConnected else { return "Connect to a Mac to send this prompt." }
+        if store.isBusy { return "Wait for the current request to finish." }
+        if store.speechInsertion != nil || store.currentDraft.hasUnfinishedSpeech { return "Finish dictation to send this prompt." }
+        if store.currentDraft.hasMarkedText { return "Finish editing the current word." }
+        guard ComposerPrompt.canSubmit(text: store.dispatchPrompt, attachments: store.composerAttachments) else {
+            return "Write a prompt or attach a file."
+        }
+        return nil
     }
 
     private var isConnected: Bool { store.isConnected }
@@ -231,20 +240,10 @@ struct DispatchBar: View {
             .help(expandedHeight == nil ? "Expand prompt" : "Collapse prompt")
             .accessibilityIdentifier("vapor.prompt.expand")
 
-            Button {
-                chooseAttachments()
-            } label: {
-                VaporGlyphIcon(glyph: .paperclip, size: 14)
-            }
-            .buttonStyle(VaporToolButtonStyle(side: Self.controlHeight))
-            .disabled(!isConnected || !attachmentsReachTheAgent || store.isChoosingFiles)
-            .help(
-                attachmentsReachTheAgent
-                    ? "Attach files or images (or paste, or drop them on the prompt)"
-                    : Self.remoteAttachmentNotice
-            )
-            .accessibilityLabel("Attach files")
-            .accessibilityIdentifier("vapor.dispatch.attach")
+            VaporActionLabel(.attach, at: .compactToolbar, hint: "Choose files, paste, or drop them on the prompt.",
+                             disabledReason: attachmentDisabledReason)
+                .toolButton(side: Self.controlHeight, iconSize: 14, perform: chooseAttachments)
+                .accessibilityIdentifier("vapor.dispatch.attach")
         }
         .fixedSize()
     }
@@ -262,13 +261,11 @@ struct DispatchBar: View {
     }
 
     private var sendButton: some View {
-        Button("Send", action: submitDispatch)
-            .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+        let send = VaporActionLabel.sendPrompt(disabledReason: Self.sendDisabledReason(store))
+        let primary = VaporAction.primary([(.send, send.isEnabled)])
+        return send.button(perform: submitDispatch)
+            .buttonStyle(VaporActionButtonStyle(variant: send.variant(primary: primary)))
             .fixedSize()
-            .disabled(!canDispatch)
-            .help(VaporShortcut.dispatch.labelling("Send prompt"))
-            .accessibilityLabel("Send prompt")
-            .accessibilityHint("Send with \(VaporShortcut.dispatch.spoken)")
             .accessibilityIdentifier("vapor.dispatch.send")
             .padding(.leading, 2)
     }
@@ -302,6 +299,12 @@ struct DispatchBar: View {
     /// machine cannot open them.
     private var attachmentsReachTheAgent: Bool {
         store.connectionMode.isLocalLoopback
+    }
+
+    private var attachmentDisabledReason: String? {
+        guard attachmentsReachTheAgent else { return Self.remoteAttachmentNotice }
+        guard isConnected else { return "Reconnect to attach files." }
+        return store.isChoosingFiles ? "Finish choosing files." : nil
     }
 
     private static let remoteAttachmentNotice =

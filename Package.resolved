@@ -1,5 +1,5 @@
 {
-  "originHash" : "37eb1aaade350e15cb8a950c4f8a34370cc489e37920c5ad71e1769f05edaa33",
+  "originHash" : "baf5d6e07628b56d349e0953f1e5de6a8b618433de137ee7d147b3dfc1701dec",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -121,8 +121,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vaportown/vapor-ui",
       "state" : {
-        "revision" : "94cf37f34d9f8bcad5a685d3a9fc822272bb6a11",
-        "version" : "0.1.10"
+        "revision" : "9a70efce39986bcab23cd2156fcd33cf61f2929e",
+        "version" : "0.1.11"
       }
     },
     {

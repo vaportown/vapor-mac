@@ -133,22 +133,22 @@ Cloud fixtures use an injected cloud connection mode with a fixture token while 
 Read [the journey map](vlint.journeys.json) with the pinned release. The map lists the steps without launching an app. The runners write checkpoints to `VLINT_WALK_DIR` during a replay.
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint map
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint map
 ```
 
-Replay the shipping SwiftUI Home and main-window views with synthetic state and inspect every checkpoint:
+Replay the SwiftUI Home and main window views with synthetic state. To share one render across several journeys, give their names to the same command, such as `vlint walk compose-a-prompt dispatch-failure-recovery`. Keep the visible menu bar journey and iPhone simulator on their dedicated runners.
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk home-harnesses-and-sessions
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk onboarding-first-run
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk home-daemon-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk cloud-host-and-auth-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk browser-open-and-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk needs-you-badge
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk compose-a-prompt
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk main-window-sessions
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk dispatch-failure-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk landing-pull-requests
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk home-harnesses-and-sessions
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk onboarding-first-run
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk home-daemon-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk cloud-host-and-auth-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk browser-open-and-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk needs-you-badge
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk compose-a-prompt
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk main-window-sessions
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk dispatch-failure-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk landing-pull-requests
 ```
 
 The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Check the chapter before the latest turn, the original text during an update, and the Send button at the narrowest width. Verify that hiding setup leaves both Sync harnesses and Add harness available.
@@ -157,7 +157,7 @@ The Harnesses Settings checkpoint (`35-main-settings-accounts.png`) includes a m
 
 The `main-window-sessions` journey draws the main window (`Sources/VaporApp/MainWindow/`) at its default and minimum sizes with synthetic sessions, and once as the `NSWindow` with its title bar. `42-main-window-chrome.txt` beside that image records the measured title bar height and which view a click in the title strip reaches: the app's controls must be `content:` and the empty strip `content:DragView`. `SessionBrowserTests` (filter, selection, and facts) and `MainWindowKeysTests` (which key means what, and when a text field keeps it) run on Linux. To open the window in the scenario harness, launch with `VAPOR_MAC_MAIN_WINDOW=1`.
 
-The `dispatch-failure-recovery` journey draws a prompt that `vapord` is slow to take, one it never answered, one Rex refused, the panel that explains each, a prompt kept across a relaunch, one whose 15 minutes for a late session have passed, two that cannot be told apart from one listed session, and the divider dragged to another width (`Sources/VaporApp/SnapshotRenderer+Dispatch.swift`). It is offscreen like `main-window-sessions`, so run it directly. A timed-out request is an unknown outcome, and a row is a prompt the person sent, so `PendingDispatchLedger` never removes one on a guess that could be wrong. Three things remove a row: Dismiss, the daemon's reply naming its session, and an adoption with one reading only: one unanswered row and one unclaimed session fit each other, on the same connection, with the same prompt and project, the session absent from the row's `known_sessions`, the session list loaded, no request with that prompt and project in flight, no earlier unanswered attempt (dismissed or sent again) that could own the session, and the Mac not in doubt (the row names it, the connection is local, or the relay lists exactly one; zero is not one). A queued row is shown as a matching session for display only, and a timeout puts it back. When the match is in doubt the row stays, reads `a listed session may be this one`, and can be dismissed. After 15 minutes with the session list loaded (`PoolStore.sessionsCurrent`) and no such session, the row says no session opened. A refused row hides the daemon's failed copy of it from its own 15 minutes only, and Dismiss or a retry that opens a session shows that copy again. `PendingDispatchTests`, `PendingDispatchSequenceTests` (240 seeded interleavings of send, reply, session listed, timeout, retry, dismiss, and a list reload, checked against a model that knows what the daemon did with each send), `PendingDispatchFileTests`, `TransportFailureTests`, and `PaneSplitTests` run on Linux and stay off the disk and the clock, for the `core_test_ms` budget. `VaporAppTests` (`DispatchTimeoutTests`, `PendingDispatchStoreTests`, `CloudExpiryTests`, `SessionGridAppTests`) runs the timeout, the relaunch, the unreadable file and unreadable rows, a connection switched mid-request, the slow-daemon note, the relay's 401, and the arrow keys over prompt cells against a mock `URLSession`. Hover, the drag, and the resize cursor need a live run.
+The `dispatch-failure-recovery` journey draws a prompt that `vapord` is slow to take, one it never answered, one Rex refused, the panel that explains each, a prompt kept across a relaunch, one whose 15 minutes for a late session have passed, two that cannot be told apart from one listed session, and the divider dragged to another width (`Sources/VaporApp/SnapshotRenderer+Dispatch.swift`). It is offscreen like `main-window-sessions`, so run it directly. A timed-out request is an unknown outcome, and a row is a prompt the person sent, so `PendingDispatchLedger` never removes one on a guess that could be wrong. Three things remove a row: Dismiss, the daemon's reply naming its session, and an adoption with one reading only: one unanswered row and one unclaimed session fit each other, on the same connection, with the same prompt and project, the session absent from the row's `known_sessions`, the session list loaded, no request with that prompt and project in flight, no earlier unanswered attempt (dismissed or sent again) that could own the session, and the Mac not in doubt (the row names it, the connection is local, or the relay lists exactly one; zero is not one). A queued row is shown as a matching session for display only, and a timeout puts it back. When the match is in doubt the row stays, reads `a listed session may be this one`, and can be dismissed. After 15 minutes with the session list loaded (`PoolStore.sessionsCurrent`) and no such session, the row says Launch unconfirmed. Check launch reads the saved receipt when available. Edit draft comes before any action that sends another prompt, and the panel names the destination and warns about duplicate fuel use beside Send again. A refused row hides the daemon's failed copy of it from its own 15 minutes only, and Dismiss or a retry that opens a session shows that copy again. `PendingDispatchTests`, `PendingDispatchSequenceTests` (240 seeded interleavings of send, reply, session listed, timeout, retry, dismiss, and a list reload, checked against a model that knows what the daemon did with each send), `PendingDispatchFileTests`, `TransportFailureTests`, and `PaneSplitTests` run on Linux and stay off the disk and the clock, for the `core_test_ms` budget. `VaporAppTests` (`DispatchTimeoutTests`, `PendingDispatchStoreTests`, `CloudExpiryTests`, `SessionGridAppTests`) runs the timeout, the relaunch, the unreadable file and unreadable rows, a connection switched mid-request, the slow-daemon note, the relay's 401, and the arrow keys over prompt cells against a mock `URLSession`. Hover, the drag, and the resize cursor need a live run.
 
 `scripts/smoke-main-window.sh` opens the shipping window against the scenario server for a few seconds, has the app draw itself (title bar and window buttons included) to `main-window.png`, checks the facts it wrote beside it (visible, key, regular activation policy, app menu, connected, and sessions listed), and quits. On its own it sends no clicks or keys. It needs no Accessibility grant, though it puts a window on screen, so never run it on the owner's active screen; run it in CI instead:
 
@@ -174,7 +174,7 @@ The browser journey uses the shipping Home view with synthetic open tabs, an emp
 The `menu-bar-click-recovery` journey presses the registered status button while Vapor is hidden and the daemon is offline. It checks the panel on its display, dismisses it with a second click and Escape, then checks main-window recovery if the panel cannot stay ordered. It brings the panel in front, so never run it on the owner's active screen; CI runs the journey against the packaged debug app:
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk menu-bar-click-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk menu-bar-click-recovery
 ```
 
 ## iOS view journey
@@ -182,7 +182,7 @@ bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vapor
 Replay the companion screens with Debug-only synthetic state:
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk ios-cloud-state-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint walk ios-cloud-state-recovery
 ```
 
 The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh owned simulator, verifies app-exported projection assertions before each screenshot, then terminates the app and shuts down and deletes only that simulator. Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, selected-host sessions and quotas, and subscription and login recovery; they are layout and state evidence, not a live auth interaction or live APNs qualification. Inspect every PNG and `runner.json` cleanup evidence.

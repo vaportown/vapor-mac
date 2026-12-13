@@ -8,8 +8,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Pinned vlint 0.8.0 listed 21 journeys and 142 steps. All 13 documented walk commands matched the map and their Mac or iOS runners. Each script reads VLINT_WALK_DIR. A fresh offscreen Home replay wrote all 108 distinct images for its 112 steps under that directory.",
-    "fingerprint": "65a503ee968b6c67ebc108b3e21a981ee8cf0aaddd6bf82d7fd92532767c7b78"
+    "evidence": "Pinned vlint 0.9.0 mapped 21 journeys and 142 steps. All 13 documented walks matched their VLINT_WALK_DIR runners. One offscreen replay covered 112 steps and 108 distinct captures for 18 Mac goals. The visible menu bar and iPhone journeys use separate runners.",
+    "fingerprint": "5971223b5dcba299a23823ae2d68745546199c05e87d872b13fcb7cfc1e72284"
   },
   "mac.minimum": {
     "assessment": "supported",

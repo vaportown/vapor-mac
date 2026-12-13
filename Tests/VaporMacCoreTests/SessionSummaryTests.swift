@@ -84,6 +84,72 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertNotEqual(try head(newer), original)
     }
 
+    // spec[verify session.summary.one]
+    func testChapterReadFollowsCorrectionsAndWithdrawalsWithUnchangedExchangeIDs() throws {
+        let query = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
+        func head(_ value: [String: Any]) throws -> SessionSummary.Head {
+            try XCTUnwrap(query.read(response([value])).first?.head)
+        }
+        let original = try head(row)
+        XCTAssertEqual(try head(row), original)
+        for (field, key, value) in [
+            ("chapter", "title", "Corrected title"),
+            ("chapter", "summary", "Corrected chapter."),
+            ("latest_turn", "summary", "Redacted turn."),
+            ("pending_turn", "request", "Revised request"),
+            ("pending_turn", "response", "")
+        ] {
+            var changed = row
+            var object = try XCTUnwrap(row[field] as? [String: Any])
+            object[key] = value
+            changed[field] = object
+            XCTAssertNotEqual(try head(changed), original, "\(field).\(key)")
+        }
+        var withdrawn = row
+        withdrawn["pending_turn"] = nil
+        XCTAssertNotEqual(try head(withdrawn), original)
+        XCTAssertNil(try query.read(response([])).first?.head)
+    }
+
+    // spec[verify session.summary.one] spec[verify summary.pending.original]
+    func testChapterReaderKeepsTheAuthorizedBatchWhenHistoryIsMissingOrStale() throws {
+        let query = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
+        let summary = try XCTUnwrap(query.read(response([row])).first)
+        let unavailable = SessionChapterDisplay(summary: summary, history: nil, displayedHead: summary.head)
+        XCTAssertNil(unavailable.history)
+        XCTAssertEqual(unavailable.chapter, summary.chapter)
+        XCTAssertEqual(unavailable.latest, summary.latest)
+        XCTAssertEqual(unavailable.preview, summary.pendingTurn)
+
+        var indexed = row
+        indexed["source"] = "indexed_activity"
+        let first = try XCTUnwrap(query.read(response([indexed])).first)
+        let batchOnly = SessionChapterDisplay(summary: first)
+        XCTAssertNil(batchOnly.chapter)
+        XCTAssertNil(batchOnly.latest)
+        XCTAssertEqual(batchOnly.preview, summary.pendingTurn)
+
+        let request = try XCTUnwrap(SessionChapterRequest(task: task(), features: features, local: true))
+        var response = row
+        response["state"] = "ready"
+        response["host_id"] = "studio"
+        response["trail_session_id"] = "trail"
+        let current = try XCTUnwrap(row["chapter"] as? [String: Any])
+        response["chapters"] = [["first_turn": 1, "last_turn": 1, "summary": "First turn."], current]
+        let page = try XCTUnwrap(request.read(JSONSerialization.data(withJSONObject: response)))
+        let loaded = SessionChapterDisplay(summary: summary, history: page, displayedHead: summary.head)
+        XCTAssertNotNil(loaded.history)
+        XCTAssertNil(loaded.chapter)
+        XCTAssertNil(loaded.latest)
+        let changed = SessionChapterDisplay(summary: first, history: page, displayedHead: summary.head)
+        XCTAssertNil(changed.history)
+        XCTAssertNil(changed.chapter)
+        XCTAssertEqual(changed.preview, first.pendingTurn)
+        let withdrawn = SessionChapterDisplay(summary: nil, history: page, displayedHead: summary.head)
+        XCTAssertNil(withdrawn.history)
+        XCTAssertNil(withdrawn.preview)
+    }
+
     // spec[verify session.summary.older-daemon]
     func testNegotiatesOnlyTheSelectedLocalHostAndOnlySendsIdentifiers() throws {
         XCTAssertNil(SessionSummaryRequest(tasks: [task()], features: features, local: false))

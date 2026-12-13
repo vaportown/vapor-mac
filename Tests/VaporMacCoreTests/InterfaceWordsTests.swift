@@ -107,6 +107,25 @@ final class InterfaceWordsTests: XCTestCase {
         XCTAssertFalse(Self.usesRetiredWord("No active sessions"))
     }
 
+    func testSkippingDeclarationsKeepsUnquotedLinesInsideMultilineCopy() {
+        let sample = #"""
+            let task = TaskRecord()
+            let account = source.task
+            Text("Dismiss Task")
+            let help = """
+                Read the Account
+                No SEATS available
+                \(task.id)
+                """
+            Task { view.task = await read(account) }
+            Text(#"Select an account"#)
+            """#
+        let full = Self.readableText(in: sample).filter { Self.usesRetiredWord($0.1) }
+        XCTAssertEqual(full.map(\.1), ["Dismiss Task", "Read the Account", "No SEATS available", "Select an account"])
+        XCTAssertEqual(Self.retiredUses(in: sample).map(\.0), full.map(\.0))
+        XCTAssertEqual(Self.retiredUses(in: sample).map(\.1), full.map(\.1))
+    }
+
     static func usesRetiredWord(_ text: String) -> Bool {
         if kept.contains(text) { return false }
         var rest = text
@@ -127,6 +146,9 @@ final class InterfaceWordsTests: XCTestCase {
             guard match.range.location >= next else { continue }
             let range = whole.lineRange(for: match.range)
             next = range.location + range.length
+            // A line of declarations can mention many session identifiers.
+            // Outside a multiline literal only a double quote can start copy.
+            if !inBlock && whole.range(of: "\"", options: .literal, range: range).location == NSNotFound { continue }
             let line = whole.substring(with: range).trimmingCharacters(in: .newlines)
             for text in read(line: line, inBlock: &inBlock) where usesRetiredWord(text) {
                 let number = whole.substring(to: range.location).components(separatedBy: "\n").count

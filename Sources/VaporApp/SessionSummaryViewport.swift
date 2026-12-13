@@ -24,11 +24,11 @@ extension View {
         }
     }
 
-    func summaryDocument(_ store: PoolStore) -> some View {
+    func summaryDocument(_ store: PoolStore, grid: SessionSummaryCache.Grid? = nil) -> some View {
         coordinateSpace(name: "summaryDocument")
             .backgroundPreferenceValue(SessionFrames.self) { frames in
                 if store.allowConnections {
-                    SessionSummaryViewport(store: store, frames: frames)
+                    SessionSummaryViewport(store: store, frames: frames, grid: grid)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
@@ -38,11 +38,13 @@ extension View {
 private struct SessionSummaryViewport: NSViewRepresentable {
     let store: PoolStore
     let frames: [String: CGRect]
+    let grid: SessionSummaryCache.Grid?
 
     func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) {
         view.store = store
-        if view.frames != frames {
+        if view.frames != frames || view.grid != grid {
+            view.grid = grid
             view.frames = frames
             view.schedule()
         }
@@ -52,6 +54,8 @@ private struct SessionSummaryViewport: NSViewRepresentable {
     final class Probe: NSView {
         weak var store: PoolStore?
         var frames: [String: CGRect] = [:]
+        var grid: SessionSummaryCache.Grid?
+        private var lastGrid: SessionSummaryCache.Grid?
         private let surface = UUID()
         private var last: Set<String> = []
         private var scheduled = false
@@ -90,9 +94,11 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             let ids: Set<String> = clip.isEmpty ? [] : Set(frames.compactMap { id, rect in
                 rect.intersection(clip).isEmpty ? nil : id
             })
-            guard last != ids || force else { return }
+            let active = clip.isEmpty ? nil : grid
+            guard last != ids || lastGrid != active || force else { return }
             last = ids
-            store.summaries.setVisible(ids, in: surface)
+            lastGrid = active
+            store.summaries.setVisible(ids, in: surface, grid: active)
             store.summaries.update(store: store, force: force)
             force = false
         }

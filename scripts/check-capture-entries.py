@@ -458,6 +458,12 @@ CAPTURE_SYMBOLS = {
         "_OBJC_CLASS_$_AVCaptureDevice",
     },
 }
+# Browser starts this helper after the person chooses the phone for a passkey
+# (WindowPhonePasskeys.present). OpenSSL uses dlopen and dlsym for its module
+# loader, and objc2 resolves classes for CoreBluetooth. Pin the helper alone.
+CAPTURE_SYMBOLS["Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-phone-passkey"] = {
+    "_dlopen", "_dlsym", "_objc_getClass",
+}
 # Sparkle's run-time lookups, in the app's copy and in the bundled Browser's: it loads its own
 # classes and system functions by name. Neither copy imports a capture symbol.
 SPARKLE_LOOKUPS = {

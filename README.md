@@ -99,9 +99,9 @@ Additional menu bar details:
 
 ### Recover a prompt that didn't start
 
-If Vapor says it opened from a session, quit Vapor and reopen it from Applications. The unsent prompt returns to the composer when it's free. If another draft or recording was in progress, choose **Edit** on the failed row once the composer is empty. Review the prompt and press `⌘↩` to send it.
+If Vapor says it opened from a session, quit Vapor and reopen it from Applications. The unsent prompt returns to the composer when it's free. If another draft or recording was in progress, open the failed prompt and choose **Edit draft** once the composer is empty. Review the prompt and press `⌘↩` to send it.
 
-If a launch is unconfirmed, choose **Check launch** when available. This reads the original receipt without starting another session. On a host without receipts, check Rex for the session before sending again.
+If a launch is unconfirmed, choose **Check launch** when available. This reads the original receipt without starting another session. On a host without receipts, check Rex for the session. Review the destination before choosing **Send again**. A second session can spend fuel again.
 
 ## Session browser window
 
@@ -246,7 +246,14 @@ bash scripts/check-ios.sh            # generate and compile the iOS 17+ companio
 bash scripts/render-marketing.sh     # regenerate docs/images/*.png from the app's SwiftUI views
 ```
 
-See [`AGENTS.md`](AGENTS.md) for Rex-native 120 Hz UI rules, `vlint` visual journeys, and release verification steps.
+<!-- claim[journeys.replay] -->
+List the `vlint` visual journeys and their screenshot counts without running the app.
+
+```sh
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.0/vaportown-vlint-0.9.0.tgz vlint map --summary
+```
+
+See [`AGENTS.md`](AGENTS.md) for the Mac and iPhone replay commands, Rex-native 120 Hz UI rules, and release checks.
 
 ## License
 

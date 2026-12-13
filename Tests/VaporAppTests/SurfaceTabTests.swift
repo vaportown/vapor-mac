@@ -14,8 +14,9 @@ final class SurfaceTabTests: XCTestCase {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
         defer { try? FileManager.default.removeItem(at: file) }
         let size = CGSize(width: 108, height: 48)
-        let view = Button("Send") {}.buttonStyle(VaporActionButtonStyle(variant: .inverted))
-            .disabled(true).frame(width: size.width, height: size.height).background(VaporTheme.fieldBg)
+        let send = VaporActionLabel(.send, disabledReason: "Write a prompt.")
+        let view = send.button {}.buttonStyle(VaporActionButtonStyle(variant: send.variant(primary: .send)))
+            .frame(width: size.width, height: size.height).background(VaporTheme.fieldBg)
         try SnapshotRenderer.renderPNG(view: view, to: file, size: size)
         let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: file)))
         // Check only the text, away from the button edges. Applying a second

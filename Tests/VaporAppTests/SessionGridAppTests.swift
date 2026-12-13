@@ -109,6 +109,45 @@ final class SessionGridAppTests: XCTestCase {
         XCTAssertEqual(GridMenu.items(task: task, store: s, model: model, section: .archived).map(\.title), ["Unarchive"])
     }
 
+    // spec[verify ui.grid.assistive]
+    func testVoiceOverOpensCompactDetailAndOffersOnlyAvailableActions() throws {
+        let now: UInt64 = 1_765_000_000
+        let task = TaskRecord(id: "solo", prompt: "", title: "", provider: .codex, cwd: "/example",
+                              project: "demo", rexSession: "", state: .working, headline: "Reading files",
+                              createdAtSecs: now - 1, updatedAtSecs: now)
+        let s = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [task])
+        let model = MainWindowModel(defaults: nil)
+        model.compactLayout = true
+        let active = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: .init([task]))
+        XCTAssertEqual(active.map(\.title), ["Open", "Pin", "Archive"])
+        try XCTUnwrap(active.first).action()
+        XCTAssertEqual(model.selection, task.hostIdentity)
+        XCTAssertTrue(model.compactShowsDetail)
+        s.marks.archive(task)
+        model.toggleArchive()
+        XCTAssertFalse(model.compactShowsDetail)
+        let archive = GridMenu.assistiveItems(task: task, store: s, model: model, section: .archived, edges: nil)
+        XCTAssertEqual(archive.map(\.title), ["Open", "Unarchive"])
+        try XCTUnwrap(archive.first).action()
+        XCTAssertTrue(model.compactShowsDetail)
+        model.compactLayout = false
+        model.compactShowsDetail = false
+        try XCTUnwrap(archive.first).action()
+        XCTAssertFalse(model.compactShowsDetail)
+    }
+
+    func testAssistiveAndPointerMenusAgreeAtReorderBoundaries() {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        let tasks = model.layout(s).sessions
+        XCTAssertGreaterThan(tasks.count, 1)
+        for task in tasks {
+            let menu = GridMenu.items(task: task, store: s, model: model, section: .sessions)
+            let actions = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: .init(tasks))
+            XCTAssertEqual(actions.dropFirst().map(\.id), menu.map(\.id))
+        }
+    }
+
     func testArchiveLeavesAWorkingSessionVisibleAndOffersStop() throws {
         let s = store()
         let model = MainWindowModel(defaults: nil)
