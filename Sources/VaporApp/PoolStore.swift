@@ -78,12 +78,26 @@ final class PoolStore {
     // Keep the last layout with its sessions, including while the window is hidden.
     @ObservationIgnored var sessionArrangement: (inputs: MainWindowModel.GridInputs, layout: SessionGridLayout)?
 
+    private func refreshSessionArrangement() {
+        guard let (inputs, layout) = sessionArrangement else { return }
+        guard !state.subscriptionRequired, inputs.host == state.selectedHostId.map({ Data($0.utf8) }) else {
+            sessionArrangement = nil
+            return
+        }
+        guard inputs.revision != state.sessionListRevision else { return }
+        guard inputs.query.isEmpty, !inputs.archived, inputs.marksRevision == marks.revision,
+              let refreshed = layout.refreshingActivity(state.filteredTasks, lookup: marks.lookup) else {
+            sessionArrangement = nil
+            return
+        }
+        let current = MainWindowModel.GridInputs(revision: state.sessionListRevision, host: inputs.host,
+                                                marksRevision: inputs.marksRevision, archived: false,
+                                                query: inputs.query, titleRevision: nil)
+        sessionArrangement = (current, refreshed)
+    }
+
     var state = PoolState() {
         didSet {
-            if let inputs = sessionArrangement?.inputs,
-               inputs.revision != state.sessionListRevision || inputs.host != state.selectedHostId.map({ Data($0.utf8) }) {
-                sessionArrangement = nil
-            }
             if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
             // Marks made on this Mac record its host, so they never match another Mac's
             // session with the same id. Only the local daemon says which host is this Mac.
@@ -91,6 +105,7 @@ final class PoolStore {
                !SessionIdentity.same(marks.localHostId, state.hosts[0].hostId) {
                 marks.localHostId = state.hosts[0].hostId
             }
+            refreshSessionArrangement()
             // A dispatched session can arrive by event or refresh before its HTTP reply:
             // link it to its queued row right away so the two never show side by side.
             // Free once dispatched sessions are done, and never reads `oldValue`, which

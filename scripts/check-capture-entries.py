@@ -48,6 +48,7 @@ TERMINAL = "Sources/VaporML/TerminalDictation.swift"
 PHONE = "Sources/VaporIOS/IOSTasksView.swift"
 PERMISSIONS = "Sources/VaporApp/PermissionCenter.swift"
 DELEGATE = "Sources/VaporApp/AppDelegate.swift"
+SESSION_VIEWPORT = "Sources/VaporApp/SessionSummaryViewport.swift"
 MARKS = "Sources/VaporApp/MainWindow/SessionMarksStore.swift"
 DISPATCH = "Sources/VaporApp/PendingDispatchStore.swift"
 SPEECH_SERVICE = "Sources/VaporSpeech/SpeechXPCService.swift"
@@ -166,10 +167,11 @@ FAMILIES = {
         ["onOpenURL", "kInternetEventClass", "kAEGetURL", "openURLContexts", "handlesExternalEvents"],
         {"Sources/VaporIOS/VaporIOSApp.swift"},
     ),
-    # Global and local key monitors: the person's own key presses.
+    # Key presses and one local drag boundary monitor in the session grid.
+    # The grid only releases recycled rows. It cannot register a key monitor.
     "key monitors": (
         ["RegisterEventHotKey", "addGlobalMonitorForEvents", "addLocalMonitorForEvents", "tapCreate", "CGEventTap"],
-        {DELEGATE, "Sources/VaporApp/GlobalHotkey.swift", "Sources/VaporApp/MainWindow/MainWindowController.swift",
+        {DELEGATE, SESSION_VIEWPORT, "Sources/VaporApp/GlobalHotkey.swift", "Sources/VaporApp/MainWindow/MainWindowController.swift",
          "Sources/VaporApp/ShortcutSettingsSection.swift", "Sources/VaporMacCore/PanelShortcut.swift"},
     ),
 }
@@ -572,6 +574,11 @@ def scan_sources(files):
     for family, (_, expected) in FAMILIES.items():
         compare(problems, family, {path for path, fact in known.items() if family in fact[0]}, expected)
     compare(problems, "URL handler", {path for path, fact in known.items() if fact[4]}, URL_OPEN_FILES)
+    grid = files.get(SESSION_VIEWPORT, b"")
+    drag = b"NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp])"
+    if grid.count(drag) != 1 or any(starts_word(grid.replace(drag, b""), word)
+                                    for word in FAMILIES["key monitors"][0]):
+        problems.append("session grid: expected one local left mouse monitor and no other event monitor")
     # The camera picker needs one video permission call. Keep every microphone
     # and recording API out of that file, including other AVCapture entry points.
     camera = files.get("Sources/VaporIOS/IOSCapture.swift", b"")

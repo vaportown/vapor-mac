@@ -16,9 +16,9 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
         private let created: UInt64
         private let provider: ProviderKind
         private let account: Data?
-        private let native: JSONValue?
+        private let native: SessionIdentity.Native
         private let pid: UInt32?
-        private let project: String
+        private let project: Data
 
         public init?(_ task: TaskRecord, host: String) {
             guard task.hostId == nil || task.hostId?.utf8.elementsEqual(host.utf8) == true, SessionSummaryRequest.validID(task.id),
@@ -28,9 +28,9 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
             created = task.createdAtSecs
             provider = task.provider
             account = task.accountId.map { Data($0.utf8) }
-            native = task.facets["vapor.native_session"]
+            native = SessionIdentity.Native(task)
             pid = task.pid
-            project = task.project
+            project = Data(task.project.utf8)
         }
 
         enum CodingKeys: String, CodingKey { case taskID = "task_id", sessionID = "session_id" }

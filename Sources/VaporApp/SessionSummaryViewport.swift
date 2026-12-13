@@ -11,6 +11,7 @@ import VaporMacCore
 /// rendering window has no bearing on which summaries can be read.
 @MainActor @Observable
 final class SessionRenderWindow {
+    @ObservationIgnored private let grids = NSHashTable<SessionGridBand>.weakObjects()
     @ObservationIgnored private var coverage = CGRect.zero
     @ObservationIgnored private var heights: [String: CGFloat] = [:]
 
@@ -27,11 +28,31 @@ final class SessionRenderWindow {
         return heights[id]
     }
 
+    func attach(_ grid: SessionGridBand, document: SessionGridBand.Document) {
+        grids.add(grid)
+        grid.set(document, keyboard: keyboardNavigation(), pressed: NSEvent.pressedMouseButtons & 1 != 0)
+    }
+
+    func detach(_ grid: SessionGridBand) {
+        grids.remove(grid)
+    }
+
+    func finishDrag() {
+        for grid in grids.allObjects { grid.finishDrag() }
+    }
+
     func update(frames: [String: CGRect], clip: CGRect, changed: Bool) {
         // Keyboard navigation is independent of VoiceOver and Switch Control.
         // AppKit does not publish changes to this setting through KVO. Read it
         // when the window regains focus and when its visible area changes.
-        if keyboardNavigation() {
+        let keyboard = keyboardNavigation()
+        if grids.count > 0 {
+            let pressed = NSEvent.pressedMouseButtons & 1 != 0
+            for grid in grids.allObjects {
+                grid.report(frames: frames, clip: clip, keyboard: keyboard, pressed: pressed)
+            }
+        }
+        if keyboard {
             coverage = .zero
             for id in Array(heights.keys) {
                 withMutation(keyPath: \.[row: id]) { heights[id] = nil }
@@ -73,7 +94,7 @@ struct SessionRenderSlot<Content: View>: View {
 
 /// VaporSmoothScrollView hosts a complete document. A row's onAppear fires even
 /// when it's below the fold, so measure the rows against the clip view instead.
-private struct SessionFrames: PreferenceKey {
+struct SessionFrames: PreferenceKey {
     static var defaultValue: [String: CGRect] { [:] }
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
@@ -117,9 +138,11 @@ private struct SessionSummaryViewport: NSViewRepresentable {
     func updateNSView(_ view: Probe, context: Context) {
         view.store = store
         if view.frames != frames || view.grid != grid || view.renderWindow !== renderWindow {
+            let updateMonitor = view.renderWindow !== renderWindow || (view.grid == nil) != (grid == nil)
             view.renderWindow = renderWindow
             view.changedGeometry = true
             view.grid = grid
+            if updateMonitor { view.observeDrags() }
             view.frames = frames
             view.schedule()
         }
@@ -137,12 +160,14 @@ private struct SessionSummaryViewport: NSViewRepresentable {
         private var last: Set<String> = []
         private var scheduled = false
         private var force = false
+        private var mouseMonitor: Any?
         override var isFlipped: Bool { true }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             let notifications = NotificationCenter.default
             notifications.removeObserver(self)
+            observeDrags()
             if let window {
                 notifications.addObserver(self, selector: #selector(focused), name: NSWindow.didBecomeKeyNotification, object: window)
                 notifications.addObserver(self, selector: #selector(changed), name: NSApplication.didBecomeActiveNotification, object: nil)
@@ -184,7 +209,26 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             force = false
         }
 
+        func observeDrags() {
+            stopObservingDrags()
+            guard grid != nil, let window, let renderWindow else { return }
+            // A drag's tracking loop can consume mouse-up. The next down
+            // must also release the previous drag, even if nothing scrolled.
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak window, weak renderWindow] event in
+                if let window, event.window === window { renderWindow?.finishDrag() }
+                return event
+            }
+        }
+
+        private func stopObservingDrags() {
+            if let mouseMonitor {
+                NSEvent.removeMonitor(mouseMonitor)
+                self.mouseMonitor = nil
+            }
+        }
+
         func detach() {
+            stopObservingDrags()
             NotificationCenter.default.removeObserver(self)
             guard let store else { return }
             self.store = nil
@@ -195,6 +239,121 @@ private struct SessionSummaryViewport: NSViewRepresentable {
                 store.summaries.setVisible([], in: id)
                 store.summaries.update(store: store)
             }
+        }
+    }
+}
+
+/// Observe viewport changes without rebuilding the document itself. A session
+/// stays mounted during a drag, even if the list scrolls beyond it.
+@MainActor @Observable
+final class SessionGridBand {
+    struct Document: Equatable {
+        let ids: [String]
+        let columns: Int
+        let size: CGSize
+        let gap: CGFloat
+        let keep: Set<String>
+
+        var step: CGFloat { size.height + gap }
+
+        var extent: CGSize {
+            guard !ids.isEmpty else { return .zero }
+            let rows = (ids.count + columns - 1) / columns
+            let used = min(ids.count, columns)
+            return CGSize(width: CGFloat(used) * (size.width + gap) - gap, height: CGFloat(rows) * step - gap)
+        }
+
+        func rect(_ index: Int, origin: CGPoint) -> CGRect {
+            let x = origin.x + CGFloat(index % columns) * (size.width + gap)
+            let y = origin.y + CGFloat(index / columns) * step
+            return CGRect(origin: CGPoint(x: x, y: y), size: size)
+        }
+    }
+
+    @MainActor @Observable
+    final class Position: Identifiable {
+        fileprivate(set) var key: String
+        init(_ key: String) { self.key = key }
+    }
+
+    private(set) var positions: [Position] = []
+    private(set) var keyboard = false
+    @ObservationIgnored private var document: Document?
+    @ObservationIgnored private var members: Set<String> = []
+    @ObservationIgnored private var lastClip = CGRect.zero
+    @ObservationIgnored private var held: [String]?
+    @ObservationIgnored private var previous: Range<Int>?
+
+    func set(_ document: Document, keyboard: Bool? = nil, pressed: Bool = false) {
+        if self.document?.ids != document.ids { members = Set(document.ids) }
+        self.document = document
+        previous = nil
+        update(clip: lastClip, keyboard: keyboard ?? self.keyboard, pressed: pressed)
+    }
+
+    func report(frames: [String: CGRect], clip: CGRect, keyboard: Bool, pressed: Bool) {
+        // Focus can move between geometry reports. Restore Tab targets at
+        // once and keep the last visible rows when navigation switches back.
+        guard !clip.isEmpty, let id = document?.ids.first, let origin = frames[id]?.origin else {
+            if self.keyboard != keyboard { update(clip: lastClip, keyboard: keyboard, pressed: pressed) }
+            return
+        }
+        update(clip: clip.offsetBy(dx: -origin.x, dy: -origin.y), keyboard: keyboard, pressed: pressed)
+    }
+
+    func finishDrag() {
+        if held != nil { update(clip: lastClip, keyboard: keyboard, pressed: false) }
+    }
+
+    func update(clip: CGRect, keyboard: Bool, pressed: Bool) {
+        guard let d = document else { return }
+        lastClip = clip
+        if self.keyboard != keyboard {
+            self.keyboard = keyboard
+            previous = nil
+        }
+        guard !keyboard else {
+            held = nil
+            return
+        }
+        // AppKit may start a drag before the grid sees its first clip change.
+        // Preserve that one set of rows until release, even over a long drag.
+        if pressed && held == nil { held = positions.map(\.key) }
+        if !pressed && held != nil {
+            held = nil
+            previous = nil
+        }
+        let count = d.ids.count
+        let per = d.columns
+        let height = clip.height > 0 ? clip.height : 640
+        // Two spare rows on either side, plus a partially visible row.
+        // Advance a cell at a time to spread work across scroll events.
+        let length = min(count, (Int(ceil(height / d.step)) + 5) * per)
+        let first = min(max(0, count - length), max(0, Int(floor(clip.minY / d.step * CGFloat(per))) - 2 * per))
+        let range = first..<(first + length)
+        guard range != previous else { return }
+        previous = range
+        var ids = Array(d.ids[range])
+        if let held { ids += held.filter { members.contains($0) && !ids.contains($0) } }
+        ids += d.keep.filter { members.contains($0) && !ids.contains($0) }
+        let wanted = Set(ids)
+        let current = Set(positions.map(\.key))
+        var available = positions.filter { !wanted.contains($0.key) }
+        var next = positions
+        // A new occupant must appear at its own frame without sliding
+        // through the intervening rows, even during a pin animation.
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            for key in ids where !current.contains(key) {
+                if let recycled = available.popLast() {
+                    recycled.key = key
+                } else {
+                    next.append(Position(key))
+                }
+            }
+            if !available.isEmpty { next.removeAll { !wanted.contains($0.key) } }
+            if next.count != positions.count { positions = next }
         }
     }
 }

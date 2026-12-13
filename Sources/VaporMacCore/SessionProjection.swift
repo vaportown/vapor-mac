@@ -20,6 +20,43 @@ struct SessionProjectionSource: Equatable, Sendable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.rows == rhs.rows }
 }
 
+/// The presenter and the grid both join by byte-exact host and task, never by list position.
+private func sessionPositions(_ tasks: [TaskRecord]) -> [String: Int]? {
+    var positions: [String: Int] = [:]
+    positions.reserveCapacity(tasks.count)
+    for (index, task) in tasks.enumerated() {
+        guard positions.updateValue(index, forKey: task.hostIdentity) == nil else { return nil }
+    }
+    return positions
+}
+
+extension SessionGridLayout {
+    /// spec[impl session.grid.stable-order]
+    /// The grid combines all three open buckets before applying marks and creation order.
+    /// Only Recent uses the last update. The caller must have the same marks and host
+    /// and an unfiltered grid. The menu and search keep the presenter's own ordering.
+    package func refreshingActivity(_ tasks: [TaskRecord], lookup: SessionMarks.Lookup) -> SessionGridLayout? {
+        guard !tasks.isEmpty, tasks.count <= PoolState.maxTrackedTasks,
+              var positions = sessionPositions(tasks) else { return nil }
+        func refreshed(_ rows: [TaskRecord], recent: Bool = false) -> [TaskRecord]? {
+            var result: [TaskRecord] = []
+            result.reserveCapacity(rows.count)
+            for row in rows {
+                guard let index = positions.removeValue(forKey: row.hostIdentity) else { return nil }
+                let next = tasks[index]
+                guard next.createdAtSecs == row.createdAtSecs, next.state == row.state,
+                      !recent || next.updatedAtSecs == row.updatedAtSecs else { return nil }
+                result.append(next)
+            }
+            return result
+        }
+        guard let pinned = refreshed(pinned), let sessions = refreshed(sessions),
+              let recent = refreshed(recent, recent: true),
+              positions.values.allSatisfy({ lookup.isArchived(tasks[$0]) }) else { return nil }
+        return SessionGridLayout(pinned: pinned, sessions: sessions, recent: recent, pinnedEnded: pinnedEnded)
+    }
+}
+
 /// Rust chooses membership, order, and labels. Decode only those fields and
 /// join each row to the caller's complete record, including newer wire fields.
 struct SessionProjection: Decodable {
@@ -69,11 +106,7 @@ struct SessionProjection: Decodable {
     }
 
     func order(_ tasks: [TaskRecord]) -> Order? {
-        var originals: [String: Int] = [:]
-        originals.reserveCapacity(tasks.count)
-        for (index, task) in tasks.enumerated() {
-            guard originals.updateValue(index, forKey: task.hostIdentity) == nil else { return nil }
-        }
+        guard var originals = sessionPositions(tasks) else { return nil }
         var groups = Order()
         var seen: Set<String> = []
         for section in sections {

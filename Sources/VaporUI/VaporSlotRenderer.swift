@@ -814,7 +814,7 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
         let pid: UInt32?
         let created: UInt64
         let project: String
-        let native: JSONValue?
+        let native: SessionIdentity.Native
 
         init(_ task: VaporTask) {
             session = task.sessionId
@@ -823,14 +823,13 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
             pid = task.pid
             created = task.createdAtSecs
             project = task.project
-            native = task.facets["vapor.native_session"]
+            native = SessionIdentity.Native(task)
         }
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.provider == rhs.provider && lhs.pid == rhs.pid && lhs.created == rhs.created
                 && SessionIdentity.same(lhs.session, rhs.session) && SessionIdentity.same(lhs.account, rhs.account)
                 && lhs.project.utf8.elementsEqual(rhs.project.utf8) && lhs.native == rhs.native
-                && SessionIdentity.same(lhs.native?["id"]?.stringValue, rhs.native?["id"]?.stringValue)
         }
     }
 
