@@ -433,7 +433,7 @@ struct SessionHeaderView: View {
             Task { await store.focusTask(task) }
         } label: {
             VaporGlyphIcon(glyph: .terminal, size: 14)
-                .foregroundStyle(canOpen ? VaporTheme.ink : VaporTheme.inkSubtle)
+                .foregroundStyle(canOpen ? VaporTheme.ink : VaporTheme.inactiveInk)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
         }

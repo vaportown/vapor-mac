@@ -54,7 +54,7 @@ struct IOSHostsView: View {
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(host.online ? VaporTheme.ok : VaporTheme.inkSubtle)
+                        .fill(host.online ? VaporTheme.ok : VaporTheme.inactiveInk)
                         .frame(width: 7, height: 7)
                     Text(host.name)
                         .font(IOSType.headline)

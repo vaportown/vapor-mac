@@ -250,7 +250,13 @@ enum VaporComposerMetrics {
     }
 
     private static let sizingStorage = NSTextStorage()
-    private static let sizingLayout = NSLayoutManager()
+    private static let sizingLayout: NSLayoutManager = {
+        let layout = NSLayoutManager()
+        // Only the sizing pass uses this stack. Leave offscreen paragraphs for a full measurement.
+        layout.backgroundLayoutEnabled = false
+        layout.allowsNonContiguousLayout = true
+        return layout
+    }()
     private static let sizingContainer: NSTextContainer = {
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.lineFragmentPadding = lineFragmentPadding
@@ -258,35 +264,49 @@ enum VaporComposerMetrics {
         sizingLayout.addTextContainer(container)
         return container
     }()
-    private static var cached: (text: String, width: CGFloat, fontName: String, height: CGFloat)?
+    private static var cached: (text: String, width: CGFloat, fontName: String, height: CGFloat, complete: Bool)?
 
     /// Height of one line of prompt text.
     static var lineHeight: CGFloat {
         ceil(sizingLayout.defaultLineHeight(for: font))
     }
 
-    /// Height of `text` wrapped to `width`, at least one line and not capped.
+    /// Measures every line, even past the viewport.
     static func contentHeight(for text: String, width: CGFloat) -> CGFloat {
-        let font = font
-        let oneLine = ceil(sizingLayout.defaultLineHeight(for: font))
-        guard !text.isEmpty, width > lineFragmentPadding * 2 + 1 else {
-            return oneLine
-        }
-        if let cached, cached.width == width, cached.fontName == font.fontName, cached.text == text {
-            return cached.height
-        }
-        sizingContainer.containerSize = NSSize(width: width, height: CGFloat.greatestFiniteMagnitude)
-        sizingStorage.setAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
-        sizingLayout.ensureLayout(for: sizingContainer)
-        // The used rect includes the empty line after a trailing line break.
-        let height = max(oneLine, ceil(sizingLayout.usedRect(for: sizingContainer).height))
-        cached = (text, width, font.fontName, height)
-        return height
+        measure(text, width: width, capped: false)
     }
 
-    /// Height of the text area: one line minimum, grows with the content, capped at `maxTextHeight`.
+    /// Grow one wrapped line at a time until the text area scrolls.
     static func height(for text: String, width: CGFloat) -> CGFloat {
-        min(contentHeight(for: text, width: width), maxTextHeight)
+        min(measure(text, width: width, capped: true), maxTextHeight)
+    }
+
+    private static func measure(_ text: String, width: CGFloat, capped: Bool) -> CGFloat {
+        let font = font
+        let oneLine = ceil(sizingLayout.defaultLineHeight(for: font))
+        guard !text.isEmpty, width > lineFragmentPadding * 2 + 1 else { return oneLine }
+        if let cached, cached.width == width, cached.fontName == font.fontName, cached.text == text {
+            if capped || cached.complete { return cached.height }
+        } else {
+            sizingStorage.setAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        }
+        // Up to about 1K UTF-16 units, an extra pass on a draft that fits costs
+        // more than measuring it once. Allow taller fallback glyphs to cross
+        // the cutoff and accept the limited layout only if it reaches it.
+        if capped && sizingStorage.length > 1_024 {
+            sizingContainer.containerSize = NSSize(width: width, height: maxTextHeight + 2 * oneLine)
+            sizingLayout.ensureLayout(for: sizingContainer)
+            if sizingLayout.usedRect(for: sizingContainer).height >= maxTextHeight {
+                cached = (text, width, font.fontName, maxTextHeight, false)
+                return maxTextHeight
+            }
+        }
+        // Include the caret line after a trailing break, even when the text fits.
+        sizingContainer.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        sizingLayout.ensureLayout(for: sizingContainer)
+        let height = max(oneLine, ceil(sizingLayout.usedRect(for: sizingContainer).height))
+        cached = (text, width, font.fontName, height, true)
+        return height
     }
 }
 
@@ -915,7 +935,7 @@ final class VaporComposerTextView: NSTextView {
             in: rect,
             withAttributes: [
                 .font: font ?? VaporComposerMetrics.font,
-                .foregroundColor: NSColor(VaporTheme.inkSubtle),
+                .foregroundColor: NSColor(VaporTheme.inkMuted),
                 .paragraphStyle: style,
             ]
         )
@@ -930,9 +950,14 @@ final class VaporComposerScrollView: VaporOverlayScrollView {
     let composerTextView: VaporComposerTextView
     /// The text storage owns the layout manager, container and text view, so it is kept alive here.
     private let composerStorage: NSTextStorage
-    /// Reports the width the text actually wraps at (the clip view's), which is what the sizing pass must use.
+    /// The scroll bar reaches the box edge. Text wraps at the controls' inset.
+    var trailingInset: CGFloat = 0 {
+        didSet { if oldValue != trailingInset { needsLayout = true } }
+    }
+    /// Report the width where the editor wraps, including after a resize.
     var onWidthChange: ((CGFloat) -> Void)?
-    private var lastClipSize = NSSize(width: -1, height: -1)
+    private var lastEditorSize = NSSize(width: -1, height: -1)
+    private var wheel = ComposerWheelGesture()
 
     init() {
         let storage = NSTextStorage()
@@ -953,7 +978,7 @@ final class VaporComposerScrollView: VaporOverlayScrollView {
         composerTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         composerTextView.isVerticallyResizable = true
         composerTextView.isHorizontallyResizable = false
-        composerTextView.autoresizingMask = [.width]
+        composerTextView.autoresizingMask = []
         composerTextView.configureForComposer()
         documentView = composerTextView
     }
@@ -970,23 +995,25 @@ final class VaporComposerScrollView: VaporOverlayScrollView {
     override func layout() {
         super.layout()
         let clipSize = contentView.bounds.size
-        if abs(composerTextView.frame.width - clipSize.width) > 0.01 {
-            composerTextView.setFrameSize(NSSize(width: clipSize.width, height: composerTextView.frame.height))
+        let width = max(0, clipSize.width - trailingInset)
+        if abs(composerTextView.frame.width - width) > 0.01 {
+            composerTextView.setFrameSize(NSSize(width: width, height: composerTextView.frame.height))
         }
         // The text view fills the viewport, so a click anywhere in the box places the caret.
         if abs(composerTextView.minSize.height - clipSize.height) > 0.01 {
             composerTextView.minSize = NSSize(width: 0, height: clipSize.height)
             composerTextView.sizeToFit()
         }
-        guard clipSize != lastClipSize else { return }
-        let widthChanged = abs(clipSize.width - lastClipSize.width) > 0.01
-        lastClipSize = clipSize
+        let size = NSSize(width: width, height: clipSize.height)
+        guard size != lastEditorSize else { return }
+        let widthChanged = abs(width - lastEditorSize.width) > 0.01
+        lastEditorSize = size
         settleScrollPosition()
         if widthChanged {
-            let width = clipSize.width
-            // Layout can run inside a SwiftUI update; report on the next main-actor turn.
+            // Layout can run inside a SwiftUI update. Drop superseded widths on the next turn.
             Task { @MainActor [weak self] in
-                self?.onWidthChange?(width)
+                guard let self, lastEditorSize.width == width else { return }
+                onWidthChange?(width)
             }
         }
     }
@@ -1005,13 +1032,38 @@ final class VaporComposerScrollView: VaporOverlayScrollView {
         }
     }
 
-    /// With nothing to scroll, wheel events belong to whatever scrolls around the composer.
     override func scrollWheel(with event: NSEvent) {
-        if contentFits {
-            nextResponder?.scrollWheel(with: event)
+        let page = superview?.enclosingScrollView
+        let bounds = contentView.bounds
+        if wheel.routeToPage(delta: event.scrollingDeltaY, phase: event.phase, momentum: event.momentumPhase,
+                             top: bounds.minY, maximum: composerTextView.frame.height - bounds.height,
+                             nested: page != nil) {
+            (page ?? nextResponder)?.scrollWheel(with: event)
         } else {
             super.scrollWheel(with: event)
         }
+    }
+}
+
+/// Decide once per gesture. A new outward swipe at an edge can continue
+/// through the surrounding page without handing it the editor's momentum.
+struct ComposerWheelGesture {
+    private var followsPage: Bool?
+
+    mutating func routeToPage(delta: CGFloat, phase: NSEvent.Phase, momentum: NSEvent.Phase,
+                              top: CGFloat, maximum: CGFloat, nested: Bool) -> Bool {
+        let wheel = phase.isEmpty && momentum.isEmpty
+        if wheel || phase.contains(.mayBegin) || phase.contains(.began) { followsPage = nil }
+        defer {
+            if wheel || phase.contains(.cancelled) || momentum.contains(.ended) || momentum.contains(.cancelled) {
+                followsPage = nil
+            }
+        }
+        if let followsPage { return followsPage }
+        let atEdge = (delta > 0 && top <= 0.5) || (delta < 0 && top >= maximum - 0.5)
+        let page = maximum <= 0.5 || (nested && atEdge)
+        if delta != 0 { followsPage = page }
+        return page
     }
 }
 
@@ -1031,6 +1083,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
     var onRightOptionHoldChange: (DictationHoldEvent) -> Void = { _ in }
     var beforeReplacingDraft: () -> Void = {}
     var speech = ComposerSpeech()
+    var trailingInset: CGFloat = 0
 
     func makeCoordinator() -> Coordinator {
         Coordinator(self)
@@ -1156,6 +1209,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
         }
 
         func update(_ scrollView: VaporComposerScrollView) {
+            scrollView.trailingInset = parent.trailingInset
             let textView = scrollView.composerTextView
             textView.placeholder = parent.placeholder
 
@@ -1500,7 +1554,7 @@ private struct ComposerAttachmentChip: View {
     private var removeButton: some View {
         Button(action: onRemove) {
             VaporGlyphIcon(glyph: .close, size: 9)
-                .foregroundStyle(isRemoveHovered ? VaporTheme.ink : VaporTheme.inkSubtle)
+                .foregroundStyle(isRemoveHovered ? VaporTheme.ink : VaporTheme.inkMuted)
                 .frame(width: 14, height: 14)
                 .background(
                     RoundedRectangle(cornerRadius: 3.5, style: .continuous)
@@ -1551,6 +1605,7 @@ private struct ComposerAttachmentChip: View {
 /// border and the send shortcut.
 struct VaporComposer: View {
     var expandedHeight: CGFloat?
+    var trailingInset: CGFloat
     @Binding var text: String
     @Binding var attachments: [ComposerAttachment]
     var placeholder: String
@@ -1586,6 +1641,7 @@ struct VaporComposer: View {
         onSubmit: @escaping () -> Void,
         onNotice: @escaping (String) -> Void,
         expandedHeight: CGFloat? = nil,
+        trailingInset: CGFloat = 0,
         onDropTargetChange: @escaping (Bool) -> Void = { _ in },
         showsDropHighlight: Bool = true,
         beforeReplacingDraft: @escaping () -> Void = {},
@@ -1602,6 +1658,7 @@ struct VaporComposer: View {
         self.onDropTargetChange = onDropTargetChange
         self.showsDropHighlight = showsDropHighlight
         self.expandedHeight = expandedHeight
+        self.trailingInset = trailingInset
         self.speech = speech
         self.beforeReplacingDraft = beforeReplacingDraft
     }
@@ -1632,8 +1689,10 @@ struct VaporComposer: View {
                 },
                 onDropTargetChange: { isTextDropTargeted = $0 },
                 beforeReplacingDraft: beforeReplacingDraft,
-                speech: speech
+                speech: speech,
+                trailingInset: trailingInset
             )
+            .padding(.trailing, -trailingInset)
             .frame(height: expandedHeight ?? VaporComposerMetrics.height(for: text, width: textWidth))
             // The box follows the text in one step; an ambient animation would lag the caret.
             .transaction { $0.animation = nil }

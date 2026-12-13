@@ -125,6 +125,7 @@ enum VaporTextRole: String, CaseIterable {
 /// One palette's colors. Each resolves to the palette's light or dark tokens when it is drawn.
 struct VaporThemeColors: Sendable {
     let secondaryInk: Color
+    var inactiveInk: Color { ink.opacity(0.40) }
     let panel, footer, field, callout, rowHover, selection, keycap, menu: Color
     let ink, accent, accentInk, ok, warn, err: Color
     #if os(macOS)

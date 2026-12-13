@@ -297,7 +297,7 @@ struct PoolView: View {
                 [VaporMenuItem(id: "hosts.all", title: "All Macs", isSelected: store.state.selectedHostId == nil,
                               action: { store.onNavigate?(.host(nil)) })] + store.state.hosts.map { host in
                     VaporMenuItem(id: "hosts.\(host.hostId)", title: host.name,
-                                  dotColor: host.online ? VaporTheme.ok : VaporTheme.inkSubtle,
+                                  dotColor: host.online ? VaporTheme.ok : VaporTheme.inactiveInk,
                                   isSelected: store.state.selectedHostId == host.hostId,
                                   action: { store.onNavigate?(.host(host.hostId)) })
                 }

@@ -235,7 +235,7 @@ struct ExtensionsSection: View {
         return VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Circle()
-                    .fill(plugin.lastError != nil ? VaporTheme.err : (plugin.enabled ? VaporTheme.ok : VaporTheme.inkSubtle))
+                    .fill(plugin.lastError != nil ? VaporTheme.err : (plugin.enabled ? VaporTheme.ok : VaporTheme.inactiveInk))
                     .frame(width: 5.5, height: 5.5)
                 Text(plugin.displayName)
                     .font(VaporFont.regular(12))

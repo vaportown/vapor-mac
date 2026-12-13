@@ -6,6 +6,7 @@ import SwiftUI
 import XCTest
 import VaporML
 import VaporMacCore
+@testable import VaporUI
 @testable import VaporSpeechCore
 @testable import VaporApp
 
@@ -80,6 +81,95 @@ final class SpeechStoreTests: XCTestCase {
         store.toggleSpeech(from: composer ?? first)
         XCTAssertEqual(store.speech.phase, .listening)
         XCTAssertTrue(capture?.isCapturing == true)
+    }
+
+    // spec[verify ui.action.primary] spec[verify ui.button.effect]
+    func testNarrowPromptToolsStayTogetherAndLeaveRoomForRecordingAndSend() async throws {
+        store.selectedProvider = .antigravity
+        store.dispatchPrompt = "Review the build"
+        @ViewBuilder func content(_ speech: SpeechControl?) -> some View {
+            let bar = DispatchBar(store: store, overlayCoordinator: VaporOverlayCoordinator())
+            if let speech {
+                bar.controlRow(speech: speech)
+                    .padding(.horizontal, VaporTheme.horizontalMargin)
+            } else {
+                bar
+            }
+        }
+        func controls(width: CGFloat, speech: SpeechControl? = nil) throws -> [String: CGRect] {
+            let bar = content(speech)
+                .environment(\.accessibilityEnabled, true)
+                .dynamicTypeSize(.accessibility3)
+            let host = NSHostingView(rootView: bar)
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: width, height: 400),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            host.layoutSubtreeIfNeeded()
+            var frames = [String: CGRect]()
+            func collect(_ item: NSObject, _ depth: Int = 0) {
+                guard depth < 32 else { return }
+                if let id = (item as AnyObject).accessibilityIdentifier?(), id.hasPrefix("vapor.dispatch."),
+                   let frame = (item as AnyObject).accessibilityFrame?() {
+                    frames[id] = frame
+                } else if let children = (item as AnyObject).accessibilityChildren?() as? [NSObject] {
+                    for child in children { collect(child, depth + 1) }
+                }
+            }
+            collect(host)
+            let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
+            for id in ["model", "attach", "dictate", "send"] + (store.speech.phase == .paused ? ["speech.done"] : []) {
+                let frame = try XCTUnwrap(frames["vapor.dispatch." + id], id)
+                XCTAssertGreaterThan(frame.width, 0, id)
+                XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(frame), "\(id) \(frame) in \(bounds)")
+            }
+            return frames
+        }
+        for width: CGFloat in [232, 410] {
+            let idle = try controls(width: width)
+            let mic = try XCTUnwrap(idle["vapor.dispatch.dictate"])
+            let attach = try XCTUnwrap(idle["vapor.dispatch.attach"])
+            XCTAssertLessThanOrEqual(mic.height, DispatchBar.controlHeight + 1)
+            XCTAssertEqual(mic.midY, attach.midY, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(mic.minX, attach.maxX)
+            XCTAssertLessThanOrEqual(mic.minX - attach.maxX, 8)
+        }
+        startListening()
+        _ = try controls(width: 232)
+        keys[first] = false
+        store.enforceSpeechOwner()
+        await settle()
+        XCTAssertEqual(store.speech.phase, .paused)
+        let regular = VaporFontRegistry.isRegularAvailable, bold = VaporFontRegistry.isBoldAvailable
+        defer { VaporFontRegistry.setAvailable(regular: regular, bold: bold) }
+        VaporFonts.register()
+        for custom in [true, false] {
+            if !custom { VaporFontRegistry.setAvailable(regular: false, bold: false) }
+            let start = Date(timeIntervalSince1970: 100)
+            for seconds: TimeInterval in [50, 627, 3690, 41218] {
+                var speech = SpeechControl()
+                _ = speech.press(at: start)
+                speech.started(at: start)
+                _ = speech.press(at: start.addingTimeInterval(seconds))
+                _ = speech.transcribed("Review", error: nil)
+                XCTAssertEqual(speech.phase, .paused)
+                let natural = NSHostingView(rootView: SpeechControlButton(
+                    control: speech, levels: [], isEnabled: true, onPress: {}, onFinish: {}
+                ).dynamicTypeSize(.accessibility3)).fittingSize.width
+                for width: CGFloat in [232, 264, 410] {
+                    let paused = try controls(width: width, speech: speech)
+                    let resume = try XCTUnwrap(paused["vapor.dispatch.dictate"])
+                    let done = try XCTUnwrap(paused["vapor.dispatch.speech.done"])
+                    let send = try XCTUnwrap(paused["vapor.dispatch.send"])
+                    XCTAssertFalse(done.intersects(send))
+                    // Both buttons can fit while SwiftUI shortens Resume inside its capsule.
+                    XCTAssertEqual(done.maxX - resume.minX, natural, accuracy: 1,
+                                   "\(width) pt, \(seconds) s, bundled font \(custom)")
+                }
+            }
+        }
     }
 
     func testOfflineTransitionKeepsTheNewSessionRecordingMounted() async throws {

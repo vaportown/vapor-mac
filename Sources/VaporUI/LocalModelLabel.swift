@@ -46,7 +46,7 @@ struct LocalModelLabel: View {
                     Text(verbatim: initials)
                         .font(VaporFont.bold(9))
                         .frame(width: 16, height: 16)
-                        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(VaporTheme.inkSubtle))
+                        .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(VaporTheme.inactiveInk))
                 } else {
                     Image(systemName: "cpu")
                         .resizable().scaledToFit()

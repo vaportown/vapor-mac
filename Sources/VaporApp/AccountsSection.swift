@@ -177,9 +177,7 @@ struct AccountsSection: View {
                                     Text(freshness)
                                         .font(VaporFont.regular(10.5))
                                         .monospacedDigit()
-                                        .foregroundStyle(
-                                            store.isSyncingUsage ? VaporTheme.inkMuted : VaporTheme.inkSubtle
-                                        )
+                                        .foregroundStyle(VaporTheme.inkMuted)
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(store.isSyncingUsage)

@@ -521,7 +521,7 @@ public struct VaporModelTierBadge: View {
                 ForEach(0..<3, id: \.self) { index in
                     let isLit = index < weight.filledBars
                     RoundedRectangle(cornerRadius: 0.75, style: .continuous)
-                        .fill(isLit ? tint : VaporTheme.inkSubtle.opacity(0.32))
+                        .fill(isLit ? tint : VaporTheme.inactiveInk.opacity(0.32))
                         .frame(width: 2.0, height: Self.barHeights[index])
                 }
             }

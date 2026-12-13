@@ -1,0 +1,2 @@
+- Scroll a long prompt with the indicator at the edge of its box. A new swipe past either end continues through the surrounding page.
+- The prompt, placeholder, and recording hint line up as you resize. Narrow windows group the prompt tools beside the microphone and leave room for recording controls.

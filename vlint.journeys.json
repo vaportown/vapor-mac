@@ -227,17 +227,17 @@
       "steps": [
         {
           "action": "Write a three-line prompt while eight sessions are running.",
-          "expect": "The prompt field grows to show every line and the session list starts right below it. Return makes a new line; the hint at the bottom right of the field says Command-Return dispatches.",
+          "expect": "All three lines fit above the controls. Command-Return appears beside Send, and the session list starts below the box.",
           "image": "08-home-busy-multiline.png"
         },
         {
           "action": "Attach a screenshot, a source file, a folder and a long pasted text to a two-line prompt.",
-          "expect": "The attachments share one line under the text with the Command-Return hint, inside the field's border. Four do not fit with names, so each is its kind's icon. A paperclip beside the send button opens the file chooser; the send button is enabled.",
+          "expect": "Four labeled attachments fit below the text with a remove button on each. The file name can shorten. The paperclip and Send sit on the next line.",
           "image": "21-composer-attachments.png"
         },
         {
           "action": "Add an image to a long prompt.",
-          "expect": "The prompt scrolls in its field. The attachment and Send button remain reachable.",
+          "expect": "The scroll indicator sits against the right edge of the prompt box. Text wraps before the indicator. The image, model, and Send stay below the scrolling text.",
           "image": "22-composer-long-prompt-attachment.png"
         },
         {
@@ -247,7 +247,7 @@
         },
         {
           "action": "Paste three screenshots.",
-          "expect": "Three chips read Image, each with a picture icon and a remove button, on one line beside the Command-Return hint.",
+          "expect": "Three attachments labeled Image appear on one line above the controls. Each has a preview icon and a remove button.",
           "image": "24-composer-three-images.png"
         },
         {
@@ -257,7 +257,7 @@
         },
         {
           "action": "Paste until there are fourteen.",
-          "expect": "Seven picture icons, then +7, on one line that stays clear of the Command-Return hint.",
+          "expect": "Seven image icons and +7 share one line above the controls.",
           "image": "26-composer-fourteen-images.png"
         }
       ],
@@ -267,6 +267,8 @@
       ],
       "sources": [
         "Sources/VaporApp/VaporComposer.swift",
+        "Sources/VaporApp/DispatchBar.swift",
+        "Tests/VaporAppTests/ComposerViewportTests.swift",
         "Sources/VaporMacCore/ComposerAttachments.swift",
         "Sources/VaporApp/PoolView.swift",
         "Sources/VaporApp/SnapshotRenderer.swift"
@@ -492,8 +494,8 @@
           "image": "30a-main-needs-you-open.png"
         },
         {
-          "action": "Select a running session with a long prompt and a name the person chose.",
-          "expect": "The panel header shows the mark, the name with a pencil, the Rex button, the project chip, a menu and a close button. Status, the whole prompt with Copy, and a table of project, folder, client, harness and times follow. The footer lists the keys for this pane, with Command-Shift-R for Rex.",
+          "action": "Select a running session with a long prompt.",
+          "expect": "The header shows the automatic title, Open in Rex, notifications, project, menu, and Close. The panel shows the current activity above the prompt and details. Copy preserves the original prompt. The title is read-only.",
           "image": "31-main-working-session.png"
         },
         {
@@ -684,7 +686,7 @@
         },
         {
           "action": "Narrow the composer with Antigravity selected.",
-          "expect": "The selected client and Send remain legible. Attachment and dictation controls fit beside the prompt.",
+          "expect": "The selected client stays legible above the controls. Expand, Attach, and Dictate sit together on the left, with Send on the right.",
           "image": "79-grid-narrow-composer.png"
         },
         {
