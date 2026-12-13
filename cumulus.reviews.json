@@ -14,8 +14,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Both 980-pixel SVGs have the same 60 text labels. The README selects the dark image by color scheme and repeats the shared image description. At Mac 932b701 the default menu shortcut is ⌘⇧V, ⌘O opens the window from the menu, and ⌘↩ sends a prompt. The local service uses port 7845 and /v1/events by default. Sparkle can relaunch the app. At Vapor v0.7.25 (d63828e), dispatch.rs sets four panes per tab by default and checks matching tabs for space before reusing an exited pane. The terminal commands in command.rs work without Rex. The FAQ and Open App instructions use the same shortcuts as the menu. Dispatch can weigh session load as well as quota.",
-    "fingerprint": "8f0ce9324b9b41aae9655ccf95c96da45cb1b790dd6828c941567b912c5da5ab"
+    "evidence": "Both 980-pixel SVGs have the same 60 text labels. The README selects the dark image by color scheme and repeats the shared image description. At Mac 932b701 the default menu shortcut is ⌘⇧V, ⌘O opens the window from the menu, and ⌘↩ sends a prompt. The local service uses port 7845 and /v1/events by default. Sparkle can relaunch the app. At Vapor v0.7.25 (d63828e), dispatch.rs sets four panes per tab by default and checks matching tabs for space before reusing an exited pane. The terminal commands in command.rs work without Rex. The FAQ and Open App instructions use the same shortcuts as the menu. Dispatch can weigh session load as well as quota. Checked every README occurrence of ⌘⇧V, ⌘O, and ⌘↩ against the shortcut and command paths. The default ranking projects the remaining windows using reset time and active sessions.",
+    "fingerprint": "5c8eea2e6ad33dd3fd7591dc3b0847412bf40bd69982924eae285f98b1bd29b2"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -50,8 +50,8 @@
   "mac.minimum": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At 94dabf1, swift package dump-package reports macOS 14.0. The bundle script writes 14.0 to LSMinimumSystemVersion. The three README references, the app build guidance, and seven replay prerequisites agree. The Rex requirement applies separately.",
-    "fingerprint": "db89fc2ff1551bc055f48c1621e3d39907b9a31fc67b084d12a32aa39a0dfaf5"
+    "evidence": "At 94dabf1, swift package dump-package reports macOS 14.0. The bundle script writes 14.0 to LSMinimumSystemVersion. The three README references, the app build guidance, and seven replay prerequisites agree. The Rex requirement applies separately. The heading and app description both give macOS 14 on Apple silicon. Editing the shortcut alone leaves the platform review intact.",
+    "fingerprint": "b6e83a4caeddaa2849d435480d97ed9c4730f49eb681137db1417bb77bb4aad6"
   },
   "reset.recovery": {
     "assessment": "supported",

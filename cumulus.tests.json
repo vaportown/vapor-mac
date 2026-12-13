@@ -1,6 +1,69 @@
 {
   "version": 1,
   "cases": {
+    "shortcut.native": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "`⌘⇧V` global shortcut works",
+      "after": "`⌘⇧X` global shortcut works",
+      "expect": ["dispatch.diagram"]
+    },
+    "shortcut.headline": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "<code>⌘⇧V</code>",
+      "after": "<code>⌘⇧E</code>",
+      "expect": ["dispatch.diagram"]
+    },
+    "shortcut.rank": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "using quota, time until reset, and session load",
+      "after": "by enrollment order",
+      "expect": ["dispatch.diagram"]
+    },
+    "shortcut.recovery": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "press `⌘↩` to send it",
+      "after": "press `⌘Q` to send it",
+      "expect": ["dispatch.diagram"]
+    },
+    "shortcut.multiline": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "`⌘↩` dispatches",
+      "after": "`⌘⌥↩` dispatches",
+      "expect": ["dispatch.diagram"]
+    },
+    "shortcut.send": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "press <code>⌘↩</code>",
+      "after": "press <code>⌘K</code>",
+      "expect": ["dispatch.diagram"]
+    },
+    "shortcut.global": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "`⌘⇧V` global shortcut** opens",
+      "after": "`⌘⇧H` global shortcut** opens",
+      "expect": ["dispatch.diagram"]
+    },
+    "shortcut.remote": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "`⌘O` from the menu",
+      "after": "`⌘T` from the menu",
+      "expect": ["dispatch.diagram"]
+    },
+    "shortcut.open": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "Session window (`⌘O`",
+      "after": "Session window (`⌘H`",
+      "expect": ["dispatch.diagram"]
+    },
     "mac.window-shortcut": {
       "kind": "document",
       "path": "README.md",

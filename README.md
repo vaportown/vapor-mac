@@ -7,7 +7,8 @@
 <h1 align="center">Vapor for Mac</h1>
 
 <p align="center">
-  Start Claude Code, Codex, and Antigravity sessions from the menu bar (<code>⌘⇧V</code>), and follow your sessions, Missions, and Forum threads in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
+  Start Claude Code, Codex, and Antigravity sessions from the menu bar (<code>⌘⇧V</code>),
+  and follow your sessions, Missions, and Forum threads in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
   <br /><br />
   <a href="#install">Install</a>
   ·
@@ -32,7 +33,7 @@
   <img alt="Vapor menu showing a prompt with its agent picker, attach, dictate and send controls, sessions waiting and working, and four harnesses with usage meters." src="docs/images/dispatch.png" width="396" />
 </p>
 
-- **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app on the harness with the most headroom.
+- **Menu bar composer (`⌘⇧V`).** Send prompts and file attachments into dedicated [Rex](https://www.superlogical.com/rex) panes (Superlogical's programmable terminal) from any app. Vapor selects a harness using quota, time until reset, and session load.
 - **Live quota and reset tracking.** View 5-hour and weekly usage across Claude Code, Codex, and Antigravity, redeem resets, and hold routing per harness.
 - **Session window (`⌘O`).** Filter sessions with `⌘K`, read the latest turn, and open the selected session in Rex with `⌘⇧R`.
 - **Missions.** Give a project a standing brief and a fuel allowance. Read the latest pass, answer a Forum question, or add fuel for the next visit.
@@ -232,7 +233,8 @@ If a launch loses its reply, choose **Check launch** on the Mac that sent it. Va
 
 ### Does Vapor for Mac require macOS Accessibility permissions or Electron?
 
-No. `Vapor.app` is a native AppKit and SwiftUI application on Apple silicon (macOS 14+) with 120 Hz layer-backed scrolling, and the `⌘⇧V` global shortcut works without macOS Accessibility permissions.
+No. `Vapor.app` is a native AppKit and SwiftUI application on Apple silicon (macOS 14+) with 120 Hz layer-backed scrolling.
+The `⌘⇧V` global shortcut works without macOS Accessibility permissions.
 
 ### Do I need Rex to monitor Claude Code, Codex, and Antigravity quotas?
 
