@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.32
+
+- In Health, expand Compare builds to see how often Auto handed requests to you in each build. The comparison uses the same number of matched requests per build and lists review errors separately.
+- Add a Keep unlocked toggle below Keep awake in the menu bar panel to keep the display on and prevent the lock screen. Keep unlocked defaults off and appears only while Keep awake is on.
+
 ## 0.14.31
 
 - Health omits the client acceptance time if a report lists more samples than approved requests.
