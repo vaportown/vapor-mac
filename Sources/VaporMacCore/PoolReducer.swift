@@ -143,9 +143,19 @@ public struct NotificationPolicy: Equatable, Sendable {
         public let category: String
         public let accountId: String
 
-        public init(category: String, accountId: String) {
+        fileprivate let identity: String
+
+        public init(category: String, accountId: String, hostId: String? = nil) {
             self.category = category
             self.accountId = accountId
+            self.identity = Self.key(accountId, host: hostId)
+        }
+
+        /// Keep local notification IDs such as limit_hit:claude:work stable.
+        /// Reserve % for host-scoped or byte-distinct keys.
+        fileprivate static func key(_ id: String, host: String?) -> String {
+            if host == nil, id.utf8.allSatisfy({ $0 < 128 && $0 != 37 }) { return id }
+            return "%" + SessionIdentity.key(host: host, id: id)
         }
     }
 
@@ -180,20 +190,22 @@ public struct NotificationPolicy: Equatable, Sendable {
         event: PoolEvent,
         hasInitialSnapshot: Bool,
         nowSecs: UInt64,
+        hostId: String? = nil,
         accountLabel: (String) -> String
     ) -> NotificationIntent? {
         guard hasInitialSnapshot else { return nil }
 
         switch event {
-        case .limitHit(_, let accountId, let provider, let reason):
-            let key = CooldownKey(category: Self.limitHitCategory, accountId: accountId)
+        case .limitHit(_, let accountId, let provider, let reason, let resolved):
+            guard !resolved else { return nil }
+            let key = CooldownKey(category: Self.limitHitCategory, accountId: accountId, hostId: hostId)
             guard canEmit(key: key, cooldown: Self.limitHitCooldownSecs, nowSecs: nowSecs) else {
                 return nil
             }
             lastEmittedAt[key] = nowSecs
             let label = accountLabel(accountId)
             return NotificationIntent(
-                identifier: "limit_hit:\(accountId)",
+                identifier: "limit_hit:\(key.identity)",
                 title: "\(provider.displayName) Limit Reached",
                 body: "\(label): \(reason)",
                 category: Self.limitHitCategory,
@@ -201,14 +213,14 @@ public struct NotificationPolicy: Equatable, Sendable {
             )
 
         case .resetEligible(let accountId, let provider, _):
-            let key = CooldownKey(category: Self.resetEligibleCategory, accountId: accountId)
+            let key = CooldownKey(category: Self.resetEligibleCategory, accountId: accountId, hostId: hostId)
             guard canEmit(key: key, cooldown: Self.resetEligibleCooldownSecs, nowSecs: nowSecs) else {
                 return nil
             }
             lastEmittedAt[key] = nowSecs
             let label = accountLabel(accountId)
             return NotificationIntent(
-                identifier: "reset_eligible:\(accountId)",
+                identifier: "reset_eligible:\(key.identity)",
                 title: "\(provider.displayName) Reset Available",
                 body: "\(label) is eligible for an earned quota reset.",
                 category: Self.resetEligibleCategory,
@@ -216,11 +228,11 @@ public struct NotificationPolicy: Equatable, Sendable {
             )
 
         case .handoffCommitted(let receipt):
-            let dedupeKey = "\(receipt.sessionId):\(receipt.swapEpoch)"
+            let dedupeKey = "\(CooldownKey.key(receipt.sessionId, host: hostId)):\(receipt.swapEpoch)"
             guard !seenHandoffKeys.contains(dedupeKey) else {
                 return nil
             }
-            let key = CooldownKey(category: Self.handoffCommittedCategory, accountId: receipt.toAccount)
+            let key = CooldownKey(category: Self.handoffCommittedCategory, accountId: receipt.toAccount, hostId: hostId)
             guard canEmit(key: key, cooldown: Self.handoffCommittedCooldownSecs, nowSecs: nowSecs) else {
                 return nil
             }
@@ -229,7 +241,7 @@ public struct NotificationPolicy: Equatable, Sendable {
             let fromLabel = accountLabel(receipt.fromAccount)
             let toLabel = accountLabel(receipt.toAccount)
             return NotificationIntent(
-                identifier: "handoff:\(receipt.sessionId):\(receipt.swapEpoch)",
+                identifier: "handoff:\(dedupeKey)",
                 title: "Session Rotated",
                 body: "Swapped from \(fromLabel) to \(toLabel) (\(receipt.toProvider.displayName)).",
                 category: Self.handoffCommittedCategory,
@@ -457,7 +469,7 @@ public struct PoolState: Equatable, Sendable {
     }
 
     public func accountLabel(for accountId: String, hostId: String? = nil) -> String {
-        accounts.first(where: { $0.id == accountId && (hostId == nil || SessionIdentity.same($0.hostId ?? $0.pinnedHost, hostId)) })?.label ?? accountId
+        accounts.first(where: { $0.matches(account: accountId, on: hostId) })?.label ?? accountId
     }
 }
 
@@ -699,7 +711,8 @@ public enum PoolReducer {
             event: event,
             hasInitialSnapshot: hasSnapshot,
             nowSecs: nowSecs,
-            accountLabel: { id in accountsCopy.first(where: { $0.id == id && (hostId == nil || SessionIdentity.same($0.hostId ?? $0.pinnedHost, hostId)) })?.label ?? id }
+            hostId: hostId,
+            accountLabel: { id in accountsCopy.first(where: { $0.matches(account: id, on: hostId) })?.label ?? id }
         ) {
             return [intent]
         }
@@ -707,17 +720,10 @@ public enum PoolReducer {
     }
 
     private static func applyPoolEvent(state: inout PoolState, event: PoolEvent, hostId: String?) {
-        #if canImport(VaporCoreBindings)
-        let snapshot = PoolSnapshot(generatedAtSecs: state.lastSnapshotAtSecs ?? 0,
-                                    accounts: state.accounts, leases: state.leases, metadata: state.metadata)
-        if let next = try? reducedSnapshot(snapshot, event: event, hostId: hostId) {
-            state.accounts = next.accounts
-            state.leases = next.leases
-            state.metadata = next.metadata
-            return
-        }
-        #endif
-        // Keep newer, unknown wire enum cases readable on an older client and support Linux without the XCFramework.
+        // The feed decoded these rows once. Apply typed changes on every platform
+        // without encoding and decoding the entire pool for each replayed event.
+        // PoolProjectionTests compares this path with the Rust SDK.
+        // spec[impl harness.identity.not-fungible]
         switch event {
         case .snapshot(let snapshot):
             if let hostId {
@@ -745,7 +751,7 @@ public enum PoolReducer {
         case .accountUpdated(var account):
             if let hostId { account.hostId = hostId }
             if let idx = state.accounts.firstIndex(where: {
-                SessionIdentity.same($0.hostId ?? $0.pinnedHost, account.hostId ?? account.pinnedHost) && $0.id == account.id
+                SessionIdentity.same($0.hostId ?? $0.pinnedHost, account.hostId ?? account.pinnedHost) && SessionIdentity.same($0.id, account.id)
             }) {
                 state.accounts[idx] = account
             } else {
@@ -753,12 +759,12 @@ public enum PoolReducer {
             }
 
         case .usageObserved(let accountId, _, let usage):
-            if let idx = state.accounts.firstIndex(where: { $0.id == accountId && (hostId == nil || SessionIdentity.same($0.hostId ?? $0.pinnedHost, hostId)) }) {
+            if let idx = state.accounts.firstIndex(where: { $0.matches(account: accountId, on: hostId) }) {
                 state.accounts[idx].usage = usage
             }
 
-        case .limitHit(_, let accountId, _, let reason):
-            if let idx = state.accounts.firstIndex(where: { $0.id == accountId && (hostId == nil || SessionIdentity.same($0.hostId ?? $0.pinnedHost, hostId)) }) {
+        case .limitHit(_, let accountId, _, let reason, false):
+            if let idx = state.accounts.firstIndex(where: { $0.matches(account: accountId, on: hostId) }) {
                 if case .limited(let existingReset, _) = state.accounts[idx].readiness {
                     state.accounts[idx].readiness = .limited(resetsAtSecs: existingReset, reason: reason)
                 } else {
@@ -771,6 +777,7 @@ public enum PoolReducer {
     }
 
     #if canImport(VaporCoreBindings)
+    /// SDK reference for differential tests. Keep JSON conversion off the live feed.
     static func reducedSnapshot(_ snapshot: PoolSnapshot, event: PoolEvent, hostId: String?) throws -> PoolSnapshot {
         let encoder = JSONEncoder()
         let next = try reducePoolEventJson(snapshotJson: String(decoding: encoder.encode(snapshot), as: UTF8.self),

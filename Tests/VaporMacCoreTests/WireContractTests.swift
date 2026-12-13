@@ -432,7 +432,7 @@ final class WireContractTests: XCTestCase {
                   "reason": "5h rate limit reached"
                 }
                 """,
-                { if case .limitHit(let sid, let aid, let p, let r) = $0 { return sid == "sess-01" && aid == "codex:team" && p == .codex && r == "5h rate limit reached" } else { return false } }
+                { if case .limitHit(let sid, let aid, let p, let r, false) = $0 { return sid == "sess-01" && aid == "codex:team" && p == .codex && r == "5h rate limit reached" } else { return false } }
             ),
             (
                 """
