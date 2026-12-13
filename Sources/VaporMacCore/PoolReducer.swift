@@ -500,19 +500,26 @@ public enum PoolReducer {
     /// Removes a task the person dismissed. Task IDs are only unique per Mac, so the
     /// host must match too: another Mac may have a task with the same ID.
     public static func removeDismissedTask(state: inout PoolState, taskId: String, hostId: String?) {
-        // An exact match first; a row captured before its host was known matches leniently.
-        if let idx = state.tasks.firstIndex(where: { SessionIdentity.same($0.id, taskId) && SessionIdentity.same($0.hostId, hostId) })
-            ?? state.tasks.firstIndex(where: { sameTask($0, id: taskId, hostId: hostId) }) {
+        if case .found(let idx) = taskMatch(in: state.tasks, id: taskId, hostId: hostId) {
             state.tasks.remove(at: idx)
         }
     }
 
-    /// Matches by host as well as ID when both sides know the host (Cloud Relay); a local
-    /// daemon reports no host, and then the ID alone identifies the task.
-    private static func sameTask(_ task: TaskRecord, id: String, hostId: String?) -> Bool {
-        guard SessionIdentity.same(task.id, id) else { return false }
-        guard let hostId, let taskHost = task.hostId else { return true }
-        return SessionIdentity.same(taskHost, hostId)
+    private enum TaskMatch { case found(Int), missing, ambiguous }
+
+    /// Prefer the exact pair, even if an older daemon also supplied a bare ID.
+    /// Only a unique row can supply a missing host on either side.
+    private static func taskMatch(in tasks: [TaskRecord], id: String, hostId: String?) -> TaskMatch {
+        var candidate: Int?
+        var multiple = false
+        for i in tasks.indices where SessionIdentity.same(tasks[i].id, id) {
+            if SessionIdentity.same(tasks[i].hostId, hostId) { return .found(i) }
+            if candidate != nil { multiple = true }
+            candidate = i
+        }
+        guard let candidate else { return .missing }
+        if multiple { return hostId == nil ? .ambiguous : .missing }
+        return hostId == nil || tasks[candidate].hostId == nil ? .found(candidate) : .missing
     }
 
     /// Replaces the connected Mac host list, ordering online hosts first then alphabetically.
@@ -581,7 +588,10 @@ public enum PoolReducer {
             if lhs.createdAtSecs != rhs.createdAtSecs {
                 return lhs.createdAtSecs > rhs.createdAtSecs
             }
-            return lhs.id < rhs.id
+            if !SessionIdentity.same(lhs.id, rhs.id) {
+                return lhs.id.utf8.lexicographicallyPrecedes(rhs.id.utf8)
+            }
+            return lhs.hostIdentity < rhs.hostIdentity
         }
         guard limit >= 0, sorted.count > limit else {
             return sorted
@@ -639,17 +649,20 @@ public enum PoolReducer {
         case .taskUpdated(var task):
             let eventHost = task.hostId ?? hostId
             task.hostId = eventHost
-            let existingIdx = state.tasks.firstIndex(where: { sameTask($0, id: task.id, hostId: eventHost) })
             let previousTask: TaskRecord?
-            if let idx = existingIdx {
+            switch taskMatch(in: state.tasks, id: task.id, hostId: eventHost) {
+            case .found(let idx):
                 guard task.updatedAtSecs >= state.tasks[idx].updatedAtSecs else {
                     return []
                 }
                 previousTask = state.tasks[idx]
+                task.hostId = eventHost ?? state.tasks[idx].hostId
                 state.tasks[idx] = task
-            } else {
+            case .missing:
                 previousTask = nil
                 state.tasks.append(task)
+            case .ambiguous:
+                return []
             }
             state.tasks = sortAndCapTasks(state.tasks)
             let needsYouIntent = state.notificationPolicy.evaluateNeedsYou(
@@ -662,9 +675,7 @@ public enum PoolReducer {
             return needsYouIntent.map { [$0] } ?? []
 
         case .taskRemoved(let taskId):
-            if let idx = state.tasks.firstIndex(where: { sameTask($0, id: taskId, hostId: hostId) }) {
-                state.tasks.remove(at: idx)
-            }
+            removeDismissedTask(state: &state, taskId: taskId, hostId: hostId)
             return []
 
         case .unknown:

@@ -217,7 +217,8 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     /// under the other. Session ids are unique only on one Mac, so a mark never crosses to
     /// another Mac's session: `localHostId` is this Mac's host, which a bare id belongs to.
     public func storedKey(for task: TaskRecord) -> String? {
-        if sessions[task.hostIdentity] != nil { return task.hostIdentity }
+        let direct = task.hostIdentity
+        if let mark = sessions[direct], Self.sameSession(mark, task, localHostId: localHostId) { return direct }
         var best: String?
         for (key, mark) in sessions where Self.sameSession(mark, task, localHostId: localHostId) {
             if best.map({ key < $0 }) ?? true { best = key }
@@ -252,7 +253,15 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     /// mark for a bare id records `localHostId`, so it cannot later match another Mac's
     /// session with the same id.
     public mutating func update(_ task: TaskRecord, nowMs: Int64, _ change: (inout SessionMark) -> Void) {
-        let key = storedKey(for: task) ?? task.hostIdentity
+        let key: String
+        if let stored = storedKey(for: task) {
+            key = stored
+        } else if task.hostId == nil, let localHostId, sessions[task.hostIdentity] != nil {
+            // The bare key belongs to a previous local daemon. Keep its mark intact.
+            key = SessionIdentity.key(host: localHostId, id: task.id)
+        } else {
+            key = task.hostIdentity
+        }
         var mark = sessions[key]
             ?? SessionMark(taskId: task.id, hostId: task.hostId ?? localHostId, sessionId: task.sessionId)
         change(&mark)
@@ -276,7 +285,8 @@ public struct SessionMarks: Codable, Equatable, Sendable {
         }
 
         public func mark(for task: TaskRecord) -> SessionMark? {
-            if let direct = marks.sessions[task.hostIdentity] { return direct }
+            if let direct = marks.sessions[task.hostIdentity],
+               SessionMarks.sameSession(direct, task, localHostId: localHostId) { return direct }
             guard let keys = byTaskId[task.id] else { return nil }
             for key in keys {
                 if let mark = marks.sessions[key], SessionMarks.sameSession(mark, task, localHostId: localHostId) { return mark }

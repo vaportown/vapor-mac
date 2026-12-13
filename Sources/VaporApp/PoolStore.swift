@@ -79,7 +79,8 @@ final class PoolStore {
         didSet {
             // Marks made on this Mac record its host, so they never match another Mac's
             // session with the same id. Only the local daemon says which host is this Mac.
-            if connectionMode.isLocalLoopback, state.hosts.count == 1, marks.localHostId != state.hosts[0].hostId {
+            if connectionMode.isLocalLoopback, state.hosts.count == 1,
+               !SessionIdentity.same(marks.localHostId, state.hosts[0].hostId) {
                 marks.localHostId = state.hosts[0].hostId
             }
             // A dispatched session can arrive by event or refresh before its HTTP reply:
@@ -1554,8 +1555,9 @@ final class PoolStore {
                     pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
                     return
                 }
-                guard let thisMac, target == nil || target == thisMac,
-                      state.hosts.contains(where: { $0.hostId == thisMac }) else {
+                guard let thisMac, !thisMac.isEmpty,
+                      target == nil || SessionIdentity.same(target, thisMac),
+                      state.hosts.contains(where: { SessionIdentity.same($0.hostId, thisMac) }) else {
                     // Nothing was sent: hand the draft back so the person can fix the target,
                     // or, with a new draft already in the composer, keep it as a failed row.
                     let message = "Attachments are files on this Mac. Choose this Mac in the Mac picker to send them, or remove them."

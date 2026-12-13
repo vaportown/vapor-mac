@@ -27,7 +27,7 @@ final class SessionMarksStore {
     /// This Mac's host id, once the local daemon has said it.
     var localHostId: String? {
         get { marks.localHostId }
-        set { if marks.localHostId != newValue { marks.localHostId = newValue } }
+        set { if !SessionIdentity.same(marks.localHostId, newValue) { marks.localHostId = newValue } }
     }
     /// Set once when the file could not be read and was moved aside, so the window can say
     /// where the old file went. Cleared when the person dismisses it.

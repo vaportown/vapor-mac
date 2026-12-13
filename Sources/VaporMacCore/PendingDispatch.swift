@@ -624,7 +624,7 @@ public struct PendingDispatchLedger: Equatable, Sendable {
         pending.filter { row in
             row.linkedTask == nil
                 && (connection == nil || Self.belongs(row, to: connection ?? ""))
-                && (selectedHostId == nil || row.hostId == nil || row.hostId == selectedHostId)
+                && (selectedHostId == nil || row.hostId == nil || SessionIdentity.same(row.hostId, selectedHostId))
         }
     }
 

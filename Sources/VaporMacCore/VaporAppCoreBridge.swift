@@ -220,20 +220,22 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
             guard originals.updateValue(task, forKey: task.hostIdentity) == nil else { return nil }
         }
         var groups = TaskGroups()
+        var buckets: Set<String> = []
         for section in sections {
-            guard let rows = section["rows"]?.arrayValue else { return nil }
+            guard let bucket = section["bucket"]?.stringValue, buckets.insert(bucket).inserted,
+                  let rows = section["rows"]?.arrayValue else { return nil }
             var projected: [TaskRecord] = []
             for row in rows {
                 guard let task = row["task"], let id = task["id"]?.stringValue else { return nil }
                 let host = task["host_id"]
                 guard host == nil || host == .null || host?.stringValue != nil,
-                      let original = originals[SessionIdentity.key(host: host?.stringValue, id: id)] else { return nil }
+                      let original = originals.removeValue(forKey: SessionIdentity.key(host: host?.stringValue, id: id)) else { return nil }
                 if !original.project.isEmpty, let label = row["project_label"]?.stringValue, !label.isEmpty {
                     groups.projectLabels[original.project] = label
                 }
                 projected.append(original)
             }
-            switch section["bucket"]?.stringValue {
+            switch bucket {
             case "needs_you": groups.needsYou = projected
             case "working": groups.working = projected
             case "ready": groups.ready = projected

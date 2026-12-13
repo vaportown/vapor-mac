@@ -227,8 +227,8 @@ struct IOSTasksView: View {
         .alert("Session archive", isPresented: Binding(get: { archive.message != nil }, set: { if !$0 { archive.message = nil } })) {
             Button("OK") { archive.message = nil }
         } message: { Text(archive.message ?? "") }
-        .onChange(of: visibleTasks) { _, rows in
-            if store.sessionSelection.detail != nil, store.sessionSelection.inspected(in: rows) == nil {
+        .onChange(of: visibleTasks.map(\.hostIdentity)) { _, _ in
+            if store.sessionSelection.detail != nil, store.sessionSelection.inspected(in: visibleTasks) == nil {
                 store.inspectedTaskIdentity = nil
             }
             openPushedTaskIfReady()

@@ -10,9 +10,10 @@ final class SessionIdentityTests: XCTestCase {
     private let first = "caf\u{e9}"
     private let second = "cafe\u{301}"
 
-    private func row(_ host: String?, _ id: String, _ name: String = "Sample", wrapper: String? = nil) -> TaskRecord {
+    private func row(_ host: String?, _ id: String, _ name: String = "Sample", wrapper: String? = nil,
+                     updated: UInt64 = 2) -> TaskRecord {
         TaskRecord(id: id, prompt: "Review", title: name, provider: .codex, cwd: "/fixture", project: "demo",
-                   rexSession: "main", sessionId: wrapper, state: .idle, headline: "Ready", createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
+                   rexSession: "main", sessionId: wrapper, state: .idle, headline: "Ready", createdAtSecs: 1, updatedAtSecs: updated, hostId: host)
     }
 
     private func mac(_ id: String, _ name: String, online: Bool) -> HostSummary {
@@ -58,6 +59,18 @@ final class SessionIdentityTests: XCTestCase {
         let wire = JSONValue.object(["sections": .array([.object(["bucket": .string("ready"),
             "rows": .array([.object(["task": task])])])])])
         XCTAssertNil(VaporAppCoreBridge.groups(from: wire, tasks: [row(nil, "same")]))
+    }
+
+    func testDuplicateProjectedRowsAndBucketsCannotHideOrRepeatARecord() {
+        let rows = [row("studio", "one"), row("studio", "two")]
+        func section(_ bucket: String, _ id: String) -> JSONValue {
+            let identity = JSONValue.object(["host_id": .string("studio"), "id": .string(id)])
+            return .object(["bucket": .string(bucket), "rows": .array([.object(["task": identity])])])
+        }
+        for extra in [section("ready", "two"), section("working", "one")] {
+            let wire = JSONValue.object(["sections": .array([section("ready", "one"), extra])])
+            XCTAssertNil(VaporAppCoreBridge.groups(from: wire, tasks: rows))
+        }
     }
 
     func testWrapperReplacementClosesTheMenuAndSeparatesSessionActivity() {
@@ -106,6 +119,81 @@ final class SessionIdentityTests: XCTestCase {
         XCTAssertNil(state.selectedHostId)
     }
 
+    func testExactUpdateRemovalAndDismissalWinOverANewerBareRow() {
+        let bare = row(nil, "same", "Local", updated: 6)
+        let paired = row("studio", "same", "Remote")
+        var state = PoolState()
+        for dismiss in [true, false] {
+            PoolReducer.setTasks(state: &state, tasks: [paired, bare])
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(row(nil, "same", "Updated", updated: 4)),
+                                   nowSecs: 4, hostId: "studio")
+            XCTAssertEqual(state.tasks.map(\.title), ["Local", "Updated"])
+            if dismiss {
+                PoolReducer.removeDismissedTask(state: &state, taskId: "same", hostId: "studio")
+            } else {
+                _ = PoolReducer.reduce(state: &state, event: .taskRemoved(taskId: "same"), nowSecs: 7, hostId: "studio")
+            }
+            XCTAssertEqual(state.tasks, [bare])
+        }
+    }
+
+    func testBareEventsCannotChooseBetweenHostsOrEraseTheOnlyKnownHost() {
+        var state = PoolState()
+        let hosts = [row("studio", "same"), row("laptop", "same")]
+        PoolReducer.setTasks(state: &state, tasks: hosts)
+        let before = state.tasks
+        let update = PoolEvent.taskUpdated(row(nil, "same", "Changed", updated: 4))
+        XCTAssertTrue(PoolReducer.reduce(state: &state, event: update, nowSecs: 4).isEmpty)
+        XCTAssertEqual(state.tasks, before)
+        _ = PoolReducer.reduce(state: &state, event: .taskRemoved(taskId: "same"), nowSecs: 5)
+        XCTAssertEqual(state.tasks, before)
+        PoolReducer.removeDismissedTask(state: &state, taskId: "same", hostId: nil)
+        XCTAssertEqual(state.tasks, before)
+
+        PoolReducer.setTasks(state: &state, tasks: [hosts[0]])
+        _ = PoolReducer.reduce(state: &state, event: update, nowSecs: 4)
+        XCTAssertEqual(state.tasks.map(\.title), ["Changed"])
+        XCTAssertEqual(state.tasks.first?.hostId, "studio")
+        PoolReducer.removeDismissedTask(state: &state, taskId: "same", hostId: nil)
+        XCTAssertTrue(state.tasks.isEmpty)
+    }
+
+    func testTaskCapDoesNotDependOnTheInputOrderForTiedIDs() {
+        for pair in [[row("studio", "same"), row("laptop", "same")], [row("studio", first), row("studio", second)]] {
+            let left = PoolReducer.sortAndCapTasks(pair, limit: 1)
+            let right = PoolReducer.sortAndCapTasks(pair.reversed(), limit: 1)
+            XCTAssertEqual(left.map(\.hostIdentity), right.map(\.hostIdentity))
+        }
+    }
+
+    // spec[verify session.grid.pin] spec[verify session.archive.list]
+    func testBareMarksRemainBoundToTheRecordedMacAfterALocalHostChange() throws {
+        let bare = row(nil, "same")
+        for (old, new) in [("old", "new"), (first, second)] {
+            var marks = SessionMarks(localHostId: old)
+            marks.update(bare, nowMs: 1) { $0.pinned = true }
+            var next = try JSONDecoder().decode(SessionMarks.self, from: JSONEncoder().encode(marks))
+            next.localHostId = new
+            XCTAssertFalse(next.isPinned(bare))
+            XCTAssertFalse(SessionMarks.Lookup(next).isPinned(bare))
+            next.update(bare, nowMs: 2) { $0.archivedAtMs = 2 }
+            XCTAssertEqual(next.sessions.count, 2)
+            var saved = try JSONDecoder().decode(SessionMarks.self, from: JSONEncoder().encode(next))
+            saved.localHostId = new
+            let index = SessionMarks.Lookup(saved)
+            XCTAssertTrue(index.isArchived(bare))
+            XCTAssertFalse(index.isPinned(bare))
+            XCTAssertTrue(index.isPinned(row(old, "same")))
+            XCTAssertFalse(index.isArchived(row(old, "same")))
+            XCTAssertTrue(index.isArchived(row(new, "same")))
+            saved.update(bare, nowMs: 3) { $0.archivedAtMs = nil }
+            XCTAssertEqual(saved.sessions.count, 1)
+            XCTAssertFalse(saved.isPinned(bare))
+            saved.localHostId = old
+            XCTAssertTrue(saved.isPinned(bare))
+        }
+    }
+
     // spec[verify session.grid.pin] spec[verify session.archive.list]
     func testLegacyGridKeysFollowStoredFieldsAcrossTwoSaves() throws {
         let a = row("left:part", "end"), b = row("left", "part:end")
@@ -138,6 +226,14 @@ final class SessionIdentityTests: XCTestCase {
         XCTAssertFalse(matches(row("left:part", "end"), host: "left:part", known: ["left:part:end"]))
         XCTAssertFalse(matches(row(second, "same"), host: first, known: []))
         XCTAssertTrue(matches(row(second, "same"), host: second, known: []))
+    }
+
+    func testPendingDraftOnlyAppearsOnItsExactHost() {
+        var ledger = PendingDispatchLedger()
+        ledger.enqueue(PendingDispatch(id: "draft", prompt: "Review", composerText: "Review", project: "demo",
+                                       provider: .codex, hostId: first, connection: "fixture", knownSessions: [], createdAtSecs: 1))
+        XCTAssertTrue(ledger.visible(selectedHostId: second).isEmpty)
+        XCTAssertEqual(ledger.visible(selectedHostId: first).map(\.id), ["draft"])
     }
 
     #if canImport(CryptoKit)

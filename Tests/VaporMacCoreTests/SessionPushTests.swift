@@ -92,4 +92,16 @@ final class SessionPushTests: XCTestCase {
             XCTAssertNotEqual(selection.pending, before)
         }
     }
+
+    func testAByteOnlyListRefreshCanResolveAPendingRoute() throws {
+        let composed = "caf\u{e9}", decomposed = "cafe\u{301}"
+        for (before, after) in [(row(composed), row(decomposed)), (row("studio", composed), row("studio", decomposed))] {
+            var selection = CompanionSessionSelection()
+            selection.receive(try route(after.hostId, after.id))
+            XCTAssertNil(selection.requested(in: [before]))
+            XCTAssertNotEqual([before].map(\.hostIdentity), [after].map(\.hostIdentity),
+                              "Visible row observation must wake pending push navigation")
+            XCTAssertEqual(selection.requested(in: [after])?.hostIdentity, after.hostIdentity)
+        }
+    }
 }
