@@ -750,7 +750,11 @@ final class IOSPoolStore {
             refreshAll()
             return true
         } catch {
-            if !Task.isCancelled, target.mode == client.mode { handleActionError(error) }
+            if !Task.isCancelled, target.mode == client.mode {
+                // Keep the access notice if the relay closed delivery during this send.
+                if state.subscriptionRequired, case VaporClientError.invalidResponse = error { return false }
+                handleActionError(error)
+            }
             return false
         }
     }
