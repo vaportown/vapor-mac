@@ -24,7 +24,7 @@ extension PoolStore {
 /// fixture is told to reply some other way.
 private final class UnansweredProtocol: URLProtocol, @unchecked Sendable {
     /// `held` takes the request and answers with a timeout only once `release` is called.
-    enum Reply { case timeout, dropped, status(Int), held }
+    enum Reply { case timeout, dropped, status(Int), held, catalog(deniedPath: String?) }
     final class Fixture: @unchecked Sendable {
         private let lock = NSLock()
         private var reply = Reply.timeout
@@ -59,11 +59,18 @@ private final class UnansweredProtocol: URLProtocol, @unchecked Sendable {
             }
             return
         case .status(let code): status = code
+        case .catalog(let denied): status = request.url?.path == denied ? 402 : 200
         }
         let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1",
                                        headerFields: ["Content-Type": "application/json"])!
         client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data((status == 200 ? #"{"accounts":[]}"# : #"{"error":"host did not answer"}"#).utf8))
+        let body: String
+        if case .catalog = reply {
+            body = request.url?.path == "/v1/health" ? #"{"status":"ok","version":"previous"}"# : "[]"
+        } else {
+            body = status == 200 ? #"{"accounts":[]}"# : #"{"error":"host did not answer"}"#
+        }
+        client?.urlProtocol(self, didLoad: Data(body.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
     override func stopLoading() {}
@@ -165,6 +172,66 @@ final class DispatchTimeoutTests: XCTestCase {
         store.receive(try JSONDecoder().decode(SurfaceFrame.self, from: Data(#"{"kind":"reconnecting","sequence":2,"attempt":1,"delay_ms":10}"#.utf8)))
         XCTAssertFalse(store.sessionsLoaded)
         XCTAssertTrue(store.awaitsSession(row))
+    }
+
+    @MainActor
+    func testTheFirstSocketCannotAdoptAListFromBeforeItConnected() throws {
+        let (store, session) = makeStore()
+        defer { session.invalidateAndCancel() }
+        func receive(_ raw: String) throws {
+            store.receive(try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)))
+        }
+        try receive(#"{"kind":"connecting","sequence":1}"#)
+        try receive(#"{"kind":"http","sequence":2,"started_sequence":1,"status":200,"resource":"tasks","body":[]}"#)
+        XCTAssertTrue(store.sessionsLoaded)
+        XCTAssertFalse(store.sessionsCurrent)
+        try receive(#"{"kind":"connected","sequence":3}"#)
+        XCTAssertFalse(store.sessionsCurrent)
+        try receive(#"{"kind":"http","sequence":4,"started_sequence":3,"status":200,"resource":"tasks","body":[]}"#)
+        XCTAssertTrue(store.sessionsCurrent)
+    }
+
+    @MainActor
+    func testOneDeniedFallbackReadInvalidatesItsWholeBatch() async {
+        for resource in ["hosts", "health", "tasks", "projects"] {
+            let (store, session) = makeStore()
+            defer { session.invalidateAndCancel() }
+            loadSessionList(store)
+            UnansweredProtocol.fixture.set(.catalog(deniedPath: "/v1/" + resource))
+            store.refreshTasksAndProjects()
+            await store.refreshTasksTask?.value
+            XCTAssertTrue(store.state.subscriptionRequired, resource)
+            XCTAssertFalse(store.sessionsLoaded, resource)
+            XCTAssertNil(store.daemonVersion, resource)
+        }
+    }
+
+    @MainActor
+    func testAFallbackRefreshCannotPublishAcrossAConnectionChange() async throws {
+        let (store, session) = makeStore()
+        defer { session.invalidateAndCancel() }
+        UnansweredProtocol.fixture.set(.catalog(deniedPath: nil))
+        let original = store.connectionMode
+        let other = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:29992"))
+        let host = HostSummary(hostId: "current", name: "Current", online: true, lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+        store.state.hosts = [host]
+        store.state.tasks = [self.session("current", createdAt: 1)]
+        // Change the connection twice before the refresh can publish to this actor.
+        store.refreshTasksAndProjects()
+        store.connectionModeOverride = .local(other)
+        store.connectionModeOverride = original
+        await store.refreshTasksTask?.value
+        XCTAssertEqual(store.state.hosts, [host])
+        XCTAssertEqual(store.state.tasks.map(\.id), ["current"])
+        XCTAssertNil(store.daemonVersion)
+        XCTAssertFalse(store.sessionsLoaded)
+
+        store.refreshTasksAndProjects()
+        await store.refreshTasksTask?.value
+        XCTAssertTrue(store.state.hosts.isEmpty)
+        XCTAssertTrue(store.state.tasks.isEmpty)
+        XCTAssertEqual(store.daemonVersion, "previous")
+        XCTAssertTrue(store.sessionsLoaded)
     }
 
     @MainActor

@@ -74,6 +74,8 @@ public struct SurfaceUpdate: Sendable {
     /// The full list and any later socket changes, including sessions outside the display cap.
     public var listedNeedsYou: NeedsYouNotificationSnapshot?
     public var confirmedCatalog = false
+    /// This frame replaced the host list, even if the pool snapshot is pending.
+    public var confirmedHosts = false
     public var daemonVersion: String?
     public var accessError: VaporClientError?
     public var needsBaseline = false
@@ -114,20 +116,40 @@ public struct SurfaceFeed: Sendable {
     private var taskEvents = EventLog()
     private var poolEvents = EventLog()
     private var minimumTaskRefresh: UInt64 = 0
-    /// Set by each (re)connect; the next confirmed session list clears requests left open
-    /// across the gap.
-    private var dropOpenApprovalsOnTasks = false
+    private var minimumResourceSequence: UInt64 = 0
+    /// Bounded by the activity log. Only requests left open before this socket
+    /// and never observed on it can expire at the first confirmed list.
+    private var unconfirmedApprovals: [SessionKey: Set<String>] = [:]
     public init() {}
     public mutating func requireTaskRefresh(_ generation: UInt64) {
         minimumTaskRefresh = max(minimumTaskRefresh, generation)
     }
     public mutating func apply(_ frame: SurfaceFrame, state: inout PoolState, now: UInt64) -> SurfaceUpdate {
         var update = SurfaceUpdate()
+        // The shared client schedules a fresh read of every resource on connection.
+        // An older reply can arrive first. It must not clear a pending approval,
+        // confirm a cached host, or supply the new daemon version. Keep access errors.
+        switch frame.change {
+        case .connected, .stopped:
+            minimumResourceSequence = frame.sequence
+            state.awaitingHosts = true
+        case .connecting, .reconnecting:
+            // The first HTTP batch starts before the first socket attempt.
+            // An attempt alone schedules no replacement for this fallback.
+            if case .connected = state.connection { minimumResourceSequence = frame.sequence }
+            state.awaitingHosts = true
+        case .hosts, .snapshot, .tasks, .projects, .health:
+            guard frame.startedSequence >= minimumResourceSequence else { return update }
+        default: break
+        }
         switch frame.change {
         case .connecting: PoolReducer.markConnecting(state: &state)
         case .connected:
-            dropOpenApprovalsOnTasks = true
-            if case .connected = state.connection {} else { PoolReducer.markConnected(state: &state) }
+            unconfirmedApprovals = state.activity.approvals.compactMapValues { rows in
+                let ids = Set(rows.values.lazy.filter { !$0.state.isFinal }.map(\.approvalId))
+                return ids.isEmpty ? nil : ids
+            }
+            PoolReducer.markConnected(state: &state)
         case .reconnecting(let attempt, let delay): state.connection = .reconnecting(attempt: attempt, nextRetrySecs: delay)
         case .stopped: PoolReducer.markDisconnected(state: &state)
         case .rejected(let error): update.accessError = error
@@ -138,6 +160,10 @@ public struct SurfaceFeed: Sendable {
             case .event(let event, let host):
                 let entry = EventLog.Entry(sequence: frame.sequence, now: now, event: event, host: host, bytes: frame.wireBytes)
                 switch event {
+                case .approvalUpdated(let record):
+                    // The request can arrive before its task shows permission attention.
+                    let key = SessionKey(hostId: host, sessionId: record.sessionId)
+                    unconfirmedApprovals[key]?.remove(record.approvalId)
                 case .taskUpdated, .taskRemoved: taskEvents.append(entry)
                 case .snapshot, .leaseAcquired, .leaseReleased, .accountUpdated, .usageObserved, .limitHit: poolEvents.append(entry)
                 default: break
@@ -164,16 +190,24 @@ public struct SurfaceFeed: Sendable {
                     state.tasks = merged.tasks
                     update.confirmedTasks = true
                     update.loadedSessionList = true
-                    var listed = NeedsYouNotificationSnapshot(tasks)
+                    // The grid can omit an older session that is waiting for approval.
+                    // Use the complete list and the same event replay as notifications.
+                    let reconcile: Bool
+                    if case .connected = state.connection { reconcile = !unconfirmedApprovals.isEmpty }
+                    else { reconcile = false }
+                    var listed = NeedsYouNotificationSnapshot(tasks, collectingPermissionWaits: reconcile)
                     for entry in taskEvents.entries { listed.apply(entry.event, host: entry.host) }
-                    update.listedNeedsYou = listed
-                    if dropOpenApprovalsOnTasks {
-                        dropOpenApprovalsOnTasks = false
-                        state.dropOpenApprovals()
+                    if reconcile {
+                        state.activity.dropOpen(keeping: listed.takePermissionWaits(), among: unconfirmedApprovals)
+                        unconfirmedApprovals.removeAll()
                     }
+                    update.listedNeedsYou = listed
                 } else { update.needsBaseline = true }
             case .projects(let rows): PoolReducer.setProjects(state: &state, projects: rows); update.confirmedCatalog = true
-            case .hosts(let rows): PoolReducer.setHosts(state: &state, hosts: rows); update.confirmedCatalog = true
+            case .hosts(let rows):
+                PoolReducer.setHosts(state: &state, hosts: rows)
+                update.confirmedCatalog = true
+                update.confirmedHosts = true
             case .health(let health): update.daemonVersion = health.version
             default: break
             }

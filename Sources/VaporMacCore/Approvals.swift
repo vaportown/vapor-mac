@@ -225,6 +225,12 @@ public struct SessionKey: Equatable, Hashable, Sendable {
         guard let sessionId = task.sessionId, !sessionId.isEmpty else { return nil }
         self.init(hostId: task.hostId, sessionId: sessionId)
     }
+
+    /// A local event can omit the host stamped on its session list entry.
+    fileprivate func matches(_ other: Self) -> Bool {
+        SessionIdentity.same(sessionId, other.sessionId)
+            && (hostId == nil || other.hostId == nil || SessionIdentity.same(hostId, other.hostId))
+    }
 }
 
 /// One row in a session's account of what Vapor did: an approval request, or a move to
@@ -342,9 +348,10 @@ public struct SessionActivityLog: Equatable, Sendable {
     /// host matches any host: the same leniency `PoolReducer` gives task ids.
     func keys(sessionId: String, hostId: String?) -> [SessionKey] {
         let all = Set(approvals.keys).union(switches.keys).union(copies.keys)
-        return all.filter { key in
-            key.sessionId == sessionId && (key.hostId == nil || hostId == nil || key.hostId == hostId)
-        }.sorted { ($0.hostId ?? "") < ($1.hostId ?? "") }
+        let session = SessionKey(hostId: hostId, sessionId: sessionId)
+        return all.filter { $0.matches(session) }.sorted {
+            ($0.hostId ?? "").utf8.lexicographicallyPrecedes(($1.hostId ?? "").utf8)
+        }
     }
 
     /// The session's rows, newest first.
@@ -376,14 +383,16 @@ public struct SessionActivityLog: Equatable, Sendable {
     /// Drops requests that were still open when the connection was lost, unless their
     /// session is waiting on the person now. The daemon does not resend a request's final
     /// copy after a reconnect, so an open copy kept past one would never close.
-    public mutating func dropOpen(keeping waiting: [SessionKey]) {
+    public mutating func dropOpen(keeping waiting: [SessionKey], among candidates: [SessionKey: Set<String>]? = nil) {
         for key in Array(approvals.keys) {
-            let stillWaiting = waiting.contains { other in
-                other.sessionId == key.sessionId
-                    && (other.hostId == nil || key.hostId == nil || other.hostId == key.hostId)
-            }
+            let stillWaiting = waiting.contains { $0.matches(key) }
             guard !stillWaiting, var rows = approvals[key] else { continue }
-            rows = rows.filter { $0.value.state.isFinal }
+            if let candidates {
+                guard let ids = candidates[key] else { continue }
+                rows = rows.filter { $0.value.state.isFinal || !ids.contains($0.key) }
+            } else {
+                rows = rows.filter { $0.value.state.isFinal }
+            }
             approvals[key] = rows.isEmpty ? nil : rows
         }
     }
@@ -484,11 +493,25 @@ public struct NeedsYouNotificationSnapshot: Sendable {
     private struct Row: Sendable {
         let updated: UInt64
         let open: Bool
+        let host: String?
     }
     private var rows: [String: Row] = [:]
+    // Collect only during the first list after a gap. The notification tracker
+    // does not need session IDs once the approval evidence has been consumed.
+    private var permissionWaits: [String: SessionKey]?
 
     public init(_ tasks: [TaskRecord]) {
+        self.init(tasks, collectingPermissionWaits: false)
+    }
+
+    init(_ tasks: [TaskRecord], collectingPermissionWaits: Bool) {
+        if collectingPermissionWaits { permissionWaits = [:] }
         for task in tasks { update(task, onlyTracked: false) }
+    }
+
+    mutating func takePermissionWaits() -> [SessionKey] {
+        defer { permissionWaits = nil }
+        return permissionWaits.map { Array($0.values) } ?? []
     }
 
     public var openIdentifiers: Set<String> {
@@ -505,29 +528,55 @@ public struct NeedsYouNotificationSnapshot: Sendable {
     public mutating func apply(_ event: PoolEvent, host: String?, onlyTracked: Bool = false) -> String? {
         switch event {
         case .taskUpdated(var task):
-            if let host, let reported = task.hostId, host != reported { return nil }
+            if let host, let reported = task.hostId, !SessionIdentity.same(host, reported) { return nil }
             task.hostId = task.hostId ?? host
-            return update(task, onlyTracked: onlyTracked)
+            guard let matched = identifier(id: task.id, host: task.hostId, onlyTracked: onlyTracked) else { return nil }
+            task.hostId = task.hostId ?? rows[matched]?.host
+            return update(task, onlyTracked: onlyTracked, matching: matched)
         case .taskRemoved(let id):
-            let identifier = "needs_you:" + (host.map { $0 + ":" } ?? "") + id
+            guard let identifier = identifier(id: id, host: host, onlyTracked: onlyTracked) else { return nil }
+            permissionWaits?[identifier] = nil
             return rows.removeValue(forKey: identifier)?.open == true ? identifier : nil
         default:
             return nil
         }
     }
 
+    // A local socket can omit the host on a task from a host-qualified list.
+    // Match PoolReducer.taskMatch while we have the whole list. After pruning,
+    // a unique remaining notification cannot establish that the task is unique.
+    private func identifier(id: String, host: String?, onlyTracked: Bool) -> String? {
+        let exact = "needs_you:" + SessionIdentity.key(host: host, id: id)
+        if onlyTracked || rows[exact] != nil { return exact }
+        let suffix = ":" + SessionIdentity.component(id)
+        let bare = "needs_you" + suffix
+        if host != nil && rows[bare] == nil { return exact }
+        var candidate: String?
+        for key in rows.keys where key.hasSuffix(suffix) {
+            if candidate != nil { return host == nil ? nil : exact }
+            candidate = key
+        }
+        return candidate ?? exact
+    }
+
     @discardableResult
-    private mutating func update(_ task: TaskRecord, onlyTracked: Bool) -> String? {
+    private mutating func update(_ task: TaskRecord, onlyTracked: Bool, matching: String? = nil) -> String? {
         let identifier = NeedsYouReminders.identifier(for: task)
-        let previous = rows[identifier]
+        let prior = matching ?? identifier
+        let previous = rows[prior]
         guard !onlyTracked || previous != nil,
               task.updatedAtSecs >= (previous?.updated ?? 0) else { return nil }
+        if prior != identifier {
+            rows[prior] = nil
+            permissionWaits?[prior] = nil
+        }
+        permissionWaits?[identifier] = task.needsYou && task.attention?.kind == .permission ? SessionKey(task: task) : nil
         if onlyTracked && !task.needsYou {
             rows.removeValue(forKey: identifier)
         } else {
-            rows[identifier] = Row(updated: task.updatedAtSecs, open: task.needsYou)
+            rows[identifier] = Row(updated: task.updatedAtSecs, open: task.needsYou, host: task.hostId)
         }
-        return previous?.open == true && !task.needsYou ? identifier : nil
+        return previous?.open == true && (!task.needsYou || prior != identifier) ? prior : nil
     }
 }
 

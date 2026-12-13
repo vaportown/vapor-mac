@@ -55,7 +55,7 @@ struct SettingsView: View {
                         VaporHairline()
                     }
 
-                    if store.offersLocalSystemReadings, let context = store.installationHealth {
+                    if let context = store.installationHealth {
                         LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen,
                                            managesInstallation: true)
                         VaporHairline()

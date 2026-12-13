@@ -15,7 +15,12 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
         private let lock = NSLock()
         private var succeeds = true
         private var dispatches = 0
-        func reset(succeeds: Bool) { lock.withLock { self.succeeds = succeeds; dispatches = 0 } }
+        private var denialCode: Int?
+        var denial: Int? {
+            get { lock.withLock { denialCode } }
+            set { lock.withLock { denialCode = newValue } }
+        }
+        func reset(succeeds: Bool) { lock.withLock { self.succeeds = succeeds; dispatches = 0; denialCode = nil } }
         func setSucceeds(_ value: Bool) { lock.withLock { succeeds = value } }
         func next() -> (ok: Bool, n: Int)? {
             lock.withLock { dispatches += 1; return (succeeds, dispatches) }
@@ -23,12 +28,13 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
         var dispatchCount: Int { lock.withLock { dispatches } }
     }
     static let fixture = Fixture()
-    @MainActor static var beforeDispatchReply: (() -> Void)?
+    @MainActor static var beforeDispatchReply: (@MainActor () async -> Void)?
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         let path = request.url?.path ?? ""
         var status = path.hasSuffix("/v2/meta") ? 404 : 500
+        if path == "/api/relay/v1/tasks", let denial = Self.fixture.denial { status = denial }
         var body = Data(#"{"error":"rex is not running"}"#.utf8)
         if path == "/api/relay/v1/dispatch", let (ok, n) = Self.fixture.next(), ok {
             status = 200
@@ -49,7 +55,7 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
         }
         if path == "/api/relay/v1/dispatch" {
             Task { @MainActor in
-                Self.beforeDispatchReply?()
+                await Self.beforeDispatchReply?()
                 respond()
             }
         } else {
@@ -253,6 +259,7 @@ final class QueuedDispatchTests: XCTestCase {
                                    lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
             store.state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [host])
             store.selectHost(host.hostId)
+            store.sessionsLoaded = true
             let frame = try status.map { code in
                 try JSONDecoder().decode(SurfaceFrame.self, from: Data(
                     #"{"kind":"http","sequence":1,"status":\#(code),"resource":"events","body":null}"#.utf8))
@@ -272,6 +279,7 @@ final class QueuedDispatchTests: XCTestCase {
             XCTAssertEqual(row.failureCause, .unconfirmed)
             XCTAssertEqual(store.state.subscriptionRequired, status == 402)
             if let status {
+                XCTAssertFalse(store.sessionsLoaded, "A denied relay cannot confirm the session list.")
                 XCTAssertNil(store.refreshTasksTask, "A \(status) ended delivery before the reply.")
                 XCTAssertNil(PendingDispatchActions(row, connection: store.connectionMode, state: store.state, canEdit: false).recovery)
             } else {
@@ -279,6 +287,38 @@ final class QueuedDispatchTests: XCTestCase {
                 XCTAssertEqual(PendingDispatchActions(row, connection: store.connectionMode, state: store.state,
                                                       canEdit: false).recovery, .sendAgain)
             }
+        }
+    }
+
+    // spec[verify ui.action.check-before-repeat]
+    @MainActor
+    func testDeniedManualReadCannotStartAnotherReadWhenTheReplyArrives() async throws {
+        for status in [401, 402, 403] {
+            let (store, session) = makeStore(succeeds: true)
+            defer {
+                QueuedDispatchProtocol.beforeDispatchReply = nil
+                session.invalidateAndCancel()
+            }
+            let host = HostSummary(hostId: "selected", name: "Selected", online: true,
+                                   lastSeenSecs: 1, projectCount: 0, activeTasks: 0)
+            store.state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [host])
+            store.selectHost(host.hostId)
+            store.sessionsLoaded = true
+            QueuedDispatchProtocol.fixture.denial = status
+            var denied: Task<Void, Never>?
+            QueuedDispatchProtocol.beforeDispatchReply = {
+                store.refreshTasksAndProjects()
+                denied = store.refreshTasksTask
+                await denied?.value
+            }
+            await store.dispatchAndWaitForRefresh()
+            XCTAssertNotNil(denied)
+            XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 1)
+            XCTAssertEqual(store.state.subscriptionRequired, status == 402)
+            XCTAssertFalse(store.sessionsLoaded)
+            XCTAssertEqual(store.refreshTasksTask, denied, "A \(status) on refresh must block a second refresh.")
+            let row = try XCTUnwrap(store.visiblePendingDispatches.first)
+            XCTAssertEqual(row.failureCause, .unconfirmed)
         }
     }
 

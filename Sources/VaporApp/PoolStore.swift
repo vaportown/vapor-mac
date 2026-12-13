@@ -1413,6 +1413,8 @@ final class PoolStore {
     private func startSurfaceConnection() {
         do {
             let connection = try SurfaceConnection(mode: connectionMode)
+            refreshTasksTask?.cancel()
+            refreshTasksTask = nil
             activeConnection = connection
             feed = SurfaceFeed()
             wsLoopTask = Task { [weak self] in
@@ -1441,13 +1443,14 @@ final class PoolStore {
 
     /// One frame from the live connection. Not private so that a test can deliver one.
     func receive(_ frame: SurfaceFrame) {
-        let result = feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
-        if result.needsBaseline { activeConnection?.refresh() }
+        // State observers reconcile pending prompts as soon as the socket opens.
+        // The HTTP list displayed during connection setup cannot identify a match.
         switch frame.change {
-        // The list goes stale while the connection is down; the next whole list renews it.
-        case .connecting, .reconnecting, .stopped: sessionsLoaded = false
+        case .connecting, .connected, .reconnecting, .stopped: sessionsLoaded = false
         default: break
         }
+        let result = feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
+        if result.needsBaseline { activeConnection?.refresh() }
         // A new admitted task frame names a new snapshot even if a removed task
         // reappears with byte-identical values between two UI updates.
         if result.confirmedTasks || result.needsBaseline { sessionListObservation = UUID() }
@@ -1464,22 +1467,7 @@ final class PoolStore {
             refreshLocalDaemonPath()
         default: break
         }
-        if let error = result.accessError {
-            switch error {
-            case .unauthorized where connectionMode.isCloudRelay, .httpError(statusCode: 403, _) where connectionMode.isCloudRelay:
-                relayDenials &+= 1
-                // Queued and failed prompts stay until the sign-in is confirmed expired
-                // (`expireCloudSession`): a 401 can be a passing error, and they are also
-                // what is kept on disk.
-                sessionsLoaded = false
-                state = PoolState()
-                handleCloudUnauthorized()
-            case .subscriptionRequired(let url, _):
-                if connectionMode.isCloudRelay { relayDenials &+= 1 }
-                PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
-            default: break
-            }
-        }
+        if let error = result.accessError { _ = handleReadDenial(error) }
         if let version = result.daemonVersion { daemonVersion = version }
         if case .connected(hasInitialSnapshot: true) = state.connection, connectionMode.isLocalLoopback,
            !autoDiscoveryAttempted, !hasDaemonURLEnvOverride, !UserDefaults.standard.bool(forKey: discoveryDefaultsKey) {
@@ -1499,6 +1487,26 @@ final class PoolStore {
         notifyBadgeIfNeeded()
     }
 
+    /// A read can race the reply to a prompt. Both the live feed and a manual
+    /// refresh must close the same window for a follow-up read on denial.
+    private func handleReadDenial(_ error: VaporClientError) -> Bool {
+        switch error {
+        case .unauthorized where connectionMode.isCloudRelay, .httpError(statusCode: 403, _) where connectionMode.isCloudRelay:
+            relayDenials &+= 1
+            sessionsLoaded = false
+            // Keep queued and failed prompts until sign-in expiry is confirmed.
+            state = PoolState()
+            handleCloudUnauthorized()
+        case .subscriptionRequired(let url, _):
+            if connectionMode.isCloudRelay { relayDenials &+= 1 }
+            sessionsLoaded = false
+            PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
+        default:
+            return false
+        }
+        return true
+    }
+
     private func recordTaskMutation() {
         taskMutationGeneration &+= 1
         if let activeConnection { feed.requireTaskRefresh(activeConnection.refresh()) }
@@ -1510,6 +1518,7 @@ final class PoolStore {
         if let activeConnection { activeConnection.refresh(); return }
         refreshTasksTask?.cancel()
         let startGeneration = taskMutationGeneration
+        let connection = connectionGeneration
         let activeClient = client
         refreshTasksTask = Task { [weak self] in
             guard let self else { return }
@@ -1524,28 +1533,29 @@ final class PoolStore {
             }()
             // Local vapord answers with this Mac alone; account actions need its host ID to
             // recognize accounts pinned here (`vapor accounts add --host`).
-            async let hostsResult: [HostSummary]? = try? await activeClient.fetchHosts()
+            async let hostsResult: Result<[HostSummary], Error> = {
+                do { return .success(try await activeClient.fetchHosts()) } catch { return .failure(error) }
+            }()
 
             let (tasksRes, projectsRes, healthRes, hosts) = await (tasksResult, projectsResult, healthResult, hostsResult)
-            guard !Task.isCancelled else { return }
+            // A manual read can straddle switching away and back to the same endpoint.
+            guard !Task.isCancelled, self.activeConnection == nil, self.connectionGeneration == connection,
+                  self.connectionMode == activeClient.mode else { return }
 
-            for err in [tasksRes.failureError, projectsRes.failureError, healthRes.failureError].compactMap({ $0 }) {
-                if case VaporClientError.subscriptionRequired(let upgradeURL, _) = err {
-                    PoolReducer.markSubscriptionRequired(state: &self.state, upgradeURL: upgradeURL)
-                } else if case VaporClientError.unauthorized = err, activeClient.mode.isCloudRelay {
-                    self.handleCloudUnauthorized()
-                    return
-                }
+            // An access failure applies to the connection, including successful
+            // siblings in this batch. Do not publish their rows or notifications.
+            let failures = [tasksRes.failureError, projectsRes.failureError, healthRes.failureError, hosts.failureError]
+            for case let error as VaporClientError in failures.compactMap({ $0 }) {
+                if self.handleReadDenial(error) { return }
             }
+            guard !self.state.subscriptionRequired else { return }
 
             if case .success(let tasks) = tasksRes, self.taskMutationGeneration == startGeneration {
                 PoolReducer.setTasks(state: &self.state, tasks: tasks)
-                if activeClient.mode == self.connectionMode {
-                    self.sessionListObservation = UUID()
-                    self.selectionNeedsSessionList = false
-                    self.sessionsLoaded = true
-                    self.deliver([], confirmedSessions: true, listedNeedsYou: NeedsYouNotificationSnapshot(tasks))
-                }
+                self.sessionListObservation = UUID()
+                self.selectionNeedsSessionList = false
+                self.sessionsLoaded = true
+                self.deliver([], confirmedSessions: true, listedNeedsYou: NeedsYouNotificationSnapshot(tasks))
                 // The menu bar count comes from the task list, which only this request
                 // carries in full: sessions already waiting when the app starts or
                 // reconnects must show at once.
@@ -1557,8 +1567,8 @@ final class PoolStore {
             if case .success(let health) = healthRes {
                 self.daemonVersion = health.version
             }
-            if let hosts {
-                PoolReducer.setHosts(state: &self.state, hosts: hosts)
+            if case .success(let rows) = hosts {
+                PoolReducer.setHosts(state: &self.state, hosts: rows)
             }
         }
     }

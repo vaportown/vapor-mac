@@ -446,6 +446,133 @@ final class ApprovalsTests: XCTestCase {
         XCTAssertEqual(state.escalatedApproval(for: waitingOnPermission)?.summary, "git push")
     }
 
+    func testLookingUpAnApprovalUsesTheSameExactHostAndSessionAsReconnect() {
+        let composed = "caf\u{e9}", decomposed = "cafe\u{301}"
+        var log = SessionActivityLog()
+        log.apply(record(session: composed, state: .escalated), hostId: composed)
+        let intended = SessionKey(hostId: composed, sessionId: composed)
+        XCTAssertNotNil(log.escalated(for: intended))
+        for other in [SessionKey(hostId: composed, sessionId: decomposed), SessionKey(hostId: decomposed, sessionId: composed)] {
+            XCTAssertNil(log.escalated(for: other))
+            XCTAssertTrue(log.entries(for: other).isEmpty)
+        }
+        log.dropOpen(keeping: [SessionKey(hostId: decomposed, sessionId: composed)])
+        XCTAssertNil(log.escalated(for: intended))
+    }
+
+    func testReconnectSeesWaitingSessionsBeyondTheDisplayCapAndReplaysNewerEvents() throws {
+        let wait = TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000)
+        var older = task("task:old", session: "older", attention: wait)
+        older.hostId = "mac"
+        let newer = (0..<PoolState.maxTrackedTasks).map { task("later-\($0)", session: "s-\($0)", updatedAt: 2_000 + UInt64($0)) }
+        let rows = String(decoding: try JSONEncoder().encode([older] + newer), as: UTF8.self)
+        func confirmed(after event: PoolEvent?) throws -> Bool {
+            var state = PoolState(), feed = SurfaceFeed()
+            state.activity.apply(record("older/1", session: "older", state: .escalated), hostId: nil)
+            func apply(_ raw: String) throws {
+                _ = feed.apply(try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 3_000)
+            }
+            try apply(#"{"kind":"connected","sequence":3}"#)
+            if let event {
+                let body = String(decoding: try JSONEncoder().encode(event), as: UTF8.self)
+                try apply(#"{"kind":"event","sequence":4,"body":\#(body)}"#)
+            }
+            try apply(#"{"kind":"http","sequence":5,"started_sequence":3,"status":200,"resource":"tasks","body":\#(rows)}"#)
+            XCTAssertEqual(state.tasks.count, PoolState.maxTrackedTasks)
+            XCTAssertFalse(state.tasks.contains { $0.id == older.id })
+            return state.escalatedApproval(for: older) != nil
+        }
+        XCTAssertTrue(try confirmed(after: nil))
+        XCTAssertTrue(try confirmed(after: .taskUpdated(task(older.id, session: "older", updatedAt: 999))))
+        XCTAssertFalse(try confirmed(after: .taskUpdated(task(older.id, session: "older", updatedAt: 1_001))))
+        XCTAssertFalse(try confirmed(after: .taskRemoved(taskId: older.id)))
+    }
+
+    func testTaskEventsRespectBareLocalIDsAndAmbiguousHostsDuringReplay() {
+        var a = task("id:with%punctuation", session: "first", attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 500))
+        let bare = a
+        a.hostId = "mac"
+        var b = task(a.id, session: "second", updatedAt: 2_000)
+        let done = b
+        b.hostId = "studio"
+        let key = NeedsYouReminders.identifier(for: a)
+        let bareKey = NeedsYouReminders.identifier(for: bare)
+
+        var only = NeedsYouNotificationSnapshot([a], collectingPermissionWaits: true)
+        XCTAssertEqual(only.apply(.taskRemoved(taskId: a.id), host: nil), key)
+        XCTAssertTrue(only.takePermissionWaits().isEmpty)
+        var local = NeedsYouNotificationSnapshot([bare], collectingPermissionWaits: true)
+        XCTAssertEqual(local.apply(.taskRemoved(taskId: a.id), host: a.hostId), bareKey)
+        XCTAssertTrue(local.takePermissionWaits().isEmpty)
+        var replay = NeedsYouNotificationSnapshot([a], collectingPermissionWaits: true)
+        XCTAssertEqual(replay.apply(.taskUpdated(done), host: nil), key)
+        XCTAssertTrue(replay.openIdentifiers.isEmpty)
+        XCTAssertTrue(replay.takePermissionWaits().isEmpty)
+        var both = NeedsYouNotificationSnapshot([a, b], collectingPermissionWaits: true)
+        XCTAssertNil(both.apply(.taskRemoved(taskId: a.id), host: nil))
+        XCTAssertNil(both.apply(.taskUpdated(done), host: nil))
+        XCTAssertNil(both.apply(.taskRemoved(taskId: a.id), host: "unrelated"))
+        XCTAssertEqual(both.openIdentifiers, [key])
+        XCTAssertEqual(both.takePermissionWaits(), [SessionKey(hostId: a.hostId, sessionId: "first")])
+        var exact = NeedsYouNotificationSnapshot([a, b, bare])
+        XCTAssertEqual(exact.apply(.taskRemoved(taskId: a.id), host: nil), bareKey)
+        XCTAssertEqual(exact.openIdentifiers, [key])
+        var upgrade = NeedsYouNotificationSnapshot([bare], collectingPermissionWaits: true)
+        XCTAssertNil(upgrade.apply(.taskUpdated(task(a.id, updatedAt: 999)), host: a.hostId))
+        XCTAssertEqual(upgrade.openIdentifiers, [bareKey])
+        XCTAssertEqual(upgrade.apply(.taskUpdated(a), host: nil), bareKey)
+        XCTAssertEqual(upgrade.openIdentifiers, [key])
+        XCTAssertEqual(upgrade.takePermissionWaits(), [SessionKey(hostId: a.hostId, sessionId: "first")])
+        var legacy = NeedsYouNotificationSnapshot([bare, b])
+        XCTAssertNil(legacy.apply(.taskRemoved(taskId: a.id), host: a.hostId))
+        XCTAssertEqual(legacy.openIdentifiers, [bareKey])
+        var pruned = NeedsYouNotificationSnapshot([a, b])
+        pruned.retainOpen(among: [key])
+        XCTAssertNil(pruned.apply(.taskRemoved(taskId: a.id), host: nil, onlyTracked: true))
+        XCTAssertEqual(pruned.openIdentifiers, [key])
+    }
+
+    func testNotificationSnapshotRequiresAnExactHostAndUsesTheSameRemovalKey() {
+        var waiting = task("task:old", attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000))
+        waiting.hostId = "caf\u{e9}"
+        let id = NeedsYouReminders.identifier(for: waiting)
+        var snapshot = NeedsYouNotificationSnapshot([waiting])
+        var done = task(waiting.id, updatedAt: 2_000)
+        done.hostId = waiting.hostId
+        XCTAssertNil(snapshot.apply(.taskUpdated(done), host: "cafe\u{301}"))
+        XCTAssertEqual(snapshot.openIdentifiers, [id])
+        XCTAssertEqual(snapshot.apply(.taskRemoved(taskId: waiting.id), host: waiting.hostId), id)
+        XCTAssertTrue(snapshot.openIdentifiers.isEmpty)
+    }
+
+    func testANewSocketRequestSurvivesTheFirstListEvenBeforeTaskAttention() throws {
+        var state = PoolState(), feed = SurfaceFeed()
+        func apply(_ raw: String) throws {
+            _ = feed.apply(try JSONDecoder().decode(SurfaceFrame.self, from: Data(raw.utf8)), state: &state, now: 2_000)
+        }
+        let sent = record("wrap-1/2", state: .escalated)
+        state.activity.apply(record("wrap-1/1", state: .reviewing), hostId: nil)
+        state.activity.apply(sent, hostId: nil)
+        state.activity.apply(record("wrap-1/3", state: .reviewing), hostId: nil)
+        try apply(#"{"kind":"connected","sequence":3}"#)
+        for (index, approval) in [sent, record("wrap-1/3", state: .escalated), record("wrap-1/4", state: .reviewing)].enumerated() {
+            let event = String(decoding: try JSONEncoder().encode(PoolEvent.approvalUpdated(approval)), as: UTF8.self)
+            try apply(#"{"kind":"event","sequence":\#(index + 4),"body":\#(event)}"#)
+        }
+        let rows = String(decoding: try JSONEncoder().encode([task()]), as: UTF8.self)
+        try apply(#"{"kind":"http","sequence":7,"started_sequence":3,"status":200,"resource":"tasks","body":\#(rows)}"#)
+        XCTAssertEqual(state.activity(for: task()).map(\.id).sorted(), ["approval:wrap-1/2", "approval:wrap-1/3", "approval:wrap-1/4"])
+        let waiting = task(attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000))
+        XCTAssertEqual(state.escalatedApproval(for: waiting)?.approvalId, "wrap-1/3")
+        try apply(#"{"kind":"connected","sequence":8}"#)
+        try apply(#"{"kind":"reconnecting","sequence":9,"attempt":1,"delay_ms":500}"#)
+        try apply(#"{"kind":"http","sequence":10,"started_sequence":9,"status":200,"resource":"tasks","body":\#(rows)}"#)
+        XCTAssertEqual(state.activity(for: task()).count, 3, "an offline fallback cannot settle approvals")
+        try apply(#"{"kind":"connected","sequence":11}"#)
+        try apply(#"{"kind":"http","sequence":12,"started_sequence":11,"status":200,"resource":"tasks","body":\#(rows)}"#)
+        XCTAssertTrue(state.activity(for: task()).isEmpty)
+    }
+
     /// Regression: a request left open across a disconnect never got its final copy and
     /// showed as open forever.
     func testAReconnectDropsRequestsLeftOpenUnlessTheSessionIsWaiting() throws {
@@ -467,7 +594,9 @@ final class ApprovalsTests: XCTestCase {
         try apply(#"{"kind":"connected","sequence":3}"#)
         let second = task("task-2", session: "wrap-2", attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000))
         let rows = String(decoding: try JSONEncoder().encode([task(), second]), as: UTF8.self)
-        try apply(#"{"kind":"http","sequence":4,"started_sequence":3,"status":200,"resource":"tasks","body":\#(rows)}"#)
+        try apply(#"{"kind":"http","sequence":4,"started_sequence":1,"status":200,"resource":"tasks","body":\#(unchanged)}"#)
+        XCTAssertEqual(state.activity(for: task()).count, 2, "a list sent before the gap cannot settle an open request")
+        try apply(#"{"kind":"http","sequence":5,"started_sequence":3,"status":200,"resource":"tasks","body":\#(rows)}"#)
 
         XCTAssertEqual(state.activity(for: task()).map(\.id), ["approval:wrap-1/2"], "the open copy is gone, the answer stays")
         XCTAssertEqual(state.escalatedApproval(for: second)?.approvalId, "wrap-2/1", "still waiting, so kept")
