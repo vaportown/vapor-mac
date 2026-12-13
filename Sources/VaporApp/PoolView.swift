@@ -150,6 +150,41 @@ struct PoolView: View {
             }
             .help(keepAwake.help)
 
+            if keepAwake.isEnabled {
+                VaporHairline()
+                let keepUnlocked = Binding(
+                    get: { keepAwake.isKeepUnlockedEnabled },
+                    set: { keepAwake.setKeepUnlockedEnabled($0) })
+                Toggle(isOn: keepUnlocked) {
+                    HStack(spacing: 8) {
+                        Text("Keep unlocked")
+                            .foregroundStyle(VaporTheme.ink)
+                        if keepAwake.isKeepUnlockedUnavailable {
+                            Text("Unavailable")
+                                .foregroundStyle(VaporTheme.warn)
+                        }
+                    }
+                    .font(VaporFont.regular(11))
+                    .contentShape(Rectangle())
+                    .onTapGesture { keepUnlocked.wrappedValue.toggle() }
+                }
+                .toggleStyle(VaporToggleStyle())
+                .padding(.horizontal, VaporTheme.horizontalMargin)
+                .frame(height: VaporTheme.bottomBarHeight)
+                .background(VaporTheme.footerBg)
+                .accessibilityRepresentation {
+                    let control = Toggle("Keep unlocked", isOn: keepUnlocked)
+                        .accessibilityHint(keepAwake.keepUnlockedHelp)
+                        .accessibilityIdentifier("vapor.footer.keepUnlocked")
+                    if keepAwake.isKeepUnlockedUnavailable {
+                        control.accessibilityValue("On, unavailable")
+                    } else {
+                        control
+                    }
+                }
+                .help(keepAwake.keepUnlockedHelp)
+            }
+
             VaporHairline()
             HStack(spacing: 12) {
                 // The way into the main window: every session with room to read it, and Settings.
