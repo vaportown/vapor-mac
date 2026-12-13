@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.32
+
+- In Health, expand Compare builds to see how often Auto handed requests to you. When your local host reports this comparison, each build shows the same number of matched requests. Review errors appear separately.
+
 ## 0.14.31
 
 - Health omits the client acceptance time if a report lists more samples than approved requests.
