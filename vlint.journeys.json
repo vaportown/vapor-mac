@@ -283,7 +283,7 @@
         },
         {
           "action": "Connect to a daemon that predates managed harness import.",
-          "expect": "Home offers Update daemon and explains when to restart it.",
+          "expect": "Home offers Update daemon and asks you to finish sessions and jobs, then stop the local host before updating.",
           "image": "52-onboarding-update-daemon.png"
         },
         {
@@ -337,8 +337,8 @@
           "image": "15-inline-add-account-open.png"
         },
         {
-          "action": "Open a harness row overflow menu.",
-          "expect": "Connect reset browser, Pause routing, and Remove harness appear at full width with zero text truncation.",
+          "action": "Open the menu for the local Claude harness.",
+          "expect": "The menu shows Sign in to claude.ai…, Pause routing, and Remove harness without clipping the labels.",
           "image": "14-account-menu-open.png"
         },
         {
@@ -359,12 +359,12 @@
       ]
     },
     "recovery-actionable-errors": {
-      "title": "Actionable inline recovery for Claim Reset sign-in and remote daemon failures",
-      "start": "Same offscreen runner. Verifies that error/warning banners always surface clear inline recovery buttons.",
+      "title": "Recover from a Claude sign-in request or an unreachable host",
+      "start": "Render the Home panel offscreen with a simulated sign-in notice and a disconnected host. The replay shows the controls without using a live sign-in or requesting a reset.",
       "steps": [
         {
-          "action": "Trigger Claim Reset on a Claude harness whose isolated WebKit store needs sign-in.",
-          "expect": "An amber warning banner surfaces inline Open Sign-In and Retry actions above the harness rows.",
+          "action": "Show the warning for a Claude reset that needs sign-in.",
+          "expect": "The warning above the harnesses asks you to sign in to Claude in Vapor Browser, then retry. It offers Open Sign-In and Retry.",
           "image": "12-recovery-claim-reset-signin.png"
         },
         {
@@ -537,8 +537,8 @@
           "image": "43-main-no-accounts.png"
         },
         {
-          "action": "Open Settings from the cog or the status line in the sidebar footer.",
-          "expect": "Harnesses with their five-hour and weekly usage meters, Claim Reset and Add harness are the first tab; Browser, Extensions and General follow. The app version is in the title strip. Trail shows the weekly estimate in hours, a primary quota that should reset first, and an unavailable estimate alongside the third harness.",
+          "action": "Open the Harnesses tab in Settings.",
+          "expect": "Harnesses shows Claim reset for the Claude harness, usage meters, and Add harness. Browser, Extensions, and General follow. The title strip shows the app version. Trail shows a weekly estimate in hours, a quota that should reset first, and a third harness without an estimate.",
           "image": "35-main-settings-accounts.png"
         },
         {

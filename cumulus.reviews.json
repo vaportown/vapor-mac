@@ -1,20 +1,80 @@
 {
+  "browser.bundle": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "At 94dabf1 the release workflow invokes release-bundle-app.sh. The browser pin names 0.9.1 build 19 and agrees with LocalBrowserDiscovery. The wrapper stages that version, and bundle-app.sh preserves and compares Contents/Helpers/VaporBrowser.app. The offline pin check, 15 simulated staging tests, and four helper tests passed. These checks cover the packaging path. Verify a downloaded release separately. The suite entry and install note both describe the embedded helper. A host startup flag edit left the bundle review alone.",
+    "fingerprint": "6b6f000d8e1d38eee65a5d110cf9d76eb306504b14eba8c1891a677db99de7ba"
+  },
   "browser.shortcut": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "VaporShortcut.browser, the panel handler, the View menu, MainWindowKeys.intent, and browser-open-and-recovery all use Command-Shift-B. MainWindowKeysTests.testCommandKeysWorkFromAnywhere passed for the list, filter, Settings, and focused composer. The menu uses separate controls to show and close each tab.",
-    "fingerprint": "2713ea3ce286838436e1497c22836369a5ecb71a5a5f3345ecfc004d3288617c"
+    "evidence": "At 94dabf1 the panel, main window, View menu, and key catalog route Command-Shift-B to openVaporBrowser. MainWindowKeysTests and KeyChordTests passed. The Foundation handler selected the browser only for that chord over six panes, 16 focus combinations, 16 modifier combinations, and four letters. The code shows an empty browser opening vapor.town and distinct startup and installer branches. The replay map describes those states. No window was opened. PoolStore.startInstalledBrowser invokes the service starter. The four shortcut expectations match their image, action, and openVaporBrowser branch.",
+    "fingerprint": "59cc0e2781a4ac17fd8e031fc143aab38dedd3d5c8534681292b95003cc292f4"
+  },
+  "dispatch.diagram": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "Both 980-pixel SVGs have the same 60 text labels. The README selects the dark image by color scheme and repeats the shared image description. At Mac 932b701 the default menu shortcut is ⌘⇧V, ⌘O opens the window from the menu, and ⌘↩ sends a prompt. The local service uses port 7845 and /v1/events by default. Sparkle can relaunch the app. At Vapor v0.7.25 (d63828e), dispatch.rs sets four panes per tab by default and checks matching tabs for space before reusing an exited pane. The terminal commands in command.rs work without Rex. The FAQ and Open App instructions use the same shortcuts as the menu. Dispatch can weigh session load as well as quota.",
+    "fingerprint": "8f0ce9324b9b41aae9655ccf95c96da45cb1b790dd6828c941567b912c5da5ab"
+  },
+  "fuel.paired": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "At 94dabf1 the fallback recognizes Missions from 0.7.0. VaporMissionWorkspace shows the daily fuel and each weight. The paired fuel fallback and Cloud Relay’s supportsCompletePoolWeights at vaportown/vaportown 886427b accepted the same stable releases and build metadata from 0.7.2 and rejected prereleases across 4,992 inputs. Vapor d63828e lists both mission pool and mission share. No live host was contacted. The Mac and iPhone notices match the 409 response at 886427b. A Swift fixture ran readFuelShares against four synthetic outcomes. A refusal kept the Mission open and cleared previous weights. Removing the reset broke three cases.",
+    "fingerprint": "0e745682848c058bc18a2b974bc99f7163f7901b048bfd4da62403a946097fb1"
+  },
+  "host.install": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "At 94dabf1 the README matches scripts/install.sh. In temporary homes with stub downloads, all eight combinations of --with-vapor, --start-new-host, and a service file behaved as documented. App-only installs skipped the host. Only a fresh host with both flags requested daemon install. A service file blocked a new host. The installer tests also covered interrupted downloads. All 11 synthetic host installation tests passed. The command, invocation flags, and host requirements agree with the separate app and service branches.",
+    "fingerprint": "9cd49dbaa393ba6fcfa2744aea94ecf167e9dafdf792983dff068aeaaf1f957a"
+  },
+  "host.release": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "At 94dabf1 the default shell tag and LocalDaemonDiscovery.pinnedRelease both select v0.7.25. The fresh installer fixture observed VAPOR_VERSION=v0.7.25. The Swift onboarding test sent --host-only --vapor-version v0.7.25 to a temporary script and verified the fallback arguments.",
+    "fingerprint": "30fae369a49105d4b712ffc8c487233eb698ca664ca39b75a78c87690c4d5f5c"
+  },
+  "host.update": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "At 94dabf1 the local update button calls installLocalDaemon and opens the bundled script through TerminalLauncher. All 11 test-host-install.py tests passed, covering active services, occupied ports, partial installations, and matching or newer versions. The Swift onboarding and daemon feature tests passed. The 0.6.4 fixture requests a stop before updating. The 0.8.0-beta.1 fixture gives local sharing advice without offering an update.",
+    "fingerprint": "ff5fa26dc3c1e0e18aaf5ddfa422152d7321d1d1e6cb034cda31c8f416eddea3"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Pinned vlint 0.9.0 mapped 21 journeys and 142 steps. All 13 documented walks matched their VLINT_WALK_DIR runners. One offscreen replay covered 112 steps and 108 distinct captures for 18 Mac goals. The visible menu bar and iPhone journeys use separate runners.",
-    "fingerprint": "5971223b5dcba299a23823ae2d68745546199c05e87d872b13fcb7cfc1e72284"
+    "evidence": "vlint 0.9.1 map and map --summary matched the 21 registered journeys, 94 source paths, and 142 steps. The 141 image references name 137 distinct images across four commands. All 13 documented walks matched their runners. The Home, menu bar, and two simulator commands pass VLINT_WALK_DIR to their output steps, including the share attachment export. This review covered commands and paths without rendering the interface. The Mission instructions match replay-home.sh on Mac and replay-ios.sh for the iPhone checkpoints.",
+    "fingerprint": "0d776b198513a95fea506eea5899ec9d49a5a953469b257f83b6b15c430df251"
   },
   "mac.minimum": {
     "assessment": "supported",
-    "date": "2026-12-12",
-    "evidence": "Package.swift declares .macOS(.v14). scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. The README and agent guide agree.",
-    "fingerprint": "d16bfe1174789ab3128027cc573d1005f4cbd00f320ea73781fb7685c0e7ec8d"
+    "date": "2026-12-13",
+    "evidence": "At 94dabf1, swift package dump-package reports macOS 14.0. The bundle script writes 14.0 to LSMinimumSystemVersion. The three README references, the app build guidance, and seven replay prerequisites agree. The Rex requirement applies separately.",
+    "fingerprint": "db89fc2ff1551bc055f48c1621e3d39907b9a31fc67b084d12a32aa39a0dfaf5"
+  },
+  "reset.recovery": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "In the Mac changes based on 932b701, PoolStore and the offscreen renderer use resetSignInMessage. The 12-recovery-claim-reset-signin.png checkpoint shows the Vapor Browser warning with Open Sign-In and Retry. vlint 0.9.1 captured all 39 steps of onboarding-first-run, recovery-actionable-errors, and main-window-sessions with synthetic state. All 16 ClaimResetHostSafetyTests and eight HarnessReplyTests passed, including host selection and retry checks. No live sign-in or claim ran.",
+    "fingerprint": "97afb55570c9e8ddbae9d34d271c2948058a74451c9a77f8166edff9b9027d48"
+  },
+  "reset.request": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "At 932b701 both Mac controls call claimReset with the selected harness. PoolStore marks the request as a person’s and shows Reset claimed for submitted and restored. A Swift fixture exercised 288 menu combinations and 64 requests built in memory. Changing the 98% threshold broke six cases. Reversing the requester mark broke 64. No request reached a host. The Settings replay showed Claim reset on the Claude row. Trail showed the weekly estimate in hours, a quota due to reset first, and a harness without an estimate. All three ClaimResetRequestTests passed using fixture replies.",
+    "fingerprint": "d3a643328f914116c796c9b62c6caa254b6717d0f7b27a5f8b0cb92145164d7f"
+  },
+  "reset.sign-in": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "At 932b701 the local menu opens Vapor Browser with the harness ID and https://claude.ai/settings/usage. PoolStore asks the person to choose Return to agent. A Swift fixture ran the sign-in guard against 48 combinations of provider, host, connection, and browser availability. Ignoring the local browser requirement broke one case. No sign-in ran. The offscreen onboarding replay showed the full Sign in to claude.ai…, Pause routing, and Remove harness labels.",
+    "fingerprint": "d4f0f254b3a2039a00b60720004b0cb379d74e218b1979ec7d3a1021ecc44c37"
+  },
+  "rotation.handoff": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "At Vapor v0.7.25 (d63828e), swap.rs tests readiness and original progress before the switch. The PTY case real_pty_original_progress_during_admission_cancels_the_rotation passed. Both provider readers limit the public turns to 20. The Codex tests covered oversized records and a destination without transcript staging. A quota error from Antigravity can be reported, but is_limit_state and fresh_limit exclude it from this switch. The suite entry describes the same pane. The screenshot instructions exclude Antigravity from the switch. The separate Mac reset instructions leave that exclusion intact. The shell and Swift pins at 932b701 match d63828e.",
+    "fingerprint": "1726d173ae6a1b845c84789ec69b1a2b1a017e9790b58dba0ceaf70570f55aca"
   }
 }

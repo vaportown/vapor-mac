@@ -64,6 +64,7 @@ final class PoolStore {
         let restart: () async -> Int32
         let signIn: (String) -> Void
     }
+    static let resetSignInMessage = "Sign in to Claude in Vapor Browser, then retry."
     private static let daemonURLKey = "vapor.daemonURL"
     private static let useCloudRelayKey = "vapor.useCloudRelay"
     private static let cloudRelayURLKey = "vapor.cloudRelayURL"
@@ -2640,7 +2641,7 @@ final class PoolStore {
                       self.currentBrowserAccount(browserAccount, hostId: browserHostId) != nil {
                 self.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
                 self.showNotice(VaporNotice(tone: .warning,
-                    message: "Sign in to Claude in Vapor Browser, then retry.",
+                    message: Self.resetSignInMessage,
                     primaryAction: VaporNoticeAction(label: "Open Sign-In") { [weak self] in
                         guard let self, isCurrent() else { return }
                         self.openBrowserSignIn(for: browserAccount, hostId: browserHostId)

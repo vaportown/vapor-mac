@@ -208,7 +208,7 @@ enum SnapshotRenderer {
                 store.showNotice(
                     VaporNotice(
                         tone: .warning,
-                        message: "Sign in to Claude in the Vapor Reset window, then retry.",
+                        message: PoolStore.resetSignInMessage,
                         primaryAction: VaporNoticeAction(label: "Open Sign-In") {},
                         secondaryAction: VaporNoticeAction(label: "Retry") {}
                     )
