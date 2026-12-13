@@ -26,7 +26,24 @@ struct AccountsSection: View {
     @State private var hoveredAccount: String?
     @State private var shownDetail: String?
 
+    var setupOffersFirstHarness: Bool {
+        guard !detailed, !store.isInlineAddExpanded, store.showsSetup,
+              let checklist = store.setupChecklist else { return false }
+        return checklist.next == .harness && checklist.harnesses == .observed(enrolled: 0, ready: 0)
+    }
+
     var body: some View {
+        if setupOffersFirstHarness && store.state.filteredAccounts.isEmpty {
+            // Setup owns discovery and enrollment. Keep its result, recovery
+            // instructions, and any daemon update visible below it.
+            discoveryStatus.padding(.horizontal, VaporTheme.horizontalMargin)
+        } else {
+            harnesses
+        }
+    }
+
+    @ViewBuilder
+    private var harnesses: some View {
         let accounts = store.state.filteredAccounts
         let read: RunwayRead? = if (detailed || accounts.contains(where: { $0.provider == .antigravity || $0.provider == .codex })), case .local(let endpoint) = store.connectionMode, endpoint.isLocalLoopback {
             RunwayRead(endpoint: endpoint, meters: TrailRunways.meters(in: accounts), discovery: store.accountDiscoveryRevision, refresh: refresh)

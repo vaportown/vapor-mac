@@ -1,0 +1,6 @@
+- Read the current chapter, latest turn, and live activity together when your local host supplies them. Vapor names sessions from the work in each chapter.
+- Find unanswered sends under Prompts to review. Check launch looks up a previous attempt without sending the prompt again.
+- Keep your draft when an attachment or a destination needs attention. Send and Archive keep their labels in compact windows.
+- Start setup from one pair of controls. If you hide the setup card, you can find or add a harness from the list.
+- On iPhone, follow the selected host through connection recovery and see where to go when a list has no results.
+- Vapor Browser 0.9.1 keeps history searches on your Mac unless you choose a web search. During a handoff, Escape closes the link editor and leaves the handoff open.

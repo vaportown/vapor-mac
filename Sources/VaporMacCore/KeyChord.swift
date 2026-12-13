@@ -43,7 +43,7 @@ public struct KeyChord: Hashable, Sendable {
     /// `Command-Shift-C`.
     public var spoken: String { (modifiers.names + [spokenKey]).joined(separator: "-") }
 
-    /// `Rename (⌘R)`: an action with its shortcut, for a tooltip.
+    /// An action with its shortcut, for a tooltip.
     public func labelling(_ action: String) -> String { "\(action) (\(symbols))" }
 }
 
@@ -142,7 +142,6 @@ public enum VaporShortcut {
     // MARK: A selected session
 
     public static let openInRex = KeyChord([.command, .shift], "R")
-    public static let rename = KeyChord(.command, "R")
     public static let pin = KeyChord(.command, "P")
     public static let archive = KeyChord(.command, "⌫", spoken: "Delete")
     public static let moveEarlier = KeyChord([.command, .option], "←", spoken: "Left Arrow")

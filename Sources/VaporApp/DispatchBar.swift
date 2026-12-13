@@ -25,7 +25,7 @@ struct DispatchBar: View {
 
     @Bindable var store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
-    var placeholder: String = "Dispatch a session..."
+    var placeholder: String = "What should the agent do?"
     var style: Style = .flush
     var expandedHeight: CGFloat?
     var onCompose: (() -> Void)?
@@ -57,6 +57,7 @@ struct DispatchBar: View {
     static func canRecoverDraft(_ store: PoolStore) -> Bool {
         // A recording must finish writing into the prompt where it started.
         !store.dictationHoldsRelaunch && !store.currentDraft.hasUnfinishedSpeech
+            && !store.currentDraft.hasMarkedText && !store.isChoosingFiles
     }
 
     /// True when the draft can be sent now.
@@ -159,20 +160,61 @@ struct DispatchBar: View {
         .frame(maxWidth: .infinity, minHeight: 18, alignment: .leading)
     }
 
+    // spec[impl ui.button.effect] spec[impl ui.action.primary]
+    /// Keep the model and Send readable. The shortcut goes first, then the
+    /// recording and send controls move together to a second line.
     private var controlRow: some View {
-        HStack(spacing: 4) {
-            if isConnected {
-                providerPicker
-            } else {
-                Text(connectionSubtitle)
-                    .font(VaporFont.regular(11.5))
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+        ViewThatFits(in: .horizontal) {
+            if isConnected { controlLine(shortcut: true) }
+            controlLine(shortcut: false)
+            VStack(spacing: 6) {
+                HStack(spacing: 4) {
+                    destination
+                    Spacer(minLength: 4)
+                    promptTools
+                }
+                HStack(spacing: 4) {
+                    speechControl
+                    Spacer(minLength: 4)
+                    sendButton
+                }
             }
+        }
+        .frame(maxWidth: .infinity)
+    }
 
+    private func controlLine(shortcut: Bool) -> some View {
+        HStack(spacing: 4) {
+            destination
             Spacer(minLength: 4)
+            promptTools
+            speechControl
+            if shortcut {
+                VaporKeycapGroup(VaporShortcut.dispatch)
+                    .fixedSize()
+                    .opacity(canDispatch ? 1 : 0.45)
+                    .padding(.leading, 6)
+                    .accessibilityHidden(true)
+            }
+            sendButton
+        }
+    }
 
+    @ViewBuilder
+    private var destination: some View {
+        if isConnected {
+            providerPicker
+        } else {
+            Text(connectionSubtitle)
+                .font(VaporFont.regular(11.5))
+                .foregroundStyle(VaporTheme.inkMuted)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+
+    private var promptTools: some View {
+        HStack(spacing: 4) {
             Button {
                 if style == .flush {
                     store.expandedPrompt = true
@@ -203,48 +245,32 @@ struct DispatchBar: View {
             )
             .accessibilityLabel("Attach files")
             .accessibilityIdentifier("vapor.dispatch.attach")
+        }
+        .fixedSize()
+    }
 
-            // Widens leftward in place while listening or paused.
-            SpeechControlButton(
-                control: store.speech,
-                hint: store.speechHint,
-                levels: store.dictationLevels,
-                isEnabled: true,
-                onPress: { store.toggleSpeech(from: composerID) },
-                onFinish: { store.finishSpeech() }
-            )
+    private var speechControl: some View {
+        SpeechControlButton(
+            control: store.speech,
+            hint: store.speechHint,
+            levels: store.dictationLevels,
+            isEnabled: true,
+            onPress: { store.toggleSpeech(from: composerID) },
+            onFinish: { store.finishSpeech() }
+        )
+        .layoutPriority(2)
+    }
+
+    private var sendButton: some View {
+        Button("Send", action: submitDispatch)
+            .buttonStyle(VaporActionButtonStyle(variant: .inverted))
             .fixedSize()
-            .layoutPriority(2)
-
-            if isConnected {
-                VaporKeycapGroup(VaporShortcut.dispatch)
-                    .fixedSize()
-                    .opacity(canDispatch ? 1 : 0.45)
-                    .padding(.leading, 6)
-                    .accessibilityHidden(true)
-            }
-
-            Button {
-                submitDispatch()
-            } label: {
-                VaporGlyphIcon(glyph: .send, size: 14)
-                    .foregroundStyle(canDispatch ? VaporTheme.panelBg : VaporTheme.inkSubtle)
-                    .frame(width: Self.controlHeight, height: Self.controlHeight)
-                    .background(
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .fill(canDispatch ? VaporTheme.ink : VaporTheme.rowHover)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-            }
-            .buttonStyle(.plain)
             .disabled(!canDispatch)
-            .help(VaporShortcut.dispatch.labelling("Dispatch"))
-            .accessibilityLabel("Dispatch")
-            .accessibilityHint("Dispatch with \(VaporShortcut.dispatch.spoken)")
+            .help(VaporShortcut.dispatch.labelling("Send prompt"))
+            .accessibilityLabel("Send prompt")
+            .accessibilityHint("Send with \(VaporShortcut.dispatch.spoken)")
             .accessibilityIdentifier("vapor.dispatch.send")
             .padding(.leading, 2)
-        }
-        .frame(maxWidth: .infinity)
     }
 
     private var providerPicker: some View {
@@ -265,7 +291,7 @@ struct DispatchBar: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("vaporPanel")) } action: { overlayCoordinator.modelPickerAnchor = $0 }
         .accessibilityIdentifier("vapor.dispatch.model")
         .help(VaporShortcut.modelPicker.labelling("Choose a model"))
-        .fixedSize().layoutPriority(1)
+        .fixedSize(horizontal: false, vertical: true).layoutPriority(1)
     }
 
     private var canDispatch: Bool {

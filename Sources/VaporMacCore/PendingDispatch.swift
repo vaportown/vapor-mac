@@ -54,14 +54,29 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     public internal(set) var hostId: String?
     /// Set before the first local write. A surviving ID can only be checked.
     public internal(set) var launchID: String?
-    public var retryLabel: String { launchID == nil ? "Retry" : "Check launch" }
+    /// Keep a lookup distinct from a second send. If a session may already be
+    /// open, show the duplicate warning beside the action in the prompt panel.
+    public enum Recovery: String, Sendable {
+        case checkLaunch = "Check launch"
+        case retry = "Retry"
+        case sendAgain = "Send again"
+
+        public var allowsQuickAction: Bool { self != .sendAgain }
+    }
+
+    public var recovery: Recovery {
+        if launchID != nil { return .checkLaunch }
+        return mayStillStart ? .sendAgain : .retry
+    }
+
+    public var retryLabel: String { recovery.rawValue }
 
     /// A request and its read-only check share one row while waiting on this host.
     public var launchHelp: String? {
         guard launchID != nil else { return nil }
         return isFailed
-            ? "Check launch looks up the original request on this Mac. It never opens another pane. Use Edit only to send a new request."
-            : "Vapor is waiting for the launch receipt from this Mac."
+            ? "Check launch looks up your request on this Mac. It never opens another pane. Editing and sending again can open a second session."
+            : "Vapor is waiting for this Mac to confirm the launch."
     }
     /// The connection the prompt was sent on (`RelayConnectionMode.connectionKey`): the
     /// row is matched and retried only there. `nil` is unknown: the row is listed on
@@ -146,7 +161,7 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
     public var stateLabel: String { stateLabel(nowSecs: sentAtSecs) }
 
     public func stateLabel(nowSecs: UInt64, sessionsListed: Bool = true, candidateListed: Bool = false) -> String {
-        if launchID != nil { return isFailed ? "Launch unconfirmed" : "Waiting for receipt" }
+        if launchID != nil { return isFailed ? "Launch unconfirmed" : "Waiting for this Mac" }
         guard isFailed else { return "Queued" }
         guard mayStillStart else { return "Couldn't start" }
         if failureCause == .unconfirmed { return "Launch unconfirmed" }
@@ -176,17 +191,19 @@ public struct PendingDispatch: Equatable, Hashable, Identifiable, Sendable {
         }
         switch phase {
         case .queued where launchID != nil:
-            parts.append("Waiting for receipt")
+            parts.append(stateLabel)
         case .queued:
             parts.append(isSlow(nowSecs: nowSecs) ? "Queued · taking longer than usual" : "Queued")
+        case .failed where connection == nil:
+            parts.append("Original connection unknown · review prompt")
         case .failed where launchID != nil:
-            parts.append("Launch unconfirmed · check the receipt on this Mac")
+            parts.append("Launch unconfirmed · choose Check launch")
         case .failed where mayStillStart && candidateListed:
             parts.append("No answer yet · a listed session may be this one")
-        case .failed where mayStillStart && !awaitsSession(nowSecs: nowSecs, sessionsListed: sessionsListed):
-            parts.append("No answer in \(Self.lateSessionWindowSecs / 60) minutes · check sessions before retrying")
         case .failed(_, .unconfirmed):
-            parts.append("Launch unconfirmed · check sessions before retrying")
+            parts.append("Launch unconfirmed · check sessions before sending again")
+        case .failed where mayStillStart && !awaitsSession(nowSecs: nowSecs, sessionsListed: sessionsListed):
+            parts.append("Check sessions before sending again · no answer in \(Self.lateSessionWindowSecs / 60) minutes")
         case .failed(_, .timedOut):
             parts.append("No answer yet · the session may open late")
         case .failed(_, .interrupted):

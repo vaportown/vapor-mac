@@ -47,6 +47,89 @@ private final class QueuedDispatchProtocol: URLProtocol, @unchecked Sendable {
 
 final class QueuedDispatchTests: XCTestCase {
     @MainActor
+    func testReusingAPromptKeepsThePreviousAttachmentsAndSelectsTheCorrectClient() {
+        let (store, session) = makeStore(succeeds: true)
+        defer { session.invalidateAndCancel() }
+        let model = MainWindowModel(defaults: nil)
+        let file = ComposerAttachment(kind: .image, path: "/tmp/example.png")
+        let prompt = store.dispatchPrompt
+        store.composerAttachments = [file]
+        store.selectedProvider = .codex
+        let task = TaskRecord(id: "reuse", prompt: prompt, title: "", provider: .antigravity, cwd: "/test",
+                              project: "test", rexSession: "sample", state: .exited, headline: "",
+                              createdAtSecs: 9, updatedAtSecs: 10, hostId: "host_this_mac")
+        let editor = UUID()
+        store.currentDraft.compositionChanged(editor, active: true)
+        SessionActions.dispatchAgain(task, store: store, model: model)
+        XCTAssertEqual(store.selectedProvider, .codex)
+        XCTAssertEqual(store.composerAttachments, [file])
+        store.currentDraft.compositionChanged(editor, active: false)
+        SessionActions.dispatchAgain(task, store: store, model: model)
+        XCTAssertEqual(store.selectedProvider, .antigravity)
+        XCTAssertEqual(store.dispatchPrompt, prompt)
+        XCTAssertTrue(store.composerAttachments.isEmpty)
+        store.currentDraft.recoverClearedDraft()
+        XCTAssertEqual(store.dispatchPrompt, prompt)
+        XCTAssertEqual(store.composerAttachments, [file])
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
+    }
+
+    func testPromptsToReviewStayOutOfWorkingAndClosed() {
+        let sent = PendingDispatch(prompt: "Update", composerText: "Update", project: nil, provider: .codex,
+                                   hostId: "studio", createdAtSecs: 10)
+        let failed = PendingDispatch.FailureCause.allCases.map { reason in
+            PendingDispatch(prompt: "Review", composerText: "Review", project: nil, provider: .codex,
+                            hostId: "studio", createdAtSecs: 11, phase: .failed("No answer", reason))
+        }
+        let ledger = PendingDispatchLedger()
+        var groups = TaskGroups()
+        let task = TaskRecord(id: "task", prompt: "Build", title: "", provider: .codex, cwd: "/test",
+                              project: "test", rexSession: "sample", state: .working, headline: "",
+                              createdAtSecs: 9, updatedAtSecs: 10, hostId: "studio")
+        groups.working = [task]
+        let rows = SessionListSection.visible([.needsYou, .working, .ready], groups: groups,
+                                              pending: failed + [sent], ledger: ledger)
+        XCTAssertEqual(rows.map(\.id), ["review", "working"])
+        XCTAssertEqual(rows.map(\.title), ["Prompts to review · \(failed.count)", "Working · 2"])
+        XCTAssertEqual(rows.map { $0.items.map(\.id) }, [failed.map(\.id), [sent.id, task.hostIdentity]])
+        let reviewOnly = SessionListSection.visible([.working], groups: TaskGroups(), pending: [failed[0]], ledger: ledger)
+        XCTAssertEqual(reviewOnly.map(\.title), ["Prompts to review"])
+        XCTAssertTrue(SessionListSection.visible([.done], groups: groups, pending: failed + [sent], ledger: ledger).isEmpty)
+    }
+
+    @MainActor
+    // spec[verify ui.action.check-before-repeat]
+    func testAStaleRecoveryActionCannotResendEditOrDiscardAQueuedAttempt() async throws {
+        let (store, session) = makeStore(succeeds: false)
+        defer { session.invalidateAndCancel() }
+        await store.dispatchAndWaitForRefresh()
+        let row = try XCTUnwrap(store.pendingDispatches.pending.first)
+        let queued = try XCTUnwrap(store.pendingDispatches.requeue(row.id, nowSecs: row.sentAtSecs + 1))
+        XCTAssertFalse(store.editFailedDispatch(row.id))
+        store.dismissPendingDispatch(row.id)
+        XCTAssertEqual(store.pendingDispatches.pending, [queued])
+        store.pendingDispatches.fail(row.id, message: "Unknown", cause: .unconfirmed)
+        await store.retryDispatch(row)
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 1)
+        XCTAssertEqual(store.pendingDispatches.pending.first?.failureCause, .unconfirmed)
+        XCTAssertEqual(store.dispatchPrompt, "")
+    }
+
+    @MainActor
+    func testAPromptWithoutARecordedConnectionCannotSendOnTheCurrentOne() async {
+        let (store, session) = makeStore(succeeds: true)
+        defer { session.invalidateAndCancel() }
+        let row = PendingDispatch(prompt: "Recovered", composerText: "Recovered", project: nil, provider: .codex,
+                                  hostId: nil, createdAtSecs: 10, phase: .failed("Interrupted", .interrupted))
+        store.pendingDispatches.enqueue(row)
+        await store.retryDispatch(row)
+        XCTAssertEqual(QueuedDispatchProtocol.fixture.dispatchCount, 0)
+        XCTAssertEqual(store.visiblePendingDispatches, [row])
+        store.dismissPendingDispatch(row.id)
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+    }
+
+    @MainActor
     func testAcceptedDispatchBecomesTheSessionUnderTheQueuedRowKey() async {
         let (store, session) = makeStore(succeeds: true)
         defer { session.invalidateAndCancel() }

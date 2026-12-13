@@ -29,7 +29,6 @@ final class MainWindowKeysTests: XCTestCase {
 
     private let list = Keys.Context(pane: .sessions)
     private let filtering = Keys.Context(pane: .sessions, isTyping: true, isFilterFocused: true)
-    private let renaming = Keys.Context(pane: .sessions, isTyping: true, isRenaming: true)
 
     func testArrowsAndLettersBrowseTheList() {
         XCTAssertEqual(intent(keyCode: Keys.downArrow, context: list), .moveSelection(1))
@@ -64,17 +63,8 @@ final class MainWindowKeysTests: XCTestCase {
         XCTAssertEqual(intent(keyCode: Keys.returnKey, context: filtering), .focusPanel)
     }
 
-    func testRenamingKeepsEveryTypingKeyIncludingReturnAndArrows() {
-        XCTAssertNil(intent("j", context: renaming))
-        XCTAssertNil(intent(keyCode: Keys.returnKey, context: renaming))
-        XCTAssertNil(intent(keyCode: Keys.downArrow, context: renaming))
-        XCTAssertNil(intent("r", command: true, context: renaming))
-        XCTAssertNil(intent(keyCode: Keys.deleteKey, command: true, context: renaming))
-        XCTAssertEqual(intent(keyCode: Keys.escapeKey, context: renaming), .escape)
-    }
-
     func testCommandKeysWorkFromAnywhere() {
-        for context in [list, filtering, renaming, Keys.Context(pane: .settings), Keys.Context(pane: .newSession, isTyping: true, isComposerFocused: true)] {
+        for context in [list, filtering, Keys.Context(pane: .settings), Keys.Context(pane: .newSession, isTyping: true, isComposerFocused: true)] {
             XCTAssertEqual(intent("n", command: true, context: context), .newSession)
             XCTAssertEqual(intent("k", command: true, context: context), .focusFilter)
             XCTAssertEqual(intent("f", command: true, context: context), .focusFilter)
@@ -84,8 +74,9 @@ final class MainWindowKeysTests: XCTestCase {
         }
     }
 
-    func testRenameAndArchiveNeedASelectedSessionInTheList() {
-        XCTAssertEqual(intent("r", command: true, context: list), .renameSelected)
+    // spec[verify session.title.automatic]
+    func testArchiveNeedsSelectionAndCommandRDoesNotEditATitle() {
+        XCTAssertNil(intent("r", command: true, context: list))
         XCTAssertEqual(intent(keyCode: Keys.deleteKey, command: true, context: list), .archiveSelected)
         XCTAssertNil(intent("r", command: true, context: Keys.Context(pane: .sessions, hasSelection: false)))
         XCTAssertNil(intent("r", command: true, context: Keys.Context(pane: .settings)))
@@ -117,7 +108,6 @@ final class MainWindowKeysTests: XCTestCase {
         for (code, direction) in [(Keys.leftArrow, Keys.Direction.left), (Keys.rightArrow, .right),
                                   (Keys.upArrow, .up), (Keys.downArrow, .down)] {
             XCTAssertEqual(intent(keyCode: code, command: true, option: true, context: list), .moveCell(direction))
-            XCTAssertNil(intent(keyCode: code, command: true, option: true, context: renaming))
         }
         XCTAssertNil(intent(keyCode: Keys.upArrow, command: true, option: true,
                             context: Keys.Context(pane: .sessions, hasSelection: false)))
@@ -128,13 +118,11 @@ final class MainWindowKeysTests: XCTestCase {
         XCTAssertNil(intent("p", command: true, context: filtering))
         XCTAssertEqual(intent("R", command: true, shift: true, context: list), .openSelected, "Rex is Command-Shift-R")
         XCTAssertNil(intent("=", command: true, context: filtering), "cell size keys wait while typing")
-        XCTAssertNil(intent("-", command: true, context: renaming))
         XCTAssertNil(intent("R", command: true, shift: true, context: Keys.Context(pane: .sessions, hasSelection: false)))
         XCTAssertEqual(intent("A", command: true, shift: true, context: list), .toggleArchive)
         XCTAssertEqual(intent("A", command: true, shift: true, context: Keys.Context(pane: .settings)), .toggleArchive)
         XCTAssertEqual(intent("=", command: true, context: list), .changeDensity(1))
         XCTAssertEqual(intent("+", command: true, shift: true, context: list), .changeDensity(1))
         XCTAssertEqual(intent("-", command: true, context: list), .changeDensity(-1))
-        XCTAssertNil(intent("-", command: true, context: renaming))
     }
 }

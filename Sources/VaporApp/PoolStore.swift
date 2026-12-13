@@ -73,6 +73,8 @@ final class PoolStore {
     private static let allowsCustomRelay = false
     #endif
 
+    let summaries = SessionSummaryCache()
+
     var state = PoolState() {
         didSet {
             // Marks made on this Mac record its host, so they never match another Mac's
@@ -86,6 +88,7 @@ final class PoolStore {
             // would copy the state on every change.
             reconcileDispatches()
             reconcileCompletionAlerts()
+            summaries.update(store: self)
         }
     }
     /// The session list was loaded on the connection in use. Until then nothing is known
@@ -102,6 +105,7 @@ final class PoolStore {
             }
             reconcileDispatches()
             reconcileCompletionAlerts()
+            summaries.update(store: self)
         }
     }
     /// Prompts sent but not yet answered, listed as "Queued" the moment they are sent.
@@ -181,7 +185,12 @@ final class PoolStore {
     }
     /// The local daemon's `/v2/meta` features, nil for a daemon too old to serve it.
     let promptHistoryImport = PromptHistoryImport()
-    var daemonFeatures: DaemonFeatures? { didSet { reconcileCompletionAlerts() } }
+    var daemonFeatures: DaemonFeatures? {
+        didSet {
+            reconcileCompletionAlerts()
+            summaries.update(store: self)
+        }
+    }
     private(set) var daemonFeaturesTask: Task<Void, Never>?
     var browserStatus: BrowserStatus = .notInstalled
     var isOpeningBrowser = false
@@ -194,8 +203,8 @@ final class PoolStore {
     /// Counts the requests to open a session in Rex. Only the latest one's answer acts.
     @ObservationIgnored private var focusRequests = 0
     var rexInstallPhase: RexInstallPhase = .idle
-    var isSetupHidden = UserDefaults.standard.bool(forKey: PoolStore.setupHiddenKey) {
-        didSet { UserDefaults.standard.set(isSetupHidden, forKey: Self.setupHiddenKey) }
+    var isSetupHidden: Bool {
+        didSet { if allowConnections { UserDefaults.standard.set(isSetupHidden, forKey: Self.setupHiddenKey) } }
     }
     static let setupHiddenKey = "vapor.setup.hidden"
 
@@ -342,6 +351,7 @@ final class PoolStore {
     @ObservationIgnored private var speechCuePlayed = false
 
     private func surfaceVisibilityChanged(opened: Bool) {
+        summaries.update(store: self, force: opened)
         if opened {
             // The person is looking at Vapor: the sessions that need them are on screen and
             // in the badge, so stop reminding about the ones already notified.
@@ -393,14 +403,12 @@ final class PoolStore {
         onOpenMainWindow?(pane, taskId)
     }
 
-    /// Pin, order, archive, the person's titles, and project colours, kept on this Mac.
     @ObservationIgnored let completionAlerts: SessionCompletionAlerts
     @ObservationIgnored let completionMonitor = CompletionMonitor()
     func postCompletion(_ intent: NotificationIntent) { notificationDelivery.post(intent) }
 
+    /// Pins, order, archive state, and project colours stay on this Mac.
     @ObservationIgnored let marks: SessionMarksStore
-    /// A rename asked for from the menu bar, started once the main window shows the session.
-    @ObservationIgnored var pendingRename: String?
 
     private let session: URLSession
     private let openVerificationURL: (URL) -> Void
@@ -551,6 +559,7 @@ final class PoolStore {
         self.useNativeTransport = session == nil && allowConnections
         self.openVerificationURL = openVerificationURL ?? { NSWorkspace.shared.open($0) }
         self.allowConnections = allowConnections
+        self.isSetupHidden = allowConnections && UserDefaults.standard.bool(forKey: Self.setupHiddenKey)
         self.storeCloudToken = storeCloudToken ?? { try KeychainTokenStore().save(token: $0) }
         self.clearCloudToken = clearCloudToken ?? { KeychainTokenStore().delete() }
         self.linkCloudHost = linkCloudHost ?? { try await CloudHostLinker.link(token: $0, endpoint: $1) }
@@ -645,6 +654,7 @@ final class PoolStore {
     }
 
     private func refreshDraftScope() {
+        summaries.update(store: self)
         reconcileCompletionAlerts()
         guard let currentDraftURL, currentDraftMode != connectionMode else { return }
         speechResumeIn = nil
@@ -1454,7 +1464,7 @@ final class PoolStore {
         pendingDispatches.enqueue(pending)
         guard await dispatchFile.containsSavedRow(pending) else {
             pendingDispatches.remove(pending.id)
-            errorMessage = "Your prompt is still in the composer. Vapor could not save it for dispatch."
+            errorMessage = "Vapor could not save your prompt for sending. It remains in the composer."
             return
         }
         if draftOwner.consume(revision: revision), currentDraft === draftOwner { selectedProvider = nil }
@@ -1466,11 +1476,12 @@ final class PoolStore {
         await send(pending)
     }
 
-    /// Look up a recorded launch. Only a row without a receipt ID can start a new request.
-    func retryDispatch(_ id: String) async {
-        // A prompt is retried only on the connection it was sent on; elsewhere it is not listed.
-        guard let row = pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).first(where: { $0.id == id }),
-              let pending = pendingDispatches.requeue(id, nowSecs: UInt64(Date().timeIntervalSince1970),
+    /// A button for one attempt must never act on a different attempt. A row
+    /// without a known connection is visible everywhere for draft recovery.
+    /// spec[impl ui.action.check-before-repeat]
+    func retryDispatch(_ row: PendingDispatch) async {
+        guard row.connection == connectionMode.connectionKey, visiblePendingDispatches.contains(row),
+              let pending = pendingDispatches.requeue(row.id, nowSecs: UInt64(Date().timeIntervalSince1970),
                                                       knownSessions: listedSessions(withPrompt: row.prompt)) else { return }
         await send(pending)
     }
@@ -1493,7 +1504,7 @@ final class PoolStore {
     /// With a draft in the composer nothing changes and the row stays.
     @discardableResult
     func editFailedDispatch(_ id: String) -> Bool {
-        guard canEditFailedDispatch, let pending = pendingDispatches.pending.first(where: { $0.id == id }),
+        guard canEditFailedDispatch, let pending = pendingDispatches.pending.first(where: { $0.id == id && $0.isFailed }),
               pending.connection == nil || pending.connection == connectionMode.connectionKey else { return false }
         dispatchPrompt = pending.composerText
         composerAttachments = pending.attachments
@@ -1505,6 +1516,7 @@ final class PoolStore {
     }
 
     func dismissPendingDispatch(_ id: String) {
+        guard visiblePendingDispatches.contains(where: { $0.id == id && $0.isFailed }) else { return }
         pendingDispatches.remove(id)
     }
 
@@ -1884,44 +1896,6 @@ final class PoolStore {
             showNotice(VaporNotice(tone: .warning, message: "Couldn't \(verb) this session: \(error.localizedDescription)"))
             recorder.record(level: .warn, event: "\(event)_failed", detail: error.localizedDescription)
         }
-    }
-
-    /// Names a session, or with `nil` hands the name back to the automatic namer.
-    /// Returns true when the daemon took the change.
-    @discardableResult
-    func renameTask(_ task: TaskRecord, to title: String?) async -> Bool {
-        guard allowConnections else { return false }
-        let wanted = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let wanted, wanted.isEmpty { return false }
-        var renamed = false
-        beginBusy()
-        defer { endBusy() }
-        do {
-            let updated = try await client.renameTask(id: task.id, title: wanted, hostId: task.hostId)
-            recordTaskMutation()
-            let now = UInt64(Date().timeIntervalSince1970)
-            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(updated), nowSecs: now, hostId: task.hostId)
-            recorder.record(level: .info, event: "rename_task", detail: "id=\(task.id) pinned=\(wanted != nil)")
-            renamed = true
-        } catch VaporClientError.httpError(let statusCode, _) where statusCode == 404 || statusCode == 405 {
-            // A daemon that can rename answers 404 only for a session it no longer has;
-            // an older one has no such route at all.
-            if daemonCapabilities.supports(.rename) {
-                showNotice(VaporNotice(tone: .warning, message: "That session is gone, so it cannot be renamed."))
-                recorder.record(level: .warn, event: "rename_task_gone", detail: "id=\(task.id)")
-            } else {
-                let running = daemonVersion.map { " This one is \($0)." } ?? ""
-                showNotice(VaporNotice(
-                    tone: .warning,
-                    message: "Renaming sessions needs vapord 0.5 or newer.\(running) Update vapord, then try again."
-                ))
-                recorder.record(level: .warn, event: "rename_task_unsupported", detail: "status=\(statusCode)")
-            }
-        } catch {
-            errorMessage = "Couldn't rename this session: \(error.localizedDescription)"
-            recorder.record(level: .error, event: "rename_task_failed", detail: error.localizedDescription)
-        }
-        return renamed
     }
 
     /// Loads the daemon's extensions for Settings. `reload` first asks the daemon to read

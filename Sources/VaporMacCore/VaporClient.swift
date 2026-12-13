@@ -618,19 +618,6 @@ public struct VaporClient: Sendable {
         return try await sendDecoded(method: "POST", path: "/v1/tasks/\(encoded)/stop", queryItems: hostQuery(hostId))
     }
 
-    /// Names a session, or with `nil` hands its name back to the automatic namer. Needs a
-    /// daemon at 0.5 or newer; an older one answers 404 or 405.
-    public func renameTask(id: String, title: String?, hostId: String? = nil) async throws -> TaskRecord {
-        let encoded = Self.encodePathSegment(id)
-        let body = try JSONEncoder().encode(RenameTaskRequest(title: title))
-        return try await sendDecoded(
-            method: "POST",
-            path: "/v1/tasks/\(encoded)/rename",
-            queryItems: hostQuery(hostId),
-            body: body
-        )
-    }
-
     public func fetchPlugins() async throws -> [PluginInfo] {
         try await sendDecoded(method: "GET", path: "/v1/plugins")
     }

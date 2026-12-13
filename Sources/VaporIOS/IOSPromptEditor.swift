@@ -167,7 +167,7 @@ struct IOSPromptEditor: UIViewRepresentable {
                 (UIButton(type: .system), "↑", "Move up one line", #selector(up)),
                 (UIButton(type: .system), "↓", "Move down one line", #selector(down)),
                 (voice, "Voice", "Hold to dictate", #selector(beginVoice)),
-                (dispatch, VaporShortcut.dispatch.symbols, "Dispatch session", #selector(send)),
+                (dispatch, VaporShortcut.dispatch.symbols, "Send prompt", #selector(send)),
             ] {
                 if title == "Undo" || title == "Redo" {
                     button.setImage(UIImage(systemName: title == "Undo" ? "arrow.uturn.backward" : "arrow.uturn.forward"), for: .normal)

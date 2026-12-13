@@ -146,7 +146,7 @@ struct AddAccountView: View {
                             .font(VaporFont.bold(12))
                             .foregroundStyle(VaporTheme.inkMuted)
                             .frame(width: 30, alignment: .leading)
-                        Text(plan.profileDir)
+                        Text(verbatim: SessionFacts.abbreviate(path: plan.profileDir, home: NSHomeDirectory()))
                             .font(VaporFont.regular(12))
                             .foregroundStyle(VaporTheme.inkMuted)
                             .lineLimit(2)

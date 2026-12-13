@@ -1,0 +1,190 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import XCTest
+@testable import VaporMacCore
+
+final class SessionSummaryTests: XCTestCase {
+    private let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v1", "history-chapters-v1"], host: "studio")
+    private func task(_ id: String = "build", host: String? = nil, session: String? = "wrapper",
+                      headline: String = "Reading files", provider: ProviderKind = .codex,
+                      account: String? = nil, created: UInt64 = 1) -> TaskRecord {
+        TaskRecord(id: id, prompt: "Build the editor", title: "", provider: provider, cwd: "/example",
+                   project: "sample", rexSession: "example", accountId: account, sessionId: session,
+                   state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host)
+    }
+
+    private let row: [String: Any] = [
+        "task_id": "build", "session_id": "wrapper", "source": "supplied_digests",
+        "chapter": ["first_turn": 2, "last_turn": 3, "title": "Editor layout", "summary": "The editor keeps the cursor in view."],
+        "latest_turn": ["turn": 3, "exchange_id": "e3", "summary": "The resize tests passed."],
+        "pending_from": 4, "pending_turn": ["turn": 4, "exchange_id": "e4", "request": "Try again", "response": "Test run"]
+    ]
+
+    private func response(_ rows: [[String: Any]], host: String = "studio") throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["host_id": host, "sessions": rows])
+    }
+
+    // The wrapper can re-register on another harness in the same second.
+    func testPrivateSummaryAndChapterIdentityFollowTheNativeConversationWithoutSendingIt() throws {
+        func bound(_ task: TaskRecord, id: String = "11111111-1111-1111-1111-111111111111",
+                   account: String = "work", provider: String = "codex") -> TaskRecord {
+            var value = task
+            value.facets["vapor.native_session"] = .object([
+                "provider": .string(provider), "id": .string(id), "account_id": .string(account)
+            ])
+            return value
+        }
+        let original = bound(task(account: "work"))
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [original], features: features, local: true))
+        let details = try XCTUnwrap(SessionChapterRequest(task: original, features: features, local: true))
+        let summary = try XCTUnwrap(batch.read(response([row])).first)
+        XCTAssertNotNil(summary.pendingTurn)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        for next in [
+            task(account: "work"), bound(original, id: "22222222-2222-2222-2222-222222222222"),
+            bound(original, account: "personal"), bound(original, provider: "claude"),
+            bound(task(provider: .claude, account: "work")), bound(task(account: "personal")),
+            bound(task(account: "work", created: 2))
+        ] {
+            let query = try XCTUnwrap(SessionSummaryRequest(tasks: [next], features: features, local: true))
+            let chapter = try XCTUnwrap(SessionChapterRequest(task: next, features: features, local: true))
+            XCTAssertNotEqual(batch, query)
+            XCTAssertNotEqual(details, chapter)
+            XCTAssertEqual(try encoder.encode(batch), try encoder.encode(query))
+            XCTAssertEqual(try encoder.encode(details), try encoder.encode(chapter))
+            let display = SessionDisplay(next, summary: summary)
+            XCTAssertEqual(display.title, "Build the editor")
+            XCTAssertNil(display.pending)
+            XCTAssertNil(display.latestTurn)
+        }
+        var unrelated = original
+        unrelated.facets["session-art"] = .string("new icon")
+        XCTAssertTrue(summary.matches(unrelated))
+        XCTAssertEqual(try encoder.encode(details), Data(#"{"host_id":"studio","session_id":"wrapper","task_id":"build"}"#.utf8))
+    }
+
+    func testSameNumberWithANewSourceOrExchangeInvalidatesTheDisplayedChapter() throws {
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
+        func head(_ value: [String: Any]) throws -> SessionSummary.Head {
+            try XCTUnwrap(batch.read(response([value])).first?.head)
+        }
+        let original = try head(row)
+        var indexed = row
+        indexed["source"] = "indexed_activity"
+        XCTAssertNotEqual(try head(indexed), original)
+        var newer = row
+        newer["latest_turn"] = ["turn": 3, "exchange_id": "replacement", "summary": "A new reply."]
+        XCTAssertNotEqual(try head(newer), original)
+        newer = row
+        newer["pending_turn"] = ["turn": 4, "exchange_id": "new", "request": "Other request", "response": "Other reply"]
+        XCTAssertNotEqual(try head(newer), original)
+        newer["pending_turn"] = nil
+        XCTAssertNotEqual(try head(newer), original)
+    }
+
+    // spec[verify session.summary.older-daemon]
+    func testNegotiatesOnlyTheSelectedLocalHostAndOnlySendsIdentifiers() throws {
+        XCTAssertNil(SessionSummaryRequest(tasks: [task()], features: features, local: false))
+        XCTAssertNil(SessionSummaryRequest(tasks: [task()], features: nil, local: true))
+        XCTAssertNil(SessionSummaryRequest(tasks: [task()], features: .init(version: "99", features: [], host: "studio"), local: true))
+        XCTAssertNil(SessionSummaryRequest(tasks: [task(host: "laptop")], features: features, local: true))
+        XCTAssertNil(SessionSummaryRequest(tasks: [task(), task(session: "new")], features: features, local: true))
+        XCTAssertNil(SessionSummaryRequest(tasks: [], features: features, local: true))
+        func batch(_ count: Int) -> SessionSummaryRequest? {
+            SessionSummaryRequest(tasks: (0..<count).map { task("id-\($0)") }, features: features, local: true)
+        }
+        XCTAssertNotNil(batch(32))
+        XCTAssertNil(batch(33))
+        for value in ["", "a/b", "a\nb", "café", String(repeating: "a", count: 257)] {
+            XCTAssertNil(SessionSummaryRequest(tasks: [task(value)], features: features, local: true))
+            XCTAssertNil(SessionSummaryRequest(tasks: [task(session: value)], features: features, local: true))
+        }
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["host_id", "tasks"])
+        XCTAssertEqual(json["host_id"] as? String, "studio")
+        XCTAssertEqual(json["tasks"] as? [[String: String]], [["session_id": "wrapper", "task_id": "build"]])
+    }
+
+    func testResponseOmitsUnavailableRowsButNeverSubstitutesIdentities() throws {
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task(), task("docs", session: nil)], features: features, local: true))
+        XCTAssertTrue(try request.read(response([])).isEmpty)
+        XCTAssertEqual(try request.read(response([row])).count, 1)
+        XCTAssertThrowsError(try request.read(response([row], host: "other")))
+        XCTAssertThrowsError(try request.read(response([row, row])))
+        var bad = row
+        bad["task_id"] = "other"
+        XCTAssertThrowsError(try request.read(response([bad])))
+        bad["task_id"] = "docs"
+        XCTAssertThrowsError(try request.read(response([bad])))
+        bad["session_id"] = NSNull()
+        XCTAssertEqual(try request.read(response([bad, row])).count, 2)
+        bad["task_id"] = "build"
+        XCTAssertThrowsError(try request.read(response([bad])))
+        let chapter = try XCTUnwrap(SessionChapterRequest(task: task(session: nil), features: features, local: true))
+        var details = row
+        details["state"] = "ready"
+        details["host_id"] = "studio"
+        details["trail_session_id"] = "trail"
+        details["chapters"] = [["first_turn": 1, "last_turn": 3, "title": "Editor layout", "summary": "The editor fits."]]
+        XCTAssertThrowsError(try chapter.read(JSONSerialization.data(withJSONObject: details)))
+        details["session_id"] = NSNull()
+        let valid = try XCTUnwrap(chapter.read(JSONSerialization.data(withJSONObject: details)))
+        XCTAssertEqual(valid.chapters.first?.title, "Editor layout")
+        XCTAssertEqual(valid.pendingTurn?.response, "Test run")
+    }
+
+    func testAccessCheckedPreviewIsBoundedAndDoesNotReplaceTheLastSummary() throws {
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
+        let summary = try XCTUnwrap(request.read(response([row])).first)
+        let display = SessionDisplay(task(), summary: summary)
+        XCTAssertEqual(display.title, "Editor layout")
+        XCTAssertEqual(display.latestTurn, "The resize tests passed.")
+        XCTAssertEqual(display.activity, "Reading files")
+        XCTAssertEqual(display.pending?.request, "Try again")
+        XCTAssertEqual(display.pending?.response, "Test run")
+        XCTAssertEqual(display.progress, "Reading files")
+        XCTAssertEqual(display.status, "Summarizing · Test run")
+        let switched = SessionDisplay(task(session: "new"), summary: summary)
+        XCTAssertEqual(switched.title, "Build the editor")
+        XCTAssertNil(switched.latestTurn)
+        XCTAssertNil(switched.pending)
+        for (key, value) in [("title", String(repeating: "t", count: 97)), ("summary", ""), ("summary", String(repeating: "a", count: 2049))] {
+            var bad = row
+            var chapter = try XCTUnwrap(row["chapter"] as? [String: Any])
+            chapter[key] = value
+            bad["chapter"] = chapter
+            XCTAssertThrowsError(try request.read(response([bad])))
+        }
+        var bad = row
+        bad["pending_from"] = 3
+        XCTAssertThrowsError(try request.read(response([bad])))
+        bad["pending_from"] = 4
+        bad["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Check", "response": String(repeating: "a", count: 2049)]
+        XCTAssertThrowsError(try request.read(response([bad])))
+        bad["pending_turn"] = nil
+        XCTAssertNil(try request.read(response([bad])).first?.pendingTurn)
+        bad["latest_turn"] = ["turn": 1, "exchange_id": "e1", "summary": "Wrong turn"]
+        XCTAssertThrowsError(try request.read(response([bad])))
+    }
+
+    func testIndexedActivityShowsOnlyVerifiedRawTurnAndPublicLiveLabels() throws {
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
+        var activity = row
+        activity["source"] = "indexed_activity"
+        activity["chapter"] = ["first_turn": 1, "last_turn": 4, "summary": "Recorded 4 usage records"]
+        activity["latest_turn"] = ["turn": 4, "exchange_id": "e4", "summary": "Recorded usage"]
+        let summary = try XCTUnwrap(request.read(response([activity])).first)
+        let display = SessionDisplay(task(), summary: summary)
+        XCTAssertEqual(display.title, "Build the editor")
+        XCTAssertNil(display.latestTurn)
+        XCTAssertEqual(display.pending?.request, "Try again")
+        XCTAssertEqual(display.activity, "Reading files")
+        XCTAssertEqual(SessionDisplay(task(headline: "unverified text")).activity, "Working")
+        for label in ["Thinking", "Reading files", "Editing files", "Running commands", "Searching", "Calling tools", "Working"] {
+            XCTAssertEqual(SessionDisplay(task(headline: label)).activity, label)
+        }
+    }
+}

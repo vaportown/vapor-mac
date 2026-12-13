@@ -91,13 +91,14 @@ final class SessionGridAppTests: XCTestCase {
         return SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: SnapshotRenderer.gridTasks(count: count, nowSecs: now))
     }
 
-    // spec[verify session.grid.context-menu] spec[verify session.archive.list]
+    // spec[verify session.grid.context-menu+2] spec[verify session.archive.list]
     func testTheCellMenuAndTheArchiveMenu() throws {
         let s = store()
         let model = MainWindowModel(defaults: nil)
         let task = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-0" })
         let titles = GridMenu.items(task: task, store: s, model: model, section: .sessions).map(\.title)
-        for wanted in ["Rename…", "Open in Rex", "Pin", "Archive"] { XCTAssertTrue(titles.contains(wanted), wanted) }
+        for wanted in ["Open in Rex", "Pin", "Archive"] { XCTAssertTrue(titles.contains(wanted), wanted) }
+        XCTAssertFalse(titles.contains { $0.contains("Rename") })
         XCTAssertFalse(titles.contains { $0.localizedCaseInsensitiveContains("dismiss") })
 
         // The store models the confirmed host reply used by the menu's archive view.
@@ -208,10 +209,10 @@ final class SessionGridAppTests: XCTestCase {
         for _ in 0..<50 where model.panelSelection != second { await Task.yield() }
         XCTAssertEqual(model.panelSelection, second)
 
-        // Command-R right after an arrow shows the field in the panel at once.
+        // Return right after an arrow opens the selected panel at once.
         model.moveSelection(by: 1, store: s, across: true)
         let third = try XCTUnwrap(model.selectedTask(s))
-        model.beginRename(third, store: s)
+        model.openPanelNow()
         XCTAssertEqual(model.panelSelection, third.hostIdentity)
 
         model.selection = nil

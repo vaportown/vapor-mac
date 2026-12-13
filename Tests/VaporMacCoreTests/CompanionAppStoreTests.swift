@@ -8,6 +8,53 @@ import FoundationNetworking
 #endif
 
 final class CompanionAppStoreTests: XCTestCase {
+    // spec[verify ui.empty.next-action]
+    func testEmptyListsWaitForAccessAndAFullSnapshotBeforeOnboarding() {
+        var state = PoolState()
+        for connection in [ConnectionState.connecting, .connected(hasInitialSnapshot: false),
+                           .reconnecting(attempt: 1, nextRetrySecs: 4)] {
+            state.connection = connection
+            XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions), .syncing)
+        }
+        state.connection = .disconnected
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .pool), .disconnected)
+        state.subscriptionRequired = true
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions), .accessRequired)
+        state.subscriptionRequired = false
+        state.connection = .connected(hasInitialSnapshot: true)
+        for list in CompanionListPlaceholder.List.allCases {
+            XCTAssertEqual(CompanionListPlaceholder(state: state, list: list), .unpaired)
+        }
+    }
+
+    func testEmptySessionsAndPoolReflectTheSelectedMacAndArchivedWork() {
+        let offline = HostSummary(hostId: "studio", name: "Studio", online: false, lastSeenSecs: 1,
+                                  projectCount: 1, activeTasks: 0)
+        let online = HostSummary(hostId: "air", name: "Air", online: true, lastSeenSecs: 2,
+                                 projectCount: 0, activeTasks: 0)
+        var state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [offline])
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions), .offline(canSwitch: false))
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .pool), .offline(canSwitch: false))
+        state.hosts.append(online)
+        state.selectedHostId = offline.hostId
+        XCTAssertFalse(CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: offline.hostId))
+        XCTAssertFalse(CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: "removed"))
+        XCTAssertTrue(CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: nil))
+        XCTAssertTrue(CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: online.hostId))
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions), .offline(canSwitch: true))
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .pool), .offline(canSwitch: true))
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions, hasArchive: true), .archived)
+        state.selectedHostId = "removed"
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions), .offline(canSwitch: true))
+        state.selectedHostId = online.hostId
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions), .emptySessions)
+        state.selectedHostId = nil
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .pool), .emptyPool)
+        XCTAssertEqual(CompanionListPlaceholder(state: state, list: .sessions, hasArchive: true), .archived)
+        state.subscriptionRequired = true
+        XCTAssertFalse(CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: online.hostId))
+    }
+
     // MARK: Companion copy and update policy
 
     // spec[verify vapor-pro.ios.us-link-switch] spec[verify vapor-pro.ios.other-storefronts]

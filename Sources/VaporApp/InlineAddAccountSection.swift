@@ -194,7 +194,7 @@ struct InlineAddAccountSection: View {
                         startTerminalSignIn()
                     } label: {
                         HStack(spacing: 5) {
-                            Text("Sign In")
+                            Text("Sign in")
                             VaporGlyphIcon(glyph: .external, size: 11.5)
                         }
                     }

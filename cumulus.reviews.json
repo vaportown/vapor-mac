@@ -1,14 +1,14 @@
 {
   "browser.shortcut": {
     "assessment": "supported",
-    "date": "2026-12-12",
-    "evidence": "VaporShortcut.browser, the panel handler, the View menu, the browser journey, and MainWindowKeysTests agree on Command-Shift-B. An isolated MainWindowKeys.intent probe exercised six panes, 32 context combinations, 16 modifier sets, and b, B, r, and p. Only Command-Shift-B selected openBrowser.",
-    "fingerprint": "a1de8b9e37e3f4ffc720eaaebbf20e6c01eb335c8c736a35aee8b726605adcda"
+    "date": "2026-12-13",
+    "evidence": "VaporShortcut.browser, the panel handler, the View menu, MainWindowKeys.intent, and browser-open-and-recovery all use Command-Shift-B. MainWindowKeysTests.testCommandKeysWorkFromAnywhere passed for the list, filter, Settings, and focused composer. The menu uses separate controls to show and close each tab.",
+    "fingerprint": "2713ea3ce286838436e1497c22836369a5ecb71a5a5f3345ecfc004d3288617c"
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-12",
-    "evidence": "The pinned vlint map listed 21 journeys and 119 steps. All 13 walk IDs in AGENTS.md resolve to the documented Mac or iOS runners. Each runner reads VLINT_WALK_DIR. A renderer stub confirmed the Home runner passes that directory for snapshots and sets the state, log, and marks paths inside it.",
+    "date": "2026-12-13",
+    "evidence": "Pinned vlint 0.8.0 listed 21 journeys and 142 steps. All 13 documented walk commands matched the map and their Mac or iOS runners. Each script reads VLINT_WALK_DIR. A fresh offscreen Home replay wrote all 108 distinct images for its 112 steps under that directory.",
     "fingerprint": "65a503ee968b6c67ebc108b3e21a981ee8cf0aaddd6bf82d7fd92532767c7b78"
   },
   "mac.minimum": {

@@ -68,10 +68,10 @@ struct BrowserSection: View {
                 .padding(.horizontal, VaporTheme.horizontalMargin)
 
                 HStack(spacing: 8) {
-                    Button("Start Daemon") {
+                    Button("Start Vapor Browser") {
                         Task { await store.startBrowserDaemon() }
                     }
-                    .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
+                    .buttonStyle(VaporActionButtonStyle(variant: store.showsSetup ? .secondary : .inverted, compact: true))
                     .disabled(store.isBusy)
                     .accessibilityIdentifier("vapor.browser.start")
 
@@ -92,7 +92,7 @@ struct BrowserSection: View {
                             .foregroundStyle(VaporTheme.inkSubtle)
 
                         if tabs.count > 1 {
-                            Button("Close All") {
+                            Button("Close all tabs") {
                                 Task { await store.closeAllBrowserTabs() }
                             }
                             .buttonStyle(.plain)

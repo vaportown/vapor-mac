@@ -58,24 +58,41 @@ enum SessionListItem: Identifiable, Equatable {
         }
     }
 
-    /// A prompt that did not start: listed in Working, and not a session to count there.
-    var isFailedDispatch: Bool {
-        if case .queued(let pending) = self { return pending.isFailed }
-        return false
+}
+
+/// A prompt that needs review has no confirmed session. Keep it near the
+/// requests for attention, outside both the Working and Closed counts.
+struct SessionListSection: Identifiable {
+    let section: TaskSection?
+    let items: [SessionListItem]
+
+    var id: String { section?.rawValue ?? "review" }
+
+    var title: String {
+        if let section { return TaskPresentation.header(for: section, count: items.count) }
+        return items.count > 1 ? "Prompts to review · \(items.count)" : "Prompts to review"
     }
 
-    /// Queued rows lead the Working section, above the sessions already running.
-    static func items(
-        section: TaskSection,
-        tasks: [TaskRecord],
+    static func visible(
+        _ sections: [TaskSection],
+        groups: TaskGroups,
         pending: [PendingDispatch],
         ledger: PendingDispatchLedger
-    ) -> [SessionListItem] {
-        let rows = tasks
-            .filter { !ledger.hides($0) }
-            .map { SessionListItem.task($0, key: ledger.rowKey(for: $0)) }
-        guard section == .working else { return rows }
-        return pending.map(SessionListItem.queued) + rows
+    ) -> [Self] {
+        var visible: [Self] = []
+        for section in sections {
+            var items: [SessionListItem] = []
+            if section == .working {
+                let review = pending.filter(\.isFailed).map(SessionListItem.queued)
+                if !review.isEmpty { visible.append(Self(section: nil, items: review)) }
+                items = pending.filter { !$0.isFailed }.map(SessionListItem.queued)
+            }
+            for task in groups.tasks(in: section) where !ledger.hides(task) {
+                items.append(.task(task, key: ledger.rowKey(for: task)))
+            }
+            if !items.isEmpty { visible.append(Self(section: section, items: items)) }
+        }
+        return visible
     }
 }
 
@@ -94,6 +111,7 @@ struct AnimatedSessionMark: View {
 
     let kind: Kind
     var scale: CGFloat = 1
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -121,7 +139,7 @@ struct AnimatedSessionMark: View {
                 .transition(SessionListMotion.mark)
             }
         }
-        .animation(SessionListMotion.markSpring, value: kind)
+        .animation(reduceMotion ? nil : SessionListMotion.markSpring, value: kind)
     }
 }
 
@@ -129,6 +147,7 @@ struct AnimatedSessionMark: View {
 private struct QueuedSpinner: View {
     let size: CGFloat
     @State private var spinning = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -140,7 +159,8 @@ private struct QueuedSpinner: View {
                 .rotationEffect(.degrees(spinning ? 360 : 0))
         }
         .frame(width: size - 1, height: size - 1)
-        .onAppear {
+        .onChange(of: reduceMotion, initial: true) { _, reduced in
+            guard !reduced else { spinning = false; return }
             withAnimation(.linear(duration: 0.8).repeatForever(autoreverses: false)) { spinning = true }
         }
         .accessibilityHidden(true)
@@ -151,11 +171,13 @@ private struct QueuedSpinner: View {
 private struct LaunchingMark: View {
     let size: CGFloat
     @State private var bright = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VaporGlyphIcon(glyph: .stateLaunching, size: size)
             .foregroundStyle(bright ? VaporTheme.rexBlue : VaporTheme.inkMuted)
-            .onAppear {
+            .onChange(of: reduceMotion, initial: true) { _, reduced in
+                guard !reduced else { bright = false; return }
                 withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { bright = true }
             }
     }
@@ -187,6 +209,7 @@ struct StateChangeFlash: ViewModifier {
     let trigger: String
     var tint: Color = VaporTheme.accent
     @State private var strength: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -206,6 +229,7 @@ struct StateChangeFlash: ViewModifier {
     }
 
     private func flash() {
+        guard !reduceMotion else { return }
         strength = 1
         withAnimation(.easeOut(duration: SessionListMotion.flashDuration)) { strength = 0 }
     }
@@ -222,8 +246,7 @@ extension View {
 
 /// A prompt on its way: drawn to the same two-line layout as a session row so that, when the
 /// daemon answers, only the mark and the second line change. A failed one says why and
-/// offers Retry, Edit (back to the composer), and Dismiss when the pointer is over it or it
-/// is selected, so the second line has the row's whole width for the reason. A click
+/// offers recovery actions on hover or selection. A click
 /// selects the row: the panel beside the grid shows the prompt and the reason in full.
 struct QueuedDispatchRow: View {
     let pending: PendingDispatch
@@ -237,31 +260,32 @@ struct QueuedDispatchRow: View {
     /// A click on the row. Nil leaves the row unclickable.
     var onSelect: (() -> Void)?
     @State private var isHovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// What the row's flash and the list's motion follow.
     nonisolated static func signal(_ pending: PendingDispatch) -> String {
         pending.failureCause?.rawValue ?? "queued"
     }
 
-    /// `awaits`: the prompt went unanswered and its session may yet appear
-    /// (`PoolStore.awaitsSession`).
-    static func markKind(_ pending: PendingDispatch, awaits: Bool) -> AnimatedSessionMark.Kind {
+    /// The matching window limits which sessions Vapor can discover. A timeout
+    /// never proves that a request failed.
+    static func markKind(_ pending: PendingDispatch) -> AnimatedSessionMark.Kind {
         guard pending.isFailed else { return .queued }
-        return awaits ? .queueUnanswered : .queueFailed
+        return pending.recovery == .retry ? .queueFailed : .queueUnanswered
     }
 
     /// Red for a known failure, amber while the outcome is unknown.
-    static func tint(awaits: Bool) -> Color {
-        awaits ? VaporTheme.warn : VaporTheme.err
+    static func tint(_ pending: PendingDispatch) -> Color {
+        pending.recovery == .retry ? VaporTheme.err : VaporTheme.warn
     }
 
     private var showsActions: Bool { pending.isFailed && (isHovering || isSelected) }
     private var awaits: Bool { store.awaitsSession(pending) }
-    private var tint: Color { Self.tint(awaits: awaits) }
+    private var tint: Color { Self.tint(pending) }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            AnimatedSessionMark(kind: Self.markKind(pending, awaits: awaits))
+            AnimatedSessionMark(kind: Self.markKind(pending))
                 .frame(width: 14, height: 15, alignment: .center)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -280,7 +304,7 @@ struct QueuedDispatchRow: View {
                             .monospacedDigit()
                             .foregroundStyle(VaporTheme.inkSubtle)
                     }
-                    .frame(minWidth: showsActions ? Self.actionsWidth : 0, alignment: .trailing)
+                    .frame(minWidth: showsActions ? actionsWidth : 0, alignment: .trailing)
                     .opacity(showsActions ? 0 : 1)
                     .accessibilityHidden(showsActions)
                 }
@@ -312,8 +336,8 @@ struct QueuedDispatchRow: View {
         .overlay(alignment: .topTrailing) { actions }
         .flashOnChange(of: Self.signal(pending), key: pending.id, tint: tint)
         .onHover { isHovering = $0 }
-        .animation(SessionListMotion.spring, value: pending.phase)
-        .animation(.easeOut(duration: 0.12), value: showsActions)
+        .animation(reduceMotion ? nil : SessionListMotion.spring, value: pending.phase)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsActions)
         .help(helpText)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(pending.title), \(stateLabel)")
@@ -327,8 +351,8 @@ struct QueuedDispatchRow: View {
         return awaits ? "No answer yet" : "Launch unconfirmed"
     }
 
-    /// Three 22-point buttons and the gaps between them.
-    private static let actionsWidth: CGFloat = 3 * 22 + 2 * 3
+    private var canActInline: Bool { pending.connection != nil && pending.recovery.allowsQuickAction }
+    private var actionsWidth: CGFloat { canActInline ? 3 * 22 + 2 * 3 : 2 * 22 + 3 }
 
     private var shape: RoundedRectangle {
         RoundedRectangle(cornerRadius: isCell ? 8 : 6, style: .continuous)
@@ -347,10 +371,11 @@ struct QueuedDispatchRow: View {
     private var actions: some View {
         if showsActions {
             HStack(spacing: 3) {
-                actionButton(pending.retryLabel, glyph: .refresh, id: "retry",
-                             help: pending.launchID != nil ? "Check the saved launch without opening a pane"
-                                : (pending.mayStillStart ? PendingDispatchCopy.retryMayDouble : nil)) {
-                    Task { await store.retryDispatch(pending.id) }
+                if canActInline {
+                    actionButton(pending.retryLabel, glyph: pending.recovery == .checkLaunch ? .refresh : .send,
+                                 id: "retry", help: pending.launchHelp ?? "Send this prompt again") {
+                        Task { await store.retryDispatch(pending) }
+                    }
                 }
                 actionButton("Edit", glyph: .edit, id: "edit",
                              disabledHelp: store.canEditFailedDispatch ? nil : PendingDispatchCopy.editBlocked) {
@@ -385,6 +410,10 @@ struct QueuedDispatchRow: View {
 
     private var helpText: String {
         var lines = [String(pending.prompt.prefix(400))]
+        if pending.isFailed && pending.connection == nil {
+            lines.append(PendingDispatchCopy.unknownConnection)
+            return lines.joined(separator: "\n")
+        }
         if let launchHelp = pending.launchHelp {
             lines.append(launchHelp)
             return lines.joined(separator: "\n")
@@ -401,10 +430,10 @@ struct QueuedDispatchRow: View {
 
 /// Sentences the row and the panel share.
 enum PendingDispatchCopy {
+    static let unknownConnection = "Vapor could not identify the original connection. Check your sessions before using Edit to send a new request."
     static let editBlocked = "Send or clear the prompt you are writing to edit this one"
-    static let mayOpenLate = "Vapor could not confirm the launch. The session may appear later. If it does, this row turns into it."
-    static let retryMayDouble = "Retry. If the first attempt also opens, there will be two sessions."
-    static let mayBeListed = "A listed session has this prompt and may be this one. Vapor cannot tell, so this row stays until you dismiss it. Look at that session before you retry."
+    static let mayOpenLate = "The session may open late. Check Rex before sending again to avoid a second session."
+    static let mayBeListed = "A listed session has this prompt. Review it before sending again to avoid a second session."
     /// After `PendingDispatch.lateSessionWindowSecs` with the session list current.
-    static let noMatchingSession = "Vapor found no matching session in \(PendingDispatch.lateSessionWindowSecs / 60) minutes. Check Rex before retrying to avoid a second session."
+    static let noMatchingSession = "Vapor found no matching session in \(PendingDispatch.lateSessionWindowSecs / 60) minutes. Check Rex before sending again to avoid a second session."
 }

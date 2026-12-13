@@ -724,7 +724,7 @@ final class IOSPoolStore {
                 selected = try await target.routeForDispatch(route, hostId: host)
             }
             guard !Task.isCancelled, target.mode == client.mode, currentDraft === owner,
-                  owner.revision == revision else { return false }
+                  owner.revision == revision, CompanionListPlaceholder.hasOnlineMac(state: state, selectedHostId: host) else { return false }
             let body = prompt + (context.map { "\n\nPhone context\n" + $0 } ?? "")
             let req = DispatchRequest(prompt: body, project: project, hostId: host, route: selected, capture: capture)
             let resp = try await target.dispatchTask(req)

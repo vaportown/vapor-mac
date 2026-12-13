@@ -258,7 +258,10 @@ struct MainWindowView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 } else if store.isConnected, model.compactShowsDetail, let task = model.selectedTask(store) {
-                    Text(store.marks.title(for: task))
+                    Text(verbatim: store.display(task).title)
+                        .summaryRow(task)
+                        .summaryDocument(store)
+                        .privacySensitive()
                         .font(VaporFont.regular(12.5))
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
@@ -535,7 +538,6 @@ struct MainWindowView: View {
             return [
                 ([VaporShortcut.openInRex], "Open in Rex"),
                 ([VaporShortcut.previous, VaporShortcut.next], "Browse"),
-                ([VaporShortcut.rename], "Rename"),
                 ([VaporShortcut.pin], "Pin"),
                 close,
                 newSession,
@@ -657,8 +659,8 @@ struct NewSessionView: View {
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                 }
 
-                if !store.expandedPrompt {
-                    Text("Say what you want done. Vapor picks a harness with room and a project from what the prompt says, opens a pane in Rex, and starts the agent there. Start with @project to name the project yourself.")
+                if !store.expandedPrompt, store.currentDraft.body.isEmpty, !store.state.filteredAccounts.isEmpty {
+                    Text("Start with @project to pick a project. Otherwise, Vapor uses your prompt to choose one and opens the session in Rex.")
                         .font(VaporFont.regular(12))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .lineSpacing(3)
@@ -669,7 +671,6 @@ struct NewSessionView: View {
                 DispatchBar(
                     store: store,
                     overlayCoordinator: overlayCoordinator,
-                    placeholder: "What should the agent do?",
                     style: .field,
                     expandedHeight: editorHeight,
                     composerID: composerID

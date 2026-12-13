@@ -68,15 +68,10 @@ public enum FractionalKey {
 
 // MARK: - Marks
 
-/// A title the person typed for a session, which wins over the automatic one.
-public struct PersonTitle: Codable, Equatable, Sendable {
-    public var text: String
-    public var setAtMs: Int64
-
-    public init(text: String, setAtMs: Int64) {
-        self.text = text
-        self.setAtMs = setAtMs
-    }
+/// Keep older marks readable and round-trip the saved name without displaying it.
+private struct LegacyTitle: Codable, Equatable, Sendable {
+    let text: String
+    let setAtMs: Int64
 
     enum CodingKeys: String, CodingKey {
         case text
@@ -84,9 +79,7 @@ public struct PersonTitle: Codable, Equatable, Sendable {
     }
 }
 
-/// What the person did to one session's cell: pinned it, moved it, archived it, or titled
-/// it. The shape of design's `session_ui` row, plus the ids a later import into the daemon
-/// needs to find the session.
+/// A cell's pin, position, and archive state, keyed by session identity.
 public struct SessionMark: Codable, Equatable, Sendable {
     public var taskId: String
     public var hostId: String?
@@ -94,18 +87,18 @@ public struct SessionMark: Codable, Equatable, Sendable {
     public var pinned: Bool
     public var gridKey: String?
     public var archivedAtMs: Int64?
-    public var title: PersonTitle?
+    private let legacyTitle: LegacyTitle?
     public var updatedAtMs: Int64
 
     public init(taskId: String, hostId: String? = nil, sessionId: String? = nil, pinned: Bool = false,
-                gridKey: String? = nil, archivedAtMs: Int64? = nil, title: PersonTitle? = nil, updatedAtMs: Int64 = 0) {
+                gridKey: String? = nil, archivedAtMs: Int64? = nil, updatedAtMs: Int64 = 0) {
         self.taskId = taskId
         self.hostId = hostId
         self.sessionId = sessionId
         self.pinned = pinned
         self.gridKey = gridKey
         self.archivedAtMs = archivedAtMs
-        self.title = title
+        self.legacyTitle = nil
         self.updatedAtMs = updatedAtMs
     }
 
@@ -116,7 +109,7 @@ public struct SessionMark: Codable, Equatable, Sendable {
         case pinned
         case gridKey = "grid_key"
         case archivedAtMs = "archived_at_ms"
-        case title
+        case legacyTitle = "title"
         case updatedAtMs = "updated_at_ms"
     }
 
@@ -129,13 +122,13 @@ public struct SessionMark: Codable, Equatable, Sendable {
         // A key this app could not have written is dropped rather than trusted to sort.
         gridKey = try c.decodeIfPresent(String.self, forKey: .gridKey).flatMap { FractionalKey.isValid($0) ? $0 : nil }
         archivedAtMs = try c.decodeIfPresent(Int64.self, forKey: .archivedAtMs)
-        title = try c.decodeIfPresent(PersonTitle.self, forKey: .title)
+        legacyTitle = try c.decodeIfPresent(LegacyTitle.self, forKey: .legacyTitle)
             .flatMap { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         updatedAtMs = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? 0
     }
 
     public var isEmpty: Bool {
-        !pinned && gridKey == nil && archivedAtMs == nil && title == nil
+        !pinned && gridKey == nil && archivedAtMs == nil && legacyTitle == nil
     }
 }
 
@@ -235,7 +228,6 @@ public struct SessionMarks: Codable, Equatable, Sendable {
         storedKey(for: task).flatMap { sessions[$0] }
     }
 
-    public func title(for task: TaskRecord) -> String? { mark(for: task)?.title?.text }
 
     public func isArchived(_ task: TaskRecord) -> Bool { mark(for: task)?.archivedAtMs != nil }
 
@@ -278,7 +270,6 @@ public struct SessionMarks: Codable, Equatable, Sendable {
             return nil
         }
 
-        public func title(for task: TaskRecord) -> String? { mark(for: task)?.title?.text }
         public func isArchived(_ task: TaskRecord) -> Bool { mark(for: task)?.archivedAtMs != nil }
         public func isPinned(_ task: TaskRecord) -> Bool { mark(for: task)?.pinned == true }
     }
@@ -500,18 +491,15 @@ public enum SessionGrid {
 
     // MARK: Arranging
 
-    /// Keeps the sessions the bridge's filter matched (`matched`, by subject) and those
-    /// whose title the person typed on this Mac holds every word of `query`.
-    public static func filter(_ tasks: [TaskRecord], query: String, matched: Set<String>, marks: SessionMarks) -> [TaskRecord] {
-        filter(tasks, query: query, matched: matched, lookup: SessionMarks.Lookup(marks))
-    }
-
-    public static func filter(_ tasks: [TaskRecord], query: String, matched: Set<String>, lookup: SessionMarks.Lookup) -> [TaskRecord] {
+    /// Also match all the query words against the current local chapter title.
+    public static func filter(
+        _ tasks: [TaskRecord], query: String, matched: Set<String>, chapterTitle: (TaskRecord) -> String?
+    ) -> [TaskRecord] {
         let words = query.lowercased().split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return tasks }
         return tasks.filter { task in
             if matched.contains(task.hostIdentity) { return true }
-            guard let title = lookup.mark(for: task)?.title?.text.lowercased() else { return false }
+            guard let title = chapterTitle(task)?.lowercased() else { return false }
             return words.allSatisfy { title.contains($0) }
         }
     }

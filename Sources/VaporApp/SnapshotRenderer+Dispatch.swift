@@ -92,6 +92,22 @@ extension SnapshotRenderer {
                     model.selectPending("dispatch-slow", pushCompactDetail: true)
                 }
             }),
+            ("98-dispatch-check-launch.png", wide, {
+                let s = store { ledger in
+                    ledger.enqueue(PendingDispatch(id: "dispatch-check", prompt: "Check the build log", composerText: "Check the build log",
+                        project: nil, provider: nil, route: .init(), hostId: "studio", launchID: String(repeating: "1", count: 32),
+                        connection: RelayConnectionMode.local(.defaultLocal).connectionKey, createdAtSecs: baseNow - 90,
+                        phase: .failed("The Mac disconnected before confirming the launch.", .unconfirmed)))
+                }
+                return makeMainWindow(store: s) { model, _ in model.selectPending("dispatch-check") }
+            }),
+            ("99-dispatch-unknown-connection.png", wide, {
+                let s = store { ledger in
+                    ledger.enqueue(dispatchRow("kept", sentAt: baseNow - 2_000, connection: nil))
+                    ledger.fail("dispatch-kept", message: "Vapor closed before the request finished.", cause: .interrupted)
+                }
+                return makeMainWindow(store: s) { model, _ in model.selectPending("dispatch-kept") }
+            }),
         ]
     }
 
@@ -118,7 +134,8 @@ extension SnapshotRenderer {
         "kept": "Write the release notes for the divider and the prompt panel",
     ]
 
-    private static func dispatchRow(_ name: String, sentAt: UInt64, id: String? = nil, connection: String? = nil) -> PendingDispatch {
+    private static func dispatchRow(_ name: String, sentAt: UInt64, id: String? = nil,
+                                    connection: String? = RelayConnectionMode.local(.defaultLocal).connectionKey) -> PendingDispatch {
         let prompt = dispatchPrompts[name] ?? name
         return PendingDispatch(id: id ?? "dispatch-\(name)", prompt: prompt, composerText: prompt,
                                project: name == "refused" ? "relay" : "vapor-mac",

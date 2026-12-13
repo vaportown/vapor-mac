@@ -9,8 +9,10 @@ import VaporUI
 struct SessionChapterPanel: View {
     let request: SessionChapterRequest
     let updatedAt: UInt64
+    let summary: SessionSummary?
     var load: (SessionChapterRequest) async throws -> SessionChapters? = Self.read
     @State private var result: SessionChapters?
+    @State private var displayedHead: SessionSummary.Head?
     @State private var expanded: Int?
     @State private var failed = false
     @State private var unavailable = false
@@ -20,6 +22,7 @@ struct SessionChapterPanel: View {
         let request: SessionChapterRequest
         let updatedAt: UInt64
         let retry: Int
+        let head: SessionSummary.Head?
     }
 
     private static func read(_ request: SessionChapterRequest) async throws -> SessionChapters? {
@@ -31,54 +34,65 @@ struct SessionChapterPanel: View {
     private var key: ReadKey {
         var copy = request
         copy.expand = expanded
-        return ReadKey(request: copy, updatedAt: updatedAt, retry: retry)
+        return ReadKey(request: copy, updatedAt: updatedAt, retry: retry, head: summary?.head)
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let result {
-                SessionChapterList(result: result, expanded: $expanded, refresh: { retry += 1 })
-            }
-            if unavailable {
-                Text("Chapter history is unavailable for this session.")
-                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+            if let result, displayedHead == summary?.head {
+                SessionChapterList(result: result, expanded: $expanded, preview: summary?.pendingTurn, refresh: { retry += 1 })
             }
             if failed || unavailable {
+                Text(failed ? "Couldn’t load chapter history." : "Chapter history is unavailable for this session.")
+                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                 Button("Reload chapter history") { expanded = nil; retry += 1 }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             }
         }
         .foregroundStyle(VaporTheme.ink)
+        .privacySensitive()
         .task(id: key) {
             let read = key
+            let priorTrail = result?.trailSessionID
+            let priorTurn = result?.pendingTurn?.turn
+            if displayedHead != read.head {
+                result = nil
+                displayedHead = nil
+            }
             failed = false
             unavailable = false
             do {
                 let page = try await load(read.request)
                 try Task.checkCancellation()
-                if let prior = result, let page, prior.trailSessionID != page.trailSessionID {
-                    expanded = nil
+                guard read == key else { return }
+                if let priorTrail, let page {
+                    if priorTrail != page.trailSessionID {
+                        expanded = nil
+                    } else if let priorTurn, page.source == .summaries,
+                              page.latestTurn?.turn ?? 0 >= priorTurn, page.pendingTurn?.turn != priorTurn, NSApp.isActive {
+                        AccessibilityNotification.Announcement("Turn \(priorTurn) summary ready").post()
+                    }
                 }
                 result = page
+                displayedHead = read.head
                 unavailable = page == nil
                 if let expanded, page?.chapters.contains(where: { $0.first == expanded }) != true {
                     self.expanded = nil
                 }
             } catch {
-                if !Task.isCancelled {
+                if !Task.isCancelled, key == read {
                     failed = true
                     result = nil
                 }
             }
         }
     }
-
 }
-
 
 struct SessionChapterList: View {
     let result: SessionChapters
     @Binding var expanded: Int?
+    let preview: SessionChapters.PendingTurn?
     var refresh: (() -> Void)?
 
     var body: some View {
@@ -94,51 +108,125 @@ struct SessionChapterList: View {
                         .accessibilityLabel("Reload chapter history")
                 }
             }
-            ForEach(result.chapters, id: \.first) { chapter in
-                let open = expanded == chapter.first
-                Button {
-                    expanded = open ? nil : chapter.first
-                } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        VaporGlyphIcon(glyph: open ? .chevronDown : .chevronRight, size: 12)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(chapterLabel(chapter, current: chapter.first == result.chapters.last?.first))
-                                .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                            Text(verbatim: chapter.summary).font(VaporFont.regular(13))
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(open ? "Hide turn summaries" : "Show turn summaries")
-                .accessibilityValue(open ? "Expanded" : "Collapsed")
-                if open {
-                    if let turns = chapter.turns {
-                        ForEach(turns, id: \.turn) { turn in turnRow(turn, latest: false) }.padding(.leading, 19)
-                    } else { ProgressView().controlSize(.small).padding(.leading, 19) }
+            if let current = result.current {
+                chapterRow(current, current: true)
+                if let latest = result.latestTurn {
+                    TurnText(turn: latest, label: result.source == .summaries ? "Latest turn" : "Latest activity")
                 }
             }
-            if let latest = result.latest,
-               !result.chapters.contains(where: { $0.first == expanded && $0.turns?.contains(where: { $0.exchangeID == latest.exchangeID }) == true }) {
-                turnRow(latest, latest: true)
-            }
-            if let pending = result.pendingFrom {
-                Text("Awaiting summaries from turn \(pending).")
+            // The visible batch is the lifetime of an original excerpt. If it
+            // expires or is withdrawn, an older detail reply must not revive it.
+            if let pending = result.pendingTurn, pending == preview {
+                OriginalTurn(turn: pending)
+            } else if let pending = result.pendingFrom {
+                Text("No summary yet for turn \(pending).")
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+            }
+            if result.chapters.count > 1 {
+                Text("Previous chapters")
+                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(result.chapters.dropLast().reversed(), id: \.first) { chapter in
+                    chapterRow(chapter, current: false)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func chapterLabel(_ chapter: SessionChapters.Chapter, current: Bool) -> String {
-        let range = chapter.first == chapter.last ? "Turn \(chapter.first)" : "Turns \(chapter.first)–\(chapter.last)"
-        return current ? "Current chapter · " + range : range
+    @ViewBuilder
+    private func chapterRow(_ chapter: SessionChapters.Chapter, current: Bool) -> some View {
+        let open = expanded == chapter.first
+        let canExpand = !current || chapter.last > chapter.first
+        VStack(alignment: .leading, spacing: 4) {
+            if canExpand {
+                Button {
+                    expanded = open ? nil : chapter.first
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        VaporGlyphIcon(glyph: open ? .chevronDown : .chevronRight, size: 11)
+                        Text(chapterLabel(chapter, current: current))
+                    }
+                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                    .frame(minHeight: 22)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(open ? "Hide turn summaries" : "Show turn summaries")
+                .accessibilityValue(open ? "Expanded" : "Collapsed")
+            } else {
+                Text(chapterLabel(chapter, current: current))
+                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+            }
+            Text(verbatim: chapter.summary)
+                .font(VaporFont.regular(13)).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            if canExpand && open {
+                if chapter.turns != nil {
+                    ForEach(result.expandedTurns(for: chapter), id: \.turn) { turn in
+                        TurnText(turn: turn)
+                    }
+                    .padding(.leading, 17)
+                } else {
+                    ProgressView().controlSize(.small).padding(.leading, 17)
+                }
+            }
+        }
     }
 
-    private func turnRow(_ turn: SessionChapters.Turn, latest: Bool) -> some View {
+    private func chapterLabel(_ chapter: SessionChapters.Chapter, current: Bool) -> String {
+        let range = chapter.first == chapter.last ? "Turn \(chapter.first)" : "Turns \(chapter.first)–\(chapter.last)"
+        return current ? "Current chapter · " + range : [chapter.title, range].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+/// A host may serve one chapter per visible session without serving the
+/// complete history. Keep the same chapter and latest-turn order in both cases.
+struct CurrentChapterText: View {
+    let summary: SessionSummary
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Current chapter")
+                .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+            Text(verbatim: summary.chapter.summary)
+                .font(VaporFont.regular(13)).textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            TurnText(turn: summary.latest, label: "Latest turn")
+            if let pending = summary.pendingTurn { OriginalTurn(turn: pending) }
+        }
+        .privacySensitive()
+    }
+}
+
+private struct OriginalTurn: View {
+    let turn: SessionChapters.PendingTurn
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text("Summarizing turn \(turn.turn)")
+                .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+            if !turn.request.isEmpty { excerpt(turn.request, label: "Request") }
+            if !turn.response.isEmpty { excerpt(turn.response, label: "Response") }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func excerpt(_ text: String, label: String) -> some View {
+        Text(verbatim: text)
+            .font(VaporFont.reading(12))
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(SummaryShimmer(active: true))
+            .accessibilityLabel("\(label), \(text)")
+    }
+}
+
+private struct TurnText: View {
+    let turn: SessionChapters.Turn
+    var label: String = "Turn"
+    var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(latest ? "Latest turn · \(turn.turn)" : "Turn \(turn.turn)")
+            Text("\(label) \(turn.turn)")
                 .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
             Text(verbatim: turn.summary).font(VaporFont.regular(13)).textSelection(.enabled)
         }

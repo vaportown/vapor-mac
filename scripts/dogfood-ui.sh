@@ -128,7 +128,7 @@ echo "==> Waiting for Vapor Dogfood window..."
 SNAP=""
 for _ in $(seq 1 40); do
   SNAP="$(ad snapshot --app Vapor -i --compact 2>/dev/null || true)"
-  if echo "$SNAP" | grep -qE 'vapor\.dispatch\.input|Dispatch a session'; then
+  if echo "$SNAP" | grep -qE 'vapor\.dispatch\.input|What should the agent do'; then
     break
   fi
   sleep 0.25
@@ -143,7 +143,7 @@ echo "$SNAP" >"$OUT_DIR/01-tasks.snapshot.txt"
 ad screenshot --app Vapor "$OUT_DIR/01-tasks.png"
 
 echo "==> Dispatching test prompt..."
-INPUT_REF="$(find_ref "$SNAP" 'vapor\.dispatch\.input|Dispatch a session')"
+INPUT_REF="$(find_ref "$SNAP" 'vapor\.dispatch\.input|What should the agent do')"
 if [[ -z "$INPUT_REF" ]]; then
   echo "error: could not locate dispatch input" >&2
   exit 1
@@ -151,7 +151,7 @@ fi
 # Type two lines the way a person does: text, Return, more text. Return has to make a new
 # line (it used to select everything instead) and the field has to grow to show both.
 input_ref() {
-  find_ref "$(ad snapshot --app Vapor -i --compact)" 'vapor\.dispatch\.input|Dispatch a session'
+  find_ref "$(ad snapshot --app Vapor -i --compact)" 'vapor\.dispatch\.input|What should the agent do'
 }
 input_property() {
   ad get "$(input_ref)" --property "$1" | python3 -c '
@@ -242,7 +242,7 @@ if [[ -n "$ADD_REF" ]]; then
   ADD_REF="$(find_ref "$SNAP_HOME" 'vapor\.accounts\.inlineAdd|Add harness')"
   ad click "$ADD_REF"
   sleep 0.4
-  ad screenshot --app Vapor "$OUT_DIR/04-add-account.png"
+  ad screenshot --app Vapor "$OUT_DIR/04-add-harness.png"
 fi
 
 echo "==> Triggering SIGUSR1 diagnostics snapshot..."

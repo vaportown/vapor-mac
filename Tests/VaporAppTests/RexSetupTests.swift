@@ -5,6 +5,7 @@ import AppKit
 import SwiftUI
 import XCTest
 import VaporMacCore
+import VaporUI
 @testable import VaporApp
 
 /// Records every request and refuses it, so a dispatch that reaches the daemon shows up.
@@ -383,12 +384,34 @@ final class RexSetupTests: XCTestCase {
     }
 
     @MainActor
+    func testTheFirstHarnessHasOneSetupActionAndHideRestoresTheEmptyPool() {
+        let (store, session) = makeStore(rex: URL(fileURLWithPath: "/Applications/Rex.app"))
+        defer { session.invalidateAndCancel() }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        let section = AccountsSection(store: store, overlayCoordinator: VaporOverlayCoordinator())
+        XCTAssertTrue(section.setupOffersFirstHarness)
+        var settings = section
+        settings.detailed = true
+        XCTAssertFalse(settings.setupOffersFirstHarness)
+        store.isInlineAddExpanded = true
+        XCTAssertFalse(section.setupOffersFirstHarness)
+        store.isInlineAddExpanded = false
+        store.isSetupHidden = true
+        XCTAssertFalse(section.setupOffersFirstHarness)
+        store.isSetupHidden = false
+        store.state.connection = .connected(hasInitialSnapshot: false)
+        XCTAssertFalse(section.setupOffersFirstHarness)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "example", label: "Test", provider: .codex, readiness: .signedOut)]
+        XCTAssertFalse(section.setupOffersFirstHarness)
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+    }
+
+    @MainActor
     func testRexStepComesBackAfterHideUntilRexIsInstalled() {
         let (store, session) = makeStore(rex: nil)
         defer { session.invalidateAndCancel() }
-        let saved = UserDefaults.standard.object(forKey: PoolStore.setupHiddenKey)
         store.isSetupHidden = true
-        defer { UserDefaults.standard.set(saved, forKey: PoolStore.setupHiddenKey) }
         // Not connected: the service step is open and the Rex step still shows despite Hide.
         XCTAssertTrue(store.showsSetup)
     }

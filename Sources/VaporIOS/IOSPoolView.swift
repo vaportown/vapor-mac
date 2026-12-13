@@ -10,10 +10,14 @@ struct IOSPoolView: View {
     let store: IOSPoolStore
 
     var body: some View {
+        let accounts = store.state.filteredAccounts
+        let canProbe = CompanionListPlaceholder.hasOnlineMac(state: store.state, selectedHostId: store.state.selectedHostId)
         VStack(spacing: 0) {
             IOSHeader("Pool") {
-                IOSIconButton(glyph: .refresh, label: "Refresh quotas") { Task { await store.probeNow() } }
-                    .disabled(store.isBusy)
+                if canProbe {
+                    IOSIconButton(glyph: .refresh, label: "Refresh quotas") { Task { await store.probeNow() } }
+                        .disabled(store.isBusy)
+                }
             }
             VStack(spacing: 0) {
                 if store.state.hosts.count > 1 {
@@ -21,35 +25,26 @@ struct IOSPoolView: View {
                         store.selectHost($0)
                     }
                 }
-                if store.state.subscriptionRequired {
+                if store.state.subscriptionRequired && !accounts.isEmpty {
                     IOSAccessBanner()
                     .padding(.horizontal, IOSMetric.gutter)
                     .padding(.vertical, 8)
                 }
 
-                if store.state.filteredAccounts.isEmpty {
-                    VaporSmoothScrollView {
-                        VaporStatusCard(
-                            title: "No harnesses yet",
-                            message: "Add Claude, Codex, or Antigravity harnesses on your Mac running vapord to monitor quotas here."
-                        )
-                        .padding(IOSMetric.gutter)
-                    }
-                    .refreshable {
-                        await store.probeNow()
-                    }
+                if accounts.isEmpty {
+                    IOSListPlaceholder(store: store, state: .init(state: store.state, list: .pool))
                 } else {
                     VaporSmoothScrollView {
                         VStack(alignment: .leading, spacing: 10) {
-                            ForEach(store.state.filteredAccounts, id: \.hostIdentity) { account in
+                            ForEach(accounts, id: \.hostIdentity) { account in
                                 accountRow(account)
-
                             }
                         }.padding(IOSMetric.gutter)
                     }
                     .background(VaporTheme.panelBg)
                     .refreshable {
-                        await store.probeNow()
+                        if canProbe { await store.probeNow() }
+                        else { store.refreshAll() }
                     }
                 }
             }

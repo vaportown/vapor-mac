@@ -137,10 +137,10 @@ public struct VaporHostFilterBar: View {
         self.onSelect = onSelect
     }
 
-    // iPhone pills meet the 36pt touch row of the iOS design (Sources/VaporIOS/IOSDesign.swift); the Mac keeps its compact row.
+    // iPhone pills use the same minimum touch target as the rest of the controls.
     #if os(iOS)
     private static let spacing: CGFloat = 8, inset: CGFloat = 16, fontSize: CGFloat = 12.5, pillInset: CGFloat = 12
-    private static let pillHeight: CGFloat = 36, radius: CGFloat = 8
+    private static let pillHeight: CGFloat = 44, radius: CGFloat = 8
     #else
     private static let spacing: CGFloat = 6, inset: CGFloat = 10, fontSize: CGFloat = 11.5, pillInset: CGFloat = 9
     private static let pillHeight: CGFloat = 0, radius: CGFloat = 7
@@ -203,6 +203,8 @@ public struct VaporHostFilterBar: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(online.map { $0 ? "Online" : "Offline" } ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -252,7 +254,7 @@ public struct VaporTaskRowContent: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     VaporSessionSlot(.sessionRowTitle, task: task) {
-                        Text(task.title)
+                        Text(verbatim: SessionDisplay(task).title)
                             .font(compact ? VaporFont.regular(12) : VaporFont.bold(13.5))
                             .foregroundStyle(VaporTheme.ink)
                             .lineLimit(1)
@@ -302,11 +304,13 @@ public struct VaporTaskRowContent: View {
                             .foregroundStyle(calloutStatusColor)
                     }
 
-                    Text(calloutBodyText)
-                        .font(VaporFont.regular(compact ? 11.5 : 12))
-                        .foregroundStyle(VaporTheme.ink.opacity(0.88))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !calloutBodyText.isEmpty && calloutBodyText != calloutStatusLabel {
+                        Text(verbatim: calloutBodyText)
+                            .font(VaporFont.regular(compact ? 11.5 : 12))
+                            .foregroundStyle(VaporTheme.ink.opacity(0.88))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.horizontal, compact ? 9 : 10)
                 .padding(.vertical, compact ? 7.5 : 10)
@@ -346,8 +350,8 @@ public struct VaporTaskRowContent: View {
         switch task.state {
         case .waiting, .failed:
             return true
-        case .working, .launching:
-            return !trimmedHeadline.isEmpty
+        case .working: return true
+        case .launching: return !trimmedHeadline.isEmpty
         case .idle, .exited, .unknown:
             return false
         }
@@ -358,7 +362,7 @@ public struct VaporTaskRowContent: View {
         switch task.state {
         case .waiting: return "Waiting for input"
         case .failed: return "Session failed"
-        case .working: return "Working"
+        case .working: return SessionDisplay(task).activity ?? "Working"
         case .launching: return "Launching"
         case .idle, .exited, .unknown: return "Status"
         }
@@ -377,6 +381,7 @@ public struct VaporTaskRowContent: View {
 
     private var calloutBodyText: String {
         if let landingText { return landingText }
+        if task.state == .working { return SessionDisplay(task).status ?? "" }
         return trimmedHeadline.isEmpty ? task.prompt : trimmedHeadline
     }
 }

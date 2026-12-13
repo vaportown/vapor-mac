@@ -8,6 +8,7 @@ import VaporUI
 
 /// The grid column of the main window: start a session, find one, switch to the archive,
 /// and see every session as a cell.
+/// spec[impl ui.button.group-label]
 struct MainSidebarView: View {
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
@@ -20,11 +21,9 @@ struct MainSidebarView: View {
         VStack(spacing: 0) {
             titleStrip
             HStack(spacing: 16) {
-                Button {
+                Button("Missions") {
                     model.missionSeed = nil
                     model.showsMissions = true
-                } label: {
-                    HStack(spacing: 5) { VaporGlyphIcon(glyph: .pin, size: 13); Text("Missions") }
                 }
                 .accessibilityIdentifier("vapor.main.missions")
 
@@ -67,7 +66,7 @@ struct MainSidebarView: View {
                 } label: {
                     HStack(spacing: 4) {
                         VaporGlyphIcon(glyph: .chevronLeft, size: 12)
-                        Text("Archived · \(archivedCount)")
+                        Text("Back")
                             .font(VaporFont.regular(11.5))
                     }
                     .foregroundStyle(VaporTheme.ink)
@@ -78,43 +77,35 @@ struct MainSidebarView: View {
                 }
                 .buttonStyle(.plain)
                 .help(VaporShortcut.showArchived.labelling("Back to sessions"))
-                .accessibilityLabel("Archived, \(archivedCount). Back to sessions")
+                .accessibilityLabel("Back to sessions")
+                .accessibilityValue("\(archivedCount) archived")
                 .accessibilityIdentifier("vapor.grid.archive.back")
             } else {
-                Button {
-                    model.toggleArchive()
-                } label: {
-                    VaporGlyphIcon(glyph: .archive, size: 14)
-                        .foregroundStyle(VaporTheme.inkMuted)
-                        .frame(width: 28, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(VaporToolButtonStyle())
-                .help("Show archived")
-                .accessibilityLabel("Show archived")
-                .accessibilityIdentifier("vapor.grid.archive")
+                Button("Archived") { model.toggleArchive() }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .fixedSize()
+                    .help(VaporShortcut.showArchived.labelling("Show archived"))
+                    .accessibilityLabel("Show archived")
+                    .accessibilityIdentifier("vapor.grid.archive")
             }
 
             Button {
                 model.showNewSession(store: store)
             } label: {
-                HStack(spacing: 5) {
-                    VaporGlyphIcon(glyph: .add, size: 12)
-                    Text("New session")
-                        .font(VaporFont.regular(11.5))
-                }
-                .foregroundStyle(model.pane == .newSession ? VaporTheme.ink : VaporTheme.ink.opacity(0.88))
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(model.pane == .newSession ? VaporTheme.tabActiveBg : VaporTheme.fieldBg)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5)
-                )
-                .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                Text("New session")
+                    .font(VaporFont.regular(11.5))
+                    .foregroundStyle(model.pane == .newSession ? VaporTheme.ink : VaporTheme.ink.opacity(0.88))
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .fill(model.pane == .newSession ? VaporTheme.tabActiveBg : VaporTheme.fieldBg)
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(VaporTheme.ruleSubtle, lineWidth: 0.5)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
             .help(VaporShortcut.newSession.labelling("New session"))
@@ -171,7 +162,6 @@ struct MainSidebarView: View {
         .contentShape(RoundedRectangle(cornerRadius: 6.5, style: .continuous))
         .onTapGesture {
             if model.pane != .sessions {
-                model.cancelRename()
                 model.pane = .sessions
             }
             filterFocused = true
@@ -182,7 +172,6 @@ struct MainSidebarView: View {
         .onChange(of: filterFocused) { _, focused in
             model.isFilterFocused = focused
             if focused, model.pane != .sessions {
-                model.cancelRename()
                 model.pane = .sessions
             }
         }
@@ -269,6 +258,8 @@ struct MainSidebarView: View {
                 .buttonStyle(VaporToolButtonStyle())
                 .help(VaporShortcut.forum.labelling("Forum"))
                 .accessibilityLabel("Forum")
+                .accessibilityValue(VaporSurfaceTab.forum.badge(questions: store.forumSnapshot.unansweredOwnerQuestions.count).description)
+                .accessibilityAddTraits(model.pane == .forum ? .isSelected : [])
                 .accessibilityIdentifier("vapor.main.forum")
 
                 Button { model.showsSessionHistory = true } label: {
@@ -367,7 +358,7 @@ enum SessionActions {
 
     /// A session started outside Rex has no pane the daemon can bring forward.
     static func canOpenInRex(_ task: TaskRecord) -> Bool {
-        !task.rexSession.isEmpty || !(task.rexBlock ?? "").isEmpty
+        SessionFacts.hasRex(task)
     }
 
     static func copy(_ text: String) {
@@ -379,16 +370,18 @@ enum SessionActions {
     /// a change. The prompt names the session's project, so it runs in the same place.
     /// Nothing is dispatched until the person sends it.
     static func dispatchAgain(_ task: TaskRecord, store: PoolStore, model: MainWindowModel) {
+        guard DispatchBar.canRecoverDraft(store) else {
+            store.showNotice(VaporNotice(tone: .warning, message: "Finish editing your current prompt before reusing this one."))
+            return
+        }
         let known = store.state.filteredProjects.contains(where: { $0.name == task.project })
         let replacement = ComposerPrompt.aimed(task.prompt, at: known ? task.project : nil)
-        if store.dispatchPrompt != replacement {
+        if !store.dispatchPrompt.utf8.elementsEqual(replacement.utf8) || !store.composerAttachments.isEmpty {
             store.currentDraft.checkpointBeforeReplacement()
             store.dispatchPrompt = replacement
+            store.composerAttachments = []
         }
-        store.composerAttachments = []
-        if task.provider == .claude || task.provider == .codex {
-            store.selectedProvider = task.provider
-        }
+        store.selectedProvider = DispatchBar.providers.contains(task.provider) ? task.provider : nil
         model.showNewSession(store: store)
     }
 
@@ -403,30 +396,6 @@ enum SessionActions {
                 action: { Task { await store.focusTask(task) } }
             ))
         }
-        items.append(VaporMenuItem(
-            id: "rename.\(task.id)",
-            title: "Rename…",
-            detail: VaporShortcut.rename.symbols,
-            glyph: .edit,
-            action: { model.beginRename(task, store: store) }
-        ))
-        if store.marks.personTitle(for: task) != nil {
-            // The title typed on this Mac goes; the automatic one shows again.
-            items.append(VaporMenuItem(
-                id: "autoname.\(task.id)",
-                title: "Use Automatic Name",
-                glyph: .refresh,
-                action: { store.marks.setTitle(task, to: nil) }
-            ))
-        } else if task.hasPinnedTitle {
-            // A name set before titles were kept on this Mac lives on the daemon.
-            items.append(VaporMenuItem(
-                id: "autoname.\(task.id)",
-                title: "Use Automatic Name",
-                glyph: .refresh,
-                action: { Task { await store.renameTask(task, to: nil) } }
-            ))
-        }
         let pinned = store.marks.isPinned(task)
         items.append(VaporMenuItem(
             id: "pin.\(task.id)",
@@ -438,15 +407,15 @@ enum SessionActions {
         if !task.prompt.isEmpty {
             items.append(VaporMenuItem(
                 id: "copy.\(task.id)",
-                title: "Copy Prompt",
+                title: "Copy prompt",
                 glyph: .copy,
                 isDividerBefore: true,
                 action: { copy(task.prompt) }
             ))
             items.append(VaporMenuItem(
                 id: "again.\(task.id)",
-                title: "Dispatch Again…",
-                glyph: .send,
+                title: "Reuse prompt…",
+                glyph: .edit,
                 action: { dispatchAgain(task, store: store, model: model) }
             ))
         }

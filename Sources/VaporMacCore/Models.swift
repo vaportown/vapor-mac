@@ -1043,7 +1043,7 @@ extension TaskOrigin: Codable {
     }
 }
 
-// spec[ref sync.compat.released-apps]
+// spec[ref sync.compat.released-apps+2]
 public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
     /// Task IDs are only unique per Mac (`task-<secs>-<counter>`); with Cloud Relay the
     /// same ID can arrive from two Macs. Lists, updates and notifications key on this.
@@ -1074,17 +1074,9 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
     public let attention: TaskAttention?
     /// Absent for dispatched tasks (the wire default).
     public let origin: TaskOrigin?
-    /// True when a person named the session, so the automatic name no longer replaces it.
-    /// Daemons before 0.5 never send it.
-    public let titlePinned: Bool?
     /// Open entity facets bag (`Map<Namespace, JSONValue>`) populated by malleable plugins (e.g. `session-art`).
     /// Omitted on the wire when empty so v1 golden fixtures remain byte-for-byte compatible.
     public var facets: [String: JSONValue]
-
-    /// A person chose this session's name.
-    public var hasPinnedTitle: Bool {
-        titlePinned == true
-    }
 
     /// Content-addressed `sha256` icon digest written by `@vapor/bonsai-namer` (`facets["session-art"]`), if present.
     public var sessionArtIconSha256: String? {
@@ -1135,7 +1127,7 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         case model
         case attention
         case origin
-        case titlePinned = "title_pinned"
+        case legacyPinnedTitle = "title_pinned"
         case facets
     }
 
@@ -1161,7 +1153,6 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         model: String? = nil,
         attention: TaskAttention? = nil,
         origin: TaskOrigin? = nil,
-        titlePinned: Bool? = nil,
         facets: [String: JSONValue] = [:]
     ) {
         self.id = id
@@ -1185,7 +1176,6 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         self.model = model
         self.attention = attention
         self.origin = origin
-        self.titlePinned = titlePinned
         self.facets = facets
     }
 
@@ -1193,7 +1183,10 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         prompt = try container.decode(String.self, forKey: .prompt)
-        title = try container.decode(String.self, forKey: .title)
+        // spec[impl session.title.automatic]
+        // Old hosts can send a manual name. Fall back to the session prompt.
+        let manual = try container.decodeIfPresent(Bool.self, forKey: .legacyPinnedTitle)
+        title = manual == true ? "" : try container.decode(String.self, forKey: .title)
         provider = try container.decode(ProviderKind.self, forKey: .provider)
         cwd = try container.decode(String.self, forKey: .cwd)
         project = try container.decode(String.self, forKey: .project)
@@ -1212,7 +1205,6 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         model = try container.decodeIfPresent(String.self, forKey: .model)
         attention = try container.decodeIfPresent(TaskAttention.self, forKey: .attention)
         origin = try container.decodeIfPresent(TaskOrigin.self, forKey: .origin)
-        titlePinned = try container.decodeIfPresent(Bool.self, forKey: .titlePinned)
         facets = try container.decodeIfPresent([String: JSONValue].self, forKey: .facets) ?? [:]
     }
 
@@ -1239,7 +1231,6 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
         try container.encodeIfPresent(model, forKey: .model)
         try container.encodeIfPresent(attention, forKey: .attention)
         try container.encodeIfPresent(origin, forKey: .origin)
-        try container.encodeIfPresent(titlePinned, forKey: .titlePinned)
         if !facets.isEmpty {
             try container.encode(facets, forKey: .facets)
         }
@@ -1248,29 +1239,6 @@ public struct TaskRecord: Codable, Equatable, Hashable, Identifiable, Sendable {
 
 /// Canonical cross-surface alias for `TaskRecord`.
 public typealias VaporTask = TaskRecord
-
-/// Request payload for `POST /v1/tasks/{id}/rename`. A `nil` title hands the name back to
-/// the automatic namer; it is sent as an explicit `null`.
-public struct RenameTaskRequest: Codable, Equatable, Sendable {
-    public let title: String?
-
-    public init(title: String?) {
-        self.title = title
-    }
-
-    enum CodingKeys: String, CodingKey {
-        case title
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        if let title {
-            try container.encode(title, forKey: .title)
-        } else {
-            try container.encodeNil(forKey: .title)
-        }
-    }
-}
 
 /// One extension the daemon has loaded (`GET /v1/plugins`).
 public struct PluginInfo: Codable, Equatable, Hashable, Identifiable, Sendable {

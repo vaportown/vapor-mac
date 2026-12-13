@@ -130,10 +130,30 @@ public enum SessionFacts {
         return facts
     }
 
-    /// Where the session's terminal is: a pane in Rex, or a terminal Vapor did not open.
+    /// The heading remains selectable when it contains the whole prompt.
+    public static func distinctPrompt(_ task: TaskRecord, title: String) -> String? {
+        guard !task.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !task.prompt.utf8.elementsEqual(title.utf8) else { return nil }
+        return task.prompt
+    }
+
+    /// A window label alone does not identify a Rex session.
+    public static func hasRex(_ task: TaskRecord) -> Bool {
+        !task.rexSession.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || task.rexBlock?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
+    public static func rexPath(_ task: TaskRecord) -> String? {
+        guard hasRex(task) else { return nil }
+        return [task.rexSession, task.rexWindow, task.rexBlock]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " / ")
+    }
+
+    /// Where the session's terminal runs.
     public static func location(_ task: TaskRecord) -> String {
-        let hasRex = !task.rexSession.isEmpty || !(task.rexBlock ?? "").isEmpty
-        guard hasRex else {
+        guard hasRex(task) else {
             return task.isTerminalSession ? "A terminal outside Rex" : ""
         }
         return "Rex"
@@ -195,11 +215,6 @@ public enum AccountsSummary {
 /// What a daemon of a given version can do, for features newer than the oldest daemon
 /// this app still talks to.
 public enum DaemonCapabilities {
-    /// Renaming sessions and reloading extensions arrived in vapord 0.5.
-    public static func supportsRename(version: String?) -> Bool {
-        isAtLeast(version, major: 0, minor: 5)
-    }
-
     /// Compares the leading `major.minor` of a version such as `0.5.1` or `0.5.0-rc1`.
     /// An unknown or unreadable version is treated as too old.
     public static func isAtLeast(_ version: String?, major: Int, minor: Int) -> Bool {

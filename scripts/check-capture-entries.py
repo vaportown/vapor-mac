@@ -356,7 +356,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/PanelShortcutController.swift": {"PanelShortcutSetting.defaultsKey"},
     PERMISSIONS: {"Self.automationKey"},
     "Sources/VaporApp/PoolStore+Identity.swift": {"Self.rememberedEmailsKey"},
-    "Sources/VaporApp/PoolStore.swift": {"PoolStore.setupHiddenKey", "Self.cloudRelayURLKey", "Self.daemonURLKey", "Self.setupHiddenKey",
+    "Sources/VaporApp/PoolStore.swift": {"Self.cloudRelayURLKey", "Self.daemonURLKey", "Self.setupHiddenKey",
                                          "Self.useCloudRelayKey", "discoveryDefaultsKey"},
     "Sources/VaporUI/LocalModelSettings.swift": {"internalFlag"},
     # Personal ranking preference. Preparing the local index requires a separate button press.
