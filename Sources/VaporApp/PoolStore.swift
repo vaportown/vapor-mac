@@ -1685,7 +1685,8 @@ final class PoolStore {
             }
             if case .start(let id) = receipt {
                 switch error {
-                case NativeModelDispatch.StartError.insideSession, VaporClientError.httpError(401, _),
+                case is CloudHostLinker.ModelCLIUnavailable, NativeModelDispatch.StartError.insideSession,
+                     VaporClientError.httpError(401, _),
                      VaporClientError.httpError(403, _), VaporClientError.httpError(422, _):
                     pendingDispatches.releaseUnsentLaunch(pending.id, launchID: id)
                 default:
@@ -1734,7 +1735,8 @@ final class PoolStore {
             pendingDispatches.fail(pending.id, message: message, cause: cause, tasks: state.tasks)
             if pending.route != nil {
                 switch error {
-                case NativeModelDispatch.StartError.insideSession, VaporClientError.httpError(422, _):
+                case is CloudHostLinker.ModelCLIUnavailable, NativeModelDispatch.StartError.insideSession,
+                     VaporClientError.httpError(422, _):
                     // No session started. Return the prompt only if the composer is free.
                     if editFailedDispatch(pending.id) { errorMessage = message }
                 default:
@@ -2297,7 +2299,7 @@ final class PoolStore {
     /// Browser inventory reports profiles and tabs. Signing in is a person action for one local account.
     func offersBrowserSetup(for account: AccountRecord) -> Bool {
         guard usesManagedHostEndpoint, account.provider == .claude, case .connected(hasInitialSnapshot: true) = state.connection,
-              canManageLocalAccount(hostId: account.hostId), canManageLocalAccount(hostId: account.pinnedHost)
+              AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts).isLocal
         else { return false }
         return usesLocalBrowserForSignIn
     }
@@ -2305,9 +2307,7 @@ final class PoolStore {
     private func localBrowserAccount(id: String, hostId: String?) -> AccountRecord? {
         guard canManageLocalAccount(hostId: hostId) else { return nil }
         let candidates = state.accounts.filter { account in
-            let owner = account.hostId ?? account.pinnedHost
-            return SessionIdentity.same(account.id, id) && offersBrowserSetup(for: account)
-                && (hostId == nil || owner == nil || SessionIdentity.same(owner, hostId))
+            SessionIdentity.same(account.id, id) && offersBrowserSetup(for: account)
         }
         return candidates.count == 1 ? candidates[0] : nil
     }
@@ -2315,15 +2315,16 @@ final class PoolStore {
     /// A sign-in notice or Browser completion can arrive after the harness moved.
     private func currentBrowserAccount(_ account: AccountRecord, hostId: String?) -> AccountRecord? {
         guard let current = localBrowserAccount(id: account.id, hostId: hostId),
-              SessionIdentity.same(current.hostId ?? current.pinnedHost, account.hostId ?? account.pinnedHost),
-              SessionIdentity.same(current.pinnedHost, account.pinnedHost) else { return nil }
+              AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts).matches(current)
+        else { return nil }
         return current
     }
 
     func openBrowserSignIn(for account: AccountRecord, hostId: String? = nil) {
         let accountId = account.id
-        let targetHostId = hostId ?? account.hostId ?? account.pinnedHost ?? state.selectedHostId
-            ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+        let target = AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts)
+        let targetHostId = hostId ?? target.hostID ?? state.selectedHostId
+        guard target.current(in: state, mode: connectionMode) != nil else { return }
         guard let current = currentBrowserAccount(account, hostId: targetHostId) else { return }
         if let localResetActions {
             localResetActions.signIn(accountId)
@@ -2368,7 +2369,8 @@ final class PoolStore {
             }
             guard proc.terminationStatus == 0, handoff.completed else { return }
             Task { @MainActor [weak self] in
-                guard let self, self.currentBrowserAccount(account, hostId: targetHostId) != nil else { return }
+                guard let self, target.current(in: self.state, mode: self.connectionMode) != nil,
+                      self.currentBrowserAccount(account, hostId: targetHostId) != nil else { return }
                 self.refreshBrowserStatus()
                 await self.syncUsage(userInitiated: true, hostId: targetHostId)
             }
@@ -2395,12 +2397,36 @@ final class PoolStore {
         return await Task.detached { Self.restartLocalVaporDaemon().status }.value
     }
 
-    private func claimedAccountName(_ id: String) -> String {
-        guard let account = state.accounts.first(where: { $0.id == id }) else { return id }
+    private func claimedAccountName(_ id: String, hostId: String?) -> String {
+        let candidates = state.accounts.filter {
+            SessionIdentity.same($0.id, id)
+                && (hostId == nil || SessionIdentity.same(
+                    AccountActionTarget(row: $0, origin: connectionMode, hosts: state.hosts).hostID, hostId))
+        }
+        guard candidates.count == 1, let account = candidates.first else { return id }
         return "\(account.provider.displayName) \(accountTitle(account))"
     }
 
-    func claimReset(accountId: String, hostId: String? = nil) async {
+    struct ResetSelection {
+        let target: AccountActionTarget
+        let peer: AccountActionTarget?
+
+        func current(in state: PoolState, mode: RelayConnectionMode) -> Bool {
+            guard let current = target.current(in: state, mode: mode) else { return false }
+            guard let peer else { return true }
+            guard peer.current(in: state, mode: mode, sibling: true) != nil,
+                  let sibling = state.resetSibling(for: current) else { return false }
+            return peer.matches(sibling.account) && SessionIdentity.same(peer.hostID, sibling.host.hostId)
+        }
+    }
+
+    func claimReset(_ target: AccountActionTarget, via peer: AccountActionTarget? = nil) async {
+        let selection = ResetSelection(target: target, peer: peer)
+        await claimReset(accountId: target.row.id, hostId: (peer ?? target).hostID, selection: selection)
+    }
+
+    func claimReset(accountId: String, hostId: String? = nil, selection: ResetSelection? = nil) async {
+        guard !Task.isCancelled, selection?.current(in: state, mode: connectionMode) != false else { return }
         let start = Date()
         let targetHostId = hostId ?? state.selectedHostId
         let targetClient = client
@@ -2408,9 +2434,11 @@ final class PoolStore {
         let browserAccount = localBrowserAccount(id: accountId, hostId: browserHostId)
         await performBusyAction(eventName: "claim_reset", failure: "Couldn't claim the reset") { [self] in
             var resp = try await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person)
+            guard SessionIdentity.same(resp.accountId, accountId) else { throw VaporClientError.invalidResponse }
 
             // Repair only the daemon that owns this captured local target.
             if self.connectionMode == targetClient.mode, self.canManageLocalAccount(hostId: targetHostId),
+               !Task.isCancelled, selection?.current(in: self.state, mode: self.connectionMode) != false,
                (LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason)
                 || (resp.status == "unavailable" && LocalPluginDiscovery.inspectManifest(
                     atPath: LocalPluginDiscovery.claudeResetManifestPath(homeDir: NSHomeDirectory())).needsRepair)) {
@@ -2419,7 +2447,9 @@ final class PoolStore {
                 if status == 0 {
                     try? await Task.sleep(for: .milliseconds(1200))
                     if self.connectionMode == targetClient.mode, self.canManageLocalAccount(hostId: targetHostId),
+                       !Task.isCancelled, selection?.current(in: self.state, mode: self.connectionMode) != false,
                        let retry = try? await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person) {
+                        guard SessionIdentity.same(retry.accountId, accountId) else { throw VaporClientError.invalidResponse }
                         resp = retry
                     }
                 }
@@ -2428,12 +2458,17 @@ final class PoolStore {
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             self.recorder.record(level: .info, event: "claim_reset",
                 detail: "account=\(accountId) status=\(resp.status)", ms: elapsedMs)
-            guard self.connectionMode == targetClient.mode, !Task.isCancelled else { return }
+            guard self.connectionMode == targetClient.mode, !Task.isCancelled,
+                  selection?.current(in: self.state, mode: self.connectionMode) != false else { return }
             let retry = VaporNoticeAction(label: "Retry") { [weak self] in
-                Task { await self?.claimReset(accountId: accountId, hostId: targetHostId) }
+                Task {
+                    guard let self, self.connectionMode == targetClient.mode else { return }
+                    await self.claimReset(accountId: accountId, hostId: targetHostId, selection: selection)
+                }
             }
             if ["restored", "submitted"].contains(resp.status) {
-                self.showNotice(VaporNotice(tone: .success, message: "Reset claimed for \(self.claimedAccountName(accountId))."))
+                let name = self.claimedAccountName(accountId, hostId: targetHostId)
+                self.showNotice(VaporNotice(tone: .success, message: "Reset claimed for \(name)."))
                 if self.state.hosts.count > 1 {
                     let delaySecs: Double = resp.status == "submitted" ? 2.5 : 0.2
                     Task { @MainActor [weak self] in
@@ -2449,7 +2484,9 @@ final class PoolStore {
                 self.showNotice(VaporNotice(tone: .warning,
                     message: "Sign in to Claude in Vapor Browser, then retry.",
                     primaryAction: VaporNoticeAction(label: "Open Sign-In") { [weak self] in
-                        self?.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
+                        guard let self, self.connectionMode == targetClient.mode,
+                              selection?.current(in: self.state, mode: self.connectionMode) != false else { return }
+                        self.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
                     }, secondaryAction: retry))
             } else if LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason),
                       self.canManageLocalAccount(hostId: targetHostId) {
@@ -2457,7 +2494,8 @@ final class PoolStore {
                     message: "Restart vapord so it loads the built-in Claude Reset plugin.",
                     primaryAction: VaporNoticeAction(label: "Start Daemon") { [weak self] in
                         guard let self, self.connectionMode == targetClient.mode,
-                              self.canManageLocalAccount(hostId: targetHostId) else { return }
+                              self.canManageLocalAccount(hostId: targetHostId),
+                              selection?.current(in: self.state, mode: self.connectionMode) != false else { return }
                         Task { await self.startLocalDaemon() }
                     }, secondaryAction: retry))
             } else {
@@ -2582,6 +2620,13 @@ final class PoolStore {
         }
     }
 
+    func updateRouting(_ target: AccountActionTarget, hold: Bool) async {
+        guard !Task.isCancelled, let current = target.current(in: state, mode: connectionMode),
+              current.readiness.isHeld != hold else { return }
+        if hold { await holdAccount(id: current.id, hostId: target.hostID) }
+        else { await unholdAccount(id: current.id, hostId: target.hostID) }
+    }
+
     func holdAccount(id: String, reason: String? = "Held from Vapor menu bar", hostId: String? = nil) async {
         await performBusyAction(failure: "Couldn't pause routing to this harness") {
             try await self.client.holdAccount(id: id, reason: reason, hostId: hostId ?? self.state.selectedHostId)
@@ -2595,12 +2640,15 @@ final class PoolStore {
     }
 
     /// Returns active session count when `vapord` replies with `409 Conflict`, or `nil` on success.
-    func removeAccount(id: String, force: Bool = false, hostId: String? = nil) async -> UInt32? {
+    func removeAccount(_ target: AccountActionTarget, force: Bool = false) async -> UInt32? {
+        guard !Task.isCancelled, let current = target.current(in: state, mode: connectionMode) else { return nil }
         beginBusy()
         defer { endBusy() }
 
         do {
-            _ = try await client.removeAccount(id: id, force: force, hostId: hostId ?? state.selectedHostId)
+            _ = try await client.removeAccount(id: current.id, force: force, hostId: target.hostID)
+            return nil
+        } catch where Task.isCancelled || target.current(in: state, mode: connectionMode) == nil {
             return nil
         } catch VaporClientError.conflict(let activeSessions) {
             return activeSessions

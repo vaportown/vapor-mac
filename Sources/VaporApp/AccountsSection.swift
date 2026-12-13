@@ -6,6 +6,103 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+// spec[impl ui.action.primary]
+struct AccountActionTarget {
+    let row: AccountRecord
+    let origin: RelayConnectionMode
+    private let destination: Destination?
+
+    // A direct daemon may omit host IDs on all accounts. Its snapshot
+    // identifies the Mac even if the endpoint is reused on another Mac.
+    private struct Destination: Equatable {
+        let id: String?
+        let observed: Bool
+
+        init?(_ row: AccountRecord, mode: RelayConnectionMode, hosts: [HostSummary]) {
+            let explicit = row.hostId ?? row.pinnedHost
+            guard explicit?.isEmpty != true, !mode.isCloudRelay || explicit != nil else { return nil }
+            if !mode.isCloudRelay && hosts.count > 1 { return nil }
+            // Older local enrollments carry the daemon's hostname or a
+            // "local" pin. Only a direct snapshot can resolve either alias.
+            if mode.isLocalLoopback, let host = hosts.first {
+                func local(_ value: String?) -> Bool {
+                    guard let value else { return true }
+                    return !value.isEmpty && (SessionIdentity.same(value, host.hostId)
+                        || SessionIdentity.same(value, host.name))
+                }
+                guard !host.hostId.isEmpty, local(row.hostId),
+                      local(row.pinnedHost) || row.pinnedHost == "local" else { return nil }
+                id = host.hostId
+                observed = true
+                return
+            }
+            let resolved = explicit ?? hosts.first?.hostId
+            if !hosts.isEmpty {
+                guard let resolved, !resolved.isEmpty,
+                      hosts.filter({ SessionIdentity.same($0.hostId, resolved) }).count == 1 else { return nil }
+            }
+            id = resolved
+            observed = !hosts.isEmpty
+        }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.observed == rhs.observed && SessionIdentity.same(lhs.id, rhs.id)
+        }
+    }
+
+    init(row: AccountRecord, origin: RelayConnectionMode, hosts: [HostSummary]) {
+        self.row = row
+        self.origin = origin
+        destination = Destination(row, mode: origin, hosts: hosts)
+    }
+
+    var hostID: String? { destination?.id }
+
+    var isLocal: Bool {
+        guard origin.isLocalLoopback, let destination else { return false }
+        return destination.observed || destination.id == nil
+    }
+
+    func matches(_ account: AccountRecord) -> Bool {
+        SessionIdentity.same(account.id, row.id) && account.provider == row.provider
+            && SessionIdentity.same(account.hostId, row.hostId)
+            && SessionIdentity.same(account.pinnedHost, row.pinnedHost)
+            && SessionIdentity.same(account.configDir, row.configDir)
+    }
+
+    /// A refresh can change usage while the confirmation is open. The Mac,
+    /// subscription, and profile that the person selected must stay the same.
+    func current(in state: PoolState, mode: RelayConnectionMode, sibling: Bool = false) -> AccountRecord? {
+        guard mode == origin, let destination,
+              Destination(row, mode: mode, hosts: state.hosts) == destination,
+              sibling || state.selectedHostId == nil || SessionIdentity.same(state.selectedHostId, destination.id)
+        else { return nil }
+        let candidates = state.accounts.filter {
+            SessionIdentity.same($0.id, row.id) && Destination($0, mode: mode, hosts: state.hosts) == destination
+        }
+        guard candidates.count == 1, let account = candidates.first, matches(account) else { return nil }
+        return account
+    }
+}
+
+extension PoolState {
+    /// Another online Mac can check its own Claude profile for an earned reset.
+    func resetSibling(for account: AccountRecord) -> (account: AccountRecord, host: HostSummary)? {
+        guard account.provider == .claude, let owner = account.hostId ?? account.pinnedHost, !owner.isEmpty else { return nil }
+        var fallback: (AccountRecord, HostSummary)?
+        for candidate in accounts where candidate.provider == .claude && SessionIdentity.same(candidate.id, account.id) {
+            guard let id = candidate.hostId, !id.isEmpty, !SessionIdentity.same(id, owner) else { continue }
+            let matches = hosts.filter { SessionIdentity.same($0.hostId, id) }
+            guard matches.count == 1, let host = matches.first, host.online,
+                  accounts.filter({ SessionIdentity.same($0.hostId ?? $0.pinnedHost, id)
+                      && SessionIdentity.same($0.id, account.id) }).count == 1 else { continue }
+            if candidate.usage?.earnedResetAvailable == true { return (candidate, host) }
+            if fallback == nil { fallback = (candidate, host) }
+        }
+        return fallback
+    }
+}
+
 /// The accounts in the pool with their usage, the per-account menu and Add account.
 /// Shown in Settings in the main window and, folded to one line, in the menu bar panel.
 struct AccountsSection: View {
@@ -22,7 +119,7 @@ struct AccountsSection: View {
         let refresh: Int
     }
     @State private var refresh = 0
-    @State private var pendingForceRemove: (id: String, activeSessions: UInt32)?
+    @State private var pendingForceRemove: (target: AccountActionTarget, activeSessions: UInt32)?
     @State private var hoveredAccount: String?
     @State private var shownDetail: String?
 
@@ -113,7 +210,7 @@ struct AccountsSection: View {
                 .padding(.horizontal, VaporTheme.horizontalMargin)
             }
         }
-        .task(id: accounts.map(\.id)) { await store.loadClaudeEmails() }
+        .task(id: accounts.map(\.hostIdentity)) { await store.loadClaudeEmails() }
         .task(id: hoveredAccount) {
             guard let hoveredAccount else { return shownDetail = nil }
             // A short rest before the first card; moving between rows then follows at once.
@@ -128,6 +225,7 @@ struct AccountsSection: View {
     }
 
     private func accountRow(_ account: AccountRecord, detailAbove: Bool) -> some View {
+        let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: store.state.hosts)
         let hasUsage = account.usage?.fiveHour != nil || account.usage?.weekly != nil
         let login = store.connectionMode.isLocalLoopback ? store.trailRunways.nativeLogin(for: account, at: store.nowSecs) : nil
         let title = store.accountTitle(account)
@@ -165,7 +263,10 @@ struct AccountsSection: View {
 
                 if store.canQualifyAccount(account) {
                     Button(store.verifyingAccount == account.id ? "Verifying…" : "Verify harness") {
-                        Task { await store.qualifyAccount(account) }
+                        Task {
+                            guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
+                            await store.qualifyAccount(current)
+                        }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
                     .disabled(store.verifyingAccount != nil || store.accountSyncOperation != nil)
@@ -178,8 +279,8 @@ struct AccountsSection: View {
                             }
                             .fixedSize()
                         }
-                        Button("Claim Reset") {
-                            Task { await store.claimReset(accountId: account.id, hostId: account.hostId ?? account.pinnedHost) }
+                        Button("Claim reset") {
+                            Task { await store.claimReset(target) }
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
                         .disabled(store.isBusy)
@@ -201,7 +302,10 @@ struct AccountsSection: View {
                     }
                 } else {
                     Button(store.isSyncingUsage ? "Syncing…" : "Sync usage") {
-                        Task { await store.syncUsage(userInitiated: true, hostId: account.hostId ?? account.pinnedHost) }
+                        Task {
+                            guard target.current(in: store.state, mode: store.connectionMode) != nil else { return }
+                            await store.syncUsage(userInitiated: true, hostId: target.hostID)
+                        }
                     }
                     .buttonStyle(.plain)
                     .font(VaporFont.regular(10.5))
@@ -223,23 +327,27 @@ struct AccountsSection: View {
                             menuItems.append(VaporMenuItem(id: "compose.\(account.hostIdentity)",
                                 title: "New \(account.provider.displayName) session", subtitle: "Vapor picks an eligible harness.",
                                 glyph: .play, action: {
-                                    store.selectedProvider = account.provider
-                                    if store.connectionMode.isCloudRelay, let host = account.hostId { store.selectHost(host) }
+                                    guard let current = target.current(in: store.state, mode: store.connectionMode),
+                                          current.readiness.isReady else { return }
+                                    store.selectedProvider = current.provider
+                                    if store.connectionMode.isCloudRelay, let host = target.hostID { store.selectHost(host) }
                                     store.openMainWindow(pane: .newSession)
                                 }))
                         }
-                        let accountHostId = account.hostId ?? account.pinnedHost
                         let isWeeklyExhausted = (account.usage?.weekly?.used ?? 0) >= 9_800
                         if account.provider == .claude
                             && (store.localBrowserPath != nil || store.localClaudeResetPath != nil),
-                           store.canManageLocalAccount(hostId: accountHostId) {
+                           target.isLocal {
                             if store.localBrowserPath != nil && store.offersBrowserSetup(for: account) && (!detailed || openBrowserSettings == nil) {
                                 menuItems.append(
                                     VaporMenuItem(
                                         id: "signin-reset.\(account.id)",
                                         title: "Sign in to claude.ai…",
                                         glyph: .key,
-                                        action: { store.openBrowserSignIn(for: account) }
+                                        action: {
+                                            guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
+                                            store.openBrowserSignIn(for: current, hostId: target.hostID)
+                                        }
                                     )
                                 )
                             }
@@ -250,7 +358,7 @@ struct AccountsSection: View {
                                         title: "Check for reset",
                                         glyph: .refresh,
                                         action: {
-                                            Task { await store.claimReset(accountId: account.id, hostId: accountHostId) }
+                                            Task { await store.claimReset(target) }
                                         }
                                     )
                                 )
@@ -258,33 +366,19 @@ struct AccountsSection: View {
                         } else if account.provider == .claude,
                                   isWeeklyExhausted,
                                   account.usage?.earnedResetAvailable != true {
-                            // Multi-machine coordination: if another online Mac owns this same Claude
-                            // account, let that host evaluate the operation for its own browser profile.
-                            let onlineHostIds = Set(store.state.hosts.filter(\.online).map(\.hostId))
-                            let sibling = store.state.accounts
-                                .filter { candidate in
-                                    candidate.id == account.id
-                                        && candidate.provider == .claude
-                                        && (candidate.hostId ?? candidate.pinnedHost) != accountHostId
-                                        && candidate.hostId.map { onlineHostIds.contains($0) } == true
-                                }
-                                .sorted { lhs, rhs in
-                                    (lhs.usage?.earnedResetAvailable == true ? 0 : 1)
-                                        < (rhs.usage?.earnedResetAvailable == true ? 0 : 1)
-                                }
-                                .first
-                            if let sibling, let siblingHostId = sibling.hostId {
-                                let hostName = store.state.hosts.first(where: { $0.hostId == siblingHostId })?.name ?? siblingHostId
+                            if let (sibling, host) = store.state.resetSibling(for: account) {
+                                let peer = AccountActionTarget(row: sibling, origin: store.connectionMode, hosts: store.state.hosts)
+                                let hostName = host.name
                                 let title = sibling.usage?.earnedResetAvailable == true
                                     ? "Claim reset via \(hostName)"
                                     : "Check reset via \(hostName)"
                                 menuItems.append(
                                     VaporMenuItem(
-                                        id: "sibling-reset.\(account.id).\(siblingHostId)",
+                                        id: "sibling-reset.\(sibling.hostIdentity)",
                                         title: title,
                                         glyph: .refresh,
                                         action: {
-                                            Task { await store.claimReset(accountId: account.id, hostId: siblingHostId) }
+                                            Task { await store.claimReset(target, via: peer) }
                                         }
                                     )
                                 )
@@ -295,13 +389,13 @@ struct AccountsSection: View {
                                 id: "unhold.\(account.id)",
                                 title: "Resume routing",
                                 glyph: .play,
-                                action: { Task { await store.unholdAccount(id: account.id, hostId: account.hostId ?? account.pinnedHost) } }
+                                action: { Task { await store.updateRouting(target, hold: false) } }
                             )
                             : VaporMenuItem(
                                 id: "hold.\(account.id)",
                                 title: "Pause routing",
                                 glyph: .pause,
-                                action: { Task { await store.holdAccount(id: account.id, hostId: account.hostId ?? account.pinnedHost) } }
+                                action: { Task { await store.updateRouting(target, hold: true) } }
                             )
                         let removeItem = VaporMenuItem(
                             id: "remove.\(account.id)",
@@ -312,8 +406,8 @@ struct AccountsSection: View {
                             isDividerBefore: true,
                             action: {
                                 Task {
-                                    if let active = await store.removeAccount(id: account.id, force: false, hostId: account.hostId) {
-                                        pendingForceRemove = (account.hostIdentity, active)
+                                    if let active = await store.removeAccount(target) {
+                                        pendingForceRemove = (target, active)
                                     }
                                 }
                             }
@@ -370,7 +464,10 @@ struct AccountsSection: View {
             if detailed, let openBrowserSettings, store.offersBrowserSetup(for: account) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     if case .running = store.browserStatus, store.localBrowserPath != nil {
-                        Button("Sign in to claude.ai") { store.openBrowserSignIn(for: account) }
+                        Button("Sign in to claude.ai") {
+                            guard let current = target.current(in: store.state, mode: store.connectionMode) else { return }
+                            store.openBrowserSignIn(for: current, hostId: target.hostID)
+                        }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                             .accessibilityIdentifier("vapor.account.webSignIn." + account.id)
                     } else {
@@ -411,7 +508,8 @@ struct AccountsSection: View {
                 }
             }
 
-            if let pending = pendingForceRemove, pending.id == account.hostIdentity {
+            if let pending = pendingForceRemove, pending.target.matches(account),
+               pending.target.current(in: store.state, mode: store.connectionMode) != nil {
                 HStack(spacing: 8) {
                     Text("\(pending.activeSessions) active lease\(pending.activeSessions == 1 ? "" : "s"). Force remove?")
                         .font(VaporFont.regular(11))
@@ -421,9 +519,9 @@ struct AccountsSection: View {
                         pendingForceRemove = nil
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                    Button("Force Remove") {
+                    Button("Force remove") {
                         pendingForceRemove = nil
-                        Task { _ = await store.removeAccount(id: account.id, force: true, hostId: account.hostId) }
+                        Task { _ = await store.removeAccount(pending.target, force: true) }
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .destructive, compact: true))
                 }

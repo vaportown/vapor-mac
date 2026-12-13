@@ -206,6 +206,72 @@ extension ModelPickerTests {
         }
     }
 
+    // spec[verify writing.send.draft-only]
+    // spec[verify ui.action.check-before-repeat]
+    func testMissingCLIRecoversOnlyANewLaunchAndPreservesAnEarlierCheck() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let features = #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#
+        enum Attempt: CaseIterable { case idle, writing, checking }
+        for attempt in Attempt.allCases {
+            ModelDispatchProtocol.reset(meta: 200, write: 500, metadata: features)
+            let path = folder.appendingPathComponent(UUID().uuidString)
+            let url = path.appendingPathComponent("pending.json")
+            var keys = [String]()
+            weak var composer: PoolStore?
+            let store = PoolStore(
+                session: session,
+                environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845", "VAPOR_MAC_LOG_PATH": "/dev/null"],
+                allowConnections: false, connectionModeOverride: .local(.defaultLocal),
+                pendingDispatchesURL: url,
+                currentDraftURL: path.appendingPathComponent("draft.json"),
+                runModelCLI: { args, bytes, endpoint in
+                    let saved = try XCTUnwrap(PendingDispatchFile.decode(Data(contentsOf: url))?.first)
+                    let key = try XCTUnwrap(saved.launchID)
+                    XCTAssertTrue(args.contains(key))
+                    XCTAssertEqual(args.contains("--check-receipt"), !keys.isEmpty)
+                    keys.append(key)
+                    if attempt == .checking, keys.count == 1 { throw NativeModelDispatch.StartError.unconfirmed }
+                    if attempt == .writing { composer?.dispatchPrompt = "next" }
+                    return try await CloudHostLinker.run(executable: path.appendingPathComponent("missing").path,
+                                                         arguments: args, input: bytes, endpoint: endpoint,
+                                                         timeout: .seconds(1), modelDispatch: true)
+                })
+            composer = store
+            store.modelPreference = .init(choice: .astra)
+            store.dispatchPrompt = "original"
+            await store.dispatchAndWaitForRefresh()
+            XCTAssertEqual(keys.count, 1)
+            switch attempt {
+            case .idle:
+                XCTAssertEqual(store.dispatchPrompt, "original")
+                XCTAssertTrue(store.pendingDispatches.isEmpty)
+                XCTAssertNotNil(store.errorMessage)
+            case .writing:
+                let row = try XCTUnwrap(store.pendingDispatches.pending.first)
+                XCTAssertNil(row.launchID)
+                XCTAssertEqual(row.failureCause, .refused)
+                XCTAssertEqual(row.composerText, "original")
+                XCTAssertEqual(store.dispatchPrompt, "next")
+            case .checking:
+                let row = try XCTUnwrap(store.pendingDispatches.pending.first)
+                await store.retryAndWaitForRefresh(row.id)
+                let retained = try XCTUnwrap(store.pendingDispatches.pending.first)
+                XCTAssertEqual(keys, [try XCTUnwrap(row.launchID), try XCTUnwrap(retained.launchID)])
+                XCTAssertEqual(retained.launchID, row.launchID)
+                XCTAssertEqual(retained.failureCause, .unconfirmed)
+                XCTAssertEqual(retained.recovery, .checkLaunch)
+                XCTAssertTrue(store.dispatchPrompt.isEmpty)
+            }
+            store.flushPendingDispatches()
+            XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
+        }
+    }
+
     private func receipt(id: String, host: String?) throws -> Data {
         let task = TaskRecord(id: id, prompt: "launch", title: "fixture", provider: .codex, cwd: "/tmp", project: "demo",
                               rexSession: "demo", state: .launching, headline: "", createdAtSecs: 1, updatedAtSecs: 1,

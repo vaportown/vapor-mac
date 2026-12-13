@@ -19,13 +19,11 @@ struct SessionDetailView: View {
     @FocusState private var hasFocus: Bool
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
-    private func handleSlotAction(_ id: String) {
-        SessionActions.handleSlotAction(id, task: task, store: store)
-    }
 
     private var canOpen: Bool { SessionActions.canOpenInRex(task) }
 
     var body: some View {
+        let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 VaporSessionSlot(.sessionDetailAttentionCard, task: task, onAction: handleSlotAction) {

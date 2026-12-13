@@ -1,0 +1,1 @@
+- Recover your prompt if the Vapor CLI fails to start. Vapor returns it to an empty composer or keeps it for retry while you write another draft.

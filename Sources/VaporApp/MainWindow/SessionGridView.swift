@@ -521,7 +521,7 @@ struct SessionCell: View {
             if model.showsArchive { return defaults }
             return VaporSessionMenu.items(node: slots.node(.sessionRowContextMenu, task: task), defaults: defaults,
                                           hasPrompt: !task.prompt.isEmpty,
-                                          onAction: { SessionActions.handleSlotAction($0, task: task, store: store) })
+                                          onAction: SessionActions.slotHandler(for: task, store: store))
         }
     }
 
@@ -850,8 +850,9 @@ enum GridMenu {
             }
         }
         if !task.prompt.isEmpty {
+            let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
             items.append(VaporMenuItem(id: "copy.\(task.id)", title: "Copy prompt", glyph: .copy, isDividerBefore: true,
-                                       action: { SessionActions.copy(task.prompt) }))
+                                       action: { handleSlotAction("session.copy_prompt") }))
         }
         return items
     }
