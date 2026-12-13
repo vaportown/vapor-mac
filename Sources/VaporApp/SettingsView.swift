@@ -46,6 +46,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        let inset: CGFloat = 14
         VStack(spacing: 0) {
             VaporSmoothScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -234,7 +235,10 @@ struct SettingsView: View {
                         }
                     }
                 }
-                .padding(14)
+                .padding(inset)
+                .frame(maxWidth: MainSettingsView.columnWidth, alignment: .leading)
+                .padding(.horizontal, MainWindowMetrics.detailPadding - inset)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
 

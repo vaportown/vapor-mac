@@ -276,6 +276,21 @@ final class RexSetupTests: XCTestCase {
         for step in SetupStep.allCases {
             XCTAssertNotNil(element(host, "vapor.setup.\(step.rawValue)"), step.rawValue)
         }
+        func viewport(_ node: NSView) -> VaporOverlayScrollView? {
+            if let scroll = node as? VaporOverlayScrollView { return scroll }
+            for child in node.subviews {
+                if let scroll = viewport(child) { return scroll }
+            }
+            return nil
+        }
+        let scroll = try XCTUnwrap(viewport(host))
+        let rail = try XCTUnwrap(scroll.verticalScroller)
+        for width in [980, 420] {
+            window.setContentSize(NSSize(width: width, height: 540))
+            layout()
+            XCTAssertEqual(scroll.contentView.bounds.width, host.bounds.width, accuracy: 0.5)
+            XCTAssertEqual(rail.convert(rail.bounds, to: host).maxX, host.bounds.maxX, accuracy: 0.5)
+        }
         XCTAssertNil(element(host, "vapor.setup.hide"))
         store.state.accounts[0].readiness = .signedOut
         layout()
