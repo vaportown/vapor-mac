@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "documents": ["README.md", "AGENTS.md"],
+  "claims": {
+    "mac.minimum": {
+      "statement": "The Mac app requires macOS 14 or later.",
+      "sources": [
+        {"path": "Package.swift", "line": ".macOS(.v14),"},
+        {"path": "scripts/bundle-app.sh", "range": {"start": "<key>LSMinimumSystemVersion</key>", "end": "<key>NSAppleEventsUsageDescription</key>"}}
+      ],
+      "mentions": ["macOS 14+"],
+      "terms": ["macOS 14", "minimum macOS"],
+      "maxAgeDays": 365,
+      "review": "Compare the Swift package deployment target with LSMinimumSystemVersion in the app bundle script. Review the README and agent guide together. Rex has a separate minimum."
+    },
+    "browser.shortcut": {
+      "statement": "Command-Shift-B opens Vapor Browser from the panel and the main window.",
+      "sources": [
+        {"path": "Sources/VaporMacCore/KeyChord.swift", "line": "public static let browser = KeyChord([.command, .shift], \"B\")"},
+        {"path": "Sources/VaporMacCore/MainWindowKeys.swift", "line": "if command, shift, !option, !control, key == \"b\" { return .openBrowser }"},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "if modifiers == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == \"b\" {", "end": "Task { await self.store.openVaporBrowser() }"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "range": {"start": "case .openBrowser:", "end": "Task { await store.openVaporBrowser() }"}},
+        {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "range": {"start": "let browser = view.addItem(withTitle: \"Open VaporBrowser\", action: #selector(AppDelegate.menuOpenBrowser(_:)), keyEquivalent: \"b\")", "end": "browser.keyEquivalentModifierMask = [.command, .shift]"}},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/0/expect"}
+      ],
+      "mentions": ["⌘⇧B"],
+      "terms": ["Command-Shift-B", "browser shortcut"],
+      "maxAgeDays": 365,
+      "review": "Compare VaporShortcut.browser with the panel handler in AppDelegate, the View menu, and MainWindowKeys.intent. Check the openBrowser case in MainWindowKeysTests and the browser-open-and-recovery expectations. A screenshot alone cannot establish keyboard dispatch."
+    },
+    "journeys.replay": {
+      "statement": "The Mac and iOS journey commands use the vlint map and write checkpoints to the directory vlint supplies.",
+      "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/onboarding-first-run/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/home-daemon-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/cloud-host-and-auth-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/needs-you-badge/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/compose-a-prompt/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/landing-pull-requests/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/missions/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/menu-bar-click-recovery/run", "equals": ["bash", "scripts/replay-menu-bar.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/run", "equals": ["bash", "scripts/replay-ios.sh"]},
+        {"path": "scripts/replay-home.sh", "line": "OUT_DIR=\"${VLINT_WALK_DIR:-$ROOT_DIR/dist/home-journey}\""},
+        {"path": "scripts/replay-menu-bar.sh", "line": "OUT_DIR=\"${VLINT_WALK_DIR:-$ROOT_DIR/dist/menu-bar-journey}\""},
+        {"path": "scripts/replay-ios.sh", "line": "OUT_DIR=\"${VLINT_WALK_DIR:-$ROOT_DIR/dist/ios-journey}\""}
+      ],
+      "mentions": ["vlint map", "vlint walk", "`vlint` visual journeys"],
+      "terms": ["journey map"],
+      "maxAgeDays": 365,
+      "review": "Run the pinned map command from AGENTS.md. Compare every documented walk with a map entry and its runner. Check the output variable in each script. Keep visible and simulator journeys on dedicated runners."
+    }
+  }
+}

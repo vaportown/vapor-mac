@@ -244,7 +244,7 @@ bash scripts/check-ios.sh            # generate and compile the iOS 17+ companio
 bash scripts/render-marketing.sh     # regenerate docs/images/*.png from the app's SwiftUI views
 ```
 
-See [`AGENTS.md`](AGENTS.md) for Rex-native 120 Hz UI rules, `ra` visual journeys, and release verification steps.
+See [`AGENTS.md`](AGENTS.md) for Rex-native 120 Hz UI rules, `vlint` visual journeys, and release verification steps.
 
 ## License
 

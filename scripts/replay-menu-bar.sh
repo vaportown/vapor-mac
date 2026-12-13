@@ -6,7 +6,7 @@
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
-OUT_DIR="${RA_WALK_DIR:-$ROOT_DIR/dist/menu-bar-journey}"
+OUT_DIR="${VLINT_WALK_DIR:-$ROOT_DIR/dist/menu-bar-journey}"
 mkdir -p "$OUT_DIR"
 OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 binary="${1:-}"

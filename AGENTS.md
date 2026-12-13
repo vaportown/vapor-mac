@@ -110,33 +110,45 @@ python3 scripts/scenario-server.py --self-test
 - After a change to the menu's look or layout, regenerate them with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer bash scripts/render-marketing.sh`, inspect each image, and commit them with the change. `vapor.town` serves copies from `apps/web/public/product/app-*.webp` in `vaportown/vaportown`; update those too.
 - Keep the sample data plausible and free of personal names, provider logins, and paths. Keep README claims to what ships: dispatching sessions requires Rex, Antigravity sessions do not switch at a limit, and a Claude reset requires the separate helper.
 
+## Review the Mac instructions
+
+Use [Cumulus](https://github.com/vaportown/cumulus) to find passages affected by changes to the Mac deployment target, keyboard commands, and replay scripts. Start at the repository root.
+
+```sh
+cumulus affected --since origin/main --summary
+cumulus candidates
+```
+
+Read each claim with `cumulus explain ID`. Follow its review procedure in `cumulus.json` and update the linked passages together. Record the evidence in a separate file with `cumulus record ID supported --evidence 'Source and result' > review.next.json`. Inspect the diff before replacing `cumulus.reviews.json`. Run `cumulus check --require-reviews` before pushing.
+
 ## Home view journeys
 
 Cloud client changes require the Worker golden fixture in `Tests/VaporMacCoreTests/Fixtures/cloud-contract-v1.json` to match `vaportown` byte for byte. Run `bash scripts/check-apple.sh` on macOS for the native auth-race and subprocess cancellation tests as well as core tests. `bash scripts/check-ios.sh` and `bash scripts/check-ios.sh Release` verify generated APNs configuration and both companion builds. No test may use a live token or provider login.
 
-The offscreen `cloud-host-and-auth-recovery` journey renders shipping Mac views with synthetic host, subscription, and device-approval state. Replay it directly with the pinned `ra walk` command below. It checks layout and state projection; the Worker integration and Swift network tests cover protocol behavior. Signed iOS distribution and live APNs delivery need separate live evidence.
+The offscreen `cloud-host-and-auth-recovery` journey renders shipping Mac views with synthetic host, subscription, and device-approval state. Replay it directly with the pinned `vlint walk` command below. It checks layout and state projection; the Worker integration and Swift network tests cover protocol behavior. Signed iOS distribution and live APNs delivery need separate live evidence.
 
 Cloud fixtures use an injected cloud connection mode with a fixture token while keeping a saved local endpoint. Initialization overrides the local endpoint to skip Keychain, disables lifecycle connections, and injects no-op service and auth writers. Inspect both disconnected and subscription-gated checkpoints: they must offer Cloud Relay retry, sign-in, and upgrade recovery without starting or installing the local daemon. `CloudRecoveryTests` verify billing recheck and subscription recovery with mocked HTTP.
 
-Start with the pinned journey map:
+<!-- claim[journeys.replay] -->
+Read [the journey map](vlint.journeys.json) with the pinned release. The map lists the steps without launching an app. The runners write checkpoints to `VLINT_WALK_DIR` during a replay.
 
 ```bash
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra map
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint map
 ```
 
 Replay the shipping SwiftUI Home and main-window views with synthetic state and inspect every checkpoint:
 
 ```bash
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk home-harnesses-and-sessions
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk onboarding-first-run
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk home-daemon-recovery
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk cloud-host-and-auth-recovery
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk browser-open-and-recovery
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk needs-you-badge
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk compose-a-prompt
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk main-window-sessions
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk dispatch-failure-recovery
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk landing-pull-requests
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk home-harnesses-and-sessions
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk onboarding-first-run
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk home-daemon-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk cloud-host-and-auth-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk browser-open-and-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk needs-you-badge
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk compose-a-prompt
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk main-window-sessions
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk dispatch-failure-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk landing-pull-requests
 ```
 
 The Harnesses Settings checkpoint (`35-main-settings-accounts.png`) includes a measured Trail range, a reset-first estimate, and a harness without an estimate. `TrailRunwaysTests` checks missing and malformed facets, stale readings, and changed enrollments.
@@ -160,7 +172,7 @@ The browser journey uses the shipping Home view with synthetic open tabs, an emp
 The `menu-bar-click-recovery` journey presses the registered status button while Vapor is hidden and the daemon is offline. It checks the panel on its display, dismisses it with a second click and Escape, then checks main-window recovery if the panel cannot stay ordered. It brings the panel in front, so never run it on the owner's active screen; CI runs the journey against the packaged debug app:
 
 ```bash
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk menu-bar-click-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk menu-bar-click-recovery
 ```
 
 ## iOS view journey
@@ -168,7 +180,7 @@ bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-
 Replay the companion screens with Debug-only synthetic state:
 
 ```bash
-bunx --package https://github.com/vaportown/ra/releases/download/v0.4.1/hraness-ra-0.4.1.tgz ra walk ios-cloud-state-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.8.0/vaportown-vlint-0.8.0.tgz vlint walk ios-cloud-state-recovery
 ```
 
 The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh owned simulator, verifies app-exported projection assertions before each screenshot, then terminates the app and shuts down and deletes only that simulator. Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, selected-host sessions and quotas, and subscription and login recovery; they are layout and state evidence, not a live auth interaction or live APNs qualification. Inspect every PNG and `runner.json` cleanup evidence.
@@ -186,4 +198,4 @@ Apple builds resolve the immutable Rust XCFramework declared in `Package.swift`.
 
 ## Mission journeys
 
-Run the pinned `ra map` and `ra walk missions` directly, like `main-window-sessions`. The shared Mission views render a synthetic host ledger, an unconfirmed command, the fuel-share upgrade notice and a Forum answer received while an older host waits for fuel. The iPhone equivalents run in `ios-cloud-state-recovery` on the documented dedicated simulator runner. `MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.
+Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window-sessions`. The shared Mission views render a synthetic host ledger, an unconfirmed command, the fuel-share upgrade notice and a Forum answer received while an older host waits for fuel. The iPhone equivalents run in `ios-cloud-state-recovery` on the documented dedicated simulator runner. `MissionWireTests` covers exact fuel units, host and cursor validation, and stable retry identities. `VaporAppTests.MissionRecoveryTests` checks that a grant with a lost acknowledgement is applied once and that an authenticated refresh recovers an exact Forum answer without a Mission revision change.

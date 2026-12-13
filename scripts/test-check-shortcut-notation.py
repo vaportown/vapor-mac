@@ -24,11 +24,13 @@ class ShortcutNotationTests(unittest.TestCase):
     def test_the_repository_follows_the_convention(self):
         files = notation.repository_files()
         self.assertIn(notation.CATALOG, files)
+        self.assertIn("vlint.journeys.json", files.keys())
         self.assertGreater(len(files), 150)
         self.assertEqual(notation.scan(files), [])
 
     def test_shift_before_command_is_refused_everywhere(self):
-        for path in (VIEW, "Tests/VaporAppTests/Planted.swift", "README.md", "changes/planted.md", notation.CATALOG):
+        for path in (VIEW, "Tests/VaporAppTests/Planted.swift", "README.md", "changes/planted.md",
+                     "vlint.journeys.json", notation.CATALOG):
             found = problems(path, "// Dictate with ⇧⌘C.\n")
             self.assertEqual(len(found), 1, path)
             self.assertIn("⇧⌘ with Command first", found[0])

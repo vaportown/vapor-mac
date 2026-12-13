@@ -5,7 +5,7 @@
 # Real iOS screens on a fresh owned simulator, headless via simctl.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUT_DIR="${RA_WALK_DIR:-$ROOT_DIR/dist/ios-journey}"
+OUT_DIR="${VLINT_WALK_DIR:-$ROOT_DIR/dist/ios-journey}"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
 mkdir -p "$OUT_DIR"
