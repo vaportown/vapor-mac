@@ -75,7 +75,7 @@ private struct ScopedSessionsContent: View {
                 .buttonStyle(VaporActionButtonStyle(compact: true))
                 .disabled(presentation.layout == nil)
                 .accessibilityIdentifier("scoped-sessions-refresh")
-            }
+            }.vaporPageMargin()
             if let layout = presentation.layout {
                 switch display.state {
                 case .loading: message("Loading sessions…")
@@ -89,9 +89,9 @@ private struct ScopedSessionsContent: View {
                         ViewThatFits(in: .horizontal) {
                             HStack(spacing: 10) { referenceActions; Spacer(); pageActions }
                             VStack(alignment: .leading, spacing: 8) { referenceActions; pageActions }
-                        }
+                        }.vaporPageMargin()
                         if let status = display.statusMessage {
-                            Text(status).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
+                            Text(status).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk).vaporPageMargin()
                         }
                     }
                 }
@@ -99,7 +99,7 @@ private struct ScopedSessionsContent: View {
             if presentation.rejected {
                 Text(presentation.layout == nil ? "Layout unavailable." : "Could not apply this layout.")
                     .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.secondaryInk)
-                    .accessibilityIdentifier("scoped-sessions-layout-error")
+                    .accessibilityIdentifier("scoped-sessions-layout-error").vaporPageMargin()
             }
             HStack(spacing: 8) {
                 Button("Open layout…") {
@@ -115,8 +115,9 @@ private struct ScopedSessionsContent: View {
                 }
             }
             .buttonStyle(VaporActionButtonStyle(compact: true))
+            .vaporPageMargin()
         }
-        .padding(16)
+        .padding(.vertical, VaporPageMargin.regular.rawValue)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(VaporTheme.panelBg)
         .foregroundStyle(VaporTheme.ink)
@@ -137,12 +138,12 @@ private struct ScopedSessionsContent: View {
 
     private func message(_ text: LocalizedStringKey) -> some View {
         Text(text).font(VaporFont.regular(14)).foregroundStyle(VaporTheme.secondaryInk)
-            .accessibilityIdentifier("scoped-sessions-state")
+            .accessibilityIdentifier("scoped-sessions-state").vaporPageMargin()
     }
 
     private func rows(_ layout: ScopedSessionsLayout) -> some View {
         GeometryReader { proxy in
-            let compact = proxy.size.width < CGFloat(layout.columns.count) * 124
+            let compact = proxy.size.width - 2 * VaporPageMargin.regular.rawValue < CGFloat(layout.columns.count) * 124
             VStack(alignment: .leading, spacing: 6) {
                 if !compact {
                     HStack(alignment: .top, spacing: 8) {
@@ -152,7 +153,7 @@ private struct ScopedSessionsContent: View {
                                 .accessibilityAddTraits(.isHeader)
                         }
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 10).vaporPageMargin()
                 }
                 tableBody(layout, compact: compact)
             }
@@ -212,6 +213,7 @@ private struct ScopedSessionsContent: View {
                     }
                 }
             }
+            .vaporPageMargin()
             .coordinateSpace(name: "scopedSessionsRows")
             .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
                 if frame != .zero { scroll.reveal(top: frame.minY, bottom: frame.maxY) }

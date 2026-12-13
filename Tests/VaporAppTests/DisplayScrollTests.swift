@@ -16,6 +16,13 @@ final class DisplayScrollTests: XCTestCase {
         let output = URL(fileURLWithPath: path)
         try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)
         let app = NSApplication.shared
+        let display = NSScreen.screens.max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond }
+        guard let display, display.maximumFramesPerSecond >= 120 else {
+            let receipt: [String: Any] = ["eligible": false, "maximumDisplayHz": display?.maximumFramesPerSecond ?? 0]
+            try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]).write(to: output)
+            throw XCTSkip("The scheduled display does not advertise 120 Hz")
+        }
+
         let originalPolicy = app.activationPolicy()
         _ = app.setActivationPolicy(.regular)
         app.finishLaunching()
@@ -28,13 +35,6 @@ final class DisplayScrollTests: XCTestCase {
             }
             app.updateWindows()
         }
-        let display = NSScreen.screens.max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond }
-        guard let display, display.maximumFramesPerSecond >= 120 else {
-            let receipt: [String: Any] = ["eligible": false, "maximumDisplayHz": display?.maximumFramesPerSecond ?? 0]
-            try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]).write(to: output)
-            throw XCTSkip("The scheduled display does not advertise 120 Hz")
-        }
-
         let now: UInt64 = 1_765_000_600
         let tasks = (0..<100).map { index in
             TaskRecord(id: "fixture-\(index)", prompt: "Build the fixture project", title: "Verify session \(index)",

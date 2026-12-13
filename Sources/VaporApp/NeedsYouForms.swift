@@ -66,12 +66,12 @@ struct NeedsYouForms: View {
                 Text("Needs You").font(VaporFont.bold(18))
                 Spacer()
                 Button("Done") { dismiss() }
-            }
+            }.vaporPageMargin(.compact)
             if let selected {
-                Button("All requests") { self.selected = nil; clear() }
+                Button("All requests") { self.selected = nil; clear() }.vaporPageMargin(.compact)
                 NotificationFormView(access: access, notificationID: selected)
             } else if let listed {
-                if listed.items.isEmpty { Text("No open requests on this page.") }
+                if listed.items.isEmpty { Text("No open requests on this page.").vaporPageMargin(.compact) }
                 VaporSmoothScrollView(controller: scroll) {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(listed.items) { item in
@@ -83,9 +83,9 @@ struct NeedsYouForms: View {
                                 }
                             }.accessibilityIdentifier("notification-row-" + item.id)
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin(.compact)
                 }
-            } else { Text(unavailable ? "Requests unavailable." : "Checking the host…") }
+            } else { Text(unavailable ? "Requests unavailable." : "Checking the host…").vaporPageMargin(.compact) }
             if selected == nil {
                 HStack {
                     Button("Refresh") { clear() }
@@ -94,9 +94,9 @@ struct NeedsYouForms: View {
                         Button("Older requests") { before = next; clear() }
                             .accessibilityIdentifier("notification-forms-older")
                     }
-                }
+                }.vaporPageMargin(.compact)
             }
-        }.padding(12).frame(minWidth: 280, idealWidth: 440, minHeight: 220, idealHeight: 430)
+        }.padding(.vertical, VaporPageMargin.compact.rawValue).frame(minWidth: 280, idealWidth: 440, minHeight: 220, idealHeight: 430)
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
         .task(id: refresh) {
             guard scene != .background, selected == nil, let list = access.list else { return }

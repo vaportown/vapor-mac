@@ -148,7 +148,20 @@ final class PoolStore {
     }
     var shouldFocusPrompt = false
     var isInlineAddExpanded = false
-    var nowSecs: UInt64 = UInt64(Date().timeIntervalSince1970)
+    /// Recent needs the local day boundary. Only the clocks on individual
+    /// rows need to observe every tick.
+    private(set) var startOfTodaySecs = PoolStore.startOfDay(Date())
+    var nowSecs: UInt64 = UInt64(Date().timeIntervalSince1970) {
+        didSet {
+            let day = Self.startOfDay(Date(timeIntervalSince1970: TimeInterval(nowSecs)))
+            if day != startOfTodaySecs { startOfTodaySecs = day }
+        }
+    }
+
+    private static func startOfDay(_ date: Date) -> UInt64 {
+        UInt64(max(0, Calendar.current.startOfDay(for: date).timeIntervalSince1970))
+    }
+
     @ObservationIgnored private let notificationDelivery: any SessionNotificationDelivering
     @ObservationIgnored private var reminders = NeedsYouReminders()
     @ObservationIgnored private var reminderTask: Task<Void, Never>?

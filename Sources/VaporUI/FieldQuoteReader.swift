@@ -168,14 +168,14 @@ struct FieldPassageContext: View {
             HStack {
                 Button("Saved passages", action: back)
                 if current, range != nil { Button("Open thread", action: thread) }
-            }
+            }.vaporPageMargin(.compact)
             if current, let range {
-                Text(verbatim: post.authorLabel).font(VaporFont.bold(12))
-                PublicWorkflowLinks(text: quote.text)
-                VaporSelectablePassage(bodyText: post.bodyMd, label: "Forum post passage", initialRange: range, selected: .constant(range))
+                Text(verbatim: post.authorLabel).font(VaporFont.bold(12)).vaporPageMargin(.compact)
+                PublicWorkflowLinks(text: quote.text).vaporPageMargin(.compact)
+                VaporSelectablePassage(bodyText: post.bodyMd, label: "Forum post passage", initialRange: range, margin: .compact, selected: .constant(range))
                     .frame(maxWidth: .infinity, maxHeight: .infinity).background(VaporTheme.panelBg)
             } else if unavailable {
-                Text("The saved passage is unavailable in this revision.").font(VaporFont.regular(12))
+                Text("The saved passage is unavailable in this revision.").font(VaporFont.regular(12)).vaporPageMargin(.compact)
             } else { ProgressView().controlSize(.small) }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -291,16 +291,17 @@ struct FieldSavedPassages: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            .vaporPageMargin(.compact)
             if subject.kind == .session, access.supportsOriginSession || fromSession {
                 Toggle("Saved from this session’s Field", isOn: Binding(get: { fromSession }, set: {
                     cursors = []
                     fromSession = $0
                 }))
                 .toggleStyle(VaporToggleStyle())
-                .accessibilityIdentifier("vapor.field.quote.fromSession")
+                .accessibilityIdentifier("vapor.field.quote.fromSession").vaporPageMargin(.compact)
             }
             if !query.supported {
-                Text("Session filtering is unavailable on this host.")
+                Text("Session filtering is unavailable on this host.").vaporPageMargin(.compact)
             } else if query.epoch != nil, query == displayed, let page {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 9) {
@@ -328,18 +329,18 @@ struct FieldSavedPassages: View {
                         if page.items.isEmpty {
                             Text(page.nextBefore == nil && cursors.isEmpty ? "No saved passages match." : "No matches on this page.")
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin(.compact)
                 }
                 HStack {
                     if !cursors.isEmpty { Button("Previous") { cursors.removeLast() } }
                     if let next = page.nextBefore { Button("Older passages") { cursors.append(next) } }
-                }
+                }.vaporPageMargin(.compact)
             } else if term.utf8.count > 256 {
-                Text("Use a shorter search.")
+                Text("Use a shorter search.").vaporPageMargin(.compact)
             } else if failed {
-                Button("Search unavailable · Retry") { refresh += 1 }
+                Button("Search unavailable · Retry") { refresh += 1 }.vaporPageMargin(.compact)
             } else { ProgressView().controlSize(.small) }
-            if removalError { Text("Couldn’t confirm removal. Refresh and try again.") }
+            if removalError { Text("Couldn’t confirm removal. Refresh and try again.").vaporPageMargin(.compact) }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
         .foregroundStyle(VaporTheme.ink)

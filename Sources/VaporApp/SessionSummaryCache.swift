@@ -64,8 +64,26 @@ final class SessionSummaryCache {
     @ObservationIgnored private let sleepUntil: (Instant) async throws -> Void
     @ObservationIgnored private var deadlines: [String: Instant] = [:]
     @ObservationIgnored private(set) var expiry: Task<Void, Never>?
-    private var rows: [String: SessionSummary] = [:]
-    private var titles: [String: Title] = [:]
+    // Each row observes its own slot, including an empty one. A publication,
+    // withdrawal, or preview expiry elsewhere must leave this row alone.
+    @ObservationIgnored private var values: [String: SessionSummary] = [:]
+    private subscript(row id: String) -> SessionSummary? {
+        access(keyPath: \.[row: id])
+        return values[id]
+    }
+
+    private var rows: [String: SessionSummary] {
+        get { values }
+        set {
+            for id in Set(values.keys).union(newValue.keys) where values[id] != newValue[id] {
+                withMutation(keyPath: \.[row: id]) { values[id] = newValue[id] }
+            }
+        }
+    }
+    private(set) var titleRevision = UUID()
+    private var titles: [String: Title] = [:] {
+        didSet { if oldValue != titles { titleRevision = UUID() } }
+    }
 
     init(read: @escaping Read = SessionSummaryCache.readBatch,
          wait: @escaping Wait = { try await Task.sleep(for: $0) },
@@ -83,7 +101,7 @@ final class SessionSummaryCache {
     }
 
     func summary(_ task: TaskRecord) -> SessionSummary? {
-        guard let row = rows[task.id], row.matches(task) else { return nil }
+        guard let row = self[row: task.id], row.matches(task) else { return nil }
         // The main actor may have been busy when the expiry timer fired.
         if let deadline = deadlines[task.id], now() >= deadline { return row.withoutPreview() }
         return row

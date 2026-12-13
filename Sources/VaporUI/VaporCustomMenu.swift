@@ -428,20 +428,25 @@ private struct VaporOptionalAccessibilityId: ViewModifier {
 
 #if os(macOS)
 private struct VaporRightClickCatcher: NSViewRepresentable {
-    let onRightClick: @MainActor (CGPoint) -> Void
+    let host: VaporViewHandle
+    let keyboardRequested: Bool
+    let open: @MainActor (CGRect, Bool) -> Void
 
     func makeNSView(context: Context) -> RightClickCatcherView {
-        let view = RightClickCatcherView()
-        view.onRightClick = onRightClick
-        return view
+        RightClickCatcherView()
     }
 
     func updateNSView(_ nsView: RightClickCatcherView, context: Context) {
-        nsView.onRightClick = onRightClick
+        nsView.host = host
+        nsView.open = open
+        if keyboardRequested {
+            DispatchQueue.main.async { [weak nsView] in nsView?.present() }
+        }
     }
 
     final class RightClickCatcherView: NSView {
-        var onRightClick: (@MainActor (CGPoint) -> Void)?
+        weak var host: VaporViewHandle?
+        var open: (@MainActor (CGRect, Bool) -> Void)?
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard let event = NSApp.currentEvent,
@@ -452,12 +457,30 @@ private struct VaporRightClickCatcher: NSViewRepresentable {
         }
 
         override func rightMouseDown(with event: NSEvent) {
-            let local = convert(event.locationInWindow, from: nil)
-            let flippedY = bounds.height - local.y
-            let point = CGPoint(x: local.x, y: flippedY)
-            Task { @MainActor [weak self] in
-                self?.onRightClick?(point)
+            guard event.window === window else { return }
+            present(at: event.locationInWindow)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.modifierFlags.contains(.control) { rightMouseDown(with: event) }
+            else { super.mouseDown(with: event) }
+        }
+
+        // A scroll document has its own SwiftUI host. Resolve the anchor against
+        // the overlay at the moment of the request, without tracking every row
+        // through the window's coordinate space on every scroll frame.
+        func present(at point: CGPoint? = nil) {
+            guard let host = host?.view, window != nil, host.window === window else { return }
+            let rect: CGRect
+            if let point {
+                rect = CGRect(origin: host.convert(point, from: nil), size: .zero)
+            } else {
+                rect = convert(bounds, to: host)
+                guard !rect.isEmpty else { return }
             }
+            let y = host.isFlipped ? rect.minY - host.bounds.minY : host.bounds.maxY - rect.maxY
+            let size = point == nil ? rect.size : CGSize(width: 1, height: 1)
+            open?(CGRect(origin: CGPoint(x: rect.minX - host.bounds.minX, y: y), size: size), point == nil)
         }
     }
 }
@@ -483,6 +506,20 @@ private struct VaporContextMenuModifier: ViewModifier {
     let touchActions: (() -> Void)?
     let items: () -> [VaporMenuItem]
 
+    #if os(macOS)
+    func body(content: Content) -> some View {
+        content.overlay(
+            VaporRightClickCatcher(host: coordinator.hostHandle, keyboardRequested: coordinator.keyboardContextMenuID == id) { anchor, keyboard in
+                if keyboard {
+                    guard coordinator.keyboardContextMenuID == id else { return }
+                    coordinator.keyboardContextMenuID = nil
+                }
+                coordinator.open(id: id, anchorRect: anchor, minWidth: minWidth, maxWidth: keyboard ? 280 : 220,
+                                 alignment: .leading, items: items())
+            }
+        )
+    }
+    #else
     @State private var rowRect: CGRect = .zero
 
     func body(content: Content) -> some View {
@@ -504,32 +541,10 @@ private struct VaporContextMenuModifier: ViewModifier {
             .onChange(of: coordinator.keyboardContextMenuID == id ? rowRect : .zero, initial: true) { _, anchor in
                 guard !anchor.isEmpty else { return }
                 coordinator.keyboardContextMenuID = nil
-                #if os(iOS)
                 if let touchActions { touchActions(); return }
-                #endif
                 coordinator.open(id: id, anchorRect: anchor, minWidth: minWidth, items: items())
             }
 
-        #if os(macOS)
-        return base.overlay(
-            VaporRightClickCatcher { localPoint in
-                let anchor = CGRect(
-                    x: rowRect.minX + localPoint.x,
-                    y: rowRect.minY + localPoint.y,
-                    width: 1,
-                    height: 1
-                )
-                coordinator.open(
-                    id: id,
-                    anchorRect: anchor,
-                    minWidth: minWidth,
-                    maxWidth: 220,
-                    alignment: .leading,
-                    items: items()
-                )
-            }
-        )
-        #else
         if let touchActions {
             base.simultaneousGesture(LongPressGesture(minimumDuration: 0.42).onEnded { _ in
                 touchActions()
@@ -548,8 +563,8 @@ private struct VaporContextMenuModifier: ViewModifier {
                 if coordinator.isOpen(id: id) { VaporHaptics.actionsRevealed() }
             })
         }
-        #endif
     }
+    #endif
 }
 
 // MARK: - CoreText Cross-Platform Typographic Width Measurement
