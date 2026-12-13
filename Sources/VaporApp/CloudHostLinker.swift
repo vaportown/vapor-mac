@@ -50,7 +50,7 @@ enum CloudHostLinker {
     }
 
     static func runModelCLI(arguments: [String], input: Data, endpoint: DaemonEndpoint) async throws -> Data {
-        try requirePerson { getenv($0) != nil }
+        try requirePerson()
         guard let executable = try? installedCLI() else { throw ModelCLIUnavailable() }
         // The command waits up to 60 seconds for its receipt.
         return try await run(executable: executable, arguments: arguments, input: input, endpoint: endpoint,
@@ -59,7 +59,7 @@ enum CloudHostLinker {
 
     // Match the CLI's local actor boundary even on versions without structured refusals.
     // A background app started by a session can inherit its markers. Never remove them.
-    static func requirePerson(hasVariable: (String) -> Bool) throws {
+    static func requirePerson(hasVariable: (String) -> Bool = { getenv($0) != nil }) throws {
         if ["VAPOR_SESSION_ID", "VAPOR_ACCOUNT_ID", "VAPOR_TASK_ID", "VAPOR_SESSION_TOKEN"].contains(where: hasVariable) {
             throw NativeModelDispatch.StartError.insideSession
         }

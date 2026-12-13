@@ -1,0 +1,1 @@
+- On the managed Mac host, select an approved Fuel point and review the exact line, target session, provider, model, and payer before sending it. Check the host receipt for an uncertain delivery.

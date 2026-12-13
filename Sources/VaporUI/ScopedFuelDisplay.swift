@@ -151,7 +151,7 @@ final class ScopedFuelDisplay {
     }
 
     private var outstanding: (host: String, request: String)?
-    var canChangeFile: Bool { outstanding == nil }
+    var canChangeFile: Bool { outstanding == nil && delivery == nil }
 
     func prepare(field: ScopedFuelField, source: ScopedFuelSource, project: String, comment: String,
                  instance: UUID, layoutRevision: UInt64) async {
@@ -219,5 +219,54 @@ final class ScopedFuelDisplay {
         outstanding = nil
         clearPreview()
         saveState = result == .saved ? .saved : .unavailable
+    }
+
+    // The chart owns a submitted receipt. Selecting a different point or losing
+    // access to the series tears down the preview, never the status lookup.
+    struct Delivery {
+        let receipt: ScopedFuelDisclosure.Receipt
+        let mountID: UUID
+        var outcome: ScopedFuelDisclosure.Confirmation?
+    }
+    enum Decision { case send(ScopedFuelDisclosure.Preview), cancel }
+    private(set) var delivery: Delivery?
+
+    @discardableResult
+    func submit(_ decision: Decision, request: ScopedFuelDisclosure.Request,
+                through access: ScopedFuelDisclosure) -> Task<Void, Never>? {
+        guard delivery == nil, let source, let selectedPoint, request.matches(source: source, point: selectedPoint) else {
+            return nil
+        }
+        if case .send(let preview) = decision, preview.request_id != request.id { return nil }
+        let receipt = request.receipt
+        delivery = Delivery(receipt: receipt, mountID: access.mountID)
+        return Task { [weak self] in
+            let outcome: ScopedFuelDisclosure.Confirmation
+            switch decision {
+            case .send(let preview):
+                outcome = await access.confirm(request, preview: preview)
+            case .cancel:
+                do { outcome = .received(try await access.cancel(request)) }
+                catch { outcome = .unconfirmed }
+            }
+            guard self?.delivery?.receipt == receipt else { return }
+            self?.delivery?.outcome = outcome
+        }
+    }
+
+    @discardableResult
+    func check(_ receipt: ScopedFuelDisclosure.Receipt, through access: ScopedFuelDisclosure) -> Task<Void, Never>? {
+        guard delivery?.receipt == receipt, delivery?.mountID == access.mountID, delivery?.outcome != nil else { return nil }
+        delivery?.outcome = nil
+        return Task { [weak self] in
+            let result = try? await access.status(receipt)
+            guard self?.delivery?.receipt == receipt else { return }
+            self?.delivery?.outcome = result.map(ScopedFuelDisclosure.Confirmation.received) ?? .unconfirmed
+        }
+    }
+
+    func dismiss(_ receipt: ScopedFuelDisclosure.Receipt) {
+        guard delivery?.receipt == receipt, delivery?.outcome != nil else { return }
+        delivery = nil
     }
 }
