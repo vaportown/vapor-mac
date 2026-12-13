@@ -22,12 +22,19 @@ struct InlineAddAccountSection: View {
     }
 
     var body: some View {
-        if showsCard {
-            expandedCard
-                .padding(.top, 6)
-                .padding(.bottom, 4)
-        } else {
-            collapsedRow
+        Group {
+            if showsCard {
+                expandedCard
+                    .padding(.top, 6)
+                    .padding(.bottom, 4)
+            } else {
+                collapsedRow
+            }
+        }
+        .onChange(of: isExpanded) { _, expanded in
+            if !expanded {
+                labelDraft = ""
+            }
         }
     }
 

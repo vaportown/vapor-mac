@@ -1062,6 +1062,8 @@ public enum HarnessLoginOutput {
     /// True when `url` is an HTTPS sign-in link on a recognized provider auth host.
     public static func isAllowedAuthURL(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https",
+              url.user == nil,
+              url.password == nil,
               let host = url.host?.lowercased(),
               !host.isEmpty else {
             return false
@@ -1135,7 +1137,12 @@ public enum HarnessLoginOutput {
     }
 
     private static func stripANSI(_ text: String) -> String {
-        text.replacingOccurrences(
+        let withoutOSC = text.replacingOccurrences(
+            of: "\u{001B}\\][^\u{0007}\u{001B}]*(?:\u{0007}|\u{001B}\\\\)",
+            with: "",
+            options: .regularExpression
+        )
+        return withoutOSC.replacingOccurrences(
             of: "\u{001B}\\[[0-9;?]*[ -/]*[@-~]",
             with: "",
             options: .regularExpression

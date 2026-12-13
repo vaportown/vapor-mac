@@ -172,10 +172,12 @@ struct AddAccountView: View {
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .inverted))
                         }
-                        Button("Cancel") {
-                            store.cancelHarnessSignIn()
+                        if !store.harnessLogin.isFinalizing {
+                            Button("Cancel") {
+                                store.cancelHarnessSignIn()
+                            }
+                            .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                         }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                     } else {
                         Button("Sign in in browser") {
                             guard store.connectionMode.isLocalLoopback else { return }
@@ -186,6 +188,7 @@ struct AddAccountView: View {
                         .disabled(isLabelEmpty)
 
                         Button(copied ? "Copied" : "Copy command") {
+                            store.clearHarnessLogin()
                             copyToClipboard(inlineCmd)
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary))

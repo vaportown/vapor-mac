@@ -91,7 +91,7 @@ final class HarnessLoginRunnerTests: XCTestCase {
         try Data(script.utf8).write(to: fakeCodex)
         try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fakeCodex.path)
 
-        let plan = try ProfileLoginPlan.build(provider: .codex, label: "benzguo", homeDirectory: home.path)
+        let plan = try ProfileLoginPlan.build(provider: .codex, label: "personal", homeDirectory: home.path)
         var openedURLs: [URL] = []
         var reportedURLs: [URL] = []
         let finished = expectation(description: "codex login completes")
@@ -168,6 +168,67 @@ final class HarnessLoginRunnerTests: XCTestCase {
         let msg = try XCTUnwrap(errorMessage)
         XCTAssertFalse(msg.contains("leak-me-not"))
         XCTAssertTrue(msg.contains("[sign-in link]"))
+    }
+
+    func testCancelTerminatesChildProcessAndRejectsDisallowedBrowserURL() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()
+        let bin = root.appendingPathComponent("bin")
+        let home = root.appendingPathComponent("home")
+        let pidFile = root.appendingPathComponent("child.pid")
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        try fm.createDirectory(at: home, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let fakeClaude = bin.appendingPathComponent("claude")
+        let script = """
+        #!/bin/sh
+        if [ "$1" = "auth" ] && [ "$2" = "login" ]; then
+          echo $$ > \(ProfileLoginPlan.shellSingleQuote(pidFile.path))
+          "$BROWSER" "https://evil.example.com/oauth?state=bad"
+          sleep 30
+          exit 0
+        fi
+        exit 0
+        """
+        try Data(script.utf8).write(to: fakeClaude)
+        try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fakeClaude.path)
+
+        let plan = try ProfileLoginPlan.build(provider: .claude, label: "canceltest", homeDirectory: home.path)
+        var openedURLs: [URL] = []
+        var completed = false
+
+        let runner = HarnessLoginRunner(configuration: .init(
+            shellPath: "/bin/sh",
+            shellArguments: ["-c"],
+            environment: ["PATH": bin.path + ":/usr/bin:/bin"],
+            openURL: { url in openedURLs.append(url) }
+        ))
+
+        runner.start(
+            provider: .claude,
+            plan: plan,
+            onAuthURL: { _ in },
+            onComplete: { _ in completed = true }
+        )
+
+        // Wait briefly for child PID to appear and browser URL poll to run.
+        let deadline = Date().addingTimeInterval(3)
+        while !fm.fileExists(atPath: pidFile.path) && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertTrue(openedURLs.isEmpty, "Disallowed browser host must never be opened")
+
+        runner.cancel()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
+        XCTAssertFalse(completed, "Cancelled run must not invoke onComplete")
+
+        if let pidStr = try? String(contentsOf: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+           let pid = Int32(pidStr) {
+            // Process should be gone (kill(pid, 0) fails with ESRCH).
+            XCTAssertNotEqual(kill(pid, 0), 0, "Child CLI process should be terminated on cancel")
+        }
     }
 }
 #endif

@@ -23,6 +23,11 @@ enum HarnessLoginState: Equatable {
         }
     }
 
+    var isFinalizing: Bool {
+        if case .finalizing = self { return true }
+        return false
+    }
+
     var activeProvider: ProviderKind? {
         switch self {
         case .idle:
@@ -76,11 +81,12 @@ final class HarnessLoginRunner {
     }
 
     private let configuration: Configuration
+    private var activeRunID: UUID?
     private var process: Process?
+    private var outPipe: Pipe?
+    private var errPipe: Pipe?
     private var privateDir: URL?
     private var urlPollTask: Task<Void, Never>?
-    private var isCancelled = false
-    private let outputBuffer = LockedOutputBuffer()
 
     init(configuration: Configuration = .live) {
         self.configuration = configuration
@@ -93,9 +99,11 @@ final class HarnessLoginRunner {
         onComplete: @escaping @MainActor (Result<Void, Error>) -> Void
     ) {
         cancel()
-        isCancelled = false
+        let runID = UUID()
+        activeRunID = runID
 
         guard let command = HarnessLoginOutput.shellCommand(for: provider, plan: plan) else {
+            activeRunID = nil
             onComplete(.failure(NSError(
                 domain: "HarnessLoginRunner",
                 code: 1,
@@ -106,7 +114,7 @@ final class HarnessLoginRunner {
 
         let fm = FileManager.default
         let tempDir = fm.temporaryDirectory
-            .appendingPathComponent("vapor-harness-login-\(UUID().uuidString.lowercased())", isDirectory: true)
+            .appendingPathComponent("vapor-harness-login-\(runID.uuidString.lowercased())", isDirectory: true)
         do {
             try fm.createDirectory(
                 at: tempDir,
@@ -115,6 +123,7 @@ final class HarnessLoginRunner {
             )
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tempDir.path)
         } catch {
+            activeRunID = nil
             onComplete(.failure(error))
             return
         }
@@ -132,14 +141,27 @@ final class HarnessLoginRunner {
             try Data(helperScript.utf8).write(to: helper, options: .atomic)
             try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
         } catch {
-            cleanupPrivateDir()
+            cleanupDir(tempDir)
+            if activeRunID == runID {
+                privateDir = nil
+                activeRunID = nil
+            }
             onComplete(.failure(error))
             return
         }
 
+        // Run the login command inside a subshell that forwards termination signals
+        // to its child so cancelling never leaves an orphaned CLI holding port 1455.
+        let wrappedCommand = """
+        \(command) &
+        __vapor_child=$!
+        trap 'kill -TERM "$__vapor_child" 2>/dev/null; wait "$__vapor_child" 2>/dev/null; exit 143' TERM INT HUP
+        wait "$__vapor_child"
+        """
+
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: configuration.shellPath)
-        proc.arguments = configuration.shellArguments + [command]
+        proc.arguments = configuration.shellArguments + [wrappedCommand]
         var env = configuration.environment
         // Intercept `$BROWSER` so CLIs that respect it (like `claude auth login`) hand
         // the authorize URL to Vapor instead of spawning an untracked browser call.
@@ -147,26 +169,28 @@ final class HarnessLoginRunner {
         proc.environment = env
         proc.standardInput = FileHandle.nullDevice
 
-        let outPipe = Pipe()
-        let errPipe = Pipe()
-        proc.standardOutput = outPipe
-        proc.standardError = errPipe
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        proc.standardOutput = stdoutPipe
+        proc.standardError = stderrPipe
+        self.outPipe = stdoutPipe
+        self.errPipe = stderrPipe
 
-        let buffer = outputBuffer
+        let buffer = LockedOutputBuffer()
         let handleChunk: @Sendable (Data) -> Void = { [weak self] data in
-            guard !data.isEmpty, let chunk = String(data: data, encoding: .utf8) else { return }
-            let newLines = buffer.append(chunk)
+            guard !data.isEmpty else { return }
+            let newLines = buffer.append(data)
             for line in newLines {
                 if let url = HarnessLoginOutput.extractAuthURL(from: line) {
                     Task { @MainActor [weak self] in
-                        guard let self, !self.isCancelled else { return }
+                        guard let self, self.activeRunID == runID else { return }
                         onAuthURL(url)
                     }
                 }
             }
         }
 
-        outPipe.fileHandleForReading.readabilityHandler = { handle in
+        stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
@@ -174,7 +198,7 @@ final class HarnessLoginRunner {
                 handleChunk(data)
             }
         }
-        errPipe.fileHandleForReading.readabilityHandler = { handle in
+        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty {
                 handle.readabilityHandler = nil
@@ -184,25 +208,23 @@ final class HarnessLoginRunner {
         }
 
         proc.terminationHandler = { [weak self] terminated in
-            outPipe.fileHandleForReading.readabilityHandler = nil
-            errPipe.fileHandleForReading.readabilityHandler = nil
-            let remainingOut = outPipe.fileHandleForReading.readDataToEndOfFile()
-            if !remainingOut.isEmpty, let s = String(data: remainingOut, encoding: .utf8) {
-                _ = buffer.append(s)
-            }
-            let remainingErr = errPipe.fileHandleForReading.readDataToEndOfFile()
-            if !remainingErr.isEmpty, let s = String(data: remainingErr, encoding: .utf8) {
-                _ = buffer.append(s)
-            }
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            try? stdoutPipe.fileHandleForReading.close()
+            try? stderrPipe.fileHandleForReading.close()
             let status = terminated.terminationStatus
             let combinedOutput = buffer.snapshot()
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                self.cleanupDir(tempDir)
+                guard self.activeRunID == runID else { return }
                 self.urlPollTask?.cancel()
                 self.urlPollTask = nil
                 self.process = nil
-                self.cleanupPrivateDir()
-                guard !self.isCancelled else { return }
+                self.outPipe = nil
+                self.errPipe = nil
+                self.privateDir = nil
+                self.activeRunID = nil
                 if status == 0 {
                     onComplete(.success(()))
                 } else {
@@ -220,9 +242,15 @@ final class HarnessLoginRunner {
             try proc.run()
             self.process = proc
         } catch {
-            outPipe.fileHandleForReading.readabilityHandler = nil
-            errPipe.fileHandleForReading.readabilityHandler = nil
-            cleanupPrivateDir()
+            stdoutPipe.fileHandleForReading.readabilityHandler = nil
+            stderrPipe.fileHandleForReading.readabilityHandler = nil
+            try? stdoutPipe.fileHandleForReading.close()
+            try? stderrPipe.fileHandleForReading.close()
+            self.outPipe = nil
+            self.errPipe = nil
+            cleanupDir(tempDir)
+            self.privateDir = nil
+            self.activeRunID = nil
             onComplete(.failure(error))
             return
         }
@@ -234,7 +262,7 @@ final class HarnessLoginRunner {
                     try? FileManager.default.removeItem(at: urlFile)
                     let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
                     if let url = URL(string: trimmed), HarnessLoginOutput.isAllowedAuthURL(url) {
-                        guard let self, !self.isCancelled else { return }
+                        guard let self, self.activeRunID == runID else { return }
                         openURL(url)
                         onAuthURL(url)
                         return
@@ -246,44 +274,61 @@ final class HarnessLoginRunner {
     }
 
     func cancel() {
-        isCancelled = true
+        activeRunID = nil
         urlPollTask?.cancel()
         urlPollTask = nil
+        if let pipe = outPipe {
+            pipe.fileHandleForReading.readabilityHandler = nil
+            try? pipe.fileHandleForReading.close()
+            outPipe = nil
+        }
+        if let pipe = errPipe {
+            pipe.fileHandleForReading.readabilityHandler = nil
+            try? pipe.fileHandleForReading.close()
+            errPipe = nil
+        }
         if let proc = process {
             if proc.isRunning {
                 proc.terminate()
             }
             process = nil
         }
-        cleanupPrivateDir()
-    }
-
-    private func cleanupPrivateDir() {
         if let dir = privateDir {
-            try? FileManager.default.removeItem(at: dir)
+            cleanupDir(dir)
             privateDir = nil
         }
     }
+
+    private func cleanupDir(_ dir: URL) {
+        try? FileManager.default.removeItem(at: dir)
+    }
 }
 
-/// Thread-safe bounded line buffer for streaming CLI stdout/stderr without blocking MainActor.
+/// Thread-safe byte-buffered line collector so multi-byte UTF-8 sequences split across
+/// pipe reads are decoded cleanly without dropping chunks.
 private final class LockedOutputBuffer: @unchecked Sendable {
     private let lock = NSLock()
-    private var partial = ""
+    private var partial = Data()
     private var lines: [String] = []
     private let maxLines = 64
 
-    func append(_ chunk: String) -> [String] {
+    func append(_ chunk: Data) -> [String] {
         lock.lock()
         defer { lock.unlock() }
         partial.append(chunk)
-        let parts = partial.components(separatedBy: .newlines)
-        guard parts.count > 1 else { return [] }
-        let completed = Array(parts.dropLast())
-        partial = parts.last ?? ""
-        lines.append(contentsOf: completed)
-        if lines.count > maxLines {
-            lines.removeFirst(lines.count - maxLines)
+        var completed: [String] = []
+        while let newlineIndex = partial.firstIndex(of: 0x0A) {
+            let lineData = partial.subdata(in: partial.startIndex..<newlineIndex)
+            partial.removeSubrange(partial.startIndex...newlineIndex)
+            let decoded = String(decoding: lineData, as: UTF8.self)
+                .trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+            completed.append(decoded)
+        }
+        if !completed.isEmpty {
+            lines.append(contentsOf: completed)
+            if lines.count > maxLines {
+                lines.removeFirst(lines.count - maxLines)
+            }
         }
         return completed
     }
@@ -293,7 +338,7 @@ private final class LockedOutputBuffer: @unchecked Sendable {
         defer { lock.unlock() }
         var all = lines
         if !partial.isEmpty {
-            all.append(partial)
+            all.append(String(decoding: partial, as: UTF8.self))
         }
         return all.joined(separator: "\n")
     }

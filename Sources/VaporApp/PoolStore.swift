@@ -185,6 +185,8 @@ final class PoolStore {
     var harnessLogin: HarnessLoginState = .idle
     @ObservationIgnored var harnessLoginConfiguration: HarnessLoginRunner.Configuration = .live
     @ObservationIgnored private var harnessLoginRunner: HarnessLoginRunner?
+    @ObservationIgnored private var harnessLoginOperation: UUID?
+    @ObservationIgnored private var harnessLoginFinalizeTask: Task<Void, Never>?
     @ObservationIgnored private var harnessLoginHomeDirectory: String = NSHomeDirectory()
     /// Recent needs the local day boundary. Only the clocks on individual
     /// rows need to observe every tick.
@@ -2800,7 +2802,9 @@ final class PoolStore {
             }
         }
 
+        let operation = UUID()
         let runner = HarnessLoginRunner(configuration: harnessLoginConfiguration)
+        harnessLoginOperation = operation
         harnessLoginRunner = runner
         harnessLogin = .starting(provider: provider, plan: plan)
         recorder.record(level: .info, event: "harness_login_started", detail: "provider=\(provider.rawValue)")
@@ -2809,19 +2813,28 @@ final class PoolStore {
             provider: provider,
             plan: plan,
             onAuthURL: { [weak self] url in
-                guard let self, self.harnessLoginRunner === runner else { return }
+                guard let self, self.harnessLoginOperation == operation, self.connectionMode.isLocalLoopback else { return }
                 self.harnessLogin = .awaitingBrowser(provider: provider, plan: plan, authURL: url)
             },
             onComplete: { [weak self] result in
-                guard let self, self.harnessLoginRunner === runner else { return }
+                guard let self, self.harnessLoginOperation == operation else { return }
                 self.harnessLoginRunner = nil
+                guard self.connectionMode.isLocalLoopback else {
+                    self.harnessLoginOperation = nil
+                    self.harnessLogin = .idle
+                    return
+                }
                 switch result {
                 case .success:
                     self.harnessLogin = .finalizing(provider: provider)
-                    Task { @MainActor [weak self] in
+                    self.harnessLoginFinalizeTask = Task { @MainActor [weak self] in
                         guard let self else { return }
                         if let plan {
-                            if let finalLabel = await self.finishLocalSignIn(plan) {
+                            let finalLabel = await self.finishLocalSignIn(plan)
+                            guard !Task.isCancelled, self.harnessLoginOperation == operation, self.connectionMode.isLocalLoopback else { return }
+                            self.harnessLoginOperation = nil
+                            self.harnessLoginFinalizeTask = nil
+                            if let finalLabel {
                                 self.harnessLogin = .idle
                                 self.isInlineAddExpanded = false
                                 if self.page == .addAccount { self.page = .pool }
@@ -2832,6 +2845,9 @@ final class PoolStore {
                             }
                         } else {
                             let receipt = await self.importLocalAccounts()
+                            guard !Task.isCancelled, self.harnessLoginOperation == operation, self.connectionMode.isLocalLoopback else { return }
+                            self.harnessLoginOperation = nil
+                            self.harnessLoginFinalizeTask = nil
                             if receipt != nil {
                                 self.harnessLogin = .idle
                                 self.isInlineAddExpanded = false
@@ -2844,6 +2860,7 @@ final class PoolStore {
                         }
                     }
                 case .failure(let error):
+                    self.harnessLoginOperation = nil
                     let message = error.localizedDescription
                     self.recorder.record(level: .warn, event: "harness_login_failed", detail: "provider=\(provider.rawValue)")
                     self.harnessLogin = .failed(provider: provider, message: message)
@@ -2856,7 +2873,7 @@ final class PoolStore {
         // sees actionable guidance rather than a static spinner.
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(900))
-            guard let self, self.harnessLoginRunner === runner else { return }
+            guard let self, self.harnessLoginOperation == operation, self.connectionMode.isLocalLoopback else { return }
             if case .starting(let p, let pl) = self.harnessLogin, p == provider {
                 self.harnessLogin = .awaitingBrowser(provider: p, plan: pl, authURL: nil)
             }
@@ -2869,6 +2886,9 @@ final class PoolStore {
     }
 
     func cancelHarnessSignIn() {
+        harnessLoginOperation = nil
+        harnessLoginFinalizeTask?.cancel()
+        harnessLoginFinalizeTask = nil
         harnessLoginRunner?.cancel()
         harnessLoginRunner = nil
         if harnessLogin.isActive {
