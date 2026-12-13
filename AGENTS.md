@@ -117,6 +117,7 @@ python3 scripts/scenario-server.py --self-test
 
 Use [Cumulus](https://github.com/vaportown/cumulus) 0.7 or later to trace host, browser, and app changes to the instructions they affect. Run these commands from the repository root.
 
+<!-- watch[review.scope] -->
 ```sh
 cumulus affected --since origin/main --selectors --json
 cumulus candidates --uncovered
