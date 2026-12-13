@@ -1,2 +1,0 @@
-- Open Health in General settings or in a local session to inspect failed sends, approval delays, and time to first token. With Vapor CLI 0.7.26 or later, turn on measurements in settings or run `vapor health development on` in a terminal outside a Vapor session.
-- Choose Optimize to edit a draft with aggregate measurements. Copy it or open it in New session, then choose Send to start the session.

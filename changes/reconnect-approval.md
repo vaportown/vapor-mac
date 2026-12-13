@@ -1,1 +1,0 @@
-- On Mac and iPhone, keep pending approvals until the new connection confirms which sessions need you. Vapor for Mac waits for the connected Mac list before showing Health for a selected Mac.

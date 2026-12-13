@@ -2,6 +2,34 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.29
+
+- Open a session or a queued prompt with Return in a narrow window. The title and Open in Rex follow the displayed session.
+- Search prompt history without sending the draft. Back takes you to the list you opened.
+- When you reconnect, replies from the previous connection leave your harnesses and their status alone.
+- Open a session from the menu bar while History or Missions is in front. Vapor asks before discarding Mission edits.
+- Mac setup installs Vapor 0.7.26. Codex usage notices follow the harness that received them, and Vapor checks the destination before changing a harness.
+- Vapor Browser 0.9.2 installs setup instructions in the configuration folder that each coding agent uses.
+- Adding a Claude, Codex, or Antigravity harness signs in through your browser without opening Terminal, tracks progress across panel closes, and registers the harness automatically when sign-in finishes.
+- Paused harnesses dim their title and inline meters in Harnesses, and Mac setup offers Add harness when no harnesses are enrolled.
+- On Mac, keep your Fuel chart open if a replacement file fails to load. Check the outcome of a pending Field save before switching charts.
+- Open Health in General settings or in a local session to inspect failed sends, approval delays, and time to first token. With Vapor CLI 0.7.26 or later, turn on measurements in settings or run `vapor health development on` in a terminal outside a Vapor session.
+- Choose Optimize to edit a draft with aggregate measurements. Copy it or open it in New session, then choose Send to start the session.
+- Vapor skips unused formatting work while you type a long prompt or continue a nested list.
+- Reopen a recording without sorting pieces that arrived in order. During repair, the first entry for each piece keeps its place.
+- Session controls follow the exact provider that supplied them. A provider with a different identifier must supply its own controls.
+- Scroll a long prompt with the indicator at the edge of its box. A new swipe past either end continues through the surrounding page.
+- The prompt, placeholder, and recording hint line up as you resize. Narrow windows group the prompt tools beside the microphone and leave room for recording controls.
+- Vapor for Mac rejects Sessions reader files with fractional or unsupported format versions before it contacts a host.
+- On Mac and iPhone, keep pending approvals until the new connection confirms which sessions need you. Vapor for Mac waits for the connected Mac list before showing Health for a selected Mac.
+- If an older host disconnects during launch, Vapor warns that sending the prompt again could open a second session.
+- If Cloud Relay denies access during a send, Vapor for Mac skips the session refresh for that prompt. On iPhone, an interrupted reply leaves the access notice in place.
+- On Mac, open an approved Fuel chart from a Sessions table. Inspect measured and unpriced passes for a time interval. On the managed host, preview a point and comment before saving them to Field.
+- Keep your place in the grid as session summaries arrive. Each row updates its own text while the order stays the same.
+- Use the full width between equal margins in the session grid, including when a prompt is waiting for a session.
+- Turn Vapor Approve on or off from a live local session. Compatible wrappers confirm when the setting takes effect and keep their existing permission and retry limits.
+- Read labels, hints, and placeholders in each palette’s text colors on Mac and iPhone. Disabled controls keep a dimmer tint.
+
 ## 0.14.28
 
 - Recover a failed prompt with Edit draft. If a launch timed out, review the original destination and the risk of a second session before you choose Send again.
