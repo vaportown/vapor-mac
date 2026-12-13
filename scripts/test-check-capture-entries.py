@@ -32,6 +32,16 @@ class CaptureEntryTests(unittest.TestCase):
         self.assertEqual(entries.scan_sources(SOURCES), [])
         self.assertEqual(entries.scan_plists(), [])
 
+    def test_session_grid_observes_only_local_mouse_button_boundaries(self):
+        path = "Sources/VaporApp/SessionSummaryViewport.swift"
+        error = "session grid: expected one local left mouse monitor and no other event monitor"
+        for extra in ("NSEvent.addLocalMonitorForEvents(matching: .keyDown)",
+                      "NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp)",
+                      "NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp])"):
+            self.assertIn(error, problems_with(path, extra))
+        changed = SOURCES[path].replace(b".leftMouseDown", b".keyDown")
+        self.assertIn(error, entries.scan_sources({**SOURCES, path: changed}))
+
     def test_camera_permission_cannot_expand_to_audio(self):
         for extra in ["AVCaptureDevice.requestAccess(for: .audio)", "AVAudioEngine()"]:
             self.assertIn("phone camera: expected one video permission request and no audio capture",

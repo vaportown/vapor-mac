@@ -155,6 +155,41 @@ final class SessionRenderTests: XCTestCase {
     }
 
     // spec[verify session.grid.layout]
+    func testADragAfterACancelledDragKeepsTheSecondSourceWithoutAnotherScrollReport() throws {
+        _ = NSApplication.shared
+        let bounds = CGRect(x: 0, y: 0, width: 280, height: 640)
+        let render = SessionRenderWindow(keyboardNavigation: { false })
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_799_222_400, page: .pool, tasks: [])
+        let host = NSHostingView(rootView: Color.clear.summaryDocument(store,
+            grid: .init(archived: false, filtering: false), renderWindow: render))
+        let window = SessionMeasurementWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.contentView = nil; window.close() }
+        host.frame = bounds
+        host.layoutSubtreeIfNeeded()
+        let band = SessionGridBand()
+        let ids = (0..<64).map { "drag-\($0)" }
+        render.attach(band, document: .init(ids: ids, columns: 1, size: CGSize(width: 280, height: 120), gap: 8, keep: []))
+        band.update(clip: bounds, keyboard: false, pressed: false)
+        let bottom = bounds.offsetBy(dx: 0, dy: 64 * 128 - 648)
+        band.update(clip: bottom, keyboard: false, pressed: true)
+        XCTAssertTrue(band.positions.contains { $0.key == ids[0] })
+        let source = try XCTUnwrap(band.positions.first { $0.key == ids[63] })
+        // AppKit's drag tracking loop can consume mouse-up. No resize or wheel event follows.
+        func deliver(_ type: NSEvent.EventType) throws {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 0))
+            NSApplication.shared.sendEvent(event)
+        }
+        try deliver(.leftMouseDown)
+        band.update(clip: bounds, keyboard: false, pressed: true)
+        XCTAssertTrue(band.positions.contains { $0 === source && $0.key == ids[63] })
+        try deliver(.leftMouseUp)
+        XCTAssertFalse(band.positions.contains { $0.key == ids[63] })
+        XCTAssertEqual(band.positions.count, 10)
+    }
+
     func testGridReusesPositionsAndKeepsSelectionMenusAndDragSource() throws {
         let band = SessionGridBand()
         let ids = (0..<113).map { "row-\($0)" }
@@ -237,10 +272,11 @@ final class SessionRenderTests: XCTestCase {
     // spec[verify ui.grid.assistive]
     func testDelayedGridCommandsDoNotFollowAHiddenOrReboundSession() throws {
         let now: UInt64 = 1_799_222_400
-        let rows = ["café", "cafe\u{301}"].map { host in
+        var rows = ["café", "cafe\u{301}"].map { host in
             TaskRecord(id: "shared", prompt: "Sample", title: "Launch", provider: .codex, cwd: "/w", project: "p",
                        rexSession: "", state: .working, headline: "", createdAtSecs: now, updatedAtSecs: now, hostId: host)
         }
+        rows[0].facets["vapor.native_session"] = .object(["id": .string("café")])
         let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: rows)
         let model = MainWindowModel(defaults: nil)
         let actions = GridMenu.assistiveItems(task: rows[0], store: store, model: model, section: .sessions, edges: .init(rows))
@@ -256,6 +292,8 @@ final class SessionRenderTests: XCTestCase {
         model.filter = "no-matching-session"
         attemptStaleCommands()
         model.filter = ""
+        store.state.tasks[0].facets["vapor.native_session"] = .object(["id": .string("cafe\u{301}")])
+        attemptStaleCommands()
         store.state.tasks[0].facets["vapor.native_session"] = .string("another-conversation")
         attemptStaleCommands()
         store.state.tasks.removeFirst()

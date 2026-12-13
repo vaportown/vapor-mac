@@ -886,7 +886,8 @@ enum GridMenu {
         func sameSession(as other: Self) -> Bool {
             task.hasSameArchiveBinding(as: other.task) && task.provider == other.task.provider &&
                 SessionIdentity.same(task.accountId, other.task.accountId) &&
-                task.facets["vapor.native_session"] == other.task.facets["vapor.native_session"]
+                task.project.utf8.elementsEqual(other.task.project.utf8) &&
+                SessionIdentity.Native(task) == SessionIdentity.Native(other.task)
         }
 
         static func == (lhs: Self, rhs: Self) -> Bool {

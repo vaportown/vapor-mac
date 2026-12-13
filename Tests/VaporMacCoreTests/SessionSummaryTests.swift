@@ -59,6 +59,14 @@ final class SessionSummaryTests: XCTestCase {
             XCTAssertNil(display.pending)
             XCTAssertNil(display.latestTurn)
         }
+        for (a, b) in [(bound(original, id: "café"), bound(original, id: "cafe\u{301}")),
+                       (bound(original, account: "café"), bound(original, account: "cafe\u{301}"))] {
+            let first = try XCTUnwrap(SessionSummaryRequest(tasks: [a], features: features, local: true))
+            let second = try XCTUnwrap(SessionSummaryRequest(tasks: [b], features: features, local: true))
+            XCTAssertNotEqual(first, second)
+            XCTAssertFalse(try XCTUnwrap(first.read(response([row])).first).matches(b))
+            XCTAssertEqual(try encoder.encode(first), try encoder.encode(second))
+        }
         var unrelated = original
         unrelated.facets["session-art"] = .string("new icon")
         XCTAssertTrue(summary.matches(unrelated))

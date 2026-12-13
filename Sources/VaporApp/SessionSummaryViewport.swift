@@ -37,6 +37,10 @@ final class SessionRenderWindow {
         grids.remove(grid)
     }
 
+    func finishDrag() {
+        for grid in grids.allObjects { grid.finishDrag() }
+    }
+
     func update(frames: [String: CGRect], clip: CGRect, changed: Bool) {
         // Keyboard navigation is independent of VoiceOver and Switch Control.
         // AppKit does not publish changes to this setting through KVO. Read it
@@ -134,9 +138,11 @@ private struct SessionSummaryViewport: NSViewRepresentable {
     func updateNSView(_ view: Probe, context: Context) {
         view.store = store
         if view.frames != frames || view.grid != grid || view.renderWindow !== renderWindow {
+            let updateMonitor = view.renderWindow !== renderWindow || (view.grid == nil) != (grid == nil)
             view.renderWindow = renderWindow
             view.changedGeometry = true
             view.grid = grid
+            if updateMonitor { view.observeDrags() }
             view.frames = frames
             view.schedule()
         }
@@ -154,12 +160,14 @@ private struct SessionSummaryViewport: NSViewRepresentable {
         private var last: Set<String> = []
         private var scheduled = false
         private var force = false
+        private var mouseMonitor: Any?
         override var isFlipped: Bool { true }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             let notifications = NotificationCenter.default
             notifications.removeObserver(self)
+            observeDrags()
             if let window {
                 notifications.addObserver(self, selector: #selector(focused), name: NSWindow.didBecomeKeyNotification, object: window)
                 notifications.addObserver(self, selector: #selector(changed), name: NSApplication.didBecomeActiveNotification, object: nil)
@@ -201,7 +209,26 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             force = false
         }
 
+        func observeDrags() {
+            stopObservingDrags()
+            guard grid != nil, let window, let renderWindow else { return }
+            // A drag's tracking loop can consume mouse-up. The next down
+            // must also release the previous drag, even if nothing scrolled.
+            mouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak window, weak renderWindow] event in
+                if let window, event.window === window { renderWindow?.finishDrag() }
+                return event
+            }
+        }
+
+        private func stopObservingDrags() {
+            if let mouseMonitor {
+                NSEvent.removeMonitor(mouseMonitor)
+                self.mouseMonitor = nil
+            }
+        }
+
         func detach() {
+            stopObservingDrags()
             NotificationCenter.default.removeObserver(self)
             guard let store else { return }
             self.store = nil
@@ -272,6 +299,10 @@ final class SessionGridBand {
             return
         }
         update(clip: clip.offsetBy(dx: -origin.x, dy: -origin.y), keyboard: keyboard, pressed: pressed)
+    }
+
+    func finishDrag() {
+        if held != nil { update(clip: lastClip, keyboard: keyboard, pressed: false) }
     }
 
     func update(clip: CGRect, keyboard: Bool, pressed: Bool) {
