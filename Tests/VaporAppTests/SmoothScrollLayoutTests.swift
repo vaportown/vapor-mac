@@ -6,9 +6,36 @@ import SwiftUI
 import VaporMacCore
 import XCTest
 @testable import VaporApp
+@testable import VaporUI
 
 @MainActor
 final class SmoothScrollLayoutTests: XCTestCase {
+    func testHistoryRefreshesOnChangedSourceOrPrompts() {
+        func request(host: String = "café", wrapper: String = "s", provider: ProviderKind = .codex,
+                     account: String = "café", prompt: String = "Review café",
+                     project: String = "app", created: UInt64 = 1,
+                     query: String = "", limit: Int = 25) -> VaporComposerHistory.DeviceRequest {
+            var filter = ComposerHistoryFilter()
+            filter.query = query
+            let task = TaskRecord(id: "same", prompt: prompt, title: "", provider: provider, cwd: "/work/app",
+                                  project: project, rexSession: "app", accountId: account, sessionId: wrapper,
+                                  state: .working, headline: "Reading files", createdAtSecs: created,
+                                  updatedAtSecs: 9, hostId: host)
+            return .init(filter: filter, records: [task], limit: limit)
+        }
+        let original = request()
+        XCTAssertNotEqual(original, request(host: "cafe\u{301}"))
+        XCTAssertNotEqual(original, request(wrapper: "next"))
+        XCTAssertNotEqual(original, request(provider: .claude))
+        XCTAssertNotEqual(original, request(account: "cafe\u{301}"))
+        XCTAssertNotEqual(original, request(prompt: ""))
+        XCTAssertNotEqual(original, request(prompt: "Review cafe\u{301}"))
+        XCTAssertNotEqual(original, request(project: "next"))
+        XCTAssertNotEqual(original, request(created: 2))
+        XCTAssertNotEqual(original, request(query: "review"))
+        XCTAssertNotEqual(original, request(limit: 50))
+    }
+
     func testNewSessionKeepsTheEditorAboveLongHistory() async throws {
         _ = NSApplication.shared
         let records = (1...18).map { row in
@@ -76,6 +103,16 @@ final class SmoothScrollLayoutTests: XCTestCase {
         clip.scroll(to: NSPoint(x: 0, y: 200))
         store.dispatchPrompt = "Keep my place"
         _ = try await layout()
+        XCTAssertEqual(clip.bounds.minY, 200, accuracy: 1)
+
+        // Status updates do not change which prompts the person is reading.
+        let previousHeight = document.frame.height
+        let live = TaskRecord(id: "session-1", prompt: "Check the transcript 1", title: "Recording 1",
+                              provider: .codex, cwd: "/work/app", project: "app", rexSession: "app",
+                              state: .working, headline: "Reading files", createdAtSecs: 1, updatedAtSecs: 24)
+        store.state.tasks = Array(records.dropFirst()) + [live]
+        _ = try await layout()
+        XCTAssertEqual(document.frame.height, previousHeight, accuracy: 1)
         XCTAssertEqual(clip.bounds.minY, 200, accuracy: 1)
 
         store.dispatchPrompt = "My draft"

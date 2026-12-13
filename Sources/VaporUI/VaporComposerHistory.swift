@@ -57,10 +57,38 @@ public struct VaporComposerHistory: View {
         let retry: Int
     }
 
-    private struct DeviceRequest: Equatable, Sendable {
+    // Device search ranks prompts by text and creation time. A status update
+    // can reorder the session list without changing any search result. Keep
+    // the displayed page and scroll position until its inputs change.
+    struct DeviceRequest: Equatable, Sendable {
+        private struct Prompt: Equatable, Sendable {
+            let identity: String
+            let session: String?
+            let provider: ProviderKind
+            let account: String?
+            let project: String
+            let created: UInt64
+            let text: String
+
+            static func == (lhs: Self, rhs: Self) -> Bool {
+                lhs.identity == rhs.identity && lhs.created == rhs.created && lhs.provider == rhs.provider
+                    && SessionIdentity.same(lhs.session, rhs.session) && SessionIdentity.same(lhs.account, rhs.account)
+                    && lhs.project.utf8.elementsEqual(rhs.project.utf8) && lhs.text.utf8.elementsEqual(rhs.text.utf8)
+            }
+        }
+
         let filter: ComposerHistoryFilter
-        let records: [TaskRecord]
+        private let prompts: [Prompt]
         let limit: Int
+
+        init(filter: ComposerHistoryFilter, records: [TaskRecord], limit: Int) {
+            self.filter = filter
+            self.limit = limit
+            prompts = records.map {
+                Prompt(identity: $0.hostIdentity, session: $0.sessionId, provider: $0.provider, account: $0.accountId,
+                       project: $0.project, created: $0.createdAtSecs, text: $0.prompt)
+            }.sorted { $0.identity < $1.identity }
+        }
     }
 
     public var body: some View {
@@ -206,8 +234,8 @@ public struct VaporComposerHistory: View {
             if !deviceSearch.filter.query.isEmpty {
                 do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
             }
-            let work = Task.detached(priority: .userInitiated) {
-                deviceSearch.filter.available(on: deviceSearch.records, limit: deviceSearch.limit)
+            let work = Task.detached(priority: .userInitiated) { [records] in
+                deviceSearch.filter.available(on: records, limit: deviceSearch.limit)
             }
             let page = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
             guard !Task.isCancelled else { return }

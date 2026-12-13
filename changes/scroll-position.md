@@ -1,0 +1,2 @@
+- Keep your place in recent prompts as sessions report progress. Vapor recalculates the document height when content changes size and keeps keyboard navigation on the selected row.
+- Scroll General settings from the right edge of the window. Settings keep the same reading width on a wide display.

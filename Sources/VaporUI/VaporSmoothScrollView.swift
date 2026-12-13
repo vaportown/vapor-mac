@@ -72,7 +72,11 @@ private struct VaporScrollDocument<Content: View>: View {
 
     private var measuredContent: some View {
         content
-            #if os(iOS)
+            #if os(macOS)
+            // Report the natural height even while the host has the previous
+            // document's frame. An inserted row can then grow past that frame.
+            .fixedSize(horizontal: false, vertical: true)
+            #elseif os(iOS)
             .environment(\.accessibilityEnabled, documentAccessibilityEnabled)
             #endif
             .environment(\.self, environment)
@@ -227,13 +231,22 @@ open class VaporOverlayScrollView: NSScrollView {
     }
 }
 
-final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView {
+@MainActor
+private protocol VaporDocumentLayout: AnyObject {
+    var pendingReveal: (bottom: CGFloat, origin: CGPoint)? { get set }
+}
+
+final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, VaporDocumentLayout {
     private let hostingController: NSHostingController<VaporScrollDocument<Content>>
     private var hostingView: NSView { hostingController.view }
     // Only the document or its proposed width can change the fitted
     // height. Moving the clip bounds and resizing vertically cannot.
     private var measuredWidth: CGFloat?
     private(set) var documentMeasurements = 0
+    private var revealScheduled = false
+    fileprivate var pendingReveal: (bottom: CGFloat, origin: CGPoint)? {
+        didSet { if pendingReveal != nil { invalidateDocumentSize() } }
+    }
     private var lastScrollResetToken: Int = 0
     private let heightRelay = VaporScrollHeightRelay()
 
@@ -249,8 +262,7 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView {
         heightRelay.onChange = { [weak self] height in
             guard let self, self.measuredWidth != nil,
                   max(ceil(height), 1) != self.hostingView.frame.height else { return }
-            self.measuredWidth = nil
-            self.needsLayout = true
+            self.invalidateDocumentSize()
         }
 
         hostingView.wantsLayer = true
@@ -269,14 +281,12 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView {
     func update(rootView: Content, scrollToTopTrigger: Int, environment: EnvironmentValues, keepsTopVisible: Bool) {
         hostingController.rootView = VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment,
                                                         keepsTopVisible: keepsTopVisible)
-        measuredWidth = nil
-        // Measured in the layout pass, as on iOS, and never here: this runs inside the
-        // outer SwiftUI update, and a document measured from inside it did not present
-        // the rows that update added (a search cleared left them blank).
-        needsLayout = true
+        // The height relay invalidates the fit when rows grow or shrink.
+        // A live status change can redraw in place at the same width.
 
         if scrollToTopTrigger != lastScrollResetToken {
             lastScrollResetToken = scrollToTopTrigger
+            pendingReveal = nil
             contentView.scroll(to: .zero)
             reflectScrolledClipView(contentView)
         }
@@ -285,6 +295,28 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView {
     override func layout() {
         super.layout()
         syncDocumentFrame()
+        guard pendingReveal != nil, measuredWidth != nil, !revealScheduled else { return }
+        // AppKit can size the document and then resize the clip in separate
+        // layout passes in this turn. Apply only the most recent request.
+        revealScheduled = true
+        Task { @MainActor [weak self] in self?.finishReveal() }
+    }
+
+    private func finishReveal() {
+        revealScheduled = false
+        guard let pendingReveal, measuredWidth != nil else { return }
+        self.pendingReveal = nil
+        // The viewport can resize between the selection and this layout.
+        let visible = contentView.bounds
+        guard visible.origin == pendingReveal.origin, pendingReveal.bottom > visible.maxY else { return }
+        let end = max(0, hostingView.frame.height - visible.height)
+        contentView.scroll(to: NSPoint(x: 0, y: min(pendingReveal.bottom - visible.height, end)))
+        reflectScrolledClipView(contentView)
+    }
+
+    private func invalidateDocumentSize() {
+        measuredWidth = nil
+        needsLayout = true
     }
 
     private func syncDocumentFrame() {
@@ -480,11 +512,19 @@ public final class VaporScrollController {
     public func reveal(top: CGFloat, bottom: CGFloat) {
         #if os(macOS)
         guard let scrollView else { return }
+        let document = scrollView as? VaporDocumentLayout
+        document?.pendingReveal = nil
         let visible = scrollView.contentView.bounds
         if top < visible.minY {
             scrollTo(y: top, animated: false)
         } else if bottom > visible.maxY {
-            scrollTo(y: bottom - visible.height, animated: false)
+            // A new row can request keyboard focus before the document's height
+            // preference arrives. Fit before clamping to the new bottom.
+            if bottom > (scrollView.documentView?.bounds.height ?? 0), let document {
+                document.pendingReveal = (bottom, visible.origin)
+            } else {
+                scrollTo(y: bottom - visible.height, animated: false)
+            }
         }
         #elseif os(iOS)
         guard let scrollView else { return }
@@ -501,6 +541,7 @@ public final class VaporScrollController {
     public func scrollTo(y: CGFloat, animated: Bool = true) {
         #if os(macOS)
         guard let scrollView else { return }
+        (scrollView as? VaporDocumentLayout)?.pendingReveal = nil
         // Drain pending changes before using the height, without forcing
         // a new measurement on every arrow key or selection.
         scrollView.layoutSubtreeIfNeeded()

@@ -67,6 +67,57 @@ final class DocumentScrollTests: XCTestCase {
         XCTAssertEqual(view.contentView.bounds.minY, 0, accuracy: 1)
     }
 
+    func testLiveRowsRefreshAndKeepTheirPlaceWithoutMeasuringEveryHeadline() async throws {
+        // A plain stack must also grow past the old document bounds.
+        final class Rendered { var revision = 0 }
+        struct LiveRows: View {
+            var revision: Int
+            var count: Int
+            let rendered: Rendered
+
+            var body: some View {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(0..<count, id: \.self) { row in
+                        Text("Row \(row) · \(revision)").lineLimit(1).frame(height: 24)
+                    }
+                }
+                .onChange(of: revision) { _, value in rendered.revision = value }
+            }
+        }
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let environment = EnvironmentValues()
+        let rendered = Rendered()
+        let view = VaporHostingScrollView(rootView: LiveRows(revision: 0, count: 40, rendered: rendered),
+                                          environment: environment, keepsTopVisible: false)
+        window.contentView = view
+        await settle(view)
+        let document = try XCTUnwrap(view.documentView)
+        let initial = view.documentMeasurements
+        for revision in 1...16 {
+            view.contentView.scroll(to: NSPoint(x: 0, y: revision * 8))
+            view.update(rootView: LiveRows(revision: revision, count: 40, rendered: rendered), scrollToTopTrigger: 0,
+                        environment: environment, keepsTopVisible: false)
+            await settle(view)
+            XCTAssertEqual(rendered.revision, revision)
+        }
+        XCTAssertEqual(view.documentMeasurements, initial)
+        XCTAssertEqual(view.contentView.bounds.minY, 128, accuracy: 1)
+        view.update(rootView: LiveRows(revision: 17, count: 60, rendered: rendered), scrollToTopTrigger: 0,
+                    environment: environment, keepsTopVisible: false)
+        await settle(view)
+        XCTAssertEqual(document.frame.height, 60 * 24, accuracy: 1)
+        XCTAssertEqual(view.contentView.bounds.minY, 128, accuracy: 1)
+        view.update(rootView: LiveRows(revision: 18, count: 2, rendered: rendered), scrollToTopTrigger: 1,
+                    environment: environment, keepsTopVisible: false)
+        await settle(view)
+        XCTAssertEqual(document.frame.height, 48, accuracy: 1)
+        XCTAssertEqual(view.contentView.bounds.minY, 0, accuracy: 1)
+    }
+
     func testRailTouchesTrailingEdgeRegardlessOfSystemKnobWidth() throws {
         let bounds = CGRect(x: 0, y: 0, width: 15, height: 311)
         let knob = CGRect(x: 2, y: 20, width: 8, height: 51)
@@ -75,6 +126,75 @@ final class DocumentScrollTests: XCTestCase {
         XCTAssertEqual(frame.width, 4)
         XCTAssertTrue(bounds.contains(frame))
         XCTAssertNil(VaporScrollThumb.frame(in: bounds, knob: .zero))
+    }
+
+    func testDeferredRevealUsesTheViewportAfterAResize() async throws {
+        _ = NSApplication.shared
+        for height: CGFloat in [120, 320] {
+            let controller = VaporScrollController()
+            func rows(_ length: CGFloat) -> some View {
+                VaporSmoothScrollView(controller: controller) { Color.clear.frame(height: length) }
+            }
+            let frame = NSRect(x: 0, y: 0, width: 360, height: 220)
+            let host = NSHostingView(rootView: rows(124))
+            host.sizingOptions = []
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            window.contentView = host
+            await settle(host)
+            let view = try XCTUnwrap(viewport(host))
+            XCTAssertEqual(view.contentView.bounds.height, 220, accuracy: 1)
+            host.rootView = rows(1_800)
+            controller.reveal(top: 1_200, bottom: 1_244)
+            window.setContentSize(NSSize(width: 360, height: height))
+            await settle(host)
+            XCTAssertEqual(view.contentView.bounds.height, height, accuracy: 1)
+            XCTAssertEqual(view.contentView.bounds.maxY, 1_244, accuracy: 1)
+        }
+    }
+
+    func testKeyboardRevealCanReachAnAppendedRowInTheSameUpdate() async throws {
+        _ = NSApplication.shared
+        let controller = VaporScrollController()
+        func rows(_ height: CGFloat) -> some View {
+            VaporSmoothScrollView(controller: controller) {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: height)
+                    Color.blue.frame(height: 44)
+                        .background {
+                            GeometryReader { geometry in
+                                Color.clear.preference(key: SelectedSessionFrameKey.self,
+                                                       value: geometry.frame(in: .named("rows")))
+                            }
+                        }
+                }
+                .coordinateSpace(name: "rows")
+                .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
+                    controller.reveal(top: frame.minY, bottom: frame.maxY)
+                    if frame.minY > 2_000 { controller.reveal(top: 0, bottom: 44) }
+                }
+            }
+        }
+        let frame = NSRect(x: 0, y: 0, width: 360, height: 220)
+        let host = NSHostingView(rootView: rows(80))
+        host.sizingOptions = []
+        host.frame = frame
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        await settle(host)
+        let view = try XCTUnwrap(viewport(host))
+        host.rootView = rows(1_200)
+        await settle(host)
+        XCTAssertEqual(view.documentView?.frame.height, 1_244)
+        XCTAssertEqual(view.contentView.bounds.maxY, 1_244, accuracy: 1)
+        controller.scrollToTop(animated: false)
+        host.rootView = rows(2_400)
+        await settle(host)
+        XCTAssertEqual(view.documentView?.frame.height, 2_444)
+        XCTAssertEqual(view.contentView.bounds.minY, 0, accuracy: 1)
     }
 
     func testPhoneIndicatorStaysInsideTheViewportEvenDuringBounce() throws {
@@ -118,13 +238,6 @@ final class DocumentScrollTests: XCTestCase {
         window.contentView = host
         await settle(host)
 
-        func viewport(_ node: NSView) -> VaporOverlayScrollView? {
-            if let view = node as? VaporOverlayScrollView { return view }
-            for child in node.subviews {
-                if let view = viewport(child) { return view }
-            }
-            return nil
-        }
         let scroll = try XCTUnwrap(viewport(host))
         let document = try XCTUnwrap(scroll.documentView as? NSTextView)
         XCTAssertEqual(document.selectedRange(), range)
@@ -138,6 +251,14 @@ final class DocumentScrollTests: XCTestCase {
         XCTAssertGreaterThan(document.frame.height, bounds.height)
         XCTAssertTrue(document.isSelectable)
         XCTAssertFalse(document.isEditable)
+    }
+
+    private func viewport(_ node: NSView) -> VaporOverlayScrollView? {
+        if let view = node as? VaporOverlayScrollView { return view }
+        for child in node.subviews {
+            if let view = viewport(child) { return view }
+        }
+        return nil
     }
 
     private func makeScroll() -> (NSWindow, VaporHostingScrollView<Brief>) {

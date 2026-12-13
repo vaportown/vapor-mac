@@ -88,13 +88,15 @@ public struct ComposerHistoryFilter: Equatable, Sendable {
         }.sorted {
             if $0.1 != $1.1 { return $0.1 > $1.1 }
             if $0.0.createdAtSecs != $1.0.createdAtSecs { return $0.0.createdAtSecs > $1.0.createdAtSecs }
-            return $0.0.id < $1.0.id
+            if $0.0.id != $1.0.id { return $0.0.id < $1.0.id }
+            // Activity can reorder equal-time sessions on different Macs.
+            return $0.0.hostIdentity < $1.0.hostIdentity
         }
         let items = ranked.prefix(max(0, limit)).map { record, _, match in
             let text = record.prompt
             let start = match.flatMap { text.index($0, offsetBy: -100, limitedBy: text.startIndex) } ?? text.startIndex
             let excerpt = text[start...].prefix(480)
-            return ComposerHistoryItem(id: record.id, kind: .prompt, sessionID: record.id,
+            return ComposerHistoryItem(id: record.hostIdentity, kind: .prompt, sessionID: record.id,
                 project: record.project, startedAtSecs: record.createdAtSecs,
                 excerpt: (start > text.startIndex ? "…" : "") + excerpt + (excerpt.endIndex < text.endIndex ? "…" : ""))
         }

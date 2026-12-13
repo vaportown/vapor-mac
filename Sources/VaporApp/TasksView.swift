@@ -105,6 +105,31 @@ struct TaskRowView: View {
     let store: PoolStore
     let showHostBadge: Bool
     let overlayCoordinator: VaporOverlayCoordinator
+    var isHovering = false
+
+    // Keep the broad pool observation here. Only rows whose inputs change
+    // need to rebuild their controls, slot views, and accessibility text.
+    var body: some View {
+        let display = store.display(task)
+        let model = TaskModelResolver.resolve(
+            task: task,
+            leases: store.state.leases,
+            accounts: store.state.accounts
+        )
+        // With more than one Mac in view, the line opens with the Mac the session runs on.
+        let hostName = showHostBadge ? store.state.hostName(for: task.hostId) : nil
+        MenuSessionRow(task: task, store: store, overlayCoordinator: overlayCoordinator,
+                       display: display, modelLabel: model.shortLabel, hostName: hostName, isHovering: isHovering)
+    }
+}
+
+private struct MenuSessionRow: View {
+    let task: TaskRecord
+    let store: PoolStore
+    let overlayCoordinator: VaporOverlayCoordinator
+    let display: SessionDisplay
+    let modelLabel: String
+    let hostName: String?
     @State var isHovering = false
     @State private var controlChangedAt: Date?
 
@@ -122,15 +147,7 @@ struct TaskRowView: View {
     }
 
     var body: some View {
-        let display = store.display(task)
-        let model = TaskModelResolver.resolve(
-            task: task,
-            leases: store.state.leases,
-            accounts: store.state.accounts
-        )
-        // With more than one Mac in view, the line opens with the Mac the session runs on.
-        let hostName = showHostBadge ? store.state.hostName(for: task.hostId) : nil
-        let segments = metaSegments(hostName: hostName, modelLabel: model.shortLabel, status: display.status)
+        let segments = metaSegments(hostName: hostName, modelLabel: modelLabel, status: display.status)
         let meta = display.latestTurn != nil || display.showingPreview ? (display.status ?? segments.line) : segments.line
         let reportsLanding = TaskPresentation.landingStatus(task) != nil
         let since = (task.needsYou ? task.attention?.sinceSecs : nil) ?? task.updatedAtSecs
