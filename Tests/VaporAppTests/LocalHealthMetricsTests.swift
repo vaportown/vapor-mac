@@ -1,0 +1,177 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import XCTest
+@testable import VaporApp
+
+final class LocalHealthMetricsTests: XCTestCase {
+    private typealias Object = [String: Any]
+
+    private func report(_ edit: (inout Object) throws -> Void) throws -> LocalHealthReport {
+        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: LocalHealthExample.data) as? Object)
+        var development = try XCTUnwrap(root["development"] as? Object)
+        var current = try XCTUnwrap(development["current"] as? Object)
+        try edit(&current)
+        development["current"] = current
+        root["development"] = development
+        return try LocalHealthReport.read(JSONSerialization.data(withJSONObject: root))
+    }
+
+    // spec[verify health.sample.evidence] spec[verify health.delivery.outcomes]
+    func testDispatchAndSignInStagesIncludeOnlyRecordedTimings() throws {
+        let window = try LocalHealthReport.read(LocalHealthExample.data).development.current
+        let rows = Dictionary(uniqueKeysWithValues: window.timing.map { ($0.label, $0.value) })
+        XCTAssertEqual(rows["Dispatch admission"], "20 ms · 1 sample")
+        XCTAssertEqual(rows["Pane startup"], "300 ms · 1 sample")
+        XCTAssertEqual(rows["Host receipt to wrapper"], "280 ms · 1 sample")
+        XCTAssertEqual(rows["Verified sign-in change"], "532 ms · 1 sample")
+        XCTAssertEqual(rows["Initial sign-in check"], "7 ms · 1 sample")
+        XCTAssertEqual(rows["Authentication"], "400 ms · 1 sample")
+        XCTAssertEqual(rows["Verification"], "125 ms · 1 sample")
+        XCTAssertFalse(rows.values.contains("Unavailable"))
+    }
+
+    // spec[verify health.delivery.outcomes] spec[verify health.sample.evidence]
+    func testRejectedDispatchCanHaveOnlyAnAdmissionTime() throws {
+        let value = try report { window in
+            window["observations"] = 1
+            for key in ["approvals", "dispatches", "account_changes", "switches", "output", "work", "fuel"] {
+                let fields = try XCTUnwrap(window[key] as? Object)
+                window[key] = fields.mapValues { item -> Any in
+                    guard let metric = item as? Object else { return 0 }
+                    if metric["count"] != nil { return ["count": 0] }
+                    if metric["numerator"] != nil { return ["numerator": 0, "denominator": 0] }
+                    return Object()
+                }
+            }
+            var dispatch = try XCTUnwrap(window["dispatches"] as? Object)
+            dispatch["rejected"] = 1
+            dispatch["admission_ms"] = ["count": 1, "p50": 0, "p95": 0]
+            window["dispatches"] = dispatch
+        }
+        let window = value.development.current
+        XCTAssertEqual(window.attention, [.init("Rejected dispatches", "1")])
+        XCTAssertEqual(window.timing, [.init("Dispatch admission", "0 ms · 1 sample")])
+        XCTAssertTrue(window.details.isEmpty)
+        let draft = try XCTUnwrap(value.draft(for: .mac))
+        XCTAssertTrue(draft.contains("Dispatch admission"))
+        XCTAssertFalse(draft.contains("first token"))
+    }
+
+    // spec[verify health.delivery.outcomes]
+    func testFailureRatesSeparateDispatchRejectionsAndCountWrongSignIns() throws {
+        let value = try report { window in
+            var dispatch = try XCTUnwrap(window["dispatches"] as? Object)
+            dispatch["rejected"] = 1
+            dispatch["failed"] = 1
+            dispatch["failure"] = ["numerator": 1, "denominator": 2]
+            window["dispatches"] = dispatch
+            var account = try XCTUnwrap(window["account_changes"] as? Object)
+            account["wrong_account"] = 1
+            account["failed"] = 1
+            account["failure"] = ["numerator": 2, "denominator": 3]
+            window["account_changes"] = account
+            window["observations"] = 13
+        }
+        let current = value.development.current
+        XCTAssertTrue(current.attention.contains(.init("Failed dispatches", "1 of 2 confirmed outcomes")))
+        XCTAssertTrue(current.attention.contains(.init("Rejected dispatches", "1")))
+        XCTAssertTrue(current.attention.contains(.init("Wrong sign-in after change", "1")))
+        XCTAssertTrue(current.details.contains(.init("Sign-in changes", "2 of 3 failed or used the wrong sign-in")))
+    }
+
+    // spec[verify health.review.outcomes] spec[verify health.measurement.content]
+    func testAutoCountsExcludeReviewModeAndKeepUnrecognizedReasonsOutOfTheDraft() throws {
+        let value = try report { window in
+            var approvals = try XCTUnwrap(window["approvals"] as? Object)
+            approvals["review"] = 1
+            approvals["reached_person"] = 2
+            approvals["causes"] = ["judge_timeout": 1, "private detail": 1]
+            window["approvals"] = approvals
+            window["observations"] = 10
+        }
+        let draft = try XCTUnwrap(value.draft(for: .mac))
+        XCTAssertTrue(draft.contains("1 approved automatically · 1 reached a person"))
+        XCTAssertTrue(draft.contains("Review timed out"))
+        XCTAssertFalse(draft.contains("private detail"))
+        XCTAssertTrue(draft.contains("2 reached a person"))
+    }
+
+    // spec[verify health.session.work] spec[verify health.fuel.purpose] spec[verify health.inference.throughput]
+    func testObservedWorkMeasuredFuelAndTwoDistinctOutputClocks() throws {
+        let value = try report { window in
+            var output = try XCTUnwrap(window["output"] as? Object)
+            output["tokens_per_second"] = ["count": 1, "p50": 35, "p95": 35]
+            output["effective_api_tokens_per_second"] = ["count": 1, "p50": 0, "p95": 0]
+            window["output"] = output
+        }
+        let rows = Dictionary(uniqueKeysWithValues: value.development.current.details.map { ($0.label, $0.value) })
+        XCTAssertTrue(rows["Reported activity"]?.contains("23300 ms thinking") == true)
+        XCTAssertTrue(rows["Measured microfuel"]?.contains("12300 Mission work · 500 summaries") == true)
+        XCTAssertEqual(rows["Message output"], "35 tokens/s · 1 sample")
+        XCTAssertEqual(rows["Summary API output"], "0 tokens/s · 1 sample")
+    }
+
+    // spec[verify health.session.work] spec[verify health.fuel.purpose] spec[verify health.review.outcomes]
+    func testPercentagesUseTheReportedDenominatorsAndKeepUnknownActivityVisible() throws {
+        let value = try report { window in
+            var fuel = try XCTUnwrap(window["fuel"] as? Object)
+            fuel["unknown_microfuel"] = 12800
+            fuel["coverage"] = ["numerator": 12800, "denominator": 25600]
+            window["fuel"] = fuel
+        }
+        let rows = Dictionary(uniqueKeysWithValues: value.development.current.details.map { ($0.label, $0.value) })
+        XCTAssertEqual(rows["Autonomy in Auto"], "50% · 1 approved automatically · 1 reached a person")
+        XCTAssertEqual(rows["Reported activity"], "5000 ms tools (16.9%) · 23300 ms thinking (78.7%) · 1324 ms unclassified")
+        XCTAssertEqual(rows["System share of classified Fuel"], "3.9% · 500 of 12800 microfuel")
+        XCTAssertEqual(rows["Measured microfuel"], "12300 Mission work · 500 summaries · 12800 unclassified")
+    }
+
+    // spec[verify health.sample.evidence]
+    func testDoNotCalculateAPercentageWithMissingOrContradictoryEvidence() throws {
+        let value = try report { window in
+            var fuel = try XCTUnwrap(window["fuel"] as? Object)
+            fuel["system_share_of_classified"] = ["numerator": 500, "denominator": 500]
+            window["fuel"] = fuel
+            var work = try XCTUnwrap(window["work"] as? Object)
+            work["tool_share"] = ["numerator": 5000, "denominator": 28300]
+            work["model_share"] = nil
+            window["work"] = work
+        }
+        let rows = Dictionary(uniqueKeysWithValues: value.development.current.details.map { ($0.label, $0.value) })
+        XCTAssertNil(rows["System share of classified Fuel"])
+        XCTAssertEqual(rows["Reported activity"], "5000 ms tools · 23300 ms thinking · 1324 ms unclassified")
+        typealias Ratio = LocalHealthReport.Fraction
+        XCTAssertNil(Ratio(numerator: 0, denominator: 0).percentage)
+        XCTAssertNil(Ratio(numerator: 2, denominator: 1).percentage)
+        XCTAssertEqual(Ratio(numerator: 1, denominator: UInt64.max).percentage, "<0.1%")
+        XCTAssertEqual(Ratio(numerator: UInt64.max - 1, denominator: UInt64.max).percentage, ">99.9%")
+    }
+
+    // spec[verify health.inference.throughput]
+    func testOutputShowsTheRecordedRangeAndMeanOnlyWhenTheyFitTheDistribution() throws {
+        let value = try report { window in
+            var output = try XCTUnwrap(window["output"] as? Object)
+            output["tokens_per_second"] = ["count": 4, "p50": 27, "p95": 41, "mean": 29.25, "min": 19, "max": 41]
+            output["effective_api_tokens_per_second"] = ["count": 3, "p50": 5, "p95": 7, "mean": 91, "min": 2, "max": 7]
+            window["output"] = output
+        }
+        let rows = Dictionary(uniqueKeysWithValues: value.development.current.details.map { ($0.label, $0.value) })
+        XCTAssertEqual(rows["Message output"], "27 tokens/s median · 29.25 mean · 19 to 41 · 4 samples")
+        XCTAssertEqual(rows["Summary API output"], "5 tokens/s median · 3 samples")
+    }
+
+    // spec[verify health.development.revisions] spec[verify health.sample.evidence]
+    func testBuildComparisonsRequireKnownSignalsAndTheRightUnits() {
+        typealias Comparison = LocalHealthReport.Comparison
+        XCTAssertNil(Comparison(metric: "switch_latency", signal: "unknown", unit: "median_ms",
+                                perBuild: 8, previous: 30, current: 40).note)
+        XCTAssertNil(Comparison(metric: "dispatch_failure", signal: "improved", unit: "median_ms",
+                                perBuild: 45, previous: 70, current: 1).note)
+        XCTAssertNil(Comparison(metric: "account_failure", signal: "review", unit: "failure_percent",
+                                perBuild: 50, previous: 90, current: 110).note)
+        XCTAssertNotNil(Comparison(metric: "auto_review_failure", signal: "overlap", unit: "failure_percent",
+                                   perBuild: 20, previous: 0, current: 0).note)
+    }
+}

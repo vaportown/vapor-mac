@@ -887,7 +887,69 @@ enum SnapshotRenderer {
                     }
                 }
             }),
-        ] + gridSpecs(baseNow: baseNow) + dispatchSpecs(baseNow: baseNow)
+        ] + gridSpecs(baseNow: baseNow) + dispatchSpecs(baseNow: baseNow) + healthSpecs(baseNow: baseNow)
+    }
+
+    /// Render the public controls and the draft editor from synthetic output.
+    /// No disclosure starts a CLI process during a replay.
+    private static func healthSpecs(baseNow: UInt64) -> [WindowSpec] {
+        func localStore() -> PoolStore {
+            let store = makeStore(nowSecs: baseNow, page: .pool, tasks: sampleNeedsYouTasks(nowSecs: baseNow),
+                                  mode: .local(.defaultLocal))
+            store.daemonFeatures = DaemonFeatures(version: "fixture", features: [], host: "demo")
+            return store
+        }
+
+        func handoff(_ store: PoolStore, _ model: MainWindowModel, target: LocalHealthContext.Target) -> LocalHealthHandoff {
+            guard let task = store.state.tasks.first, let scope = store.sessionHealth(task), scope.targets.contains(target) else {
+                preconditionFailure("Invalid Health session")
+            }
+            return LocalHealthComposer(store: store, model: model).handoff(scope, target: target)
+        }
+
+        func scene(_ name: String, size: NSSize, target: LocalHealthContext.Target = .mac,
+                   details: Bool = false, draft: Bool = false, occupied: Bool = false, off: Bool = false) -> WindowSpec {
+            ("health-\(name).png", size, {
+                var data = LocalHealthExample.data
+                if off {
+                    let json = String(decoding: data, as: UTF8.self)
+                    data = Data(json.replacingOccurrences(of: "\"enabled\": true", with: "\"enabled\": false").utf8)
+                }
+                guard let report = try? LocalHealthReport.read(data), report.development.enabled != off else {
+                    preconditionFailure("Invalid synthetic Health report")
+                }
+                let store = localStore()
+                if occupied { store.dispatchPrompt = "Finish another change." }
+                return AnyView(VStack(alignment: .leading, spacing: 12) {
+                    Text("Health · \(target.label)").font(VaporFont.bold(14))
+                    LocalHealthContent(report: report, target: target, details: details,
+                                       draft: .constant(draft ? report.draft(for: target) : nil),
+                                       handoff: handoff(store, MainWindowModel(defaults: nil), target: target),
+                                       changeCapture: target == .mac ? { _ in } : nil, refresh: {})
+                }
+                .padding(18).frame(width: size.width, height: size.height, alignment: .topLeading)
+                .foregroundStyle(VaporTheme.ink).background(VaporTheme.panelBg).preferredColorScheme(.dark))
+            })
+        }
+        return [
+            scene("setup", size: NSSize(width: 386, height: 255), off: true),
+            scene("session", size: NSSize(width: 352, height: 335), target: .session("s1")),
+            scene("timings", size: NSSize(width: 630, height: 735), details: true),
+            scene("draft", size: NSSize(width: 352, height: 655), target: .session("s1"), draft: true),
+            scene("occupied", size: NSSize(width: 390, height: 712), target: .session("s1"), draft: true, occupied: true),
+            ("health-composer.png", MainWindowMetrics.defaultSize, {
+                let store = localStore()
+                let target = LocalHealthContext.Target.session("s1")
+                return makeMainWindow(store: store) { model, _ in
+                    let action = handoff(store, model, target: target)
+                    guard let report = try? LocalHealthReport.read(LocalHealthExample.data),
+                          let draft = report.draft(for: target), action.open(draft),
+                          store.dispatchPrompt == draft, store.pendingDispatches.isEmpty else {
+                        preconditionFailure("Health needs an unsent draft")
+                    }
+                }
+            })
+        ]
     }
 
     static func makeRoot(

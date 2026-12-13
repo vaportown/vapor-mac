@@ -86,6 +86,10 @@ final class MainWindowKeysTests: XCTestCase {
 
     func testCommandReturnDispatchesOnlyWhenThePromptDoesNotHoldTheKeyboard() {
         XCTAssertEqual(intent(keyCode: Keys.returnKey, command: true, context: Keys.Context(pane: .newSession)), .dispatch)
+        // Editing a Health preview cannot submit a different draft in the composer.
+        for key in [Keys.returnKey, Keys.enterKey] {
+            XCTAssertNil(intent(keyCode: key, command: true, context: Keys.Context(pane: .newSession, isTyping: true)))
+        }
         XCTAssertNil(intent(
             keyCode: Keys.returnKey,
             command: true,

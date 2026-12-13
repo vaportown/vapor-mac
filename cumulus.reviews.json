@@ -44,8 +44,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "vlint 0.9.1 map and map --summary matched the 21 registered journeys, 94 source paths, and 142 steps. The 141 image references name 137 distinct images across four commands. All 13 documented walks matched their runners. The Home, menu bar, and two simulator commands pass VLINT_WALK_DIR to their output steps, including the share attachment export. This review covered commands and paths without rendering the interface. The Mission instructions match replay-home.sh on Mac and replay-ios.sh for the iPhone checkpoints.",
-    "fingerprint": "0d776b198513a95fea506eea5899ec9d49a5a953469b257f83b6b15c430df251"
+    "evidence": "vlint 0.9.1 map and map --summary list 22 journeys across four commands. All 14 documented walks select their recorded runners. I traced VLINT_WALK_DIR through replay-home.sh to --render-snapshots, through the menu runner to VAPOR_MAC_MENU_BAR_JOURNEY, and through the iOS runner to simctl and the share export. The Home runner includes the six Health steps. The map has 148 steps with 147 image references and 143 distinct images.",
+    "fingerprint": "1e5f8351dafe99e675fc2ced95900b1c0f103bbecaa3399f18f1b8ed1e4bceb3"
   },
   "mac.minimum": {
     "assessment": "supported",

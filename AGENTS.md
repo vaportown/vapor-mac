@@ -157,6 +157,7 @@ bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vapor
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk needs-you-badge
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk compose-a-prompt
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk main-window-sessions
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk inspect-local-health
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk dispatch-failure-recovery
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.1/vaportown-vlint-0.9.1.tgz vlint walk landing-pull-requests
 ```

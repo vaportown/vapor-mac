@@ -216,6 +216,20 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.health-runner": {
+      "path": "vlint.journeys.json",
+      "before": "\"run\": [\"bash\", \"scripts/replay-home.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/LocalHealthContext.swift\"",
+      "after": "\"run\": [\"bash\", \"scripts/replay-menu-bar.sh\"],\n      \"sources\": [\n        \"Sources/VaporApp/LocalHealthContext.swift\"",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.health-command": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "vlint walk inspect-local-health",
+      "after": "vlint walk inspect-local-health-replaced",
+      "expect": ["journeys.replay"]
+    },
     "replay.ios-share": {
       "path": "vlint.journeys.json",
       "before": "\"scripts/replay-ios.sh\", \"share\"",

@@ -1,0 +1,2 @@
+- Open Health in General settings or in a local session to inspect failed sends, approval delays, and time to first token. Run `vapor health development on` to start collecting measurements on this Mac.
+- Choose Optimize to edit a draft with aggregate measurements. Copy it or open it in New session, then choose Send to start the session.
