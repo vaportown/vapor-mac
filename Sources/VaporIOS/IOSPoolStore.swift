@@ -8,14 +8,6 @@ import UIKit
 import VaporMacCore
 import VaporUI
 
-enum IOSTab: String, CaseIterable, Hashable, Sendable {
-    case tasks
-    case pool
-    case hosts
-    case forum
-    case settings
-}
-
 @MainActor
 @Observable
 final class IOSPoolStore {
@@ -36,6 +28,7 @@ final class IOSPoolStore {
                 accountVisit = UUID()
             }
             if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
+            if navigation.shouldEndMission(from: oldValue, to: state) { navigation.endMission() }
             var selection = forumSelection
             selection.observe(state)
             if selection.visit != forumSelection.visit { forumSelection = selection }
@@ -51,9 +44,10 @@ final class IOSPoolStore {
     var confirmedCache: PairedDeviceCache? {
         isPreview || state.subscriptionRequired ? nil : PairedDeviceCache(mode: client.mode)
     }
+    var navigation = CompanionNavigation()
     var workspacePageHandoff: WorkspacePageHandoff?
     private var openPageTask: Task<Void, Never>?
-    var selectedTab: IOSTab = .tasks {
+    var selectedTab: CompanionTab = .tasks {
         didSet {
             if selectedTab != .tasks { sessionSelection.cancelPending() }
             if oldValue == .pool && selectedTab != .pool { accountVisit = UUID() }
@@ -89,6 +83,9 @@ final class IOSPoolStore {
             accountVisit = UUID()
             accessCheck = CompanionAccessCheck()
             forumSelection.invalidate()
+            navigation.endMission()
+            openPageTask?.cancel()
+            workspacePageHandoff = nil
             sessionSelection.reset()
             inspectedTaskIdentity = nil
             currentDraft.flush()
@@ -653,12 +650,13 @@ final class IOSPoolStore {
         guard !isPreview, isSignedIn, !state.subscriptionRequired, let link = WorkspacePageLink(url) else { return }
         openPageTask?.cancel()
         let target = client
+        let visit = accountVisit
+        let editor = navigation.mission
         openPageTask = Task { @MainActor [weak self] in
             guard let self, await target.canOpenWorkspaceLink(link, knownHosts: self.state.hosts),
-                  !Task.isCancelled, target.mode == self.client.mode, !self.state.subscriptionRequired else { return }
-            if let host = link.hostID { self.selectHost(host) }
-            self.workspacePageHandoff = WorkspacePageHandoff(link: link, mode: target.mode)
-            self.selectedTab = .forum
+                  !Task.isCancelled, self.accountVisit == visit, self.navigation.mission == editor,
+                  target.mode == self.client.mode else { return }
+            self.navigate(.page(WorkspacePageHandoff(link: link, mode: target.mode)))
         }
     }
 
@@ -667,13 +665,48 @@ final class IOSPoolStore {
         return foregroundFeedback.suppressBanner(push, state: state, now: nowSecs)
     }
 
+    /// A deliberate choice takes precedence over an older link or a push
+    /// whose session has not arrived yet.
+    func cancelPendingNavigation() {
+        openPageTask?.cancel()
+        sessionSelection.cancelPending()
+        workspacePageHandoff = nil
+    }
+
+    func beginMission() {
+        cancelPendingNavigation()
+        navigation.beginMission()
+    }
+
     func handlePushRoute(_ route: PushRoute) {
-        guard isSignedIn, !state.subscriptionRequired else { return }
-        inspectedTaskIdentity = nil
-        sessionSelection.receive(route)
-        selectedTab = route.destination == .pool ? .pool : .tasks
-        state.selectedHostId = route.hostId
-        refreshAll()
+        navigate(.push(route))
+    }
+
+    func navigate(_ destination: CompanionNavigation.Destination) {
+        openPageTask?.cancel()
+        // Settings must remain reachable when the relay is unavailable.
+        if !isSignedIn || state.subscriptionRequired {
+            guard case .tab = destination else { return }
+        }
+        guard !navigation.deferWhileEditing(destination) else { return }
+        switch destination {
+        case .tab(let tab):
+            cancelPendingNavigation()
+            if tab == .tasks && selectedTab == .tasks { inspectedTaskIdentity = nil }
+            selectedTab = tab
+        case .push(let route):
+            workspacePageHandoff = nil
+            inspectedTaskIdentity = nil
+            sessionSelection.receive(route)
+            selectedTab = route.destination == .pool ? .pool : .tasks
+            state.selectedHostId = route.hostId
+            refreshAll()
+        case .page(let page):
+            guard page.mode == client.mode else { return }
+            if let host = page.link.hostID { selectHost(host) }
+            workspacePageHandoff = page
+            selectedTab = .forum
+        }
     }
 
     func registerPushTokenIfReady() async {
@@ -771,7 +804,7 @@ final class IOSPoolStore {
     }
 
     func selectHost(_ hostId: String?) {
-        sessionSelection.cancelPending()
+        cancelPendingNavigation()
         if !SessionIdentity.same(hostId, state.selectedHostId) { inspectedTaskIdentity = nil }
         PoolReducer.selectHost(state: &state, hostId: hostId)
     }

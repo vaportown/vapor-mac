@@ -87,3 +87,52 @@ public struct CompanionSessionSelection: Sendable {
     public mutating func dismiss() { detail = nil }
     public mutating func reset() { self = Self() }
 }
+
+public enum CompanionTab: String, CaseIterable, Sendable {
+    case tasks, pool, hosts, forum, settings
+}
+
+/// A tab, a notification, and a workspace link must all leave through the
+/// current Mission editor. Only the editor knows whether it has unsaved input.
+public struct CompanionNavigation: Sendable {
+    public enum Destination: Equatable, Sendable {
+        case tab(CompanionTab)
+        case push(PushRoute)
+        case page(WorkspacePageHandoff)
+    }
+
+    public private(set) var mission: UUID?
+    public private(set) var requested: Destination?
+
+    public init() {}
+
+    public mutating func beginMission() {
+        mission = UUID()
+        requested = nil
+    }
+
+    /// A reconnect invalidates an open confirmation. A notification arriving
+    /// at the same time has yet to reach the editor.
+    public mutating func invalidateDecision() {
+        if mission != nil { mission = UUID() }
+    }
+
+    public mutating func endMission() { self = Self() }
+
+    /// Changing the implicit Forum host when a second Mac joins does not
+    /// change the Mac chosen inside the Mission workspace.
+    public func shouldEndMission(from previous: PoolState, to current: PoolState) -> Bool {
+        mission != nil && (current.subscriptionRequired || !SessionIdentity.same(previous.selectedHostId, current.selectedHostId))
+    }
+
+    public mutating func deferWhileEditing(_ destination: Destination) -> Bool {
+        guard mission != nil else { return false }
+        requested = destination
+        return true
+    }
+
+    public mutating func takeRequest() -> Destination? {
+        defer { requested = nil }
+        return requested
+    }
+}

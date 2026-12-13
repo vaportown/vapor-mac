@@ -14,8 +14,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Checked both SVGs and the README text against PanelShortcut, AppDelegate, DispatchBar, and VaporComposer. Command-Shift-V opens the panel and Command-O opens the window. Command-Return uses the displayed destination before the Rex launch. Sparkle, port 7845, and /v1/events match. At Vapor v0.7.27 (9cbb130), dispatch.rs checks room in a matching tab before reuse and defaults to four panes. The CLI can launch without Rex.",
-    "fingerprint": "b41067a6c1658899f2a27f9740db04db1ae0861f17b793b7161c535405964071"
+    "evidence": "Checked both SVGs and the README text against PanelShortcut, AppDelegate, DispatchBar, and VaporComposer. Command-Shift-V opens the panel and Command-O opens the window. Command-Return checks both the displayed destination and draft ID before the Rex launch. A stale Send action left the replacement draft intact in both layouts. Sparkle, port 7845, and /v1/events match. At Vapor v0.7.27 (9cbb130), dispatch.rs checks room in a matching tab before reuse and defaults to four panes. The CLI can launch without Rex.",
+    "fingerprint": "b64ae687c16124760681d1940e651cee0ef83898ec4b97662c9c8f30f6572cc4"
   },
   "fuel.paired": {
     "assessment": "supported",

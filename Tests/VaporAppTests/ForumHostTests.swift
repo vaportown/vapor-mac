@@ -274,6 +274,83 @@ final class ForumHostTests: XCTestCase {
         XCTAssertEqual(ForumHostProtocol.requests.filter { $0.httpMethod == "POST" }.count, 1)
     }
 
+    // spec[verify field.forum.discussions]
+    @MainActor func testWakeKeepsTheForumEditorOnTheSameMac() {
+        for mode in [RelayConnectionMode.local(.defaultLocal), .cloudRelay(baseURL: URL(string: "https://example.invalid")!, token: "fixture")] {
+            let store = PoolStore(environment: ["VAPOR_MAC_LOG_PATH": "/dev/null"],
+                                  allowConnections: false, connectionModeOverride: mode)
+            store.start()
+            let original = host("é")
+            store.state = PoolState(connection: .connected(hasInitialSnapshot: true), hosts: [original],
+                                    selectedHostId: mode.isCloudRelay ? original.hostId : nil)
+            store.selectedForumThreadId = "draft"
+            let editor = store.currentForumConnection
+            let read = store.forumRefreshID
+            XCTAssertNotNil(read)
+            for _ in 0..<2 {
+                store.retryTransport(preservingNotice: true)
+                XCTAssertEqual(store.currentForumConnection, editor)
+                XCTAssertTrue(store.state.hosts.isEmpty)
+                XCTAssertNil(store.forumConnection)
+                store.state.awaitingHosts = true
+                store.state.connection = .connected(hasInitialSnapshot: true)
+                XCTAssertEqual(store.currentForumConnection, editor)
+            }
+            PoolReducer.setHosts(state: &store.state, hosts: [original])
+            XCTAssertEqual(store.currentForumConnection, editor)
+            XCTAssertEqual(store.selectedForumThreadId, "draft")
+            // SwiftUI can see both state changes in one frame.
+            XCTAssertNotEqual(store.forumRefreshID, read)
+            store.retryTransport()
+            store.state.awaitingHosts = true
+            store.state.connection = .connected(hasInitialSnapshot: true)
+            XCTAssertEqual(store.currentForumConnection, editor)
+            PoolReducer.setHosts(state: &store.state, hosts: [host("e\u{301}")])
+            XCTAssertNotEqual(store.currentForumConnection, editor)
+            XCTAssertNil(store.selectedForumThreadId)
+        }
+    }
+
+    @MainActor func testAReconnectingForumCannotReadFromSavedMacNames() async {
+        let (store, session) = fixture()
+        defer { session.invalidateAndCancel() }
+        store.state.awaitingHosts = true
+        await store.openForum()
+        XCTAssertTrue(ForumHostProtocol.requests.isEmpty)
+        XCTAssertNil(store.forumConnection)
+        store.state.awaitingHosts = false
+        await store.openForum()
+        XCTAssertEqual(ForumHostProtocol.requests.count, 1)
+        XCTAssertEqual(store.forumReadState, .ready)
+    }
+
+    @MainActor func testLateForumReadsAndRepliesCannotCrossAHostRefresh() async throws {
+        let (store, session) = fixture()
+        defer { session.invalidateAndCancel() }
+        let refresh: @MainActor () async -> Void = {
+            store.state.awaitingHosts = true
+            store.state.awaitingHosts = false
+        }
+        let firstRead = store.forumRefreshID
+        ForumHostProtocol.beforeReply = refresh
+        await store.openForum()
+        XCTAssertNotEqual(store.forumRefreshID, firstRead)
+        XCTAssertNil(store.forumConnection)
+        XCTAssertEqual(store.forumSnapshot, ForumSnapshot())
+        await store.openForum()
+        let thread = try XCTUnwrap(store.forumSnapshot.threads.first)
+        store.state.awaitingHosts = true
+        let blocked = await store.postForumReply(thread: thread, bodyMd: "Wait")
+        XCTAssertFalse(blocked)
+        XCTAssertEqual(ForumHostProtocol.requests.count, 2)
+        store.state.awaitingHosts = false
+        ForumHostProtocol.beforeReply = refresh
+        let posted = await store.postForumReply(thread: thread, bodyMd: "Run")
+        XCTAssertFalse(posted)
+        XCTAssertNil(store.lastForumReply)
+        XCTAssertEqual(ForumHostProtocol.requests.map(\.httpMethod), ["GET", "GET", "POST"])
+    }
+
     @MainActor func testReconnectFencesAnOldRefreshAndPostWithoutLosingTheVisit() async throws {
         let (store, session) = fixture()
         defer { session.invalidateAndCancel() }

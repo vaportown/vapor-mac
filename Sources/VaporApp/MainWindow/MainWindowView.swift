@@ -559,7 +559,7 @@ struct MainWindowView: View {
                 snapshot: store.forumSnapshot,
                 selectedThreadId: $store.selectedForumThreadId,
                 filter: $store.forumFilter,
-                client: store.allowConnections ? store.client : nil,
+                client: store.allowConnections && (destination.hostId == nil || store.canRefreshForum) ? store.client : nil,
                 hostId: destination.hostId, handoff: $store.workspacePageHandoff,
                 lastReply: store.lastForumReply,
                 readState: store.forumReadState,
@@ -579,7 +579,7 @@ struct MainWindowView: View {
                     AnyView(ForumPostSessionActions(post: post, store: store, menus: overlayCoordinator))
                 }
             )
-            .task(id: store.isConnected && !store.state.subscriptionRequired) {
+            .task(id: store.forumRefreshID) {
                 guard destination == store.currentForumConnection else { return }
                 if case .failed = store.forumReadState { return }
                 await store.openForum()

@@ -8,13 +8,6 @@ import VaporML
 import VaporMacCore
 import VaporUI
 
-/// Keep tab changes in the same exit flow as Back. The parent tracks only the
-/// visit and the requested tab. The record and its edits stay inside the pane.
-struct IOSMissionVisit {
-    let id = UUID()
-    var tab: IOSTab?
-}
-
 struct IOSTasksView: View {
     let store: IOSPoolStore
     @State private var colours: (mode: RelayConnectionMode, slots: [String: Int])?
@@ -40,12 +33,12 @@ struct IOSTasksView: View {
     @State private var restoreMenu: CompanionArchivedSession?
     @State private var archiveAfterMenu: (TaskRecord, RelayConnectionMode)?
     @State private var archive: CompanionArchiveController
-    @Binding private var mission: IOSMissionVisit?
+    private var mission: UUID? { store.navigation.mission }
     @State private var missionSeed: TaskRecord?
     @State private var missionHasInput = false
     @State private var departure: MissionDeparture?
     @State private var openingInterview: UUID?
-    private enum Destination { case back, tab(IOSTab), interview(TaskRecord) }
+    private enum Destination { case back, open(CompanionNavigation.Destination), interview(TaskRecord) }
     private struct MissionDeparture {
         let visit: UUID
         let accountVisit: UUID
@@ -54,10 +47,7 @@ struct IOSTasksView: View {
     }
     private var missionScope: ForumConnection {
         ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId,
-                        online: missionsOnline, visit: store.forumSelection.visit)
-    }
-    private var missionVisit: ForumConnection {
-        store.forumSelection.scope(mode: store.client.mode)
+                        online: missionsOnline)
     }
     private var missionsOnline: Bool { store.macChoices.permitsMissions }
     @State private var showNewTaskSheet = false
@@ -79,11 +69,10 @@ struct IOSTasksView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Pool, Forum and Settings, shown beside the session list when the window is wide.
-    let otherPane: (IOSTab) -> AnyView
+    let otherPane: (CompanionTab) -> AnyView
 
-    init(store: IOSPoolStore, mission: Binding<IOSMissionVisit?>, otherPane: @escaping (IOSTab) -> AnyView = { _ in AnyView(EmptyView()) }) {
+    init(store: IOSPoolStore, otherPane: @escaping (CompanionTab) -> AnyView = { _ in AnyView(EmptyView()) }) {
         self.store = store
-        self._mission = mission
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("archive-journey", isDirectory: true)
@@ -201,6 +190,9 @@ struct IOSTasksView: View {
             if current == nil { rowMenu = nil }
         }
         .onChange(of: store.selectedTab) { _, _ in rowMenu = nil }
+        .onChange(of: mission) { _, visit in
+            if visit == nil { clearMissionEditor() }
+        }
         .coordinateSpace(name: "vaporPanel")
         .task(id: colourScope) {
             let scope = colourScope
@@ -274,7 +266,7 @@ struct IOSTasksView: View {
 
     /// What the right side shows. With nothing open the session grid fills the width.
     private enum RegularPanel: Equatable {
-        case pane(IOSTab)
+        case pane(CompanionTab)
         case newSession
         case session(String)
         case none
@@ -339,16 +331,14 @@ struct IOSTasksView: View {
                                   projects: store.state.projects, online: missionsOnline, allowFieldReads: !store.isPreview,
                                   seed: missionSeed, close: { requestDeparture(.back) }) { task in
                 requestDeparture(.interview(task))
-            }.id(missionVisit)
+            }
                 .disabled(openingInterview != nil)
         }
         .onPreferenceChange(VaporMissionHasInput.self) { missionHasInput = $0 }
-        .onChange(of: missionVisit) { _, _ in closeMission() }
         .onChange(of: missionsOnline) { _, _ in disarmMissionActions() }
-        .onChange(of: mission?.tab) { _, tab in
-            guard let tab else { return }
-            mission?.tab = nil
-            requestDeparture(.tab(tab))
+        .onChange(of: store.navigation.requested, initial: true) { _, _ in
+            guard store.navigation.requested != nil, let next = store.navigation.takeRequest() else { return }
+            requestDeparture(.open(next))
         }
         .alert("Discard unsaved edits?", isPresented: Binding(
             get: { departure != nil }, set: { if !$0 { departure = nil } }
@@ -361,20 +351,24 @@ struct IOSTasksView: View {
     private func requestDeparture(_ destination: Destination) {
         guard let mission, departure == nil else { return }
         if case .interview(let task) = destination, !store.macChoices.permitsMissionSession(task.hostId) { return }
-        let choice = MissionDeparture(visit: mission.id, accountVisit: store.accountVisit, scope: missionScope, destination: destination)
+        let choice = MissionDeparture(visit: mission, accountVisit: store.accountVisit, scope: missionScope, destination: destination)
         if missionHasInput && openingInterview == nil { departure = choice }
         else { leaveMission(choice) }
     }
 
     private func disarmMissionActions() {
         guard mission != nil else { return }
-        mission = IOSMissionVisit()
+        store.navigation.invalidateDecision()
         departure = nil
         openingInterview = nil
     }
 
     private func closeMission() {
-        mission = nil
+        store.navigation.endMission()
+        clearMissionEditor()
+    }
+
+    private func clearMissionEditor() {
         missionSeed = nil
         missionHasInput = false
         openingInterview = nil
@@ -382,13 +376,13 @@ struct IOSTasksView: View {
     }
 
     private func leaveMission(_ request: MissionDeparture) {
-        guard mission?.id == request.visit, missionScope == request.scope else { return }
+        guard mission == request.visit, missionScope == request.scope else { return }
         switch request.destination {
         case .back: closeMission()
-        case .tab(let tab):
+        case .open(let destination):
+            guard store.accountVisit == request.accountVisit else { return }
             closeMission()
-            if tab == .tasks { store.inspectedTaskIdentity = nil }
-            store.selectedTab = tab
+            store.navigate(destination)
         case .interview(let task):
             guard openingInterview == nil, store.accountVisit == request.accountVisit,
                   store.macChoices.permitsMissionSession(task.hostId) else { return }
@@ -396,7 +390,7 @@ struct IOSTasksView: View {
             Task {
                 defer { if openingInterview == request.visit { openingInterview = nil } }
                 @MainActor func current() -> Bool {
-                    !Task.isCancelled && mission?.id == request.visit && openingInterview == request.visit
+                    !Task.isCancelled && mission == request.visit && openingInterview == request.visit
                         && missionScope == request.scope && store.isSignedIn
                         && store.accountVisit == request.accountVisit && store.macChoices.permitsMissionSession(task.hostId)
                 }
@@ -425,7 +419,7 @@ struct IOSTasksView: View {
                                    projectSlot: projectSlot(task.project),
                                    archiveBusy: archive.busy,
                                    onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
-                                   onMission: { missionSeed = task; mission = IOSMissionVisit() })
+                                   onMission: { missionSeed = task; store.beginMission() })
                     .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: visibleTasks, width: Float(pane.size.width)))
             }
         }
@@ -438,6 +432,7 @@ struct IOSTasksView: View {
 
     /// Opens a session in the panel, leaving any other pane.
     private func open(_ task: TaskRecord) {
+        store.cancelPendingNavigation()
         showNewTaskSheet = false
         store.selectedTab = .tasks
         store.sessionSelection.open(task)
@@ -445,6 +440,7 @@ struct IOSTasksView: View {
     }
 
     private func startNewSession() {
+        store.cancelPendingNavigation()
         store.selectedTab = .tasks
         showNewTaskSheet = true
     }
@@ -462,13 +458,13 @@ struct IOSTasksView: View {
         return VStack(spacing: 0) {
             IOSHeader("Sessions") {
                 if hasArchive && placeholder != .archived {
-                    IOSIconButton(glyph: .archive, label: "Archived sessions") { showArchive = true }
+                    IOSIconButton(glyph: .archive, label: "Archived sessions") { store.cancelPendingNavigation(); showArchive = true }
                 }
                 if placeholder != .unpaired && placeholder != .accessRequired {
                     connectionPill.padding(.trailing, 2)
                 }
-                IOSIconButton(glyph: .sparkle, label: "Missions") { missionSeed = nil; mission = IOSMissionVisit() }
-                IOSIconButton(glyph: .history, label: "Session history") { showHistory = true }
+                IOSIconButton(glyph: .sparkle, label: "Missions") { missionSeed = nil; store.beginMission() }
+                IOSIconButton(glyph: .history, label: "Session history") { store.cancelPendingNavigation(); showHistory = true }
                 if placeholder != .emptySessions {
                     IOSIconButton(glyph: .add, label: "New session", tint: VaporTheme.accent) { startNewSession() }
                 }
@@ -506,7 +502,7 @@ struct IOSTasksView: View {
 
                 if let placeholder {
                     IOSListPlaceholder(store: store, state: placeholder, startSession: startNewSession,
-                                       openArchive: { showArchive = true })
+                                       openArchive: { store.cancelPendingNavigation(); showArchive = true })
                 } else {
                     let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: query, width: Float(width))
                     let columns = Self.gridColumns(width: width)
@@ -587,7 +583,7 @@ struct IOSTasksView: View {
     }
 
     private func openPushedTaskIfReady() {
-        guard store.sessionSelection.pending != nil, store.selectedTab == .tasks,
+        guard mission == nil, store.sessionSelection.pending != nil, store.selectedTab == .tasks,
               store.isSignedIn, !store.state.subscriptionRequired,
               let task = store.sessionSelection.requested(in: visibleTasks) else { return }
         open(task)

@@ -126,6 +126,33 @@ final class ComposerViewportTests: XCTestCase {
             try await checkSelection { store.selectedProvider = .codex }
             XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
             XCTAssertEqual(store.dispatchPrompt, "Keep this draft")
+
+            // Typing may outrun a redraw. Only changing documents retires Send.
+            let writing = try XCTUnwrap(editor.onSubmit)
+            store.dispatchPrompt += " open"
+            writing()
+            XCTAssertNil(store.notice)
+            XCTAssertTrue(store.currentDraft.replaceDocument(text: "Another prompt"))
+            VaporComposerTextView.submit(in: window)
+            XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+            store.dismissNotice()
+            await settle()
+            writing()
+            XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+            store.dismissNotice()
+            let replacement = try XCTUnwrap(editor.onSubmit)
+            replacement()
+            XCTAssertNil(store.notice)
+            let previous = try XCTUnwrap(store.currentDraft.previous(.unsent))
+            XCTAssertTrue(store.currentDraft.use(previous))
+            XCTAssertEqual(store.dispatchPrompt, "Keep this draft open")
+            replacement()
+            XCTAssertEqual(store.notice?.message, "The draft changed. Review it before sending.")
+            store.dismissNotice()
+            await settle()
+            try XCTUnwrap(editor.onSubmit)()
+            XCTAssertNil(store.notice)
+            XCTAssertTrue(store.pendingDispatches.unsettled.isEmpty)
         }
     }
 

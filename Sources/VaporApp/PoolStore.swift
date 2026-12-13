@@ -1122,6 +1122,8 @@ final class PoolStore {
         if keepingWorkspace {
             connectionGeneration &+= 1
             wakeHosts = missionHosts
+            let editor = currentForumConnection
+            if editor.hostId != nil { retireForum(keeping: editor) }
         } else {
             invalidateConnection()
         }
@@ -1157,13 +1159,13 @@ final class PoolStore {
         taskMutationGeneration &+= 1
         sessionsLoaded = false
         projectsCurrent = false
+        PoolReducer.markDisconnected(state: &state)
         state.tasks = []
         state.projects = []
         state.hosts = []
         plugins = nil
         pluginsError = nil
         PoolReducer.clearSubscriptionRequired(state: &state)
-        PoolReducer.markDisconnected(state: &state)
         notifyBadgeIfNeeded()
         start()
     }
@@ -3862,16 +3864,26 @@ final class PoolStore {
     @ObservationIgnored private var forumRead: (id: UUID, origin: ForumConnection)?
     private var forumReadFailure: (origin: ForumConnection, reason: String)?
     @ObservationIgnored private var forumWrite: ForumConnection?
-    @ObservationIgnored private(set) var forumActionVisit: UInt64 = 0
+    private(set) var forumActionVisit: UInt64 = 0
     var forumSessionConfirmation: ForumSessionConfirmation?
     var startingForumSession = false
 
+    // Keep SwiftUI's editor identity through wake. Only a fresh host list
+    // can admit a read, and only that read can authorize an answer or reply.
+    private var interruptedForum: ForumConnection?
+
     private var forumHost: String? {
+        if wakeHosts != nil, !state.hasCurrentHosts, let interruptedForum { return interruptedForum.hostId }
         let sole = state.hosts.count == 1 ? state.hosts[0].hostId : nil
         guard let host = state.selectedHostId ?? sole, !host.isEmpty,
               state.hosts.contains(where: { SessionIdentity.same($0.hostId, host) }) else { return nil }
         return host
     }
+
+    var canRefreshForum: Bool { state.uniqueHost(forumHost)?.online == true }
+    // A reconnect can finish before SwiftUI sees a disconnected frame.
+    // Restart only the read. The editor stays with its original destination.
+    var forumRefreshID: UInt64? { canRefreshForum ? forumActionVisit : nil }
 
     var currentForumConnection: ForumConnection {
         ForumConnection(mode: connectionMode, hostId: forumHost, visit: forumVisit)
@@ -3884,6 +3896,7 @@ final class PoolStore {
         guard isConnected else { return .disconnected }
         let target = currentForumConnection
         guard target.hostId != nil else { return state.hosts.isEmpty ? .disconnected : .chooseMac }
+        guard canRefreshForum else { return .disconnected }
         if forumConnection == target { return .ready }
         if let failure = forumReadFailure, failure.origin == target { return .failed(failure.reason) }
         return .loading
@@ -3891,32 +3904,38 @@ final class PoolStore {
 
     // Retire a read even if the person switches back before the next SwiftUI frame.
     private func invalidateForumIfNeeded(checkMode: Bool = false) {
-        guard let previous = forumConnection ?? forumRead?.origin ?? forumReadFailure?.origin else { return }
+        guard let previous = forumConnection ?? forumRead?.origin ?? forumReadFailure?.origin ?? interruptedForum else { return }
         if state.subscriptionRequired || !SessionIdentity.same(previous.hostId, forumHost)
             || (checkMode && previous.mode != connectionMode) {
             retireForum()
             return
         }
-        if !isConnected { forumReadFailure = nil }
         // Keep the reader and drafts across a reconnect, but retire a live gesture.
-        if !isConnected || (previous.mode.isCloudRelay && state.uniqueHost(previous.hostId)?.online != true) {
-            if !isConnected || forumConnection != nil { forumRead = nil }
-            if forumWrite != nil || startingForumSession { forumActionVisit &+= 1 }
+        if state.uniqueHost(previous.hostId)?.online != true {
+            if forumRead != nil || forumReadFailure != nil || forumWrite != nil || startingForumSession {
+                forumActionVisit &+= 1
+            }
+            forumRead = nil
+            forumReadFailure = nil
             forumSessionConfirmation = nil
         }
     }
 
-    private func retireForum() {
-        forumVisit &+= 1
+    private func retireForum(keeping editor: ForumConnection? = nil) {
+        interruptedForum = editor
+        forumActionVisit &+= 1
+        if editor == nil {
+            forumVisit &+= 1
+            selectedForumThreadId = nil
+            forumFilter = ""
+            forumWrite = nil
+        }
         forumRead = nil
         forumReadFailure = nil
-        forumWrite = nil
         forumSessionConfirmation = nil
         forumConnection = nil
         lastForumReply = nil
         forumSnapshot = ForumSnapshot()
-        selectedForumThreadId = nil
-        forumFilter = ""
     }
 
     // A refusal withdraws this reader. A transport failure can keep the last read.
@@ -3935,7 +3954,7 @@ final class PoolStore {
     }
 
     func openForum() async {
-        guard allowConnections, isConnected, !Task.isCancelled, !state.subscriptionRequired else { return }
+        guard allowConnections, canRefreshForum, !Task.isCancelled else { return }
         let origin = currentForumConnection
         guard let host = origin.hostId else { return }
         let id = UUID()
@@ -3945,6 +3964,7 @@ final class PoolStore {
         do {
             let snapshot = try await client.fetchForumSnapshot(hostId: host)
             guard !Task.isCancelled, forumRead?.id == id, currentForumConnection == origin else { return }
+            interruptedForum = nil
             forumConnection = origin
             forumSnapshot = snapshot
         } catch {
@@ -3984,9 +4004,8 @@ final class PoolStore {
     private enum ForumReceipt { case answer, reply(ForumReplyReceipt) }
 
     private func writeForum(_ failure: String, send: (VaporClient, String) async throws -> ForumReceipt) async -> Bool {
-        guard allowConnections, isConnected, !state.subscriptionRequired, !Task.isCancelled, forumWrite == nil,
-              let origin = forumConnection, origin == currentForumConnection, let host = origin.hostId,
-              !origin.mode.isCloudRelay || state.uniqueHost(host)?.online == true else { return false }
+        guard allowConnections, canRefreshForum, !Task.isCancelled, forumWrite == nil,
+              let origin = forumConnection, origin == currentForumConnection, let host = origin.hostId else { return false }
         let visit = forumActionVisit
         forumWrite = origin
         defer { if forumWrite == origin { forumWrite = nil } }
@@ -4164,11 +4183,16 @@ final class PoolStore {
 
     /// Every send of the draft: the button, Command-Return in the prompt or elsewhere in the
     /// panel, and the main window's dispatch key.
-    func sendPrompt(showing route: PromptRoute) {
+    func sendPrompt(showing route: PromptRoute, document: UUID) {
         let current = promptRoute
         guard route == current else {
             if route.model != current.model { noticeChangedModel() }
             else { noticeChangedDestination() }
+            return
+        }
+        // Opening another prompt keeps the same editor and Mac. Its Send belongs to that document.
+        guard document == currentDraft.editorState.documentID else {
+            showNotice(VaporNotice(tone: .info, message: "The draft changed. Review it before sending."))
             return
         }
         guard speechInsertion == nil, speechSend(), DispatchBar.canDispatch(self) else { return }

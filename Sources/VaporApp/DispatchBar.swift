@@ -428,7 +428,8 @@ struct DispatchBar: View {
     /// Command-Return or the send button. While listening, the spoken text goes in first.
     private var submitDispatch: () -> Void {
         let displayed = route
-        return { [weak store] in store?.sendPrompt(showing: displayed) }
+        let document = store.currentDraft.editorState.documentID
+        return { [weak store] in store?.sendPrompt(showing: displayed, document: document) }
     }
 
     private var composerSpeech: ComposerSpeech {
