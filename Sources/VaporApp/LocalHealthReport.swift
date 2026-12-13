@@ -83,6 +83,15 @@ struct LocalHealthReport: Decodable {
         let autoReviewMs, queueMs, lookupMs, judgeMs, verdictDeliveryMs: Distribution?
         let verdictToWriteMs, requestToWriteMs, acceptanceMs, withdrawnMs: Distribution?
 
+        // Both the live rate and the matched builds count automatic approvals and Auto handoffs.
+        var autoHandoffs: Fraction? {
+            guard let share = intervention, share.denominator == autonomy.denominator,
+                  share.denominator <= auto, share.numerator <= share.denominator,
+                  share.numerator <= reachedPerson,
+                  share.denominator - share.numerator == autonomy.numerator else { return nil }
+            return share
+        }
+
         // Only these labels, never an arbitrary key from the CLI, may enter a draft.
         var reasons: [String] {
             guard let causes else { return [] }
@@ -122,10 +131,7 @@ struct LocalHealthReport: Decodable {
 
             // The denominator is approved automatically + reached a person in Auto.
             // Review, Off, and outstanding requests do not belong in the fraction.
-            if let share = a.intervention, let count = share.evidence, let percent = share.percentage,
-               share.denominator == a.autonomy.denominator, share.denominator <= a.auto,
-               share.numerator <= a.reachedPerson,
-               share.denominator - share.numerator == a.autonomy.numerator {
+            if let share = a.autoHandoffs, let count = share.evidence, let percent = share.percentage {
                 handoffs = Row("Handed to you in Auto", "\(count) · \(percent)")
             } else { handoffs = nil }
 
@@ -335,7 +341,9 @@ struct LocalHealthReport: Decodable {
         }
     }
 
+    // spec[impl health.development.revisions] spec[impl health.review.outcomes]
     struct Comparison: Decodable {
+        static let handoffMetric = "auto_review_intervention"
         let metric, signal, unit: String
         let perBuild: UInt64
         let previous, current: Double
@@ -346,18 +354,25 @@ struct LocalHealthReport: Decodable {
                 "account_latency": "Verified sign-in change", "account_failure": "Sign-in change failures",
                 "dispatch_admission": "Dispatch admission", "dispatch_wrapper": "Wrapper attachment",
                 "dispatch_failure": "Dispatch failures", "auto_review_failure": "Automatic review errors",
-                "auto_review_latency": "Approved in Auto"
+                "auto_review_latency": "Approved in Auto", Self.handoffMetric: "Handed to you in Auto"
             ]
-            let failure = metric.hasSuffix("_failure")
+            let handoffs = metric == Self.handoffMetric
+            let percentage = handoffs || metric.hasSuffix("_failure")
+            let rateUnit = handoffs ? "intervention_percent" : "failure_percent"
             guard let title = names[metric], perBuild > 0,
-                  unit == (failure ? "failure_percent" : "median_ms"),
+                  unit == (percentage ? rateUnit : "median_ms"),
                   previous.isFinite, current.isFinite, previous >= 0, current >= 0,
-                  !failure || (previous <= 100 && current <= 100) else { return nil }
+                  !percentage || (previous <= 100 && current <= 100) else { return nil }
+            if handoffs {
+                guard (signal == "too_few") == (perBuild < 20),
+                      signal != "improved" || current < previous,
+                      signal != "review" || current > previous else { return nil }
+            }
             let sample = "\(perBuild) per build"
             if signal == "too_few" { return Row(title, "Too few samples · \(sample)") }
             guard perBuild >= 20,
                   let meaning = ["review": "Review", "improved": "Improved", "overlap": "Ranges overlap"][signal] else { return nil }
-            let suffix = failure ? "%" : " ms median"
+            let suffix = percentage ? "%" : " ms median"
             let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...2))
             return Row(title, "\(meaning) · \(previous.formatted(format))\(suffix) to \(current.formatted(format))\(suffix) · \(sample)")
         }
@@ -373,8 +388,16 @@ struct LocalHealthReport: Decodable {
         let comparisons: [Comparison]
 
         var comparisonNotes: [Row] {
-            guard previous != nil else { return [] }
-            return comparisons.compactMap(\.note)
+            guard let previous else { return [] }
+            return comparisons.compactMap { comparison in
+                if comparison.metric == Comparison.handoffMetric {
+                    guard let share = current.approvals.autoHandoffs,
+                          current.approvals.auto <= current.observations,
+                          comparison.perBuild <= share.denominator,
+                          comparison.perBuild <= previous.observations else { return nil }
+                }
+                return comparison.note
+            }
         }
     }
 
