@@ -5,7 +5,7 @@ import SwiftUI
 import VaporMacCore
 
 public enum VaporSurfaceTab: String, CaseIterable {
-    case sessions, pool, forum, settings
+    case sessions, pool, forum, apps, settings
 
     public var title: String { rawValue.capitalized }
 
@@ -14,6 +14,7 @@ public enum VaporSurfaceTab: String, CaseIterable {
         case .sessions: .terminal
         case .pool: .pulse
         case .forum: .forum
+        case .apps: .apps
         case .settings: .gear
         }
     }
@@ -40,7 +41,7 @@ public enum VaporSurfaceTab: String, CaseIterable {
             Badge(sessions, sessions == 1 ? "1 active session" : "\(sessions) active sessions")
         case .forum where questions > 0:
             Badge(questions, questions == 1 ? "1 unanswered question" : "\(questions) unanswered questions", attention: true)
-        case .pool, .settings, .forum:
+        case .pool, .settings, .forum, .apps:
             Badge(0, "")
         }
     }
@@ -81,17 +82,7 @@ public struct VaporSurfaceTabBar: View {
         let badge = tab.badge(sessions: sessions, needsYou: needsYou, questions: questions)
         let isSelected = selected == tab
         return Button { select(tab) } label: {
-            HStack(spacing: 5) {
-                if badge.text == nil {
-                    VaporGlyphIcon(glyph: tab.glyph, size: 12.5)
-                        .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
-                        .accessibilityHidden(true)
-                }
-                Text(tab.title)
-                    .font(VaporFont.regular(11))
-                    .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
-                    .lineLimit(1)
-                    .layoutPriority(1)
+            VStack(spacing: 1) {
                 if let text = badge.text {
                     Text(text)
                         .font(VaporFont.regular(9.5))
@@ -102,10 +93,19 @@ public struct VaporSurfaceTabBar: View {
                         .background(
                             Capsule().fill(badge.attention ? VaporTheme.warn : VaporTheme.fieldBg)
                         )
+                } else {
+                    VaporGlyphIcon(glyph: tab.glyph, size: 12.5)
+                        .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
+                        .accessibilityHidden(true)
                 }
+                Text(tab.title)
+                    .font(VaporFont.regular(11))
+                    .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
+                    .lineLimit(1)
+                    .layoutPriority(1)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 28)
+            .frame(height: 34)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(isSelected ? VaporTheme.tabActiveBg : Color.clear)

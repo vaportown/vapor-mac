@@ -65,6 +65,8 @@ private struct IOSOwnerWindow: View {
     let pushDelegate: PushNotificationDelegate
     let openReviewedSessions: () -> Void
     @State private var publicWorkflow: String?
+    @State private var localApps = NativeAppsModel()
+    @State private var showLocalApps = false
     @Environment(\.scenePhase) private var scenePhase
 
     private var acceptsInput: Bool {
@@ -83,7 +85,7 @@ private struct IOSOwnerWindow: View {
             if store.updateRequired {
                 IOSUpdateRequiredView()
             } else if !store.isSignedIn {
-                OnboardingSignInView(store: store)
+                unsignedPage
             } else {
                 mainTabView
             }
@@ -121,6 +123,7 @@ private struct IOSOwnerWindow: View {
             if store.isSignedIn && !store.isPreview { pushDelegate.requestAuthorizationAndRegister() }
         }
         .onChange(of: store.isSignedIn) { _, signedIn in
+            showLocalApps = false
             if signedIn && !store.isPreview { pushDelegate.requestAuthorizationAndRegister() }
         }
         .task {
@@ -148,19 +151,43 @@ private struct IOSOwnerWindow: View {
         }
     }
 
+    @ViewBuilder private var unsignedPage: some View {
+        #if DEBUG
+        if store.isPreview {
+            if showLocalApps || IOSPreviewScenario.current == .appsEmpty {
+                IOSAppsPreview(store: store, close: { showLocalApps = false })
+            } else {
+                OnboardingSignInView(store: store) { showLocalApps = true }
+            }
+        } else { localStart }
+        #else
+        localStart
+        #endif
+    }
+
+    @ViewBuilder private var localStart: some View {
+        if showLocalApps {
+            NativeAppsPage(model: localApps) { showLocalApps = false }
+        } else {
+            OnboardingSignInView(store: store) { showLocalApps = true }
+        }
+    }
+
     private var mainTabView: some View {
         let selected: VaporSurfaceTab = switch store.selectedTab {
         case .tasks: .sessions
         case .pool: .pool
         case .forum: .forum
+        case .apps: .apps
         case .settings, .hosts: .settings
         }
         return VStack(spacing: 0) {
             GeometryReader { geometry in
                 // Wide (iPad, a wide window): the Mac window's layout, the session list with
-                // Pool, Forum or Settings beside it. Narrow: one tab at a time.
-                if store.navigation.mission != nil || store.selectedTab == .tasks ||
-                    VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(geometry.size.width)) == .regular {
+                // another pane beside it. Narrow: one tab at a time.
+                let wide = VaporAppCoreBridge.shared.viewportClass(widthPoints: Double(geometry.size.width)) == .regular
+                if store.navigation.mission != nil ||
+                    store.selectedTab.showsSessionList(wide: wide, hasHosts: !store.state.hosts.isEmpty) {
                     tasksView
                 } else {
                     pane(store.selectedTab)
@@ -172,6 +199,7 @@ private struct IOSOwnerWindow: View {
                 case .sessions: .tasks
                 case .pool: .pool
                 case .forum: .forum
+                case .apps: .apps
                 case .settings: .settings
                 }
                 store.navigate(.tab(destination))
@@ -199,6 +227,13 @@ private struct IOSOwnerWindow: View {
         case .pool: IOSPoolView(store: store)
         case .hosts: IOSHostsView(store: store)
         case .forum: IOSForumPage(store: store).id(store.forumSelection.visit)
+        case .apps:
+            #if DEBUG
+            if store.isPreview { IOSAppsPreview(store: store) }
+            else { NativeAppsPage(model: localApps) }
+            #else
+            NativeAppsPage(model: localApps)
+            #endif
         case .settings:
             IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister, openReviewedSessions: openReviewedSessions)
         }

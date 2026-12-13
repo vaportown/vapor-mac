@@ -171,6 +171,7 @@ final class MainWindowDriver {
         case .newSession: "newSession"
         case .pool: "pool"
         case .forum: "forum"
+        case .apps: "apps"
         case .settings: "settings:\(model.settingsSection.rawValue)"
         }
         var entry: [String: Any] = [:]

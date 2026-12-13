@@ -965,6 +965,74 @@
         "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },
+    "native-apps": {
+      "title": "Edit an app and review what a friend can reuse",
+      "start": "A hidden Mac window opens Apps with a temporary library. The replay presses controls in the window and stops before exporting a file.",
+      "steps": [
+        {
+          "action": "Open Apps at the minimum window size.",
+          "expect": "New app and Open app fit side by side. The empty library explains where items stay.",
+          "image": "apps-empty.png"
+        },
+        {
+          "action": "Create Reading list, add two books, reload the library, and open its row in the wider window.",
+          "expect": "The books appear under Next and Read with their notes. Add item, Edit app, and Share are visible.",
+          "image": "apps-items.png"
+        },
+        {
+          "action": "Press Edit app in the compact window.",
+          "expect": "Reading list uses Book as its item name. By tag is selected.",
+          "image": "apps-design.png"
+        },
+        {
+          "action": "Go back and press Share.",
+          "expect": "The review shows the design, version, and reuse terms. The books and their notes stay out of the review. Share app awaits confirmation.",
+          "image": "apps-share.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-home.sh"],
+      "sources": [
+        "Sources/VaporApp/SnapshotRenderer+Apps.swift",
+        "Sources/VaporUI/AppsJourney.swift",
+        "Sources/VaporUI/NativeAppsPage.swift",
+        "Sources/VaporUI/NativeAppEditors.swift",
+        "Tests/VaporAppTests/AppsJourneyTests.swift"
+      ]
+    },
+    "ios-native-apps": {
+      "title": "Use Apps on iOS without a paired computer",
+      "start": "The simulator opens Apps before sign-in, then shows the Apps tab after a simulated sign-in. Each screen uses a fresh library with no paired computer, harnesses, or sessions.",
+      "steps": [
+        {
+          "action": "Open Apps before signing in.",
+          "expect": "The empty library offers New app and Open app. Back appears beside the Apps heading.",
+          "image": "ios-apps-empty.png"
+        },
+        {
+          "action": "View Reading list after reopening the saved books.",
+          "expect": "Night trains appears under Next. Inside a tide pool appears under Read.",
+          "image": "ios-apps-items.png"
+        },
+        {
+          "action": "Show the design editor for Reading list.",
+          "expect": "The name, item name, and layout choices fit the phone. By tag is selected.",
+          "image": "ios-apps-design.png"
+        },
+        {
+          "action": "Preview the design for sharing.",
+          "expect": "The review identifies the design and explains that items stay on the phone. Share app and Details fit on one row.",
+          "image": "ios-apps-share.png"
+        }
+      ],
+      "run": ["bash", "scripts/replay-ios.sh"],
+      "sources": [
+        "Sources/VaporIOS/IOSPreview.swift",
+        "Sources/VaporIOS/VaporIOSApp.swift",
+        "Sources/VaporUI/AppsJourney.swift",
+        "Sources/VaporUI/NativeAppsPage.swift",
+        "Sources/VaporUI/NativeAppEditors.swift"
+      ]
+    },
     "ios-share-to-prompt": {
       "title": "Share a web link into an existing prompt",
       "start": "A fresh iPhone simulator opens the real composer with an isolated pairing and an unsent draft.",
@@ -1009,7 +1077,7 @@
       "steps": [
         {
           "action": "Open the companion before signing in.",
-          "expect": "The screen explains how to set up Vapor on a Mac first. The sign-in button and the reminder to use the same sign-in fit above the bottom edge.",
+          "expect": "Open Apps is available before sign-in. The setup note for sessions, sign-in button, and reminder to use the same sign-in fit above the bottom edge.",
           "image": "01-ios-onboarding.png"
         },
         {

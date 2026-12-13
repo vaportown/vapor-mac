@@ -129,7 +129,8 @@ extension SnapshotRenderer {
         NSError(domain: "VaporSnapshotRenderer", code: 4, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
-    private static func element(in host: NSView, id: String? = nil, text: String? = nil, inScroll: Bool = false) throws -> AnyObject {
+    static func element(in host: NSView, id: String? = nil, text: String? = nil, inScroll: Bool = false,
+                        enabled: Bool = false) throws -> AnyObject {
         guard let window = host.window, !window.isVisible else { throw failure("Expected an offscreen window") }
         @MainActor func insideScroll(_ frame: NSRect, in view: NSView) -> Bool {
             if let scroll = view as? NSScrollView {
@@ -151,6 +152,7 @@ extension SnapshotRenderer {
                     item.responds(to: key) ? item.perform(key)?.takeUnretainedValue() as? String : nil
                 }
                 if id == nil || value(#selector(NSView.accessibilityIdentifier)) == id,
+                   !enabled || node.isAccessibilityEnabled?() == true,
                    text == nil || value(#selector(NSView.accessibilityLabel)) == text || value(#selector(NSView.accessibilityValue)) == text,
                    let frame = node.accessibilityFrame?(), !frame.isEmpty,
                    id?.hasPrefix("vapor.prompt.") != true || (frame.width >= 28 && frame.height >= 28),

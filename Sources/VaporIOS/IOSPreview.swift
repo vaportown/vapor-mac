@@ -3,6 +3,7 @@
 
 #if DEBUG
 import Foundation
+import SwiftUI
 import UIKit
 import VaporMacCore
 import VaporUI
@@ -14,6 +15,10 @@ enum IOSPreviewScenario: String, CaseIterable {
     case offlineMac = "offline-mac"
     case emptySessions = "empty-sessions"
     case emptyPool = "empty-pool"
+    case appsEmpty = "apps-empty"
+    case appsItems = "apps-items"
+    case appsDesign = "apps-design"
+    case appsShare = "apps-share"
     case sessionRowActions = "session-row-actions"
     case sessionArchive = "session-archive"
     case missionDetail = "mission-detail"
@@ -63,6 +68,50 @@ enum IOSPreviewScenario: String, CaseIterable {
     }
 }
 
+/// Both entry points use the shipping Apps view and a disposable library.
+struct IOSAppsPreview: View {
+    let store: IOSPoolStore
+    let close: (() -> Void)?
+    @State private var journey: AppsJourney?
+
+    init(store: IOSPoolStore, close: (() -> Void)? = nil) {
+        self.store = store
+        self.close = close
+    }
+
+    var body: some View {
+        if let journey {
+            NativeAppsPage(model: journey.model, close: close)
+                .task {
+                    guard let scenario = IOSPreviewScenario.current,
+                          let scene = AppsJourney.Scene(rawValue: scenario.rawValue) else { return }
+                    // Let the tab finish its first layout before the runner captures the phone.
+                    try? await Task.sleep(for: .milliseconds(400))
+                    guard !Task.isCancelled else { return }
+                    let correctEntry = (scene == .empty) == (close != nil)
+                    IOSPreview.writeCheckpoint(store, appsReady: correctEntry && journey.matches(scene))
+                }
+        } else {
+            Color.clear.task {
+                do {
+                    guard let scenario = IOSPreviewScenario.current else { return }
+                    let scene = AppsJourney.Scene(rawValue: scenario.rawValue) ?? .empty
+                    let preview = try AppsJourney()
+                    await preview.prepare(scene)
+                    try preview.close()
+                    guard preview.matches(scene) else {
+                        IOSPreview.writeCheckpoint(store, appsReady: false)
+                        return
+                    }
+                    journey = preview
+                } catch {
+                    IOSPreview.writeCheckpoint(store, appsReady: false)
+                }
+            }
+        }
+    }
+}
+
 /// Real-view visual fixtures. Release builds do not contain this launcher or its fixture data.
 @MainActor
 enum IOSPreview {
@@ -83,6 +132,7 @@ enum IOSPreview {
 
     static func configure(_ store: IOSPoolStore, scenario: IOSPreviewScenario) {
         store.nowSecs = now
+        if scenario == .appsEmpty { return }
         guard scenario != .onboarding && scenario != .deviceApproval else {
             if scenario == .deviceApproval {
                 store.isSigningIn = true
@@ -108,6 +158,9 @@ enum IOSPreview {
         case .emptyPool:
             store.state.accounts = []
             store.navigate(.tab(.pool))
+        case .appsItems, .appsDesign, .appsShare:
+            store.state = PoolState(connection: .connected(hasInitialSnapshot: true))
+            store.navigate(.tab(.apps))
         case .sessionDetail:
             store.handlePushRoute(PushRoute(hostId: "studio", taskId: "studio-review"))
         case .terminalDetail:
@@ -181,7 +234,8 @@ enum IOSPreview {
         await job?.value
     }
 
-    static func writeCheckpoint(_ store: IOSPoolStore, voiceComposerReady: Bool? = nil, forumReady: Bool? = nil, missionReady: Bool? = nil) {
+    static func writeCheckpoint(_ store: IOSPoolStore, voiceComposerReady: Bool? = nil, forumReady: Bool? = nil,
+                                missionReady: Bool? = nil, appsReady: Bool? = nil) {
         guard let scenario = IOSPreviewScenario.current else { return }
         let valid: Bool
         switch scenario {
@@ -197,6 +251,11 @@ enum IOSPreview {
         case .emptyPool:
             valid = store.state.filteredAccounts.isEmpty && store.selectedTab == .pool
                 && CompanionListPlaceholder(state: store.state, list: .pool) == .emptyPool
+        case .appsEmpty, .appsItems, .appsDesign, .appsShare:
+            guard let appsReady else { return }
+            let entry = scenario == .appsEmpty ? !store.isSignedIn : store.isSignedIn && store.selectedTab == .apps
+            valid = appsReady && entry && store.state.hosts.isEmpty
+                && store.state.accounts.isEmpty && store.state.tasks.isEmpty
         case .missionDetail, .missionRecovery, .missionPoolUpdate, .missionAnswerReceived, .missionPassFuel, .missionBrief:
             guard let missionReady else { return }
             valid = missionReady && store.selectedTab == .tasks && store.state.selectedHostId == "studio"

@@ -127,6 +127,10 @@ struct MainSidebarView: View {
                 if showsComposer {
                     Button("Missions") { model.request(.missions, store: store) }
                         .accessibilityIdentifier("vapor.main.missions")
+                    if !isCompact {
+                        Button("Apps") { model.request(.pane(.apps), store: store) }
+                            .accessibilityIdentifier("vapor.main.apps")
+                    }
                 } else {
                     Button("New session") { model.request(.pane(.newSession), store: store) }
                         .accessibilityIdentifier("vapor.main.new")
@@ -325,6 +329,9 @@ struct MainSidebarView: View {
         var items = [
             VaporMenuItem(id: "questions", title: "Forum", detail: VaporShortcut.forum.symbols, glyph: .forum,
                           accessibilityId: "vapor.main.forum") { model.request(.pane(.forum), store: store) },
+            VaporMenuItem(id: "apps", title: "Apps", glyph: .apps, accessibilityId: "vapor.workspace.apps") {
+                model.request(.pane(.apps), store: store)
+            },
             VaporMenuItem(id: "history", title: "Session history", glyph: .history) { model.request(.history, store: store) },
             VaporMenuItem(id: "archive", title: model.showsArchive ? "Back to sessions" : "Archived",
                           detail: VaporShortcut.showArchived.symbols, glyph: .archive, accessibilityId: "vapor.grid.archive") {

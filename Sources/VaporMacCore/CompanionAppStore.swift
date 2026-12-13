@@ -266,7 +266,7 @@ public enum CompanionStorePolicy {
     /// Shown when the signed-in account has no Cloud Relay.
     public static let noAccessMessage = "This vapor.town account doesn't include Cloud Relay."
     /// Shown under the sign-in button. It names no plan, price, or place to buy.
-    public static let signInFooter = "Use the vapor.town account you signed in with on your Mac."
+    public static let signInFooter = "Use the same vapor.town account on both devices."
 
     /// The empty state before any Mac is connected: the companion needs Vapor on a Mac.
     public static let noMacsTitle = "No Macs connected yet"

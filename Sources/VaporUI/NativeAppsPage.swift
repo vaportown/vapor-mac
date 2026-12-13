@@ -1,0 +1,337 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import SwiftUI
+import VaporMacCore
+
+// spec[impl app.native.local]
+public struct NativeAppsPage: View {
+    @Bindable var model: NativeAppsModel
+    private let close: (() -> Void)?
+    @State private var scroll = 0
+    @State private var visible = 60
+    @FocusState var focus: Input?
+    enum Input { case name, title }
+
+    public init(model: NativeAppsModel, close: (() -> Void)? = nil) {
+        self.model = model
+        self.close = close
+    }
+
+    public var body: some View {
+        GeometryReader { size in
+            let margin: VaporPageMargin = size.size.width < 420 ? .compact : .regular
+            VStack(spacing: 0) {
+                if model.conflict == nil {
+                    bar.vaporPageMargin(margin)
+                } else {
+                    Text("Review changes").font(VaporFont.bold(16))
+                        .accessibilityAddTraits(.isHeader)
+                        .frame(maxWidth: .infinity, minHeight: 50, alignment: .leading)
+                        .vaporPageMargin(margin)
+                }
+                VaporHairline(subtle: true)
+                if let problem = model.error {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(verbatim: problem).foregroundStyle(VaporTheme.err)
+                            .accessibilityIdentifier("vapor.apps.error")
+                        Button("Reload apps") { Task { await model.reload() } }
+                            .buttonStyle(VaporActionButtonStyle(compact: true))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .vaporPageMargin(margin).padding(.vertical, 10)
+                }
+                VaporSmoothScrollView(scrollToTopTrigger: scroll) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        if let conflict = model.conflict { compare(conflict) } else { content }
+                    }
+                    .frame(maxWidth: 620, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .vaporPageMargin(margin)
+                    .padding(.vertical, 18)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .disabled(model.busy)
+            #if os(iOS)
+            .vaporBackSwipe(width: size.size.width, perform: goBack)
+            .accessibilityAction(.escape, goBack)
+            #endif
+        }
+        .background(VaporTheme.panelBg)
+        .foregroundStyle(VaporTheme.ink)
+        .font(VaporFont.regular(14))
+        .privacySensitive()
+        .task { await model.load() }
+        .modifier(NativeAppFiles(model: model))
+        .onChange(of: model.page) { _, page in
+            visible = 60
+            scroll &+= 1
+            focus = page == .create ? .name : page == .item && model.editingID == nil ? .title : nil
+        }
+        .onChange(of: model.search) { visible = 60 }
+        .onChange(of: model.conflict) { _, _ in
+            focus = nil
+            scroll &+= 1
+        }
+    }
+
+    private var title: String {
+        switch model.page {
+        case .library: "Apps"
+        case .create: "New app"
+        case .app: model.app?.view.name ?? "App"
+        case .item: model.editingID == nil ? "Add item" : "Edit item"
+        case .design: "Edit app"
+        case .source: "Edit source"
+        case .history: "History"
+        case .choices: "Suggest edits"
+        case .review:
+            switch model.review?.kind {
+            case .add: "Open app"
+            case .update: "Update app"
+            case .proposal: "Suggested edits"
+            case .suggest: "Suggest edits"
+            case .share, nil: "Share"
+            }
+        case .deleteApp: "Delete app"
+        case .deleteItem: "Delete item"
+        }
+    }
+
+    private func goBack() {
+        guard !model.busy else { return }
+        if model.page == .library { close?() } else { model.back() }
+    }
+
+    private var bar: some View {
+        HStack(spacing: 10) {
+            if model.page != .library || close != nil {
+                Button(action: goBack) {
+                    VaporGlyphIcon(glyph: .chevronLeft, size: 14)
+                        .frame(width: hitSize, height: hitSize).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier("vapor.apps.back")
+            }
+            Text(verbatim: title).font(VaporFont.bold(16))
+                .lineLimit(2).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 4)
+            if model.busy {
+                Text("Working…").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
+            } else if model.page == .library {
+                Button { Task { await model.reload() } } label: {
+                    VaporGlyphIcon(glyph: .refresh, size: 14)
+                        .frame(width: hitSize, height: hitSize).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityLabel("Reload apps")
+            } else if model.page == .app {
+                Button("Share") { Task { await model.previewShare() } }
+                    .buttonStyle(VaporActionButtonStyle())
+                    .accessibilityIdentifier("vapor.apps.share")
+            } else if model.page == .item, let app = model.app {
+                Button("Save", action: { saveItem(app) })
+                    .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                    .disabled(model.values.trimmed.title.isEmpty)
+                    .accessibilityIdentifier("vapor.apps.item.save")
+            } else if model.page == .design || model.page == .source {
+                Button("Save") { Task { await model.saveDesign() } }
+                    .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                    .accessibilityIdentifier("vapor.apps.design.save")
+            }
+        }
+        .frame(minHeight: 50)
+    }
+
+    private var hitSize: CGFloat {
+        #if os(iOS)
+        44
+        #else
+        32
+        #endif
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.page {
+        case .library:
+            if let snapshot = model.snapshot { library(snapshot.apps) }
+        case .create:
+            labeled("App name") {
+                TextField("Name", text: $model.name)
+                    .focused($focus, equals: .name)
+                    .onSubmit(create)
+                    .accessibilityIdentifier("vapor.apps.name")
+            }
+            Button("Create app", action: create)
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                .disabled(trimmedName.isEmpty)
+                .accessibilityIdentifier("vapor.apps.create")
+        case .review:
+            if let info = model.review { review(info) }
+        default:
+            if let app = model.app { appContent(app) }
+        }
+    }
+
+    @ViewBuilder private func appContent(_ app: NativeApp) -> some View {
+        switch model.page {
+        case .app: items(app)
+        case .item: itemEditor(app)
+        case .design: designEditor(app)
+        case .source: sourceEditor
+        case .history: history(app)
+        case .choices:
+            caption("Choose the changes to send to the publisher. Your items stay here.")
+            choices(app.edits, design: app.view, conflicts: [])
+            Button("Review") { Task { await model.previewShare(suggest: true) } }
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                .disabled(model.selected.isEmpty)
+        case .deleteApp, .deleteItem:
+            deletion(app)
+        case .library, .create, .review: EmptyView()
+        }
+    }
+
+    private var trimmedName: String { model.name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func create() {
+        let name = trimmedName
+        if !name.isEmpty { Task { await model.apply(.create(name: name)) } }
+    }
+
+    @ViewBuilder private func library(_ apps: [NativeApp]) -> some View {
+        HStack(spacing: 10) {
+            Button("New app", action: model.newApp)
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                .accessibilityIdentifier("vapor.apps.new")
+            Button("Open app") { model.choosingFile = true }
+                .buttonStyle(VaporActionButtonStyle())
+                .accessibilityIdentifier("vapor.apps.open")
+        }
+        if apps.isEmpty {
+            caption("Name an app or open a file from a friend. Your items stay on this device.")
+        }
+        VStack(spacing: 0) {
+            ForEach(apps) { app in
+                Button { model.show(app.id) } label: {
+                    HStack(spacing: 12) {
+                        VaporGlyphIcon(glyph: .apps, size: 17).foregroundStyle(VaporTheme.inkMuted)
+                        Text(verbatim: app.view.name).font(VaporFont.bold(14)).multilineTextAlignment(.leading)
+                        Spacer()
+                        caption(String(app.items.count))
+                        VaporGlyphIcon(glyph: .chevronRight, size: 12).foregroundStyle(VaporTheme.inkMuted)
+                    }.padding(.vertical, 15).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("vapor.apps.row")
+                VaporHairline(subtle: true)
+            }
+        }
+    }
+
+    @ViewBuilder private func items(_ app: NativeApp) -> some View {
+        HStack(spacing: 10) {
+            Button("Add item") { model.editItem() }
+                .buttonStyle(VaporActionButtonStyle(variant: .inverted))
+                .accessibilityIdentifier("vapor.apps.add")
+            Button("Edit app", action: model.editDesign)
+                .buttonStyle(VaporActionButtonStyle())
+                .accessibilityIdentifier("vapor.apps.edit")
+        }
+        if !app.edits.isEmpty {
+            Button("Suggest edits", action: model.chooseChanges).buttonStyle(VaporActionButtonStyle())
+        }
+        if app.items.isEmpty {
+            caption("Add your first item. Only you can see it here.")
+        } else {
+            if app.items.count >= 8 || !model.search.isEmpty {
+                TextField("Find an item", text: $model.search).textFieldStyle(.plain)
+                    .padding(10).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
+            }
+            let groups = app.groups(matching: model.search)
+            let total = groups.reduce(0) { $0 + $1.items.count }
+            if total == 0 { caption("No matching items.") }
+            ForEach(Self.prefix(groups, count: visible)) { group in
+                if !group.title.isEmpty { Text(verbatim: group.title).font(VaporFont.bold(14)) }
+                if app.view.layout == .cards {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 205), spacing: 10, alignment: .topLeading)], alignment: .leading, spacing: 10) {
+                        ForEach(group.items) { item in
+                            row(item, in: app).padding(12)
+                                .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                    }
+                } else {
+                    VStack(spacing: 0) {
+                        ForEach(group.items) { item in
+                            row(item, in: app).padding(.vertical, 12)
+                            VaporHairline(subtle: true)
+                        }
+                    }
+                }
+            }
+            if total > visible {
+                Button("Show more") { visible += 60 }.buttonStyle(VaporActionButtonStyle())
+            }
+        }
+    }
+
+    private struct Rows: Identifiable {
+        let id: String
+        let title: String
+        let items: ArraySlice<NativeAppItem>
+    }
+
+    private static func prefix(_ groups: [NativeApp.Group], count: Int) -> [Rows] {
+        var remaining = count
+        var result: [Rows] = []
+        for group in groups where remaining > 0 {
+            let rows = group.items.prefix(remaining)
+            result.append(Rows(id: group.id, title: group.title, items: rows))
+            remaining -= rows.count
+        }
+        return result
+    }
+
+    private func row(_ item: NativeAppItem, in app: NativeApp) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Button { model.editItem(item) } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(verbatim: item.values.title).font(VaporFont.bold(14))
+                    ForEach(app.view.fields, id: \.self) { field in
+                        let value = item.values[field]
+                        if !value.isEmpty && field != app.view.layout.group {
+                            caption(value).lineLimit(4)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .multilineTextAlignment(.leading).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Button {
+                Task { await model.apply(.favorite(app: app.id, id: item.id, favorite: !item.favorite)) }
+            } label: {
+                VaporGlyphIcon(glyph: .pin, size: 15)
+                    .foregroundStyle(item.favorite ? VaporTheme.accent : VaporTheme.inkMuted)
+                    .frame(width: hitSize, height: hitSize).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(item.favorite ? "Remove favorite" : "Favorite")
+        }
+    }
+
+    func caption(_ text: String) -> some View {
+        Text(verbatim: text).font(VaporFont.regular(13))
+            .foregroundStyle(VaporTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
+    }
+
+    func labeled<Control: View>(_ label: String, @ViewBuilder input: () -> Control) -> some View {
+        VStack(alignment: .leading, spacing: 7) {
+            caption(label)
+            input().textFieldStyle(.plain).padding(11)
+                .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityLabel(Text(verbatim: label))
+        }
+    }
+}
