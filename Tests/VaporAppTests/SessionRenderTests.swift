@@ -101,6 +101,32 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertTrue(model.layout(store).isEmpty)
     }
 
+    func testGridDropsPrivateRowsWhenTheMacChangesOrTheListIsCleared() throws {
+        let now: UInt64 = 1_799_222_400
+        let model = MainWindowModel(defaults: nil)
+        let hosts = ["café", "cafe\u{301}"]
+        let rows = hosts.map { host in
+            TaskRecord(id: "shared", prompt: host, title: "", provider: .codex, cwd: "/w", project: "p",
+                       rexSession: "", state: .working, headline: "", createdAtSecs: now, updatedAtSecs: now,
+                       hostId: host)
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: rows)
+        for host in hosts {
+            store.state.selectedHostId = host
+            XCTAssertNil(store.sessionArrangement)
+            let prompt = try XCTUnwrap(model.layout(store).sessions.first).prompt
+            XCTAssertEqual(Data(prompt.utf8), Data(host.utf8))
+            XCTAssertNotNil(store.sessionArrangement)
+            store.state.accounts = []
+            XCTAssertNotNil(store.sessionArrangement)
+        }
+        store.state.tasks.removeLast()
+        XCTAssertNil(store.sessionArrangement)
+        XCTAssertTrue(model.layout(store).isEmpty)
+        store.state = PoolState()
+        XCTAssertNil(store.sessionArrangement)
+    }
+
     func testRecentHeadingsDoNotObserveEverySecond() throws {
         let noon = try XCTUnwrap(Calendar.current.date(bySettingHour: 12, minute: 0, second: 0,
                                                       of: Date(timeIntervalSince1970: 1_799_222_400)))

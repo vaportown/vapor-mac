@@ -262,13 +262,15 @@ final class SeededDSTTests: XCTestCase {
             PoolState.maxTrackedTasks,
             "Task cap exceeded at seed=\(seed) step=\(step)"
         )
-        let ids = Set(tasks.map(\.id))
-        XCTAssertEqual(ids.count, tasks.count, "Duplicate task IDs at seed=\(seed) step=\(step)")
-
+        // Collect IDs while checking the order. Only the previous row's
+        // sort keys need to survive each iteration.
+        var ids = Set<String>(minimumCapacity: tasks.count)
         var seenInactive = false
-        for i in 0..<tasks.count {
-            let current = tasks[i]
-            if !current.state.isActive {
+        var previous: (active: Bool, updatedAtSecs: UInt64)?
+        for task in tasks {
+            ids.insert(task.id)
+            let active = task.state.isActive
+            if !active {
                 seenInactive = true
             } else {
                 XCTAssertFalse(
@@ -276,17 +278,17 @@ final class SeededDSTTests: XCTestCase {
                     "Active task appeared after inactive task at seed=\(seed) step=\(step)"
                 )
             }
-            if i > 0 {
-                let prev = tasks[i - 1]
-                if prev.state.isActive == current.state.isActive {
-                    XCTAssertGreaterThanOrEqual(
-                        prev.updatedAtSecs,
-                        current.updatedAtSecs,
-                        "Tasks not sorted by updatedAtSecs descending at seed=\(seed) step=\(step)"
-                    )
-                }
+            let updatedAtSecs = task.updatedAtSecs
+            if let previous, previous.active == active {
+                XCTAssertGreaterThanOrEqual(
+                    previous.updatedAtSecs,
+                    updatedAtSecs,
+                    "Tasks not sorted by updatedAtSecs descending at seed=\(seed) step=\(step)"
+                )
             }
+            previous = (active, updatedAtSecs)
         }
+        XCTAssertEqual(ids.count, tasks.count, "Duplicate task IDs at seed=\(seed) step=\(step)")
     }
 
     private func makeRandomSnapshot(rng: inout SeededRNG, generatedAt: UInt64) -> PoolSnapshot {

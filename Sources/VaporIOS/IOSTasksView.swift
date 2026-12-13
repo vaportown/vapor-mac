@@ -107,7 +107,8 @@ struct IOSTasksView: View {
                             ForEach(entries) { entry in
                                 Button { restoreMenu = entry } label: {
                                     if let row = records[entry.id] {
-                                        VaporTaskRowContent(task: row, nowSecs: store.nowSecs, hostName: store.state.hostName(for: entry.host),
+                                        VaporTaskRowContent(task: row, clock: { [store] in store.nowSecs },
+                                                            hostName: store.state.hostName(for: entry.host),
                                                             showProject: true, projectSlot: projectSlot(row.project))
                                     } else {
                                         VStack(alignment: .leading, spacing: 2) {
@@ -337,7 +338,7 @@ struct IOSTasksView: View {
                                 projects: store.state.projects) {
             GeometryReader { pane in
                 IOSTaskDetailSheet(task: task, hostName: store.state.hostName(for: task.hostId),
-                                   nowSecs: store.nowSecs, closeTitle: closeTitle, projectSlot: projectSlot(task.project),
+                                   closeTitle: closeTitle, projectSlot: projectSlot(task.project),
                                    archiveBusy: archive.busy,
                                    onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
                                    onMission: { missionSeed = task; showMissions = true },
@@ -576,7 +577,7 @@ struct IOSTasksView: View {
         } label: {
             VaporTaskRowContent(
                 task: task,
-                nowSecs: store.nowSecs,
+                clock: { [store] in store.nowSecs },
                 hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
                 showProject: true, projectSlot: projectSlot(task.project),
                 onAction: { perform($0, task: task) }
@@ -1207,7 +1208,6 @@ private struct IOSNewTaskSheet: View {
 private struct IOSTaskDetailSheet: View {
     let task: TaskRecord
     let hostName: String?
-    let nowSecs: UInt64
     var closeTitle = "Back"
     var projectSlot: Int?
     let archiveBusy: Bool
@@ -1217,7 +1217,6 @@ private struct IOSTaskDetailSheet: View {
     let onClose: () -> Void
     @State private var copiedSession = false
 
-    private var display: SessionDisplay { SessionDisplay(task) }
     private var mac: String { hostName ?? task.hostId ?? "your Mac" }
 
     private func detailText(_ text: String) -> some View {
@@ -1231,6 +1230,7 @@ private struct IOSTaskDetailSheet: View {
     }
 
     var body: some View {
+        let display = SessionDisplay(task)
         VStack(spacing: 0) {
             IOSSheetHeader(title: "Session", cancelTitle: closeTitle, onCancel: onClose) { EmptyView() }
             VaporSmoothScrollView {
