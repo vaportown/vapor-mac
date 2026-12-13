@@ -208,23 +208,31 @@ struct StateChangeFlash: ViewModifier {
     let key: String?
     let trigger: String
     var tint: Color = VaporTheme.accent
+    private struct Signal: Equatable {
+        let key: String?
+        let trigger: String
+    }
+
     @State private var strength: Double = 0
+    @State private var owner: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(tint.opacity(0.16 * strength))
+                    .fill(tint.opacity(owner == key ? 0.16 * strength : 0))
                     .allowsHitTesting(false)
             )
-            .onAppear {
-                guard let key else { return }
-                if RowMarkMemory.shared.update(key, mark: trigger) { flash() }
-            }
-            .onChange(of: trigger) { _, new in
-                if let key { _ = RowMarkMemory.shared.update(key, mark: new) }
-                flash()
+            .onChange(of: Signal(key: key, trigger: trigger), initial: true) { previous, current in
+                // A reused view can show a different session on the next frame.
+                // Only a change in that session's own history merits a flash.
+                if previous.key != current.key, owner != nil { owner = nil }
+                let changed = key.map { RowMarkMemory.shared.update($0, mark: trigger) } ?? false
+                if changed || (previous.key == current.key && previous.trigger != current.trigger) {
+                    owner = key
+                    flash()
+                }
             }
     }
 

@@ -195,7 +195,7 @@ final class MainWindowModel {
     }
 
     /// Set by a keyboard move so the grid scrolls the new selection into view once.
-    @ObservationIgnored var revealsSelection = false
+    var revealsSelection = false
 
     /// Sessions in list order, after the filter.
     func visibleGroups(_ store: PoolStore) -> TaskGroups {
@@ -288,7 +288,8 @@ final class MainWindowModel {
 
     /// Opens a queued or failed prompt in the panel: its full text, its state, and why it
     /// has no session.
-    func selectPending(_ id: String, pushCompactDetail: Bool = false) {
+    func selectPending(_ id: String, reveal: Bool = false, pushCompactDetail: Bool = false) {
+        revealsSelection = reveal
         selection = nil
         pendingSelection = id
         pane = .sessions
@@ -391,9 +392,7 @@ final class MainWindowModel {
                 archiveShown = (index / SessionGrid.recentPage + 1) * SessionGrid.recentPage
             }
         }
-        if reveal {
-            revealsSelection = true
-        }
+        revealsSelection = reveal
         selection = id
         openPanelNow()
         pane = .sessions
@@ -408,12 +407,12 @@ final class MainWindowModel {
         let step = across ? delta : delta * max(1, gridColumns)
         let current = pendingSelection ?? selection
         guard let next = SessionBrowser.move(selection: current, by: step, among: walkOrder(store)), next != current else { return }
-        revealsSelection = true
         if store.visiblePendingDispatches.contains(where: { $0.id == next }) {
             panelDelay?.cancel()
-            selectPending(next)
+            selectPending(next, reveal: true)
             return
         }
+        revealsSelection = true
         selection = next
         pane = .sessions
         // Holding an arrow passes many cells; the panel follows once the selection rests.

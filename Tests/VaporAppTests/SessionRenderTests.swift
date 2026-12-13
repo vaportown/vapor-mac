@@ -18,6 +18,71 @@ private final class SessionMeasurementWindow: NSWindow {
 
 @MainActor
 final class SessionRenderTests: XCTestCase {
+    // spec[verify ui.grid.assistive]
+    func testExplicitRepeatRevealFindsTheSameRowAfterScrollingAway() async throws {
+        _ = NSApplication.shared
+        let now: UInt64 = 1_799_222_400
+        let tasks = (0..<100).map { index in
+            TaskRecord(id: "row-\(index)", prompt: "Sample", title: "Verify \(index)", provider: .codex, cwd: "/w",
+                       project: "p", rexSession: "", state: .working, headline: "", createdAtSecs: now - 100,
+                       updatedAtSecs: now - UInt64(index))
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let model = MainWindowModel(defaults: nil)
+        model.compactLayout = true
+        let content = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
+        let host = NSHostingView(rootView: content)
+        let frame = CGRect(x: 0, y: 0, width: 390, height: 642)
+        host.sizingOptions = []
+        host.frame = frame
+        let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func layout() async {
+            for _ in 0..<8 {
+                host.layoutSubtreeIfNeeded()
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
+        }
+        func scrollView(_ node: NSView) -> NSScrollView? {
+            if let scroll = node as? NSScrollView { return scroll }
+            for child in node.subviews {
+                if let scroll = scrollView(child) { return scroll }
+            }
+            return nil
+        }
+        await layout()
+        let id = model.layout(store).sessions[68].hostIdentity
+        let scroll = try XCTUnwrap(scrollView(host))
+        let clip = scroll.contentView
+        model.select(id, store: store, reveal: true)
+        await layout()
+        let initial = clip.bounds.minY
+        XCTAssertGreaterThan(initial, 0)
+        clip.scroll(to: .zero)
+        scroll.reflectScrolledClipView(clip)
+        await layout()
+        XCTAssertEqual(clip.bounds.minY, 0)
+        XCTAssertEqual(model.selection, id)
+        model.select(id, store: store, reveal: true)
+        await layout()
+        XCTAssertEqual(clip.bounds.minY, initial, accuracy: 1)
+        XCTAssertFalse(window.isVisible)
+    }
+
+    func testASelectionMadeByHandDoesNotInheritAPendingReveal() {
+        let model = MainWindowModel(defaults: nil)
+        model.select("first", reveal: true)
+        model.select("second")
+        XCTAssertFalse(model.revealsSelection)
+        model.select("first", reveal: true)
+        model.selectPending("queued")
+        XCTAssertFalse(model.revealsSelection)
+    }
+
     func testSyntheticDisplayUsesTheSameRenderWindowWithoutLoadingSummaries() async throws {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
@@ -72,6 +137,230 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertNil(band.placeholder(last))
         XCTAssertEqual(band.placeholder(first), 44)
         XCTAssertEqual(document.frame.height, originalHeight)
+    }
+
+    // spec[verify session.grid.layout]
+    func testFailedPromptsKeepTheirRowWithoutDisablingReuseForTheFollowingSessions() {
+        for columns in 1...8 {
+            for count in 0...10 {
+                let leading = SessionGridView.fixedPrefix(count: count + 100, lastPrompt: count == 0 ? nil : count - 1,
+                                                         columns: columns)
+                XCTAssertGreaterThanOrEqual(leading, count)
+                XCTAssertLessThan(leading, count + columns)
+                XCTAssertEqual(leading % columns, 0)
+            }
+        }
+        XCTAssertEqual(SessionGridView.fixedPrefix(count: 27, lastPrompt: 0, columns: 3), 27)
+        XCTAssertEqual(SessionGridView.fixedPrefix(count: 28, lastPrompt: 0, columns: 3), 3)
+    }
+
+    // spec[verify session.grid.layout]
+    func testGridReusesPositionsAndKeepsSelectionMenusAndDragSource() throws {
+        let band = SessionGridBand()
+        let ids = (0..<113).map { "row-\($0)" }
+        func document(_ order: [String], keep: Set<String> = []) -> SessionGridBand.Document {
+            .init(ids: order, columns: 3, size: CGSize(width: 280, height: 120), gap: 8, keep: keep)
+        }
+        let layout = document(ids)
+        let origin = CGPoint(x: 12, y: 41)
+        let frames = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, layout.rect($0, origin: origin)) })
+        XCTAssertEqual(layout.extent, CGSize(width: 856, height: 4856))
+        XCTAssertEqual(frames[ids[112]], CGRect(x: 300, y: 4777, width: 280, height: 120))
+        band.set(layout)
+        func move(_ y: CGFloat, keyboard: Bool = false, pressed: Bool = false) {
+            let clip = CGRect(x: 0, y: y + origin.y, width: 936, height: 640)
+            band.report(frames: frames, clip: clip, keyboard: keyboard, pressed: pressed)
+            if keyboard { return }
+            let visible = Set(frames.compactMap { $1.intersects(clip) ? $0 : nil })
+            let keys = Set(band.positions.map(\.key))
+            XCTAssertTrue(visible.isSubset(of: keys))
+            XCTAssertEqual(band.positions.count, keys.count)
+        }
+        move(0)
+        let positions = Set(band.positions.map(ObjectIdentifier.init))
+        XCTAssertEqual(positions.count, 30)
+        for y in stride(from: 0, through: 4200, by: 37) {
+            move(CGFloat(y))
+            XCTAssertEqual(Set(band.positions.map(ObjectIdentifier.init)), positions)
+        }
+        move(0)
+        let source = try XCTUnwrap(band.positions.first { $0.key == ids[0] })
+        let keep: Set<String> = [ids[43], ids[44]]
+        band.set(document(ids, keep: keep))
+        move(4216, pressed: true)
+        move(3890, pressed: true)
+        XCTAssertTrue(band.positions.contains { $0 === source && $0.key == ids[0] })
+        XCTAssertTrue(keep.isSubset(of: Set(band.positions.map(\.key))))
+        XCTAssertLessThanOrEqual(band.positions.count, 62)
+        move(3890)
+        XCTAssertFalse(band.positions.contains { $0.key == ids[0] })
+        XCTAssertLessThanOrEqual(band.positions.count, 32)
+        move(3890, keyboard: true)
+        XCTAssertTrue(band.keyboard)
+        move(0)
+        XCTAssertFalse(band.keyboard)
+        band.set(document(Array(ids.reversed().dropLast()), keep: [ids[0]]), pressed: true)
+        XCTAssertFalse(band.positions.contains { $0.key == ids[0] })
+        XCTAssertTrue(band.positions.contains { $0.key == ids.last })
+    }
+
+    // spec[verify ui.grid.assistive]
+    func testStopAndCloseReplacementReachesTheClickGuard() async {
+        _ = NSApplication.shared
+        let now: UInt64 = 1_799_222_400
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let model = MainWindowModel(defaults: nil)
+        var changes: [TaskRowControl?] = []
+        func row(_ state: TaskState) -> some View {
+            let task = TaskRecord(id: "session", prompt: "Build", title: "Build", provider: .codex, cwd: "/w", project: "p",
+                                  rexSession: "fixture", rexBlock: "pane", state: state, headline: "", createdAtSecs: now, updatedAtSecs: now)
+            return Color.clear.frame(width: 240, height: 60)
+                .modifier(SessionCellActions(task: task, store: store, model: model, section: .sessions, edges: .init([task]),
+                                             onTargetChange: { _, next in changes.append(next.control) }))
+        }
+        let host = NSHostingView(rootView: row(.working))
+        let frame = CGRect(x: 0, y: 0, width: 240, height: 60)
+        let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        for state in [TaskState.working, .idle, .waiting, .working] {
+            host.rootView = row(state)
+            host.layoutSubtreeIfNeeded()
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+        }
+        XCTAssertEqual(changes, [.close, .stop])
+    }
+
+    // spec[verify ui.grid.assistive]
+    func testDelayedGridCommandsDoNotFollowAHiddenOrReboundSession() throws {
+        let now: UInt64 = 1_799_222_400
+        let rows = ["café", "cafe\u{301}"].map { host in
+            TaskRecord(id: "shared", prompt: "Sample", title: "Launch", provider: .codex, cwd: "/w", project: "p",
+                       rexSession: "", state: .working, headline: "", createdAtSecs: now, updatedAtSecs: now, hostId: host)
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: rows)
+        let model = MainWindowModel(defaults: nil)
+        let actions = GridMenu.assistiveItems(task: rows[0], store: store, model: model, section: .sessions, edges: .init(rows))
+        let open = try XCTUnwrap(actions.first { $0.title == "Open" })
+        let pin = try XCTUnwrap(actions.first { $0.title == "Pin" })
+        func attemptStaleCommands() {
+            open.action()
+            pin.action()
+            XCTAssertNil(model.selection)
+            XCTAssertFalse(store.marks.isPinned(rows[0]))
+            XCTAssertFalse(store.marks.isPinned(rows[1]))
+        }
+        model.filter = "no-matching-session"
+        attemptStaleCommands()
+        model.filter = ""
+        store.state.tasks[0].facets["vapor.native_session"] = .string("another-conversation")
+        attemptStaleCommands()
+        store.state.tasks.removeFirst()
+        attemptStaleCommands()
+        store.state.tasks = rows
+        open.action()
+        pin.action()
+        XCTAssertEqual(model.selection, rows[0].hostIdentity)
+        XCTAssertTrue(store.marks.isPinned(rows[0]))
+        XCTAssertFalse(store.marks.isPinned(rows[1]))
+        pin.action()
+        XCTAssertTrue(store.marks.isPinned(rows[0]))
+    }
+
+    // spec[verify ui.grid.assistive]
+    func testOffscreenGridPressRevealsItsRowAndDropsAnObsoleteMenu() async throws {
+        _ = NSApplication.shared
+        let now: UInt64 = 1_799_222_400
+        let tasks = (0..<40).map { index in
+            TaskRecord(id: "row-\(index)", prompt: "Sample", title: "Verify \(index)", provider: .codex, cwd: "/w",
+                       project: "p", rexSession: "", state: .working, headline: "", createdAtSecs: now - 100,
+                       updatedAtSecs: now - UInt64(index))
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let failed = PendingDispatch(id: "dispatch-failed", prompt: "Review", composerText: "Review", project: nil,
+                                     provider: nil, hostId: nil, connection: store.connectionMode.connectionKey,
+                                     createdAtSecs: now, phase: .failed("The Mac was busy.", .refused))
+        store.pendingDispatches.enqueue(failed)
+        let model = MainWindowModel(defaults: nil)
+        let menus = VaporOverlayCoordinator()
+        model.compactLayout = true
+        let content = ZStack(alignment: .topLeading) {
+            SessionGridView(store: store, model: model, overlayCoordinator: menus)
+            VaporMenuOverlayHost(coordinator: menus)
+        }
+        .coordinateSpace(name: "vaporPanel")
+        .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: content)
+        let frame = CGRect(x: 0, y: 0, width: 390, height: 440)
+        host.sizingOptions = []
+        host.frame = frame
+        let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func layout() async {
+            for _ in 0..<8 {
+                host.layoutSubtreeIfNeeded()
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
+        }
+        let target = try XCTUnwrap(model.layout(store).sessions.last)
+        let id = "vapor.grid.cell." + target.hostIdentity
+        func button(_ item: NSObject, depth: Int = 0) -> AnyObject? {
+            guard depth < 32 else { return nil }
+            if (item as AnyObject).accessibilityIdentifier?() == id { return item }
+            guard let children = (item as AnyObject).accessibilityChildren?() as? [NSObject] else { return nil }
+            for child in children {
+                if let match = button(child, depth: depth + 1) { return match }
+            }
+            return nil
+        }
+        func scrollView(_ node: NSView) -> NSScrollView? {
+            if let scroll = node as? NSScrollView { return scroll }
+            for child in node.subviews {
+                if let scroll = scrollView(child) { return scroll }
+            }
+            return nil
+        }
+        await layout()
+        let scroll = try XCTUnwrap(scrollView(host))
+        let targetButton = try XCTUnwrap(button(host))
+        XCTAssertEqual(targetButton.accessibilityPerformPress?(), true)
+        await layout()
+        XCTAssertEqual(model.selection, target.hostIdentity)
+        XCTAssertTrue(model.compactShowsDetail)
+        XCTAssertGreaterThan(scroll.contentView.bounds.minY, 0)
+        let menuID = "main.session." + target.hostIdentity
+        menus.keyboardContextMenuID = menuID
+        await layout()
+        XCTAssertTrue(menus.isOpen(id: menuID))
+        let index = try XCTUnwrap(store.state.tasks.firstIndex { $0.hostIdentity == target.hostIdentity })
+        store.state.tasks[index].facets["vapor.native_session"] = .string("another-conversation")
+        await layout()
+        XCTAssertNil(menus.activeMenu)
+        menus.keyboardContextMenuID = menuID
+        await layout()
+        XCTAssertTrue(menus.isOpen(id: menuID))
+        model.filter = "no-matching-session"
+        await layout()
+        XCTAssertNil(menus.activeMenu)
+        model.filter = ""
+        await layout()
+        let first = try XCTUnwrap(model.layout(store).sessions.first)
+        model.select(first.hostIdentity, store: store)
+        model.moveSelection(by: -1, store: store)
+        await layout()
+        XCTAssertEqual(model.pendingSelection, failed.id)
+        model.moveSelection(by: 1, store: store)
+        await layout()
+        XCTAssertEqual(model.selection, first.hostIdentity)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertFalse(store.allowConnections)
     }
 
     // spec[verify session.grid.activity] spec[verify session.archive.list]
@@ -186,6 +475,34 @@ final class SessionRenderTests: XCTestCase {
         setting.enabled = false
         window.update(frames: frames, clip: clip, changed: false)
         XCTAssertEqual(window.placeholder("offscreen"), 48)
+    }
+
+    // spec[verify ui.grid.assistive]
+    func testKeyboardNavigationReachesTheGridBeforeOrBetweenFrameReports() {
+        final class Setting { var enabled = true }
+        let setting = Setting()
+        let window = SessionRenderWindow(keyboardNavigation: { setting.enabled })
+        let band = SessionGridBand()
+        let ids = (0..<100).map { "row-\($0)" }
+        let grid = SessionGridBand.Document(ids: ids, columns: 1, size: CGSize(width: 200, height: 48),
+                                            gap: 2, keep: [])
+        window.attach(band, document: grid)
+        XCTAssertTrue(band.keyboard)
+        let clip = CGRect(x: 0, y: 3_600, width: 200, height: 200)
+        let frames = [ids[0]: grid.rect(0, origin: .zero)]
+        setting.enabled = false
+        window.update(frames: frames, clip: clip, changed: true)
+        XCTAssertFalse(band.keyboard)
+        XCTAssertTrue(band.positions.contains { $0.key == ids[72] })
+        for incomplete in [CGRect.zero, clip] {
+            setting.enabled = true
+            window.update(frames: [:], clip: incomplete, changed: false)
+            XCTAssertTrue(band.keyboard)
+            setting.enabled = false
+            window.update(frames: [:], clip: incomplete, changed: false)
+            XCTAssertFalse(band.keyboard)
+            XCTAssertTrue(band.positions.contains { $0.key == ids[72] })
+        }
     }
 
     func testScrollWindowKeepsNearbyRowsAndInvalidatesGeometry() {
