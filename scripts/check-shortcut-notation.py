@@ -6,7 +6,7 @@
 
 The order is Command, Control, Option, Shift, then the key: ⌘⇧C, never ⇧⌘C, and
 Command-Shift-C, never Shift-Command-C. It holds in every file read here: Swift sources and
-tests, README.md, AGENTS.md, ra.journeys.json, and the change notes.
+tests, README.md, AGENTS.md, vlint.journeys.json, and the change notes.
 
 In Swift under Sources, a modifier symbol (⌘ ⌃ ⌥ ⇧) may appear outside a comment only in
 Sources/VaporMacCore/KeyChord.swift. That file holds `KeyChord`, which writes a shortcut's
@@ -28,7 +28,7 @@ CATALOG = "Sources/VaporMacCore/KeyChord.swift"
 SYMBOLS = "⌘⌃⌥⇧"
 # One name per modifier, in the order they are written.
 NAMES = (("Command", "Cmd"), ("Control", "Ctrl"), ("Option", "Opt", "Alt"), ("Shift",))
-TEXT_FILES = ("README.md", "AGENTS.md", "ra.journeys.json")
+TEXT_FILES = ("README.md", "AGENTS.md", "vlint.journeys.json")
 TEXT_FOLDERS = ("changes",)
 SWIFT_FOLDERS = ("Sources", "Tests")
 

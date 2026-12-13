@@ -1787,6 +1787,93 @@ public func FfiConverterTypeSurfaceRequestOptions_lift(_ buf: RustBuffer) throws
 }
 
 
+
+public enum FuelFieldOperation: Equatable, Hashable {
+    
+    case prepare
+    case save
+    case status
+    case search
+    case forget
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension FuelFieldOperation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFuelFieldOperation: FfiConverterRustBuffer {
+    typealias SwiftType = FuelFieldOperation
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FuelFieldOperation {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .prepare
+        
+        case 2: return .save
+        
+        case 3: return .status
+        
+        case 4: return .search
+        
+        case 5: return .forget
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FuelFieldOperation, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .prepare:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .save:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .status:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .search:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .forget:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFuelFieldOperation_lift(_ buf: RustBuffer) throws -> FuelFieldOperation {
+    return try FfiConverterTypeFuelFieldOperation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFuelFieldOperation_lower(_ value: FuelFieldOperation) -> RustBuffer {
+    return FfiConverterTypeFuelFieldOperation.lower(value)
+}
+
+
+
 public 
 enum SurfaceError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
@@ -2055,11 +2142,111 @@ public func surfaceRequestWithOptions(endpoint: String, relay: Bool, bearer: Str
             errorHandler: FfiConverterTypeSurfaceError_lift
         )
 }
+public func canonicalFuelFieldReply(operation: FuelFieldOperation, request: Data, reply: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_canonical_fuel_field_reply(
+        FfiConverterTypeFuelFieldOperation_lower(operation),
+        FfiConverterData.lower(request),
+        FfiConverterData.lower(reply),uniffiCallStatus
+    )
+})
+}
+public func canonicalFuelFieldRequest(operation: FuelFieldOperation, body: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_canonical_fuel_field_request(
+        FfiConverterTypeFuelFieldOperation_lower(operation),
+        FfiConverterData.lower(body),uniffiCallStatus
+    )
+})
+}
+/**
+ * Read one financial projection with the signed-in phone's current membership.
+ * A local display credential cannot select a relay or enter this constructor.
+ */
+public func readPairedReviewedFuel(deviceCredential: String, locatorJson: Data)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_read_paired_reviewed_fuel(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
 public func readReviewedFuel(endpoint: String, profileJson: Data)async throws  -> Data  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_vapor_app_core_fn_func_read_reviewed_fuel(FfiConverterString.lower(endpoint),FfiConverterData.lower(profileJson)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
+public func notificationFormAnswer(hostId: String, id: String, record: Data, submission: Data, surface: String)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_notification_form_answer(
+        FfiConverterString.lower(hostId),
+        FfiConverterString.lower(id),
+        FfiConverterData.lower(record),
+        FfiConverterData.lower(submission),
+        FfiConverterString.lower(surface),uniffiCallStatus
+    )
+})
+}
+public func notificationFormRecord(id: String, record: Data)throws  -> Data  {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_notification_form_record(
+        FfiConverterString.lower(id),
+        FfiConverterData.lower(record),uniffiCallStatus
+    )
+})
+}
+public func answerPairedNotification(deviceCredential: String, locatorJson: Data, submissionJson: Data)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_answer_paired_notification(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson),FfiConverterData.lower(submissionJson)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
+public func pairedNotificationReceipt(deviceCredential: String, locatorJson: Data, requestId: String)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_paired_notification_receipt(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson),FfiConverterString.lower(requestId)
+                )
+            },
+            pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_vapor_app_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_vapor_app_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterData.lift,
+            errorHandler: FfiConverterTypeSurfaceError_lift
+        )
+}
+public func showPairedNotification(deviceCredential: String, locatorJson: Data)async throws  -> Data  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_vapor_app_core_fn_func_show_paired_notification(FfiConverterString.lower(deviceCredential),FfiConverterData.lower(locatorJson)
                 )
             },
             pollFunc: ffi_vapor_app_core_rust_future_poll_rust_buffer,
@@ -2131,7 +2318,31 @@ private let initializationResult: InitializationResult = {
     if (uniffi_vapor_app_core_checksum_func_surface_request_with_options() != 31529) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vapor_app_core_checksum_func_canonical_fuel_field_reply() != 45123) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_canonical_fuel_field_request() != 61286) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_read_paired_reviewed_fuel() != 35493) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vapor_app_core_checksum_func_read_reviewed_fuel() != 42553) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_notification_form_answer() != 42084) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_notification_form_record() != 43086) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_answer_paired_notification() != 65103) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_paired_notification_receipt() != 13390) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_show_paired_notification() != 38255) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_func_sessions_table_presentation() != 7233) {

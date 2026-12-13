@@ -181,8 +181,6 @@ final class MainWindowDriver {
         entry["selected_title"] = selected.map { TaskPresentation.title($0) } ?? ""
         entry["filter"] = model.filter
         entry["filter_focused"] = model.isFilterFocused
-        entry["renaming"] = model.renamingTaskId ?? ""
-        entry["rename_draft"] = model.renameDraft
         entry["first_responder"] = window?.firstResponder.map { String(describing: type(of: $0)) } ?? ""
         entry["listed"] = model.ordered(store).map { $0.id }
         entry["prompt"] = store.dispatchPrompt

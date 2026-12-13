@@ -29,7 +29,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         app.buttons["Redo edit"].tap()
         XCTAssertEqual(prompt.value as? String, "sample")
         // The preview transport refuses every request. The composer remains editable.
-        let send = app.buttons["Dispatch session"]
+        let send = app.buttons["Send prompt"]
         send.tap()
         XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 8))
         XCTAssertEqual(prompt.value as? String, "sample")

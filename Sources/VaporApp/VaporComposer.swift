@@ -926,7 +926,7 @@ final class VaporComposerTextView: NSTextView {
 
 /// Layer-backed scroll view around the prompt text view. SwiftUI sizes it to the measured text height
 /// (up to `VaporComposerMetrics.maxTextHeight`); past that the text scrolls here under the matte overlay scroller.
-final class VaporComposerScrollView: NSScrollView {
+final class VaporComposerScrollView: VaporOverlayScrollView {
     let composerTextView: VaporComposerTextView
     /// The text storage owns the layout manager, container and text view, so it is kept alive here.
     private let composerStorage: NSTextStorage
@@ -946,20 +946,8 @@ final class VaporComposerScrollView: NSScrollView {
         composerTextView = VaporComposerTextView(frame: .zero, textContainer: container)
         super.init(frame: .zero)
 
-        contentView = VaporGPUClipView(frame: .zero)
-        wantsLayer = true
-        drawsBackground = false
-        borderType = .noBorder
         focusRingType = .none
-        automaticallyAdjustsContentInsets = false
-        hasVerticalScroller = true
-        hasHorizontalScroller = false
-        autohidesScrollers = true
-        scrollerStyle = .overlay
-        verticalScroller = VaporOverlayScroller()
         verticalScrollElasticity = .none
-        horizontalScrollElasticity = .none
-        usesPredominantAxisScrolling = true
 
         composerTextView.minSize = .zero
         composerTextView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -973,12 +961,6 @@ final class VaporComposerScrollView: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
-    }
-
-    /// Always the thin overlay scroller, also when the system prefers legacy scroll bars.
-    override var scrollerStyle: NSScroller.Style {
-        get { .overlay }
-        set { super.scrollerStyle = .overlay }
     }
 
     private var contentFits: Bool {
@@ -1210,6 +1192,19 @@ struct VaporComposerTextArea: NSViewRepresentable {
             applyPendingFocus(to: textView)
         }
 
+        /// Plain replacements in an empty NSTextStorage have no attributes to inherit.
+        /// Give a restored draft and the next keystroke the same ink and font.
+        private func replaceText(_ text: String, selection: NSRange, in editor: NSTextView) {
+            guard let storage = editor.textStorage else { return }
+            let attributes: [NSAttributedString.Key: Any] = [
+                .foregroundColor: NSColor(VaporTheme.ink), .font: VaporComposerMetrics.font,
+            ]
+            storage.replaceCharacters(in: NSRange(location: 0, length: storage.length),
+                                      with: NSAttributedString(string: text, attributes: attributes))
+            editor.setSelectedRange(selection)
+            if text.isEmpty { editor.typingAttributes = attributes }
+        }
+
         /// A native typing echo must preserve the selection and any open composition.
         private func updateText(in scrollView: VaporComposerScrollView) {
             let textView = scrollView.composerTextView
@@ -1220,9 +1215,8 @@ struct VaporComposerTextArea: NSViewRepresentable {
             let outgoing = promptUndo.prepare(before, draft: draft, manager: composerUndoManager)
             guard !before.text.utf8.elementsEqual(text.utf8) else { return }
             textView.breakUndoCoalescing()
-            textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: before.text.utf16.count), with: text)
             let previous = outgoing ?? before
-            textView.setSelectedRange(previous.selection(afterApplying: text))
+            replaceText(text, selection: previous.selection(afterApplying: text), in: textView)
             if let outgoing { registerUndo(outgoing, dictation: draft?.lastDictation, in: textView) }
             textView.needsDisplay = true
             scrollView.settleScrollPosition()
@@ -1236,8 +1230,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 let current = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
                 guard let inverse = self.promptUndo.restore(saved, replacing: expected, editor: current,
                                                            draft: self.parent.speech.draft) else { return nil }
-                textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (inverse.text as NSString).length), with: saved.text)
-                textView.setSelectedRange(saved.selection)
+                self.replaceText(saved.text, selection: saved.selection, in: textView)
                 if self.parent.speech.draft == nil { self.parent.text = saved.text }
                 self.followReplacement(from: inverse, to: saved.text)
                 self.scrollView?.settleScrollPosition()
@@ -1271,8 +1264,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 if !textView.hasMarkedText(), !textView.string.utf8.elementsEqual(draft.body.text.utf8) {
                     let before = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
                     _ = promptUndo.prepare(before, draft: draft, manager: composerUndoManager)
-                    textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: before.text.utf16.count), with: draft.body.text)
-                    textView.setSelectedRange(before.selection(afterApplying: draft.body.text))
+                    replaceText(draft.body.text, selection: before.selection(afterApplying: draft.body.text), in: textView)
                     followReplacement(from: before, to: draft.body.text)
                 }
                 draft.compositionChanged(composerID, active: textView.hasMarkedText())
@@ -1300,8 +1292,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
                     shimmer.clear()
                     let previous = PromptEditorUndo.Snapshot(textView.string, selection: textView.selectedRange())
                     textView.breakUndoCoalescing()
-                    textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: previous.text.utf16.count), with: draft.body.text)
-                    textView.setSelectedRange(edit.caret)
+                    replaceText(draft.body.text, selection: edit.caret, in: textView)
                     registerUndo(edit.before, dictation: nil, in: textView)
                     followReplacement(from: previous, to: draft.body.text)
                     scrollView?.settleScrollPosition()
@@ -1401,7 +1392,7 @@ private struct ComposerChipRow: View {
                         Text("Attachments").font(VaporFont.regular(16))
                         Spacer()
                         Button("Close") { showingFiles = false }.keyboardShortcut(.cancelAction)
-                    }
+                    }.vaporPageMargin()
                     VaporHairline()
                     VaporSmoothScrollView {
                         VStack(alignment: .leading, spacing: 5) {
@@ -1415,11 +1406,11 @@ private struct ComposerChipRow: View {
                                         .accessibilityLabel("Remove " + file.displayName)
                                 }
                             }
-                        }
+                        }.vaporPageMargin()
                     }
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                .padding().frame(minWidth: 280, idealWidth: 420, minHeight: 180, idealHeight: 340)
+                .padding(.vertical, VaporPageMargin.regular.rawValue).frame(minWidth: 280, idealWidth: 420, minHeight: 180, idealHeight: 340)
                 .background(VaporTheme.fieldBg)
             }
         }

@@ -13,17 +13,7 @@ struct IOSHostsView: View {
             IOSSheetHeader(title: "Connected Macs", cancelTitle: "Back", onCancel: { store.selectedTab = .settings }) { EmptyView() }
             VStack(spacing: 0) {
                 if store.state.hosts.isEmpty {
-                    VaporSmoothScrollView {
-                        VaporStatusCard(
-                            title: CompanionStorePolicy.noMacsTitle,
-                            message: CompanionStorePolicy.noMacsMessage,
-                            dotColor: VaporTheme.inkSubtle
-                        )
-                        .padding(IOSMetric.gutter)
-                    }
-                    .refreshable {
-                        store.refreshAll()
-                    }
+                    IOSListPlaceholder(store: store, state: .init(state: store.state, list: .hosts))
                 } else {
                     VaporSmoothScrollView {
                         VStack(alignment: .leading, spacing: 0) {

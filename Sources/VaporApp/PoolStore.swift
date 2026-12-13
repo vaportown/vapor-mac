@@ -73,11 +73,22 @@ final class PoolStore {
     private static let allowsCustomRelay = false
     #endif
 
+    let summaries = SessionSummaryCache()
+
+    // Keep the last layout with its sessions, including while the window is hidden.
+    @ObservationIgnored var sessionArrangement: (inputs: MainWindowModel.GridInputs, layout: SessionGridLayout)?
+
     var state = PoolState() {
         didSet {
+            if let inputs = sessionArrangement?.inputs,
+               inputs.revision != state.sessionListRevision || inputs.host != state.selectedHostId.map({ Data($0.utf8) }) {
+                sessionArrangement = nil
+            }
+            if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
             // Marks made on this Mac record its host, so they never match another Mac's
             // session with the same id. Only the local daemon says which host is this Mac.
-            if connectionMode.isLocalLoopback, state.hosts.count == 1, marks.localHostId != state.hosts[0].hostId {
+            if connectionMode.isLocalLoopback, state.hosts.count == 1,
+               !SessionIdentity.same(marks.localHostId, state.hosts[0].hostId) {
                 marks.localHostId = state.hosts[0].hostId
             }
             // A dispatched session can arrive by event or refresh before its HTTP reply:
@@ -86,6 +97,7 @@ final class PoolStore {
             // would copy the state on every change.
             reconcileDispatches()
             reconcileCompletionAlerts()
+            summaries.update(store: self)
         }
     }
     /// The session list was loaded on the connection in use. Until then nothing is known
@@ -97,11 +109,13 @@ final class PoolStore {
         didSet {
             guard sessionsLoaded != oldValue else { return }
             if !sessionsLoaded {
+                focusRequests &+= 1
                 retainedNeedsYou = nil
                 sessionListObservation = UUID()
             }
             reconcileDispatches()
             reconcileCompletionAlerts()
+            summaries.update(store: self)
         }
     }
     /// Prompts sent but not yet answered, listed as "Queued" the moment they are sent.
@@ -118,6 +132,9 @@ final class PoolStore {
     @ObservationIgnored private let draftScopes = ActiveDraftScopes()
     @ObservationIgnored private let currentDraftURL: URL?
     @ObservationIgnored private var currentDraftMode: RelayConnectionMode?
+    // A different endpoint can save a new draft to the same local file, even if
+    // an editor keeps the original draft alive until its connection returns.
+    @ObservationIgnored private var draftScopeRevision: UInt64 = 0
     var dispatchPrompt: String {
         get { currentDraft.body.text }
         set { currentDraft.edit(text: newValue) }
@@ -133,8 +150,12 @@ final class PoolStore {
     /// A system file chooser is open: the panel must stay up while the person uses it.
     var attachmentChooser: NSOpenPanel?
     var isChoosingFiles: Bool { attachmentChooser != nil }
+    @ObservationIgnored private var providerChoiceRevision: UInt64 = 0
     /// A targeted action such as “New session with this account” retains its provider.
-    var selectedProvider: ProviderKind?
+    var selectedProvider: ProviderKind? {
+        // Choosing the same provider again can start a different draft.
+        didSet { providerChoiceRevision &+= 1 }
+    }
     @ObservationIgnored private let modelDefaults: UserDefaults?
     var modelPreference: SessionModelPreference {
         didSet {
@@ -144,7 +165,20 @@ final class PoolStore {
     }
     var shouldFocusPrompt = false
     var isInlineAddExpanded = false
-    var nowSecs: UInt64 = UInt64(Date().timeIntervalSince1970)
+    /// Recent needs the local day boundary. Only the clocks on individual
+    /// rows need to observe every tick.
+    private(set) var startOfTodaySecs = PoolStore.startOfDay(Date())
+    var nowSecs: UInt64 = UInt64(Date().timeIntervalSince1970) {
+        didSet {
+            let day = Self.startOfDay(Date(timeIntervalSince1970: TimeInterval(nowSecs)))
+            if day != startOfTodaySecs { startOfTodaySecs = day }
+        }
+    }
+
+    private static func startOfDay(_ date: Date) -> UInt64 {
+        UInt64(max(0, Calendar.current.startOfDay(for: date).timeIntervalSince1970))
+    }
+
     @ObservationIgnored private let notificationDelivery: any SessionNotificationDelivering
     @ObservationIgnored private var reminders = NeedsYouReminders()
     @ObservationIgnored private var reminderTask: Task<Void, Never>?
@@ -181,7 +215,12 @@ final class PoolStore {
     }
     /// The local daemon's `/v2/meta` features, nil for a daemon too old to serve it.
     let promptHistoryImport = PromptHistoryImport()
-    var daemonFeatures: DaemonFeatures? { didSet { reconcileCompletionAlerts() } }
+    var daemonFeatures: DaemonFeatures? {
+        didSet {
+            reconcileCompletionAlerts()
+            summaries.update(store: self)
+        }
+    }
     private(set) var daemonFeaturesTask: Task<Void, Never>?
     var browserStatus: BrowserStatus = .notInstalled
     var isOpeningBrowser = false
@@ -194,8 +233,8 @@ final class PoolStore {
     /// Counts the requests to open a session in Rex. Only the latest one's answer acts.
     @ObservationIgnored private var focusRequests = 0
     var rexInstallPhase: RexInstallPhase = .idle
-    var isSetupHidden = UserDefaults.standard.bool(forKey: PoolStore.setupHiddenKey) {
-        didSet { UserDefaults.standard.set(isSetupHidden, forKey: Self.setupHiddenKey) }
+    var isSetupHidden: Bool {
+        didSet { if allowConnections { UserDefaults.standard.set(isSetupHidden, forKey: Self.setupHiddenKey) } }
     }
     static let setupHiddenKey = "vapor.setup.hidden"
 
@@ -244,8 +283,14 @@ final class PoolStore {
         }
     }
 
-    /// The session the last successful dispatch started, so a surface can show it.
-    var lastDispatchedTaskId: String?
+    /// A send can finish between a picker change and the next frame. The window
+    /// follows only the queued row on its original connection and Mac.
+    struct DispatchSelection: Equatable {
+        let connection: String
+        let row: String
+        let session: String
+    }
+    private(set) var lastDispatch: DispatchSelection?
 
     /// Extensions the daemon has loaded, for Settings. `nil` until first asked for.
     var plugins: [PluginInfo]?
@@ -291,6 +336,10 @@ final class PoolStore {
         let mode: RelayConnectionMode
         let host: String?
         let draft: ObjectIdentifier
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.mode == rhs.mode && SessionIdentity.same(lhs.host, rhs.host) && lhs.draft == rhs.draft
+        }
     }
     private var dispatchHost: String? {
         state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
@@ -342,6 +391,7 @@ final class PoolStore {
     @ObservationIgnored private var speechCuePlayed = false
 
     private func surfaceVisibilityChanged(opened: Bool) {
+        summaries.update(store: self, force: opened)
         if opened {
             // The person is looking at Vapor: the sessions that need them are on screen and
             // in the badge, so stop reminding about the ones already notified.
@@ -362,7 +412,7 @@ final class PoolStore {
 
     var daemonURLString: String {
         didSet {
-            reconcileCompletionAlerts()
+            refreshDraftScope()
             if !hasDaemonURLEnvOverride {
                 UserDefaults.standard.set(daemonURLString, forKey: Self.daemonURLKey)
             }
@@ -393,14 +443,12 @@ final class PoolStore {
         onOpenMainWindow?(pane, taskId)
     }
 
-    /// Pin, order, archive, the person's titles, and project colours, kept on this Mac.
     @ObservationIgnored let completionAlerts: SessionCompletionAlerts
     @ObservationIgnored let completionMonitor = CompletionMonitor()
     func postCompletion(_ intent: NotificationIntent) { notificationDelivery.post(intent) }
 
+    /// Pins, order, archive state, and project colours stay on this Mac.
     @ObservationIgnored let marks: SessionMarksStore
-    /// A rename asked for from the menu bar, started once the main window shows the session.
-    @ObservationIgnored var pendingRename: String?
 
     private let session: URLSession
     private let openVerificationURL: (URL) -> Void
@@ -414,7 +462,12 @@ final class PoolStore {
     private let installBrowser: () throws -> Void
     /// A fixed connection for a test, which can change it to stand for the person switching.
     @ObservationIgnored var archivingSessions = Set<String>()
-    @ObservationIgnored var connectionModeOverride: RelayConnectionMode? { didSet { refreshDraftScope() } }
+    @ObservationIgnored var connectionModeOverride: RelayConnectionMode? {
+        didSet {
+            if oldValue != connectionModeOverride { focusRequests &+= 1 }
+            refreshDraftScope()
+        }
+    }
     private let localResetActions: LocalResetActions?
     private let keychain = KeychainTokenStore()
     private var wsLoopTask: Task<Void, Never>?
@@ -476,13 +529,15 @@ final class PoolStore {
     }
 
     init(session: URLSession? = nil, environment: [String: String]? = nil, openVerificationURL: ((URL) -> Void)? = nil,
-         allowConnections: Bool = true, storeCloudToken: ((String) throws -> Void)? = nil,
+         allowConnections: Bool = true, loadCloudToken: () -> String? = { KeychainTokenStore().load() },
+         storeCloudToken: ((String) throws -> Void)? = nil,
          linkCloudHost: ((String, DaemonEndpoint) async throws -> Void)? = nil,
          clearCloudToken: (() -> Void)? = nil, unlinkCloudHost: ((String, DaemonEndpoint) async throws -> Void)? = nil,
          findBrowserExecutable: (() -> String?)? = nil, startBrowserService: ((String) async throws -> Void)? = nil,
          installBrowser: (() throws -> Void)? = nil, connectionModeOverride: RelayConnectionMode? = nil,
          localResetActions: LocalResetActions? = nil, locateRex: (() -> URL?)? = nil, marksURL: URL? = nil,
-         pendingDispatchesURL: URL? = nil, relaunchDraftURL: URL? = nil, currentDraftURL: URL? = nil,
+         pendingDispatchesURL: URL? = nil, pendingWriteTarget: DispatchQueue? = nil,
+         relaunchDraftURL: URL? = nil, currentDraftURL: URL? = nil,
          appBuild: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "",
          launchedAt: Date = Date(), notificationDefaults: UserDefaults = .standard,
          notificationDelivery: any SessionNotificationDelivering = NotificationManager.shared,
@@ -510,7 +565,7 @@ final class PoolStore {
 
         self.cloudRelayURLString = defaults.string(forKey: Self.cloudRelayURLKey)
             ?? RelayConnectionMode.defaultCloudRelayURL.absoluteString
-        self.cloudToken = self.hasDaemonURLEnvOverride ? nil : KeychainTokenStore().load()
+        self.cloudToken = allowConnections && !self.hasDaemonURLEnvOverride ? loadCloudToken() : nil
 
         if let envBrowserURL = env["VAPOR_BROWSER_URL"]?.trimmingCharacters(in: .whitespacesAndNewlines),
            !envBrowserURL.isEmpty,
@@ -533,7 +588,7 @@ final class PoolStore {
         self.marks = SessionMarksStore(url: marksURL, recorder: self.recorder)
         self.completionAlerts = SessionCompletionAlerts(file: marksURL?.deletingLastPathComponent().appendingPathComponent("session-completions.json"))
         // Like the marks, only the app as a person runs it is given a file for its unsettled prompts.
-        self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder)
+        self.dispatchFile = PendingDispatchStore(url: pendingDispatchesURL, recorder: self.recorder, target: pendingWriteTarget)
         self.currentDraftURL = currentDraftURL
         self.relaunchDraftURL = relaunchDraftURL
         self.appBuild = appBuild
@@ -551,6 +606,7 @@ final class PoolStore {
         self.useNativeTransport = session == nil && allowConnections
         self.openVerificationURL = openVerificationURL ?? { NSWorkspace.shared.open($0) }
         self.allowConnections = allowConnections
+        self.isSetupHidden = allowConnections && UserDefaults.standard.bool(forKey: Self.setupHiddenKey)
         self.storeCloudToken = storeCloudToken ?? { try KeychainTokenStore().save(token: $0) }
         self.clearCloudToken = clearCloudToken ?? { KeychainTokenStore().delete() }
         self.linkCloudHost = linkCloudHost ?? { try await CloudHostLinker.link(token: $0, endpoint: $1) }
@@ -645,16 +701,22 @@ final class PoolStore {
     }
 
     private func refreshDraftScope() {
+        summaries.update(store: self)
         reconcileCompletionAlerts()
-        guard let currentDraftURL, currentDraftMode != connectionMode else { return }
+        let mode = connectionMode
+        guard currentDraftMode != mode else { return }
+        currentDraftMode = mode
+        draftScopeRevision &+= 1
+        guard let currentDraftURL else { return }
         speechResumeIn = nil
         speech.sendHandled()
         settleAppliedInsertion()
         if let request = speechInsertion { insertWithoutComposer(request) }
         currentDraft.flush()
-        let mode = connectionMode
-        currentDraftMode = mode
-        currentDraft = draftScopes.draft(for: mode) {
+        // Direct endpoints share the local draft file. Keep one live editor for it
+        // so an old writer cannot replace a newer draft. Pairings have separate files.
+        let scope: RelayConnectionMode = mode.isCloudRelay ? mode : .local(.defaultLocal)
+        currentDraft = draftScopes.draft(for: scope) {
             mode.isCloudRelay ? CurrentPromptDraft(paired: mode, root: currentDraftURL.deletingLastPathComponent())
                 : CurrentPromptDraft(file: currentDraftURL)
         }
@@ -876,6 +938,7 @@ final class PoolStore {
     }
 
     func reconnect(preservingNotice: Bool = false) {
+        focusRequests &+= 1
         if !preservingNotice {
             dismissNotice()
         }
@@ -918,6 +981,10 @@ final class PoolStore {
     }
 
     func selectHost(_ hostId: String?) {
+        if !SessionIdentity.same(state.selectedHostId, hostId) {
+            focusRequests &+= 1
+            draftScopeRevision &+= 1
+        }
         PoolReducer.selectHost(state: &state, hostId: hostId)
     }
 
@@ -1433,11 +1500,14 @@ final class PoolStore {
         if explainMissingRexIfNeeded() { return }
         let draftOwner = currentDraft
         let originalMode = connectionMode
+        let scope = draftScopeRevision
+        let choice = providerChoiceRevision
         let revision = draftOwner.revision
         guard submittingDraftRevisions.insert(revision).inserted else { return }
         defer { submittingDraftRevisions.remove(revision) }
         let prompt = ComposerPrompt.assemble(text: dispatchPrompt, attachments: composerAttachments)
         let target = sendTarget
+        let preference = modelPreference
         let pending = PendingDispatch(
             prompt: prompt,
             composerText: dispatchPrompt,
@@ -1454,26 +1524,30 @@ final class PoolStore {
         pendingDispatches.enqueue(pending)
         guard await dispatchFile.containsSavedRow(pending) else {
             pendingDispatches.remove(pending.id)
-            errorMessage = "Your prompt is still in the composer. Vapor could not save it for dispatch."
+            errorMessage = "Vapor could not save your prompt for sending. It remains in the composer."
             return
         }
-        if draftOwner.consume(revision: revision), currentDraft === draftOwner { selectedProvider = nil }
+        // A provider choice can change while the queue is saving, even without a text edit.
+        let consumed = draftOwner.consume(revision: revision)
+        let submittedChoice = consumed && currentDraft === draftOwner && providerChoiceRevision == choice
+            && selectedProvider == target.provider && modelPreference == preference
+        if submittedChoice { selectedProvider = nil }
         guard connectionMode == originalMode else {
             pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
             return
         }
         recorder.record(level: .info, event: "dispatch_queued", detail: "row=\(pending.id)")
-        await send(pending)
+        await send(pending, mayRestoreDraft: submittedChoice && draftScopeRevision == scope)
     }
 
-    /// Look up a recorded launch. Only a row without a receipt ID can start a new request.
-    // spec[impl writing.send.reconcile]
-    func retryDispatch(_ id: String) async {
-        // A prompt is retried only on the connection it was sent on; elsewhere it is not listed.
-        guard let row = pendingDispatches.visible(selectedHostId: nil, connection: connectionMode.connectionKey).first(where: { $0.id == id }),
-              let pending = pendingDispatches.requeue(id, nowSecs: UInt64(Date().timeIntervalSince1970),
+    /// A button for one attempt must never act on a different attempt. A row
+    /// without a known connection is visible everywhere for draft recovery.
+    /// spec[impl ui.action.check-before-repeat]
+    func retryDispatch(_ row: PendingDispatch) async {
+        guard row.connection == connectionMode.connectionKey, visiblePendingDispatches.contains(row),
+              let pending = pendingDispatches.requeue(row.id, nowSecs: UInt64(Date().timeIntervalSince1970),
                                                       knownSessions: listedSessions(withPrompt: row.prompt)) else { return }
-        await send(pending)
+        await send(pending, mayRestoreDraft: selectedProvider == nil)
     }
 
     /// A recording owns the composer before the first word arrives. A late refusal and
@@ -1494,8 +1568,8 @@ final class PoolStore {
     /// With a draft in the composer nothing changes and the row stays.
     @discardableResult
     func editFailedDispatch(_ id: String) -> Bool {
-        guard canEditFailedDispatch, let pending = pendingDispatches.pending.first(where: { $0.id == id }),
-              pending.connection == nil || pending.connection == connectionMode.connectionKey else { return false }
+        guard canEditFailedDispatch,
+              let pending = visiblePendingDispatches.first(where: { $0.id == id && $0.isFailed }) else { return false }
         dispatchPrompt = pending.composerText
         composerAttachments = pending.attachments
         if currentDraft.flush() { pendingDispatches.remove(id) }
@@ -1506,11 +1580,35 @@ final class PoolStore {
     }
 
     func dismissPendingDispatch(_ id: String) {
+        guard visiblePendingDispatches.contains(where: { $0.id == id && $0.isFailed }) else { return }
         pendingDispatches.remove(id)
     }
 
-    private func send(_ pending: PendingDispatch) async {
+    private func send(_ pending: PendingDispatch, mayRestoreDraft: Bool) async {
         let destination = client
+        let scope = draftScopeRevision
+        let choice = providerChoiceRevision
+        let revision = currentDraft.revision
+        let preference = modelPreference
+
+        // The all-hosts list can show a refused prompt for another Mac. Only an
+        // explicit Edit may move it to a different destination or a newer draft.
+        // spec[impl writing.send.draft-only]
+        let restoreDraft = { [self, weak owner = currentDraft] (message: String) in
+            guard mayRestoreDraft, owner === currentDraft, draftScopeRevision == scope,
+                  currentDraft.revision == revision, providerChoiceRevision == choice,
+                  selectedProvider == nil, modelPreference == preference,
+                  destination.mode == connectionMode,
+                  let row = pendingDispatches.pending.first(where: { $0.id == pending.id }) else { return }
+            if let host = dispatchHost {
+                // Starting a receipted launch can bind a previously unspecified host.
+                guard SessionIdentity.same(host, row.hostId) else { return }
+            } else {
+                guard pending.hostId == nil, state.hosts.isEmpty else { return }
+            }
+            if editFailedDispatch(pending.id) { errorMessage = message }
+        }
+
         let start = Date()
         var receipt: NativeModelDispatch.Receipt?
         let checking = pending.launchID != nil
@@ -1530,13 +1628,14 @@ final class PoolStore {
                     pendingDispatches.fail(pending.id, message: Self.switchedBeforeSendMessage, cause: .refused)
                     return
                 }
-                guard let thisMac, target == nil || target == thisMac,
-                      state.hosts.contains(where: { $0.hostId == thisMac }) else {
+                guard let thisMac, !thisMac.isEmpty,
+                      target == nil || SessionIdentity.same(target, thisMac),
+                      state.hosts.contains(where: { SessionIdentity.same($0.hostId, thisMac) }) else {
                     // Nothing was sent: hand the draft back so the person can fix the target,
                     // or, with a new draft already in the composer, keep it as a failed row.
                     let message = "Attachments are files on this Mac. Choose this Mac in the Mac picker to send them, or remove them."
                     pendingDispatches.fail(pending.id, message: message)
-                    if editFailedDispatch(pending.id) { errorMessage = message }
+                    restoreDraft(message)
                     return
                 }
                 target = thisMac
@@ -1581,7 +1680,7 @@ final class PoolStore {
                         return
                     }
                     pendingDispatches.fail(pending.id, message: error.localizedDescription, cause: .refused)
-                    if destination.mode == connectionMode, editFailedDispatch(pending.id) { errorMessage = error.localizedDescription }
+                    restoreDraft(error.localizedDescription)
                     return
                 }
             }
@@ -1623,8 +1722,10 @@ final class PoolStore {
             )
             // The main window follows the new session only while the person is not
             // already writing or waiting on the next one.
-            if canFollowDispatchedSession {
-                lastDispatchedTaskId = task.id
+            if canFollowDispatchedSession,
+               state.selectedHostId == nil || SessionIdentity.same(state.selectedHostId, task.hostId) {
+                lastDispatch = DispatchSelection(connection: destination.mode.connectionKey, row: pending.id,
+                                                 session: task.hostIdentity)
             }
             refreshTasksAndProjects()
         } catch {
@@ -1636,7 +1737,8 @@ final class PoolStore {
             }
             if case .start(let id) = receipt {
                 switch error {
-                case NativeModelDispatch.StartError.insideSession, VaporClientError.httpError(401, _),
+                case is CloudHostLinker.ModelCLIUnavailable, NativeModelDispatch.StartError.insideSession,
+                     VaporClientError.httpError(401, _),
                      VaporClientError.httpError(403, _), VaporClientError.httpError(422, _):
                     pendingDispatches.releaseUnsentLaunch(pending.id, launchID: id)
                 default:
@@ -1685,9 +1787,10 @@ final class PoolStore {
             pendingDispatches.fail(pending.id, message: message, cause: cause, tasks: state.tasks)
             if pending.route != nil || receipt != nil {
                 switch error {
-                case NativeModelDispatch.StartError.insideSession, VaporClientError.httpError(422, _):
+                case is CloudHostLinker.ModelCLIUnavailable, NativeModelDispatch.StartError.insideSession,
+                     VaporClientError.httpError(422, _):
                     // No session started. Return the prompt only if the composer is free.
-                    if editFailedDispatch(pending.id) { errorMessage = message }
+                    restoreDraft(message)
                 default:
                     break
                 }
@@ -1754,6 +1857,29 @@ final class PoolStore {
         }
     }
 
+    /// Old local snapshots omit the host. An unqualified row can refer to one Mac only.
+    private func matchesSessionTarget(_ task: TaskRecord, on host: String?, requiresListing: Bool) -> Bool {
+        let sole = state.hosts.count == 1 ? state.hosts[0].hostId : nil
+        guard task.hostId != nil || state.hosts.count <= 1,
+              SessionIdentity.same(task.hostId ?? sole, host),
+              state.selectedHostId == nil || SessionIdentity.same(state.selectedHostId, host),
+              state.hosts.isEmpty || state.hosts.contains(where: { SessionIdentity.same($0.hostId, host) }),
+              !connectionMode.isCloudRelay || host?.isEmpty == false else { return false }
+        if state.tasks.isEmpty { return !requiresListing && !sessionsLoaded && !connectionMode.isCloudRelay }
+        var match: TaskRecord?
+        for row in state.tasks where SessionIdentity.same(row.id, task.id) {
+            guard SessionIdentity.same(row.hostId ?? sole, host) else {
+                if task.hostId == nil { return false }
+                continue
+            }
+            guard match == nil else { return false }
+            match = row
+        }
+        guard var current = match else { return false }
+        current.hostId = task.hostId
+        return current.hasSameArchiveBinding(as: task)
+    }
+
     /// Shows a session in Rex. The daemon finds where the session's pane is now, makes its
     /// tab the active one, and asks Rex to show it. On this Mac the app then brings Rex
     /// forward, once the daemon has said the session is there: Rex comes to the front
@@ -1764,26 +1890,35 @@ final class PoolStore {
     /// changes nothing.
     func focusTask(_ task: TaskRecord) async {
         let start = Date()
-        let isLocal = connectionMode.isLocalLoopback
+        let destination = client
+        let isLocal = destination.mode.isLocalLoopback
+        let host = task.hostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+        let requiresListing = sessionsLoaded || !state.tasks.isEmpty
         focusRequests &+= 1
         let request = focusRequests
+        let isCurrent: RexPresenter.IsCurrent = { [weak self] in
+            guard let self, !Task.isCancelled, request == self.focusRequests,
+                  destination.mode == self.connectionMode else { return false }
+            return self.matchesSessionTarget(task, on: host, requiresListing: requiresListing)
+        }
+        guard isCurrent() else { return }
         if isLocal { rexPresenter.yieldActivation() }
         await performBusyAction(eventName: "focus_task", failure: "Couldn't open this session in Rex") {
             let resp: FocusTaskResponse
             do {
-                resp = try await self.client.focusTask(id: task.id, hostId: task.hostId)
+                resp = try await destination.focusTask(id: task.id, hostId: host)
             } catch VaporClientError.httpError(let statusCode, _) where statusCode == 409 {
                 // The daemon skipped this request for a later one, and Rex shows that session.
                 self.recorder.record(level: .info, event: "open_in_rex_replaced", detail: "id=\(task.id)")
                 return
-            } catch let error where request != self.focusRequests {
+            } catch let error where !isCurrent() {
                 // An earlier click failed after a later one asked for another session.
                 self.recorder.record(level: .warn, event: "open_in_rex_stale_failed",
                                      detail: "id=\(task.id) \(error.localizedDescription)")
                 return
             }
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
-            let latest = request == self.focusRequests
+            let latest = isCurrent()
             self.recorder.record(
                 level: .info,
                 event: "focus_task",
@@ -1798,7 +1933,7 @@ final class PoolStore {
                 let script = resp.needsAppActivate
                     ? RexFocusHelper.appleScript(session: resp.rexSession, label: resp.rexSessionLabel)
                     : nil
-                self.presentRex(script: script)
+                self.presentRex(script: script, isCurrent: isCurrent)
             }
             if !resp.focusedBlock {
                 if !sessionFound {
@@ -1828,10 +1963,12 @@ final class PoolStore {
                 showNotice(VaporNotice(tone: .warning, message: "Select the paired host that owns this session before archiving it."))
                 return nil
             }
+            let expected = task.hostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
             let features = try await destination.fetchFeatures(hostId: task.hostId)
             guard currentArchiveSelection(task, origin: destination.mode) != nil, !Task.isCancelled else { return nil }
             guard let features, features.features.contains("confirmed-session-archive"),
-                  let host = features.host, !host.isEmpty, task.hostId.map({ $0 == host }) ?? true else {
+                  let host = features.host, !host.isEmpty, expected == nil || SessionIdentity.same(expected, host),
+                  matchesSessionTarget(task, on: expected, requiresListing: true) else {
                 showNotice(VaporNotice(tone: .warning, message: "The selected host cannot confirm this archive. Check its identity and update its Vapor daemon."))
                 return nil
             }
@@ -1851,15 +1988,15 @@ final class PoolStore {
 
     /// Closes a session's pane in Rex; the session moves to Closed.
     func closeTask(_ task: TaskRecord) async {
-        await controlTask(task, verb: "close", event: "close_task") { client in
-            try await client.closeTask(id: task.id, updatedAt: task.updatedAtSecs, hostId: task.hostId)
+        await controlTask(task, verb: "close", event: "close_task") { client, host in
+            try await client.closeTask(id: task.id, updatedAt: task.updatedAtSecs, hostId: host)
         }
     }
 
     /// Interrupts a working session; it stays open and turns ready once the agent stops.
     func stopTask(_ task: TaskRecord) async {
-        await controlTask(task, verb: "stop", event: "stop_task") { client in
-            try await client.stopTask(id: task.id, hostId: task.hostId)
+        await controlTask(task, verb: "stop", event: "stop_task") { client, host in
+            try await client.stopTask(id: task.id, hostId: host)
         }
     }
 
@@ -1867,20 +2004,31 @@ final class PoolStore {
         _ task: TaskRecord,
         verb: String,
         event: String,
-        _ call: @escaping (VaporClient) async throws -> TaskRecord
+        _ call: (VaporClient, String?) async throws -> TaskRecord
     ) async {
         guard allowConnections else { return }
         let destination = client
+        let host = task.hostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
+        func isCurrent() -> Bool {
+            !Task.isCancelled && destination.mode == connectionMode
+                && matchesSessionTarget(task, on: host, requiresListing: true)
+        }
+        guard isCurrent() else { return }
         beginBusy()
         defer { endBusy() }
         do {
-            let updated = try await call(destination)
-            guard destination.mode == connectionMode, !Task.isCancelled else { return }
+            let updated = try await call(destination, host)
+            guard isCurrent(), updated.hostId == nil || SessionIdentity.same(updated.hostId, host) else { return }
+            var bound = updated
+            bound.hostId = task.hostId
+            guard bound.hasSameArchiveBinding(as: task) else { return }
             recordTaskMutation()
             let now = UInt64(Date().timeIntervalSince1970)
-            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(updated), nowSecs: now, hostId: task.hostId)
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(updated), nowSecs: now, hostId: host)
             notifyBadgeIfNeeded()
             recorder.record(level: .info, event: event, detail: "id=\(task.id)")
+        } catch where !isCurrent() {
+            return
         } catch VaporClientError.httpError(let code, let message)
             where ((code == 404 || code == 405) && message.isEmpty)
             || (code == 403 && message.contains("unavailable through Cloud Relay")) {
@@ -1890,44 +2038,6 @@ final class PoolStore {
             showNotice(VaporNotice(tone: .warning, message: "Couldn't \(verb) this session: \(error.localizedDescription)"))
             recorder.record(level: .warn, event: "\(event)_failed", detail: error.localizedDescription)
         }
-    }
-
-    /// Names a session, or with `nil` hands the name back to the automatic namer.
-    /// Returns true when the daemon took the change.
-    @discardableResult
-    func renameTask(_ task: TaskRecord, to title: String?) async -> Bool {
-        guard allowConnections else { return false }
-        let wanted = title?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let wanted, wanted.isEmpty { return false }
-        var renamed = false
-        beginBusy()
-        defer { endBusy() }
-        do {
-            let updated = try await client.renameTask(id: task.id, title: wanted, hostId: task.hostId)
-            recordTaskMutation()
-            let now = UInt64(Date().timeIntervalSince1970)
-            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(updated), nowSecs: now, hostId: task.hostId)
-            recorder.record(level: .info, event: "rename_task", detail: "id=\(task.id) pinned=\(wanted != nil)")
-            renamed = true
-        } catch VaporClientError.httpError(let statusCode, _) where statusCode == 404 || statusCode == 405 {
-            // A daemon that can rename answers 404 only for a session it no longer has;
-            // an older one has no such route at all.
-            if daemonCapabilities.supports(.rename) {
-                showNotice(VaporNotice(tone: .warning, message: "That session is gone, so it cannot be renamed."))
-                recorder.record(level: .warn, event: "rename_task_gone", detail: "id=\(task.id)")
-            } else {
-                let running = daemonVersion.map { " This one is \($0)." } ?? ""
-                showNotice(VaporNotice(
-                    tone: .warning,
-                    message: "Renaming sessions needs vapord 0.5 or newer.\(running) Update vapord, then try again."
-                ))
-                recorder.record(level: .warn, event: "rename_task_unsupported", detail: "status=\(statusCode)")
-            }
-        } catch {
-            errorMessage = "Couldn't rename this session: \(error.localizedDescription)"
-            recorder.record(level: .error, event: "rename_task_failed", detail: error.localizedDescription)
-        }
-        return renamed
     }
 
     /// Loads the daemon's extensions for Settings. `reload` first asks the daemon to read
@@ -1981,10 +2091,10 @@ final class PoolStore {
 
     /// Brings Rex forward, after running `script` when the daemon could not make Rex's
     /// app show the session itself.
-    private func presentRex(script: String?) {
+    private func presentRex(script: String?, isCurrent: @escaping RexPresenter.IsCurrent) {
         let presenter = rexPresenter
         Task { @MainActor in
-            guard let errorCode = await presenter.present(script) else { return }
+            guard isCurrent(), let errorCode = await presenter.present(script, isCurrent), isCurrent() else { return }
             self.recorder.record(level: .warn, event: "focus_task_script", detail: "code=\(errorCode)")
             self.showNotice(VaporNotice(
                 tone: .warning,
@@ -2225,9 +2335,9 @@ final class PoolStore {
     }
 
     func canManageLocalAccount(hostId: String?) -> Bool {
-        guard connectionMode.isLocalLoopback else { return false }
+        guard connectionMode.isLocalLoopback, state.hosts.count <= 1 else { return false }
         guard let hostId else { return true }
-        return state.hosts.count == 1 && state.hosts[0].hostId == hostId
+        return !hostId.isEmpty && SessionIdentity.same(state.hosts.first?.hostId, hostId)
     }
 
     private var usesLocalBrowserForSignIn: Bool {
@@ -2241,7 +2351,7 @@ final class PoolStore {
     /// Browser inventory reports profiles and tabs. Signing in is a person action for one local account.
     func offersBrowserSetup(for account: AccountRecord) -> Bool {
         guard usesManagedHostEndpoint, account.provider == .claude, case .connected(hasInitialSnapshot: true) = state.connection,
-              state.hosts.count <= 1, canManageLocalAccount(hostId: account.hostId ?? account.pinnedHost)
+              AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts).isLocal
         else { return false }
         return usesLocalBrowserForSignIn
     }
@@ -2249,19 +2359,25 @@ final class PoolStore {
     private func localBrowserAccount(id: String, hostId: String?) -> AccountRecord? {
         guard canManageLocalAccount(hostId: hostId) else { return nil }
         let candidates = state.accounts.filter { account in
-            let owner = account.hostId ?? account.pinnedHost
-            return account.id == id && offersBrowserSetup(for: account)
-                && (hostId == nil || owner == nil || owner == hostId)
+            SessionIdentity.same(account.id, id) && offersBrowserSetup(for: account)
         }
         return candidates.count == 1 ? candidates[0] : nil
     }
 
+    /// A sign-in notice or Browser completion can arrive after the harness moved.
+    private func currentBrowserAccount(_ account: AccountRecord, hostId: String?) -> AccountRecord? {
+        guard let current = localBrowserAccount(id: account.id, hostId: hostId),
+              AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts).matches(current)
+        else { return nil }
+        return current
+    }
+
     func openBrowserSignIn(for account: AccountRecord, hostId: String? = nil) {
         let accountId = account.id
-        let targetHostId = hostId ?? account.hostId ?? account.pinnedHost ?? state.selectedHostId
-            ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
-        guard let current = localBrowserAccount(id: accountId, hostId: targetHostId),
-              current.hostIdentity == account.hostIdentity, current.pinnedHost == account.pinnedHost else { return }
+        let target = AccountActionTarget(row: account, origin: connectionMode, hosts: state.hosts)
+        let targetHostId = hostId ?? target.hostID ?? state.selectedHostId
+        guard target.current(in: state, mode: connectionMode) != nil else { return }
+        guard let current = currentBrowserAccount(account, hostId: targetHostId) else { return }
         if let localResetActions {
             localResetActions.signIn(accountId)
             return
@@ -2305,8 +2421,8 @@ final class PoolStore {
             }
             guard proc.terminationStatus == 0, handoff.completed else { return }
             Task { @MainActor [weak self] in
-                guard let self, let current = self.localBrowserAccount(id: accountId, hostId: targetHostId),
-                      current.hostIdentity == account.hostIdentity, current.pinnedHost == account.pinnedHost else { return }
+                guard let self, target.current(in: self.state, mode: self.connectionMode) != nil,
+                      self.currentBrowserAccount(account, hostId: targetHostId) != nil else { return }
                 self.refreshBrowserStatus()
                 await self.syncUsage(userInitiated: true, hostId: targetHostId)
             }
@@ -2333,12 +2449,36 @@ final class PoolStore {
         return await Task.detached { Self.restartLocalVaporDaemon().status }.value
     }
 
-    private func claimedAccountName(_ id: String) -> String {
-        guard let account = state.accounts.first(where: { $0.id == id }) else { return id }
+    private func claimedAccountName(_ id: String, hostId: String?) -> String {
+        let candidates = state.accounts.filter {
+            SessionIdentity.same($0.id, id)
+                && (hostId == nil || SessionIdentity.same(
+                    AccountActionTarget(row: $0, origin: connectionMode, hosts: state.hosts).hostID, hostId))
+        }
+        guard candidates.count == 1, let account = candidates.first else { return id }
         return "\(account.provider.displayName) \(accountTitle(account))"
     }
 
-    func claimReset(accountId: String, hostId: String? = nil) async {
+    struct ResetSelection {
+        let target: AccountActionTarget
+        let peer: AccountActionTarget?
+
+        func current(in state: PoolState, mode: RelayConnectionMode) -> Bool {
+            guard let current = target.current(in: state, mode: mode) else { return false }
+            guard let peer else { return true }
+            guard peer.current(in: state, mode: mode, sibling: true) != nil,
+                  let sibling = state.resetSibling(for: current) else { return false }
+            return peer.matches(sibling.account) && SessionIdentity.same(peer.hostID, sibling.host.hostId)
+        }
+    }
+
+    func claimReset(_ target: AccountActionTarget, via peer: AccountActionTarget? = nil) async {
+        let selection = ResetSelection(target: target, peer: peer)
+        await claimReset(accountId: target.row.id, hostId: (peer ?? target).hostID, selection: selection)
+    }
+
+    func claimReset(accountId: String, hostId: String? = nil, selection: ResetSelection? = nil) async {
+        guard !Task.isCancelled, selection?.current(in: state, mode: connectionMode) != false else { return }
         let start = Date()
         let targetHostId = hostId ?? state.selectedHostId
         let targetClient = client
@@ -2346,9 +2486,11 @@ final class PoolStore {
         let browserAccount = localBrowserAccount(id: accountId, hostId: browserHostId)
         await performBusyAction(eventName: "claim_reset", failure: "Couldn't claim the reset") { [self] in
             var resp = try await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person)
+            guard SessionIdentity.same(resp.accountId, accountId) else { throw VaporClientError.invalidResponse }
 
             // Repair only the daemon that owns this captured local target.
             if self.connectionMode == targetClient.mode, self.canManageLocalAccount(hostId: targetHostId),
+               !Task.isCancelled, selection?.current(in: self.state, mode: self.connectionMode) != false,
                (LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason)
                 || (resp.status == "unavailable" && LocalPluginDiscovery.inspectManifest(
                     atPath: LocalPluginDiscovery.claudeResetManifestPath(homeDir: NSHomeDirectory())).needsRepair)) {
@@ -2357,7 +2499,9 @@ final class PoolStore {
                 if status == 0 {
                     try? await Task.sleep(for: .milliseconds(1200))
                     if self.connectionMode == targetClient.mode, self.canManageLocalAccount(hostId: targetHostId),
+                       !Task.isCancelled, selection?.current(in: self.state, mode: self.connectionMode) != false,
                        let retry = try? await targetClient.claimReset(accountId: accountId, hostId: targetHostId, requester: .person) {
+                        guard SessionIdentity.same(retry.accountId, accountId) else { throw VaporClientError.invalidResponse }
                         resp = retry
                     }
                 }
@@ -2366,12 +2510,17 @@ final class PoolStore {
             let elapsedMs = Int(Date().timeIntervalSince(start) * 1000)
             self.recorder.record(level: .info, event: "claim_reset",
                 detail: "account=\(accountId) status=\(resp.status)", ms: elapsedMs)
-            guard self.connectionMode == targetClient.mode, !Task.isCancelled else { return }
+            guard self.connectionMode == targetClient.mode, !Task.isCancelled,
+                  selection?.current(in: self.state, mode: self.connectionMode) != false else { return }
             let retry = VaporNoticeAction(label: "Retry") { [weak self] in
-                Task { await self?.claimReset(accountId: accountId, hostId: targetHostId) }
+                Task {
+                    guard let self, self.connectionMode == targetClient.mode else { return }
+                    await self.claimReset(accountId: accountId, hostId: targetHostId, selection: selection)
+                }
             }
             if ["restored", "submitted"].contains(resp.status) {
-                self.showNotice(VaporNotice(tone: .success, message: "Reset claimed for \(self.claimedAccountName(accountId))."))
+                let name = self.claimedAccountName(accountId, hostId: targetHostId)
+                self.showNotice(VaporNotice(tone: .success, message: "Reset claimed for \(name)."))
                 if self.state.hosts.count > 1 {
                     let delaySecs: Double = resp.status == "submitted" ? 2.5 : 0.2
                     Task { @MainActor [weak self] in
@@ -2382,12 +2531,14 @@ final class PoolStore {
                 }
             } else if LocalPluginDiscovery.needsClaudeResetSignIn(status: resp.status, reason: resp.reason),
                       let browserAccount, self.localBrowserPath != nil,
-                      self.localBrowserAccount(id: accountId, hostId: browserHostId)?.hostIdentity == browserAccount.hostIdentity {
+                      self.currentBrowserAccount(browserAccount, hostId: browserHostId) != nil {
                 self.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
                 self.showNotice(VaporNotice(tone: .warning,
                     message: "Sign in to Claude in Vapor Browser, then retry.",
                     primaryAction: VaporNoticeAction(label: "Open Sign-In") { [weak self] in
-                        self?.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
+                        guard let self, self.connectionMode == targetClient.mode,
+                              selection?.current(in: self.state, mode: self.connectionMode) != false else { return }
+                        self.openBrowserSignIn(for: browserAccount, hostId: browserHostId)
                     }, secondaryAction: retry))
             } else if LocalPluginDiscovery.isMissingClaimResetHandler(status: resp.status, reason: resp.reason),
                       self.canManageLocalAccount(hostId: targetHostId) {
@@ -2395,7 +2546,8 @@ final class PoolStore {
                     message: "Restart vapord so it loads the built-in Claude Reset plugin.",
                     primaryAction: VaporNoticeAction(label: "Start Daemon") { [weak self] in
                         guard let self, self.connectionMode == targetClient.mode,
-                              self.canManageLocalAccount(hostId: targetHostId) else { return }
+                              self.canManageLocalAccount(hostId: targetHostId),
+                              selection?.current(in: self.state, mode: self.connectionMode) != false else { return }
                         Task { await self.startLocalDaemon() }
                     }, secondaryAction: retry))
             } else {
@@ -2520,6 +2672,13 @@ final class PoolStore {
         }
     }
 
+    func updateRouting(_ target: AccountActionTarget, hold: Bool) async {
+        guard !Task.isCancelled, let current = target.current(in: state, mode: connectionMode),
+              current.readiness.isHeld != hold else { return }
+        if hold { await holdAccount(id: current.id, hostId: target.hostID) }
+        else { await unholdAccount(id: current.id, hostId: target.hostID) }
+    }
+
     func holdAccount(id: String, reason: String? = "Held from Vapor menu bar", hostId: String? = nil) async {
         await performBusyAction(failure: "Couldn't pause routing to this harness") {
             try await self.client.holdAccount(id: id, reason: reason, hostId: hostId ?? self.state.selectedHostId)
@@ -2533,12 +2692,15 @@ final class PoolStore {
     }
 
     /// Returns active session count when `vapord` replies with `409 Conflict`, or `nil` on success.
-    func removeAccount(id: String, force: Bool = false, hostId: String? = nil) async -> UInt32? {
+    func removeAccount(_ target: AccountActionTarget, force: Bool = false) async -> UInt32? {
+        guard !Task.isCancelled, let current = target.current(in: state, mode: connectionMode) else { return nil }
         beginBusy()
         defer { endBusy() }
 
         do {
-            _ = try await client.removeAccount(id: id, force: force, hostId: hostId ?? state.selectedHostId)
+            _ = try await client.removeAccount(id: current.id, force: force, hostId: target.hostID)
+            return nil
+        } catch where Task.isCancelled || target.current(in: state, mode: connectionMode) == nil {
             return nil
         } catch VaporClientError.conflict(let activeSessions) {
             return activeSessions
@@ -3776,15 +3938,16 @@ final class PoolStore {
         }
     }
 
-    private func localSpeechVocabulary() -> SpeechKeywordVocabulary {
+    func localSpeechVocabulary() -> SpeechKeywordVocabulary {
         // A recording takes names only from its own connected Mac. Never consult the relay or file paths.
-        guard connectionMode.isLocalLoopback, isConnected, state.hosts.count == 1,
+        guard connectionMode.isLocalLoopback, case .connected(hasInitialSnapshot: true) = state.connection,
+              state.hosts.count == 1,
               let host = state.hosts.first, host.online, !host.hostId.isEmpty,
-              state.selectedHostId == nil || state.selectedHostId == host.hostId else {
+              state.selectedHostId == nil || SessionIdentity.same(state.selectedHostId, host.hostId) else {
             return .init(projectNames: [], speakerNames: [])
         }
         var names: [String] = []
-        for project in state.projects where project.hostId == nil || project.hostId == host.hostId {
+        for project in state.projects where project.hostId == nil || SessionIdentity.same(project.hostId, host.hostId) {
             names.append(project.name)
             if let repository = project.worktreeOf { names.append(repository) }
             if names.count >= 300 { break }

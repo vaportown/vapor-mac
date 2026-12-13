@@ -79,10 +79,12 @@ private final class PresentedRex {
     /// One entry per time Rex was brought forward: the script it was given, if any.
     var scripts: [String?] = []
     var scriptError: Int?
+    var beforeActivation: (() -> Void)?
 
     var presenter: RexPresenter {
-        RexPresenter(yieldActivation: {}, present: { script in
+        RexPresenter(yieldActivation: {}, present: { script, _ in
             self.scripts.append(script)
+            self.beforeActivation?()
             return script == nil ? nil : self.scriptError
         })
     }
@@ -231,6 +233,86 @@ final class OpenInRexTests: XCTestCase {
 
         XCTAssertNil(store.errorMessage)
         XCTAssertEqual(rex.scripts.count, 1)
+    }
+
+    func testDelayedFocusCannotPresentAfterChangingConnection() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("slow", .init(body: found("slow", shown: false), held: true))
+        let first = Task { await store.focusTask(task("slow")) }
+        await FocusProtocol.fixture.waitForRequest("slow")
+        store.connectionModeOverride = .local(DaemonEndpoint.parse("http://other.example:7845")!)
+        FocusProtocol.fixture.release("slow")
+        await first.value
+        await settle()
+        XCTAssertTrue(rex.scripts.isEmpty)
+        XCTAssertNil(store.notice)
+        XCTAssertNil(store.errorMessage)
+    }
+
+    func testSignInToAnotherHostWhileRexWaitsDoesNotShowOldScriptError() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("a", .init(body: found("a", shown: false)))
+        rex.scriptError = -1743
+        rex.beforeActivation = { [weak store] in
+            store?.connectionModeOverride = .local(DaemonEndpoint.parse("http://other.example:7845")!)
+        }
+        await store.focusTask(task("a"))
+        await settle()
+        XCTAssertEqual(rex.scripts.count, 1)
+        XCTAssertNil(store.notice)
+    }
+
+    func testDelayedFocusFailureCannotSurfaceOnAReopenedConnection() async {
+        let store = makeStore()
+        FocusProtocol.fixture.set("slow", .init(status: 502, body: "A previous host failed.", held: true))
+        let first = Task { await store.focusTask(task("slow")) }
+        await FocusProtocol.fixture.waitForRequest("slow")
+        store.connectionModeOverride = .local(DaemonEndpoint.parse("http://other.example:7845")!)
+        store.connectionModeOverride = .local(.defaultLocal)
+        FocusProtocol.fixture.release("slow")
+        await first.value
+        XCTAssertNil(store.errorMessage)
+    }
+
+    func testAnUnqualifiedSessionCanOnlyOpenOnOneUnambiguousHost() async {
+        let store = makeStore()
+        let bare = task("collision")
+        var local = bare, peer = bare
+        local.hostId = "caf\u{e9}"
+        peer.hostId = "cafe\u{301}"
+        FocusProtocol.fixture.set(bare.id, .init(body: found(bare.id, shown: true)))
+        store.state.hosts = [local, peer].map {
+            HostSummary(hostId: $0.hostId!, name: "Mac", online: true, lastSeenSecs: 1, projectCount: 1, activeTasks: 1)
+        }
+        store.state.tasks = [local, peer]
+        await store.focusTask(bare)
+        await settle()
+        XCTAssertTrue(rex.scripts.isEmpty)
+        store.state.hosts.removeLast()
+        store.state.tasks = [local]
+        await store.focusTask(peer)
+        await settle()
+        XCTAssertTrue(rex.scripts.isEmpty)
+        await store.focusTask(bare)
+        await settle()
+        XCTAssertEqual(rex.scripts.count, 1)
+    }
+
+    func testDelayedFocusCannotPresentAfterSameIDMovesToAnotherHost() async {
+        let store = makeStore()
+        var selected = task("slow")
+        selected.hostId = "caf\u{e9}"
+        store.state.tasks = [selected]
+        FocusProtocol.fixture.set("slow", .init(body: found("slow", shown: false), held: true))
+        let first = Task { await store.focusTask(selected) }
+        await FocusProtocol.fixture.waitForRequest("slow")
+        store.state.tasks[0].hostId = "cafe\u{301}"
+        FocusProtocol.fixture.release("slow")
+        await first.value
+        await settle()
+        XCTAssertTrue(rex.scripts.isEmpty)
+        XCTAssertNil(store.notice)
+        XCTAssertNil(store.errorMessage)
     }
 
     func testTheLatestClicksFailureIsShown() async {

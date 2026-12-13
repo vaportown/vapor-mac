@@ -66,9 +66,16 @@ struct SpeechControlButton: View {
 
     private func idle(at now: Date) -> some View {
         Button(action: onPress) {
-            VaporGlyphIcon(glyph: control.phase == .failed ? .warning : .mic, size: 14)
+            Group {
+                if control.phase == .failed, VaporFontRegistry.isRegularAvailable {
+                    VaporGlyphIcon(glyph: .warning, size: 14)
+                } else {
+                    VaporActionLabel(.dictate, at: .compactToolbar).content(iconSize: 14)
+                }
+            }
+                .font(VaporFont.regular(11))
                 .foregroundStyle(glyphColor)
-                .frame(width: Self.diameter, height: Self.diameter)
+                .frame(minWidth: Self.diameter, minHeight: Self.diameter)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(isHovered && isEnabled ? VaporTheme.rowHover : Color.clear)

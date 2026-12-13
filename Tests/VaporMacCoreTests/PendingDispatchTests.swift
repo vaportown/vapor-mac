@@ -42,6 +42,24 @@ final class PendingDispatchTests: XCTestCase {
         )
     }
 
+    func testRecoverySeparatesCheckingALaunchFromSendingANewPrompt() {
+        for reason in PendingDispatch.FailureCause.allCases {
+            var row = queued("Check")
+            row.phase = .failed("No answer", reason)
+            XCTAssertEqual(row.recovery, reason.mayStillStart ? .sendAgain : .retry)
+            XCTAssertEqual(row.retryLabel, reason.mayStillStart ? "Send again" : "Retry")
+            XCTAssertEqual(row.recovery.allowsQuickAction, !reason.mayStillStart)
+            if reason == .unconfirmed {
+                XCTAssertEqual(row.metaLine(nowSecs: 20_000), "vapor · Launch unconfirmed · check sessions before sending again")
+            }
+            row.launchID = "0123456789abcdef0123456789abcdef"
+            XCTAssertEqual(row.recovery, .checkLaunch)
+            XCTAssertTrue(row.recovery.allowsQuickAction)
+            XCTAssertEqual(row.retryLabel, "Check launch")
+            XCTAssertEqual(row.metaLine(nowSecs: 20_000), "vapor · Launch unconfirmed · choose Check launch")
+        }
+    }
+
     func testAPersistedLaunchCannotBeMatchedOrRetriedByPromptAfterRestart() throws {
         let original = PendingDispatch(id: "row", prompt: "same", composerText: "same", project: "vapor",
                                        provider: nil, route: .init(), hostId: "studio", connection: testConnection,
@@ -66,9 +84,9 @@ final class PendingDispatchTests: XCTestCase {
         XCTAssertNil(original.launchHelp)
         let check = try XCTUnwrap(ledger.requeue("row", nowSecs: 5000))
         XCTAssertEqual(check.sentAtSecs, original.sentAtSecs)
-        XCTAssertEqual(check.stateLabel, "Waiting for receipt")
-        XCTAssertEqual(check.launchHelp, "Vapor is waiting for the launch receipt from this Mac.")
-        XCTAssertEqual(check.metaLine(nowSecs: 5001), "vapor · Waiting for receipt")
+        XCTAssertEqual(check.stateLabel, "Waiting for this Mac")
+        XCTAssertEqual(check.launchHelp, "Vapor is waiting for this Mac to confirm the launch.")
+        XCTAssertEqual(check.metaLine(nowSecs: 5001), "vapor · Waiting for this Mac")
         ledger.reconcile(tasks: [other])
         XCTAssertEqual(ledger.visible(selectedHostId: "studio", connection: testConnection).first?.id, original.id)
     }
@@ -730,7 +748,7 @@ final class PendingDispatchTests: XCTestCase {
 
         XCTAssertFalse(row.awaitsSession(nowSecs: 1_001 + window))
         XCTAssertEqual(row.stateLabel(nowSecs: 1_001 + window), "Launch unconfirmed")
-        XCTAssertEqual(row.metaLine(nowSecs: 1_001 + window), "vapor · No answer in 15 minutes · check sessions before retrying")
+        XCTAssertEqual(row.metaLine(nowSecs: 1_001 + window), "vapor · Check sessions before sending again · no answer in 15 minutes")
 
         // Without a current session list nothing is known: one may have opened unseen.
         XCTAssertTrue(row.awaitsSession(nowSecs: 1_001 + window, sessionsListed: false))

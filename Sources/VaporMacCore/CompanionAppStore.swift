@@ -6,6 +6,41 @@ import Foundation
 import FoundationNetworking
 #endif
 
+/// A missing snapshot says nothing about how many Macs or sessions a person has.
+/// Only offer to start work after seeing an online Mac in the selected scope.
+/// spec[impl ui.empty.next-action]
+public enum CompanionListPlaceholder: Equatable, Sendable {
+    public enum List: CaseIterable, Sendable { case sessions, pool, hosts }
+    case accessRequired, disconnected, syncing, unpaired
+    case offline(canSwitch: Bool)
+    case archived, emptySessions, emptyPool
+
+    public init(state: PoolState, list: List, hasArchive: Bool = false) {
+        guard !state.subscriptionRequired else { self = .accessRequired; return }
+        switch state.connection {
+        case .disconnected: self = .disconnected; return
+        case .connecting, .reconnecting, .connected(false): self = .syncing; return
+        case .connected(true): break
+        }
+        guard !state.hosts.isEmpty, list != .hosts else { self = .unpaired; return }
+        if list == .sessions && hasArchive { self = .archived; return }
+        guard Self.hasOnlineMac(state: state, selectedHostId: state.selectedHostId) else {
+            self = .offline(canSwitch: state.hosts.contains(where: \.online))
+            return
+        }
+        self = list == .sessions ? .emptySessions : .emptyPool
+    }
+
+    /// Restored hosts can say online while the relay reconnects. A
+    /// different online Mac cannot stand in for the one the person chose.
+    public static func hasOnlineMac(state: PoolState, selectedHostId: String?) -> Bool {
+        guard case .connected(true) = state.connection, !state.subscriptionRequired else { return false }
+        return state.hosts.contains {
+            $0.online && (selectedHostId == nil || SessionIdentity.same(selectedHostId, $0.hostId))
+        }
+    }
+}
+
 /// Relay errors and device pairing use the same neutral copy on every storefront.
 public enum CompanionStorePolicy {
     /// Shown when the signed-in account has no Cloud Relay.
@@ -15,7 +50,7 @@ public enum CompanionStorePolicy {
 
     /// The empty state before any Mac is connected: the companion needs Vapor on a Mac.
     public static let noMacsTitle = "No Macs connected yet"
-    public static let noMacsMessage = "Vapor for iOS shows the sessions on your Macs. Install Vapor on your Mac from vapor.town and sign in there with this same vapor.town account. Your Mac appears here once it's online."
+    public static let noMacsMessage = "Install Vapor on your Mac from vapor.town and sign in with the same vapor.town account. Your sessions appear here when the Mac comes online."
 
     /// True in the App Store build. Every shared view there shows `noAccessMessage` for a 402,
     /// because the relay's own text names a price.

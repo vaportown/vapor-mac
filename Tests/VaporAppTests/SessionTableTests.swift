@@ -69,25 +69,22 @@ final class SessionTableTests: XCTestCase {
         XCTAssertNil(rows())
     }
 
-    func testADeviceTitleFromADifferentHostCannotNameALocalSession() {
+    func testAHostChangeCannotOverrideTheCurrentAutomaticTitle() {
         let local = session("same:id", name: "Local title")
-        let remote = session("same:id", host: "other")
         let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [local])
         let model = MainWindowModel(defaults: nil)
-        store.marks.setTitle(remote, to: "Other host title")
         XCTAssertEqual(SessionTableRow.visible(in: store, model: model)?.map(\.name), ["Local title"])
         store.marks.localHostId = "other"
-        XCTAssertEqual(SessionTableRow.visible(in: store, model: model)?.map(\.name), ["Other host title"])
+        XCTAssertEqual(SessionTableRow.visible(in: store, model: model)?.map(\.name), ["Local title"])
     }
 
     // spec[verify session.archive.list]
-    func testTableFollowsGridFilterArchiveAndPersonalNames() {
-        let open = session("open", name: "Open issue")
+    func testTableFollowsGridFilterArchiveAndAutomaticNames() {
+        let open = session("open", name: "Release checklist")
         let archived = session("closed", name: "Closed issue")
         let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [open, archived])
         let model = MainWindowModel(defaults: nil)
         store.marks.archive(archived)
-        store.marks.setTitle(open, to: "Release checklist")
         model.filter = "checklist"
         XCTAssertEqual(SessionTableRow.visible(in: store, model: model)?.map(\.name), ["Release checklist"])
         model.filter = ""

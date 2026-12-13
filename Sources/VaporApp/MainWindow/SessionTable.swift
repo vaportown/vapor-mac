@@ -35,21 +35,14 @@ struct SessionTableRow: Equatable, Identifiable, Sendable {
             if let selected = store.state.selectedHostId, !online.contains(selected) { return nil }
         }
         let selectionHost = SessionTableSelectionInput.host(store)
-        let marks = store.marks.lookup
-        let localHost = store.marks.localHostId
         return model.drawn(store).compactMap { session in
             if relay {
                 guard let host = session.hostId, !host.isEmpty, online.contains(host) else { return nil }
             }
             guard !store.pendingDispatches.hides(session) else { return nil }
-            let mark = marks.mark(for: session)
-            let personalName: String?
-            if let mark, mark.taskId == session.id, (mark.hostId ?? localHost) == (session.hostId ?? localHost) {
-                personalName = mark.title?.text
-            } else {
-                personalName = nil
-            }
-            let title = (personalName ?? session.title).trimmingCharacters(in: .whitespacesAndNewlines)
+            // The table's selectable text is scoped to the session record. Private
+            // chapter projections, prompts, and legacy local names stay out of it.
+            let title = session.title.trimmingCharacters(in: .whitespacesAndNewlines)
             return Self(id: ID(host: session.hostId, session: session.id),
                         name: title.isEmpty ? "Untitled session" : title,
                         status: TaskPresentation.section(for: session).title,

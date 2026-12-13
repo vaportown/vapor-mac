@@ -5,6 +5,7 @@ import AppKit
 import SwiftUI
 import XCTest
 import VaporMacCore
+import VaporUI
 @testable import VaporApp
 
 /// Records every request and refuses it, so a dispatch that reaches the daemon shows up.
@@ -275,6 +276,21 @@ final class RexSetupTests: XCTestCase {
         for step in SetupStep.allCases {
             XCTAssertNotNil(element(host, "vapor.setup.\(step.rawValue)"), step.rawValue)
         }
+        func viewport(_ node: NSView) -> VaporOverlayScrollView? {
+            if let scroll = node as? VaporOverlayScrollView { return scroll }
+            for child in node.subviews {
+                if let scroll = viewport(child) { return scroll }
+            }
+            return nil
+        }
+        let scroll = try XCTUnwrap(viewport(host))
+        let rail = try XCTUnwrap(scroll.verticalScroller)
+        for width in [980, 420] {
+            window.setContentSize(NSSize(width: width, height: 540))
+            layout()
+            XCTAssertEqual(scroll.contentView.bounds.width, host.bounds.width, accuracy: 0.5)
+            XCTAssertEqual(rail.convert(rail.bounds, to: host).maxX, host.bounds.maxX, accuracy: 0.5)
+        }
         XCTAssertNil(element(host, "vapor.setup.hide"))
         store.state.accounts[0].readiness = .signedOut
         layout()
@@ -383,12 +399,34 @@ final class RexSetupTests: XCTestCase {
     }
 
     @MainActor
+    func testTheFirstHarnessHasOneSetupActionAndHideRestoresTheEmptyPool() {
+        let (store, session) = makeStore(rex: URL(fileURLWithPath: "/Applications/Rex.app"))
+        defer { session.invalidateAndCancel() }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        let section = AccountsSection(store: store, overlayCoordinator: VaporOverlayCoordinator())
+        XCTAssertTrue(section.setupOffersFirstHarness)
+        var settings = section
+        settings.detailed = true
+        XCTAssertFalse(settings.setupOffersFirstHarness)
+        store.isInlineAddExpanded = true
+        XCTAssertFalse(section.setupOffersFirstHarness)
+        store.isInlineAddExpanded = false
+        store.isSetupHidden = true
+        XCTAssertFalse(section.setupOffersFirstHarness)
+        store.isSetupHidden = false
+        store.state.connection = .connected(hasInitialSnapshot: false)
+        XCTAssertFalse(section.setupOffersFirstHarness)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.accounts = [AccountRecord(id: "example", label: "Test", provider: .codex, readiness: .signedOut)]
+        XCTAssertFalse(section.setupOffersFirstHarness)
+        XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+    }
+
+    @MainActor
     func testRexStepComesBackAfterHideUntilRexIsInstalled() {
         let (store, session) = makeStore(rex: nil)
         defer { session.invalidateAndCancel() }
-        let saved = UserDefaults.standard.object(forKey: PoolStore.setupHiddenKey)
         store.isSetupHidden = true
-        defer { UserDefaults.standard.set(saved, forKey: PoolStore.setupHiddenKey) }
         // Not connected: the service step is open and the Rex step still shows despite Hide.
         XCTAssertTrue(store.showsSetup)
     }

@@ -184,9 +184,10 @@ enum MarketingRenderer {
             metadata: ["daemon": "vapord", "version": daemonVersion],
             lastSnapshotAtSecs: nowSecs - 8
         )
+        SnapshotRenderer.installChapterExamples(in: store)
         let tabs = browserTabs ?? Array(Self.browserTabs().prefix(1))
         store.browserStatus = .running(
-            version: "0.4.4",
+            version: LocalBrowserDiscovery.pinnedVersion,
             tabs: tabs,
             profiles: [
                 BrowserProfileSummary(profile: "work", storeId: "store-1", openTabs: 2, persisted: true),
@@ -277,7 +278,7 @@ enum MarketingRenderer {
             TaskRecord(
                 id: "task-041",
                 prompt: "Upgrade the payments SDK and run the migration",
-                title: "upgrade-payments-sdk",
+                title: "Upgrade the payments SDK",
                 provider: .codex,
                 cwd: "/home/dev/src/api",
                 project: "api",
@@ -313,7 +314,7 @@ enum MarketingRenderer {
                 sessionId: "sess-101",
                 pid: 4821,
                 state: .working,
-                headline: "",
+                headline: "Running commands",
                 createdAtSecs: nowSecs - 135,
                 updatedAtSecs: nowSecs - 4,
                 tier: .frontier,
@@ -333,7 +334,7 @@ enum MarketingRenderer {
                 sessionId: "sess-103",
                 pid: 4950,
                 state: .working,
-                headline: "",
+                headline: "Editing files",
                 createdAtSecs: nowSecs - 65,
                 updatedAtSecs: nowSecs - 12,
                 tier: .standard,
@@ -353,7 +354,7 @@ enum MarketingRenderer {
                 sessionId: "sess-104",
                 pid: 4977,
                 state: .working,
-                headline: "",
+                headline: "Reading files",
                 createdAtSecs: nowSecs - 40,
                 updatedAtSecs: nowSecs - 9,
                 tier: .hydrogen,

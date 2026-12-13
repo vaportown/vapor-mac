@@ -115,7 +115,7 @@ public enum VaporGlyph: String, Sendable {
     case globe = "\u{EB01}"        // cod-globe: Vapor Browser
     case history = "\u{EA82}" // cod-history
     case edit = "\u{EA73}"         // cod-edit: rename
-    case pin = "\u{EBA0}"          // cod-pinned: a name a person chose, a pinned session
+    case pin = "\u{EBA0}"          // cod-pinned: a pinned session
     case archive = "\u{EA98}"      // cod-archive: archived sessions
     case plug = "\u{EBE2}"         // cod-plug: extensions
     case window = "\u{EB7F}"       // cod-window: the main window
@@ -687,14 +687,14 @@ public struct VaporActionButtonStyle: ButtonStyle {
                 .background(shape.fill(backgroundColor))
                 .overlay(shape.strokeBorder(borderColor, lineWidth: 0.75))
                 .contentShape(shape)
-                .opacity(isEnabled ? 1.0 : 0.45)
                 .onHover { hovering in
                     isHovered = hovering
                 }
         }
 
         private var foregroundColor: Color {
-            guard isEnabled else { return VaporTheme.inkSubtle }
+            // Muting the foreground once keeps the action readable while disabled.
+            guard isEnabled else { return VaporTheme.inkMuted }
             switch variant {
             case .inverted:
                 return VaporTheme.panelBg

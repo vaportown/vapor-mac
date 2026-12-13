@@ -24,7 +24,7 @@ final class CloudHostLinkerTests: XCTestCase {
 
     @MainActor
     func testEachInheritedSessionMarkerPreventsAnAppLaunch() {
-        for marker in ["VAPOR_SESSION_ID", "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_TOKEN"] {
+        for marker in ["VAPOR_SESSION_ID", "VAPOR_ACCOUNT_ID", "VAPOR_TASK_ID", "VAPOR_SESSION_TOKEN"] {
             XCTAssertThrowsError(try CloudHostLinker.requirePerson { $0 == marker }) { error in
                 XCTAssertEqual(error as? NativeModelDispatch.StartError, .insideSession)
                 XCTAssertEqual(PoolStore.dispatchFailureCause(error), .refused)

@@ -182,11 +182,11 @@ private struct ProjectForumPanel: View {
                             reading.thread = post.threadId
                             self.opened = nil
                             showPassages = false
-                        }).modifier(FieldQuoteVisibility()).padding(.horizontal, 12).id(opened.id)
+                        }).modifier(FieldQuoteVisibility()).id(opened.id)
                     } else if showPassages {
                         FieldSavedPassages(subject: reading.subject, access: quoteAccess, snapshot: snapshot,
                                            fromSession: $reading.passagesFromSession,
-                                           open: { opened = $0 }).modifier(FieldQuoteVisibility()).padding(.horizontal, 12)
+                                           open: { opened = $0 }).modifier(FieldQuoteVisibility())
                     } else {
                         VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $reading.thread, filter: $reading.filter,
                                                 selectedQuestion: $reading.question, threadClient: client,

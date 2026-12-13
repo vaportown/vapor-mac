@@ -1,0 +1,20 @@
+{
+  "browser.shortcut": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "VaporShortcut.browser, the panel handler, the View menu, MainWindowKeys.intent, and browser-open-and-recovery all use Command-Shift-B. MainWindowKeysTests.testCommandKeysWorkFromAnywhere passed for the list, filter, Settings, and focused composer. The menu uses separate controls to show and close each tab.",
+    "fingerprint": "2713ea3ce286838436e1497c22836369a5ecb71a5a5f3345ecfc004d3288617c"
+  },
+  "journeys.replay": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "Pinned vlint 0.9.0 mapped 21 journeys and 142 steps. All 13 documented walks matched their VLINT_WALK_DIR runners. One offscreen replay covered 112 steps and 108 distinct captures for 18 Mac goals. The visible menu bar and iPhone journeys use separate runners.",
+    "fingerprint": "5971223b5dcba299a23823ae2d68745546199c05e87d872b13fcb7cfc1e72284"
+  },
+  "mac.minimum": {
+    "assessment": "supported",
+    "date": "2026-12-12",
+    "evidence": "Package.swift declares .macOS(.v14). scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. The README and agent guide agree.",
+    "fingerprint": "d16bfe1174789ab3128027cc573d1005f4cbd00f320ea73781fb7685c0e7ec8d"
+  }
+}

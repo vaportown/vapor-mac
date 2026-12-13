@@ -64,7 +64,7 @@ extension PoolStore {
                 rexAppURL = url
                 recorder.record(level: .info, event: "install_rex", detail: "installed")
                 RexInstaller.open(url)
-                showNotice(VaporNotice(tone: .success, message: "Rex is installed. Dispatch a prompt to open it in a Rex pane."))
+                showNotice(VaporNotice(tone: .success, message: "Rex is installed. Send a prompt to open a session in Rex."))
             } catch {
                 let message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
                 recorder.record(level: .error, event: "install_rex", detail: String(describing: error))

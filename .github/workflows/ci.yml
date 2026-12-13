@@ -82,6 +82,12 @@ jobs:
       - name: Check names and citations against the pinned spec
         uses: vaportown/vapor-spec@4545ec6b1b192fe811a389765d75593b23bbc619 # main 2026-12-08
 
+      - name: Install Cumulus
+        uses: vaportown/cumulus@b698067ba6b4e47f7c8be0d29ef7161b4a8dd7c2 # v0.2.0 installer
+
+      - name: Check documentation against the Mac sources and journey runners
+        run: cumulus check --require-reviews --summary
+
       - name: Check changed paths
         id: check
         env:
@@ -139,6 +145,8 @@ jobs:
         run: python3 scripts/check-app-core-sdk.py --release
 
       - name: Build Vapor (warnings-as-errors) and run native tests
+        env:
+          VAPOR_SCROLL_RECEIPT: ${{ runner.temp }}/scroll-performance.json
         run: bash scripts/check-apple.sh
 
       - name: Check that the launch gate fails when macOS kills an app at exec
@@ -161,18 +169,27 @@ jobs:
 
       - name: Render synthetic Home, Cloud, and Browser visual checkpoints
         env:
-          RA_WALK_DIR: ${{ runner.temp }}/home-preview
+          VLINT_WALK_DIR: ${{ runner.temp }}/home-preview
         run: bash scripts/replay-home.sh "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
 
       - name: Open and recover the packaged Vapor menu bar panel
         env:
-          RA_WALK_DIR: ${{ runner.temp }}/home-preview/menu-bar
+          VLINT_WALK_DIR: ${{ runner.temp }}/home-preview/menu-bar
         run: bash scripts/replay-menu-bar.sh "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
 
       - name: Connect the packaged app to its speech service, which refuses every start
         env:
-          RA_WALK_DIR: ${{ runner.temp }}/speech-service
+          VLINT_WALK_DIR: ${{ runner.temp }}/speech-service
         run: bash scripts/replay-speech-service.sh "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
+
+      - name: Save display capability and scroll timing
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scroll-performance
+          path: ${{ runner.temp }}/scroll-performance.json
+          if-no-files-found: ignore
+          retention-days: 1
 
       - name: Save synthetic native Home checkpoints
         if: always()

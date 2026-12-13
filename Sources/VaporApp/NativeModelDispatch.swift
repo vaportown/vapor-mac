@@ -51,8 +51,7 @@ enum NativeModelDispatch {
             switch receipt {
             case .start(let key), .check(let key): id = key
             }
-            guard let host = request.hostId, !host.isEmpty, id.utf8.count == 32,
-                  id.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {
+            guard PendingDispatch.isValidLaunchID(id, on: request.hostId) else {
                 throw StartError.unconfirmed
             }
             args += ["--request-id", id]

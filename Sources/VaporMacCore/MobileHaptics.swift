@@ -6,8 +6,7 @@
 /// spec[impl notification.system.single]
 public struct ForegroundSessionHaptics: Sendable {
     public struct WaitingPush: Hashable, Sendable {
-        fileprivate let host: String
-        fileprivate let id: String
+        fileprivate let identity: String
 
         public init?(_ userInfo: [AnyHashable: Any]) {
             guard let event = userInfo["vapor"] as? [String: Any],
@@ -18,8 +17,7 @@ public struct ForegroundSessionHaptics: Sendable {
         }
 
         fileprivate init(host: String, id: String) {
-            self.host = host
-            self.id = id
+            identity = SessionIdentity.key(host: host, id: id)
         }
     }
 
@@ -62,7 +60,7 @@ public struct ForegroundSessionHaptics: Sendable {
         prune(now)
         if let since = recent[push]?.since, liveList, state.hasInitialSnapshot, !state.subscriptionRequired,
            state.filteredTasks.contains(where: {
-               $0.hostId == push.host && $0.id == push.id && $0.needsYou && $0.attention?.sinceSecs == since
+               $0.needsYou && $0.attention?.sinceSecs == since && $0.hostIdentity == push.identity
            }) { return true }
         remember(push, at: now, since: nil)
         return false

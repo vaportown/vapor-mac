@@ -183,7 +183,7 @@ struct OnboardingView: View {
                         "Send a prompt from anywhere and Vapor runs it on the harness with the most room left.")
             }
             VStack(alignment: .leading, spacing: 12) {
-                feature(.terminal, "Dispatch from any app",
+                feature(.terminal, "Send a prompt from any app",
                         "Press \((PanelShortcutController.shared.shownBinding?.chord ?? VaporShortcut.openPanel).symbols) and type. Each session opens in its own Rex pane.")
                 feature(.pulse, "Every subscription in one pool",
                         "Claude, Codex, and Antigravity usage side by side, with sessions moved before a limit stops them.")
@@ -248,11 +248,11 @@ struct OnboardingView: View {
                             .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
                             .accessibilityIdentifier("vapor.setup.reviewHarnesses")
                     } else if case .observed(enrolled: 0, ready: _) = checklist.harnesses {
-                        Button(store.accountSyncOperation == nil ? "Find on This Mac" : "Looking…") {
+                        Button(store.accountSyncOperation == nil ? "Find on this Mac" : "Looking…") {
                             Task { await store.findSetupHarnesses() }
                         }
                         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
-                        .disabled(store.accountSyncOperation != nil)
+                        .disabled(store.accountSyncOperation != nil || store.verifyingAccount != nil)
                     }
                 }
             }

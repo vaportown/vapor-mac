@@ -99,6 +99,13 @@ final class MissionWireTests: XCTestCase, @unchecked Sendable {
         func page(_ host: String, _ rows: [[String: Any]]) throws -> MissionPage {
             try MissionWire.decode(MissionPage.self, from: JSONSerialization.data(withJSONObject: ["host": host, "missions": rows]))
         }
+        let composed = "caf\u{e9}", decomposed = "cafe\u{301}"
+        var alternate = row
+        alternate["host"] = composed
+        let exact = try page(composed, [alternate])
+        XCTAssertNoThrow(try MissionWire.validate(exact, host: composed, after: nil))
+        XCTAssertThrowsError(try MissionWire.validate(exact, host: decomposed, after: nil))
+        XCTAssertThrowsError(try MissionWire.validate(page(decomposed, [alternate]), host: nil, after: nil))
         let result = try page("studio", [row])
         XCTAssertNoThrow(try MissionWire.validate(result, host: "studio", after: nil))
         XCTAssertEqual(result.missions[0].brief.wake.questionId, "q-23")

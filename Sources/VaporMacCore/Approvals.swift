@@ -212,6 +212,10 @@ public struct SessionKey: Equatable, Hashable, Sendable {
     public let hostId: String?
     public let sessionId: String
 
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        SessionIdentity.same(lhs.hostId, rhs.hostId) && SessionIdentity.same(lhs.sessionId, rhs.sessionId)
+    }
+
     public init(hostId: String?, sessionId: String) {
         self.hostId = hostId
         self.sessionId = sessionId

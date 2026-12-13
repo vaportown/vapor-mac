@@ -24,6 +24,47 @@ private final class LocalHostsProtocol: URLProtocol, @unchecked Sendable {
 
 final class LocalHostIdentityTests: XCTestCase {
     @MainActor
+    func testQueuedSendDoesNotFollowAnEquivalentLookingHost() async {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LocalHostsProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let store = PoolStore(session: session, environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845",
+            "VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false,
+            connectionModeOverride: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"))
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.selectedHostId = "caf\u{e9}"
+        store.dispatchPrompt = "Review the sample"
+        store.sendPrompt()
+        store.state.selectedHostId = "cafe\u{301}"
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(store.notice?.message, "The host changed. Review the draft before sending.")
+        XCTAssertTrue(store.pendingDispatches.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "Review the sample")
+    }
+
+    @MainActor
+    func testSpeechVocabularyRequiresTheExactLocalHostAndAFreshSnapshot() {
+        let local = "caf\u{e9}", another = "cafe\u{301}"
+        let store = PoolStore(environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:7845",
+            "VAPOR_MAC_LOG_PATH": "/dev/null"], allowConnections: false)
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.hosts = [HostSummary(hostId: local, name: "This Mac", online: true, lastSeenSecs: 1,
+                                        projectCount: 3, activeTasks: 0)]
+        store.state.projects = [
+            ProjectInfo(name: "Atlas", path: "/work/a", activeRexSession: false, hostId: local),
+            ProjectInfo(name: "Legacy", path: "/work/b", activeRexSession: false),
+            ProjectInfo(name: "Elsewhere", path: "/work/c", activeRexSession: false, worktreeOf: "Other", hostId: another),
+        ]
+        XCTAssertEqual(store.localSpeechVocabulary(), .init(projectNames: ["Atlas", "Legacy"], speakerNames: []))
+        store.state.selectedHostId = another
+        XCTAssertEqual(store.localSpeechVocabulary(), .init(projectNames: [], speakerNames: []))
+        store.state.selectedHostId = local
+        store.state.connection = .connected(hasInitialSnapshot: false)
+        XCTAssertEqual(store.localSpeechVocabulary(), .init(projectNames: [], speakerNames: []))
+    }
+
+    @MainActor
     func testExplicitWorkspaceLinkVerifiesTheFreshLoopbackHostEvenWhenTheCacheDisagrees() async throws {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [LocalHostsProtocol.self]

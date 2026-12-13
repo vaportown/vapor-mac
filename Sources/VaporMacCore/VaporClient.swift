@@ -503,7 +503,7 @@ public struct VaporClient: Sendable {
             }
             return (nil, nil)
         }
-        let features = try await fetchFeatures(hostId: hostId)
+        let features = try await dispatchFeatures(hostId: hostId)
         let route = try selection.dispatchRoute(features: features)
         guard case .local(let endpoint) = mode, endpoint == .defaultLocal,
               features?.features.contains("local-dispatch-receipts-v1") == true else { return (route, nil) }
@@ -515,15 +515,24 @@ public struct VaporClient: Sendable {
     // spec[impl naming.compat.no-feature-list]
     public func providerReceiptHost(hostId: String?) async throws -> String? {
         guard mode == .local(.defaultLocal) else { return nil }
-        let features = try await fetchFeatures(hostId: hostId)
+        let features = try await dispatchFeatures(hostId: hostId)
         guard features?.features.contains("local-dispatch-provider-receipts-v1") == true else { return nil }
         return try receiptHost(features, expected: hostId)
+    }
+
+    // Even a host that lacks receipts must match before it can receive a prompt.
+    private func dispatchFeatures(hostId: String?) async throws -> DaemonFeatures? {
+        let features = try await fetchFeatures(hostId: hostId)
+        if let hostId, let reported = features?.host, !SessionIdentity.same(hostId, reported) {
+            throw VaporClientError.invalidResponse
+        }
+        return features
     }
 
     private func receiptHost(_ features: DaemonFeatures?, expected hostId: String?) throws -> String {
         guard let host = features?.host,
               !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              hostId.map({ $0.utf8.elementsEqual(host.utf8) }) ?? true else {
+              hostId.map({ SessionIdentity.same($0, host) }) ?? true else {
             throw VaporClientError.invalidResponse
         }
         return host
@@ -606,7 +615,7 @@ public struct VaporClient: Sendable {
     /// Older daemons lack this route; they cannot confirm an archive.
     public func archiveSession(_ task: TaskRecord, action: SessionArchiveAction, confirmedHost host: String) async throws -> SessionArchiveOutcome {
         guard !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              task.hostId.map({ $0 == host }) ?? !mode.isCloudRelay else {
+              task.hostId.map({ SessionIdentity.same($0, host) }) ?? !mode.isCloudRelay else {
             throw VaporClientError.invalidURL
         }
         let target = SessionArchiveRequest(task, action: action, host: host)
@@ -630,19 +639,6 @@ public struct VaporClient: Sendable {
     public func stopTask(id: String, hostId: String? = nil) async throws -> TaskRecord {
         let encoded = Self.encodePathSegment(id)
         return try await sendDecoded(method: "POST", path: "/v1/tasks/\(encoded)/stop", queryItems: hostQuery(hostId))
-    }
-
-    /// Names a session, or with `nil` hands its name back to the automatic namer. Needs a
-    /// daemon at 0.5 or newer; an older one answers 404 or 405.
-    public func renameTask(id: String, title: String?, hostId: String? = nil) async throws -> TaskRecord {
-        let encoded = Self.encodePathSegment(id)
-        let body = try JSONEncoder().encode(RenameTaskRequest(title: title))
-        return try await sendDecoded(
-            method: "POST",
-            path: "/v1/tasks/\(encoded)/rename",
-            queryItems: hostQuery(hostId),
-            body: body
-        )
     }
 
     public func fetchPlugins() async throws -> [PluginInfo] {

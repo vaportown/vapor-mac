@@ -10,7 +10,17 @@ import VaporUI
 
 // Synthetic host replies. Any request outside the fixture fails locally.
 private final class ArchiveFixture: URLProtocol, @unchecked Sendable {
-    static let delayedReply = AsyncStream<@Sendable () -> Void>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    // Mutate the view after the request is sent and before the fixture
+    // responds. A missing request must fail an assertion instead of waiting
+    // indefinitely for a stream element.
+    @MainActor static var beforeArchiveReply: (() -> Void)?
+    @MainActor static var beforeStopReply: (() -> Void)?
+
+    static func session(_ wrapper: String = "first", stopped: Bool = false) -> TaskRecord {
+        TaskRecord(id: "control", prompt: "Test", title: "", provider: .codex, cwd: "/fixture", project: "demo",
+                   rexSession: "one", sessionId: wrapper, state: stopped ? .idle : .working, headline: "",
+                   createdAtSecs: 1, updatedAtSecs: stopped ? 3 : 2)
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -33,13 +43,28 @@ private final class ArchiveFixture: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let url = request.url!
         if request.httpMethod == "GET", url.path == "/v2/meta" {
-            let host = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value ?? "fixture"
+            let requested = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value ?? "fixture"
+            let host = requested == "caf\u{e9}" ? "cafe\u{301}" : requested
             let features = host == "older" ? [] : [["name": "confirmed-session-archive"]]
             let data = try! JSONSerialization.data(withJSONObject: ["host": host, "features": features])
             client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200,
                 httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        if request.httpMethod == "POST", url.path == "/v1/tasks/control/stop" {
+            let respond: @Sendable () -> Void = {
+                self.client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: 200,
+                    httpVersion: nil, headerFields: ["Content-Type": "application/json"])!, cacheStoragePolicy: .notAllowed)
+                self.client?.urlProtocol(self, didLoad: try! JSONEncoder().encode(Self.session(stopped: true)))
+                self.client?.urlProtocolDidFinishLoading(self)
+            }
+            Task { @MainActor in
+                if let advance = Self.beforeStopReply { advance() }
+                else { XCTFail("Unexpected Stop request") }
+                respond()
+            }
             return
         }
         var result = (400, "invalid")
@@ -58,7 +83,12 @@ private final class ArchiveFixture: URLProtocol, @unchecked Sendable {
         if result.0 == 400 { XCTFail("Unexpected synthetic archive request: \(url.path)") }
         if url.path == "/v1/tasks/grid-11/archive" {
             let reply = result
-            Self.delayedReply.continuation.yield { self.respond(url, reply) }
+            let respond: @Sendable () -> Void = { self.respond(url, reply) }
+            Task { @MainActor in
+                if let advance = Self.beforeArchiveReply { advance() }
+                else { XCTFail("Unexpected Archive request") }
+                respond()
+            }
             return
         }
         respond(url, result)
@@ -91,13 +121,14 @@ final class SessionGridAppTests: XCTestCase {
         return SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: SnapshotRenderer.gridTasks(count: count, nowSecs: now))
     }
 
-    // spec[verify session.grid.context-menu] spec[verify session.archive.list]
+    // spec[verify session.grid.context-menu+2] spec[verify session.archive.list]
     func testTheCellMenuAndTheArchiveMenu() throws {
         let s = store()
         let model = MainWindowModel(defaults: nil)
         let task = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-0" })
         let titles = GridMenu.items(task: task, store: s, model: model, section: .sessions).map(\.title)
-        for wanted in ["Rename…", "Open in Rex", "Pin", "Archive"] { XCTAssertTrue(titles.contains(wanted), wanted) }
+        for wanted in ["Open in Rex", "Pin", "Archive"] { XCTAssertTrue(titles.contains(wanted), wanted) }
+        XCTAssertFalse(titles.contains { $0.contains("Rename") })
         XCTAssertFalse(titles.contains { $0.localizedCaseInsensitiveContains("dismiss") })
 
         // The store models the confirmed host reply used by the menu's archive view.
@@ -108,6 +139,45 @@ final class SessionGridAppTests: XCTestCase {
         XCTAssertEqual(GridMenu.items(task: task, store: s, model: model, section: .archived).map(\.title), ["Unarchive"])
     }
 
+    // spec[verify ui.grid.assistive]
+    func testVoiceOverOpensCompactDetailAndOffersOnlyAvailableActions() throws {
+        let now: UInt64 = 1_765_000_000
+        let task = TaskRecord(id: "solo", prompt: "", title: "", provider: .codex, cwd: "/example",
+                              project: "demo", rexSession: "", state: .working, headline: "Reading files",
+                              createdAtSecs: now - 1, updatedAtSecs: now)
+        let s = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [task])
+        let model = MainWindowModel(defaults: nil)
+        model.compactLayout = true
+        let active = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: .init([task]))
+        XCTAssertEqual(active.map(\.title), ["Open", "Pin", "Archive"])
+        try XCTUnwrap(active.first).action()
+        XCTAssertEqual(model.selection, task.hostIdentity)
+        XCTAssertTrue(model.compactShowsDetail)
+        s.marks.archive(task)
+        model.toggleArchive()
+        XCTAssertFalse(model.compactShowsDetail)
+        let archive = GridMenu.assistiveItems(task: task, store: s, model: model, section: .archived, edges: nil)
+        XCTAssertEqual(archive.map(\.title), ["Open", "Unarchive"])
+        try XCTUnwrap(archive.first).action()
+        XCTAssertTrue(model.compactShowsDetail)
+        model.compactLayout = false
+        model.compactShowsDetail = false
+        try XCTUnwrap(archive.first).action()
+        XCTAssertFalse(model.compactShowsDetail)
+    }
+
+    func testAssistiveAndPointerMenusAgreeAtReorderBoundaries() {
+        let s = store()
+        let model = MainWindowModel(defaults: nil)
+        let tasks = model.layout(s).sessions
+        XCTAssertGreaterThan(tasks.count, 1)
+        for task in tasks {
+            let menu = GridMenu.items(task: task, store: s, model: model, section: .sessions)
+            let actions = GridMenu.assistiveItems(task: task, store: s, model: model, section: .sessions, edges: .init(tasks))
+            XCTAssertEqual(actions.dropFirst().map(\.id), menu.map(\.id))
+        }
+    }
+
     func testArchiveLeavesAWorkingSessionVisibleAndOffersStop() throws {
         let s = store()
         let model = MainWindowModel(defaults: nil)
@@ -116,6 +186,78 @@ final class SessionGridAppTests: XCTestCase {
         model.archive(task, store: s)
         XCTAssertFalse(s.marks.isArchived(task))
         XCTAssertEqual(s.notice?.primaryAction?.label, "Stop")
+    }
+
+    private func controlStore() -> PoolStore {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ArchiveFixture.self]
+        let session = URLSession(configuration: config)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock {
+            session.invalidateAndCancel()
+            try? FileManager.default.removeItem(at: root)
+        }
+        return PoolStore(session: session,
+            environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:9", "VAPOR_MAC_LOG_PATH": "/dev/null"],
+            allowConnections: true, marksURL: root.appendingPathComponent("marks.json"))
+    }
+
+    func testStopReplyMustDescribeTheRequestedWrapper() async {
+        let store = controlStore()
+        let selected = ArchiveFixture.session("replacement")
+        store.state.tasks = [selected]
+        var requests = 0
+        ArchiveFixture.beforeStopReply = { requests += 1 }
+        defer { ArchiveFixture.beforeStopReply = nil }
+        await store.stopTask(selected)
+        XCTAssertEqual(requests, 1)
+        XCTAssertEqual(store.state.tasks, [selected])
+    }
+
+    func testAStopReplyCannotReplaceANewerSessionWithTheSameID() async {
+        let store = controlStore()
+        defer { ArchiveFixture.beforeStopReply = nil }
+        for wrapper in ["first", "replacement"] {
+            let selected = ArchiveFixture.session()
+            store.state.tasks = [selected]
+            var requests = 0
+            ArchiveFixture.beforeStopReply = {
+                requests += 1
+                store.state.tasks = [ArchiveFixture.session(wrapper)]
+            }
+            await store.stopTask(selected)
+            XCTAssertEqual(requests, 1)
+            XCTAssertEqual(store.state.tasks, [ArchiveFixture.session(wrapper, stopped: wrapper == "first")])
+        }
+    }
+
+    // spec[verify session.archive.close-owned-pane] spec[verify naming.compat.features]
+    func testAnotherHostsFeatureReplyCannotAuthorizeACommand() async {
+        let store = controlStore()
+        let selected = "caf\u{e9}", peer = "cafe\u{301}"
+        func row(_ host: String, _ wrapper: String) -> TaskRecord {
+            TaskRecord(id: "protected", prompt: "Test", title: "", provider: .codex, cwd: "/fixture", project: "demo",
+                       rexSession: "one", sessionId: wrapper, state: .idle, headline: "", createdAtSecs: 1,
+                       updatedAtSecs: 2, hostId: host)
+        }
+        let chosen = row(selected, "first")
+        store.state.tasks = [chosen]
+        let result = await store.archiveSession(chosen, action: .archive)
+        XCTAssertNil(result)
+        XCTAssertTrue(store.notice?.message.contains("cannot confirm") == true)
+        do {
+            _ = try await store.client.archiveSession(chosen, action: .stop, confirmedHost: peer)
+            XCTFail("The host must match before a stop request is built.")
+        } catch { XCTAssertEqual(error as? VaporClientError, .invalidURL) }
+        do {
+            _ = try await store.client.prepareDispatch(.init(), hostId: selected)
+            XCTFail("Another Mac cannot negotiate this launch.")
+        } catch { XCTAssertEqual(error as? VaporClientError, .invalidResponse) }
+
+        store.state.tasks = [row(peer, "first")]
+        await store.stopTask(chosen)
+        store.state.tasks = [row(selected, "replacement")]
+        await store.closeTask(chosen)
     }
 
     // spec[verify session.archive.stop-before-close] spec[verify session.archive.close-owned-pane]
@@ -164,13 +306,14 @@ final class SessionGridAppTests: XCTestCase {
         s.connectionModeOverride = nil
 
         let rebound = try XCTUnwrap(s.state.tasks.first { $0.id == "grid-11" })
-        var replies = ArchiveFixture.delayedReply.stream.makeAsyncIterator()
-        let origin = s.connectionMode
-        let pending = Task { await s.archiveAfterConfirmation(rebound, origin: origin) }
-        let finish = await replies.next()
-        s.state.tasks.removeAll { $0.hostIdentity == rebound.hostIdentity }
-        finish?()
-        let accepted = await pending.value
+        defer { ArchiveFixture.beforeArchiveReply = nil }
+        var requests = 0
+        ArchiveFixture.beforeArchiveReply = {
+            requests += 1
+            s.state.tasks.removeAll { $0.hostIdentity == rebound.hostIdentity }
+        }
+        let accepted = await s.archiveAfterConfirmation(rebound, origin: s.connectionMode)
+        XCTAssertEqual(requests, 1)
         XCTAssertFalse(accepted)
         XCTAssertFalse(s.marks.isArchived(rebound))
 
@@ -208,10 +351,10 @@ final class SessionGridAppTests: XCTestCase {
         for _ in 0..<50 where model.panelSelection != second { await Task.yield() }
         XCTAssertEqual(model.panelSelection, second)
 
-        // Command-R right after an arrow shows the field in the panel at once.
+        // Return right after an arrow opens the selected panel at once.
         model.moveSelection(by: 1, store: s, across: true)
         let third = try XCTUnwrap(model.selectedTask(s))
-        model.beginRename(third, store: s)
+        model.openPanelNow()
         XCTAssertEqual(model.panelSelection, third.hostIdentity)
 
         model.selection = nil

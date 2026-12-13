@@ -641,13 +641,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     /// Menu items are asked before their key equivalents fire, so this is also what
-    /// keeps Command-Delete and Command-R for a text field that is being typed in.
+    /// keeps Command-Delete available when editing text.
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         switch menuItem.action {
         case #selector(menuOpenSelected(_:)):
             return mainWindowController?.canPerform(.open) == true
-        case #selector(menuRenameSelected(_:)):
-            return mainWindowController?.canPerform(.rename) == true
         case #selector(menuPinSelected(_:)):
             return mainWindowController?.canPerform(.pin) == true
         case #selector(menuArchiveSelected(_:)):
@@ -677,11 +675,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func menuOpenSelected(_ sender: Any?) {
         guard let task = selectedSessionInMainWindow, SessionActions.canOpenInRex(task) else { return }
         Task { await store.focusTask(task) }
-    }
-
-    @objc func menuRenameSelected(_ sender: Any?) {
-        guard let task = selectedSessionInMainWindow else { return }
-        mainWindowController?.model.beginRename(task, store: store)
     }
 
     /// Archive keeps the session and its record; it only leaves the live grid. In the

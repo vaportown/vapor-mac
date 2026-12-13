@@ -64,7 +64,7 @@ struct MainSettingsView: View {
 
     /// The panel's sections are built to its width; here they sit in a column of the same
     /// measure so rows and meters keep their proportions.
-    private static let columnWidth: CGFloat = 480
+    static let columnWidth: CGFloat = 480
     private var columnInset: CGFloat { MainWindowMetrics.detailPadding - VaporTheme.horizontalMargin }
 
     @ViewBuilder
@@ -119,8 +119,6 @@ struct MainSettingsView: View {
                 onCheckForUpdates: onCheckForUpdates,
                 onQuit: onQuit
             )
-            .frame(maxWidth: Self.columnWidth, alignment: .leading)
-            .padding(.horizontal, columnInset - 2)
         }
     }
 

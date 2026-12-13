@@ -137,10 +137,10 @@ public struct VaporHostFilterBar: View {
         self.onSelect = onSelect
     }
 
-    // iPhone pills meet the 36pt touch row of the iOS design (Sources/VaporIOS/IOSDesign.swift); the Mac keeps its compact row.
+    // iPhone pills use the same minimum touch target as the rest of the controls.
     #if os(iOS)
     private static let spacing: CGFloat = 8, inset: CGFloat = 16, fontSize: CGFloat = 12.5, pillInset: CGFloat = 12
-    private static let pillHeight: CGFloat = 36, radius: CGFloat = 8
+    private static let pillHeight: CGFloat = 44, radius: CGFloat = 8
     #else
     private static let spacing: CGFloat = 6, inset: CGFloat = 10, fontSize: CGFloat = 11.5, pillInset: CGFloat = 9
     private static let pillHeight: CGFloat = 0, radius: CGFloat = 7
@@ -153,11 +153,11 @@ public struct VaporHostFilterBar: View {
                     onSelect(nil)
                 }
 
-                ForEach(hosts) { host in
+                ForEach(hosts, id: \.identityKey) { host in
                     filterPill(
                         title: host.name,
                         online: host.online,
-                        isSelected: selectedHostId == host.hostId
+                        isSelected: SessionIdentity.same(selectedHostId, host.hostId)
                     ) {
                         onSelect(host.hostId)
                     }
@@ -203,15 +203,28 @@ public struct VaporHostFilterBar: View {
             )
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(title)
+        .accessibilityValue(online.map { $0 ? "Online" : "Offline" } ?? "")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
 // MARK: - Shared Task Row Content
 
+/// Observe the shared clock only in the label that changes on each tick.
+private struct SessionRowTimestamp: View {
+    let updatedAt: UInt64
+    let clock: @MainActor () -> UInt64
+
+    var body: some View {
+        Text(VaporTheme.relativeTime(since: updatedAt, nowSecs: clock()))
+    }
+}
+
 public struct VaporTaskRowContent: View {
     public let task: TaskRecord
-    public let nowSecs: UInt64
+    private let clock: @MainActor () -> UInt64
+    public var nowSecs: UInt64 { clock() }
     public var hostName: String?
     public var hideTimestamp: Bool
     public var compact: Bool
@@ -231,8 +244,25 @@ public struct VaporTaskRowContent: View {
         projectSlot: Int? = nil,
         onAction: (@MainActor (String) -> Void)? = nil
     ) {
+        self.init(task: task, clock: { nowSecs }, hostName: hostName, hideTimestamp: hideTimestamp,
+                  compact: compact, modelDescriptor: modelDescriptor, showProject: showProject,
+                  projectSlot: projectSlot, onAction: onAction)
+    }
+
+    /// Read the shared time inside the timestamp view to keep the list independent of clock ticks.
+    public init(
+        task: TaskRecord,
+        clock: @escaping @MainActor () -> UInt64,
+        hostName: String? = nil,
+        hideTimestamp: Bool = false,
+        compact: Bool = false,
+        modelDescriptor: TaskModelDescriptor? = nil,
+        showProject: Bool = false,
+        projectSlot: Int? = nil,
+        onAction: (@MainActor (String) -> Void)? = nil
+    ) {
         self.task = task
-        self.nowSecs = nowSecs
+        self.clock = clock
         self.hostName = hostName
         self.hideTimestamp = hideTimestamp
         self.compact = compact
@@ -243,6 +273,7 @@ public struct VaporTaskRowContent: View {
     }
 
     public var body: some View {
+        let display = SessionDisplay(task)
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: compact ? 8 : 10) {
                 VaporSessionSlot(.sessionRowLeadingVisual, task: task,
@@ -252,7 +283,7 @@ public struct VaporTaskRowContent: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     VaporSessionSlot(.sessionRowTitle, task: task) {
-                        Text(task.title)
+                        Text(verbatim: display.title)
                             .font(compact ? VaporFont.regular(12) : VaporFont.bold(13.5))
                             .foregroundStyle(VaporTheme.ink)
                             .lineLimit(1)
@@ -266,8 +297,8 @@ public struct VaporTaskRowContent: View {
                             if showProject, !task.project.isEmpty {
                                 VaporProjectChip(name: task.project, slot: projectSlot)
                             }
-                            if !showProject || task.project.isEmpty || !task.rexSession.hasPrefix("session:") {
-                                Text(rexLocationSubtitle)
+                            if let location = SessionFacts.rowLocation(task, showingProject: showProject) {
+                                Text(verbatim: location)
                                     .font(VaporFont.regular(compact ? 11 : 12))
                                     .foregroundStyle(VaporTheme.inkMuted)
                                     .lineLimit(1)
@@ -284,29 +315,31 @@ public struct VaporTaskRowContent: View {
 
                 VaporSessionSlot(.sessionRowBadges, task: task)
                 VaporSessionSlot(.sessionRowTrailingActions, task: task, onAction: onAction)
-                Text(VaporTheme.relativeTime(since: task.updatedAtSecs, nowSecs: nowSecs))
+                SessionRowTimestamp(updatedAt: task.updatedAtSecs, clock: clock)
                     .font(VaporFont.regular(compact ? 11.5 : 12))
                     .monospacedDigit()
                     .foregroundStyle(VaporTheme.inkMuted)
                     .opacity(hideTimestamp ? 0 : 1)
             }
 
-            if shouldShowCallout {
+            if let callout = callout(for: display) {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 5) {
                         if compact {
-                            Circle().fill(calloutStatusColor).frame(width: 5, height: 5)
+                            Circle().fill(callout.color).frame(width: 5, height: 5)
                         }
-                        Text(calloutStatusLabel)
+                        Text(callout.label)
                             .font(compact ? VaporFont.regular(11) : VaporFont.bold(12))
-                            .foregroundStyle(calloutStatusColor)
+                            .foregroundStyle(callout.color)
                     }
 
-                    Text(calloutBodyText)
-                        .font(VaporFont.regular(compact ? 11.5 : 12))
-                        .foregroundStyle(VaporTheme.ink.opacity(0.88))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
+                    if !callout.body.isEmpty && callout.body != callout.label {
+                        Text(verbatim: callout.body)
+                            .font(VaporFont.regular(compact ? 11.5 : 12))
+                            .foregroundStyle(VaporTheme.ink.opacity(0.88))
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(.horizontal, compact ? 9 : 10)
                 .padding(.vertical, compact ? 7.5 : 10)
@@ -319,65 +352,26 @@ public struct VaporTaskRowContent: View {
         }
     }
 
-    private var rexLocationSubtitle: String {
-        // A session that Rex named only by its opaque ID (`session:<uuid>`) reads better as its project.
-        if task.rexSession.hasPrefix("session:") {
-            let project = task.project.isEmpty ? (task.cwd as NSString).lastPathComponent : task.project
-            if !project.isEmpty { return project }
+    // spec[impl session.grid.activity]
+    func callout(for display: SessionDisplay) -> (label: String, body: String, color: Color)? {
+        if task.state != .waiting, task.state != .failed, let landing = TaskPresentation.landingStatus(task) {
+            return ("Pull request", landing, VaporTheme.accent)
         }
-        if let window = task.rexWindow, !window.isEmpty {
-            return "\(task.rexSession) / \(window)"
-        }
-        return task.rexSession
-    }
-
-    private var trimmedHeadline: String {
-        task.headline.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// Where the session's pull request stands, unless a request for a person outranks it.
-    private var landingText: String? {
-        guard !task.needsYou, task.state != .waiting, task.state != .failed else { return nil }
-        return task.landing.flatMap(TaskPresentation.landingText)
-    }
-
-    private var shouldShowCallout: Bool {
-        if landingText != nil { return true }
         switch task.state {
-        case .waiting, .failed:
-            return true
-        case .working, .launching:
-            return !trimmedHeadline.isEmpty
+        case .working:
+            return (display.activity ?? "Working", display.status ?? "", VaporTheme.rexBlue)
+        case .waiting, .failed, .launching:
+            let headline = task.headline.trimmingCharacters(in: .whitespacesAndNewlines)
+            if task.state == .launching {
+                return headline.isEmpty ? nil : ("Launching", headline, VaporTheme.rexBlue)
+            }
+            let body = headline.isEmpty ? task.prompt : headline
+            return task.state == .waiting
+                ? ("Waiting for input", body, VaporTheme.warn)
+                : ("Session failed", body, VaporTheme.err)
         case .idle, .exited, .unknown:
-            return false
+            return nil
         }
-    }
-
-    private var calloutStatusLabel: String {
-        if landingText != nil { return "Pull request" }
-        switch task.state {
-        case .waiting: return "Waiting for input"
-        case .failed: return "Session failed"
-        case .working: return "Working"
-        case .launching: return "Launching"
-        case .idle, .exited, .unknown: return "Status"
-        }
-    }
-
-    private var calloutStatusColor: Color {
-        // A pull request reads the same whatever the session is doing now.
-        if landingText != nil { return VaporTheme.accent }
-        switch task.state {
-        case .waiting: return VaporTheme.warn
-        case .failed: return VaporTheme.err
-        case .working, .launching: return VaporTheme.rexBlue
-        case .idle, .exited, .unknown: return VaporTheme.inkMuted
-        }
-    }
-
-    private var calloutBodyText: String {
-        if let landingText { return landingText }
-        return trimmedHeadline.isEmpty ? task.prompt : trimmedHeadline
     }
 }
 

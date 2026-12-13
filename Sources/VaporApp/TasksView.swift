@@ -13,6 +13,8 @@ struct TasksView: View {
     let sections: [TaskSection]
 
     @State private var showsAllRecent = false
+    @State private var renderWindow = SessionRenderWindow()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Rows moving between Needs you, Working and Ready fly to their new place.
     @Namespace private var rowSpace
 
@@ -24,39 +26,35 @@ struct TasksView: View {
 
     /// Rows name their Mac only when there is more than one to tell apart.
     private var showHostBadges: Bool {
-        store.state.hosts.count > 1 && store.state.selectedHostId == nil
+        store.state.showsSessionHost
     }
 
     var body: some View {
         let groups = VaporAppCoreBridge.shared.sessionGroups(visibleTasks, query: "", width: 360)
-        let pending = store.visiblePendingDispatches
-        let rows = sections.map { section in
-            (section, SessionListItem.items(section: section, tasks: groups.tasks(in: section),
-                                            pending: pending, ledger: store.pendingDispatches))
-        }.filter { !$0.1.isEmpty }
+        let rows = SessionListSection.visible(sections, groups: groups, pending: store.visiblePendingDispatches,
+                                              ledger: store.pendingDispatches)
 
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(rows, id: \.0) { row in
-                sectionView(row.0, items: row.1)
+            ForEach(rows) { row in
+                sectionView(row)
                     .transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .summaryDocument(store, renderWindow: renderWindow)
         // Every arrival, departure, reorder and state change animates on one spring,
         // whether it came from ⌘↩, the daemon's reply, an event or a refresh.
-        .animation(SessionListMotion.spring, value: rows.flatMap { $0.1.map(\.motionSignature) })
-        .animation(SessionListMotion.spring, value: showsAllRecent)
+        .animation(reduceMotion ? nil : SessionListMotion.spring, value: rows.flatMap { $0.items.map(\.motionSignature) })
+        .animation(reduceMotion ? nil : SessionListMotion.spring, value: showsAllRecent)
     }
 
     @ViewBuilder
-    private func sectionView(_ section: TaskSection, items: [SessionListItem]) -> some View {
-        let folds = section == .done && items.count > TaskPresentation.recentLimit
+    private func sectionView(_ row: SessionListSection) -> some View {
+        let items = row.items
+        let folds = row.section == .done && items.count > TaskPresentation.recentLimit
         let shown = folds && !showsAllRecent ? Array(items.prefix(TaskPresentation.recentLimit)) : items
 
-        VaporSectionHeader(
-            TaskPresentation.header(for: section, count: items.count - items.filter(\.isFailedDispatch).count),
-            dotColor: section == .needsYou ? VaporTheme.warn : nil
-        ) {
+        VaporSectionHeader(row.title, dotColor: row.section == .needsYou ? VaporTheme.warn : nil) {
             if folds {
                 Button(showsAllRecent ? "Show fewer" : "Show all") {
                     showsAllRecent.toggle()
@@ -68,7 +66,7 @@ struct TasksView: View {
             }
         }
         .padding(.horizontal, VaporTheme.horizontalMargin)
-        .accessibilityIdentifier("vapor.tasks.section.\(section.rawValue)")
+        .accessibilityIdentifier("vapor.tasks.section.\(row.id)")
 
         VStack(spacing: 1) {
             ForEach(shown) { item in
@@ -77,14 +75,19 @@ struct TasksView: View {
                     case .queued(let pending):
                         QueuedDispatchRow(pending: pending, store: store,
                                           onSelect: { store.openMainWindow(selecting: pending.id) })
+                            .matchedGeometryEffect(id: item.id, in: rowSpace)
                     case .task(let task, _):
-                        TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
+                        SessionRenderSlot(window: renderWindow, id: task.hostIdentity,
+                                          keep: overlayCoordinator.keyboardContextMenuID == "task." + task.hostIdentity) {
+                            TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
+                                .matchedGeometryEffect(id: item.id, in: rowSpace)
+                        }
+                        .summaryRow(task)
                     }
                 }
                 // The queued row and the session it becomes share this identity: the
                 // content crossfades in place while the row itself stays put.
                 .transition(.opacity)
-                .matchedGeometryEffect(id: item.id, in: rowSpace)
                 .transition(SessionListMotion.row)
             }
         }
@@ -97,28 +100,17 @@ struct TasksView: View {
 /// One session in two short lines: a state mark and title, then one muted line saying where
 /// it runs and what it last reported. Clicking it opens the session in the main window;
 /// Option-click brings its pane forward in Rex.
-private struct TaskRowView: View {
+struct TaskRowView: View {
     let task: TaskRecord
     let store: PoolStore
     let showHostBadge: Bool
     let overlayCoordinator: VaporOverlayCoordinator
-    @State private var isHovering = false
-    @State private var controlChangedAt: Date?
+    var isHovering = false
 
-    @Environment(\.vaporSessionSlotProjection) private var slots
-
-    private func handleSlotAction(_ id: String) {
-        SessionActions.handleSlotAction(id, task: task, store: store)
-    }
-
-    private var mark: TaskMark { TaskPresentation.mark(for: task) }
-
-    /// A session started outside Rex has no pane the daemon can bring forward.
-    private var canFocus: Bool {
-        !task.rexSession.isEmpty || !(task.rexBlock ?? "").isEmpty
-    }
-
+    // Keep the broad pool observation here. Only rows whose inputs change
+    // need to rebuild their controls, slot views, and accessibility text.
     var body: some View {
+        let display = store.display(task)
         let model = TaskModelResolver.resolve(
             task: task,
             leases: store.state.leases,
@@ -126,12 +118,38 @@ private struct TaskRowView: View {
         )
         // With more than one Mac in view, the line opens with the Mac the session runs on.
         let hostName = showHostBadge ? store.state.hostName(for: task.hostId) : nil
-        let segments = metaSegments(hostName: hostName, modelLabel: model.shortLabel)
-        let meta = segments.line
+        MenuSessionRow(task: task, store: store, overlayCoordinator: overlayCoordinator,
+                       display: display, modelLabel: model.shortLabel, hostName: hostName, isHovering: isHovering)
+    }
+}
+
+private struct MenuSessionRow: View {
+    let task: TaskRecord
+    let store: PoolStore
+    let overlayCoordinator: VaporOverlayCoordinator
+    let display: SessionDisplay
+    let modelLabel: String
+    let hostName: String?
+    @State var isHovering = false
+    @State private var controlChangedAt: Date?
+
+    @Environment(\.vaporSessionSlotProjection) private var slots
+
+    private var mark: TaskMark { TaskPresentation.mark(for: task) }
+
+    /// A session started outside Rex has no pane the daemon can bring forward.
+    private var canFocus: Bool {
+        SessionFacts.hasRex(task)
+    }
+
+    var body: some View {
+        let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
+        let segments = metaSegments(hostName: hostName, modelLabel: modelLabel, status: display.status)
+        let meta = display.latestTurn != nil || display.showingPreview ? (display.status ?? segments.line) : segments.line
         let reportsLanding = TaskPresentation.landingStatus(task) != nil
         let since = (task.needsYou ? task.attention?.sinceSecs : nil) ?? task.updatedAtSecs
 
-        ZStack(alignment: .trailing) {
+        HStack(spacing: 0) {
             Button {
                 if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
                     guard canFocus else { return }
@@ -147,12 +165,22 @@ private struct TaskRowView: View {
                             .frame(width: 14, height: 15, alignment: .center)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        VaporSessionSlot(.sessionRowTitle, task: task) {
-                            Text(store.marks.title(for: task))
-                                .font(VaporFont.regular(12))
-                                .foregroundStyle(VaporTheme.ink)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                        HStack(spacing: 6) {
+                            VaporSessionSlot(.sessionRowTitle, task: task) {
+                                Text(verbatim: display.title)
+                                    .font(VaporFont.regular(12))
+                                    .foregroundStyle(VaporTheme.ink)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                                    .privacySensitive()
+                            }
+                            if let label = display.progress {
+                                Text(verbatim: label)
+                                    .font(VaporFont.regular(10.5))
+                                    .foregroundStyle(VaporTheme.inkMuted)
+                                    .lineLimit(1)
+                                    .layoutPriority(1)
+                            }
                         }
                         HStack(spacing: 5) {
                             VaporProviderIcon(
@@ -164,14 +192,15 @@ private struct TaskRowView: View {
                                 if reportsLanding {
                                     LandingMetaLine(segments: segments, isStuck: mark == .failed)
                                 } else {
-                                    Text(meta)
+                                    Text(verbatim: meta)
                                         .font(VaporFont.regular(10.5))
                                         .foregroundStyle(
                                             mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted
                                         )
                                         .lineLimit(1)
                                         .truncationMode(.tail)
-                                        .contentTransition(.opacity)
+                                        .modifier(SummaryShimmer(active: display.showingPreview))
+                                        .privacySensitive()
                                 }
                             }
                         }
@@ -180,12 +209,13 @@ private struct TaskRowView: View {
 
                     VaporSessionSlot(.sessionRowBadges, task: task)
                     VaporSessionSlot(.sessionRowTrailingActions, task: task, onAction: handleSlotAction)
-                    LiveClock(store: store) { now in
-                        Text(VaporTheme.relativeTime(since: since, nowSecs: now))
-                            .font(VaporFont.regular(10.5))
-                            .monospacedDigit()
-                            .foregroundStyle(mark == .needsYou ? VaporTheme.warn : VaporTheme.inkSubtle)
-                            .opacity(isHovering ? 0 : 1)
+                    if !isHovering {
+                        LiveClock(store: store) { now in
+                            Text(VaporTheme.relativeTime(since: since, nowSecs: now))
+                                .font(VaporFont.regular(10.5))
+                                .monospacedDigit()
+                                .foregroundStyle(mark == .needsYou ? VaporTheme.warn : VaporTheme.inkSubtle)
+                        }
                     }
                 }
                 .padding(.leading, 8)
@@ -197,33 +227,21 @@ private struct TaskRowView: View {
             .buttonStyle(.plain)
             .help(helpText)
             .accessibilityIdentifier("vapor.task.\(task.id)")
-            .accessibilityLabel(accessibilityText(meta: meta))
+            .accessibilityLabel(accessibilityText(display, meta: meta))
+            .accessibilityAction(named: Text(verbatim: dismissHelp)) { performRowAction() }
 
-            // Sibling of the row button (never nested inside it), revealed on hover. A working
-            // session offers Stop instead: it is never closed out from under itself.
-            Button {
-                guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
-                switch TaskRowControl.control(for: task) {
-                case .stop: Task { await store.stopTask(task) }
-                case .close: Task { await store.closeTask(task) }
-                case nil: store.archive(task)
-                }
-            } label: {
-                VaporGlyphIcon(glyph: hoverGlyph, size: 12)
-                    .foregroundStyle(VaporTheme.inkMuted)
-                    .frame(width: 22, height: 22)
-                    .background(
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(VaporTheme.fieldBg)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            // spec[impl ui.button.effect] Reserve room for the action so it
+            // never obscures the title or an approval request.
+            if isHovering {
+                Button(dismissHelp, action: performRowAction)
+                    .buttonStyle(VaporActionButtonStyle(
+                        variant: TaskRowControl.control(for: task) == nil ? .secondary : .destructive,
+                        compact: true))
+                    .fixedSize()
+                    .help(dismissHelp)
+                    .padding(.trailing, 6)
+                    .accessibilityHidden(true)
             }
-            .buttonStyle(.plain)
-            .help(dismissHelp)
-            .accessibilityLabel("\(dismissHelp): \(store.marks.title(for: task))")
-            .padding(.trailing, 6)
-            .opacity(isHovering ? 1 : 0)
-            .allowsHitTesting(isHovering)
         }
         .background(rowBackground)
         .flashOnChange(of: TaskPresentation.changeSignal(for: task), key: store.pendingDispatches.rowKey(for: task), tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
@@ -231,7 +249,7 @@ private struct TaskRowView: View {
             isHovering = hovering
         }
         .onChange(of: TaskRowControl.control(for: task)) { _, _ in controlChangedAt = Date() }
-        .vaporContextMenu(id: "task.\(task.id)", coordinator: overlayCoordinator) {
+        .vaporContextMenu(id: "task.\(task.hostIdentity)", coordinator: overlayCoordinator) {
             var items: [VaporMenuItem] = []
             if canFocus {
                 items.append(
@@ -244,36 +262,24 @@ private struct TaskRowView: View {
                     )
                 )
             }
-            items.append(
-                VaporMenuItem(
-                    id: "rename.\(task.id)",
-                    title: "Rename…",
-                    glyph: .edit,
-                    action: {
-                        store.pendingRename = task.hostIdentity
-                        store.openMainWindow(pane: .sessions, selecting: task.hostIdentity)
-                    }
-                )
-            )
             if !task.prompt.isEmpty {
+                let copy = VaporActionLabel(.copy, at: .distinguishNeighbors, target: "prompt")
                 items.append(
                     VaporMenuItem(
                         id: "copy.\(task.id)",
-                        title: "Copy Prompt",
-                        glyph: .copy,
-                        action: {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(task.prompt, forType: .string)
-                        }
+                        title: copy.name,
+                        glyph: copy.glyph,
+                        action: { handleSlotAction("session.copy_prompt") }
                     )
                 )
             }
             if !store.marks.isArchived(task) {
+                let archive = VaporActionLabel(.archive, at: .distinguishNeighbors)
                 items.append(
                     VaporMenuItem(
                         id: "archive.\(task.id)",
-                        title: "Archive",
-                        glyph: .archive,
+                        title: archive.name,
+                        glyph: archive.glyph,
                         isDividerBefore: true,
                         action: { store.archive(task) }
                     )
@@ -284,8 +290,9 @@ private struct TaskRowView: View {
         }
     }
 
-    private func metaSegments(hostName: String?, modelLabel: String?) -> TaskPresentation.MetaSegments {
+    private func metaSegments(hostName: String?, modelLabel: String?, status: String?) -> TaskPresentation.MetaSegments {
         var segments = TaskPresentation.metaSegments(task: task, modelLabel: modelLabel)
+        segments.status = status ?? ""
         segments.place = [hostName, segments.place]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
@@ -312,17 +319,18 @@ private struct TaskRowView: View {
 
     private var dismissHelp: String {
         switch TaskRowControl.control(for: task) {
-        case .stop: return "Stop"
+        case .stop: return VaporAction.stop.style.label
         case .close: return "Close in Rex"
-        case nil: return "Archive"
+        case nil: return VaporAction.archive.style.label
         }
     }
 
-    private var hoverGlyph: VaporGlyph {
+    private func performRowAction() {
+        guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
         switch TaskRowControl.control(for: task) {
-        case .stop: return .stop
-        case .close: return .close
-        case nil: return .archive
+        case .stop: Task { await store.stopTask(task) }
+        case .close: Task { await store.closeTask(task) }
+        case nil: store.archive(task)
         }
     }
 
@@ -340,16 +348,17 @@ private struct TaskRowView: View {
         return lines.joined(separator: "\n")
     }
 
-    private func accessibilityText(meta: String) -> String {
+    private func accessibilityText(_ display: SessionDisplay, meta: String) -> String {
         let state: String = switch mark {
         case .needsYou: "Needs you"
         case .launching: "Launching"
-        case .working: "Working"
+        case .working: display.activity ?? "Working"
         case .ready: "Ready"
         case .done: "Finished"
         case .failed: "Failed"
         }
-        return "\(store.marks.title(for: task)), \(state), \(meta). Opens in Vapor"
+        let progress = display.showingPreview && display.activity == nil ? ", Summarizing" : ""
+        return "\(display.title), \(state)\(progress), \(meta). Opens in Vapor"
     }
 }
 

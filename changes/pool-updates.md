@@ -1,0 +1,2 @@
+- Keep scrolling while usage changes. Vapor updates the affected harness without converting the whole list to JSON and back.
+- Keep quota warnings separate across Macs. An earned reset that restores the session leaves the next warning available.

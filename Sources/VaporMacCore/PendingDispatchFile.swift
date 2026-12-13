@@ -154,10 +154,7 @@ public enum PendingDispatchFile {
             id = String(payload[payload.index(after: separator)...])
         }
         if let launch {
-            guard launch.utf8.count == 32,
-                  launch.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
-                  row.route != nil, let host = row.hostId,
-                  !host.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            guard row.route != nil, PendingDispatch.isValidLaunchID(launch, on: row.hostId) else { return nil }
         }
         guard !id.isEmpty, !id.hasPrefix(receiptPrefix) else { return nil }
         return (id, launch)
