@@ -1,6 +1,41 @@
 {
   "version": 1,
   "cases": {
+    "review.filter": {
+      "path": "AGENTS.md",
+      "before": "cumulus affected --since origin/main --selectors --json",
+      "after": "cumulus affected --since origin/main --changes-only --selectors --json",
+      "expect": ["review.scope"],
+      "expectBroken": ["review.scope"]
+    },
+    "review.gate": {
+      "path": ".github/workflows/ci.yml",
+      "before": "cumulus check --require-reviews --summary",
+      "after": "cumulus check --summary",
+      "expect": ["review.scope"],
+      "expectBroken": ["review.scope"]
+    },
+    "review.explanation": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "The filter skips edits to the text alone.",
+      "after": "The filter includes edits to the text alone.",
+      "expect": ["review.scope"]
+    },
+    "shortcut.permission": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "global shortcut works without",
+      "after": "global shortcut works only with",
+      "expect": ["dispatch.diagram"]
+    },
+    "shortcut.neighbor": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "Do I need Rex to monitor",
+      "after": "Do I need Rex to view",
+      "expect": []
+    },
     "shortcut.native": {
       "kind": "document",
       "path": "README.md",

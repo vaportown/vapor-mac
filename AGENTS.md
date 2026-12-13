@@ -118,18 +118,20 @@ python3 scripts/scenario-server.py --self-test
 Use [Cumulus](https://github.com/vaportown/cumulus) 0.7 or later to trace host, browser, and app changes to the instructions they affect. Run these commands from the repository root.
 
 ```sh
-cumulus affected --since origin/main --changes-only --selectors --json
+cumulus affected --since origin/main --selectors --json
 cumulus candidates --uncovered
 cumulus test
 ```
 
-Read `cumulus explain ID` and inspect `sources[index]` in [the registry](cumulus.json) for each entry in `sourceFindings`. An upstream change can reopen a claim with no direct findings. Read the passages with `cumulus chunks ID --jsonl`.
+Read `cumulus explain ID` for each result. Match each entry in `sourceFindings` to `sources[index]` in [the registry](cumulus.json). An empty array can mean a passage changed, a review came due, or a prerequisite changed. Inspect the text with `cumulus chunks ID --jsonl`.
+
+Add `--changes-only` to `affected` to isolate source changes and their dependents. The filter skips edits to the text alone. Changing the Accessibility requirement beside “global shortcut works” in the README reopens `dispatch.diagram` even when the shortcut code stays the same.
 
 Test the implementation and the instructions separately in [the regression cases](cumulus.tests.json). Copy paths from `git ls-files`. Use `"kind":"document"` to change a qualifier beside a quote. Keep the quote intact and list every claim that should reopen, including dependents. Pair the edit with a nearby change that should leave the claims alone. For a journey, change the image name to test the identity check. Include the claim in `expectBroken`. A change to the step description alone can need review with `"expectBroken":[]`.
 
 For a journey, match the image with `equals`, watch the action, and target the expected result with a quote and JSON pointer. Check both the action and the result against the code. A passing case shows which claims reopen. Verify the behavior before approving the text.
 
-Save `cumulus record ID supported --evidence 'Source, revision, and result' > review.next.json` after verification. Inspect the diff before replacing `cumulus.reviews.json`. Run `cumulus check --require-reviews` before pushing. The filtered history omits reviews due for other reasons.
+Save `cumulus record ID supported --evidence 'Source, revision, and result' > review.next.json` after verification. Inspect the diff before replacing `cumulus.reviews.json`. The `affected` report keeps source changes in view after review. Run `cumulus check --require-reviews` before pushing to find unresolved claims. CI requires evidence for every claim.
 
 ## Home view journeys
 
