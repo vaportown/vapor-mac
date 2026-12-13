@@ -28,4 +28,74 @@ final class AccountPresentationTests: XCTestCase {
         try Data(#"{"oauthAccount":{"displayName":"Ada"}}"#.utf8).write(to: file)
         XCTAssertNil(AccountPresentation.claudeEmail(configDir: dir.path, homeDirectory: "/nonexistent"))
     }
+
+    func testReadinessBadgeDistinguishesBusySignedOutCooldownAndRealLimits() {
+        let now: UInt64 = 1_000
+        func makeAccount(
+            id: String = "codex:a",
+            readiness: AccountReadiness,
+            activeSessions: UInt32 = 0
+        ) -> AccountRecord {
+            AccountRecord(
+                id: id,
+                label: "a",
+                provider: .codex,
+                pinnedHost: nil,
+                configDir: nil,
+                readiness: readiness,
+                usage: nil,
+                activeSessions: activeSessions,
+                supportsImages: true
+            )
+        }
+
+        // Busy managed profile with an active session shows a subtle dot (no "limited" text).
+        let busyActive = makeAccount(
+            id: "codex:managed:1",
+            readiness: .limited(resetsAtSecs: nil, reason: "Managed profile: busy"),
+            activeSessions: 1
+        )
+        XCTAssertEqual(
+            AccountPresentation.readinessBadge(for: busyActive, usedUp: false, hasUsage: false, now: now),
+            .init(tone: .subtle, text: nil)
+        )
+
+        // Busy managed profile with 0 reported active sessions shows "in use", never "limited".
+        let busyIdle = makeAccount(
+            id: "codex:managed:2",
+            readiness: .limited(resetsAtSecs: nil, reason: "Managed profile: busy"),
+            activeSessions: 0
+        )
+        XCTAssertEqual(
+            AccountPresentation.readinessBadge(for: busyIdle, usedUp: false, hasUsage: false, now: now),
+            .init(tone: .subtle, text: "in use")
+        )
+
+        // Unavailable local login shows "signed out" in red, never "limited".
+        let unavailable = makeAccount(
+            readiness: .limited(resetsAtSecs: nil, reason: "Local login unavailable")
+        )
+        XCTAssertEqual(
+            AccountPresentation.readinessBadge(for: unavailable, usedUp: false, hasUsage: false, now: now),
+            .init(tone: .err, text: "signed out")
+        )
+
+        // Session cooldown with headroom on the weekly meter shows "cooldown <duration>".
+        let cooldown = makeAccount(
+            readiness: .limited(resetsAtSecs: now + 1_800, reason: "Usage limit reached in a session")
+        )
+        XCTAssertEqual(
+            AccountPresentation.readinessBadge(for: cooldown, usedUp: false, hasUsage: true, now: now),
+            .init(tone: .warn, text: "cooldown 30m")
+        )
+
+        // Genuine quota limit without usage meters shows the reset countdown or "limited".
+        let limited = makeAccount(
+            readiness: .limited(resetsAtSecs: nil, reason: "Quota exceeded")
+        )
+        XCTAssertEqual(
+            AccountPresentation.readinessBadge(for: limited, usedUp: false, hasUsage: false, now: now),
+            .init(tone: .warn, text: "limited")
+        )
+    }
 }
