@@ -29,6 +29,69 @@
       "after": "\ncumulus scan\n",
       "expect": ["review.scope"]
     },
+    "docs.review-minimum": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "0.7 or later",
+      "after": "0.6 or later",
+      "expect": ["review.scope"]
+    },
+    "docs.review-explain": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "cumulus explain ID",
+      "after": "cumulus explain ID --bad-option",
+      "expect": ["review.scope"]
+    },
+    "docs.review-chunks": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "cumulus chunks ID --jsonl",
+      "after": "cumulus chunks ID --jsonl --bad-option",
+      "expect": ["review.scope"]
+    },
+    "docs.review-record": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "cumulus record",
+      "after": "cumulus record --bad-option",
+      "expect": ["review.scope"]
+    },
+    "review.pin": {
+      "path": ".github/workflows/ci.yml",
+      "before": "uses: vaportown/cumulus@",
+      "after": "uses: vaportown/cumulus@0",
+      "expect": ["review.scope"],
+      "expectBroken": []
+    },
+    "docs.review-redirect": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "> review.next.json",
+      "after": "> cumulus.reviews.json",
+      "expect": ["review.scope"]
+    },
+    "docs.review-check": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "cumulus check --require-reviews",
+      "after": "cumulus check",
+      "expect": ["review.scope"]
+    },
+    "review.test": {
+      "path": ".github/workflows/ci.yml",
+      "before": "cumulus test",
+      "after": "cumulus scan",
+      "expect": ["review.scope"],
+      "expectBroken": []
+    },
+    "review.next-step": {
+      "path": ".github/workflows/ci.yml",
+      "before": "- name: Check changed paths",
+      "after": "- name: List changed paths",
+      "expect": [],
+      "expectBroken": []
+    },
     "docs.review-heading": {
       "kind": "document",
       "path": "AGENTS.md",
