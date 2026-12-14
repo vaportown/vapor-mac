@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+# Copyright 2026 XTE Industries LLC
+# SPDX-License-Identifier: FSL-1.1-MIT
+
+"""Tests for CI path-gating and required result checks in .github/workflows/ci.yml."""
+
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+
+ROOT = Path(__file__).resolve().parent.parent
+WORKFLOW = ROOT / ".github/workflows/ci.yml"
+MAC_ONLY_SOURCES = {
+    "Sources/VaporApp",
+    "Sources/VaporSpeechXPC",
+    "Sources/VaporSpeech",
+    "Sources/VaporPDFWire",
+    "Sources/VaporPDFRenderer",
+}
+
+
+def job_blocks(text):
+    blocks = {}
+    in_jobs = False
+    current = None
+    for line in text.splitlines():
+        if line.rstrip() == "jobs:":
+            in_jobs = True
+            continue
+        if not in_jobs:
+            continue
+        if line and not line[0].isspace() and not line.lstrip().startswith("#"):
+            break
+        if line.startswith("  ") and not line.startswith("   ") and ":" in line:
+            key = line.strip().split(":", 1)[0]
+            if key and not key.startswith("#"):
+                current = key
+                blocks[current] = [line]
+                continue
+        if current is not None:
+            blocks[current].append(line)
+    return {name: "\n".join(lines) for name, lines in blocks.items()}
+
+
+def step_run_script(text, step_name):
+    lines = text.splitlines()
+    target = f"- name: {step_name}"
+    for index, line in enumerate(lines):
+        if line.strip() != target:
+            continue
+        step_indent = len(line) - len(line.lstrip(" "))
+        cursor = index + 1
+        while cursor < len(lines):
+            candidate = lines[cursor]
+            stripped = candidate.strip()
+            indent = len(candidate) - len(candidate.lstrip(" "))
+            if stripped and indent <= step_indent:
+                break
+            if stripped == "run: |":
+                body = []
+                body_indent = None
+                cursor += 1
+                while cursor < len(lines):
+                    raw = lines[cursor]
+                    if not raw.strip():
+                        body.append("")
+                        cursor += 1
+                        continue
+                    raw_indent = len(raw) - len(raw.lstrip(" "))
+                    if raw_indent <= indent:
+                        break
+                    if body_indent is None:
+                        body_indent = raw_indent
+                    body.append(raw[body_indent:])
+                    cursor += 1
+                return "\n".join(body).rstrip() + "\n"
+            cursor += 1
+    raise AssertionError(f"Missing `run: |` block for step `{step_name}`")
+
+
+def parse_ios_paths(check_script):
+    lines = check_script.splitlines()
+    collecting = False
+    paths = []
+    for line in lines:
+        stripped = line.strip()
+        if stripped == "IOS_PATHS=(":
+            collecting = True
+            continue
+        if collecting:
+            if stripped == ")":
+                return tuple(paths)
+            if stripped and not stripped.startswith("#"):
+                paths.append(stripped)
+    raise AssertionError("Missing IOS_PATHS array in Check changed paths")
+
+
+def covered_by(candidate, roots):
+    return any(candidate == root or candidate.startswith(f"{root}/") for root in roots)
+
+
+class CIScopeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.workflow_text = WORKFLOW.read_text(encoding="utf-8")
+        cls.jobs = job_blocks(cls.workflow_text)
+        cls.check_script = step_run_script(cls.workflow_text, "Check changed paths")
+        cls.required_script = step_run_script(cls.workflow_text, "Check every build result")
+        cls.ios_paths = parse_ios_paths(cls.check_script)
+
+    def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
+        detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}
+        self.assertIn("run_mac: ${{ steps.check.outputs.run_mac }}", detect_lines)
+        self.assertIn("run_ios: ${{ steps.check.outputs.run_ios }}", detect_lines)
+
+        mac_lines = {line.strip() for line in self.jobs["macos-compile"].splitlines()}
+        self.assertIn("if: needs.detect-mac-changes.outputs.run_mac == 'true'", mac_lines)
+
+        ios_lines = {line.strip() for line in self.jobs["ios-compile"].splitlines()}
+        self.assertIn("if: needs.detect-mac-changes.outputs.run_ios == 'true'", ios_lines)
+
+        required_lines = {line.strip() for line in self.jobs["required"].splitlines()}
+        self.assertIn("RUN_MAC: ${{ needs.detect-mac-changes.outputs.run_mac }}", required_lines)
+        self.assertIn("RUN_IOS: ${{ needs.detect-mac-changes.outputs.run_ios }}", required_lines)
+
+    def test_ios_paths_cover_every_ios_project_source_and_script_input(self):
+        for entry in self.ios_paths:
+            self.assertTrue((ROOT / entry).exists(), f"IOS_PATHS entry does not exist: {entry}")
+
+        source_dirs = {f"Sources/{child.name}" for child in (ROOT / "Sources").iterdir() if child.is_dir()}
+        classified = {entry for entry in self.ios_paths if entry.startswith("Sources/") and entry.count("/") == 1}
+        self.assertEqual(source_dirs, classified | MAC_ONLY_SOURCES)
+
+        project_yml = (ROOT / "ios/project.yml").read_text(encoding="utf-8")
+        for line in project_yml.splitlines():
+            stripped = line.split("#", 1)[0].strip()
+            if "../" not in stripped:
+                continue
+            token = stripped.split("../", 1)[1].strip().strip("'\"")
+            if not token:
+                continue
+            self.assertTrue(
+                covered_by(token, self.ios_paths),
+                f"ios/project.yml input `{token}` is not covered by IOS_PATHS",
+            )
+
+        for script_rel in ("scripts/check-ios.sh", "scripts/replay-ios.sh", "scripts/replay-ios-share.py"):
+            self.assertTrue(covered_by(script_rel, self.ios_paths), script_rel)
+            for line in (ROOT / script_rel).read_text(encoding="utf-8").splitlines():
+                code = line.split("#", 1)[0]
+                start = 0
+                while True:
+                    found = code.find("scripts/", start)
+                    if found == -1:
+                        break
+                    tail = code[found:]
+                    end = len(tail)
+                    for stop in ('"', "'", " ", ")", "\t", ";"):
+                        idx = tail.find(stop)
+                        if idx != -1 and idx < end:
+                            end = idx
+                    referenced = tail[:end]
+                    self.assertTrue(
+                        covered_by(referenced, self.ios_paths),
+                        f"{script_rel} invokes `{referenced}` outside IOS_PATHS",
+                    )
+                    start = found + len(referenced)
+
+    def test_changed_paths_script_classifies_diffs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            template = tmp_path / "template"
+            template.mkdir()
+            script_file = tmp_path / "check-changed-paths.sh"
+            script_file.write_text(self.check_script, encoding="utf-8")
+
+            def git_in(repo, *args):
+                subprocess.run(
+                    ["git", *args],
+                    cwd=repo,
+                    check=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+
+            git_in(template, "init", "-q")
+            git_in(template, "config", "user.email", "ci@vapor.town")
+            git_in(template, "config", "user.name", "Vapor CI")
+            git_in(template, "config", "commit.gpgsign", "false")
+
+            for rel in (
+                "scripts/cut-release.py",
+                "Sources/VaporMacCore/Models.swift",
+                "ios/project.yml",
+                "CHANGELOG.md",
+                "changes/README.md",
+            ):
+                dest = template / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / rel, dest)
+
+            (template / "changes/note.md").write_text("- Initial release note.\n", encoding="utf-8")
+            (template / "Sources/VaporIOS").mkdir(parents=True, exist_ok=True)
+            (template / "Sources/VaporIOS/Existing.swift").write_text(
+                "public struct ExistingIOSView {}\n" * 8,
+                encoding="utf-8",
+            )
+            for entry in self.ios_paths:
+                if (ROOT / entry).is_file() and not (template / entry).exists():
+                    dest = template / entry
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_text("# baseline\n", encoding="utf-8")
+
+            git_in(template, "add", "-A")
+            git_in(template, "commit", "-q", "-m", "Base commit")
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=template, text=True).strip()
+
+            cases = [
+                ("push-docs", "push", "files", {"README.md": "Docs update.\n"}, {"run_mac": "true", "run_ios": "true"}),
+                ("pr-readme", "pull_request", "files", {"README.md": "Docs update.\n"}, {"run_mac": "false", "run_ios": "false"}),
+                (
+                    "pr-agents-and-note",
+                    "pull_request",
+                    "files",
+                    {"AGENTS.md": "Guide update.\n", "changes/feature.md": "- Add feature.\n"},
+                    {"run_mac": "false", "run_ios": "false"},
+                ),
+                ("pr-version-only", "pull_request", "release", None, {"run_mac": "false", "run_ios": "false"}),
+                ("pr-rename-ios-to-docs", "pull_request", "rename", None, {"run_mac": "true", "run_ios": "true"}),
+            ]
+            for mac_only in (
+                "Sources/VaporApp/AppDelegate.swift",
+                "Sources/VaporApp/Resources/MenuBarIcon.png",
+                "Sources/VaporSpeech/main.swift",
+                "Sources/VaporSpeechXPC/Client.swift",
+                "Sources/VaporPDFWire/Wire.swift",
+                "Sources/VaporPDFRenderer/main.swift",
+                "Tests/VaporMacCoreTests/PoolTests.swift",
+                "Resources/Builtins/browser-release.json",
+                "Resources/Vapor.entitlements",
+                "scripts/bundle-app.sh",
+                ".github/workflows/release.yml",
+            ):
+                cases.append(
+                    (f"mac:{mac_only}", "pull_request", "files", {mac_only: "# changed\n"}, {"run_mac": "true", "run_ios": "false"})
+                )
+            for entry in self.ios_paths:
+                rel = f"{entry}/SyntheticProbe.txt" if (ROOT / entry).is_dir() else entry
+                cases.append(
+                    (f"ios:{rel}", "pull_request", "files", {rel: "# changed for ios\n"}, {"run_mac": "true", "run_ios": "true"})
+                )
+
+            local_state = threading.local()
+            counter = iter(range(64))
+            counter_lock = threading.Lock()
+
+            def worker_repo():
+                if not hasattr(local_state, "repo"):
+                    with counter_lock:
+                        slot = next(counter)
+                    clone = tmp_path / f"worker-{slot}"
+                    shutil.copytree(template, clone)
+                    local_state.repo = clone
+                    local_state.output = tmp_path / f"output-{slot}.txt"
+                return local_state.repo, local_state.output
+
+            def run_case(case):
+                label, event_name, kind, payload, expected = case
+                repo, output_file = worker_repo()
+                git_in(repo, "reset", "--hard", "-q", base_sha)
+                git_in(repo, "clean", "-fdq")
+                if kind == "files":
+                    for rel, content in payload.items():
+                        target = repo / rel
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        existing = target.read_text(encoding="utf-8") if target.exists() else ""
+                        target.write_text(existing + content, encoding="utf-8")
+                    git_in(repo, "add", "-A")
+                elif kind == "release":
+                    subprocess.run(
+                        ["python3", "scripts/cut-release.py", "patch"],
+                        cwd=repo,
+                        check=True,
+                        stdout=subprocess.DEVNULL,
+                    )
+                    git_in(repo, "add", "-A")
+                elif kind == "rename":
+                    (repo / "docs").mkdir(exist_ok=True)
+                    git_in(repo, "mv", "Sources/VaporIOS/Existing.swift", "docs/Existing.swift")
+                git_in(repo, "commit", "-q", "-m", f"Case {label}")
+
+                output_file.write_text("", encoding="utf-8")
+                env = os.environ.copy()
+                env["EVENT_NAME"] = event_name
+                env["BASE_SHA"] = base_sha
+                env["GITHUB_OUTPUT"] = str(output_file)
+                completed = subprocess.run(
+                    ["bash", str(script_file)],
+                    cwd=repo,
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                pairs = dict(
+                    line.split("=", 1) for line in output_file.read_text(encoding="utf-8").splitlines() if line
+                )
+                return label, pairs, expected, completed.stderr
+
+            workers = min(8, os.cpu_count() or 4)
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                results = list(pool.map(run_case, cases))
+
+            for label, actual, expected, stderr in results:
+                with self.subTest(case=label):
+                    self.assertEqual(stderr, "")
+                    self.assertEqual(actual, expected)
+
+    def test_required_job_validates_mac_and_ios_independently(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            script_file = Path(tmp) / "required.sh"
+            script_file.write_text(self.required_script, encoding="utf-8")
+
+            def run_required(core="success", long_run="success", detect="success",
+                             run_mac="true", mac="success", run_ios="true", ios="success"):
+                env = os.environ.copy()
+                env.update({
+                    "CORE": core,
+                    "LONG": long_run,
+                    "DETECT": detect,
+                    "RUN_MAC": run_mac,
+                    "MAC": mac,
+                    "RUN_IOS": run_ios,
+                    "IOS": ios,
+                })
+                return subprocess.run(
+                    ["bash", str(script_file)],
+                    env=env,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                ).returncode
+
+            for run_mac, mac in (("true", "success"), ("false", "skipped")):
+                for run_ios, ios in (("true", "success"), ("false", "skipped")):
+                    with self.subTest(run_mac=run_mac, mac=mac, run_ios=run_ios, ios=ios):
+                        self.assertEqual(run_required(run_mac=run_mac, mac=mac, run_ios=run_ios, ios=ios), 0)
+
+            for field in ("core", "long_run", "detect"):
+                for bad in ("failure", "cancelled", "skipped", ""):
+                    with self.subTest(field=field, bad=bad):
+                        self.assertNotEqual(run_required(**{field: bad}), 0)
+
+            invalid_pairs = (
+                ("true", "skipped"),
+                ("true", "failure"),
+                ("true", "cancelled"),
+                ("false", "success"),
+                ("false", "failure"),
+                ("false", "cancelled"),
+                ("", "skipped"),
+                ("", "success"),
+            )
+            for bad_flag, bad_result in invalid_pairs:
+                with self.subTest(mac_pair=(bad_flag, bad_result)):
+                    self.assertNotEqual(run_required(run_mac=bad_flag, mac=bad_result), 0)
+                with self.subTest(ios_pair=(bad_flag, bad_result)):
+                    self.assertNotEqual(run_required(run_ios=bad_flag, ios=bad_result), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

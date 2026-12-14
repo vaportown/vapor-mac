@@ -73,6 +73,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       run_mac: ${{ steps.check.outputs.run_mac }}
+      run_ios: ${{ steps.check.outputs.run_ios }}
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -98,18 +99,50 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$EVENT_NAME" != "pull_request" ]]; then
-            echo "run_mac=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "run_mac=true"
+              echo "run_ios=true"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           # The tag build compiles a version-only release commit in full.
           if python3 scripts/cut-release.py --version-only "$BASE_SHA"; then
-            echo "run_mac=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "run_mac=false"
+              echo "run_ios=false"
+            } >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [[ -n "$(git diff --name-only "$BASE_SHA"...HEAD -- Sources Tests Resources Vendor ios Package.swift Package.resolved scripts .github)" ]]; then
             echo "run_mac=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_mac=false" >> "$GITHUB_OUTPUT"
+          fi
+          IOS_PATHS=(
+            ios
+            Sources/VaporIOS
+            Sources/VaporMacCore
+            Sources/VaporCoreBindings
+            Sources/VaporML
+            Sources/VaporUI
+            Sources/VaporApp/Resources/Fonts
+            Vendor
+            Resources/Builtins/VaporSwift-NOTICES.txt
+            Resources/Builtins/VaporAppCore-NOTICES.txt
+            Package.swift
+            Package.resolved
+            scripts/apple-toolchain.sh
+            scripts/check-ios.sh
+            scripts/check-apple-sqlite.py
+            scripts/replay-ios.sh
+            scripts/replay-ios-share.py
+            scripts/cut-release.py
+            .github/workflows/ci.yml
+          )
+          if [[ -n "$(git diff --no-renames --name-only "$BASE_SHA"...HEAD -- "${IOS_PATHS[@]}")" ]]; then
+            echo "run_ios=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_ios=false" >> "$GITHUB_OUTPUT"
           fi
 
   macos-compile:
@@ -215,7 +248,7 @@ jobs:
   ios-compile:
     name: iOS companion build
     needs: detect-mac-changes
-    if: needs.detect-mac-changes.outputs.run_mac == 'true'
+    if: needs.detect-mac-changes.outputs.run_ios == 'true'
     runs-on: macos-26 # cost-lint: native-surface
     timeout-minutes: 45
     steps:
@@ -286,14 +319,21 @@ jobs:
           LONG: ${{ needs.capture-long-run.result }}
           DETECT: ${{ needs.detect-mac-changes.result }}
           RUN_MAC: ${{ needs.detect-mac-changes.outputs.run_mac }}
+          RUN_IOS: ${{ needs.detect-mac-changes.outputs.run_ios }}
           MAC: ${{ needs.macos-compile.result }}
           IOS: ${{ needs.ios-compile.result }}
         run: |
           set -euo pipefail
-          echo "core=$CORE long=$LONG detect=$DETECT run_mac=$RUN_MAC mac=$MAC ios=$IOS"
-          [[ "$CORE" == success && "$LONG" == success && "$DETECT" == success ]]
-          if [[ "$RUN_MAC" == false ]]; then
-            [[ "$MAC" == skipped && "$IOS" == skipped ]]
-          else
-            [[ "$MAC" == success && "$IOS" == success ]]
-          fi
+          echo "core=$CORE long=$LONG detect=$DETECT run_mac=$RUN_MAC run_ios=$RUN_IOS mac=$MAC ios=$IOS"
+          case "$CORE/$LONG/$DETECT" in
+            success/success/success) ;;
+            *) exit 1 ;;
+          esac
+          case "$RUN_MAC/$MAC" in
+            true/success|false/skipped) ;;
+            *) exit 1 ;;
+          esac
+          case "$RUN_IOS/$IOS" in
+            true/success|false/skipped) ;;
+            *) exit 1 ;;
+          esac
