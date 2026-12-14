@@ -120,6 +120,9 @@ struct SessionActivityView: View {
             if let judge = record.judge {
                 fact("Judged by", ApprovalPresentation.judgeLine(judge))
             }
+            if let event = ApprovalPresentation.closingEvent(record) {
+                fact("Closed", event)
+            }
             if let message = ApprovalPresentation.reviewMessage(record) {
                 fact(record.state == .withdrawn || record.state == .answered ? "Review" : "Why", message)
             }
