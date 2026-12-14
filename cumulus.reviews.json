@@ -14,8 +14,8 @@
   "apps.spaces": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "At vapor-spec@bafa013e0568 (shared-space.separate+2), NativeAppsPage opens Spaces explicitly while keeping personal apps separate. SpaceReview and SpaceCommand bind each post to a member list and revision, and SpaceServiceTests and SpacesFlowTests passed in check-apple.sh covering signed designs, compact review, final departure, lost responses, retry bytes, explicit discard, and private layouts.",
-    "fingerprint": "5a2e8387d7c3f7cd4acd10b3fdade345d3154d171f233d505811538d6fd51b5e"
+    "evidence": "Against 749807c, NativeAppsPage enters Spaces and SpacesView requires review to invite or join. SpaceItems copies one item and SpaceReview shows recipients and content. SpacesModel stores view preferences locally, signs a design before sending it, and retries stored request bytes. SpaceService encodes the selected fields. All 16 SpacesFlowTests passed, including sign-out, signed design installation, and removing a note before a lost-reply retry. README lines 202 to 208 describe those paths.",
+    "fingerprint": "7937ea60ab4e01db099d51f0aa3c450d851e475124d7f6e2acb94eee99e064e7"
   },
   "browser.bundle": {
     "assessment": "supported",

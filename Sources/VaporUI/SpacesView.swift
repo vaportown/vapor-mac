@@ -80,6 +80,8 @@ struct SpacesView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("vapor.spaces.back")
+                .disabled(model.uncertain != nil)
+                .help(model.uncertain == nil ? "Back" : "Retry the same request or leave without retrying.")
                 Text(verbatim: title).font(VaporFont.bold(16)).lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
@@ -91,6 +93,7 @@ struct SpacesView: View {
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).accessibilityLabel("Refresh Spaces")
+                    .help("Refresh Spaces")
                 }
             }
             .frame(minHeight: 50).vaporPageMargin(margin)

@@ -27,7 +27,7 @@ extension SpacesView {
         }
         .accessibilityIdentifier("vapor.spaces.confirm")
         if model.uncertain != nil {
-            caption("Leaving discards the retry. Check the space before making the same change again.")
+            caption("If you leave, check the space before trying again.")
             action("Leave without retrying") { close() }
         }
     }
