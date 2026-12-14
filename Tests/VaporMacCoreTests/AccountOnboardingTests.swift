@@ -86,90 +86,40 @@ final class AccountOnboardingTests: XCTestCase {
         XCTAssertTrue(AccountAvailability.ordinaryQuotaExhausted(seat(.claude), now: 101))
         XCTAssertFalse(AccountAvailability.ordinaryQuotaExhausted(seat(.claude), now: 1_100))
         XCTAssertFalse(AccountAvailability.ordinaryQuotaExhausted(seat(.antigravity), now: 101))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.6.4"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.6.5"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.6.6"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.6.7-beta.1"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.6.7"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.6.12"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.0-beta.1"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.0"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.1"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.2-beta.1"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.3-rc.1"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.4-rc.1"))
-        XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate("0.7.5-rc.1"))
+        XCTAssertEqual(LocalDaemonDiscovery.supportsAccountDiscovery("0.6.6"), true)
+        let script = LocalDaemonDiscovery.installScript()
+        XCTAssertTrue(script.contains("--start-new-host"))
+        XCTAssertFalse(script.contains("daemon restart"))
+    }
+
+    func testLegacyHostAdviceIdentifiesTheTargetAndHowToUpdateSafely() {
         for version in ["0.8.0-beta.1+test", "0.7.02", "0.7.2+..", "9007199254740992.0.0"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("directly on this host") == true, version)
         }
-        for version in ["0.7.2", "0.7.2+build.1", "0.7.3", "0.7.4", "0.7.5", "0.7.6", "0.7.7-rc.1"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("dispatch") == true, version)
-        }
-        for version in ["0.7.7", "0.7.7+build.1", "0.7.8-rc.1"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("while this Mac is busy") == true, version)
-        }
-        for version in ["0.7.8", "0.7.8+build.1", "0.7.10", "0.7.12", "0.7.14-rc.1"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("session chapters") == true, version)
-        }
-        for version in ["0.7.14", "0.7.14+build.1", "0.7.17", "0.7.18-rc.1"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("turn finishes") == true, version)
-        }
-        for version in ["0.7.18", "0.7.18+build.1", "0.7.19", "0.7.20-rc.1"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("passages saved from a session") == true, version)
-        }
-        for version in ["0.7.20", "0.7.20+build.1", "0.7.21-rc.1"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("reviewed Sessions views") == true, version)
-        }
-        for version in ["0.7.21", "0.7.21+build.1", "0.7.22-rc.1"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("local system readings") == true, version)
-        }
-        for version in ["0.7.22", "0.7.22+build.1", "0.7.23", "0.7.24-rc.1"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: version)?.contains("attachments from a paired iPhone") == true, version)
-        }
-        for version in ["0.7.24", "0.7.24+build.1", "0.7.25-rc.1", "0.7.25-local.1.gabcdef"] {
+        let older = [
+            "0.6.4", "0.6.5", "0.6.6", "0.6.7-beta.1", "0.6.7", "0.6.12", "0.7.0-beta.1", "0.7.0", "0.7.1",
+            "0.7.2-beta.1", "0.7.3-rc.1", "0.7.4-rc.1", "0.7.5-rc.1", "0.7.2", "0.7.2+build.1", "0.7.3", "0.7.4",
+            "0.7.5", "0.7.6", "0.7.7-rc.1", "0.7.7", "0.7.7+build.1", "0.7.8-rc.1", "0.7.8", "0.7.8+build.1",
+            "0.7.10", "0.7.12", "0.7.14-rc.1", "0.7.14", "0.7.14+build.1", "0.7.17", "0.7.18-rc.1", "0.7.18",
+            "0.7.18+build.1", "0.7.19", "0.7.20-rc.1", "0.7.20", "0.7.20+build.1", "0.7.21-rc.1", "0.7.21",
+            "0.7.21+build.1", "0.7.22-rc.1", "0.7.22", "0.7.22+build.1", "0.7.23", "0.7.24-rc.1", "0.7.24",
+            "0.7.24+build.1", "0.7.25-rc.1", "0.7.25-local.1.gabcdef", "0.7.25", "0.7.25+build.1", "0.7.26-rc.1",
+            "0.7.26-local.1.gabcdef", "0.7.26", "0.7.26+build.1", "0.7.27-rc.1", "0.7.27-local.1.gabcdef",
+            "0.7.27", "0.7.27+build.1", "0.7.28-rc.1", "0.7.28-local.1.gabcdef", "0.7.28", "0.7.28+build.1",
+            "0.7.29-rc.1", "0.7.29-local.1.gabcdef",
+        ]
+        for version in older {
             XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             let advice = LocalDaemonDiscovery.updateMessage(for: version)
-            XCTAssertTrue(advice?.contains("recover a session after choosing its provider") == true, version)
+            XCTAssertTrue(advice?.contains("from \(version) to v0.7.29") == true, version)
             XCTAssertTrue(advice?.contains("Finish active sessions and jobs") == true, version)
         }
-        for version in ["0.7.25", "0.7.25+build.1", "0.7.26-rc.1", "0.7.26-local.1.gabcdef"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            let advice = LocalDaemonDiscovery.updateMessage(for: version)
-            XCTAssertTrue(advice?.contains("match Codex usage notices to the right harness") == true, version)
-            XCTAssertTrue(advice?.contains("Finish active sessions and jobs") == true, version)
-        }
-        for version in ["0.7.26", "0.7.26+build.1", "0.7.27-rc.1", "0.7.27-local.1.gabcdef"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            let advice = LocalDaemonDiscovery.updateMessage(for: version)
-            XCTAssertTrue(advice?.contains("count approvals under the mode in use") == true, version)
-            XCTAssertTrue(advice?.contains("Finish active sessions and jobs") == true, version)
-        }
-        for version in ["0.7.27", "0.7.27+build.1", "0.7.28-rc.1", "0.7.28-local.1.gabcdef"] {
-            XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
-            let advice = LocalDaemonDiscovery.updateMessage(for: version)
-            XCTAssertTrue(advice?.contains("use Apps in the terminal") == true, version)
-            XCTAssertTrue(advice?.contains("Finish active sessions and jobs") == true, version)
-        }
-        for version in ["0.7.28", "0.7.28+build.1", "0.7.29"] {
+        for version in ["0.7.29", "0.7.29+build.1", "0.7.30"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: version), version)
         }
-        XCTAssertEqual(LocalDaemonDiscovery.supportsAccountDiscovery("0.6.6"), true)
-        XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: "0.6.7")?.contains("run Missions on this host") == true)
-        XCTAssertTrue(LocalDaemonDiscovery.updateMessage(for: "0.7.0")?.contains("view shared fuel from a paired device") == true)
         XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: nil))
-        let script = LocalDaemonDiscovery.installScript()
-        XCTAssertTrue(script.contains("--start-new-host"))
-        XCTAssertFalse(script.contains("daemon restart"))
     }
     func testInstallerUsesItsBundledGuardAndPinsTheHostInBothLaunchModes() throws {
         let files = FileManager.default
@@ -185,10 +135,10 @@ final class AccountOnboardingTests: XCTestCase {
         process.standardOutput = output
         XCTAssertEqual(try runToExit(process), 0)
         XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
-                       "--host-only\n--vapor-version\nv0.7.28\n")
+                       "--host-only\n--vapor-version\nv0.7.29\n")
         let fallback = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: nil)
         XCTAssertTrue(fallback.contains("vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"))
-        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.28"))
+        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.29"))
         let update = LocalDaemonDiscovery.installScript(updating: true)
         XCTAssertTrue(update.contains(LocalDaemonDiscovery.installCommand))
         XCTAssertTrue(update.contains("After stopping the local host"))

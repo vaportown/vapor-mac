@@ -532,7 +532,7 @@
         {"path": "scripts/bundle-app.sh", "line": "cp \"$ROOT_DIR/scripts/install.sh\" \"$OUT_PATH/Contents/Resources/install-vapor.sh\""},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "if let script = resourceDirectory?.appendingPathComponent(\"install-vapor.sh\"),", "end": "public static var updateCommand: String { installCommand }"}},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "private static let installerVersion = HostVersion(String(pinnedRelease.dropFirst()))", "end": "public static func updateMessage(for version: String?) -> String? {"}},
-        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "return \"Update to vapord \\(pinnedRelease) to \\(feature). Finish active sessions and jobs, then stop your local host before updating.\""},
+        {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "return \"Update vapord from \\(version) to \\(pinnedRelease). Finish active sessions and jobs, then stop your local host before updating.\""},
         {"path": "Sources/VaporMacCore/DaemonFeatures.swift", "line": "return \"Update vapord to use every feature of this app. Finish active sessions and jobs, then stop your local host before updating.\""},
         {"path": "Sources/VaporApp/SnapshotRenderer.swift", "range": {"start": "(\"52-onboarding-update-daemon.png\", {", "end": "(\"12-recovery-claim-reset-signin.png\", {"}},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "var daemonUpdateMessage: String? {", "end": "managesDefaultHost: usesManagedHostEndpoint)"}},
