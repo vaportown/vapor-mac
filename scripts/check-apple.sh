@@ -9,7 +9,7 @@ cd "$ROOT_DIR"
 source scripts/apple-toolchain.sh
 configuration="${1:-debug}"
 case "$configuration" in debug|release) ;; *) echo "Expected debug or release." >&2; exit 2 ;; esac
-vapor_swift_build -c "$configuration" --build-tests --disable-sandbox -Xswiftc -enable-testing
+vapor_swift_test_build -c "$configuration" --build-tests
 # Resolve SwiftPM first so the notice check sees each dependency at its pinned commit.
 python3 scripts/swift-notices.py --check
 products="$(vapor_development_products -c "$configuration")"
