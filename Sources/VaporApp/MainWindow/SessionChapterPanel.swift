@@ -37,9 +37,13 @@ struct SessionChapterPanel: View {
         return ReadKey(request: copy, updatedAt: updatedAt, retry: retry, head: summary?.head)
     }
 
+    private func project(_ page: SessionChapters?, head: SessionSummary.Head?) -> SessionChapterDisplay {
+        SessionChapterDisplay(summary: summary, history: page, displayedHead: head, request: request)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            let display = SessionChapterDisplay(summary: summary, history: result, displayedHead: displayedHead)
+            let display = project(result, head: displayedHead)
             if let history = display.history {
                 SessionChapterList(result: history, expanded: $expanded, preview: display.preview, refresh: { retry += 1 })
             } else if display.chapter != nil || display.preview != nil {
@@ -65,9 +69,10 @@ struct SessionChapterPanel: View {
             failed = false
             unavailable = false
             do {
-                let page = try await load(read.request)
+                let reply = try await load(read.request)
                 try Task.checkCancellation()
                 guard read == key else { return }
+                let page = project(reply, head: read.head).history
                 if let priorTrail, let page {
                     if priorTrail != page.trailSessionID {
                         expanded = nil

@@ -362,6 +362,164 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertNil(cache.expiry)
     }
 
+    // spec[verify session.grid.activity] spec[verify session.summary.generated+2]
+    func testStationaryVisibleRowsFindPublicationAfterAnEmptyBatch() async {
+        var clock = ContinuousClock.now
+        var reads: [[String]] = []
+        let rows = [task("build"), task("docs"), task("offscreen")]
+        let cache = SessionSummaryCache(read: { request in
+            reads.append(request.tasks.map(\.taskID))
+            if reads.count == 1 { return Data(#"{"host_id":"studio","sessions":[]}"#.utf8) }
+            return try self.data(request)
+        }, wait: { _ in }, now: { clock })
+        cache.setVisible(["build", "docs"], in: UUID())
+        cache.setVisible(["docs"], in: UUID())
+        cache.update(local: true, features: features, tasks: rows)
+        await cache.refresh?.value
+        XCTAssertNil(cache.summary(rows[0]))
+
+        clock = clock.advanced(by: .seconds(19))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(reads.count, 1)
+        clock = clock.advanced(by: .seconds(1))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(reads, [["build", "docs"], ["build", "docs"]])
+        let display = SessionDisplay(rows[0], summary: cache.summary(rows[0]))
+        XCTAssertEqual(display.title, "Check build build")
+        XCTAssertEqual(display.latestTurn, "The packages passed.")
+        XCTAssertNil(cache.summary(rows[2]))
+    }
+
+    // spec[verify summary.pending.original] spec[verify session.summary.one]
+    func testStationaryChapterDisappearsWhenTheHostWithdrawsIt() async {
+        for preview in [false, true] {
+            var clock = ContinuousClock.now
+            let row = task("build")
+            var reads = 0
+            var inspect: (() -> Void)?
+            let cache = SessionSummaryCache(read: { request in
+                reads += 1
+                if reads == 1 { return try self.data(request, pending: true) }
+                if preview, reads == 2 { return try self.data(request, pending: true, preview: true) }
+                inspect?()
+                return Data(#"{"host_id":"studio","sessions":[]}"#.utf8)
+            }, wait: { _ in }, now: { clock })
+            inspect = { [weak cache] in
+                let display = SessionDisplay(row, summary: cache?.summary(row))
+                XCTAssertEqual(display.showingPreview, preview)
+                if preview { XCTAssertTrue(display.status?.contains("One package") == true) }
+            }
+            cache.setVisible([row.id], in: UUID())
+            cache.update(local: true, features: features, tasks: [row])
+            await cache.refresh?.value
+            XCTAssertEqual(reads, 1)
+            XCTAssertEqual(cache.summary(row)?.chapter.summary, "Tested the packages.")
+            clock = clock.advanced(by: .seconds(20))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, preview ? 3 : 2)
+            XCTAssertNil(cache.summary(row))
+            XCTAssertNil(cache.chapterTitle(row))
+            XCTAssertNil(cache.expiry)
+        }
+    }
+
+    func testInactiveHiddenAndRemoteRowsNeverStartAScheduledRead() async {
+        for scope in ["inactive", "hidden", "search", "relay"] {
+            var clock = ContinuousClock.now
+            var reads = 0
+            let cache = SessionSummaryCache(read: { request in
+                reads += 1
+                return try self.data(request)
+            }, wait: { _ in }, now: { clock })
+            let rows = [task("build")]
+            let grid = UUID()
+            cache.setVisible(["build"], in: grid, grid: .init(archived: false, filtering: false))
+            cache.update(local: true, features: features, tasks: rows)
+            await cache.refresh?.value
+            if scope == "hidden" || scope == "search" {
+                cache.setVisible([], in: grid, grid: .init(archived: false, filtering: scope == "search"))
+            }
+            cache.update(local: scope != "relay", features: features, tasks: rows)
+            await cache.refresh?.value
+            let baseline = reads
+            clock = clock.advanced(by: .seconds(30))
+            cache.recheckIfDue { scope != "inactive" }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, baseline, scope)
+            if scope == "inactive" {
+                cache.recheckIfDue { true }
+                await cache.refresh?.value
+                XCTAssertEqual(reads, baseline + 1)
+            }
+        }
+    }
+
+    func testScheduledReadCannotOverlapOrRestoreAnOriginalAfterReattachment() async {
+        let row = task("build", session: "first")
+        let replacement = task("build", session: "second")
+        var reads = 0
+        var clock = ContinuousClock.now
+        var rebind: (() -> Void)?
+        let cache = SessionSummaryCache(read: { request in
+            reads += 1
+            if reads == 2 {
+                rebind?()
+                return try self.data(request, pending: true, preview: true)
+            }
+            return try self.data(request)
+        }, wait: { _ in }, now: { clock })
+        rebind = { [weak cache] in
+            clock = clock.advanced(by: .seconds(30))
+            cache?.recheckIfDue { true }
+            XCTAssertFalse(Task.isCancelled)
+            cache?.update(local: true, features: self.features, tasks: [replacement])
+            XCTAssertNil(cache?.summary(row))
+            XCTAssertNil(cache?.summary(replacement))
+        }
+        cache.setVisible([row.id], in: UUID())
+        cache.update(local: true, features: features, tasks: [row])
+        await cache.refresh?.value
+        clock = clock.advanced(by: .seconds(20))
+        cache.recheckIfDue { true }
+        let delayed = cache.refresh
+        await delayed?.value
+        await cache.refresh?.value
+        XCTAssertTrue(delayed?.isCancelled == true)
+        XCTAssertEqual(reads, 3)
+        XCTAssertNil(cache.summary(row))
+        XCTAssertNil(cache.summary(replacement)?.pendingTurn)
+        XCTAssertEqual(cache.summary(replacement)?.latest.turn, 3)
+    }
+
+    func testScheduledReadStopsIfVaporLeavesTheForegroundDuringDebounceOrBetweenBatches() async {
+        let rows = (1...33).map { task("row-\($0)") }
+        for duringDebounce in [true, false] {
+            var clock = ContinuousClock.now
+            var active = true
+            var scheduled = false
+            var reads = 0
+            let cache = SessionSummaryCache(read: { _ in
+                reads += 1
+                if scheduled { active = false }
+                return Data(#"{"host_id":"studio","sessions":[]}"#.utf8)
+            }, wait: { _ in
+                if scheduled && duringDebounce { active = false }
+            }, now: { clock })
+            cache.setVisible(Set(rows.map(\.id)), in: UUID())
+            cache.update(local: true, features: features, tasks: rows)
+            await cache.refresh?.value
+            XCTAssertEqual(reads, 2)
+            scheduled = true
+            clock = clock.advanced(by: .seconds(20))
+            cache.recheckIfDue { active }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, duringDebounce ? 2 : 3)
+        }
+    }
+
     // spec[verify session.summary.generated+2] spec[verify summary.pending.original]
     func testPublicationAfterTheOriginalIsWithdrawnWithoutATaskChange() async {
         let row = task("build")
