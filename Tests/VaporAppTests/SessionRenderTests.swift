@@ -137,7 +137,7 @@ final class SessionRenderTests: XCTestCase {
                        rexSession: "fixture", state: state, headline: "", createdAtSecs: now, updatedAtSecs: now)
         }
         func row(_ id: String, _ state: TaskState, slots: VaporSessionSlotProjection = .init()) -> some View {
-            RecycledCell(store: store, model: model, overlay: overlay, renderWindow: renderWindow, task: task(id, state))
+            RecycledCell(store: store, model: model, overlay: overlay, renderWindow: renderWindow, input: .init(task: task(id, state)))
                 .environment(\.vaporSessionSlotProjection, slots)
         }
         let host = NSHostingView(rootView: row("café", .working))
@@ -196,9 +196,10 @@ final class SessionRenderTests: XCTestCase {
         let model: MainWindowModel
         let overlay: VaporOverlayCoordinator
         let renderWindow: SessionRenderWindow
-        let task: TaskRecord
+        // Use the grid's byte-exact input before SwiftUI compares the parent and can skip its body.
+        let input: SessionCell.Input
         var body: some View {
-            SessionCell(input: .init(task: task), identity: task.hostIdentity, store: store, model: model,
+            SessionCell(input: input, identity: input.task.hostIdentity, store: store, model: model,
                         overlayCoordinator: overlay, section: .sessions, edges: nil, density: .list,
                         renderWindow: renderWindow, cellSpace: space, accounts: [], leases: [], relay: false, hostName: nil, pooled: true)
         }

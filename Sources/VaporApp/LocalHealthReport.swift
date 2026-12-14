@@ -230,6 +230,7 @@ struct LocalHealthReport: Decodable {
 
     struct AccountChanges: Decodable {
         let failed, wrongAccount, refused, unconfirmed: UInt64
+        let verified: UInt64?
         let failure: Fraction?
         let verifiedMs, failedMs, checkMs, authenticationMs, verificationMs: Distribution?
     }
@@ -243,18 +244,30 @@ struct LocalHealthReport: Decodable {
         let toolShare, modelShare: Fraction?
 
         var activity: String {
-            let tools = "\(toolMs) ms tools"
-            let thinking = "\(modelMs) ms thinking"
-            let unknown = "\(unknownMs) ms unclassified"
             let (known, overflow) = toolMs.addingReportingOverflow(modelMs)
             let (total, excess) = known.addingReportingOverflow(unknownMs)
-            guard !overflow, !excess, let toolShare, let modelShare,
-                  toolShare.numerator == toolMs, modelShare.numerator == modelMs,
-                  toolShare.denominator == total, modelShare.denominator == total,
-                  let tool = toolShare.percentage, let model = modelShare.percentage else {
-                return "\(tools) · \(thinking) · \(unknown)"
-            }
-            return "\(tools) (\(tool)) · \(thinking) (\(model)) · \(unknown)"
+            // Show the unclassified share only when the reported fractions agree
+            // on the same clock. An absent status is not a measured zero.
+            let consistent = !overflow && !excess && toolShare?.numerator == toolMs
+                && modelShare?.numerator == modelMs && toolShare?.denominator == total
+                && modelShare?.denominator == total
+            let phases = [(toolMs, "tools"), (modelMs, "thinking"), (unknownMs, "unclassified")]
+            return phases.compactMap { milliseconds, label -> String? in
+                guard milliseconds > 0 else { return nil }
+                let time: String
+                if milliseconds < 60_000 {
+                    let seconds = Double(milliseconds) / 1000
+                    time = seconds.formatted(.number.locale(Locale(identifier: "en_US_POSIX"))) + "s"
+                } else {
+                    time = Duration.milliseconds(milliseconds).formatted(
+                        .units(allowed: [.hours, .minutes, .seconds], width: .narrow,
+                               maximumUnitCount: 2).locale(Locale(identifier: "en_US_POSIX"))
+                    )
+                }
+                let value = "\(time) \(label)"
+                guard consistent, let share = Fraction(numerator: milliseconds, denominator: total).percentage else { return value }
+                return "\(value) (\(share))"
+            }.joined(separator: " · ")
         }
     }
     struct Fuel: Decodable {
@@ -308,19 +321,43 @@ struct LocalHealthReport: Decodable {
             return share
         }
 
+        // Only a confirmed outcome belongs in the denominator. A duration can describe
+        // an earlier stage. Never count timings, refusals, or missing confirmations here.
+        // spec[impl health.delivery.outcomes] spec[impl health.sample.evidence]
+        private func confirmed(_ rate: Fraction?, failed: [UInt64], succeeded: [UInt64]) -> Fraction? {
+            // The decoder bounds observations to 8,192. Check the counts before adding them.
+            guard let rate, rate.denominator > 0, rate.denominator <= observations,
+                  failed.allSatisfy({ $0 <= observations }), succeeded.allSatisfy({ $0 <= observations }),
+                  rate.numerator == failed.reduce(0, +),
+                  rate.denominator == rate.numerator + succeeded.reduce(0, +) else { return nil }
+            return rate
+        }
+
+        private var dispatchFailure: Fraction? {
+            confirmed(dispatches.failure, failed: [dispatches.failed], succeeded: [dispatches.attached, dispatches.output])
+        }
+
+        private var switchFailure: Fraction? {
+            confirmed(switches.failure, failed: [switches.failed], succeeded: [switches.continued])
+        }
+
+        private func outcome(_ label: String, _ rate: Fraction, unit: String = "confirmed outcome") -> Row {
+            Row(label, "\(rate.numerator) of \(rate.denominator) \(unit)\(rate.denominator == 1 ? "" : "s")")
+        }
+
         // spec[impl health.delivery.outcomes] spec[impl health.review.outcomes]
         var attention: [Row] {
             func observed(_ label: String, _ count: UInt64, _ fraction: Fraction? = nil, _ unit: String = "confirmed outcome") -> Row? {
                 guard count > 0 else { return nil }
-                guard let fraction, fraction.numerator == count, let value = fraction.evidence else {
+                guard let fraction, fraction.numerator == count, fraction.evidence != nil else {
                     return Row(label, String(count))
                 }
-                return Row(label, "\(value) \(unit)\(fraction.denominator == 1 ? "" : "s")")
+                return outcome(label, fraction, unit: unit)
             }
             return [
                 observed("Last seen waiting for a person", approvals.waiting),
-                observed("Failed dispatches", dispatches.failed, dispatches.failure),
-                observed("Failed switches", switches.failed, switches.failure),
+                observed("Failed dispatches", dispatches.failed, dispatchFailure),
+                observed("Failed switches", switches.failed, switchFailure),
                 observed("Review errors", approvals.failed, approvals.technicalFailure, "attempt"),
                 observed("Wrong sign-in after change", accountChanges.wrongAccount),
                 observed("Failed sign-in changes", accountChanges.failed),
@@ -382,15 +419,20 @@ struct LocalHealthReport: Decodable {
                 if approvals.declined > 0 { rows.append(Row("Declined requests", String(approvals.declined))) }
                 if approvals.withdrawn > 0 { rows.append(Row("Withdrawn requests", String(approvals.withdrawn))) }
             }
+            if dispatches.failed == 0, let dispatchFailure {
+                rows.append(outcome("Failed dispatches", dispatchFailure))
+            }
             if dispatches.attached > 0 || dispatches.output > 0 {
                 rows.append(Row("Attached sessions", "\(dispatches.output) with first token timing · \(dispatches.attached) without"))
             }
+            if switches.failed == 0, let switchFailure {
+                rows.append(outcome("Failed switches", switchFailure))
+            }
             if switches.continued > 0 { rows.append(Row("Confirmed continuations", String(switches.continued))) }
             if let count = switches.withdrawn, count > 0 { rows.append(Row("Withdrawn switches", String(count))) }
-            if let failure = accountChanges.failure, failure.numerator > 0,
-               failure.numerator >= accountChanges.wrongAccount,
-               failure.numerator - accountChanges.wrongAccount == accountChanges.failed,
-               let count = failure.evidence {
+            if let verified = accountChanges.verified,
+               let count = confirmed(accountChanges.failure, failed: [accountChanges.failed, accountChanges.wrongAccount],
+                                     succeeded: [verified])?.evidence {
                 rows.append(Row("Sign-in changes", "\(count) failed or used the wrong sign-in"))
             }
             if work.toolMs > 0 || work.modelMs > 0 || work.unknownMs > 0 {

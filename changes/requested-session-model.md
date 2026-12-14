@@ -1,0 +1,1 @@
+- Session rows on the Mac label the model you requested until the host reports one. Mentioning a different model in the prompt leaves that label alone.

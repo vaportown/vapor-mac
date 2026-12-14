@@ -26,7 +26,10 @@ final class PublicWorkflowTests: XCTestCase {
         }
         reach("workflow-back").tap()
         reach("workflow-example-test-fails").tap()
+        let earlier = reach("workflow-earlier")
+        XCTAssertFalse(earlier.isEnabled)
         reach("workflow-later").tap()
+        XCTAssertTrue(earlier.isEnabled)
         reach("workflow-later").tap()
         let outcome = app.staticTexts["workflow-example-state"]
         XCTAssertEqual(outcome.label, "Summarize · skipped")
