@@ -258,6 +258,86 @@ final class SessionSlotScopeTests: XCTestCase {
         XCTAssertNotNil(target(first, rows + [ambiguous], first.hostId))
     }
 
+    // spec[verify session.grid.activity]
+    func testNativeAvatarUsesTheCurrentRecordWhileTheNextSlotReadIsPending() async {
+        let runtime = VaporAppCoreBridge()
+        let slot = VaporSlotId.sessionRowLeadingVisual
+        func row(_ waiting: Bool) -> VaporTask {
+            VaporTask(id: "manager", prompt: "Build", title: "Review", provider: .codex, cwd: "/work",
+                      project: "app", rexSession: "app", state: waiting ? .waiting : .working,
+                      headline: "", createdAtSecs: 1, updatedAtSecs: waiting ? 3 : 2,
+                      attention: waiting ? TaskAttention(kind: .question, message: "Which build?", sinceSecs: 3) : nil)
+        }
+        let working = row(false), waiting = row(true)
+        func read(_ record: VaporTask, fromHost: Bool) async -> VaporSessionSlotProjection {
+            await VaporSessionSlotProjection.resolve(tasks: [record], hostId: nil, remote: false, runtime: runtime) { _, _, _ in
+                guard fromHost else { return nil }
+                let native = JSONValue.object(["kind": .string("default_slot")])
+                return [record.id: [slot.rawValue: native, VaporSlotId.sessionDetailHeaderVisual.rawValue: native]]
+            }
+        }
+
+        for fromHost in [false, true] {
+            let before = await read(working, fromHost: fromHost)
+            let after = await read(waiting, fromHost: fromHost)
+            XCTAssertEqual(before.node(slot, task: waiting), .sessionAvatar(id: waiting.id, size: 18, status: .needsYou))
+            XCTAssertEqual(before.node(.sessionDetailHeaderVisual, task: waiting),
+                           .sessionAvatar(id: waiting.id, size: 20, status: .needsYou))
+            XCTAssertEqual(after.node(slot, task: working), .sessionAvatar(id: working.id, size: 18, status: .working))
+            XCTAssertEqual(before, after, "A native status change must not invalidate every session's slots")
+        }
+
+        // A device lens can deliberately return an avatar identical to the native one.
+        let custom = VaporViewNode.sessionAvatar(id: working.id, size: 18, status: .working)
+        let tile = VaporViewNode.iconTile(sha256: "", fallbackGlyph: "*")
+        runtime.registerLens(.init(id: "custom", pluginId: "fixture", slot: slot, advice: .replace) { input, _ in
+            input.task?.needsYou == true ? tile : custom
+        })
+        let initial = await read(working, fromHost: false)
+        let changed = await read(waiting, fromHost: false)
+        XCTAssertEqual(initial.node(slot, task: waiting), custom)
+        XCTAssertEqual(changed.node(slot, task: waiting), tile)
+        XCTAssertNotEqual(initial, changed)
+    }
+
+    func testNestedDefaultsReadTheCurrentMarkWithoutChangingCustomVisuals() async {
+        let slot = VaporSlotId.sessionRowLeadingVisual
+        let work = task(nil)
+        let question = TaskAttention(kind: .question, message: "Continue?", sinceSecs: 3)
+        let waiting = VaporTask(id: work.id, prompt: work.prompt, title: work.title, provider: work.provider,
+                                cwd: work.cwd, project: work.project, rexSession: work.rexSession, accountId: work.accountId,
+                                sessionId: work.sessionId, state: .waiting, headline: question.message,
+                                createdAtSecs: work.createdAtSecs, updatedAtSecs: 3,
+                                attention: question, facets: work.facets)
+        let badge = VaporViewNode.badgePill(text: "Tests")
+        let wire = JSONValue.object(["kind": .string("stack"), "axis": .string("horizontal"), "children": .array([
+            .object(["kind": .string("default_slot")]),
+            .object(["kind": .string("icon_tile"), "size_pt": .int(32), "child": .object(["kind": .string("default_slot")])]),
+            .object(["kind": .string("badge_pill"), "label": .string("Tests")])
+        ])])
+        let runtime = VaporAppCoreBridge()
+        func read(_ record: VaporTask) async -> VaporSessionSlotProjection {
+            await VaporSessionSlotProjection.resolve(tasks: [record], hostId: nil, remote: false, runtime: runtime) { _, _, _ in
+                [record.id: [slot.rawValue: wire]]
+            }
+        }
+        let before = await read(work)
+        let after = await read(waiting)
+        XCTAssertEqual(before, after)
+        let avatar = VaporViewNode.sessionAvatar(id: work.id, size: 18, status: .needsYou)
+        XCTAssertEqual(before.node(slot, task: waiting), .stack(axis: .horizontal, spacingPt: 0, children: [
+            avatar, .iconTile(sha256: "", sizePt: 32, statusMark: .needsYou, wrapsDefaultSlot: true), badge
+        ]))
+
+        let own = VaporViewNode.iconTile(sha256: "own", statusMark: .failed, wrapsDefaultSlot: true)
+        let fixed = VaporViewNode.sessionAvatar(id: work.id, size: 18, status: .working)
+        runtime.registerLens(.init(id: "custom", pluginId: "fixture", slot: slot, advice: .replace) { _, _ in
+            .stack(axis: .horizontal, children: [.defaultSlot, own, fixed])
+        })
+        let local = await VaporSessionSlotProjection.resolve(tasks: [work], hostId: nil, remote: false, runtime: runtime) { _, _, _ in nil }
+        XCTAssertEqual(local.node(slot, task: waiting), .stack(axis: .horizontal, children: [avatar, own, fixed]))
+    }
+
     func testOnlyChangedOrWithdrawnControlsInvalidateAnObservedProjection() async {
         let current = task("studio")
         let value = await read([current], host: "studio")

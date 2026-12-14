@@ -56,10 +56,13 @@ public struct VaporSessionHistoryView: View {
             if let displayed = browser.displayed {
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text(displayed.title).font(VaporFont.bold(16))
+                        let title = displayed.displayTitle
+                        Text(verbatim: title).font(VaporFont.bold(16)).textSelection(.enabled)
                         if let state = displayed.state { Text(state.displayLabel).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted) }
                         if browser.page?.previewIds.contains(where: { SessionIdentity.same($0, displayed.id) }) == true { Text("Large record · abbreviated preview").font(VaporFont.regular(11)) }
-                        Text(displayed.prompt).font(VaporFont.reading(14)).textSelection(.enabled)
+                        if !displayed.prompt.isEmpty, !displayed.prompt.utf8.elementsEqual(title.utf8) {
+                            Text(verbatim: displayed.prompt).font(VaporFont.reading(14)).textSelection(.enabled)
+                        }
                         if let headline = displayed.headline, !headline.isEmpty { Text(headline).font(VaporFont.regular(12)) }
                     }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
                 }
@@ -102,7 +105,7 @@ public struct VaporSessionHistoryView: View {
                             ForEach(page.tasks, id: \.identityKey) { row in
                                 Button { browser.displayed = row } label: {
                                     VStack(alignment: .leading, spacing: 4) {
-                                        Text(row.title.isEmpty ? row.prompt : row.title).lineLimit(2).font(VaporFont.bold(13))
+                                        Text(verbatim: row.displayTitle).lineLimit(2).font(VaporFont.bold(13))
                                         Text([row.project, row.state?.displayLabel].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")).lineLimit(1).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                                     }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 6).contentShape(Rectangle())
                                 }.buttonStyle(.plain)

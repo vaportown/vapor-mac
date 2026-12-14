@@ -38,8 +38,8 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At 241ec50 with the v0.7.28 pin, eight isolated installs with a generated archive and stub host tools covered every combination of --with-vapor, --start-new-host, and a service file. Only a selected fresh host with startup requested ran daemon install. A ninth run updated a managed pair without starting it.",
-    "fingerprint": "084f28e7f0db8db0ba156eada77d2107e5dc68296c89bf842a21c64e1783155b"
+    "evidence": "Compared README installation commands with scripts/install.sh on #315 at a1b25497 plus #314 and the link checks. All 17 tests in scripts/test-host-install.py passed. A separate matrix exercised 85 cases with disposable archives and service stubs. App-only installation skipped the host. With --with-vapor, only a fresh host with --start-new-host requested service startup. A dangling service file link stopped a fresh download.",
+    "fingerprint": "93258492998e2ae24da0b568f1a6557bf27355662b35992c2ddb6291f6aa8a51"
   },
   "host.release": {
     "assessment": "supported",

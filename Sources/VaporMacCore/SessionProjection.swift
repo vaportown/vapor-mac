@@ -44,7 +44,8 @@ extension SessionGridLayout {
             for row in rows {
                 guard let index = positions.removeValue(forKey: row.hostIdentity) else { return nil }
                 let next = tasks[index]
-                guard next.createdAtSecs == row.createdAtSecs, next.state == row.state,
+                guard next.createdAtSecs == row.createdAtSecs,
+                      next.state == row.state || (row.state.isActive && next.state.isActive),
                       !recent || next.updatedAtSecs == row.updatedAtSecs else { return nil }
                 result.append(next)
             }

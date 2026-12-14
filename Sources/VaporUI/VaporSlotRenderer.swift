@@ -858,8 +858,16 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
 
     public func node(_ slot: VaporSlotId, task: VaporTask?) -> VaporViewNode {
         guard let task else { return composer[slot] ?? .defaultSlot }
-        if let row = sessions[task.hostIdentity], let node = row.slots[slot], row.source == Source(task) { return node }
-        return VaporViewNode.defaultSlot.sessionVisual(slot, record: task)
+        // spec[impl session.grid.activity]
+        // Keep default slots in the template, even inside a stack or tile.
+        // Only the current record knows whether its native icon needs attention.
+        let node: VaporViewNode
+        if let row = sessions[task.hostIdentity], row.source == Source(task) {
+            node = row.slots[slot] ?? .defaultSlot
+        } else {
+            node = .defaultSlot
+        }
+        return node.sessionVisual(slot, record: task)
     }
 
     // The same lookup governs initial reads and withdrawals. A second
@@ -1024,8 +1032,8 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
                        SessionIdentity.same(response[index].key, task.id) {
                         let wire = response[index].value
                         for (name, value) in wire {
-                            if let slot = VaporSlotId(rawValue: name), let node = VaporAppCoreBridge.nativeSlot(value, task: task) {
-                                row[slot] = node.sessionVisual(slot, record: task)
+                            if let slot = VaporSlotId(rawValue: name), let node = VaporAppCoreBridge.nativeSlot(value, task: task, projecting: slot) {
+                                row[slot] = node
                             }
                         }
                     } else {
@@ -1044,7 +1052,7 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
                             for slot in slots {
                                 guard !Task.isCancelled else { return Batch() }
                                 let node = runtime.evaluateTaskSlot(slot, task: task)
-                                if node != .defaultSlot { row[slot] = node.sessionVisual(slot, record: task) }
+                                if node != .defaultSlot { row[slot] = node }
                             }
                             if let digest { result.fallback.rows[key] = Fallback.Entry(digest, task: task, at: time, slots: row) }
                         }

@@ -325,7 +325,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
             let entity = context.task.flatMap { try? JSONEncoder().encode($0) }
                 .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
             if let wire = projectSlot(context.slot.rawValue, entity: entity),
-               let node = Self.nativeSlot(wire, task: context.task) {
+               let node = Self.nativeSlot(wire, task: context.task, projecting: context.slot) {
                 return applyCustomLenses(to: node, context: context)
             }
         }
@@ -368,7 +368,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
         return core.read { core.page(core.handle, page, state) }
     }
 
-    public static func nativeSlot(_ wire: JSONValue, task: VaporTask?) -> VaporViewNode? {
+    public static func nativeSlot(_ wire: JSONValue, task: VaporTask?, projecting slot: VaporSlotId? = nil) -> VaporViewNode? {
         // Apply one budget to the entire untrusted tree before constructing SwiftUI views.
         var objectsLeft = 16384
         var nodesLeft = 256
@@ -399,25 +399,25 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
             return true
         }
         guard accepts(wire, depth: 0) else { return nil }
-        return decodeAdmittedSlot(wire, task: task)
+        return decodeAdmittedSlot(wire, task: task, deferMark: slot?.drawsSessionAvatar == true)
     }
 
-    private static func decodeAdmittedSlot(_ wire: JSONValue, task: VaporTask?) -> VaporViewNode? {
+    private static func decodeAdmittedSlot(_ wire: JSONValue, task: VaporTask?, deferMark: Bool) -> VaporViewNode? {
         switch wire["kind"]?.stringValue {
         case "default_slot": return .defaultSlot
         case "icon_tile":
             let glyph = wire["fallback_glyph"]?.stringValue
             let accent = wire["accent_hex"]?.stringValue
-            let child = wire["child"].flatMap { decodeAdmittedSlot($0, task: task) }
+            let child = wire["child"].flatMap { decodeAdmittedSlot($0, task: task, deferMark: deferMark) }
             let wraps = child == .defaultSlot
             return .iconTile(
                 sha256: wire["icon_sha256"]?.stringValue ?? "",
                 sizePt: min(128, max(1, wire["size_pt"]?.doubleValue ?? 18)),
-                statusMark: wraps ? task.map { TaskPresentation.mark(for: $0) } : nil,
+                statusMark: wraps && !deferMark ? task.map { TaskPresentation.mark(for: $0) } : nil,
                 wrapsDefaultSlot: wraps,
                 fallbackGlyph: glyph.flatMap { $0.count == 1 && $0.utf8.count <= 16 ? $0 : nil },
                 accentHex: accent.flatMap { [7, 9].contains($0.utf8.count) && $0.first == "#" && $0.dropFirst().allSatisfy(\.isHexDigit) ? $0 : nil },
-                child: wraps ? nil : child
+                child: wraps && !deferMark ? nil : child
             )
         case "badge_pill": return wire["label"]?.stringValue.map { .badgePill(text: $0) }
         case "status_banner": return wire["message"]?.stringValue.map { .statusBanner(tone: .neutral, title: "", message: $0) }
@@ -473,7 +473,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
         case "stack":
             guard let axis = VaporStackAxis(rawValue: wire["axis"]?.stringValue ?? ""), let nodes = wire["children"]?.arrayValue else { return nil }
             return .stack(axis: axis, spacingPt: min(64, max(0, wire["gap_pt"]?.doubleValue ?? 0)),
-                          children: nodes.compactMap { decodeAdmittedSlot($0, task: task) })
+                          children: nodes.compactMap { decodeAdmittedSlot($0, task: task, deferMark: deferMark) })
         default: return nil
         }
     }

@@ -6,6 +6,37 @@ import XCTest
 @testable import VaporMacCore
 
 final class SessionHistoryTests: XCTestCase, @unchecked Sendable {
+    // spec[verify session.title.automatic]
+    func testHistoryDropsManualTitlesFromOlderHostsAndKeepsAutomaticOnes() throws {
+        let raw = Data(#"""
+        {"tasks":[
+          {"id":"a","updated_at_secs":3,"title":"Manual label","title_pinned":true,"project":"paint","prompt":"Fix the swatch"},
+          {"id":"b","updated_at_secs":2,"title":"Palette preview","title_pinned":false,"project":"paint","prompt":"Compare"},
+          {"id":"c","updated_at_secs":1,"title":"Session on another computer","project":"","prompt":""}
+        ]}
+        """#.utf8)
+        let page = try JSONDecoder().decode(SessionHistoryPage.self, from: raw)
+        XCTAssertEqual(page.tasks.map(\.title), ["", "Palette preview", "Session on another computer"])
+        let encoded = String(decoding: try JSONEncoder().encode(page), as: UTF8.self)
+        XCTAssertFalse(encoded.contains("Manual label"))
+        XCTAssertFalse(encoded.contains("title_pinned"))
+        XCTAssertEqual(page.tasks.first?.prompt, "Fix the swatch")
+        XCTAssertEqual(page.tasks.map(\.displayTitle), ["Fix the swatch", "Palette preview", "Session on another computer"])
+        let wrongType = String(decoding: raw, as: UTF8.self).replacingOccurrences(of: "true", with: "1")
+        XCTAssertThrowsError(try JSONDecoder().decode(SessionHistoryPage.self, from: Data(wrongType.utf8)))
+    }
+
+    func testMissingSessionFieldsNeverNameTheReceivingFolder() {
+        func name(_ path: String) -> String {
+            TaskPresentation.title(TaskRecord(
+                id: "a", prompt: "", title: "", provider: .codex, cwd: path, project: "",
+                rexSession: "", state: .idle, headline: "", createdAtSecs: 1, updatedAtSecs: 2))
+        }
+        XCTAssertEqual(name(""), "Untitled session")
+        XCTAssertEqual(name("   "), "Untitled session")
+        XCTAssertEqual(name("/work/paint/"), "paint")
+    }
+
     func testArchiveRequestPinsTheHostAndKeepsTheCursorExact() throws {
         let client = VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://example.test")!, token: "fixture"))
         let cursor = SessionHistoryCursor(updatedAtSecs: "9223372036854775807", id: "session a&b+1")
