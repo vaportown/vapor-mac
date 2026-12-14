@@ -187,6 +187,31 @@ final class LocalHealthViewTests: XCTestCase {
         return nil
     }
 
+    #if DEBUG
+    // spec[verify health.sample.evidence] spec[verify health.delivery.outcomes]
+    func testConfirmedOutcomesFitCompactHealthDetails() throws {
+        _ = NSApplication.shared
+        let report = try LocalHealthReport.read(LocalHealthExample.data)
+        let size = NSSize(width: 288, height: 1_600)
+        let content = LocalHealthContent(report: report, target: .mac) { XCTFail("Unexpected refresh") }
+            .environment(\.accessibilityEnabled, true)
+            .environment(\.locale, Locale(identifier: "de_DE"))
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+        let frame = NSRect(origin: .zero, size: size)
+        let host = NSHostingView(rootView: content)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        let toggle = try SnapshotRenderer.element(in: host, text: "Timing and outcomes", enabled: true)
+        XCTAssertEqual(toggle.accessibilityPerformPress?(), true)
+        for label in ["Failed dispatches, 0 of 1 confirmed outcome", "Failed switches, 0 of 1 confirmed outcome",
+                      "Sign-in changes, 0 of 1 failed or used the wrong sign-in"] {
+            _ = try SnapshotRenderer.element(in: host, text: label)
+        }
+    }
+    #endif
+
     // spec[verify health.development.local] spec[verify health.review.outcomes]
     func testApprovalCoverageBeforeOptInAndWithoutApprovalObservations() async throws {
         _ = NSApplication.shared
