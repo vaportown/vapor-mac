@@ -1,0 +1,1 @@
+- Open Health to see how often Auto requests closed without a confirmed answer. Expand Approval details to see the last measured stage across all modes, or compare withdrawal rates between builds.

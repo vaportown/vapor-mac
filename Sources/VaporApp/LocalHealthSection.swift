@@ -349,6 +349,10 @@ struct LocalHealthContent: View {
             HealthRow(row: row)
             note("Includes only automatic approvals and handoffs to you in Auto.")
         }
+        if let row = approval.withdrawals {
+            HealthRow(row: row)
+            note("A withdrawal means the request closed without a confirmed answer. A handoff can end in a withdrawal.")
+        }
         if let row = approval.reviewTime { HealthRow(row: row) }
         if let row = approval.untimed { HealthRow(row: row) }
         if !approval.intervals.isEmpty || !approval.observations.isEmpty || approval.reviewTime != nil {
