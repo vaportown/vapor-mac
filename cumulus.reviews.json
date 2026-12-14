@@ -62,8 +62,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "At da7714b, the signed vlint 0.9.3 package and the documented Bun commands agreed on 28 journeys, six commands, and 172 image references across 174 steps. All runners use VLINT_WALK_DIR. The Mac and iOS export code matched 14 ordered images. Both vlint and Cumulus rejected map version 2. Cumulus detected an extra step, reordered images, and a missing action. A step note had no effect. No native replay ran.",
-    "fingerprint": "5d980903383ace31b9f5c77e04d4a6046f5638d7cef0a1d319e9841d54507a81"
+    "evidence": "The three Send tests passed on the isolated iPhone 16 simulator from 749807c. An attachment probe based on ce54fbb6 held the first request through reopening and verified sharing review on repeat. The changes on c9ace4da add offline, timeout, and explicit repeat captures. Verified vlint 0.9.3 map, summary, and version 2 refusal, all 30 journeys and their runners, VLINT_WALK_DIR, compact and iPhone output paths, and 17 expected combined images across four suites. All 307 Cumulus cases passed, including an added step, a missing action, and a note.",
+    "fingerprint": "7a285de34514241b9e9a58e9a8df35375591f9caa568afc1b08f1f06fa0a8018"
   },
   "mac.minimum": {
     "assessment": "supported",
