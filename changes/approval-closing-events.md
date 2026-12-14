@@ -1,1 +1,0 @@
-- Open Approval details in Health on this Mac or for one session to see what closed a request without a confirmed answer. Vapor shows events the host recorded, such as a menu disappearing or a client exiting.

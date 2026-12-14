@@ -2,6 +2,21 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.39
+
+- Open Approval details in Health on this Mac or for one session to see what closed a request without a confirmed answer. Vapor shows events the host recorded, such as a menu disappearing or a client exiting.
+- The Mac session reader labels the request and response separately for VoiceOver while Vapor summarizes a turn.
+- For a single finished turn, Recorded activity shows the outcome and counts once.
+- Open Timing and outcomes in Health to see when the Mac recorded zero failed dispatches, switches, or sign-in changes. Counts cover confirmed outcomes. Missing results stay separate.
+- Mac Health shows how much active time has no tool or thinking signal. Short intervals use seconds and longer ones use minutes or hours.
+- Mac setup installs Vapor 0.7.34. When a reviewer reports an error and stops reading the question, Vapor can try the next reviewer or return the request to you without waiting for the timeout.
+- The iPhone accessibility tree reports which attachment and Workflow actions are available.
+- Open Missions on Mac or iPhone to copy a text prompt into a new brief. Review the brief before you save it. The prompt stays in the composer.
+- Leave a session open on your Mac to follow its chapter summary. While Vapor is active, it checks visible local sessions for published or withdrawn summaries about 20 seconds after each refresh finishes.
+- If a refused prompt returns to the editor, Recent prompts hides its duplicate under Last sent. Edit the draft to see the saved copy again.
+- Session rows on the Mac label the model you requested until the host reports one. Mentioning a different model in the prompt leaves that label alone.
+- If a reply goes missing in Spaces, retry the same request or leave without retrying. The Back button stays disabled while the outcome is unknown.
+
 ## 0.14.38
 
 - Mac setup installs Vapor 0.7.33. Auto can answer while a client keeps redrawing the same question. It waits for a complete frame and checks the question and selected choice again before sending a key.

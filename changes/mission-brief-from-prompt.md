@@ -1,1 +1,0 @@
-- Open Missions on Mac or iPhone to copy a text prompt into a new brief. Review the brief before you save it. The prompt stays in the composer.
