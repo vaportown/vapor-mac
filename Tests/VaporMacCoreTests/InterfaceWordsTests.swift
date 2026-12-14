@@ -46,17 +46,39 @@ final class InterfaceWordsTests: XCTestCase {
     static let multiline = try! NSRegularExpression(
         pattern: #"\"\"\"|account|task|seat|\\"#, options: [.caseInsensitive])
 
-    func testInterfaceTextSaysHarnessAndSession() throws {
+    func testInterfaceTextSaysHarnessAndSession() async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let prefixLength = root.standardizedFileURL.path.count + 1
         let sources = root.appendingPathComponent("Sources")
         let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
             .compactMap { $0 as? URL }
             .filter { $0.pathExtension == "swift" } ?? []
+        // Each file has its own multiline state. Read whole files in four batches
+        // and report failures in a stable order on the test’s task.
+        let workers = 4
+        var scanned = 0
+        var found: [String] = []
+        try await withThrowingTaskGroup(of: (Int, [String]).self) { group in
+            for first in 0..<workers {
+                let batch = stride(from: first, to: files.count, by: workers).map { files[$0] }
+                group.addTask { try Self.scan(batch, prefixLength: prefixLength) }
+            }
+            for try await (count, lines) in group {
+                scanned += count
+                found += lines
+            }
+        }
+        found.sort()
+        XCTAssertGreaterThan(scanned, 50, "The scan must read the app's sources.")
+        XCTAssertEqual(found, [], "Interface text uses a retired word for a harness or a session.")
+    }
+
+    private static func scan(_ files: [URL], prefixLength: Int) throws -> (Int, [String]) {
         var scanned = 0
         var found: [String] = []
         for file in files {
-            let path = String(file.standardizedFileURL.path.dropFirst(root.standardizedFileURL.path.count + 1))
+            let path = String(file.standardizedFileURL.path.dropFirst(prefixLength))
             if Self.excludedPaths.contains(where: { path.hasPrefix($0) }) { continue }
             scanned += 1
             let source = try String(contentsOf: file, encoding: .utf8)
@@ -64,8 +86,7 @@ final class InterfaceWordsTests: XCTestCase {
                 found.append("\(path):\(line): \(text)")
             }
         }
-        XCTAssertGreaterThan(scanned, 50, "The scan must read the app's sources.")
-        XCTAssertEqual(found, [], "Interface text uses a retired word for a harness or a session.")
+        return (scanned, found)
     }
 
     func testSummaryAndFactsSayHarness() {
@@ -152,6 +173,25 @@ final class InterfaceWordsTests: XCTestCase {
             XCTAssertEqual(fast.map(\.0), full.map(\.0))
             XCTAssertEqual(fast.map(\.1), full.map(\.1))
         }
+    }
+
+    func testQuotedCandidatesKeepUnicodeAndLineNumbers() {
+        let sample = #"""
+            // 🎙️ Text("Assign task")
+            Text("👩‍💻 Find an Account"); Text("Café seats")
+            Text(#"選択 TASKS"#)
+            Text("Nave\#u{301} Ta\(id)sk")
+            let help = """
+                ☕ Opening SEAT
+                """
+            Text("Done")
+            """#
+        let full = Self.readableText(in: sample).filter { Self.usesRetiredWord($0.1) }
+        let fast = Self.retiredUses(in: sample)
+        XCTAssertEqual(full.map(\.0), [2, 2, 3, 4, 6])
+        XCTAssertEqual(full.map(\.1), ["👩‍💻 Find an Account", "Café seats", "選択 TASKS", "Nave\u{301} Task", "☕ Opening SEAT"])
+        XCTAssertEqual(fast.map(\.0), full.map(\.0))
+        XCTAssertEqual(fast.map(\.1), full.map(\.1))
     }
 
     static func usesRetiredWord(_ text: String) -> Bool {
