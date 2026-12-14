@@ -25,16 +25,17 @@ final class SessionSummaryTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: ["host_id": host, "sessions": rows])
     }
 
+    private func bound(_ task: TaskRecord, id: String = "11111111-1111-1111-1111-111111111111",
+                       account: String = "work", provider: String = "codex") -> TaskRecord {
+        var value = task
+        value.facets["vapor.native_session"] = .object([
+            "provider": .string(provider), "id": .string(id), "account_id": .string(account)
+        ])
+        return value
+    }
+
     // The wrapper can re-register on another harness in the same second.
     func testPrivateSummaryAndChapterIdentityFollowTheNativeConversationWithoutSendingIt() throws {
-        func bound(_ task: TaskRecord, id: String = "11111111-1111-1111-1111-111111111111",
-                   account: String = "work", provider: String = "codex") -> TaskRecord {
-            var value = task
-            value.facets["vapor.native_session"] = .object([
-                "provider": .string(provider), "id": .string(id), "account_id": .string(account)
-            ])
-            return value
-        }
         let original = bound(task(account: "work"))
         let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [original], features: features, local: true))
         let details = try XCTUnwrap(SessionChapterRequest(task: original, features: features, local: true))
@@ -42,18 +43,22 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertNotNil(summary.pendingTurn)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        for next in [
-            task(account: "work"), bound(original, id: "22222222-2222-2222-2222-222222222222"),
-            bound(original, account: "personal"), bound(original, provider: "claude"),
-            bound(task(provider: .claude, account: "work")), bound(task(account: "personal")),
-            bound(task(account: "work", created: 2))
+        let unbound = [task(account: "work"), bound(original, provider: "claude"), bound(task(provider: .claude, account: "work"))]
+        for next in unbound + [
+            bound(original, id: "22222222-2222-2222-2222-222222222222"), bound(original, account: "personal"),
+            bound(task(account: "personal")), bound(task(account: "work", created: 2))
         ] {
             let query = try XCTUnwrap(SessionSummaryRequest(tasks: [next], features: features, local: true))
-            let chapter = try XCTUnwrap(SessionChapterRequest(task: next, features: features, local: true))
+            let chapter = SessionChapterRequest(task: next, features: features, local: true)
             XCTAssertNotEqual(batch, query)
-            XCTAssertNotEqual(details, chapter)
             XCTAssertEqual(try encoder.encode(batch), try encoder.encode(query))
-            XCTAssertEqual(try encoder.encode(details), try encoder.encode(chapter))
+            if unbound.contains(next) {
+                XCTAssertNil(chapter)
+            } else {
+                let request = try XCTUnwrap(chapter)
+                XCTAssertNotEqual(details, request)
+                XCTAssertEqual(try encoder.encode(details), try encoder.encode(request))
+            }
             let display = SessionDisplay(next, summary: summary)
             XCTAssertEqual(display.title, "Build the editor")
             XCTAssertNil(display.pending)
@@ -137,11 +142,11 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertNil(batchOnly.latest)
         XCTAssertEqual(batchOnly.preview, summary.pendingTurn)
 
-        let request = try XCTUnwrap(SessionChapterRequest(task: task(), features: features, local: true))
+        let request = try XCTUnwrap(SessionChapterRequest(task: bound(task()), features: features, local: true))
         var response = row
         response["state"] = "ready"
         response["host_id"] = "studio"
-        response["trail_session_id"] = "trail"
+        response["trail_session_id"] = "codex:22635b11502532f4bbc60355"
         let current = try XCTUnwrap(row["chapter"] as? [String: Any])
         response["chapters"] = [["first_turn": 1, "last_turn": 1, "summary": "First turn."], current]
         let page = try XCTUnwrap(request.read(JSONSerialization.data(withJSONObject: response)))
@@ -182,7 +187,7 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertNotNil(SessionChapterDisplay(summary: summary, history: full, displayedHead: summary.head).history)
 
         let old = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
-        let legacy = try XCTUnwrap(SessionChapterRequest(task: task(), features: old, local: true))
+        let legacy = try XCTUnwrap(SessionChapterRequest(task: bound(task()), features: old, local: true))
         XCTAssertNotNil(SessionChapterDisplay(summary: nil, history: page, request: legacy).history)
         response["source"] = "indexed_activity"
         let activity = try XCTUnwrap(request.read(JSONSerialization.data(withJSONObject: response)))
@@ -228,11 +233,11 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertEqual(try request.read(response([bad, row])).count, 2)
         bad["task_id"] = "build"
         XCTAssertThrowsError(try request.read(response([bad])))
-        let chapter = try XCTUnwrap(SessionChapterRequest(task: task(session: nil), features: features, local: true))
+        let chapter = try XCTUnwrap(SessionChapterRequest(task: bound(task(session: nil)), features: features, local: true))
         var details = row
         details["state"] = "ready"
         details["host_id"] = "studio"
-        details["trail_session_id"] = "trail"
+        details["trail_session_id"] = "codex:22635b11502532f4bbc60355"
         details["chapters"] = [["first_turn": 1, "last_turn": 3, "title": "Editor layout", "summary": "The editor fits."]]
         XCTAssertThrowsError(try chapter.read(JSONSerialization.data(withJSONObject: details)))
         details["session_id"] = NSNull()
