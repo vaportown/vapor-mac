@@ -12,6 +12,8 @@ struct SessionChapterPanel: View {
     let summary: SessionSummary?
     var load: (SessionChapterRequest) async throws -> SessionChapters? = Self.read
     @State private var result: SessionChapters?
+    @State private var confirmedTrail: String?
+    @State private var conversationChanged = false
     @State private var displayedHead: SessionSummary.Head?
     @State private var expanded: Int?
     @State private var failed = false
@@ -46,7 +48,7 @@ struct SessionChapterPanel: View {
             let display = project(result, head: displayedHead)
             if let history = display.history {
                 SessionChapterList(result: history, expanded: $expanded, preview: display.preview, refresh: { retry += 1 })
-            } else if display.chapter != nil || display.preview != nil {
+            } else if !conversationChanged && (display.chapter != nil || display.preview != nil) {
                 CurrentChapterText(display: display)
             }
             if failed || unavailable {
@@ -60,7 +62,6 @@ struct SessionChapterPanel: View {
         .privacySensitive()
         .task(id: key) {
             let read = key
-            let priorTrail = result?.trailSessionID
             let priorTurn = result?.pendingTurn?.turn
             if displayedHead != read.head {
                 result = nil
@@ -72,12 +73,17 @@ struct SessionChapterPanel: View {
                 let reply = try await load(read.request)
                 try Task.checkCancellation()
                 guard read == key else { return }
+                // A Mission without a native facet depends on the first receipt
+                // for this selection, including across reloads and expansions.
+                if let confirmedTrail, let reply, confirmedTrail != reply.trailSessionID {
+                    throw SessionChapterRequest.ReadFailure.conversationChanged
+                }
                 let page = project(reply, head: read.head).history
-                if let priorTrail, let page {
-                    if priorTrail != page.trailSessionID {
-                        expanded = nil
-                    } else if let priorTurn, page.source == .summaries,
-                              page.latestTurn?.turn ?? 0 >= priorTurn, page.pendingTurn?.turn != priorTurn, NSApp.isActive {
+                if let page {
+                    confirmedTrail = page.trailSessionID
+                    conversationChanged = false
+                    if let priorTurn, page.source == .summaries,
+                       page.latestTurn?.turn ?? 0 >= priorTurn, page.pendingTurn?.turn != priorTurn, NSApp.isActive {
                         AccessibilityNotification.Announcement("Turn \(priorTurn) summary ready").post()
                     }
                 }
@@ -89,8 +95,14 @@ struct SessionChapterPanel: View {
                 }
             } catch {
                 if !Task.isCancelled, key == read {
+                    // A compact v1 row has no Trail ID to resolve a mismatch.
+                    // Wait for a confirmed page or a new selection before reusing it.
+                    if case SessionChapterRequest.ReadFailure.conversationChanged = error {
+                        conversationChanged = true
+                    }
                     failed = true
                     result = nil
+                    displayedHead = nil
                 }
             }
         }

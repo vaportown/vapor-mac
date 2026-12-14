@@ -97,7 +97,7 @@ extension SnapshotRenderer {
         return paths.map(\.path)
     }
 
-    private static func rejectChapterText(_ forbidden: [String], in host: NSView) throws {
+    static func rejectChapterText(_ forbidden: [String], in host: NSView) throws {
         let text = chapterText(in: host).joined(separator: " ")
         if forbidden.contains(where: text.contains) {
             throw NSError(domain: "VaporSnapshotRenderer", code: 9,
@@ -154,7 +154,7 @@ private struct ChapterSample {
         row["chapter"] = nil
         row["state"] = "ready"
         row["host_id"] = "demo"
-        row["trail_session_id"] = activity ? "other" : "archive"
+        row["trail_session_id"] = activity ? "codex:be091036101ef54cb90cfb22" : "codex:22635b11502532f4bbc60355"
         row["chapters"] = [current]
         page = try JSONSerialization.data(withJSONObject: row)
     }

@@ -12,6 +12,9 @@ final class SessionChapterTests: XCTestCase {
         var record = TaskRecord(id: "fixture-task", prompt: "", title: "", provider: .claude, cwd: "",
             project: "", rexSession: "", sessionId: wrapper, state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 1)
         record.hostId = host
+        record.facets["vapor.native_session"] = .object([
+            "provider": .string("claude"), "id": .string("11111111-1111-1111-1111-111111111111")
+        ])
         return record
     }
 
@@ -36,6 +39,7 @@ final class SessionChapterTests: XCTestCase {
     }
 
     /// Both public fixtures come from six synthetic completed turns replayed by Trail 0.6.0.
+    /// The Trail ID matches the native conversation on the synthetic task above.
     func testRealProjectionKeepsActivityDistinctAndPendingTurnsVisible() throws {
         var request = try XCTUnwrap(SessionChapterRequest(task: task(), features: features, local: true))
         request.expand = 1
@@ -106,5 +110,75 @@ final class SessionChapterTests: XCTestCase {
         var duplicate = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("indexed_activity")) as? [String: Any])
         duplicate["latest_turn"] = ["turn": 6, "exchange_id": "e6", "summary": "duplicate"]
         XCTAssertThrowsError(try request.read(JSONSerialization.data(withJSONObject: duplicate)))
+    }
+
+    // spec[verify session.timeline.from-trail] spec[verify session.timeline.chapter-reader]
+    func testFirstChapterReplyBindsTheObservedConversationBeforeTheTaskFeedCatchesUp() throws {
+        var page = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("supplied_digests")) as? [String: Any])
+        // Trail hashes the provider and the original UUID bytes. Only the native UUID changes here.
+        let first = "claude:82ad9c90e8efc1122ff0194a"
+        let other = "claude:d53c150b4c80e41b6f342400"
+        let modern = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v1"], host: "fixture-host")
+        for host in [features, modern] {
+            var request = try XCTUnwrap(SessionChapterRequest(task: task(), features: host, local: true))
+            let chapters = try XCTUnwrap(page["chapters"] as? [[String: Any]])
+            var collapsed = chapters
+            collapsed[0]["turns"] = nil
+            page["chapters"] = collapsed
+            page["trail_session_id"] = other
+            XCTAssertThrowsError(try request.read(JSONSerialization.data(withJSONObject: page)))
+            page["trail_session_id"] = first
+            XCTAssertNotNil(try request.read(JSONSerialization.data(withJSONObject: page)))
+
+            request.expand = 1
+            page["chapters"] = chapters
+            let input = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+            XCTAssertEqual(Set(input.keys), ["host_id", "task_id", "session_id", "expand"])
+            for trail in [other, "codex:22635b11502532f4bbc60355", "claude:invalid"] {
+                page["trail_session_id"] = trail
+                XCTAssertThrowsError(try request.read(JSONSerialization.data(withJSONObject: page)))
+            }
+            page["trail_session_id"] = first
+            XCTAssertEqual(try request.read(JSONSerialization.data(withJSONObject: page))?.trailSessionID, first)
+        }
+
+        var uppercase = task()
+        uppercase.facets["vapor.native_session"] = .object([
+            "provider": .string("claude"), "id": .string("AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA")
+        ])
+        var request = try XCTUnwrap(SessionChapterRequest(task: uppercase, features: features, local: true))
+        request.expand = 1
+        page["trail_session_id"] = "claude:35e6903c627d7354bae52f98" // Lowercase UUID
+        XCTAssertThrowsError(try request.read(JSONSerialization.data(withJSONObject: page)))
+        page["trail_session_id"] = "claude:9a6647e29a943dba158300dd"
+        XCTAssertNotNil(try request.read(JSONSerialization.data(withJSONObject: page)))
+    }
+
+    // spec[verify session.timeline.from-trail]
+    func testOnlyAValidMissionWrapperCanSupplyAMissingNativeConversation() throws {
+        var source = task()
+        source.facets.removeValue(forKey: "vapor.native_session")
+        XCTAssertNil(SessionChapterRequest(task: source, features: features, local: true))
+        source.facets["vapor.native_session"] = .object(["provider": .string("claude"), "id": .string("bad")])
+        XCTAssertNil(SessionChapterRequest(task: source, features: features, local: true))
+        source.facets["vapor.native_session"] = .object(["provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")])
+        XCTAssertNil(SessionChapterRequest(task: source, features: features, local: true))
+        let wrapper = "mission-" + String(repeating: "a", count: 32)
+        var mission = task(wrapper: wrapper + "x")
+        mission.facets.removeValue(forKey: "vapor.native_session")
+        XCTAssertNil(SessionChapterRequest(task: mission, features: features, local: true))
+        mission = task(wrapper: wrapper)
+        mission.facets.removeValue(forKey: "vapor.native_session")
+        var request = try XCTUnwrap(SessionChapterRequest(task: mission, features: features, local: true))
+        request.expand = 1
+        var page = try XCTUnwrap(JSONSerialization.jsonObject(with: fixture("indexed_activity")) as? [String: Any])
+        page["session_id"] = wrapper
+        XCTAssertNotNil(try request.read(JSONSerialization.data(withJSONObject: page)))
+        for trail in ["codex:22635b11502532f4bbc60355", "claude:invalid", "claude:" + String(repeating: "A", count: 24)] {
+            page["trail_session_id"] = trail
+            XCTAssertThrowsError(try request.read(JSONSerialization.data(withJSONObject: page)))
+        }
+        mission.facets["vapor.native_session"] = .object(["provider": .string("claude"), "id": .string("bad")])
+        XCTAssertNil(SessionChapterRequest(task: mission, features: features, local: true))
     }
 }

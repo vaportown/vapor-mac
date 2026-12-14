@@ -60,14 +60,90 @@ final class SessionSummaryCacheTests: XCTestCase {
         }
     }
 
-    // spec[verify session.timeline.chapter-reader] spec[verify session.summary.generated+2]
-    func testOneGeneratedTurnKeepsItsChapterAndLongerActivityExpands() throws {
+    private func book() -> TaskRecord {
+        var row = task("book")
+        row.facets["vapor.native_session"] = .object([
+            "provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")
+        ])
+        return row
+    }
+
+    private func inspect(_ panel: SessionChapterPanel, width: CGFloat = 320, _ verify: @escaping (NSView) throws -> Void) throws {
         _ = NSApplication.shared
         VaporFonts.register()
+        let size = CGSize(width: width, height: 400)
+        let view = panel.frame(width: size.width, height: size.height, alignment: .topLeading)
+            .environment(\.accessibilityEnabled, true)
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { if FileManager.default.fileExists(atPath: url.path) { try? FileManager.default.removeItem(at: url) } }
+        try SnapshotRenderer.renderPNG(view: view, to: url, size: size, prepare: verify)
+    }
+
+    // spec[verify session.timeline.from-trail] spec[verify summary.pending.original]
+    func testTheReaderWithdrawsUnverifiedTextUntilRetryConfirmsTheConversation() throws {
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v1"], host: "studio")
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [book()], features: host, local: true))
+        let compact = try XCTUnwrap(batch.read(data(batch, pending: true, preview: true)).first)
+        let request = try XCTUnwrap(SessionChapterRequest(task: book(), features: host, local: true))
+        // An ordinary read timeout gives no evidence of a conversation change.
+        let timeout = SessionChapterPanel(request: request, updatedAt: 1, summary: compact) { _ in throw URLError(.timedOut) }
+        try inspect(timeout, width: 560) { host in
+            _ = try SnapshotRenderer.element(in: host, text: "Couldn’t load chapter history.")
+            _ = try SnapshotRenderer.element(in: host, text: "The packages passed.")
+            _ = try SnapshotRenderer.element(in: host, text: "Check signatures")
+        }
+        var attempt = 0
+        let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: compact) { query in
+            attempt += 1
+            // The wrapper, title, and latest turn match even on a different conversation.
+            let page: [String: Any] = [
+                "host_id": "studio", "task_id": "book", "state": "ready", "source": "supplied_digests",
+                "trail_session_id": attempt == 1 ? "codex:be091036101ef54cb90cfb22" : "codex:22635b11502532f4bbc60355",
+                "chapters": [["first_turn": 1, "last_turn": 3, "title": "Check build book", "summary": "Tested the packages."]],
+                "latest_turn": ["turn": 3, "exchange_id": "e3", "summary": "The packages passed."]
+            ]
+            return try query.read(JSONSerialization.data(withJSONObject: page))
+        }
+        try inspect(panel) { host in
+            let retry = try SnapshotRenderer.element(in: host, text: "Reload chapter history", enabled: true)
+            XCTAssertNoThrow(try SnapshotRenderer.rejectChapterText(["Tested the packages.", "The packages passed.", "Check signatures"], in: host))
+            _ = try SnapshotRenderer.element(in: host, text: "Couldn’t load chapter history.")
+            XCTAssertEqual(retry.accessibilityPerformPress?(), true)
+            _ = try SnapshotRenderer.element(in: host, text: "Chapter summaries")
+            _ = try SnapshotRenderer.element(in: host, text: "The packages passed.")
+            XCTAssertEqual(attempt, 2)
+        }
+    }
+
+    // spec[verify session.timeline.from-trail]
+    func testMissionReloadKeepsTheFirstVerifiedReceipt() throws {
         let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
-        let request = try XCTUnwrap(SessionChapterRequest(task: task("book"), features: host, local: true))
+        let wrapper = "mission-" + String(repeating: "a", count: 32)
+        let request = try XCTUnwrap(SessionChapterRequest(task: task("book", session: wrapper), features: host, local: true))
+        var attempt = 0
+        let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: nil) { query in
+            attempt += 1
+            let page: [String: Any] = [
+                "host_id": "studio", "task_id": "book", "session_id": wrapper, "state": "ready", "source": "indexed_activity",
+                "trail_session_id": attempt == 1 ? "codex:22635b11502532f4bbc60355" : "codex:be091036101ef54cb90cfb22",
+                "chapters": [["first_turn": 1, "last_turn": 1, "summary": "1 finished turn"]],
+                "latest_turn": ["turn": 1, "exchange_id": "end", "summary": attempt == 1 ? "Completed." : "Interrupted."]
+            ]
+            return try query.read(JSONSerialization.data(withJSONObject: page))
+        }
+        try inspect(panel) { host in
+            _ = try SnapshotRenderer.element(in: host, text: "Completed.")
+            let reload = try SnapshotRenderer.element(in: host, text: "Reload chapter history", enabled: true)
+            XCTAssertEqual(reload.accessibilityPerformPress?(), true)
+            _ = try SnapshotRenderer.element(in: host, text: "Couldn’t load chapter history.")
+            try SnapshotRenderer.rejectChapterText(["Completed.", "Interrupted."], in: host)
+        }
+    }
+
+    // spec[verify session.timeline.chapter-reader] spec[verify session.summary.generated+2]
+    func testOneGeneratedTurnKeepsItsChapterAndLongerActivityExpands() throws {
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
+        let request = try XCTUnwrap(SessionChapterRequest(task: book(), features: host, local: true))
         for activity in [false, true] {
             let title = activity ? "2 finished turns" : "Reviewed the release notes."
             let latest = activity ? "Interrupted." : "Found a missing example."
@@ -75,7 +151,7 @@ final class SessionSummaryCacheTests: XCTestCase {
                 let turn: [String: Any] = ["turn": activity ? 2 : 1, "exchange_id": "end", "summary": latest]
                 var chapter: [String: Any] = ["first_turn": 1, "last_turn": activity ? 2 : 1, "summary": title]
                 var page: [String: Any] = ["state": "ready", "host_id": "studio", "task_id": "book",
-                    "trail_session_id": "demo", "source": activity ? "indexed_activity" : "supplied_digests"]
+                    "trail_session_id": "codex:22635b11502532f4bbc60355", "source": activity ? "indexed_activity" : "supplied_digests"]
                 if query.expand == 1 {
                     chapter["turns"] = [["turn": 1, "exchange_id": "first", "summary": "Completed."], turn]
                 } else {
@@ -84,10 +160,7 @@ final class SessionSummaryCacheTests: XCTestCase {
                 page["chapters"] = [chapter]
                 return try query.read(JSONSerialization.data(withJSONObject: page))
             }
-            let size = CGSize(width: 320, height: 400)
-            let view = panel.frame(width: size.width, height: size.height, alignment: .topLeading)
-                .environment(\.accessibilityEnabled, true)
-            try SnapshotRenderer.renderPNG(view: view, to: url, size: size) { host in
+            try inspect(panel) { host in
                 _ = try SnapshotRenderer.element(in: host, text: title)
                 _ = try SnapshotRenderer.element(in: host, text: latest)
                 if activity {
