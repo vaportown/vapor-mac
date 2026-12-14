@@ -70,12 +70,32 @@
     },
     "read-session-chapters": {
       "title": "Read chapters and the latest turn",
-      "start": "A local session has two chapters, the first expanded and a fourth turn awaiting its summary. The offscreen renderer uses synthetic writing.",
+      "start": "The offscreen reader shows two chapters at 440 points. A second synthetic session stays open at 320 points as the host updates turn 4.",
       "steps": [
         {
           "action": "Expand the earlier chapter in session details.",
           "expect": "The current chapter appears above the latest turn. Summarizing turn 4 keeps both the original request and response visible. The earlier chapter expands to show its two turns.",
           "image": "session-chapters-expanded.png"
+        },
+        {
+          "action": "Open the narrower reader while turn 4 is being summarized.",
+          "expect": "The chapter and latest completed turn stay above the original request and response.",
+          "image": "session-chapters-pending.png"
+        },
+        {
+          "action": "Finish the summary without leaving the session.",
+          "expect": "Latest turn 4 shows the completed summary. The original request and response disappear.",
+          "image": "session-chapters-complete.png"
+        },
+        {
+          "action": "Withdraw the summary while the history reader returns its last page.",
+          "expect": "The old chapter and turn disappear. Reload chapter history stays available.",
+          "image": "session-chapters-withdrawn.png"
+        },
+        {
+          "action": "Restore the pending preview, then switch conversations in the same session row.",
+          "expect": "The new conversation shows its outcome and activity counts once. No text from the previous conversation remains.",
+          "image": "session-chapters-rebound.png"
         }
       ],
       "run": [
@@ -84,6 +104,7 @@
       ],
       "sources": [
         "Sources/VaporApp/MainWindow/SessionChapterPanel.swift",
+        "Sources/VaporApp/SnapshotRenderer+Chapters.swift",
         "Sources/VaporApp/SessionSummaryCache.swift",
         "Sources/VaporApp/SessionSummaryViewport.swift",
         "Sources/VaporApp/SummaryShimmer.swift",

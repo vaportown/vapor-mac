@@ -1,0 +1,162 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+#if DEBUG
+import AppKit
+import SwiftUI
+import VaporMacCore
+import VaporUI
+
+extension SnapshotRenderer {
+    // spec[verify session.summary.generated+2] spec[verify summary.pending.original]
+    static func renderChapterChanges(to folder: URL) throws -> [String] {
+        func conversation(_ id: String) -> TaskRecord {
+            var task = TaskRecord(id: "release", prompt: "Check the archive", title: "", provider: .codex,
+                cwd: "/example", project: "demo", rexSession: "shell", sessionId: "wrapper", state: .working,
+                headline: "Reading files", createdAtSecs: 1, updatedAtSecs: 2)
+            task.facets["vapor.native_session"] = .object(["provider": .string("codex"), "id": .string(id)])
+            return task
+        }
+        let task = conversation("11111111-1111-1111-1111-111111111111")
+        let other = conversation("22222222-2222-2222-2222-222222222222")
+        let store = makeStore(nowSecs: 1_765_000_600, page: .pool, tasks: [task])
+        let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v1"], host: "demo")
+        guard let request = SessionSummaryRequest(tasks: [task], features: features, local: true),
+              let original = SessionChapterRequest(task: task, features: features, local: true) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        let pending = try ChapterSample(request, turn: 3, chapter: "The archive matches the published checksum.",
+                                       latest: "Verified the package checksum.", preview: true)
+        let complete = try ChapterSample(request, turn: 4, chapter: "Verified the download and its signing key.",
+                                        latest: "Confirmed the release signature.")
+        let activity = "1 finished turn with 1 usage record and 2 tool actions recorded."
+        let outcome = "Completed. Recorded 1 usage record and 2 tool actions."
+        let rebound = try ChapterSample(request, turn: 1, chapter: activity, latest: outcome, activity: true)
+        store.summaries.installFixture(pending.rows, store: store)
+        let size = CGSize(width: 320, height: 400)
+        let view = ChapterReader(store: store, features: features) { scope, summary in
+            // After withdrawal, the history read deliberately returns the old page.
+            if scope != original { return rebound.page }
+            return summary?.pendingTurn != nil ? pending.page : complete.page
+        }
+        .padding(18).frame(width: size.width, height: size.height, alignment: .topLeading)
+        .background(VaporTheme.fieldBg).preferredColorScheme(.dark)
+        .environment(\.accessibilityEnabled, true)
+        let paths = ["pending", "complete", "withdrawn", "rebound"].map {
+            folder.appendingPathComponent("session-chapters-" + $0 + ".png")
+        }
+        try renderPNG(view: view, to: paths[3], size: size) { host in
+            let originals = ["Check the signature too.", "The signature matches the release key."]
+            let preview = originals + ["Summarizing turn 4", "Request", "Response"]
+            @MainActor func checkOrder(_ lines: [String]) throws {
+                var previous = CGFloat.greatestFiniteMagnitude
+                for line in lines {
+                    let label = try element(in: host, text: line)
+                    guard let frame = label.accessibilityFrame?(), frame.maxY <= previous + 1 else {
+                        throw NSError(domain: "VaporSnapshotRenderer", code: 8,
+                            userInfo: [NSLocalizedDescriptionKey: "Chapter text overlaps or appears out of order."])
+                    }
+                    previous = frame.minY
+                }
+            }
+            @MainActor func checkPending() throws {
+                try checkOrder(["Chapter summaries", "The archive matches the published checksum.", "Latest turn 3",
+                                "Verified the package checksum.", "Summarizing turn 4"] + originals)
+                for (role, text) in zip(["Request", "Response"], originals) {
+                    let group = try element(in: host, text: role)
+                    guard chapterText(in: group).contains(text) else { throw CocoaError(.fileReadCorruptFile) }
+                }
+            }
+            try checkPending()
+            try writePNG(host, to: paths[0], size: size)
+
+            store.summaries.installFixture(complete.rows, store: store)
+            try checkOrder(["Chapter summaries", "Verified the download and its signing key.",
+                            "Latest turn 4", "Confirmed the release signature."])
+            try rejectChapterText(preview + ["checksum"], in: host)
+            try writePNG(host, to: paths[1], size: size)
+
+            store.summaries.installFixture([], store: store)
+            _ = try element(in: host, text: "Chapter history is unavailable for this session.")
+            _ = try element(in: host, text: "Reload chapter history", enabled: true)
+            let prior = preview + ["Verified", "Confirmed", "checksum", "Latest turn"]
+            try rejectChapterText(prior, in: host)
+            try writePNG(host, to: paths[2], size: size)
+
+            store.summaries.installFixture(pending.rows, store: store)
+            try checkPending()
+            // Leave the old row in the cache while the same wrapper changes conversations.
+            store.state.tasks = [other]
+            guard store.summaries.summary(task)?.pendingTurn != nil, store.summaries.summary(other) == nil else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            try checkOrder(["Recorded activity", "Latest activity 1", outcome])
+            try rejectChapterText(prior + [activity, "Current chapter"], in: host)
+        }
+        return paths.map(\.path)
+    }
+
+    private static func rejectChapterText(_ forbidden: [String], in host: NSView) throws {
+        let text = chapterText(in: host).joined(separator: " ")
+        if forbidden.contains(where: text.contains) {
+            throw NSError(domain: "VaporSnapshotRenderer", code: 9,
+                userInfo: [NSLocalizedDescriptionKey: "The chapter reader displayed stale or redundant text."])
+        }
+    }
+
+    private static func chapterText(in node: AnyObject) -> [String] {
+        guard let item = node as? NSObject else { return [] }
+        var words: [String] = []
+        for key in [#selector(NSView.accessibilityLabel), #selector(NSView.accessibilityValue)] {
+            if item.responds(to: key), let text = item.perform(key)?.takeUnretainedValue() as? String { words.append(text) }
+        }
+        for child in node.accessibilityChildrenInNavigationOrder?() ?? node.accessibilityChildren?() ?? [] {
+            words.append(contentsOf: chapterText(in: child as AnyObject))
+        }
+        return words
+    }
+}
+
+private struct ChapterReader: View {
+    let store: PoolStore
+    let features: DaemonFeatures
+    let page: (SessionChapterRequest, SessionSummary?) -> Data
+
+    var body: some View {
+        if let task = store.state.tasks.first,
+           let scope = SessionChapterRequest(task: task, features: features, local: true) {
+            let summary = store.summaries.summary(task)
+            SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary) { request in
+                try request.read(page(request, summary))
+            }.id(scope)
+        }
+    }
+}
+
+private struct ChapterSample {
+    let rows: [SessionSummary]
+    let page: Data
+
+    init(_ request: SessionSummaryRequest, turn: Int, chapter: String, latest: String, preview: Bool = false,
+         activity: Bool = false) throws {
+        let current: [String: Any] = ["first_turn": 1, "last_turn": turn, "summary": chapter]
+        var row: [String: Any] = [
+            "task_id": "release", "session_id": "wrapper", "source": activity ? "indexed_activity" : "supplied_digests",
+            "latest_turn": ["turn": turn, "exchange_id": "e\(turn)", "summary": latest], "chapter": current
+        ]
+        if preview {
+            row["pending_from"] = 4
+            row["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Check the signature too.",
+                                   "response": "The signature matches the release key."]
+        }
+        rows = try request.read(JSONSerialization.data(withJSONObject: ["host_id": "demo", "sessions": [row]]))
+        row["chapter"] = nil
+        row["state"] = "ready"
+        row["host_id"] = "demo"
+        row["trail_session_id"] = activity ? "other" : "archive"
+        row["chapters"] = [current]
+        page = try JSONSerialization.data(withJSONObject: row)
+    }
+}
+#endif

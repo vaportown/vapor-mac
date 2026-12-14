@@ -117,8 +117,11 @@ struct SessionChapterList: View {
                 }
             }
             if let current = result.current {
-                chapterRow(current, current: true)
-                if let latest = result.latestTurn {
+                let latest = result.latestTurn
+                // For one recorded turn the outcome includes every chapter count.
+                let repeatsCounts = result.source == .activity && current.last == 1 && latest != nil
+                if !repeatsCounts { chapterRow(current, current: true) }
+                if let latest {
                     TurnText(turn: latest, label: result.source == .summaries ? "Latest turn" : "Latest activity")
                 }
             }
@@ -227,7 +230,10 @@ private struct OriginalTurn: View {
             .textSelection(.enabled)
             .fixedSize(horizontal: false, vertical: true)
             .modifier(SummaryShimmer(active: true))
-            .accessibilityLabel("\(label), \(text)")
+            // spec[impl summary.pending.accessible]
+            // The selectable text supplies its own value. Name its group separately.
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(label)
     }
 }
 

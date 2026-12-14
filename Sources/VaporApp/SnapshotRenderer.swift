@@ -412,6 +412,7 @@ enum SnapshotRenderer {
             writtenPaths.append(url.path)
         }
         writtenPaths.append(contentsOf: try renderCompact(to: dirURL, baseNow: baseNow))
+        writtenPaths.append(contentsOf: try renderChapterChanges(to: dirURL))
         writtenPaths.append(contentsOf: try renderApps(to: dirURL, baseNow: baseNow))
         let missionScenes: [(String, MissionJourneyView.Scene)] = [
             ("50-mission-detail.png", .detail), ("51-mission-retry.png", .recovery), ("53-mission-pool-update.png", .poolUpdate),
