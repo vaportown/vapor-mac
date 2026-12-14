@@ -387,9 +387,21 @@ final class PoolStore {
             refreshDraftScope()
         }
     }
+    private var spacesVisit = UUID()
+    var spacesAccount: SpacesAccount? {
+        guard allowConnections, !hasDaemonURLEnvOverride, isSignedInToCloud else { return nil }
+        return SpacesAccount(visit: spacesVisit) { [weak self, spacesVisit] in
+            guard let self, self.spacesVisit == spacesVisit else { return nil }
+            return self.cloudToken
+        }
+    }
+
     var cloudToken: String? {
         didSet {
-            if !SessionIdentity.same(oldValue, cloudToken) { invalidateConnection() }
+            if !SessionIdentity.same(oldValue, cloudToken) {
+                spacesVisit = UUID()
+                invalidateConnection()
+            }
             refreshSessionApprovalHost()
             refreshDraftScope()
         }

@@ -196,6 +196,17 @@ Choose **Share** to review the design. **Share app** creates a signed file you c
 <!-- watch[apps.exchange] -->
 If your friend changes the layout, **Suggest edits** lets them send you that change. Open the file, choose the edits to keep, and share the next version. Your friend can accept the update and keep their books and personal edits.
 
+## Share a list with friends
+
+<!-- claim[apps.spaces] -->
+Sign in to Vapor and choose **Apps** → **Spaces** → **New space**. Give the list a name, enter the name members will see, and review it. Ask a friend to choose **Copy code** in **Spaces**. Paste their code under **People** and review the invitation. Your friend chooses whether to join.
+
+<!-- watch[apps.spaces] -->
+Choose **Add item** to write a post or **Copy from Apps** to bring in one personal item. Review the space, members, and every field before posting. Vapor stores the copy on vapor.town for current and future members. Changes to the original stay on your device. Choose **Open item** in **Spaces** to paste an address from another member.
+
+<!-- watch[apps.spaces] -->
+Everyone can read the list without installing a design. Under **View**, choose a personal app for your layout or offer a signed design to the group. Your view and favorites stay on this device. Joining a space gives nobody access to your sessions, harnesses, or fuel.
+
 ## Missions
 
 Open **Missions** in the Sessions toolbar. From a session, choose **Draft Mission brief…** to open its prompt in an editable brief. Review the project, fuel, and trigger before choosing **Create Mission**. Connect your Mac or iPhone to a Vapor host running 0.7.0 or later.

@@ -7,18 +7,34 @@ import VaporMacCore
 // spec[impl app.native.local]
 public struct NativeAppsPage: View {
     @Bindable var model: NativeAppsModel
+    private let account: SpacesAccount?
+    @State private var showsSpaces = false
     private let close: (() -> Void)?
     @State private var scroll = 0
     @State private var visible = 60
     @FocusState var focus: Input?
     enum Input { case name, title }
 
-    public init(model: NativeAppsModel, close: (() -> Void)? = nil) {
+    public init(model: NativeAppsModel, account: SpacesAccount? = nil, close: (() -> Void)? = nil) {
         self.model = model
+        self.account = account
         self.close = close
     }
 
     public var body: some View {
+        Group {
+            if showsSpaces {
+                SpacesView(model: SpacesModel(account: account), apps: model) { showsSpaces = false }
+                    .id(account?.visit)
+            } else {
+                personalApps
+            }
+        }
+        .onChange(of: account?.visit) { showsSpaces = false }
+        .onDisappear { showsSpaces = false }
+    }
+
+    private var personalApps: some View {
         GeometryReader { size in
             let margin: VaporPageMargin = size.size.width < 420 ? .compact : .regular
             VStack(spacing: 0) {
@@ -156,6 +172,17 @@ public struct NativeAppsPage: View {
         switch model.page {
         case .library:
             if let snapshot = model.snapshot { library(snapshot.apps) }
+            Button { showsSpaces = true } label: {
+                HStack(spacing: 12) {
+                    Text("Spaces").font(VaporFont.bold(14))
+                    Spacer()
+                    caption("Share items with friends")
+                    VaporGlyphIcon(glyph: .chevronRight, size: 12).foregroundStyle(VaporTheme.inkMuted)
+                }
+                .padding(.vertical, 12).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("vapor.apps.spaces")
         case .create:
             labeled("App name") {
                 TextField("Name", text: $model.name)

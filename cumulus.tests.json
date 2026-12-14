@@ -66,6 +66,25 @@
       ],
       "kind": "document"
     },
+    "apps.spaces-audience": {
+      "path": "Sources/VaporMacCore/SpaceService.swift",
+      "before": "try body.encode(detail.audience, forKey: .audience)",
+      "after": "try body.encode(1, forKey: .audience)",
+      "expect": ["apps.spaces"]
+    },
+    "apps.spaces-approval": {
+      "path": "Sources/VaporUI/SpaceItems.swift",
+      "before": "model.prepare(item.map { .edit($0, values) } ?? .add(values))",
+      "after": "model.prepare(.add(NativeAppValues()))",
+      "expect": ["apps.spaces"]
+    },
+    "apps.spaces-privacy": {
+      "path": "README.md",
+      "before": "for current and future members.",
+      "after": "for the original members.",
+      "kind": "document",
+      "expect": ["apps.spaces"]
+    },
     "apps.control": {
       "path": "Sources/VaporUI/NativeAppsPage.swift",
       "before": "private var hitSize: CGFloat",

@@ -44,6 +44,21 @@
       ],
       "review": "Check Mac and iOS navigation with no sessions and confirm iOS can open Apps before sign-in. Create an app and add items. Reopen the library and compare grouping, title, and layout with the compact and wide screens."
     },
+    "apps.spaces": {
+      "maxAgeDays": 365,
+      "statement": "People join a shared list by invitation, review each post before sharing a copy, and choose their own view without giving anyone access to a session.",
+      "sources": [
+        {"path": "Sources/VaporUI/NativeAppsPage.swift", "line": "Text(\"Spaces\").font(VaporFont.bold(14))"},
+        {"path": "Sources/VaporUI/SpacesView.swift"},
+        {"path": "Sources/VaporUI/SpaceItems.swift"},
+        {"path": "Sources/VaporUI/SpaceReview.swift"},
+        {"path": "Sources/VaporUI/SpacesModel.swift"},
+        {"path": "Sources/VaporMacCore/SpaceService.swift"},
+        {"path": "Tests/VaporAppTests/SpacesFlowTests.swift"},
+        {"path": "Tests/VaporMacCoreTests/SpaceServiceTests.swift"}
+      ],
+      "review": "Trace the explicit Spaces entry, code and invitation flow, reader, post review, choice storage, and signed design exchange. Check the outgoing request fields and sign-out tests."
+    },
     "apps.exchange": {
       "maxAgeDays": 365,
       "statement": "You can review and exchange a signed design, return selected edits, and accept a new version while keeping private items and favorites.",
