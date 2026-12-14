@@ -79,7 +79,7 @@ struct LocalHealthReport: Decodable {
 
         // Older Health reports have the overall review and person times only.
         let intervention, withdrawal: Fraction?
-        let withdrawnAt: [String: UInt64]?
+        let withdrawnAt, withdrawnOn: [String: UInt64]?
         let oldestReviewAgeSecs, oldestWaitAgeSecs, untimed, answerExpired: UInt64?
         let autoReviewMs, queueMs, lookupMs, judgeMs, verdictDeliveryMs: Distribution?
         let verdictToWriteMs, requestToWriteMs, acceptanceMs, withdrawnMs: Distribution?
@@ -93,26 +93,42 @@ struct LocalHealthReport: Decodable {
             return share
         }
 
-        // The last observed stage covers withdrawals in every mode. Never display a
-        // partial breakdown or use the name of an unknown stage as a label.
+        // Each withdrawal has one stage and one closing event. Both cover every mode.
+        // Keep each breakdown independent and complete, using only known labels.
         // spec[impl health.review.outcomes]
-        func withdrawalStages(total: UInt64) -> Row? {
-            guard let withdrawnAt, withdrawn > 0, withdrawn <= total else { return nil }
-            let labels = [
+        func withdrawalDetails(total: UInt64) -> [Row] {
+            guard withdrawn > 0, withdrawn <= total else { return [] }
+            func breakdown(_ counts: [String: UInt64]?, _ labels: [(String, String)],
+                           _ format: (UInt64, String) -> String) -> String? {
+                guard let counts else { return nil }
+                var remaining = withdrawn
+                var parts: [String] = []
+                for (key, label) in labels {
+                    guard let count = counts[key], count > 0 else { continue }
+                    guard count <= remaining else { return nil }
+                    remaining -= count
+                    parts.append(format(count, label))
+                }
+                guard remaining == 0, parts.count == counts.count else { return nil }
+                return parts.joined(separator: " · ")
+            }
+            let stages = breakdown(withdrawnAt, [
                 ("before_lookup", "before lookup"), ("in_review", "in review"),
                 ("after_verdict", "after verdict"), ("after_write", "after Enter"),
                 ("after_handoff", "after handoff"), ("unmeasured", "without a measured stage")
-            ]
-            var remaining = withdrawn
-            var parts: [String] = []
-            for (key, label) in labels {
-                guard let count = withdrawnAt[key], count > 0 else { continue }
-                guard count <= remaining else { return nil }
-                remaining -= count
-                parts.append("\(count) \(label)")
+            ]) { "\($0) \($1)" }
+            let events = breakdown(withdrawnOn, [
+                ("client_moved_on", "Client moved on"), ("different_request", "Another request appeared"),
+                ("menu_disappeared", "Menu disappeared"), ("other_dialog", "Another dialog appeared"),
+                ("client_exited", "Client exited"), ("client_switched", "Session switched clients"),
+                ("interrupted", "Session ended without a complete screen"), ("unmeasured", "No closing event recorded")
+            ]) { "\($1) (\($0))" }
+            var rows: [Row] = []
+            if let stages { rows.append(Row("Withdrawals across all modes", stages)) }
+            if let events, withdrawnOn?["unmeasured"] != withdrawn {
+                rows.append(Row(stages == nil ? "Withdrawal events across all modes" : "Closing events for those requests", events))
             }
-            guard remaining == 0, parts.count == withdrawnAt.count else { return nil }
-            return Row("Withdrawals across all modes", parts.joined(separator: " · "))
+            return rows
         }
 
         // Only these labels, never an arbitrary key from the CLI, may enter a draft.
@@ -172,7 +188,7 @@ struct LocalHealthReport: Decodable {
             if let expired = a.answerExpired, expired > 0, expired <= total {
                 status.append(Row("Expired before Enter", String(expired)))
             }
-            if let row = a.withdrawalStages(total: total) { status.append(row) }
+            status += a.withdrawalDetails(total: total)
             observations = status
             let recorded = a.untimed.map { $0 <= total && a.reviewMs.count == total - $0 } ?? true
             if recorded, let missing = a.untimed, missing > 0 {

@@ -251,6 +251,60 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(try matched([rate]).development.comparisonNotes.isEmpty)
     }
 
+    // spec[verify health.review.outcomes] spec[verify health.measurement.content]
+    func testClosingEventsDescribeTheSameWithdrawalsAndStayOutOfOptimizationDrafts() throws {
+        let sample = try matched([]) { a in
+            a["review"] = 1
+            a["withdrawn"] = 3
+            a["withdrawn_at"] = ["after_write": 2, "after_handoff": 1]
+            a["withdrawn_on"] = ["menu_disappeared": 1, "client_exited": 1, "unmeasured": 1]
+        }
+        let window = sample.development.current
+        for target in [LocalHealthContext.Target.mac, .session("selected")] {
+            let data = try XCTUnwrap(LocalHealthReport.ApprovalTiming(window, for: target))
+            XCTAssertEqual(data.observations, [
+                .init("Withdrawals across all modes", "2 after Enter · 1 after handoff"),
+                .init("Closing events for those requests", "Menu disappeared (1) · Client exited (1) · No closing event recorded (1)")
+            ])
+            let draft = try XCTUnwrap(sample.draft(for: target))
+            XCTAssertFalse(draft.contains("Menu disappeared"))
+            XCTAssertFalse(draft.contains("Client exited"))
+        }
+        XCTAssertNil(LocalHealthReport.ApprovalTiming(window, for: .mission("one")))
+        XCTAssertNil(LocalHealthReport.ApprovalTiming(window, for: .harness("one")))
+    }
+
+    // spec[verify health.review.outcomes]
+    func testEventsSurviveAnUnknownWithdrawalStage() throws {
+        let sample = try matched([]) { a in
+            a["withdrawn"] = 5
+            a["withdrawn_at"] = ["unknown stage": 5]
+            a["withdrawn_on"] = ["client_moved_on": 1, "different_request": 1, "other_dialog": 1,
+                                 "client_switched": 1, "interrupted": 1]
+        }
+        let data = try XCTUnwrap(LocalHealthReport.ApprovalTiming(sample.development.current, for: .mac))
+        let expected = "Client moved on (1) · Another request appeared (1) · Another dialog appeared (1) · "
+            + "Session switched clients (1) · Session ended without a complete screen (1)"
+        XCTAssertEqual(data.observations, [.init("Withdrawal events across all modes", expected)])
+    }
+
+    // spec[verify health.review.outcomes] spec[verify health.sample.evidence]
+    func testClosingEventsRequireACompleteKnownBreakdown() throws {
+        for events: [String: UInt64]? in [
+            nil, [:], ["unmeasured": 2], ["client_exited": 1], ["client_exited": 3],
+            ["client_exited": 1, "interrupted": .max], ["private content": 1, "client_exited": 1]
+        ] {
+            let sample = try matched([]) { a in
+                a["withdrawn"] = 2
+                a["withdrawn_at"] = ["in_review": 2]
+                a["withdrawn_on"] = events
+            }
+            let data = try XCTUnwrap(LocalHealthReport.ApprovalTiming(sample.development.current, for: .mac))
+            XCTAssertEqual(data.observations, [.init("Withdrawals across all modes", "2 in review")])
+            XCTAssertFalse(try XCTUnwrap(sample.draft(for: .mac)).contains("private content"))
+        }
+    }
+
     // spec[verify health.review.outcomes] spec[verify health.development.revisions]
     func testWithdrawalComparisonsRequireMeasuredAndConsistentClosures() throws {
         let rate: Object = ["metric": "auto_review_withdrawal", "unit": "withdrawal_percent",
