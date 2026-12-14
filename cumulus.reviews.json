@@ -11,6 +11,12 @@
     "evidence": "On a1a0603 with the v0.7.28 SDK, AppsJourneyTests created an app and an item in a compact window and resumed a draft without overwriting a newer title. NativeAppsTests rejected unattended and session contexts. On iPhone the library opened before sign-in and grouped two books by tag without a host or a network request. The iPad preview also covered unpaired navigation.",
     "fingerprint": "c378d62b1749e988bf73f77eff35312655158439ec9c125e592e47fd7afc7389"
   },
+  "apps.spaces": {
+    "assessment": "supported",
+    "date": "2026-12-14",
+    "evidence": "NativeAppsPage opens Spaces explicitly. SpaceReview and SpaceCommand bind each post to a member list and revision. SpacesView hides the previous screen until SpacesModel verifies the same membership, retaining the exact request after an unavailable connection or rate limit. SpaceServiceTests and SpacesFlowTests cover signed designs, compact review, final departure, lost responses, retry bytes, explicit discard, and private layouts.",
+    "fingerprint": "152f34c09e805d68efc1740044ad4dfe7bda197aa132fd3f9187ea504867d4a4"
+  },
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-13",

@@ -564,7 +564,7 @@ struct MainWindowView: View {
         case .pool:
             compactPoolView
         case .apps:
-            NativeAppsPage(model: model.apps)
+            NativeAppsPage(model: model.apps, account: store.spacesAccount)
         case .forum:
             let destination = store.currentForumConnection
             VaporForumWorkspaceView(

@@ -1,0 +1,175 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import SwiftUI
+import VaporMacCore
+
+extension SpacesView {
+    @ViewBuilder func list(_ space: SpaceDetail) -> some View {
+        let design = apps.snapshot?.app(model.choices.designID)?.view
+        HStack(spacing: 8) {
+            if !space.archived {
+                action("Add item", .inverted) { model.show(.compose) }
+                    .accessibilityIdentifier("vapor.spaces.add")
+            }
+            action("People") { model.show(.people) }
+            action("View") { model.show(.design) }
+        }
+        if space.archived { caption("This space is archived. Members can read it.") }
+        if let design { caption("Your view · \(design.name)") }
+        if space.items.count > 5 || !model.search.isEmpty {
+            field("Search", $model.search, "Find an item")
+        }
+        if space.items.isEmpty {
+            caption("No items yet.")
+        } else {
+            let groups = model.groups(space, design: design)
+            if groups.isEmpty { caption("No matching items.") }
+            ForEach(groups, id: \.key) { group in
+                if let field = design?.layout.group {
+                    heading(group.key.isEmpty ? "No \(field.rawValue)" : group.key)
+                }
+                ForEach(group.value) { item in
+                    itemRow(item, design: design)
+                    if design?.layout != .cards { VaporHairline(subtle: true) }
+                }
+            }
+        }
+    }
+
+    private func itemRow(_ item: SpaceItem, design: NativeAppDesign?) -> some View {
+        let favorite = model.choices.favorites.contains(item.id)
+        return HStack(alignment: .top, spacing: 8) {
+            Button { model.show(.item(item.id)) } label: {
+                VStack(alignment: .leading, spacing: 6) {
+                    heading(item.values.title)
+                    ForEach(design?.fields ?? [.author, .note, .tag], id: \.self) { field in
+                        if !item.value(field).isEmpty {
+                            Text(verbatim: item.value(field)).lineLimit(2)
+                                .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.inkMuted)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .multilineTextAlignment(.leading)
+            .accessibilityIdentifier("vapor.spaces.item")
+            Button { model.customize(favorite: item.id) } label: {
+                VaporGlyphIcon(glyph: .pin, size: 15)
+                    .foregroundStyle(favorite ? VaporTheme.accent : VaporTheme.inkMuted)
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(favorite ? "Remove favorite" : "Favorite")
+        }
+        .padding(design?.layout == .cards ? 12 : 0)
+        .background(design?.layout == .cards ? VaporTheme.fieldBg : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    // spec[impl shared-space.reader]
+    @ViewBuilder func reader(_ item: SpaceItem, in space: SpaceDetail) -> some View {
+        caption("\(space.name) · \(item.authorLabel) · Revision \(item.revision)")
+        values(item.values)
+        if !space.archived {
+            HStack(spacing: 10) {
+                if item.author == space.me {
+                    action("Edit") { model.show(.edit(item.id)) }
+                }
+                if item.author == space.me || space.owner {
+                    action("Delete", .destructive) { model.prepare(.delete(item)) }
+                }
+            }
+        }
+        VaporHairline(subtle: true)
+        caption("Share this address with other members.")
+        copyable(SpaceAddress(space: space.id, item: item.id).text, label: "Copy address")
+    }
+
+    @ViewBuilder func editor(_ item: SpaceItem?) -> some View {
+        if let saved = model.changedItem {
+            heading("Latest version")
+            values(saved.values)
+            VaporHairline(subtle: true)
+            heading("Your draft")
+        }
+        if item == nil, model.draft == NativeAppValues(), apps.snapshot?.apps.contains(where: { !$0.items.isEmpty }) == true {
+            action("Copy from Apps") { model.show(.copy(nil)) }
+        }
+        field("Title", $model.draft.title, "Up to 120 characters")
+        field("Note", $model.draft.note, "Optional, up to 1,500 characters", lines: 12)
+        field("Link", $model.draft.url, "https://")
+        field("Date", $model.draft.date, "YYYY-MM-DD")
+        field("Tag", $model.draft.tag, "Optional, up to 40 characters")
+        let values = model.draft.trimmed
+        action("Review", .inverted) {
+            model.prepare(item.map { .edit($0, values) } ?? .add(values))
+        }
+        .disabled(!valid(values.title, 120) || values.note.utf16.count > 1500 || values.tag.utf16.count > 40
+                  || values.url.utf16.count > 1024 || values.date.utf16.count > 10)
+        .accessibilityIdentifier("vapor.spaces.review")
+    }
+
+    @ViewBuilder func values(_ fields: NativeAppValues) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            heading(fields.title)
+            ForEach(NativeAppDesign.Field.allCases, id: \.self) { field in
+                if field != .author, !fields[field].isEmpty {
+                    caption(field.label)
+                    Text(verbatim: fields[field]).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .textSelection(.enabled)
+    }
+
+    @ViewBuilder func copyFromApps(_ id: String?) -> some View {
+        caption("Choose one item. Review every field before posting a copy.")
+        if let app = apps.snapshot?.app(id) {
+            ForEach(app.items) { item in
+                row(item.values.title, "") { model.copy(item.values) }
+            }
+        } else {
+            ForEach(apps.snapshot?.apps ?? []) { app in
+                if !app.items.isEmpty { row(app.view.name, "") { model.show(.copy(app.id)) } }
+            }
+        }
+    }
+
+    @ViewBuilder func designs(_ space: SpaceDetail) -> some View {
+        let designs = apps.snapshot?.apps ?? []
+        heading("Your view")
+        caption("Your view and favorites stay on this device. Open any item to read all its fields.")
+        let selected = apps.snapshot?.app(model.choices.designID)
+        row("Built-in list", selected == nil ? "Selected" : "") {
+            model.customize()
+            model.show(.list)
+        }
+        ForEach(designs) { app in
+            row(app.view.name, app.id == selected?.id ? "Selected" : app.view.layout.label) {
+                model.customize(design: app.id)
+                model.show(.list)
+            }
+        }
+        if !space.offers.isEmpty {
+            VaporHairline(subtle: true)
+            heading("Offered designs")
+            ForEach(space.offers) { offer in
+                row("Review design", "From \(offer.authorLabel)") {
+                    Task { await model.previewOffer(offer, apps: apps) }
+                }
+            }
+        }
+        if !space.archived && !designs.isEmpty {
+            VaporHairline(subtle: true)
+            heading("Offer a design")
+            caption("Members can choose to install it. Your personal items stay here.")
+            ForEach(designs) { app in
+                row(app.view.name, "Version \(app.view.version)") {
+                    Task { await model.previewDesign(app, apps: apps) }
+                }
+            }
+        }
+    }
+}
