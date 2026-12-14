@@ -1,1 +1,0 @@
-- Leave a session open on your Mac to follow its chapter summary. While Vapor is active, it checks visible local sessions for published or withdrawn summaries about 20 seconds after each refresh finishes.

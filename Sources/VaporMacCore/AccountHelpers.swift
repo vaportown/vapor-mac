@@ -304,7 +304,7 @@ public enum AccountDisplayFormatter {
 public enum LocalDaemonDiscovery {
     /// The `vapor`/`vapord` release this app installs. Its tag is immutable, so the
     /// installer script and the checksummed archive it fetches can't change under users.
-    public static let pinnedRelease = "v0.7.33"
+    public static let pinnedRelease = "v0.7.34"
 
     /// The packaged app and the public installer use the same host checks. An unbundled
     /// development executable can retrieve its own released installer before running it.
@@ -860,7 +860,7 @@ public struct TaskModelDescriptor: Equatable, Hashable, Sendable {
     }
 }
 
-/// Resolves a task's model size schematic from `task.model`, `task.tier`, active `Lease`, or account frontier state.
+/// Uses the session's reported model, requested family, or tier. A prompt can mention any model.
 public enum TaskModelResolver {
     // Skip unrelated IDs with String equality, then confirm UTF-8 on every match.
     // A second matching row makes the detail ambiguous regardless of list order.
@@ -908,16 +908,15 @@ public enum TaskModelResolver {
         accounts: [AccountRecord] = [],
         relay: Bool = false
     ) -> TaskModelDescriptor {
-        if let model = task.model?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !model.isEmpty,
-           let parsed = parseModelString(model, provider: task.provider) {
-            return parsed
+        let reported = task.model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !reported.isEmpty, let model = parseModelString(reported, provider: task.provider) {
+            return model
         }
-
-        if let hinted = scanTextForKnownFamily(task.prompt + " " + task.headline, provider: task.provider) {
-            return hinted
+        let tier = task.tier ?? leaseTier(for: task, in: leases, relay: relay)
+        if reported.isEmpty, let request = requestedModel(for: task, tier: tier) {
+            return request
         }
-        if let tier = task.tier ?? leaseTier(for: task, in: leases, relay: relay) {
+        if let tier {
             return descriptor(for: tier, provider: task.provider)
         }
         if let row = account(for: task, in: accounts, relay: relay), row.activeFrontierSessions > 0 {
@@ -1025,32 +1024,26 @@ public enum TaskModelResolver {
         }
     }
 
-    private static func scanTextForKnownFamily(_ text: String, provider: ProviderKind) -> TaskModelDescriptor? {
-        let tokens = Set(
-            text.lowercased()
-                .components(separatedBy: CharacterSet.alphanumerics.inverted)
-                .filter { !$0.isEmpty }
-        )
-        let exactFamilies: [(token: String, weight: ModelWeight, label: String)] = [
-            ("fable", .heavy, "Fable"),
-            ("opus", .heavy, "Opus"),
-            ("sonnet", .standard, "Sonnet"),
-            ("haiku", .light, "Haiku"),
-            ("astra", .heavy, "Astra"),
-            ("o3", .heavy, "o3"),
-            ("sol", .standard, "Sol"),
-            ("mini", .light, "Mini"),
-            ("flash", .light, "Flash"),
-            ("hydrogen", .light, "Hydrogen"),
-        ]
-        for item in exactFamilies where tokens.contains(item.token) {
-            return TaskModelDescriptor(
-                weight: item.weight,
-                shortLabel: item.label,
-                tooltip: "\(item.weight.tierLabel) model · \(item.label) (\(provider.displayName))"
-            )
+    // The host records the requested order before the wrapper starts. A tier can admit
+    // several families, and a receipt can arrive after the session changes providers.
+    // spec[ref ui.model.families]
+    private static func requestedModel(for task: TaskRecord, tier: ModelTier?) -> TaskModelDescriptor? {
+        guard (task.origin ?? .dispatch) == .dispatch,
+              let route = task.facets["vapor.routing"],
+              let work = route["work_class"]?.stringValue, MissionWork(rawValue: work) != nil,
+              let name = route["choice"]?.stringValue, let family = SessionModelChoice(rawValue: name),
+              family.provider == task.provider, route["family_order"] == .array([.string(name)]) else { return nil }
+
+        let expected: (tier: ModelTier, weight: ModelWeight)
+        switch SessionModelChoice.roots.first(where: { $0.children.contains(family) }) {
+        case .frontier: expected = (.frontier, .heavy)
+        case .standard: expected = (.standard, .standard)
+        case .light: expected = (.hydrogen, .light)
+        default: return nil
         }
-        return nil
+        guard tier == nil || tier == expected.tier else { return nil }
+        let label = "Requested \(family.label)"
+        return TaskModelDescriptor(weight: expected.weight, shortLabel: label, tooltip: "\(label) · \(task.provider.displayName)")
     }
 }
 

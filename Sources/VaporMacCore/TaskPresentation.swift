@@ -258,8 +258,37 @@ public enum TaskPresentation {
     /// Where the session's pull request stands, when that is what its row reports: a request
     /// for a person outranks it, and a landing that shows nothing is not reported.
     public static func landingStatus(_ task: TaskRecord) -> String? {
-        guard !task.needsYou, let landing = task.landing else { return nil }
+        guard !task.needsYou, task.state != .failed, let landing = task.landing else { return nil }
         return landingText(landing)
+    }
+
+    // spec[impl session.grid.activity] spec[impl session.activity.no-arguments]
+    static func activity(_ headline: String) -> String? {
+        switch headline {
+        case "Working", "Thinking", "Reading files", "Editing files", "Running commands", "Searching", "Calling tools":
+            return headline
+        default: return nil
+        }
+    }
+
+    /// When an older wrapper resumes without a new activity, the headline can
+    /// contain the question the person answered. Keep only host status reports.
+    private static func workingStatus(_ task: TaskRecord) -> String? {
+        if let label = activity(task.headline) { return label }
+        if task.headline.hasPrefix("Switching harness: ") { return "Switching harness" }
+        for prefix in ["Running on ", "Continued on "] where task.headline.hasPrefix(prefix) {
+            let account = task.headline.dropFirst(prefix.count)
+            if let current = task.accountId {
+                return account.utf8.elementsEqual(current.utf8) ? oneLine(task.headline) : nil
+            }
+            // Older records can name the harness only in the headline.
+            let provider = task.provider.rawValue + ":"
+            if account.hasPrefix(provider), account.utf8.count > provider.utf8.count,
+               account.dropFirst(provider.count).allSatisfy({ $0.isLetter || $0.isNumber || "-_.+@".contains($0) }) {
+                return task.headline
+            }
+        }
+        return nil
     }
 
     /// What the task last reported, cleaned up for one line. `nil` when it adds nothing.
@@ -271,7 +300,7 @@ public enum TaskPresentation {
         if let text = landingStatus(task) {
             return text
         }
-        let headline = oneLine(task.headline)
+        let headline = task.state == .working ? (workingStatus(task) ?? "") : oneLine(task.headline)
         switch task.state {
         case .launching:
             return headline.isEmpty ? "Launching" : headline

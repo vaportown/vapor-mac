@@ -244,18 +244,30 @@ struct LocalHealthReport: Decodable {
         let toolShare, modelShare: Fraction?
 
         var activity: String {
-            let tools = "\(toolMs) ms tools"
-            let thinking = "\(modelMs) ms thinking"
-            let unknown = "\(unknownMs) ms unclassified"
             let (known, overflow) = toolMs.addingReportingOverflow(modelMs)
             let (total, excess) = known.addingReportingOverflow(unknownMs)
-            guard !overflow, !excess, let toolShare, let modelShare,
-                  toolShare.numerator == toolMs, modelShare.numerator == modelMs,
-                  toolShare.denominator == total, modelShare.denominator == total,
-                  let tool = toolShare.percentage, let model = modelShare.percentage else {
-                return "\(tools) · \(thinking) · \(unknown)"
-            }
-            return "\(tools) (\(tool)) · \(thinking) (\(model)) · \(unknown)"
+            // Show the unclassified share only when the reported fractions agree
+            // on the same clock. An absent status is not a measured zero.
+            let consistent = !overflow && !excess && toolShare?.numerator == toolMs
+                && modelShare?.numerator == modelMs && toolShare?.denominator == total
+                && modelShare?.denominator == total
+            let phases = [(toolMs, "tools"), (modelMs, "thinking"), (unknownMs, "unclassified")]
+            return phases.compactMap { milliseconds, label -> String? in
+                guard milliseconds > 0 else { return nil }
+                let time: String
+                if milliseconds < 60_000 {
+                    let seconds = Double(milliseconds) / 1000
+                    time = seconds.formatted(.number.locale(Locale(identifier: "en_US_POSIX"))) + "s"
+                } else {
+                    time = Duration.milliseconds(milliseconds).formatted(
+                        .units(allowed: [.hours, .minutes, .seconds], width: .narrow,
+                               maximumUnitCount: 2).locale(Locale(identifier: "en_US_POSIX"))
+                    )
+                }
+                let value = "\(time) \(label)"
+                guard consistent, let share = Fraction(numerator: milliseconds, denominator: total).percentage else { return value }
+                return "\(value) (\(share))"
+            }.joined(separator: " · ")
         }
     }
     struct Fuel: Decodable {

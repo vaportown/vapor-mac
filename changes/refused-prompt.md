@@ -1,1 +1,0 @@
-- If a refused prompt returns to the editor, Recent prompts hides its duplicate under Last sent. Edit the draft to see the saved copy again.

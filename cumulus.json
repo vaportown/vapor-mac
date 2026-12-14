@@ -243,7 +243,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/review-mission-answer/steps/1/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/compose-above-sessions/steps", "each": "/image", "equals": ["compact-prompt-sessions.png", "compact-prompt-expanded.png", "compact-prompt-history.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/compose-above-sessions/steps", "each": "/action"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps", "each": "/image", "equals": ["ios-recent-search.png", "ios-recent-preview.png", "ios-attach-hint.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps", "each": "/image", "equals": ["ios-recent-search.png", "ios-recent-preview.png", "ios-attach-hint.png", "ios-send-failure.png", "ios-send-unconfirmed.png", "ios-send-repeat.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps", "each": "/image", "equals": ["ios-access-retry.png", "ios-settings-retry.png", "ios-harness-settings.png", "ios-connected-macs.png", "ios-switched-sessions.png", "ios-session-mac-picker.png", "ios-saved-macs.png", "ios-pool-owners.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps", "each": "/action"}
@@ -276,6 +276,9 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/0/expect", "quote": "Review relay changes"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/1/expect", "quote": "The editor keeps"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/2/expect", "quote": "Add attachment appears"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/3/expect", "quote": "The error appears"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/4/expect", "quote": "Vapor asks you"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/5/expect", "quote": "Check Sessions keeps"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/0/expect", "quote": "Sessions keeps work"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/1/expect", "quote": "Settings shows an"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/2/expect", "quote": "Settings shows Vapor"},

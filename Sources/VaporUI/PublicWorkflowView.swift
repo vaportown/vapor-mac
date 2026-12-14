@@ -151,7 +151,7 @@ private struct WorkflowContents: View {
 /// The window keeps the referring pane mounted so a revoked or replaced source
 /// can withdraw its reference even while the public definition is open.
 @MainActor @Observable
-private final class WorkflowNavigation {
+final class WorkflowNavigation {
     struct Target {
         let owner: UUID?
         let link: String

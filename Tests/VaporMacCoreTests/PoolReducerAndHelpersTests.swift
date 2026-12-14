@@ -832,6 +832,44 @@ final class PoolReducerAndHelpersTests: XCTestCase {
         XCTAssertEqual(TaskModelResolver.resolve(task: task, leases: [exact]).weight, .heavy)
     }
 
+    // spec[verify ui.model.families]
+    func testModelLabelsSeparateTheRequestedFamilyFromTheReportedModel() throws {
+        func session(_ choice: String = "astra", order: [String]? = nil, provider: ProviderKind = .codex,
+                     tier: ModelTier? = nil, model: String? = nil, origin: TaskOrigin? = nil) -> TaskRecord {
+            TaskRecord(id: "one", prompt: "Compare Opus with Sol", title: "Comparison", provider: provider,
+                       cwd: "/tmp", project: "demo", rexSession: "demo", sessionId: "session", state: .working,
+                       headline: "Reading a Sonnet guide", createdAtSecs: 1, updatedAtSecs: 1, hostId: "studio",
+                       tier: tier, model: model, origin: origin, facets: ["vapor.routing": .object([
+                           "work_class": "routine", "choice": .string(choice),
+                           "family_order": .array((order ?? [choice]).map(JSONValue.string)),
+                       ])])
+        }
+        for (group, weight) in [(SessionModelChoice.frontier, ModelWeight.heavy), (.standard, .standard), (.light, .light)] {
+            for family in group.children {
+                let row = session(family.rawValue, provider: try XCTUnwrap(family.provider))
+                let model = TaskModelResolver.resolve(task: row)
+                XCTAssertEqual(model.shortLabel, "Requested \(family.label)")
+                XCTAssertEqual(model.weight, weight, family.label)
+            }
+        }
+        XCTAssertEqual(TaskModelResolver.resolve(task: session(tier: .frontier)).shortLabel, "Requested Astra")
+        XCTAssertEqual(TaskModelResolver.resolve(task: session(model: "gpt-6.3-astra")).shortLabel, "Astra")
+        XCTAssertEqual(TaskModelResolver.resolve(task: session(model: "gpt-6.3-sol")).shortLabel, "Sol")
+        let lease = Lease(token: 1, sessionId: "session", hostId: "studio", accountId: "work",
+                          provider: .codex, tier: .standard, acquiredAtSecs: 1, expiresAtSecs: 9)
+        XCTAssertEqual(TaskModelResolver.resolve(task: session(), leases: [lease]).shortLabel, "Standard")
+
+        var incomplete = session()
+        incomplete.facets["vapor.routing"] = .object(["choice": "astra"])
+        var legacy = session(tier: .standard)
+        legacy.facets = [:]
+        for row in [legacy, incomplete, session(order: []), session(order: ["sol"]), session(order: ["astra", "sol"]),
+                    session("unknown"), session("frontier", order: ["astra"]), session(provider: .claude),
+                    session(tier: .standard), session(model: "other"), session(origin: .terminal)] {
+            XCTAssertEqual(TaskModelResolver.resolve(task: row).shortLabel, "Standard")
+        }
+    }
+
     func testTaskModelResolverWeightsAndFamilies() {
         let now: UInt64 = 1_765_001_000
         let opusTask = TaskRecord(

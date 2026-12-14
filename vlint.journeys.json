@@ -884,7 +884,7 @@
         },
         {
           "action": "Press Check launch and return to the menu.",
-          "expect": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch without another send.",
+          "expect": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch without another send. The row says Requested Astra and the picker keeps Astra selected.",
           "image": "menu-launch-found.png"
         }
       ],
@@ -894,6 +894,7 @@
         "Sources/VaporApp/SessionListMotion.swift",
         "Sources/VaporApp/PoolStore.swift",
         "Sources/VaporApp/NativeModelDispatch.swift",
+        "Sources/VaporMacCore/SessionModelChoice.swift",
         "Sources/VaporMacCore/CurrentPromptDraft.swift",
         "Sources/VaporApp/MainWindow/PendingDispatchDetailView.swift",
         "Tests/VaporAppTests/ModelPickerTests.swift"
@@ -1102,15 +1103,18 @@
       "sources": ["ios/Share/ShareViewController.swift", "Sources/VaporIOS/IOSSharedPromptReview.swift", "Sources/VaporMacCore/PromptShareTransfer.swift", "ios/UITests/PromptShareTests.swift"]
     },
     "ios-prompt-history": {
-      "title": "Find earlier writing and inspect attachment help on iPhone",
+      "title": "Find earlier writing and recover from a failed send on iPhone",
       "start": "On a dedicated iPhone simulator, open a new session with synthetic prompts. Each check starts with its own draft.",
       "steps": [
         {"action": "Enter a draft, open Recent prompts, and search with the typo \"realy\".", "expect": "Review relay changes appears and the draft keeps its text.", "image": "ios-recent-search.png"},
         {"action": "Replace One with Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for One.", "image": "ios-recent-preview.png"},
-        {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"}
+        {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
+        {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
+        {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
+        {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"}
       ],
       "run": ["bash", "scripts/replay-ios.sh", "writing"],
-      "sources": ["ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
+      "sources": ["ios/UITests/PromptDraftRecoveryTests.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSPoolStore.swift", "ios/UITests/ComposerHistoryTests.swift", "Sources/VaporIOS/IOSPromptEditor.swift", "Sources/VaporUI/VaporDraftHistory.swift", "Sources/VaporUI/VaporComposerHistory.swift"]
     },
     "ios-access-and-hosts": {
       "title": "Restore Cloud Relay and choose a Mac for a draft",

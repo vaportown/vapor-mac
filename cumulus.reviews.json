@@ -32,8 +32,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "On b921a882, both themes and the text alternative match Command-Shift-V, Command-O, Command-Return, local events, and Sparkle. At host 070ef016, Rex looks for space in a matching tab with a default limit of four panes, then considers an exited pane. A terminal can run a session without Rex. Setup offers the service, Rex, and Find on this Mac in order. Welcome can offer discovery earlier. RexInstaller checks both signatures and opens Finder if it cannot write to Applications. All 27 shortcut and seven Rex distribution tests passed.",
-    "fingerprint": "8ec1ffbeca16bafab780ce8f2e5ce189d124662e7279faf615536b0adf751a9a"
+    "evidence": "On ce54fbb6, both diagrams and the text alternative distinguish a menu launch from a terminal session. The Mac uses Command-Shift-V, Command-O, and Command-Return, and Sparkle checks for releases. Setup offers the service, Rex, and Find on this Mac in order. Welcome can offer discovery earlier. RexInstaller verifies the image and app, then opens Finder if it cannot write to Applications. In the 0.7.34 candidate 64f92679, Rex looks for room in a matching tab before it tries an exited pane. The default is four panes. A terminal session can run without Rex. All 27 shortcut and seven Rex distribution tests passed.",
+    "fingerprint": "a79bbc74b5b17df10a53ab12dc62cbb64247dd1fcd85467f512e4ced08181338"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -44,26 +44,26 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "The 17 installer tests passed with the v0.7.33 pin on b921a882. Temporary homes and stub downloads separated app-only setup from --with-vapor. Only --start-new-host requested startup after a fresh install. The installer left package manager installations and active hosts in place.",
-    "fingerprint": "f0653c20ba5244296a2a5145cee41b1b1add8ff5546acdb8828b70dada2d1760"
+    "evidence": "The 17 installer cases passed with v0.7.34. Temporary homes and stub downloads covered app-only setup and --with-vapor. Only --start-new-host requested startup on a fresh install. Setup left active hosts and package manager installations in place.",
+    "fingerprint": "243fd6657e9bf2e240b572337e4cb2301e5c70815ccd61d8323d20d38f143252"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "At b921a882 with the setup change, scripts/install.sh and LocalDaemonDiscovery both select v0.7.33. The 11 onboarding tests covered the bundled and fallback commands for setup and updates. Those tests and all 17 installer cases passed.",
-    "fingerprint": "accf04776bc8208a6aef2fa7a7f1af162cbb93d384f04a98bc9c91243f613590"
+    "evidence": "The Swift and shell pins both select v0.7.34. Eleven onboarding tests and 17 installer cases passed. They check the version in the fresh download, the bundled host-only command, its fallback, and the update request.",
+    "fingerprint": "5bbe92f070646bb4ba4f46dec0d3ae895d49d0dce490609ee5b4ebb88e2db504"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "On b921a882 with the setup change, PoolStore opens the bundled installer in Terminal for a local update to v0.7.33. Tests covered a loaded service, running process, occupied port, and matching and newer pairs. All seven daemon feature tests and 17 installer cases passed.",
-    "fingerprint": "aecbfecf0fb65ed6848b22e4c89313234ed8f82c14c92a61c4deae8e13db9ea4"
+    "evidence": "The Mac opens the bundled installer in Terminal for a local update to v0.7.34. Seven daemon feature tests and 17 installer cases passed. The tests cover a loaded service, a running process, an occupied port, an older pair, prerelease versions, and keeping matching or newer pairs in place.",
+    "fingerprint": "24622eeab0617f0c837f11ceb250346979cd5410430672273114ea19df7296ce"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "At da7714b, the signed vlint 0.9.3 package and the documented Bun commands agreed on 28 journeys, six commands, and 172 image references across 174 steps. All runners use VLINT_WALK_DIR. The Mac and iOS export code matched 14 ordered images. Both vlint and Cumulus rejected map version 2. Cumulus detected an extra step, reordered images, and a missing action. A step note had no effect. No native replay ran.",
-    "fingerprint": "5d980903383ace31b9f5c77e04d4a6046f5638d7cef0a1d319e9841d54507a81"
+    "evidence": "The three Send tests passed on the isolated iPhone 16 simulator from 749807c. An attachment probe based on ce54fbb6 held the first request through reopening and verified sharing review on repeat. The changes on c9ace4da add offline, timeout, and explicit repeat captures. Verified vlint 0.9.3 map, summary, and version 2 refusal, all 30 journeys and their runners, VLINT_WALK_DIR, compact and iPhone output paths, and 17 expected combined images across four suites. All 307 Cumulus cases passed, including an added step, a missing action, and a note.",
+    "fingerprint": "7a285de34514241b9e9a58e9a8df35375591f9caa568afc1b08f1f06fa0a8018"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -98,14 +98,14 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "At host 070ef016, swap.rs verifies the replacement, then checks the original limit, pending output, progress, input, and transcript before it redirects the pane. The extended PTY suite passed on the same source tree. Claude Code and Codex select up to 20 public turns. A handoff can include terminal output and the source transcript path. Managed Codex omits that path. An Antigravity quota report does not trigger a switch.",
-    "fingerprint": "b6730648c642ea2c1322ef8f51a3cca6bf5a5159014617f50031ebe42df68799"
+    "evidence": "In the 0.7.34 candidate 64f92679, swap.rs checks the replacement, then checks the original limit, progress, input, and transcript before redirecting the pane. The extended terminal tests passed. Claude Code and Codex select up to 20 public turns. A handoff may include terminal output and the source transcript path. Managed Codex omits that path. An Antigravity quota report does not trigger this switch.",
+    "fingerprint": "8f0a53f0738196217717be77b7009bdb9996b30d2564a5dfa9dbeee2832222ff"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "On b921a882 with the setup change, the 32 session grid app tests and 12 main window key tests passed. Command-Delete respects typing and needs a selection. Working sessions offer Stop. At host 070ef016, state/archive.rs checks the selection, open questions, and pane ownership. The Mac waits for confirmation from the selected host before marking an archive. Unarchive changes the local grid.",
-    "fingerprint": "b57e4ca366fd3a89be3bcc2147154ca481f2e58870d85f79d4060921d084d609"
+    "evidence": "All 32 session grid app tests and 12 main window key tests passed. Command-Delete needs a selection and respects typing. Working sessions offer Stop. The Mac requires the selected host to confirm closure. Changing connections cancels the pending choice. In the 0.7.34 candidate 64f92679, state/archive.rs checks open questions, pane ownership, and whether the pane is gone. Unarchive updates the local grid without starting a session.",
+    "fingerprint": "a1252764d83530c2a54ee378bb9a7fa994e05621de15deb036cda252da97c046"
   },
   "session.prompts": {
     "assessment": "supported",

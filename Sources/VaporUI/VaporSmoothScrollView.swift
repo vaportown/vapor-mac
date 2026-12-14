@@ -53,11 +53,6 @@ private struct VaporScrollDocument<Content: View>: View {
     let environment: EnvironmentValues
     var keepsTopVisible = false
 
-    #if os(iOS)
-    // The child UIHostingController owns the accessibility state of its document.
-    @Environment(\.accessibilityEnabled) private var documentAccessibilityEnabled
-    #endif
-
     var body: some View {
         #if os(macOS)
         if keepsTopVisible {
@@ -76,10 +71,22 @@ private struct VaporScrollDocument<Content: View>: View {
             // Report the natural height even while the host has the previous
             // document's frame. An inserted row can then grow past that frame.
             .fixedSize(horizontal: false, vertical: true)
-            #elseif os(iOS)
-            .environment(\.accessibilityEnabled, documentAccessibilityEnabled)
-            #endif
             .environment(\.self, environment)
+            #elseif os(iOS)
+            // Copy the window's inputs. Replacing the child controller's
+            // environment makes disabled buttons report as enabled.
+            .disabled(!environment.isEnabled)
+            .font(environment.font)
+            .foregroundStyle(VaporTheme.ink)
+            .tint(VaporTheme.accent)
+            .redacted(reason: environment.redactionReasons)
+            .environment(\.scenePhase, environment.scenePhase)
+            .environment(environment[VaporOverlayCoordinator.self])
+            .environment(environment[WorkflowNavigation.self])
+            .environment(\.vaporProjectLabels, environment.vaporProjectLabels)
+            .environment(\.vaporBlobSource, environment.vaporBlobSource)
+            .environment(\.vaporSessionSlotProjection, environment.vaporSessionSlotProjection)
+            #endif
             .background(
                 GeometryReader { proxy in
                     Color.clear.preference(key: VaporScrollHeightKey.self, value: proxy.size.height)

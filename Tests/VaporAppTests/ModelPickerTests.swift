@@ -1026,7 +1026,9 @@ extension ModelPickerTests {
         let refusal = "Vapor couldn't verify available models on this host. Check Harnesses and retry."
         let launched = TaskRecord(id: "original", prompt: prompt, title: "Check the café logs", provider: .codex,
                                   cwd: "/tmp", project: "demo", rexSession: "demo", rexBlock: "pane", state: .launching,
-                                  headline: "", createdAtSecs: 1, updatedAtSecs: 1, hostId: "studio", tier: .frontier)
+                                  headline: "", createdAtSecs: 1, updatedAtSecs: 1, hostId: "studio",
+                                  facets: ["vapor.routing": .object(["work_class": "routine", "choice": "astra",
+                                                                     "family_order": .array(["astra"])])])
         let success = try JSONEncoder().encode(DispatchResponse(task: launched))
         var keys = [String]()
         let store = PoolStore(session: session, environment: dispatchEnvironment, allowConnections: false,
@@ -1138,7 +1140,10 @@ extension ModelPickerTests {
         XCTAssertEqual(store.state.tasks.map(\.hostIdentity), ["studio:original"])
         XCTAssertEqual(store.lastDispatch?.session, "studio:original")
         XCTAssertEqual(store.lastDispatch?.row, row.id)
-        _ = try SnapshotRenderer.element(in: menu, id: "vapor.task.original", inScroll: true)
+        _ = try SnapshotRenderer.element(in: menu, id: "vapor.dispatch.model", text: "Model, Astra")
+        let recovered = try SnapshotRenderer.element(in: menu, id: "vapor.task.original", inScroll: true)
+        let label = try XCTUnwrap(recovered.accessibilityLabel?())
+        XCTAssertTrue(label.contains("Requested Astra"), label)
         try await checkpoint("menu-launch-found", in: menu)
     }
 

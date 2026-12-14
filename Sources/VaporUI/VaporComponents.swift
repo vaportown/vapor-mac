@@ -357,7 +357,10 @@ public struct VaporTaskRowContent: View {
 
     // spec[impl session.grid.activity]
     func callout(for display: SessionDisplay) -> (label: String, body: String, color: Color)? {
-        if task.state != .waiting, task.state != .failed, let landing = TaskPresentation.landingStatus(task) {
+        if task.needsYou, let attention = task.attention {
+            return (attention.kind.label, TaskPresentation.oneLine(attention.message), VaporTheme.warn)
+        }
+        if task.state != .waiting, let landing = TaskPresentation.landingStatus(task) {
             return ("Pull request", landing, VaporTheme.accent)
         }
         switch task.state {

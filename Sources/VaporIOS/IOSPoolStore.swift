@@ -65,6 +65,16 @@ final class IOSPoolStore {
     // Auth & Billing
     @ObservationIgnored private let draftScopes = ActiveDraftScopes()
     private(set) var currentDraft = CurrentPromptDraft()
+
+    // Keep only the draft identity during this app run. A sheet can close before its reply arrives.
+    // spec[impl compose.send.observed-revision]
+    private var unanswered: (document: UUID, revision: UInt64)?
+    var launchUnconfirmed: Bool {
+        guard let unanswered else { return false }
+        return unanswered.document == currentDraft.editorState.documentID && unanswered.revision == currentDraft.revision
+    }
+    static let unconfirmedMessage = "Launch unconfirmed. Check Sessions before sending again."
+
     /// Keep export available if the sheet closes before finalization or a failed write.
     var speechRecoveries: [IOSSpeechRecovery] = []
     var promptShareInbox: PromptShareInbox? {
@@ -100,6 +110,7 @@ final class IOSPoolStore {
             sessionSelection.reset()
             inspectedTaskIdentity = nil
             currentDraft.flush()
+            unanswered = nil
             speechRecoveries.removeAll()
             let mode = client.mode
             currentDraft = isPreview ? CurrentPromptDraft() : draftScopes.draft(for: mode) { CurrentPromptDraft(paired: mode) }
@@ -846,10 +857,12 @@ final class IOSPoolStore {
         context: String?,
         owner: CurrentPromptDraft,
         revision: UInt64,
+        confirmedRepeat: Bool,
         stillCurrent: () -> Bool
     ) async -> Bool {
         let visit = accountVisit
-        guard !Task.isCancelled, sceneActive, isSignedIn, !updateRequired,
+        guard !Task.isCancelled, sceneActive, isSignedIn, !updateRequired, !isBusy,
+              !launchUnconfirmed || confirmedRepeat,
               stillCurrent(), currentDraft === owner, revision == owner.revision, !owner.hasMarkedText,
               ComposerPrompt.canSubmit(text: prompt, attachments: []),
               let launch = CompanionLaunchTarget(host: hostId, state: state, visit: visit) else { return false }
@@ -861,6 +874,7 @@ final class IOSPoolStore {
         }
         beginBusy()
         defer { endBusy() }
+        var attemptedLaunch = false
         do {
             let host = launch.host
             let selected: SessionModelPreference?
@@ -876,7 +890,9 @@ final class IOSPoolStore {
                   !owner.hasMarkedText, launch.current(in: state, visit: accountVisit) else { return false }
             let body = prompt + (context.map { "\n\nPhone context\n" + $0 } ?? "")
             let req = DispatchRequest(prompt: body, project: project, hostId: host, route: selected, capture: capture)
+            attemptedLaunch = true
             let resp = try await target.dispatchTask(req)
+            if currentDraft === owner { unanswered = nil }
             // The host has accepted the prompt. Only the original visit can show its reply.
             if activeWorkspace() {
                 recordTaskMutation()
@@ -886,11 +902,47 @@ final class IOSPoolStore {
             }
             return true
         } catch {
+            let unconfirmed = attemptedLaunch && Self.mayHaveLaunched(error)
+            if unconfirmed, currentDraft === owner, owner.revision == revision, client.mode == target.mode {
+                unanswered = (owner.editorState.documentID, revision)
+            }
             if !Task.isCancelled, activeWorkspace(), accountVisit == visit {
-                if stillCurrent() { handleActionError(error) }
-                else { handleReadAccessError(error) }
+                if stillCurrent() {
+                    let message = unconfirmed ? Self.unconfirmedMessage : Self.dispatchAdvice(error)
+                    handleActionError(error, message: message)
+                } else { handleReadAccessError(error) }
             }
             return false
+        }
+    }
+
+    private static func dispatchAdvice(_ error: Error) -> String? {
+        if (error as? URLError)?.code == .notConnectedToInternet {
+            return "You’re offline. Reconnect to send your prompt."
+        }
+        if case VaporClientError.transportUnavailable = error {
+            return "Vapor couldn’t reach Cloud Relay. Check your connection."
+        }
+        return nil
+    }
+
+    // Capability failures precede the write. After dispatch, even a broken response may hide a launch.
+    private static func mayHaveLaunched(_ error: Error) -> Bool {
+        switch error {
+        case is CancellationError, VaporClientError.invalidResponse, VaporClientError.requestTimedOut,
+             VaporClientError.httpError(500, _), VaporClientError.httpError(502, _):
+            return true
+        case let failure as VaporClientError: return failure.isGatewayTimeout
+        case let failure as URLError:
+            // A malformed or interrupted response can follow a successful POST.
+            // Allow a direct retry only when the request could not leave the phone.
+            switch failure.code {
+            case .badURL, .unsupportedURL, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
+                 .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive,
+                 .appTransportSecurityRequiresSecureConnection: return false
+            default: return true
+            }
+        default: return false
         }
     }
 
@@ -1018,9 +1070,9 @@ final class IOSPoolStore {
         return true
     }
 
-    func handleActionError(_ error: Error, current: Bool = true) {
+    func handleActionError(_ error: Error, current: Bool = true, message: String? = nil) {
         guard !handleReadAccessError(error, current: current) else { return }
-        errorMessage = error.companionDescription
+        errorMessage = message ?? error.companionDescription
         connectionErrorMessage = error is URLError ? errorMessage : nil
     }
 
