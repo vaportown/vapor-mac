@@ -298,22 +298,35 @@ final class PendingDispatchSequenceTests: XCTestCase {
         }
     }
 
-    func testNoPromptIsLostAcrossSeededSequences() {
+    private static func simulate(_ seeds: ClosedRange<UInt64>) -> (adoptions: Int, hidden: Int, sent: Int, fault: String?) {
         var adoptions = 0
         var hidden = 0
         var sent = 0
-        for seed in 1...UInt64(240) {
+        for seed in seeds {
             var world = World(seed: seed)
             for step in 0..<18 {
                 if let fault = world.step() {
-                    XCTFail("seed \(seed) step \(step) \(fault)")
-                    return
+                    return (adoptions, hidden, sent, "seed \(seed) step \(step) \(fault)")
                 }
             }
             adoptions += world.adoptions
             hidden += world.hiddenSeen
             sent += world.sent
         }
+        return (adoptions, hidden, sent, nil)
+    }
+
+    func testNoPromptIsLostAcrossSeededSequences() async {
+        // Worlds are independent. Keep each seed's steps together and report the first fault in seed order.
+        async let first = Self.simulate(1...60)
+        async let second = Self.simulate(61...120)
+        async let third = Self.simulate(121...180)
+        async let fourth = Self.simulate(181...240)
+        let batches = await [first, second, third, fourth]
+        if let fault = batches.compactMap(\.fault).first { return XCTFail(fault) }
+        let adoptions = batches.reduce(0) { $0 + $1.adoptions }
+        let hidden = batches.reduce(0) { $0 + $1.hidden }
+        let sent = batches.reduce(0) { $0 + $1.sent }
         // The sequences reach the cases they are there for.
         XCTAssertGreaterThan(adoptions, 30)
         XCTAssertGreaterThan(hidden, 30)
