@@ -190,12 +190,8 @@ public struct SessionDisplay: Equatable, Sendable {
         title = generated ?? TaskPresentation.title(task)
         latestTurn = summarized ? row?.latest.summary : nil
         pending = row?.pendingTurn
-        if task.state == .working {
-            switch task.headline {
-            case "Thinking", "Reading files", "Editing files", "Running commands", "Searching", "Calling tools":
-                activity = task.headline
-            default: activity = "Working"
-            }
+        if task.state == .working, !task.needsYou {
+            activity = TaskPresentation.activity(task.headline) ?? "Working"
         } else {
             activity = nil
         }

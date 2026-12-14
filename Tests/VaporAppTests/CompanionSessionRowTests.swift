@@ -20,10 +20,10 @@ final class CompanionSessionRowTests: XCTestCase {
         }
     }
 
-    private func task(_ state: TaskState, _ headline: String = "") -> TaskRecord {
+    private func task(_ state: TaskState, _ headline: String = "", attention: TaskAttention? = nil) -> TaskRecord {
         TaskRecord(id: "fixture", prompt: "Review the release", title: "Check the release",
                    provider: .codex, cwd: "", project: "fixture", rexSession: "",
-                   state: state, headline: headline, createdAtSecs: 1, updatedAtSecs: 2)
+                   state: state, headline: headline, createdAtSecs: 1, updatedAtSecs: 2, attention: attention)
     }
 
     // spec[verify session.grid.activity]
@@ -73,5 +73,37 @@ final class CompanionSessionRowTests: XCTestCase {
         XCTAssertEqual(failed?.body, task(.failed).prompt)
         XCTAssertNil(projection(.launching))
         XCTAssertNil(projection(.idle))
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.summary.older-daemon]
+    func testOnlyAnActiveQuestionOutranksTheLatestHeadline() throws {
+        let question = TaskAttention(kind: .question, message: "Which branch?", sinceSecs: 2)
+        for headline in ["", "Reading files"] {
+            let asking = task(.waiting, headline, attention: question)
+            let row = VaporTaskRowContent(task: asking, nowSecs: 3)
+            let display = SessionDisplay(asking)
+            let callout = try XCTUnwrap(row.callout(for: display))
+            XCTAssertEqual(callout.label, question.kind.label)
+            XCTAssertEqual(callout.body, question.message)
+            XCTAssertEqual(display.status, "Question: Which branch?")
+        }
+        let resumed = task(.working, question.message)
+        let row = VaporTaskRowContent(task: resumed, nowSecs: 4)
+        let working = try XCTUnwrap(row.callout(for: SessionDisplay(resumed)))
+        XCTAssertEqual(working.label, "Working")
+        XCTAssertEqual(working.body, "")
+
+        let permission = task(.working, "Searching", attention: .init(kind: .permission, message: "Run tests?", sinceSecs: 4))
+        let approval = VaporTaskRowContent(task: permission, nowSecs: 5)
+        let display = SessionDisplay(permission)
+        XCTAssertNil(display.activity)
+        XCTAssertEqual(approval.callout(for: display)?.label, "Permission")
+        XCTAssertEqual(approval.callout(for: display)?.body, "Run tests?")
+
+        var failed = task(.failed, "Couldn’t start the session", attention: question)
+        failed.facets[TaskLanding.facetKey] = .object(["pr": .int(42), "phase": .string("merged")])
+        let failure = VaporTaskRowContent(task: failed, nowSecs: 5)
+        XCTAssertEqual(failure.callout(for: SessionDisplay(failed))?.body, failed.headline)
+        XCTAssertEqual(SessionDisplay(failed).status, failed.headline)
     }
 }
