@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.40
+
+- The Mac grid and menu check which conversation a summary belongs to. If your host supports chapter history but can’t verify a list of summaries, select a session to read its chapters.
+- The Mac chapter reader hides a reply from a different conversation when a session reconnects.
+- On iPhone, choose an online Mac in New session and tap Draft Mission brief… to review a text prompt as a Mission. Back returns to your unsent prompt.
+- On iPhone, New session shows connection errors above the keyboard and keeps your draft editable. If the launch reply times out, you can check Sessions before deciding whether to send the same draft again.
+- The iPhone session list shows the question that needs your answer. On Mac and iPhone, resuming work clears answered questions, and a failed launch takes priority over pull request updates.
+
 ## 0.14.39
 
 - Open Approval details in Health on this Mac or for one session to see what closed a request without a confirmed answer. Vapor shows events the host recorded, such as a menu disappearing or a client exiting.

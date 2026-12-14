@@ -1,1 +1,0 @@
-- On iPhone, New session shows connection errors above the keyboard and keeps your draft editable. If the launch reply times out, you can check Sessions before deciding whether to send the same draft again.

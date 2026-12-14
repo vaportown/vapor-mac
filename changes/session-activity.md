@@ -1,1 +1,0 @@
-- The iPhone session list shows the question that needs your answer. On Mac and iPhone, resuming work clears answered questions, and a failed launch takes priority over pull request updates.
