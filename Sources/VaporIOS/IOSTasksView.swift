@@ -856,7 +856,7 @@ private struct IOSNewTaskSheet: View {
     }
 
     private var sendFailure: String? {
-        dispatchError ?? (store.launchUnconfirmed ? IOSPoolStore.unconfirmedMessage : nil)
+        dispatchError ?? (!sending && store.launchUnconfirmed ? IOSPoolStore.unconfirmedMessage : nil)
     }
 
     private var composer: some View {

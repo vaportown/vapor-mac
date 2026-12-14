@@ -164,7 +164,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(app.buttons["vapor.sessions.row.studio:confirmed-repeat"].waitForExistence(timeout: 8))
     }
 
-    // spec[verify compose.send.observed-revision]
+    // spec[verify compose.send.observed-revision] spec[verify compose.draft.recover]
     func testOnlyAnExplicitChoiceRepeatsAnUnconfirmedLaunch() {
         let app = newSession(automatic: true)
         let warning = send(in: app, expecting: "Launch unconfirmed. Check Sessions before sending again.")
@@ -180,9 +180,17 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
         XCTAssertTrue(warning.exists)
         XCTAssertEqual(prompt.value as? String, "sample")
-        send.tap()
-        alert.buttons["Check Sessions"].tap()
+        app.terminate()
+        app.launch()
         let open = app.buttons["New session"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertEqual(prompt.value as? String, "sample")
+        XCTAssertFalse(confirmed.exists)
+        send.tap()
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Check Sessions"].tap()
         XCTAssertTrue(open.waitForExistence(timeout: 5))
         // Auto could have chosen either Mac. The old Sessions filter selected only Mac Studio.
         XCTAssertTrue(app.buttons["vapor.sessions.row.laptop:laptop-docs"].waitForExistence(timeout: 5))

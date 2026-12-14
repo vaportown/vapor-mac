@@ -49,6 +49,8 @@ private struct DraftEntries: Codable, Sendable {
     var beforeDeletion: PromptDraftBody?
     // Present between the durable append and acknowledgement of the staged item.
     var appliedShareID: UUID?
+    // Only the active body can have an unanswered launch. Undo history never carries it.
+    var launchUnconfirmed: Bool?
     static let byteLimit = 4 * 1024 * 1024
 
     /// Keep the current writing, the last cleared writing and the start of a
@@ -65,7 +67,7 @@ private struct DraftEntries: Codable, Sendable {
             let order = kept.sorted()
             return Self(body: body, cleared: order.map { cleared[$0] },
                         recoveryStart: anchor.flatMap { order.firstIndex(of: $0) }, beforeDeletion: beforeDeletion,
-                        appliedShareID: appliedShareID)
+                        appliedShareID: appliedShareID, launchUnconfirmed: launchUnconfirmed)
         }
         let result = snapshot()
         let required = try encoder.encode(result)
@@ -168,9 +170,12 @@ private final class DraftWriter: @unchecked Sendable {
 public final class CurrentPromptDraft {
     private var entries = DraftEntries()
     @ObservationIgnored private var writer: DraftWriter?
+    @ObservationIgnored private var writeSequence: UInt64 = 0
     public private(set) var storageUnavailable = false
+    public var canRetrySave: Bool { writer != nil }
     public private(set) var shareDestination: String?
     public var appliedShareID: UUID? { entries.appliedShareID }
+    public var launchUnconfirmed: Bool { entries.launchUnconfirmed == true }
     /// Changes with every edit, including another edit back to identical text.
     public private(set) var revision: UInt64 = 0
     /// While Send waits for recognition, only delivery of the spoken words may change the draft.
@@ -367,7 +372,7 @@ public final class CurrentPromptDraft {
     public func checkpointBeforeReplacement() {
         guard !body.isEmpty, entries.cleared.last != body else { return }
         entries.cleared.append(body)
-        persist(preservingSpeechSend: true)
+        persist(preservingSpeechSend: true, preservingLaunch: true)
     }
 
     private func edit(_ next: PromptDraftBody, dictating: Bool = false) {
@@ -382,6 +387,31 @@ public final class CurrentPromptDraft {
         }
         entries.body = next
         persist(preservingSpeechSend: dictating)
+    }
+
+    /// Save the warning with the paired draft before the POST can leave the phone.
+    /// A successful send removes both in the same write when it consumes this revision.
+    // spec[impl compose.draft.recover] spec[impl compose.send.observed-revision]
+    public func prepareLaunch(revision expected: UInt64, confirmedRepeat: Bool) -> Bool {
+        guard revision == expected, !body.isEmpty, body.destination != nil,
+              !hasMarkedText, !hasUnfinishedSpeech, writer != nil else { return false }
+        guard launchUnconfirmed == confirmedRepeat else { return false }
+        if confirmedRepeat { return true }
+        entries.launchUnconfirmed = true
+        save()
+        guard flush() else {
+            entries.launchUnconfirmed = nil
+            return false
+        }
+        return true
+    }
+
+    /// Only an unambiguous refusal of the first attempt can remove its warning.
+    public func rejectLaunch(revision sent: UInt64) {
+        guard revision == sent, launchUnconfirmed else { return }
+        entries.launchUnconfirmed = nil
+        save()
+        flush()
     }
 
     /// Sending an observed revision never consumes the draft created while the request was in flight.
@@ -435,7 +465,8 @@ public final class CurrentPromptDraft {
     func appendSharedItem(_ text: String, capture: ReviewedCapture?, id: UUID) -> Bool {
         guard writer != nil, !text.isEmpty || capture != nil else { return false }
         guard entries.appliedShareID == nil || entries.appliedShareID == id else { return false }
-        if entries.appliedShareID != id {
+        let replay = entries.appliedShareID == id
+        if !replay {
             guard capture == nil || body.capture == nil else { return false }
             entries.recoveryStart = nil
             entries.beforeDeletion = nil
@@ -449,7 +480,7 @@ public final class CurrentPromptDraft {
             }
             entries.appliedShareID = id
         }
-        persist()
+        persist(preservingLaunch: replay)
         return flush()
     }
 
@@ -457,7 +488,7 @@ public final class CurrentPromptDraft {
     public func acknowledgeSharedText(id: UUID) {
         guard entries.appliedShareID == id else { return }
         entries.appliedShareID = nil
-        persist()
+        persist(preservingLaunch: true)
     }
 
     /// Keep anything written in the meantime available when switching back.
@@ -484,13 +515,20 @@ public final class CurrentPromptDraft {
         entries.recoveryStart = retained.recoveryStart
     }
 
-    private func persist(preservingSpeechSend: Bool = false) {
+    private func persist(preservingSpeechSend: Bool = false, preservingLaunch: Bool = false) {
+        if !preservingLaunch { entries.launchUnconfirmed = nil }
         revision &+= 1
         if !preservingSpeechSend { lastNonSpeechRevision = revision }
-        let edited = revision
+        save()
+    }
+
+    // Saving launch state must not change the editor revision the person reviewed.
+    private func save() {
+        writeSequence &+= 1
+        let sequence = writeSequence
         writer?.save(entries) { [weak self] saved, retained in
             Task { @MainActor in
-                guard let self, self.revision == edited else { return }
+                guard let self, self.writeSequence == sequence else { return }
                 self.adoptHistory(retained)
                 self.storageUnavailable = !saved
                 if saved { self.acknowledgeRetriedSpeech() }
@@ -501,7 +539,7 @@ public final class CurrentPromptDraft {
     @discardableResult
     public func flush() -> Bool {
         guard let writer else { return !storageUnavailable }
-        if storageUnavailable && hasFailedSpeechSave { persist(preservingSpeechSend: true) }
+        if storageUnavailable && hasFailedSpeechSave { save() }
         let receipt = writer.flush()
         adoptHistory(receipt.retained)
         storageUnavailable = !receipt.saved

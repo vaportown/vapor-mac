@@ -195,6 +195,7 @@ struct LocalHealthContent: View {
     @State private var showsDetails = false
     @State private var showsStages = false
     @State private var showsApprovals = false
+    @State private var showsCodexTurns = false
     @State private var showsComparison = false
     @Binding private var draft: String?
     @State private var copied = false
@@ -310,9 +311,17 @@ struct LocalHealthContent: View {
         let approval = LocalHealthReport.ApprovalTiming(current, for: target)
         if let approval { approvalTiming(approval) }
         let measured = current.timings(includingApprovals: approval == nil)
+        let turns = current.codexTurnTime
         let details = current.details
         ForEach(measured.prefix(2), id: \.label) { row in HealthRow(row: row) }
-        if measured.isEmpty && approval?.reviewTime == nil && (approval?.intervals.isEmpty ?? true) {
+        if !turns.isEmpty {
+            expand("Codex turn time", isOpen: $showsCodexTurns)
+                .accessibilityIdentifier("vapor.health.codexTurns")
+            if showsCodexTurns {
+                ForEach(turns, id: \.label) { row in HealthRow(row: row) }
+                note(LocalHealthReport.CodexTurns.note)
+            }
+        } else if measured.isEmpty && approval?.reviewTime == nil && (approval?.intervals.isEmpty ?? true) {
             note("No recorded timings to display.")
         }
         let additional = attention.dropFirst(3).count
@@ -336,7 +345,7 @@ struct LocalHealthContent: View {
         }
         if let draft {
             draftEditor(draft)
-        } else if !measured.isEmpty || !attention.isEmpty || !details.isEmpty {
+        } else if !measured.isEmpty || !attention.isEmpty || !details.isEmpty || !turns.isEmpty {
             Button("Optimize…") { self.draft = report.draft(for: target) }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                 .accessibilityHint("Review a local draft with these measurements. Nothing is sent.")
