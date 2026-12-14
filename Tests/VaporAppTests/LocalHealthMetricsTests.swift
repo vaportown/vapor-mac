@@ -59,6 +59,54 @@ final class LocalHealthMetricsTests: XCTestCase {
         XCTAssertFalse(draft.contains("first token"))
     }
 
+    // spec[verify health.sample.evidence] spec[verify health.delivery.outcomes]
+    func testMeasuredZeroFailuresStayInDetailsAndOutOfWarnings() throws {
+        let report = try report { window in
+            for key in ["dispatches", "switches", "account_changes"] {
+                var group = try XCTUnwrap(window[key] as? Object)
+                group["unconfirmed"] = 2
+                window[key] = group
+            }
+            window["observations"] = 15
+        }
+        let current = report.development.current
+        let expected = [
+            LocalHealthReport.Row("Failed dispatches", "0 of 1 confirmed outcome"),
+            .init("Failed switches", "0 of 1 confirmed outcome"),
+            .init("Sign-in changes", "0 of 1 failed or used the wrong sign-in")
+        ]
+        let draft = try XCTUnwrap(report.draft(for: .mac))
+        for row in expected {
+            XCTAssertTrue(current.details.contains(row), row.label)
+            XCTAssertFalse(current.attention.contains { $0.label == row.label })
+            XCTAssertTrue(draft.contains("\(row.label) · \(row.value)"), row.label)
+        }
+        XCTAssertEqual(current.attention.filter { $0.label.hasPrefix("Unconfirmed") }.map(\.value), ["2", "2", "2"])
+    }
+
+    // spec[verify health.sample.evidence]
+    func testTimingsAndUnmatchedTotalsCannotSupplyAnOutcomeRate() throws {
+        let value = try report { window in
+            var dispatch = try XCTUnwrap(window["dispatches"] as? Object)
+            dispatch["failed"] = 1
+            dispatch["failure"] = ["numerator": 1, "denominator": 3]
+            window["dispatches"] = dispatch
+            var switches = try XCTUnwrap(window["switches"] as? Object)
+            switches["failure"] = nil
+            window["switches"] = switches
+            var changes = try XCTUnwrap(window["account_changes"] as? Object)
+            changes["verified"] = 0
+            window["account_changes"] = changes
+        }
+        let current = value.development.current
+        XCTAssertTrue(current.attention.contains(.init("Failed dispatches", "1")))
+        XCTAssertTrue(current.timing.contains(.init("Verified sign-in change", "532 ms · 1 sample")))
+        XCTAssertFalse(current.details.contains { ["Failed dispatches", "Failed switches", "Sign-in changes"].contains($0.label) })
+        let draft = try XCTUnwrap(value.draft(for: .mac))
+        XCTAssertFalse(draft.contains("of 3 confirmed outcomes"))
+        XCTAssertFalse(draft.contains("Sign-in changes · 0 of 1"))
+    }
+
     // spec[verify health.delivery.outcomes]
     func testFailureRatesSeparateDispatchRejectionsAndCountWrongSignIns() throws {
         let value = try report { window in
