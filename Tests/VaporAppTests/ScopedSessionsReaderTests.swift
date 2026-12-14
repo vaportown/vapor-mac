@@ -305,7 +305,7 @@ extension ScopedSessionsReaderTests {
         try await perform(directory, profile)
     }
 
-    // spec[verify ui.query.one-socket]
+    // spec[ref ui.query.one-socket+2]
     func testSDKAndNativeWindowSelectPageLocateAndWithdrawThroughOneSocket() async throws {
         try await withFixture("live") { directory, profile in
             let document = directory.appendingPathComponent("personal.json")

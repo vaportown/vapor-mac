@@ -34,7 +34,7 @@ final class NativeAppsFlowTests: XCTestCase {
         return try XCTUnwrap(model.export)
     }
 
-    // spec[verify app.native.local] spec[verify app.share.definition]
+    // spec[verify app.native.local+3] spec[verify app.share.definition]
     // spec[verify app.revision.proposal] spec[verify app.revision.update]
     func testTwoPeopleCanEditOneDesignWhileKeepingTheirOwnEntries() async throws {
         let root = try workspace()

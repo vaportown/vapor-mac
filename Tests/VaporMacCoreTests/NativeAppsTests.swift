@@ -6,7 +6,7 @@ import XCTest
 @testable import VaporMacCore
 
 final class NativeAppsTests: XCTestCase {
-    // spec[verify app.native.local] spec[verify ui.navigation.compact-detail]
+    // spec[verify app.native.local+3] spec[verify ui.navigation.compact-detail]
     func testAppsDoNotShowMacSetupWhenThereIsNoHost() {
         XCTAssertFalse(CompanionTab.apps.showsSessionList(wide: true, hasHosts: false))
         XCTAssertFalse(CompanionTab.apps.showsSessionList(wide: false, hasHosts: true))

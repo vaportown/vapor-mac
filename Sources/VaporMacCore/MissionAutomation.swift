@@ -73,7 +73,7 @@ public struct MissionAutomationGrant: Codable, Equatable, Identifiable, Sendable
         issued <= now && now < expires && (action != .resume || lastRequested == nil)
     }
 
-    // spec[ref mission.revision.rises] spec[ref manager.owner.first]
+    // spec[ref mission.revision.rises] spec[ref mission.mailbox.control-first]
     // Bind a resume to the exact pause that the person saw. A later pause wins.
     mutating func reserve(_ mission: VaporMission, at now: Date) throws -> MissionCommand {
         guard active(at: now) else { throw MissionAutomationError.unavailable }

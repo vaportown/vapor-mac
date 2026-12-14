@@ -4,7 +4,7 @@
 import SwiftUI
 import VaporMacCore
 
-// spec[impl app.native.local]
+// spec[impl app.native.local+3]
 public struct NativeAppsPage: View {
     @Bindable var model: NativeAppsModel
     private let account: SpacesAccount?

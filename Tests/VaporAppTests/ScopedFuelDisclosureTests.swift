@@ -51,7 +51,7 @@ actor FuelDisclosureFixture {
 
 @MainActor
 final class ScopedFuelDisclosureTests: XCTestCase {
-    // spec[verify ui.selection.exact-source]
+    // spec[ref ui.selection.exact-source+2]
     func testDisclosureChecksTheLocalPersonAndMatchingHostBeforeSuggestingAnUpdate() async {
         let feature = "selection-fuel-mark-disclosure-v1"
         let cases: [(DaemonFeatures?, ScopedFuelDisclosure.Availability)] = [

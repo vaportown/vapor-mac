@@ -43,7 +43,7 @@ final class MissionAutomationTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(grant.lastRequested)
     }
 
-    // spec[ref manager.owner.first]
+    // spec[ref mission.mailbox.control-first]
     func testResumeCannotOverrideALaterPauseOrRepeat() throws {
         let paused = mission(status: .paused)
         var grant = try MissionAutomationGrant(mission: paused, action: .resume, label: "Continue", now: now)
