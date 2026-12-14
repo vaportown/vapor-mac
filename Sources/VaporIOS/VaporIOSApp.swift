@@ -230,9 +230,9 @@ private struct IOSOwnerWindow: View {
         case .apps:
             #if DEBUG
             if store.isPreview { IOSAppsPreview(store: store) }
-            else { NativeAppsPage(model: localApps) }
+            else { NativeAppsPage(model: localApps, account: store.spacesAccount) }
             #else
-            NativeAppsPage(model: localApps)
+            NativeAppsPage(model: localApps, account: store.spacesAccount)
             #endif
         case .settings:
             IOSSettingsView(store: store, onRequestPushRegister: pushDelegate.requestAuthorizationAndRegister, openReviewedSessions: openReviewedSessions)

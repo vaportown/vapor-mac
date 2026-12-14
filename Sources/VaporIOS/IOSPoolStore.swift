@@ -78,9 +78,19 @@ final class IOSPoolStore {
         }
         return PromptShareInbox.device
     }
+    private var spacesVisit = UUID()
+    var spacesAccount: SpacesAccount? {
+        guard !isPreview, isSignedIn else { return nil }
+        return SpacesAccount(visit: spacesVisit) { [weak self, spacesVisit] in
+            guard let self, self.spacesVisit == spacesVisit else { return nil }
+            return self.cloudToken
+        }
+    }
+
     var cloudToken: String? {
         didSet {
             guard !SessionIdentity.same(oldValue, cloudToken) else { return }
+            spacesVisit = UUID()
             accountVisit = UUID()
             accessCheck = CompanionAccessCheck()
             forumSelection.invalidate()

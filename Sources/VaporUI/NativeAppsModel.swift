@@ -225,3 +225,43 @@ public final class NativeAppsModel {
         }
     }
 }
+
+extension NativeAppsModel {
+    // spec[impl app.share.definition]
+    // Space packages go through the same Rust verifier and revision checks as files.
+    func reviewDesign(_ command: NativeAppsCommand) async throws -> NativeAppReview {
+        guard case .library = page, !busy, let revision = snapshot?.revision else {
+            throw NativeAppsError("Reload Apps before reviewing a design.")
+        }
+        switch command {
+        case .previewOpen, .previewShare(_, nil): break
+        default: throw NativeAppsError("Choose an app design.")
+        }
+        let result = try await client.perform(command, revision: revision)
+        guard snapshot?.revision == revision, let review = result.review else {
+            throw NativeAppsError("Reload Apps and review the design again.")
+        }
+        snapshot = result
+        return review
+    }
+
+    func signDesign(_ preview: NativeAppReview) async throws -> String {
+        guard !busy, preview.kind == .share, preview == review,
+              let id = preview.app, let revision = snapshot?.revision else {
+            throw NativeAppsError("Review this design again before sharing.")
+        }
+        let result = try await client.perform(.share(app: id, selection: nil), revision: revision)
+        guard let file = result.file else { throw NativeAppsError("Could not prepare this design.") }
+        snapshot = result
+        return file
+    }
+
+    func installDesign(_ file: String, preview: NativeAppReview) async throws -> String {
+        guard !busy, preview.kind == .add || preview.kind == .update, preview == review,
+              let revision = snapshot?.revision else { throw NativeAppsError("Review this design again.") }
+        let result = try await client.perform(.open(file: file, selection: nil), revision: revision)
+        snapshot = result
+        guard let installed = result.app(result.focus) else { throw NativeAppsError("Reload Apps to find this design.") }
+        return installed.id
+    }
+}

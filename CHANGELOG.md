@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.37
+
+- On Mac, scrolling can continue while Vapor decodes session summaries. Vapor skips replies that arrive after it cancels a request.
+- Open **Apps** → **Spaces** to start a shared list. Invite friends by code, review each post, and choose your own view on Mac, iPhone, or iPad.
+
 ## 0.14.36
 
 - Scrolling past Missions takes less work on Mac. If the grid changes under a drag, drop the card again to place it.

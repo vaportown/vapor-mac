@@ -108,15 +108,17 @@ final class AccountOnboardingTests: XCTestCase {
             "0.7.26-local.1.gabcdef", "0.7.26", "0.7.26+build.1", "0.7.27-rc.1", "0.7.27-local.1.gabcdef",
             "0.7.27", "0.7.27+build.1", "0.7.28-rc.1", "0.7.28-local.1.gabcdef", "0.7.28", "0.7.28+build.1",
             "0.7.29-rc.1", "0.7.29-local.1.gabcdef", "0.7.29", "0.7.29+build.1",
-            "0.7.30-rc.1", "0.7.30-local.1.gabcdef",
+            "0.7.30", "0.7.30+build.1", "0.7.31-rc.1", "0.7.31-local.1.gabcdef",
+            "0.7.31", "0.7.31+build.1",
+            "0.7.32-rc.1", "0.7.32-local.1.gabcdef",
         ]
         for version in older {
             XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             let advice = LocalDaemonDiscovery.updateMessage(for: version)
-            XCTAssertTrue(advice?.contains("from \(version) to v0.7.30") == true, version)
+            XCTAssertTrue(advice?.contains("from \(version) to v0.7.32") == true, version)
             XCTAssertTrue(advice?.contains("Finish active sessions and jobs") == true, version)
         }
-        for version in ["0.7.30", "0.7.30+build.1", "0.7.31"] {
+        for version in ["0.7.32", "0.7.32+build.1", "0.7.33"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: version), version)
         }
@@ -136,10 +138,10 @@ final class AccountOnboardingTests: XCTestCase {
         process.standardOutput = output
         XCTAssertEqual(try runToExit(process), 0)
         XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
-                       "--host-only\n--vapor-version\nv0.7.30\n")
+                       "--host-only\n--vapor-version\nv0.7.32\n")
         let fallback = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: nil)
         XCTAssertTrue(fallback.contains("vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"))
-        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.30"))
+        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.32"))
         let update = LocalDaemonDiscovery.installScript(updating: true)
         XCTAssertTrue(update.contains(LocalDaemonDiscovery.installCommand))
         XCTAssertTrue(update.contains("After stopping the local host"))

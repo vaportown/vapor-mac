@@ -160,6 +160,8 @@ FAMILIES = {
          "Sources/VaporMacCore/SessionModelChoice.swift", "Sources/VaporMacCore/NotificationForm.swift",
          # The menu bar switches control only the Mac idle-system and idle-display sleep assertions.
          "Sources/VaporApp/KeepAwakeController.swift",
+         # Device-local space favorites and view choice use only IDs for the current membership.
+         "Sources/VaporUI/SpacesModel.swift",
          # Device-local appearance and typography.
          "Sources/VaporMacCore/VaporAppearance.swift", "Sources/VaporUI/VaporAppearanceModel.swift",
          "Sources/VaporUI/VaporComposerHistory.swift"},
@@ -365,6 +367,7 @@ DEFAULTS_KEYS = {
                                          "Self.useCloudRelayKey", "discoveryDefaultsKey"},
     "Sources/VaporUI/LocalModelSettings.swift": {"internalFlag"},
     # Personal ranking preference. Preparing the local index requires a separate button press.
+    "Sources/VaporUI/SpacesModel.swift": {"preferencesKey"},
     "Sources/VaporUI/VaporComposerHistory.swift": {'"vapor.composer.search.similar-meaning"'},
     # The cached vapor.town update policy: minSupported.
     "Sources/VaporIOS/IOSPoolStore.swift": {"IOSPoolStore.minSupportedKey", "Self.minSupportedKey"},

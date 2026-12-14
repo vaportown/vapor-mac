@@ -1,2 +1,2 @@
-- Mac setup installs Vapor 0.7.30. Auto waits for the selection to move before sending another arrow in an approval menu.
+- Mac setup installs Vapor 0.7.32. Auto waits for the selection to move before sending another arrow and skips reviewer replies that started before the question.
 - Open **Show recent decisions** in a session to see how long a review took. If a request closed without a confirmed answer, Vapor shows the last reason the host recorded.
