@@ -147,14 +147,18 @@ python3 scripts/scenario-server.py --self-test
 
 ## Review the Mac instructions
 
-Use [Cumulus](https://github.com/vaportown/cumulus) 0.13 or later to trace host, browser, and app changes to the instructions they affect. Run these commands from the repository root.
+Use [Cumulus](https://github.com/vaportown/cumulus) 0.16 or later to trace host, browser, and app changes to the instructions they affect. Run these commands from the repository root.
 
 <!-- watch[review.scope] -->
 ```sh
 cumulus affected --since origin/main --selectors --json
+cumulus coverage --since origin/main --fail-on-loss --fail-on-exclusion --candidates
 cumulus candidates --uncovered
 cumulus test
 ```
+
+<!-- watch[review.scope] -->
+Replace `origin/main` with the pull request base if it differs. Stage new paths before comparing coverage. CI fails when surviving text loses its last claim or a document leaves the registry at the same path or in a unique exact move. Inspect `unregistered` for deleted files and moves with edits. A candidate flags a term added to or removed from unmarked text. Read both versions. A candidate alone leaves the exit code at 0.
 
 Read `cumulus explain ID` for each result. Match each entry in `sourceFindings` to `sources[index]` in [the registry](cumulus.json). An empty array can mean a passage changed, a review came due, or a prerequisite changed. Inspect the text with `cumulus chunks ID --jsonl`.
 

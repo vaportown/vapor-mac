@@ -84,12 +84,18 @@ jobs:
         uses: vaportown/vapor-spec@4545ec6b1b192fe811a389765d75593b23bbc619 # main 2026-12-08
 
       - name: Install Cumulus
-        uses: vaportown/cumulus@54335460ec7aa3dd6eb0f13f19bc8f874fbb2f8b # v0.13.0
+        uses: vaportown/cumulus@7ac3b29ce89b67d741627c3af8a85c8f06f8f4d0 # v0.16.0
 
       - name: Check documentation against the Mac sources and journey runners
         run: |
           cumulus test
           cumulus check --require-reviews --summary
+
+      - name: Check coverage and find unmarked changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: cumulus coverage --since "$BASE" --fail-on-loss --fail-on-exclusion --candidates
 
       - name: Check changed paths
         id: check
