@@ -51,6 +51,7 @@ DELEGATE = "Sources/VaporApp/AppDelegate.swift"
 SESSION_VIEWPORT = "Sources/VaporApp/SessionSummaryViewport.swift"
 MARKS = "Sources/VaporApp/MainWindow/SessionMarksStore.swift"
 DISPATCH = "Sources/VaporApp/PendingDispatchStore.swift"
+APPS = "Sources/VaporMacCore/NativeAppsClient.swift"
 SPEECH_SERVICE = "Sources/VaporSpeech/SpeechXPCService.swift"
 SPEECH_CLIENT = "Sources/VaporSpeechXPC/SpeechXPCClient.swift"
 SPEECH_PROCESS = "Sources/VaporSpeech/SpeechServiceProcess.swift"
@@ -121,16 +122,17 @@ FAMILIES = {
     ),
     # The delegate reads app flags. The PDF worker accepts only the internal
     # page flag and a size. Two stores read a render or journey file location.
+    # Apps refuses the personal library on a render, a journey, or a test.
     "launch arguments": (
         ["CommandLine", "_NSGetArgv", "NSProcessInfo", "argv", "argc", "NSArgumentDomain"],
-        {DELEGATE, MARKS, DISPATCH, "Sources/VaporPDFRenderer/main.swift"},
+        {DELEGATE, MARKS, DISPATCH, APPS, "Sources/VaporPDFRenderer/main.swift"},
     ),
     # Environment variables: the C calls, and `ProcessInfo` with `.environment` in one file.
     # Each reader picks a file location, a test window, or a server address; the names are
     # pinned in ENVIRONMENT_NAMES.
     "environment": (
         ["getenv", "setenv", "unsetenv", "environ$", "_NSGetEnviron"],
-        {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", "Sources/VaporApp/HarnessLoginRunner.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH,
+        {DELEGATE, "Sources/VaporApp/CloudHostLinker.swift", "Sources/VaporApp/HarnessLoginRunner.swift", MARKS, "Sources/VaporApp/MenuBarJourney.swift", "Sources/VaporApp/SpeechServiceJourney.swift", DISPATCH, APPS,
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
          "Sources/VaporIOS/IOSMissionAutomations.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
          "ios/UITests/ReviewedSessionsTests.swift",  # Explicitly staged Files journey on the disposable simulator.

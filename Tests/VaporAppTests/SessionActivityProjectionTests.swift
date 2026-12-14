@@ -13,9 +13,9 @@ final class SessionActivityProjectionTests: XCTestCase {
 
     private func row(_ id: String, host: String? = nil, state: TaskState = .working,
                      created: UInt64 = 100, updated: UInt64 = 200, headline: String = "Working",
-                     wrapper: String? = nil, attention: TaskAttention? = nil) -> TaskRecord {
+                     wrapper: String? = nil, attention: TaskAttention? = nil, block: String? = nil) -> TaskRecord {
         TaskRecord(id: id, prompt: "Build the project", title: "", provider: .codex, cwd: "/w",
-                   project: "vapor", rexSession: "", sessionId: wrapper, state: state, headline: headline,
+                   project: "vapor", rexSession: "", rexBlock: block, sessionId: wrapper, state: state, headline: headline,
                    createdAtSecs: created, updatedAtSecs: updated, hostId: host, attention: attention)
     }
 
@@ -163,6 +163,62 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertEqual(hit.layout.sessions.first { $0.hostIdentity == a.hostIdentity }, a)
         XCTAssertEqual(store.state.visibleSessionGroups(query: "").working.first?.hostIdentity, b.hostIdentity)
         XCTAssertEqual(hit.layout, fresh(model, store))
+    }
+
+    // spec[verify session.grid.stable-order] spec[verify session.grid.pin]
+    func testOnlyTransitionsWithinOpenSessionsKeepTheGridArrangement() {
+        let active: [TaskState] = [.launching, .working, .waiting, .idle]
+        let states = active + [.exited, .failed, .unknown("future")]
+        let tasks = [row("moving"), row("pinned"), row("other"), row("ended", state: .exited)]
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let model = MainWindowModel(defaults: nil)
+        model.togglePin(tasks[1], store: store)
+        for from in states {
+            for to in states {
+                let before = [row("moving", state: from), row("pinned", state: from)]
+                store.state.tasks = before + tasks.suffix(2)
+                let table = model.arrangement(store)
+                let after = [row("moving", state: to), row("pinned", state: to)]
+                store.state.tasks = tasks.suffix(2) + after.reversed()
+                let reusable = from == to || (active.contains(from) && active.contains(to))
+                XCTAssertEqual(store.sessionArrangement === table, reusable, "\(from) to \(to)")
+                let layout = model.layout(store)
+                XCTAssertEqual(layout, fresh(model, store))
+            }
+        }
+    }
+
+    // spec[verify session.grid.stable-order] spec[verify session.grid.activity]
+    func testLiveQuestionsChangeMenuAndControlsWithoutReplacingTheGrid() {
+        let host = "café"
+        let other = row("shared", host: "cafe\u{301}")
+        let start = row("shared", host: host, block: "pane")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [start, other])
+        let model = MainWindowModel(defaults: nil)
+        model.togglePin(start, store: store)
+        let table = model.arrangement(store)
+        let question = TaskAttention(kind: .question, message: "Which build?", sinceSecs: 201)
+        let waiting = row(start.id, host: host, state: .waiting, updated: 201, attention: question, block: "pane")
+        let resumed = row(start.id, host: host, updated: 202, block: "pane")
+        nonisolated(unsafe) var otherChanges = 0
+        withObservationTracking { _ = table[other.hostIdentity] } onChange: { otherChanges += 1 }
+        for (before, next) in [(start, waiting), (waiting, resumed)] {
+            nonisolated(unsafe) var changes = 0
+            withObservationTracking { _ = table[start.hostIdentity] } onChange: { changes += 1 }
+            _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(next), nowSecs: now)
+            XCTAssertTrue(table === model.arrangement(store))
+            XCTAssertEqual(changes, 1)
+            XCTAssertEqual(otherChanges, 0)
+            XCTAssertEqual(table[start.hostIdentity], next)
+            XCTAssertEqual(table[other.hostIdentity], other)
+            XCTAssertFalse(GridMenu.isCurrent(before, store: store, model: model))
+            XCTAssertTrue(GridMenu.isCurrent(next, store: store, model: model))
+            let menu = VaporAppCoreBridge.shared.sessionGroups(store.state.filteredTasks, query: "", width: 360)
+            XCTAssertEqual(menu.needsYou, next.needsYou ? [waiting] : [])
+            XCTAssertEqual(menu.working, next.needsYou ? [other] : [resumed, other])
+            XCTAssertEqual(store.state.statusBadge, next.needsYou ? .needsYou(count: 1) : .healthy)
+        }
+        XCTAssertEqual(table.layout, fresh(model, store))
     }
 
     // spec[verify session.grid.stable-order] spec[verify session.archive.list]

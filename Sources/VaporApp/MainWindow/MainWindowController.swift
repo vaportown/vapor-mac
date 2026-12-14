@@ -386,6 +386,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         case .newSession: return .newSession
         case .pool: return .pool
         case .forum: return .forum
+        case .apps: return .apps
         case .settings: return .settings
         }
     }

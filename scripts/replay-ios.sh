@@ -110,6 +110,10 @@ for pair in \
     'offline-mac:02b-ios-offline-mac' \
     'empty-sessions:02c-ios-empty-sessions' \
     'empty-pool:03a-ios-empty-pool' \
+    'apps-empty:ios-apps-empty' \
+    'apps-items:ios-apps-items' \
+    'apps-design:ios-apps-design' \
+    'apps-share:ios-apps-share' \
     'session-detail:07-ios-session-detail' \
     'terminal-detail:07a-ios-terminal-detail' \
     'voice-composer:08-ios-voice-composer' \

@@ -12,6 +12,7 @@ enum MainPane: Equatable {
     case settings
     case pool
     case forum
+    case apps
     case sessions
     case mission(MissionGridKey)
     case newSession
@@ -65,6 +66,7 @@ enum WorkspaceWait: Equatable {
 @MainActor
 @Observable
 final class MainWindowModel {
+    var apps = NativeAppsModel()
     let missionGrid: MissionGrid
     private var selectedMissionMode: RelayConnectionMode?
     private var missionRefresh: UInt = 0
@@ -796,6 +798,9 @@ final class MainWindowModel {
             case .newSession: showNewSession(store: store)
             case .pool: showPool()
             case .forum: showForum()
+            case .apps:
+                compactShowsDetail = false
+                self.pane = .apps
             case .settings: showSettings()
             case .sessions:
                 compactShowsDetail = false

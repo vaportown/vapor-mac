@@ -2528,6 +2528,19 @@ public func reducePoolEventJson(snapshotJson: String, eventJson: String, hostId:
     )
 })
 }
+/**
+ * Apple and Android call the same operations as the terminal. The path comes
+ * from the client, never from an imported file. Run this off the UI thread.
+ */
+public func nativeApps(directory: String, request: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeSurfaceError_lift) {
+        uniffiCallStatus in
+    uniffi_vapor_app_core_fn_func_native_apps(
+        FfiConverterString.lower(directory),
+        FfiConverterString.lower(request),uniffiCallStatus
+    )
+})
+}
 public func markdownDocument(source: String) -> [MarkdownBlock]  {
     return try!  FfiConverterSequenceTypeMarkdownBlock.lift(try! rustCall() {
         uniffiCallStatus in
@@ -2744,6 +2757,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_func_reduce_pool_event_json() != 46584) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vapor_app_core_checksum_func_native_apps() != 53228) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vapor_app_core_checksum_func_markdown_document() != 30433) {

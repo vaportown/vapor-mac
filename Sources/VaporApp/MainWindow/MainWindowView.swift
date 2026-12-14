@@ -243,7 +243,7 @@ struct MainWindowView: View {
         case .sessions:
             if compact { return model.compactShowsDetail || model.keepsDetailAtCompactWidth }
             return model.panelSelection != nil || model.panelPending(store) != nil
-        case .forum, .pool, .settings, .mission: return true
+        case .forum, .apps, .pool, .settings, .mission: return true
         }
     }
 
@@ -402,6 +402,9 @@ struct MainWindowView: View {
             case .forum:
                 stripTitle("Forum")
                 Spacer(minLength: 4)
+            case .apps:
+                stripTitle("On this device")
+                Spacer(minLength: 4)
             case .settings:
                 stripTitle("Settings")
                 Spacer(minLength: 4)
@@ -451,6 +454,7 @@ struct MainWindowView: View {
             case .sessions, .newSession, .mission: .sessions
             case .pool: .pool
             case .forum: .forum
+            case .apps: .apps
             case .settings: .settings
             }
             return VaporSurfaceTabBar(selected: selected, sessions: sessions, needsYou: needsYou, questions: questions) { tab in
@@ -458,6 +462,7 @@ struct MainWindowView: View {
                 case .sessions: model.request(.list(clearSelection: true), store: store)
                 case .pool: model.request(.pane(.pool), store: store)
                 case .forum: model.request(.pane(.forum), store: store)
+                case .apps: model.request(.pane(.apps), store: store)
                 case .settings: model.request(.pane(.settings), store: store)
                 }
             }
@@ -486,6 +491,9 @@ struct MainWindowView: View {
                 Spacer()
             case .pool:
                 stripTitle("Pool")
+                Spacer()
+            case .apps:
+                stripTitle("On this device")
                 Spacer()
             case .forum:
                 stripTitle("Forum")
@@ -555,6 +563,8 @@ struct MainWindowView: View {
             )
         case .pool:
             compactPoolView
+        case .apps:
+            NativeAppsPage(model: model.apps)
         case .forum:
             let destination = store.currentForumConnection
             VaporForumWorkspaceView(
@@ -652,7 +662,7 @@ struct MainWindowView: View {
             ]
         case .newSession:
             return [([VaporShortcut.dictate], "Dictate"), back]
-        case .pool, .forum, .settings:
+        case .pool, .forum, .apps, .settings:
             return [back, newSession]
         }
     }

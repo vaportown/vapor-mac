@@ -95,7 +95,12 @@ public struct CompanionSessionSelection: Sendable {
 }
 
 public enum CompanionTab: String, CaseIterable, Sendable {
-    case tasks, pool, hosts, forum, settings
+    case tasks, pool, hosts, forum, apps, settings
+
+    /// An empty session list offers to connect a computer. Local apps work without one.
+    public func showsSessionList(wide: Bool, hasHosts: Bool) -> Bool {
+        self == .tasks || (wide && (self != .apps || hasHosts))
+    }
 }
 
 /// A tab, a notification, and a workspace link must all leave through the

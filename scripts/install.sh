@@ -13,7 +13,7 @@ HOST_ONLY=0
 START_NEW_HOST=0
 # The vapor + vapord release this version of Vapor for Mac installs; equal to
 # LocalDaemonDiscovery.pinnedRelease (checked by scripts/verify-repo.sh).
-VAPOR_PINNED_RELEASE="v0.7.27"
+VAPOR_PINNED_RELEASE="v0.7.28"
 VAPOR_RELEASE=""
 
 usage() {
@@ -129,7 +129,8 @@ require_stopped_host() {
 }
 
 require_unowned_host() {
-  if [ -e "$HOME/Library/LaunchAgents/town.vapor.vapord.plist" ]; then
+  service_file="$HOME/Library/LaunchAgents/town.vapor.vapord.plist"
+  if [ -e "$service_file" ] || [ -L "$service_file" ]; then
     echo "A Vapor service already manages this Mac. Update it through its installation method." >&2
     return 1
   fi
@@ -274,8 +275,10 @@ APP_STAGE=$(mktemp -d "${APP_DIR%/}/.vapor-install.XXXXXXXX")
 ditto -x -k "${TMP_DIR}/${ARCHIVE}" "$APP_STAGE"
 
 require_app() {
-  if [ -L "$1" ] || [ -L "$1/Contents" ] || [ ! -f "$1/Contents/MacOS/Vapor" ] ||
-     [ ! -x "$1/Contents/MacOS/Vapor" ] ||
+  if [ -L "$1" ] || [ -L "$1/Contents" ] || [ -L "$1/Contents/MacOS" ] ||
+     [ -L "$1/Contents/MacOS/Vapor" ] || [ ! -f "$1/Contents/MacOS/Vapor" ] ||
+     [ ! -x "$1/Contents/MacOS/Vapor" ] || [ -L "$1/Contents/Info.plist" ] ||
+     [ ! -f "$1/Contents/Info.plist" ] ||
      [ "$(plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist")" != town.vapor.mac ]; then
     printf 'Expected a Vapor app at %s. Check the bundle and try again.\n' "$1" >&2
     exit 1

@@ -1,0 +1,1 @@
+- Create an app on your device, add items, and share the design with a friend. Open a friend's app, suggest edits, or accept a new version while keeping your items and favorites. On iPhone and iPad, tap Open Apps to start without signing in.
