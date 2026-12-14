@@ -1,0 +1,1 @@
+- Mac setup installs Vapor 0.7.29. When an older host reports only its version, setup shows the installed and target versions before you update.

@@ -25,9 +25,9 @@
   },
   "dispatch.diagram": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "On a1a0603 with host 0.7.28 (b9fcb28), both SVGs and README match the menu and window shortcuts, composer, Sparkle feed, and event URL. dispatch.rs and rex_client.rs use matching tabs and reusable panes with four panes by default. command.rs accepts direct terminal launches and harness import and status from the installer path. SetupSection and RexDistributionTests cover service, Rex, then harnesses. OnboardingWindow offers Find on this Mac for a connected empty list. RexInstaller checks the image and app signatures and opens the image in Finder if Applications is unwritable.",
-    "fingerprint": "f95e652983d6266f59e86c23d6bc9cf3b681783fccf06b1b950cd395cfecf277"
+    "date": "2026-12-14",
+    "evidence": "Both diagram themes and the README match Command-Shift-V, Command-O, Command-Return, local events, and Sparkle. At b54c833a Rex fills matching tabs up to four panes by default, then considers untracked finished panes. Terminal commands can run without Rex. Setup offers the service, Rex, then Find on this Mac. The welcome window can offer discovery earlier. RexInstaller verifies the image and app signatures and opens Finder when Applications is unwritable.",
+    "fingerprint": "d2eb0413c4a05d5787555e3c15363b3edfcac4a916142427e74d2acec3edf39f"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -37,21 +37,21 @@
   },
   "host.install": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "Compared README installation commands with scripts/install.sh on #315 at a1b25497 plus #314 and the link checks. All 17 tests in scripts/test-host-install.py passed. A separate matrix exercised 85 cases with disposable archives and service stubs. App-only installation skipped the host. With --with-vapor, only a fresh host with --start-new-host requested service startup. A dangling service file link stopped a fresh download.",
-    "fingerprint": "93258492998e2ae24da0b568f1a6557bf27355662b35992c2ddb6291f6aa8a51"
+    "date": "2026-12-14",
+    "evidence": "On 544c09d with the v0.7.29 pin, the README command installs the app alone. The 17 passing scripts/test-host-install.py tests used temporary directories and stub downloads. --with-vapor added the host, --start-new-host requested startup on fresh setup, and the service and package-manager checks protected managed installations.",
+    "fingerprint": "2477ffdb5d06be2f48f6dcccbfb2729a64208d74dcee3ac3f21c86cc18c58e21"
   },
   "host.release": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "At 988a429 with the host update, scripts/install.sh and LocalDaemonDiscovery select v0.7.28. The installer and onboarding tests verified the download URL, managed updates, and bundled and fallback command arguments. The stable release manifest and archive digests match the publication at b9fcb28.",
-    "fingerprint": "b0d0391aa306da5cf9eb89cca779b8152eab85e664273a49fab01104d5318b7f"
+    "date": "2026-12-14",
+    "evidence": "On 544c09d with the installer change, scripts/install.sh and LocalDaemonDiscovery default to v0.7.29. Both launch modes passed the bundled and fallback installer argument checks. All 17 installer tests and 625 VaporMacCore tests passed.",
+    "fingerprint": "d8e08a728c342fcfae28b5ec2dfbe8314d99c9b28447beef87240a370fa25b6f"
   },
   "host.update": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "With v0.7.28 on 988a429, the host update action passes the local version through PoolStore and TerminalLauncher to the bundled installer. The 11 installer tests, onboarding tests, and daemon capability tests cover a loaded job, running process, occupied port, earlier releases, prereleases, and current or newer pairs.",
-    "fingerprint": "7f82fa2563c181707140dafb15bfe50e8fd05d9dce0a5653b591d183cfa35e53"
+    "date": "2026-12-14",
+    "evidence": "On 544c09d with the installer update, PoolStore opens the bundled script in Terminal with the pinned host version. All 17 installer tests passed. A loaded service, running process, or occupied port blocked replacement. Matching 0.7.29 and newer pairs stayed in place. All 625 VaporMacCore tests passed, including the older host prompt, pending updates, and advertised capabilities.",
+    "fingerprint": "b573c901213622f6f9631b71fd875b433ad0521d0aa28926fd2a74144191aa8e"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -91,15 +91,15 @@
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "At vapor v0.7.28 (b9fcb289), swap.rs checks replacement readiness, verifies the original limit and transcript, and checks for new activity before a switch. The Claude Code and Codex readers select up to 20 public turns and an optional transcript. Antigravity quota reports do not match a switch trigger. The PTY cases for an unsent handoff and progress during admission passed on the same sources.",
-    "fingerprint": "6b17c08cae1f49ee9b3ae70621486235dcf21fbea1fd40a6cefa971a45d2dd1e"
+    "date": "2026-12-14",
+    "evidence": "At b54c833a, swap.rs rechecks replacement readiness, the original limit, progress, and transcript before switching in the same pane. Claude Code and Codex select up to 20 public turns. The bundle can carry screen output and the original transcript path. Managed Codex omits that path. An Antigravity quota report cannot trigger a switch.",
+    "fingerprint": "a035d96ebf3b18bc9fdae7d85592c4540bebd0dede0f389b9ba106c01b4bae6f"
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "On a1a0603 with the v0.7.28 host, state/archive.rs verifies ownership before closing a pane and can require a manual close in Rex. MainWindowKeys guards selection and typing. SessionArchive offers Stop on a working or launching session. A fresh Archive records a mark only after closure with an unchanged host and session. Unarchive clears the mark. SessionGridAppTests and CompanionArchiveTests passed, including an older host, changed connection, menu actions, and a closed session with a draft.",
-    "fingerprint": "c1d52fa7545bceb7fae599f4e042c524e83c4a3101ad55b7e5db1c2282e3f010"
+    "date": "2026-12-14",
+    "evidence": "The Mac handler on 544c09d requires a selected session for Command-Delete and leaves typing alone. Working sessions offer Stop. The host at b54c833a checks the session, unanswered requests, and pane ownership. Only Closed on the same binding records the mark. Unarchive clears it locally. The unchanged SessionGridAppTests and MainWindowKeysTests passed on 6ce11bef.",
+    "fingerprint": "a959cc880dcf19e7820d74b2ff821a7926dd504783084fd289eb8261bf159da1"
   },
   "session.prompts": {
     "assessment": "supported",
