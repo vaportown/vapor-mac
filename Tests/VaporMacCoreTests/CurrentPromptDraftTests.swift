@@ -198,6 +198,28 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    // spec[verify compose.draft.recover]
+    func testLastSubmissionIsHiddenOnlyWhileTheWholeDraftMatches() async throws {
+        let draft = CurrentPromptDraft()
+        let file = ComposerAttachment(id: "file", kind: .file, path: "/fixture/é")
+        draft.edit(text: "é")
+        draft.edit(attachments: [file])
+        draft.setDestination(host: "studio", project: "demo")
+        let original = draft.body
+        XCTAssertTrue(draft.consume(revision: draft.revision))
+        XCTAssertTrue(draft.replaceDocument(text: "é", attachments: [file]))
+        XCTAssertEqual(draft.previous(.submitted)?.body, original)
+        draft.setDestination(host: "studio", project: "demo")
+        XCTAssertNil(draft.previous(.submitted))
+        draft.edit(attachments: [ComposerAttachment(id: "file", kind: .file, path: "/fixture/e\u{301}")])
+        XCTAssertEqual(draft.previous(.submitted)?.body, original)
+        draft.edit(attachments: [file])
+        draft.edit(text: "e\u{301}")
+        let copy = try XCTUnwrap(draft.previous(.submitted))
+        XCTAssertTrue(draft.use(copy))
+        XCTAssertEqual(draft.body, original)
+    }
+
     func testHistoryRejectsAChangedPreviewEvenIfTheUnicodeLooksIdentical() async throws {
         let draft = CurrentPromptDraft()
         draft.edit(text: "é")

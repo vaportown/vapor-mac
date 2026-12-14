@@ -1008,3 +1008,158 @@ extension ModelPickerTests {
         XCTAssertEqual(unanswered.route, choice)
     }
 }
+
+#if DEBUG
+extension ModelPickerTests {
+    // spec[verify writing.send.reconcile] spec[verify ui.action.check-before-repeat]
+    func testMenuSendChecksOriginalLaunch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pending = folder.appendingPathComponent("pending.json")
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [ModelDispatchProtocol.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        ModelDispatchProtocol.reset(meta: 200, write: 500, metadata:
+            #"{"host":"studio","features":["dispatch-model-selection","local-dispatch-receipts-v1"]}"#)
+        let prompt = "Check the cafe\u{301} logs.\nExplain the first error."
+        let refusal = "Vapor couldn't verify available models on this host. Check Harnesses and retry."
+        let launched = TaskRecord(id: "original", prompt: prompt, title: "Check the café logs", provider: .codex,
+                                  cwd: "/tmp", project: "demo", rexSession: "demo", rexBlock: "pane", state: .launching,
+                                  headline: "", createdAtSecs: 1, updatedAtSecs: 1, hostId: "studio", tier: .frontier)
+        let success = try JSONEncoder().encode(DispatchResponse(task: launched))
+        var keys = [String]()
+        let store = PoolStore(session: session, environment: dispatchEnvironment, allowConnections: false,
+                              findBrowserExecutable: { nil }, connectionModeOverride: .local(.defaultLocal),
+                              locateRex: { SnapshotRenderer.rexCommand }, pendingDispatchesURL: pending,
+                              currentDraftURL: folder.appendingPathComponent("draft.json"),
+                              runModelCLI: { args, bytes, endpoint in
+            let saved = try XCTUnwrap(PendingDispatchFile.decode(Data(contentsOf: pending))?.first)
+            let key = try XCTUnwrap(saved.launchID)
+            XCTAssertEqual(saved.hostId, "studio")
+            XCTAssertNil(saved.provider)
+            XCTAssertEqual(saved.route, .init(choice: .astra))
+            XCTAssertEqual(endpoint, .defaultLocal)
+            XCTAssertEqual(bytes, Data(prompt.utf8))
+            XCTAssertEqual(args, ["dispatch", "--choice", "astra", "--prompt-stdin", "--json", "--host", "studio",
+                                  "--request-id", key] + (keys.count == 2 ? ["--check-receipt"] : []))
+            keys.append(key)
+            switch keys.count {
+            case 1: throw VaporClientError.httpError(statusCode: 422, message: refusal)
+            case 2: throw VaporClientError.requestTimedOut(.localDaemon)
+            default: return success
+            }
+        })
+        defer { store.flushPendingDispatches() }
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true), accounts: [
+            AccountRecord(id: "codex:work", label: "Work", provider: .codex, readiness: .ready)
+        ])
+        store.browserStatus = .running(version: LocalBrowserDiscovery.pinnedVersion, tabs: [], profiles: [])
+        store.sessionsLoaded = true
+        store.nowSecs = 1
+        var selected: String?
+        store.onOpenMainWindow = { _, id in selected = id }
+
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let menus = VaporOverlayCoordinator()
+        let panel = offscreen(SnapshotRenderer.makeRoot(store: store, overlayCoordinator: menus),
+                              size: CGSize(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight))
+        defer { panel.close() }
+        let menu = try XCTUnwrap(panel.contentView)
+        @MainActor func editor(in view: NSView) -> VaporComposerTextView? {
+            if let editor = view as? VaporComposerTextView { return editor }
+            for child in view.subviews {
+                if let editor = editor(in: child) { return editor }
+            }
+            return nil
+        }
+        @MainActor func press(_ id: String, _ text: String? = nil, inScroll: Bool = false) throws {
+            let button = try SnapshotRenderer.element(in: menu, id: id, text: text, inScroll: inScroll, enabled: true)
+            XCTAssertEqual(button.accessibilityPerformPress?(), true, id)
+        }
+        @MainActor func waitFor(_ done: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while !done(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertTrue(done())
+            menu.layoutSubtreeIfNeeded()
+        }
+
+        let field = try XCTUnwrap(editor(in: menu))
+        field.insertText(prompt, replacementRange: NSRange(location: 0, length: 0))
+        try press("vapor.dispatch.model", "Model, Auto")
+        for key: KeyEquivalent in [.downArrow, .rightArrow, .downArrow, .return] {
+            XCTAssertTrue(menus.handleHardwareKey(key))
+        }
+        XCTAssertEqual(store.modelPreference, .init(choice: .astra))
+        XCTAssertTrue(keys.isEmpty)
+        _ = try SnapshotRenderer.element(in: menu, id: "vapor.dispatch.model", text: "Model, Astra")
+        try press("vapor.dispatch.send", "Send prompt")
+        try await waitFor { store.notice?.message == refusal }
+        let refusedKey = try XCTUnwrap(keys.first)
+        XCTAssertTrue(store.visiblePendingDispatches.isEmpty)
+        XCTAssertEqual(Data(store.dispatchPrompt.utf8), Data(prompt.utf8))
+        XCTAssertEqual(Data(field.string.utf8), Data(prompt.utf8))
+        XCTAssertTrue(store.currentDraft.canRestoreSubmitted)
+        XCTAssertNil(store.currentDraft.previous(.submitted), "The menu already shows the refused prompt in the editor")
+        _ = try SnapshotRenderer.element(in: menu, text: refusal)
+        _ = try SnapshotRenderer.element(in: menu, id: "vapor.dispatch.model", text: "Model, Astra")
+        try await checkpoint("menu-model-refused", in: menu)
+        try press("vapor.notice.dismiss")
+
+        try press("vapor.dispatch.send", "Send prompt")
+        try await waitFor { store.visiblePendingDispatches.first?.failureCause == .timedOut }
+        await store.refreshTasksTask?.value
+        let row = try XCTUnwrap(store.visiblePendingDispatches.first)
+        let originalKey = try XCTUnwrap(row.launchID)
+        XCTAssertNotEqual(originalKey, refusedKey)
+        XCTAssertEqual(keys, [refusedKey, originalKey])
+        XCTAssertTrue(field.string.isEmpty && store.dispatchPrompt.isEmpty)
+        XCTAssertNil(store.lastDispatch)
+        _ = try SnapshotRenderer.element(in: menu, text: "Launch unconfirmed · choose Check launch", inScroll: true)
+        try await checkpoint("menu-launch-unconfirmed", in: menu)
+        try press("vapor.dispatch.pending.failed", row.title + ", Launch unconfirmed", inScroll: true)
+        XCTAssertEqual(selected, row.id)
+
+        let detail = offscreen(SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+            model.navigate(selecting: selected, store: store)
+        }, size: MainWindowMetrics.defaultSize)
+        defer { detail.close() }
+        let view = try XCTUnwrap(detail.contentView)
+        let check = try SnapshotRenderer.element(in: view, id: "vapor.dispatch.pending.detail.retry",
+                                                 text: "Check launch", inScroll: true, enabled: true)
+        try await checkpoint("menu-check-launch", in: view)
+        XCTAssertEqual(check.accessibilityPerformPress?(), true)
+        try await waitFor { store.state.tasks.count == 1 }
+        await store.refreshTasksTask?.value
+        XCTAssertEqual(keys, [refusedKey, originalKey, originalKey])
+        XCTAssertFalse(ModelDispatchProtocol.requests.contains { $0.method == "POST" })
+        XCTAssertTrue(store.visiblePendingDispatches.isEmpty)
+        XCTAssertEqual(store.state.tasks.map(\.hostIdentity), ["studio:original"])
+        XCTAssertEqual(store.lastDispatch?.session, "studio:original")
+        XCTAssertEqual(store.lastDispatch?.row, row.id)
+        _ = try SnapshotRenderer.element(in: menu, id: "vapor.task.original", inScroll: true)
+        try await checkpoint("menu-launch-found", in: menu)
+    }
+
+    private func offscreen<V: View>(_ view: V, size: CGSize) -> NSWindow {
+        let host = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: SnapshotRenderer.snapshotAppearance)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        return window
+    }
+
+    private func checkpoint(_ name: String, in view: NSView) async throws {
+        guard let folder = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"] else { return }
+        // Only the optional PNG waits for the list’s visual transition. The test waits on state and controls.
+        try await Task.sleep(for: .seconds(SessionListMotion.flashDuration))
+        view.displayIfNeeded()
+        let url = URL(fileURLWithPath: folder).appendingPathComponent(name + ".png")
+        try SnapshotRenderer.writePNG(view, to: url, size: view.bounds.size)
+    }
+}
+#endif
