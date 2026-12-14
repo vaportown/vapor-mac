@@ -84,11 +84,43 @@
       ],
       "review": "Use two independent libraries. Preview the file, verify that its contents omit the first item, and add it on the second device. Return one of two changes. Update the design and reopen the second library to verify its own item, favorite, and local name."
     },
+    "spec.pin": {
+      "statement": "Cumulus reads the Field panel rule for narrow screens from the local index and checks that index against the locked vapor-spec commit. The pre-push command runs the checker from that commit.",
+      "maxAgeDays": 365,
+      "sources": [
+        {
+          "path": ".spec/lock.json",
+          "pointer": "/commit",
+          "url": "https://github.com/vaportown/vapor-spec"
+        },
+        {
+          "path": ".spec/lock.json",
+          "pointer": "/sha256"
+        },
+        {
+          "path": ".spec/index.json",
+          "pointer": "/statements/field.panel.bottom-when-narrow/text"
+        },
+        {
+          "path": ".spec/index.json",
+          "pointer": "/statements/field.panel.bottom-when-narrow/applies"
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "range": {
+            "start": "- name: Check names and citations against the pinned spec",
+            "end": "- name: Check documentation against the Mac sources and journey runners"
+          },
+          "url": "https://github.com/vaportown/cumulus/releases"
+        }
+      ],
+      "review": "Run the guide commands with the CI release and a trusted clone containing the locked commit. Compare the displayed rule with that commit. In a disposable copy, change the index and its local digest together. Both checks must reject it. Restore the files and compare the rule probe with a date edit."
+    },
     "review.scope": {
       "statement": "The first Mac review command includes edits to tracked passages. CI requires evidence for every claim.",
       "sources": [
         {"path": "AGENTS.md", "line": "cumulus affected --since origin/main --selectors --json"},
-        {"path": ".github/workflows/ci.yml", "range": {"start": "- name: Install Cumulus", "end": "cumulus check --require-reviews --summary"}}
+        {"path": ".github/workflows/ci.yml", "range": {"start": "- name: Install Cumulus", "end": "cumulus check --require-reviews --summary"}, "url": "https://github.com/vaportown/cumulus/releases"}
       ],
       "targets": [
         {"path": "AGENTS.md", "quote": "Use [Cumulus]", "context": "line"},
@@ -162,6 +194,7 @@
     "journeys.replay": {
       "statement": "The Mac and iOS journey commands use the vlint map and write checkpoints to the directory vlint supplies.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/version", "equals": 1, "url": "https://github.com/vaportown/vlint/releases"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/run", "equals": ["bash", "scripts/replay-ios.sh"]},
         {"path": "Sources/VaporApp/SnapshotRenderer.swift", "line": "writtenPaths.append(contentsOf: try renderApps(to: dirURL, baseNow: baseNow))"},
@@ -217,7 +250,7 @@
       ],
       "terms": ["journey map", "vlint map", "vlint walk", "VLINT_WALK_DIR", "vlint/releases/download"],
       "maxAgeDays": 365,
-      "review": "Use the pinned vlint release to run map and map --summary. Compare the documented commands with the registered runners. Trace VLINT_WALK_DIR through each output command. Compare the compact composer and both iOS checkpoint lists with their output paths. Try an extra step, a missing action, and a note on a step. Leave visible and simulator replays on dedicated runners.",
+      "review": "Use the pinned vlint release to run map and map --summary. Verify that version 2 of the map fails. Compare the documented commands with the registered runners. Trace VLINT_WALK_DIR through each output command. Compare the compact composer and both iOS checkpoint lists with their output paths. Try an extra step, a missing action, and a note on a step. Leave visible and simulator replays on dedicated runners.",
       "targets": [
         {"path": "AGENTS.md", "quote": "The offscreen `cloud-host-and-auth-recovery`"},
         {"path": "AGENTS.md", "quote": "Replay the SwiftUI Home"},
