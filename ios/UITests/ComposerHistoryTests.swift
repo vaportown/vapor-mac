@@ -98,10 +98,14 @@ final class ComposerHistoryTests: XCTestCase {
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         let original = "One"
         let later = "Two"
-        editor.typeText(original)
-        editor.typeKey("a", modifierFlags: .command)
-        editor.typeText(later)
-        XCTAssertEqual(editor.value as? String, later)
+        func enter(_ text: String) {
+            editor.typeText(text)
+            let typed = expectation(for: NSPredicate(format: "value == %@", text), evaluatedWith: editor)
+            wait(for: [typed], timeout: 5)
+        }
+        enter(original)
+        editor.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        enter(later)
         app.buttons["Hide keyboard"].tap()
         app.buttons["Cancel"].tap()
         app.terminate()
