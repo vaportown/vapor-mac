@@ -18,7 +18,7 @@ struct TasksView: View {
     /// Rows moving between Needs you, Working and Ready fly to their new place.
     @Namespace private var rowSpace
 
-    /// spec[impl session.archive.still-notifies]
+    /// spec[impl session.archive.still-notifies+2]
     /// Archived sessions leave the list unless they are waiting on the person.
     private var visibleTasks: [TaskRecord] {
         store.state.filteredTasks.filter { !store.marks.isArchived($0) || $0.needsYou }

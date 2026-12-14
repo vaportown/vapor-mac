@@ -8,7 +8,7 @@ import VaporMacCore
 import VaporUI
 
 extension SnapshotRenderer {
-    // spec[verify app.native.local] spec[verify app.share.definition]
+    // spec[verify app.native.local+3] spec[verify app.share.definition]
     static func renderApps(to folder: URL, baseNow: UInt64) throws -> [String] {
         let journey = try AppsJourney()
         defer { try? journey.close() }

@@ -181,7 +181,7 @@ final class SpacesFlowTests: XCTestCase {
         XCTAssertTrue(writes.isEmpty)
     }
 
-    // spec[verify shared-space.separate]
+    // spec[verify shared-space.separate+2]
     func testExplicitEntryReturnsToPersonalAppsWhenSignedOut() throws {
         _ = NSApplication.shared
         VaporFonts.register()

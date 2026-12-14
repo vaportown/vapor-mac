@@ -83,7 +83,7 @@ public actor NativeAppsClient: NativeAppsServing {
         #endif
     }
 
-    // spec[impl app.native.local]
+    // spec[impl app.native.local+3]
     public func perform(_ command: NativeAppsCommand, revision: UInt64?) throws -> NativeAppsSnapshot {
         #if canImport(VaporCoreBindings)
         let data = try JSONEncoder().encode(Request(revision: revision, command: command))

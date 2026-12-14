@@ -175,7 +175,7 @@ public struct NativeAppsSnapshot: Decodable, Equatable, Sendable {
     public func app(_ id: String?) -> NativeApp? { apps.first { $0.id == id } }
 }
 
-// spec[impl app.native.local]
+// spec[impl app.native.local+3]
 public enum NativeAppsCommand: Encodable, Equatable, Sendable {
     public typealias Change = NativeAppDesign.Change
     case list

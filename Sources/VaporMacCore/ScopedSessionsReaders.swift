@@ -9,7 +9,7 @@ import Darwin
 import VaporCoreBindings
 #endif
 
-/// spec[impl ui.query.one-socket]
+/// spec[ref ui.query.one-socket+2]
 /// One mount owns one reader. Stopping it wakes a pending nextMessage().
 public protocol ScopedSessionsReading: AnyObject, Sendable {
     func nextMessage() async -> String?

@@ -7,15 +7,15 @@
   },
   "apps.local": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "On a1a0603 with the v0.7.28 SDK, AppsJourneyTests created an app and an item in a compact window and resumed a draft without overwriting a newer title. NativeAppsTests rejected unattended and session contexts. On iPhone the library opened before sign-in and grouped two books by tag without a host or a network request. The iPad preview also covered unpaired navigation.",
-    "fingerprint": "c378d62b1749e988bf73f77eff35312655158439ec9c125e592e47fd7afc7389"
+    "date": "2026-12-14",
+    "evidence": "With the v0.7.28 SDK and vapor-spec@bafa013e0568 (app.native.local+3), AppsJourneyTests, NativeAppsFlowTests, and NativeAppsTests passed in check-apple.sh: creating an app or opening a reviewed design starts an empty on-device app, saves items and tag grouping without sign-in or a host, and rejects unattended and session environments.",
+    "fingerprint": "867137f931492ebb3552e4f189e89d0c705d6e5b079307e31a90e3a0d591cbce"
   },
   "apps.spaces": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "NativeAppsPage opens Spaces explicitly. SpaceReview and SpaceCommand bind each post to a member list and revision. SpacesView hides the previous screen until SpacesModel verifies the same membership, retaining the exact request after an unavailable connection or rate limit. SpaceServiceTests and SpacesFlowTests cover signed designs, compact review, final departure, lost responses, retry bytes, explicit discard, and private layouts.",
-    "fingerprint": "152f34c09e805d68efc1740044ad4dfe7bda197aa132fd3f9187ea504867d4a4"
+    "evidence": "At vapor-spec@bafa013e0568 (shared-space.separate+2), NativeAppsPage opens Spaces explicitly while keeping personal apps separate. SpaceReview and SpaceCommand bind each post to a member list and revision, and SpaceServiceTests and SpacesFlowTests passed in check-apple.sh covering signed designs, compact review, final departure, lost responses, retry bytes, explicit discard, and private layouts.",
+    "fingerprint": "5a2e8387d7c3f7cd4acd10b3fdade345d3154d171f233d505811538d6fd51b5e"
   },
   "browser.bundle": {
     "assessment": "supported",
@@ -116,7 +116,7 @@
   "spec.pin": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "Cumulus 0.13.0 showed the Field panel rule from dd70bb0 in a clone at 96dcc8c. After an index edit and a matching local digest change, only the local check passed. Both --verify-pin and the historical checker rejected the copy and passed after restoration. A missing commit returned 2. The rule probe reached only spec.pin. Date and line edits reached no claims.",
-    "fingerprint": "95fed34b164375ac7fb830747301ef71d66af7f973d1698a15331e2898f9ba53"
+    "evidence": "Cumulus 0.15.0 showed field.panel.bottom-when-narrow from vapor-spec@bafa013e0568, and both cumulus spec check --verify-pin ../vapor-spec --diff-base origin/main and tool/ci-check.sh passed. Probing field.panel.bottom-when-narrow in .spec/index.json reopened only spec.pin, while probing /date in .spec/lock.json affected no claims.",
+    "fingerprint": "89fc4c762343357d72eb95839c8641a0dba938bfae13ee2757e61e2d76683e16"
   }
 }

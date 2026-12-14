@@ -651,7 +651,7 @@ final class ScopedFuelTests: XCTestCase {
         XCTAssertNil(match("More points", host))
     }
 
-    // spec[verify ui.selection.exact-source]
+    // spec[ref ui.selection.exact-source+2]
     func testDisclosureNeedsLocalSupportBeforeAskingForAProjectOrSession() async throws {
         let access = ScopedFuelDisclosure { _, _, _ in
             XCTFail("Opening the form must not send a point or contact a session")
@@ -703,7 +703,7 @@ final class ScopedFuelTests: XCTestCase {
         }
     }
 
-    // spec[verify ui.selection.exact-source]
+    // spec[ref ui.selection.exact-source+2]
     func testCancellingTheHostCheckKeepsALateReplyOutOfTheNextReview() async throws {
         let check = SupportCheck()
         defer { check.finishFirst() }

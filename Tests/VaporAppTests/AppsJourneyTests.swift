@@ -25,7 +25,7 @@ final class AppsJourneyTests: XCTestCase {
         XCTAssertFalse(accepts(316, 90, 8, .rightToLeft))
     }
 
-    // spec[verify app.native.local]
+    // spec[verify app.native.local+3]
     func testComparisonLetsThePersonResumeADraftWithoutSavingIt() async throws {
         _ = NSApplication.shared
         VaporFonts.register()
@@ -63,7 +63,7 @@ final class AppsJourneyTests: XCTestCase {
         XCTAssertEqual(model.item?.values.title, "Saved book")
     }
 
-    // spec[verify app.native.local]
+    // spec[verify app.native.local+3]
     func testANameAndTitleAreEnoughAtCompactWidth() throws {
         _ = NSApplication.shared
         VaporFonts.register()
@@ -99,7 +99,7 @@ final class AppsJourneyTests: XCTestCase {
         }
     }
 
-    // spec[verify app.native.local] spec[verify app.share.definition]
+    // spec[verify app.native.local+3] spec[verify app.share.definition]
     func testOpenEditAndReviewWithoutExporting() throws {
         _ = NSApplication.shared
         VaporFonts.register()

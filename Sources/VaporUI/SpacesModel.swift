@@ -24,7 +24,7 @@ struct SpacePreferences: Codable {
     var favorites: Set<String> = []
 }
 
-// spec[impl shared-space.separate]
+// spec[impl shared-space.separate+2]
 @MainActor @Observable
 final class SpacesModel {
     enum Page: Equatable {

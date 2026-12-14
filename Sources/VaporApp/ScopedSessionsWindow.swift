@@ -149,7 +149,7 @@ struct ScopedSessionsWindowContent: View {
 
     // Opening a form cannot authorize a later write. Check the same Mac again
     // before each CLI operation, including recovery through the saved receipt.
-    // spec[impl ui.selection.exact-source]
+    // spec[ref ui.selection.exact-source+2]
     static func modelAvailability(
         on host: String,
         requirePerson: @MainActor () throws -> Void = { try CloudHostLinker.requirePerson() },

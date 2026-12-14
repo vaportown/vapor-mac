@@ -39,7 +39,7 @@ public final class AppsJourney {
         try FileManager.default.removeItem(at: folder)
     }
 
-    // spec[verify app.native.local]
+    // spec[verify app.native.local+3]
     public func populate() async {
         guard matches(.empty) else { return }
         await model.apply(.create(name: "Reading list"))
