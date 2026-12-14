@@ -20,53 +20,11 @@ struct SpacesView: View {
     var body: some View {
         GeometryReader { size in
             let margin: VaporPageMargin = size.size.width < 420 ? .compact : .regular
-            VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    Button(action: back) {
-                        VaporGlyphIcon(glyph: .chevronLeft, size: 14)
-                            .frame(width: 44, height: 44).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Back")
-                    .accessibilityIdentifier("vapor.spaces.back")
-                    Text(verbatim: title).font(VaporFont.bold(16)).lineLimit(2)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
-                    if model.busy {
-                        caption("Working…")
-                    } else if model.canRefresh {
-                        Button { Task { await model.refresh() } } label: {
-                            VaporGlyphIcon(glyph: .refresh, size: 14)
-                                .frame(width: 44, height: 44).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain).accessibilityLabel("Refresh Spaces")
-                    }
-                }
-                .frame(minHeight: 50).vaporPageMargin(margin)
-                VaporHairline(subtle: true)
-                VaporSmoothScrollView(scrollToTopTrigger: model.scroll) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if let message = model.message {
-                            Text(verbatim: message).foregroundStyle(VaporTheme.err)
-                                .accessibilityIdentifier("vapor.spaces.message")
-                        }
-                        content
-                    }
-                    .frame(maxWidth: 620, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                    .vaporPageMargin(margin)
-                    .padding(.vertical, 18)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if model.suspended {
+                accessCheck.vaporPageMargin(margin)
+            } else {
+                workspace(margin, width: size.size.width)
             }
-            .disabled(model.busy || model.suspended)
-            .overlay {
-                if model.suspended { VaporTheme.panelBg.ignoresSafeArea() }
-            }
-            #if os(iOS)
-            .vaporBackSwipe(width: size.size.width, perform: back)
-            .accessibilityAction(.escape, back)
-            #endif
         }
         .background(VaporTheme.panelBg)
         .foregroundStyle(VaporTheme.ink)
@@ -82,11 +40,81 @@ struct SpacesView: View {
         .onChange(of: scenePhase) {
             if scenePhase == .background { model.suspend() }
         }
-        .onChange(of: scenePhase == .active && model.suspended && !model.busy) {
-            if scenePhase == .active { Task { await model.resume() } }
+        .onChange(of: scenePhase == .active && model.shouldCheckAccess) { _, check in
+            if check { Task { await model.resume() } }
         }
         .onChange(of: model.scroll) { copied = nil }
         .onDisappear { model.close() }
+    }
+
+    private var accessCheck: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let notice = model.accessNotice {
+                heading("Spaces")
+                caption(notice)
+                if model.uncertain != nil {
+                    caption("Your change may have gone through. Leaving discards the retry. Check the space before sending again.")
+                }
+                action("Check access again", .inverted) { Task { await model.resume() } }
+                    .accessibilityIdentifier("vapor.spaces.checkAccess")
+                action(model.uncertain == nil ? "Close Spaces" : "Leave without retrying") {
+                    model.close()
+                    close()
+                }
+                .accessibilityIdentifier("vapor.spaces.discard")
+            } else {
+                caption("Checking access…")
+            }
+        }
+        .frame(maxWidth: 620, maxHeight: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
+    }
+
+    private func workspace(_ margin: VaporPageMargin, width: CGFloat) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Button(action: back) {
+                    VaporGlyphIcon(glyph: .chevronLeft, size: 14)
+                        .frame(width: 44, height: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
+                .accessibilityIdentifier("vapor.spaces.back")
+                Text(verbatim: title).font(VaporFont.bold(16)).lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                if model.busy {
+                    caption("Working…")
+                } else if model.canRefresh {
+                    Button { Task { await model.refresh() } } label: {
+                        VaporGlyphIcon(glyph: .refresh, size: 14)
+                            .frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Refresh Spaces")
+                }
+            }
+            .frame(minHeight: 50).vaporPageMargin(margin)
+            VaporHairline(subtle: true)
+            VaporSmoothScrollView(scrollToTopTrigger: model.scroll) {
+                VStack(alignment: .leading, spacing: 16) {
+                    if let message = model.message {
+                        Text(verbatim: message).foregroundStyle(VaporTheme.err)
+                            .accessibilityIdentifier("vapor.spaces.message")
+                    }
+                    content
+                }
+                .frame(maxWidth: 620, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .vaporPageMargin(margin)
+                .padding(.vertical, 18)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .disabled(model.busy)
+        #if os(iOS)
+        .vaporBackSwipe(width: width, perform: back)
+        .accessibilityAction(.escape, back)
+        #endif
     }
 
     private var title: String {

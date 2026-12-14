@@ -230,6 +230,154 @@ final class SpacesFlowTests: XCTestCase {
     }
     #endif
 
+    // spec[verify shared-space.access] spec[verify shared-space.post.preview]
+    func testLostReceiptSurvivesTransientAccessChecksWithoutAutomaticWrites() async throws {
+        let service = ScriptedSpaces([index, detail(), .failure(.retry), .failure(.retry), .failure(.limit),
+                                      detail(), receipt, detail()])
+        let model = SpacesModel(account: account, service: service)
+        let apps = NativeAppsModel()
+        await model.open()
+        await model.open(space: space)
+        model.show(.compose)
+        model.draft.title = "One review"
+        model.prepare(.add(model.draft))
+        let command = try XCTUnwrap(model.review)
+        let bytes = try command.bytes()
+        await model.confirm(apps: apps)
+        model.suspend()
+        XCTAssertTrue(model.shouldCheckAccess)
+        for _ in 0..<2 {
+            await model.resume()
+            XCTAssertTrue(model.suspended)
+            XCTAssertFalse(model.shouldCheckAccess, "A failed check needs an explicit retry.")
+            XCTAssertNotNil(model.accessNotice)
+            XCTAssertEqual(model.uncertain, bytes)
+            XCTAssertEqual(model.review?.requestId, command.requestId)
+            await model.confirm(apps: apps)
+            await model.refresh()
+            model.dismissReview()
+        }
+        await model.resume()
+        XCTAssertFalse(model.suspended)
+        XCTAssertNil(model.accessNotice)
+        XCTAssertEqual(model.uncertain, bytes)
+        let writes = await service.writes
+        XCTAssertEqual(writes, [bytes])
+        await model.confirm(apps: apps)
+        let reconciled = await service.writes
+        XCTAssertEqual(reconciled, [bytes, bytes])
+        XCTAssertNil(model.review)
+        XCTAssertNil(model.uncertain)
+    }
+
+    // spec[verify shared-space.membership]
+    func testFailedForegroundReadNeverReplaysAfterAccessChangesOrDiscard() async {
+        for next in [detail(generation: post), .failure(.unavailable), .failure(.signIn), .failure(.retry)] {
+            let service = ScriptedSpaces([index, detail(), .failure(.retry), .failure(.limit), next])
+            let model = SpacesModel(account: account, service: service)
+            await model.open()
+            await model.open(space: space)
+            model.prepare(.archive)
+            await model.confirm(apps: NativeAppsModel())
+            model.suspend()
+            await model.resume()
+            XCTAssertNotNil(model.uncertain)
+            await model.resume()
+            if case .failure(.retry) = next {
+                XCTAssertTrue(model.suspended)
+                model.close()
+            }
+            XCTAssertNil(model.uncertain)
+            XCTAssertNil(model.review)
+            XCTAssertNil(model.detail)
+            XCTAssertNil(model.accessNotice)
+            let writes = await service.writes
+            XCTAssertEqual(writes.count, 1)
+        }
+    }
+
+    func testStaleEditSurvivesOfflineRecheck() async throws {
+        let service = ScriptedSpaces([index, detail(), .failure(.stale), .failure(.retry), detail(revision: 2)])
+        let model = SpacesModel(account: account, service: service)
+        await model.open()
+        await model.open(space: space)
+        model.show(.edit(post))
+        model.draft.title = "One more edit"
+        model.prepare(.edit(try XCTUnwrap(model.detail?.items.first), model.draft))
+        await model.confirm(apps: NativeAppsModel())
+        XCTAssertTrue(model.suspended)
+        XCTAssertNil(model.uncertain)
+        await model.resume()
+        XCTAssertFalse(model.suspended)
+        XCTAssertEqual(model.page, .edit(post))
+        XCTAssertEqual(model.draft.title, "One more edit")
+        XCTAssertEqual(model.changedItem?.revision, 2)
+        XCTAssertNil(model.review)
+    }
+
+    // spec[verify shared-space.reader]
+    func testBlankTagAndLiteralNoTagStaySeparate() throws {
+        let json = try detail().get()
+        let source = String(decoding: json, as: UTF8.self)
+            .replacingOccurrences(of: #""items":["#, with: """
+            "items":[{"id":"b","author":"a","authorLabel":"Kim","revision":1,
+                      "title":"Another","note":"","url":"","date":"","tag":"No tag"},
+            """)
+        let result = try JSONDecoder().decode(SpaceDetail.self, from: Data(source.utf8))
+        let design = try JSONDecoder().decode(NativeAppDesign.self, from: Data("""
+        {"format":"design","id":"list","version":1,"name":"Books","itemLabel":"Book",
+         "query":"all","layout":"tag","fields":["tag"]}
+        """.utf8))
+        let model = SpacesModel(account: nil)
+        let groups = model.groups(result, design: design)
+        XCTAssertEqual(groups.map(\.key), ["", "No tag"])
+        XCTAssertEqual(groups.flatMap(\.value).map(\.id), [post, "b"])
+    }
+
+    #if DEBUG
+    func testSuspendedReaderOffersOnlyAnAccessCheckOrDiscard() async throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let service = ScriptedSpaces([index, detail(), .failure(.retry), .failure(.limit)])
+        let model = SpacesModel(account: account, service: service)
+        await model.open()
+        await model.open(space: space)
+        model.prepare(.archive)
+        await model.confirm(apps: NativeAppsModel())
+        model.suspend()
+        await model.resume()
+        let page = SpacesView(model: model, apps: NativeAppsModel(), close: {})
+            .environment(\.accessibilityEnabled, true)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try SnapshotRenderer.renderPNG(view: page, to: url, size: CGSize(width: 320, height: 540)) { host in
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.spaces.checkAccess", enabled: true)
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.spaces.discard", enabled: true)
+        }
+        let calls = await service.requests
+        XCTAssertEqual(calls.count, 4)
+    }
+
+    func testSearchRemainsEditableAfterListShrinks() async throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let service = ScriptedSpaces([index, detail(), detail()])
+        let model = SpacesModel(account: account, service: service)
+        await model.open()
+        await model.open(space: space)
+        model.search = "something else"
+        await model.refresh()
+        let page = SpacesView(model: model, apps: NativeAppsModel(), close: {})
+            .environment(\.accessibilityEnabled, true)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try SnapshotRenderer.renderPNG(view: page, to: url, size: CGSize(width: 320, height: 540)) { host in
+            _ = try SnapshotRenderer.element(in: host, text: "Search", inScroll: true)
+            _ = try SnapshotRenderer.element(in: host, text: "No matching items.", inScroll: true)
+        }
+    }
+    #endif
+
     // spec[verify shared-space.post.preview]
     func testReviewFreezesSelectedFieldsAndRetryBytes() async throws {
         let service = ScriptedSpaces([index, detail(), .failure(.retry), .failure(.limit), receipt, detail()])

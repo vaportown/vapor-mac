@@ -37,7 +37,9 @@ final class SpacesModel {
     private let preferences: UserDefaults
     private var visit = UUID()
     private var background: UUID?
+    private(set) var accessNotice: String?
     var suspended: Bool { background != nil }
+    var shouldCheckAccess: Bool { suspended && !busy && accessNotice == nil }
     private(set) var index: SpacesIndex?
     private(set) var detail: SpaceDetail?
     private(set) var page = Page.home
@@ -118,6 +120,7 @@ final class SpacesModel {
     func close() {
         visit = UUID()
         background = nil
+        accessNotice = nil
         busy = false
         index = nil
         detail = nil
@@ -146,10 +149,12 @@ final class SpacesModel {
         return try JSONDecoder().decode(T.self, from: data)
     }
 
-    private func load(_ id: UUID, space: String?, item: String? = nil, keepPage: Bool = false) async {
+    private func load(_ id: UUID, space: String?, item: String? = nil, keepPage: Bool = false,
+                      checking: UUID? = nil, recoveringEdit: Bool = false) async {
         do {
             if let space, let code = index?.code {
                 let result: SpaceDetail = try await request(id, .detail(id: space, code: code))
+                guard checking == nil || checking == background else { return }
                 guard result.id == space, SpaceAddress.isID(result.generation),
                       result.members.contains(where: { $0.id == result.me }),
                       item == nil || result.items.contains(where: { $0.id == item }) else {
@@ -167,6 +172,7 @@ final class SpacesModel {
                 }
             } else {
                 let result: SpacesIndex = try await request(id, .index)
+                guard checking == nil || checking == background else { return }
                 guard SpaceAddress.isCode(result.code) else { throw SpaceFailure.unavailable }
                 index = result
                 detail = nil
@@ -175,9 +181,23 @@ final class SpacesModel {
             }
             message = nil
         } catch {
-            guard current(id) else { return }
+            guard current(id), checking == nil || checking == background else { return }
+            let failure = error as? SpaceFailure
+            if checking != nil || recoveringEdit {
+                // Network errors and rate limits say nothing about membership or
+                // an earlier write. Keep the review behind a manual access check.
+                switch failure {
+                case .retry, .limit, .stale, nil:
+                    if !suspended { suspend() }
+                    accessNotice = failure == .limit
+                        ? "Wait a minute before checking your access again."
+                        : "Could not check your access. Check your connection and try again."
+                    return
+                case .unavailable, .signIn, .invalid: break
+                }
+            }
             close()
-            switch error as? SpaceFailure {
+            switch failure {
             case .signIn: message = "Sign in to Vapor to open Spaces."
             case .unavailable: message = "That space or item is unavailable."
             case .limit: message = "Wait a minute before refreshing Spaces."
@@ -187,7 +207,7 @@ final class SpacesModel {
     }
 
     func open(space: String? = nil, item: String? = nil, keepPage: Bool = false) async {
-        guard !busy, review == nil, installation == nil, current(visit) else { return }
+        guard !busy, !suspended, review == nil, installation == nil, current(visit) else { return }
         busy = true
         let id = visit
         await load(id, space: space, item: item, keepPage: keepPage)
@@ -207,18 +227,19 @@ final class SpacesModel {
     func resume() async {
         guard !busy, let background, current(visit) else { return }
         busy = true
+        accessNotice = nil
         let id = visit
         defer {
             if visit == id {
                 busy = false
-                if self.background == background { self.background = nil }
+                if self.background == background, accessNotice == nil { self.background = nil }
             }
         }
         let previous = detail
         let reader = index?.code
-        await load(id, space: previous?.id, keepPage: true)
-        guard current(id) else { return }
-        guard reader == index?.code, previous?.generation == detail?.generation else {
+        await load(id, space: previous?.id, keepPage: true, checking: background)
+        guard current(id), self.background == background, accessNotice == nil else { return }
+        guard reader == index?.code, previous?.generation == detail?.generation, previous?.me == detail?.me else {
             close()
             message = "Your access changed. Refresh Spaces to continue."
             return
@@ -343,8 +364,12 @@ final class SpacesModel {
             case .stale:
                 uncertain = nil
                 review = nil
-                await load(id, space: detail?.id)
-                guard current(id), let detail, !detail.archived,
+                let editing = switch command.change {
+                case .add, .edit: true
+                default: false
+                }
+                await load(id, space: detail?.id, recoveringEdit: editing)
+                guard current(id), accessNotice == nil, let detail, !detail.archived,
                       detail.generation == command.detail?.generation else { return }
                 switch command.change {
                 case .add(let values): navigate(.compose); draft = values
@@ -432,6 +457,6 @@ extension SpacesModel {
         guard !sorted.isEmpty else { return [] }
         guard let field = design?.layout.group else { return [("", sorted)] }
         let byField = Dictionary(grouping: sorted) { $0.value(field) }
-        return byField.keys.sorted().map { ($0.isEmpty ? "No \(field.rawValue)" : $0, byField[$0] ?? []) }
+        return byField.keys.sorted().map { ($0, byField[$0] ?? []) }
     }
 }

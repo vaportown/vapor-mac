@@ -14,8 +14,8 @@
   "apps.spaces": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "NativeAppsPage enters Spaces explicitly. SpacesView and SpaceItems show the recipient, editor, and private view. SpaceReview and SpaceCommand bind one reviewed post to its members and revision and distinguish permanent deletion on final departure. SpaceServiceTests and SpacesFlowTests cover a compact review, signed offers, revalidation after switching apps, credential changes, and identical bytes after a lost response and rate limiting.",
-    "fingerprint": "6852ff07fdfbea58ca80503425f9bb50ba33c11f2d59bbd7e3c6212503b49c33"
+    "evidence": "NativeAppsPage opens Spaces explicitly. SpaceReview and SpaceCommand bind each post to a member list and revision. SpacesView hides the previous screen until SpacesModel verifies the same membership, retaining the exact request after an unavailable connection or rate limit. SpaceServiceTests and SpacesFlowTests cover signed designs, compact review, final departure, lost responses, retry bytes, explicit discard, and private layouts.",
+    "fingerprint": "152f34c09e805d68efc1740044ad4dfe7bda197aa132fd3f9187ea504867d4a4"
   },
   "browser.bundle": {
     "assessment": "supported",

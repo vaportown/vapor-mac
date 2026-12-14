@@ -17,14 +17,18 @@ extension SpacesView {
         }
         if space.archived { caption("This space is archived. Members can read it.") }
         if let design { caption("Your view · \(design.name)") }
+        if space.items.count > 5 || !model.search.isEmpty {
+            field("Search", $model.search, "Find an item")
+        }
         if space.items.isEmpty {
             caption("No items yet.")
         } else {
-            if space.items.count > 5 { field("Search", $model.search, "Find an item") }
             let groups = model.groups(space, design: design)
             if groups.isEmpty { caption("No matching items.") }
             ForEach(groups, id: \.key) { group in
-                if !group.key.isEmpty { heading(group.key) }
+                if let field = design?.layout.group {
+                    heading(group.key.isEmpty ? "No \(field.rawValue)" : group.key)
+                }
                 ForEach(group.value) { item in
                     itemRow(item, design: design)
                     if design?.layout != .cards { VaporHairline(subtle: true) }
