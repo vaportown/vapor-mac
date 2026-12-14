@@ -35,6 +35,11 @@ final class IOSPoolStore {
         }
     }
     var cachedSessionsAt: UInt64?
+    // A socket or one changed row cannot confirm the other rows left from an earlier connection.
+    private(set) var hasSessionList = false
+    var sessionActivity: CompanionSessionActivity {
+        CompanionSessionActivity(state, hasSessionList: hasSessionList)
+    }
     @ObservationIgnored private var sessionSaves = CompanionSessionSaves()
     private var liveHostsReceived = false
     private var liveProjectsReceived = false
@@ -213,6 +218,7 @@ final class IOSPoolStore {
         self.recorder = FlightRecorder()
         self.cloudToken = nil
         IOSPreview.configure(self, scenario: scenario)
+        hasSessionList = state.hasCurrentHosts
         if scenario == .sessionRowActions, let id = IOSPreviewScenario.draftTestID {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(id.uuidString, isDirectory: true)
             currentDraft = CurrentPromptDraft(paired: client.mode, root: root)
@@ -308,6 +314,7 @@ final class IOSPoolStore {
         wsLoopTask = nil
         activeConnection = nil
         feed = SurfaceFeed()
+        hasSessionList = false
         foregroundFeedback = ForegroundSessionHaptics()
         PoolReducer.markDisconnected(state: &state)
     }
@@ -362,6 +369,7 @@ final class IOSPoolStore {
         if !isPreview { PairedDeviceCache(mode: client.mode)?.clear() }
         cachedSessionsAt = nil
         sessionSaves = CompanionSessionSaves()
+        hasSessionList = false
         liveHostsReceived = false
         liveProjectsReceived = false
     }
@@ -771,6 +779,7 @@ final class IOSPoolStore {
             let connection = try SurfaceConnection(mode: client.mode)
             activeConnection = connection
             feed = SurfaceFeed()
+            hasSessionList = false
             sessionSaves.resetConnection()
             wsLoopTask = Task { [weak self] in
                 while !Task.isCancelled {
@@ -799,9 +808,17 @@ final class IOSPoolStore {
         if update.confirmedHosts { liveHostsReceived = true }
         if update.confirmedCatalog, case .projects = frame.change { liveProjectsReceived = true }
         if update.confirmedTasks { VaporAppCoreBridge.shared.discardSessionProjections() }
-        if update.needsBaseline { activeConnection?.refresh() }
+        switch frame.change {
+        case .connecting, .connected, .reconnecting, .stopped: hasSessionList = false
+        default: break
+        }
+        if update.needsBaseline {
+            hasSessionList = false
+            activeConnection?.refresh()
+        }
         if let error = update.accessError, handleReadAccessError(error, relayConnection: true) { return }
         if let confirmedAt = sessionSaves.confirmedAt(for: frame.change, update: update, now: nowSecs) {
+            hasSessionList = true
             saveSessions(confirmedAt: confirmedAt)
         }
         if foregroundFeedback.receive(update, state: state,

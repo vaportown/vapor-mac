@@ -1,0 +1,153 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import SwiftUI
+import VaporMacCore
+import VaporUI
+
+extension TaskRecord {
+    var acceptsSessionInput: Bool { attention == nil && (state == .idle || state == .working) }
+}
+
+/// This field only continues the conversation shown above it. It never uses
+/// the new-session composer, including when the host cannot confirm delivery.
+struct SessionInputControl: View {
+    @Bindable var editor: SessionInput
+    let accepting: Bool
+    let visible: Bool
+    let state: TaskState
+    let current: @MainActor () -> Bool
+    @State private var refresh = 0
+
+    private struct Read: Equatable {
+        let state: TaskState?
+        let refresh: Int
+    }
+
+    var body: some View {
+        let active = visible && accepting
+        let turn = visible ? editor.followUp(in: state) : nil
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(editor.items) { item in
+                receipt(item)
+            }
+            if let error = editor.receiptError {
+                Text(error)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if active {
+                composer
+            }
+        }
+        .font(VaporFont.regular(11))
+        .foregroundStyle(VaporTheme.inkMuted)
+        .buttonStyle(VaporActionButtonStyle(compact: true))
+        .privacySensitive()
+        .task(id: Read(state: active ? state : nil, refresh: refresh)) {
+            guard active else { return }
+            await editor.read(while: current)
+        }
+        .task(id: turn) {
+            if let turn { await editor.follow(turn, while: current) }
+        }
+    }
+
+    private var composer: some View {
+        let request = editor.intent
+        let queue = editor.timing == .queue
+        let title = queue ? "Queue" : "Reply"
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                TextField(queue ? "For the next turn" : "Reply to this session", text: $editor.draft)
+                    .textFieldStyle(.plain)
+                    .font(VaporFont.regular(12))
+                    .foregroundStyle(VaporTheme.ink)
+                    .padding(.horizontal, 8)
+                    .frame(minWidth: 68, minHeight: 28)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(VaporTheme.fieldBg))
+                    .accessibilityIdentifier("vapor.session.input.text")
+                    .accessibilityLabel("Reply to this session")
+                    .onSubmit { submit(request) }
+                if editor.timing != nil {
+                    Button(title) { submit(request) }
+                        .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
+                        .fixedSize()
+                        .disabled(request == nil)
+                        .accessibilityIdentifier("vapor.session.input.send")
+                } else if editor.loading {
+                    Text("Checking…")
+                } else {
+                    Button("Check session") { refresh += 1 }
+                        .fixedSize()
+                        .accessibilityIdentifier("vapor.session.input.retry")
+                }
+            }
+            if !editor.draft.isEmpty && !SessionInput.valid(editor.draft) {
+                Text("Use one line of up to 500 bytes. Remove outer spaces, commands, @, and hidden characters.")
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if editor.timing == nil && !editor.loading {
+                Text("No prompt confirmed. Check the session or continue in its terminal.")
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if request == nil && !editor.draft.isEmpty && editor.sending == nil {
+                Text("Check the pending replies before sending another.")
+            } else if queue {
+                Text("Waits up to 1 hour for an empty prompt.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func submit(_ request: SessionInput.Intent?) {
+        guard let request, current() else { return }
+        Task { await editor.send(request, while: current) }
+    }
+
+    private func receipt(_ item: SessionInput.Item) -> some View {
+        let sending = editor.sending == item.id
+        let operation = editor.operation(item)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(sending ? "Sending…" : item.phase.label)
+                    .foregroundStyle(VaporTheme.ink)
+                    .accessibilityIdentifier("vapor.session.input.status")
+                if item.unsettled {
+                    Button("Check status") { Task { await editor.check(item, while: current) } }
+                        .disabled(operation != nil)
+                        .accessibilityIdentifier("vapor.session.input.check")
+                    if item.phase == .queued {
+                        Button("Cancel") { Task { await editor.check(item, cancel: true, while: current) } }
+                            .disabled(operation == .cancel)
+                            .accessibilityIdentifier("vapor.session.input.cancel")
+                    }
+                }
+                if item.phase != .queued {
+                    Button("Dismiss") { editor.dismiss(item) }.disabled(operation != nil)
+                }
+            }
+            if item.text.isEmpty && item.unsettled {
+                Text(item.phase == .queued ? "Reply from a previous visit."
+                     : "Check status to see if you can cancel this earlier reply.")
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if !item.text.isEmpty && item.phase != .submitted {
+                Text(verbatim: item.text).lineLimit(2).textSelection(.enabled)
+            }
+            if !sending && !item.text.isEmpty && item.phase == .unknown {
+                Text("Check the terminal before sending this again.")
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
+
+private extension SessionInput.Phase {
+    var label: String {
+        switch self {
+        case .queued: "Queued"
+        case .unknown: "Unconfirmed"
+        case .submitted: "Submitted"
+        case .refused: "Refused"
+        case .cancelled: "Cancelled"
+        case .expired: "Expired"
+        }
+    }
+}

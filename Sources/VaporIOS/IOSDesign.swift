@@ -405,7 +405,7 @@ struct IOSListPlaceholder: View {
                 if let openArchive { Button("Archived sessions", action: openArchive).buttonStyle(.ios(.secondary)) }
             }
         case .emptySessions:
-            VaporStatusCard(title: "No sessions yet", message: "Send a prompt to your Mac. Follow its progress and reply here.") {
+            VaporStatusCard(title: "No sessions yet", message: "Send a prompt to your Mac. Open the session here to follow its progress.") {
                 if let startSession { Button("New session", action: startSession).buttonStyle(.ios(.primary)) }
             }
         case .emptyPool:

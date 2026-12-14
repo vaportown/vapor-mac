@@ -10,6 +10,8 @@ import VaporUI
 /// and the handle is an AppKit view over it: no split view, so the panes keep their own
 /// title strips and the window drags by them as before.
 struct PaneDivider: View {
+    static let thickness: CGFloat = 0.5
+
     /// The grid column's width as drawn.
     let width: CGFloat
     /// The person set the width, so the line says a double click resets it.
@@ -30,7 +32,7 @@ struct PaneDivider: View {
     var body: some View {
         Rectangle()
             .fill(VaporTheme.rule)
-            .frame(width: 0.5)
+            .frame(width: Self.thickness)
             .overlay(
                 Rectangle()
                     .fill(VaporTheme.focusRing)

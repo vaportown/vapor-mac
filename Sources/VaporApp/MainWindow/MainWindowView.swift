@@ -195,7 +195,8 @@ struct MainWindowView: View {
             alignment: .topLeading
         )
         .background(VaporTheme.panelBg)
-        .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil, hostId: store.state.selectedHostId)
+        .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil,
+                           hostId: store.state.selectedHostId, visible: store.isMainWindowOpen)
         .environment(overlayCoordinator)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
         .environment(\.vaporQuoteRecovery, quoteRecovery)
@@ -301,7 +302,6 @@ struct MainWindowView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     if compact { compactModeBar } else { hintBar }
                 }
-                .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: store.state.filteredTasks, width: Float(width - grid)))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .background(VaporTheme.panelBg)
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
@@ -309,6 +309,9 @@ struct MainWindowView: View {
                 .accessibilityIdentifier("vapor.panel")
             }
         }
+        .environment(\.vaporProjectLabels, SessionGridView.projectLabels(
+            store.state, marks: store.marks.lookup, archived: model.showsArchive, window: width, grid: grid
+        ))
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: panel)
     }
 

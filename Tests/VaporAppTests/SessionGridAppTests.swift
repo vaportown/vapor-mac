@@ -105,6 +105,34 @@ private final class ArchiveFixture: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class SessionGridAppTests: XCTestCase {
+    // spec[verify ui.chip.project-label]
+    func testProjectLabelsKeepTheGridAndDetailInTheSameArchiveAndHostScope() {
+        func task(_ side: String, _ host: String = "studio") -> TaskRecord {
+            TaskRecord(id: side, prompt: "Build", title: "", provider: .codex, cwd: "/fixture",
+                       project: "Client-\(side)-Workspace", rexSession: side, state: .working, headline: "Reading",
+                       createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
+        }
+        let north = task("North"), south = task("South")
+        let state = PoolState(tasks: [north, south, task("West", "other")], selectedHostId: "studio")
+        var marks = SessionMarks()
+        marks.update(south, nowMs: 3) { $0.archivedAtMs = 3 }
+        let bridge = VaporAppCoreBridge.shared
+        XCTAssertNotEqual(bridge.labels(for: [north], width: 480), bridge.labels(for: [north], width: 720))
+        // The grid has 12 points of padding on each side. The divider occupies half a point.
+        let layouts: [(window: CGFloat, grid: CGFloat, expected: Float)] = [
+            (1_224.5, 504, 480), (1_224.5, 744, 480), (1_264, 644, 619.5), (1_264.5, 644, 620),
+            (620, 620, 596), (644, 644, 620), (364, 364, 340), (364, 0, 364),
+        ]
+        for layout in layouts {
+            for (row, archived) in [(north, false), (south, true)] {
+                let labels = SessionGridView.projectLabels(state, marks: .init(marks), archived: archived,
+                                                           window: layout.window, grid: layout.grid)
+                XCTAssertEqual(Set(labels.keys), [row.project])
+                XCTAssertEqual(labels, bridge.labels(for: [row], width: layout.expected), "\(layout)")
+            }
+        }
+    }
+
     func testProjectedCopyActionRequiresPromptText() {
         let node = VaporViewNode.actionButton(id: "session.copy_prompt", label: "Copy")
         let empty = VaporSessionMenu.items(node: node, defaults: [], hasPrompt: false) { _ in }

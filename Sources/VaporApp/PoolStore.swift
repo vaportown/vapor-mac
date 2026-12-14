@@ -75,6 +75,8 @@ final class PoolStore {
     #endif
 
     let summaries = SessionSummaryCache()
+    let sessionRequests = SessionRequestList()
+    let sessionInputs: SessionInputs
 
     // Keep the last layout with its sessions, including while the window is hidden.
     @ObservationIgnored var sessionArrangement: MainWindowModel.GridArrangement?
@@ -131,6 +133,7 @@ final class PoolStore {
     // spec[impl approval-request.policy.scoped]
     @ObservationIgnored private var sessionApprovalHost: String?
     private(set) var sessionApprovalRevision: UInt64 = 0
+    private(set) var supportsSessionInput = false
 
     /// Only the named, online Mac on the default connection can confirm a local policy.
     var confirmedApprovalHost: String? {
@@ -145,9 +148,15 @@ final class PoolStore {
     private func refreshSessionApprovalHost() {
         let supported = daemonFeatures?.features.contains(SessionApprovalMount.feature) == true
         let host = supported ? confirmedApprovalHost : nil
-        guard !SessionIdentity.same(host, sessionApprovalHost) else { return }
-        sessionApprovalHost = host
-        sessionApprovalRevision &+= 1
+        let input = host != nil && !state.subscriptionRequired
+            && daemonFeatures?.features.contains(SessionInput.feature) == true
+        if !SessionIdentity.same(host, sessionApprovalHost) || supportsSessionInput != input {
+            sessionApprovalHost = host
+            supportsSessionInput = input
+            sessionApprovalRevision &+= 1
+            sessionInputs.invalidate()
+        }
+        if input || state.subscriptionRequired { sessionInputs.retainActive(in: state) }
     }
 
     var sessionsLoaded = false {
@@ -432,7 +441,10 @@ final class PoolStore {
 
     var isPopoverOpen = false {
         didSet {
-            if !isPopoverOpen { browsingPromptHistory = false }
+            if !isPopoverOpen {
+                browsingPromptHistory = false
+                sessionInputs.expanded = nil
+            }
             NotificationManager.shared.isPopoverOpen = isPopoverOpen
             surfaceVisibilityChanged(opened: isPopoverOpen)
         }
@@ -725,7 +737,10 @@ final class PoolStore {
          launchedAt: Date = Date(), notificationDefaults: UserDefaults = .standard,
          notificationDelivery: any SessionNotificationDelivering = NotificationManager.shared,
          modelDefaults: UserDefaults? = nil, rexPresenter: RexPresenter = .live,
+         sessionInputs: SessionInputs? = nil,
          runModelCLI: @escaping ForumSessionTarget.CLIRunner = CloudHostLinker.runModelCLI) {
+        self.sessionInputs = sessionInputs ?? SessionInputs(
+            file: marksURL?.deletingLastPathComponent().appendingPathComponent("session-replies.json"))
         self.runModelCLI = runModelCLI
         self.notificationDelivery = notificationDelivery
         self.modelDefaults = modelDefaults

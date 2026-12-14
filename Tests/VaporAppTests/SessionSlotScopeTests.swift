@@ -438,6 +438,31 @@ final class SessionSlotScopeTests: XCTestCase {
         XCTAssertEqual(duplicate.node(.sessionRowBadges, task: task(nil)), .defaultSlot)
     }
 
+    func testAClosedSurfaceSkipsLiveSlotReadsAndReopensWithCurrentRows() throws {
+        let client = VaporClient(mode: .local(.defaultLocal))
+        var rows = [task("studio")]
+        var snapshots = 0
+        func loader(visible: Bool, client: VaporClient?) -> SessionSlotLoader {
+            SessionSlotLoader(client: client, hostId: "studio", visible: visible) {
+                snapshots += 1
+                return rows
+            }
+        }
+        let hidden = loader(visible: false, client: client)
+        XCTAssertNil(hidden.input)
+        XCTAssertNil(hidden.client)
+        XCTAssertEqual(snapshots, 0)
+
+        rows = [task("studio", id: "next")]
+        let reopened = try XCTUnwrap(loader(visible: true, client: client).input)
+        XCTAssertEqual(reopened.records.map(\.id), ["next"])
+        XCTAssertEqual(reopened.mode, client.mode)
+        XCTAssertEqual(reopened.host, "studio")
+        // Offline snapshots have no window visibility event or live client.
+        XCTAssertNotNil(loader(visible: false, client: nil).input)
+        XCTAssertEqual(snapshots, 2)
+    }
+
     func testOneMacBatchesItsIDsAndOnlyTheFirstPageSuppliesDraftActions() async {
         let rows = (0..<129).map { task("studio", id: "s\($0)") }
         let result = await VaporSessionSlotProjection.resolve(

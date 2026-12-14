@@ -8,8 +8,8 @@
   "apps.local": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "With the v0.7.28 SDK and vapor-spec@bafa013e0568 (app.native.local+3), AppsJourneyTests, NativeAppsFlowTests, and NativeAppsTests passed in check-apple.sh: creating an app or opening a reviewed design starts an empty on-device app, saves items and tag grouping without sign-in or a host, and rejects unattended and session environments.",
-    "fingerprint": "867137f931492ebb3552e4f189e89d0c705d6e5b079307e31a90e3a0d591cbce"
+    "evidence": "VaporIOSApp.swift on 99f5682738ea vs 974ea71e changes two session counts in the tab bar. The Apps tab and Open Apps before sign-in select NativeAppsPage. Sidebar, private storage and New app, Add item and Edit app handlers match the eight passages. The 15 passing native Apps cases on db96ae3a cover compact views, no host, edits, reload and grouped fields.",
+    "fingerprint": "9c883bdc466a1d552542f5fff0c9194390c9c8e774c42121a2ad71be13817014"
   },
   "apps.spaces": {
     "assessment": "supported",

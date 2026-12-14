@@ -20,22 +20,16 @@ struct SessionGridView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let width = max(0, geo.size.width - Self.padding * 2)
+            let width = Self.contentWidth(geo.size.width)
             let density = model.compactLayout ? GridDensity.list : model.density.effective(width: Double(width))
             let columns = model.compactLayout ? 1 : model.density.columns(width: Double(width))
             let rows = model.arrangement(store)
             let snapshot = store.state
-            let marks = store.marks.lookup
-            let archived = model.showsArchive
-            let siblings = snapshot.filteredTasks.filter {
-                (marks.mark(for: $0)?.archivedAtMs != nil) == archived
-            }
             SessionGridDocument(store: store, model: model, overlayCoordinator: overlayCoordinator, rows: rows,
                                 source: MissionGridScope(store), pending: model.drawnPending(store),
                                 snapshot: PoolState(accounts: snapshot.accounts, leases: snapshot.leases,
                                                     hosts: snapshot.hosts, selectedHostId: snapshot.selectedHostId),
                                 density: density, columns: columns, width: width)
-                .environment(\.vaporProjectLabels, VaporAppCoreBridge.shared.labels(for: siblings, width: Float(width)))
                 .onAppear { model.gridColumns = columns }
                 .onChange(of: columns) { _, value in model.gridColumns = value }
         }
@@ -43,6 +37,26 @@ struct SessionGridView: View {
             store.marks.noteProjects(in: store.state.filteredTasks)
         }
         .onAppear { store.marks.noteProjects(in: store.state.filteredTasks) }
+    }
+
+    private static func contentWidth(_ width: CGFloat) -> CGFloat {
+        max(0, width - padding * 2)
+    }
+
+    // spec[impl ui.chip.project-label]
+    // Use the same names in both panes, sized for the narrower one.
+    static func projectLabels(_ state: PoolState, marks: SessionMarks.Lookup, archived: Bool,
+                              window: CGFloat, grid: CGFloat) -> [String: String] {
+        let width: CGFloat
+        if grid == 0 {
+            width = window
+        } else if grid == window {
+            width = contentWidth(grid)
+        } else {
+            width = min(contentWidth(grid), window - grid - PaneDivider.thickness)
+        }
+        let siblings = state.filteredTasks.filter { marks.isArchived($0) == archived }
+        return VaporAppCoreBridge.shared.labels(for: siblings, width: Float(width))
     }
 
     /// Prompts own their controls. Finish their last row with ordinary

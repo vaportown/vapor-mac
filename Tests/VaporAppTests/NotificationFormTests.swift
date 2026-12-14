@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import Observation
+import os
 import SwiftUI
 import XCTest
 @testable import VaporApp
@@ -52,6 +54,61 @@ private actor FormFixtureHost {
 
 @MainActor
 final class NotificationFormTests: XCTestCase {
+    func testQuestionRowsObserveOnlyChangesToTheirSession() throws {
+        let list = SessionRequestList()
+        let data = Data(#"{"id":"ntf_fixture1","title":"Test","session_id":"a","updated":"2026-12-11T00:00:00.000Z"}"#.utf8)
+        let row = try JSONDecoder().decode(NotificationFormList.Item.self, from: data)
+        let a = Data("a".utf8), b = Data("b".utf8)
+        let changed = OSAllocatedUnfairLock(initialState: 0)
+        func observe(_ key: Data) {
+            withObservationTracking {
+                _ = list[row: key]
+            } onChange: {
+                changed.withLock { $0 += 1 }
+            }
+        }
+        observe(a)
+        observe(b)
+        list.publish([a: [row]])
+        XCTAssertEqual(changed.withLock { $0 }, 1)
+        observe(a)
+        list.publish([a: [row]])
+        XCTAssertEqual(changed.withLock { $0 }, 1)
+        list.publish([:])
+        XCTAssertEqual(changed.withLock { $0 }, 2)
+        XCTAssertTrue(list[row: a].isEmpty)
+    }
+
+    func testSessionQuestionNeedsTheSameTaskAndTheReviewedGeneration() async throws {
+        let original = try FormFixture.record()
+        let host = FormFixtureHost(original)
+        let item = try JSONDecoder().decode(NotificationFormList.Item.self, from: Data(
+            #"{"id":"ntf_fixture1","title":"Test","session_id":"existing-session","updated":"2026-12-11T00:00:00.000Z"}"#.utf8))
+        let local = NotificationFormAccess(host: "fixture", mountID: "mac", surface: "mac",
+            receiptKey: { _ in String(repeating: "c", count: 32) }, list: { _ in throw CocoaError(.userCancelled) },
+            show: { try await host.show($0) }, answer: { try await host.answer($0, $1) })
+        XCTAssertNil(local.question(item, taskID: "different") { true })
+        let active = try XCTUnwrap(local.question(item, taskID: "existing-session") { true })
+        let departed = try XCTUnwrap(local.question(item, taskID: "existing-session") { false })
+        let input = try XCTUnwrap(NotificationFormSubmission(record: original, access: active,
+                                                              action: "choose", value: .single("Renderer")))
+        let display = NotificationFormDisplay()
+        await display.read(item.id, access: departed)
+        XCTAssertEqual(display.phase, .unavailable)
+        await display.read(item.id, access: active)
+        XCTAssertEqual(display.phase, .current)
+        try await host.update(FormFixture.record(generation: 1))
+        await display.submit(input, id: item.id, access: active)
+        XCTAssertEqual(display.phase, .unconfirmed)
+        let early = await host.writes
+        XCTAssertTrue(early.isEmpty)
+        await host.update(original)
+        let settled = try await active.answer(item.id, input)
+        XCTAssertEqual(settled.resolution?.value, .single("Renderer"))
+        let writes = await host.writes
+        XCTAssertEqual(writes, [input.request_id])
+    }
+
     func testReviewedAnswerStaysWithItsRequestAndConnection() async throws {
         let original = try FormFixture.record()
         let other = try FormFixture.record(id: "ntf_other")

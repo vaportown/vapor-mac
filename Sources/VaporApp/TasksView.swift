@@ -42,6 +42,7 @@ struct TasksView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .summaryDocument(store, renderWindow: renderWindow)
+        .sessionRequestUpdates(store, visible: store.isPopoverOpen)
         // Every arrival, departure, reorder and state change animates on one spring,
         // whether it came from ⌘↩, the daemon's reply, an event or a refresh.
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: rows.flatMap { $0.items.map(\.motionSignature) })
@@ -79,7 +80,8 @@ struct TasksView: View {
                             .matchedGeometryEffect(id: item.id, in: rowSpace)
                     case .task(let task, _):
                         SessionRenderSlot(window: renderWindow, id: task.hostIdentity,
-                                          keep: overlayCoordinator.keyboardContextMenuID == "task." + task.hostIdentity) {
+                                          keep: overlayCoordinator.keyboardContextMenuID == "task." + task.hostIdentity
+                                              || store.sessionInputs.expanded?.subject.taskID == task.id) {
                             TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
                                 .matchedGeometryEffect(id: item.id, in: rowSpace)
                         }
@@ -133,6 +135,7 @@ private struct MenuSessionRow: View {
     let hostName: String?
     @State var isHovering = false
     @State private var controlChangedAt: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Environment(\.vaporSessionSlotProjection) private var slots
 
@@ -144,13 +147,32 @@ private struct MenuSessionRow: View {
     }
 
     var body: some View {
+        let mount = store.inputMount(task, listed: true)
+        VStack(alignment: .leading, spacing: 6) {
+            row(mount: mount)
+            SessionRequests(task: task, store: store)
+            if let mount, store.sessionInputs.expanded == mount {
+                SessionInputControl(editor: store.sessionInputs.editor(mount), accepting: task.acceptsSessionInput,
+                                    visible: true, state: task.state,
+                                    current: { store.sessionInputs.expanded == mount && store.inputMount(task) == mount })
+                    .id(mount)
+                    .transition(VaporMotion.inlineReveal(reduceMotion: reduceMotion))
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+            }
+        }
+    }
+
+    private func row(mount: SessionApprovalMount?) -> some View {
         let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
         let segments = metaSegments(hostName: hostName, modelLabel: modelLabel, status: display.status)
-        let meta = display.latestTurn != nil || display.showingPreview ? (display.status ?? segments.line) : segments.line
+        let expanded = mount != nil && store.sessionInputs.expanded == mount
+        let request = expanded && task.needsYou
+        let meta = request || display.latestTurn != nil || display.showingPreview ? (display.status ?? segments.line) : segments.line
         let reportsLanding = TaskPresentation.landingStatus(task) != nil
         let since = (task.needsYou ? task.attention?.sinceSecs : nil) ?? task.updatedAtSecs
 
-        HStack(spacing: 0) {
+        return HStack(spacing: 0) {
             Button {
                 if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
                     guard canFocus else { return }
@@ -198,7 +220,9 @@ private struct MenuSessionRow: View {
                                         .foregroundStyle(
                                             mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted
                                         )
-                                        .lineLimit(1)
+                                        .lineLimit(request ? nil : 1)
+                                        .fixedSize(horizontal: false, vertical: request)
+                                        .multilineTextAlignment(.leading)
                                         .truncationMode(.tail)
                                         .modifier(SummaryShimmer(active: display.showingPreview))
                                         .privacySensitive()
@@ -242,6 +266,21 @@ private struct MenuSessionRow: View {
                     .help(dismissHelp)
                     .padding(.trailing, 6)
                     .accessibilityHidden(true)
+            }
+            if let mount, task.acceptsSessionInput || store.sessionInputs.hasReceipts(mount) {
+                let open = store.sessionInputs.expanded == mount
+                let action = !task.acceptsSessionInput ? "Replies…" : task.state == .working ? "Queue…" : "Reply…"
+                Button(open ? "Hide" : action) {
+                    guard store.inputMount(task) == mount else { return }
+                    withAnimation(VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion)) {
+                        store.sessionInputs.expanded = open ? nil : mount
+                    }
+                }
+                .buttonStyle(VaporActionButtonStyle(compact: true))
+                .fixedSize()
+                .accessibilityLabel(open ? "Hide reply" : action + " " + display.title)
+                .accessibilityIdentifier("vapor.session.input.expand")
+                .padding(.trailing, 6)
             }
         }
         .background(rowBackground)

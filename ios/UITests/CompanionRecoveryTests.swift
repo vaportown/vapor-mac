@@ -27,6 +27,22 @@ final class CompanionRecoveryTests: XCTestCase {
         return item
     }
 
+    // spec[verify approval-request.left-needs-you]
+    func testPausedPermissionRemainsBrowsableWithoutAnAlert() {
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paused"
+        launch("session-row-actions")
+        let row = button("vapor.sessions.row.studio:studio-build")
+        XCTAssertTrue(app.staticTexts["UPDATES PAUSED"].exists)
+        XCTAssertFalse(app.staticTexts["NEEDS YOU"].exists)
+        XCTAssertEqual(button("vapor.compact.tab.sessions").value as? String, "0 active sessions")
+        XCTAssertFalse(row.label.contains("Review the file change."))
+        row.tap()
+        let heading = app.staticTexts["ios.activity.heading"]
+        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        XCTAssertEqual(heading.label, "Updates paused")
+        XCTAssertFalse(app.staticTexts["Review the file change."].exists)
+    }
+
     // spec[verify ui.button.effect]
     func testSessionSharesOneHeaderWithItsField() {
         launch("session-row-actions")

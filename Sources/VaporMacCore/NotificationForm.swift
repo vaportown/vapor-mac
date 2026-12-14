@@ -32,6 +32,37 @@ public struct NotificationFormAccess: Sendable {
         self.send = answer
     }
 
+    /// The host records the task ID in a declared question's session reference.
+    /// A terminal attention label alone never grants an answer.
+    public func question(_ item: NotificationFormList.Item, taskID: String,
+                         isCurrent: @escaping @Sendable () async -> Bool) -> Self? {
+        guard surface == "mac", list != nil, NotificationFormRecord.validID(item.id),
+              item.session_id?.utf8.elementsEqual(taskID.utf8) == true else { return nil }
+        let base = self
+        @Sendable func verify(_ record: NotificationFormRecord) throws -> NotificationFormRecord {
+            guard record.id == item.id, record.session_id?.utf8.elementsEqual(taskID.utf8) == true,
+                  record.resolution != nil || (record.updated == item.updated && record.actions(for: base.surface)
+                    .allSatisfy({ ["reply", "choose", "choose_many", "dismiss"].contains($0.id) })) else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return record
+        }
+        @Sendable func current(_ id: String) async throws -> NotificationFormRecord {
+            guard id == item.id, !Task.isCancelled, await isCurrent() else { throw CancellationError() }
+            let record = try verify(await base.show(id))
+            guard !Task.isCancelled, await isCurrent() else { throw CancellationError() }
+            return record
+        }
+        return Self(host: host, mountID: mountID, surface: surface, receiptKey: receiptKey,
+                    show: current, answer: { id, submission in
+            let fresh = try await current(id)
+            guard fresh.updated == submission.seen_updated,
+                  fresh.actions(for: base.surface).contains(where: { $0.id == submission.action }),
+                  !Task.isCancelled, await isCurrent() else { throw CocoaError(.fileReadCorruptFile) }
+            return try verify(await base.answer(id, submission))
+        })
+    }
+
     public func identity(for id: String) -> [Data] {
         [host, mountID, surface, id].map { Data($0.utf8) }
     }
@@ -79,7 +110,7 @@ public struct NotificationFormAccess: Sendable {
 }
 
 public struct NotificationFormList: Decodable, Sendable {
-    public struct Item: Decodable, Identifiable, Sendable {
+    public struct Item: Decodable, Identifiable, Sendable, Equatable {
         public let id: String
         public let title: String
         public let mission_id: String?

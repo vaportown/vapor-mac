@@ -27,6 +27,21 @@ final class CompanionSessionRowTests: XCTestCase {
     }
 
     // spec[verify session.grid.activity]
+    func testAPausedHostCannotLeaveAnOldRequestOrActivityInTheList() {
+        for record in [
+            task(.working, "Editing files"),
+            task(.waiting, attention: .init(kind: .question, message: "Continue?", sinceSecs: 4)),
+            task(.waiting, attention: .init(kind: .permission, message: "Allow?", sinceSecs: 4)),
+        ] {
+            let display = SessionDisplay(record)
+            let live = VaporTaskRowContent(task: record, clock: { 5 })
+            let paused = VaporTaskRowContent(task: record, clock: { 5 }, activityIsCurrent: false)
+            XCTAssertNotNil(live.callout(for: display))
+            XCTAssertNil(paused.callout(for: display))
+        }
+    }
+
+    // spec[verify session.grid.activity]
     func testOnlyTheSessionTimestampReadsTheClock() {
         let clock = Clock()
         let row = VaporTaskRowContent(task: task(.working, "Reading files"), clock: { clock.read() })

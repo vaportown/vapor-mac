@@ -118,6 +118,7 @@ struct IOSTasksView: View {
                                     if let row = records[entry.id] {
                                         VaporTaskRowContent(task: row, clock: { [store] in store.nowSecs },
                                                             hostName: store.state.hostName(for: entry.host),
+                                                            activityIsCurrent: store.sessionActivity.isCurrent(row),
                                                             showProject: true, projectSlot: projectSlot(row.project))
                                     } else {
                                         VStack(alignment: .leading, spacing: 2) {
@@ -410,7 +411,7 @@ struct IOSTasksView: View {
         return VaporFieldDetail(subject: FieldSubject(task, mode: mode, hosts: store.state.hosts), client: !store.isPreview && missionsOnline ? store.client : nil,
                                 projects: store.state.projects) {
             GeometryReader { pane in
-                IOSSessionDetail(task: task, hostName: store.state.hostName(for: task.hostId),
+                IOSSessionDetail(store: store, task: task, hostName: store.state.hostName(for: task.hostId),
                                    projectSlot: projectSlot(task.project),
                                    archiveBusy: archive.busy,
                                    onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
@@ -513,19 +514,17 @@ struct IOSTasksView: View {
                                        openArchive: { store.showReader(.archive) })
                 } else {
                     let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: query, width: Float(width))
+                    let sections = store.sessionActivity.sections(groups)
                     let columns = Self.gridColumns(width: width)
                     VaporSmoothScrollView(controller: scrollController) {
                         VStack(alignment: .leading, spacing: 8) {
-                            ForEach(TaskSection.allCases, id: \.self) { section in
-                                let rows = groups.tasks(in: section)
-                                if !rows.isEmpty {
-                                    VaporSectionHeader(TaskPresentation.header(for: section, count: rows.count))
-                                    sessionCells(columns: columns) {
-                                        ForEach(rows, id: \.hostIdentity) { task in taskRow(task, card: columns > 1) }
-                                    }
+                            ForEach(sections) { section in
+                                VaporSectionHeader(section.title)
+                                sessionCells(columns: columns) {
+                                    ForEach(section.rows, id: \.hostIdentity) { task in taskRow(task, card: columns > 1) }
                                 }
                             }
-                            if SessionBrowser.ordered(groups).isEmpty {
+                            if sections.isEmpty {
                                 Text("No matching sessions. Try a project name or a few words from a prompt.")
                                     .font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted)
                             }
@@ -565,7 +564,7 @@ struct IOSTasksView: View {
         default: code = 0
         }
         let groups = VaporAppCoreBridge.shared.sessionGroups(visibleTasks, query: query, width: Float(width))
-        let rows = SessionBrowser.ordered(groups)
+        let rows = store.sessionActivity.sections(groups).flatMap(\.rows)
         let selected = rows.first { $0.hostIdentity == keyboardSelection } ?? rows.first
         let intent = MainWindowKeys.intent(keyCode: code, characters: key.characters,
             command: key.modifiers.contains(.command), shift: key.modifiers.contains(.shift),
@@ -673,6 +672,7 @@ struct IOSTasksView: View {
                 task: task,
                 clock: { [store] in store.nowSecs },
                 hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
+                activityIsCurrent: store.sessionActivity.isCurrent(task),
                 showProject: true, projectSlot: projectSlot(task.project),
                 onAction: { perform($0, task: task) }
             )
@@ -710,7 +710,7 @@ struct IOSTasksView: View {
         let color: Color
         let label: String
         switch store.state.connection {
-        case .connected(true) where !store.state.hasCurrentHosts:
+        case .connected(true) where !store.state.hasCurrentHosts || !store.hasSessionList:
             color = VaporTheme.warn
             label = "Syncing"
         case .connected(true) where store.state.uniqueHost(store.state.selectedHostId)?.online == false:
@@ -1607,6 +1607,7 @@ private struct IOSNewTaskSheet: View {
 // MARK: - Task Detail & Rex Handoff Sheet
 
 private struct IOSSessionDetail: View {
+    let store: IOSPoolStore
     let task: TaskRecord
     let hostName: String?
     var projectSlot: Int?
@@ -1616,7 +1617,10 @@ private struct IOSSessionDetail: View {
 
     @State private var copiedSession = false
 
-    private var mac: String { hostName ?? task.hostId ?? "your Mac" }
+    private var mac: String {
+        guard let hostName, !hostName.isEmpty, hostName != task.hostId else { return "your Mac" }
+        return hostName
+    }
 
     private func detailText(_ text: String) -> some View {
         Text(verbatim: text)
@@ -1630,19 +1634,22 @@ private struct IOSSessionDetail: View {
 
     var body: some View {
         let display = SessionDisplay(task)
+        let current = store.sessionActivity.isCurrent(task)
+        let activity = IOSSessionActivity(task, display: display, current: current, mac: mac)
         let hasPrompt = SessionFacts.hasPrompt(task)
         let distinctPrompt = SessionFacts.distinctPrompt(task, title: display.title)
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 12) {
-                    VaporSessionSlot(.sessionDetailHeaderVisual, task: task) {
+                    if current {
+                        VaporSessionSlot(.sessionDetailHeaderVisual, task: task) {
+                            VaporProviderBadge(provider: task.provider)
+                        }
+                    } else {
                         VaporProviderBadge(provider: task.provider)
                     }
                     VStack(alignment: .leading, spacing: 6) {
-                        if hasPrompt && distinctPrompt == nil {
-                            VaporSubmittedPrompt(task.prompt, isTitle: true) { UIPasteboard.general.string = $0 }
-                                .id(task.hostIdentity)
-                        } else {
+                        if !hasPrompt || distinctPrompt != nil {
                             Text(verbatim: display.title)
                                 .textSelection(.enabled)
                                 .accessibilityAddTraits(.isHeader)
@@ -1651,31 +1658,28 @@ private struct IOSSessionDetail: View {
                         }
                         HStack(spacing: 6) {
                             if !task.project.isEmpty { VaporProjectChip(name: task.project, slot: projectSlot) }
-                            VaporMonoChip(text: display.activity ?? task.state.displayLabel)
-                            if let hostName {
+                            if let state = activity.stateLabel {
+                                VaporMonoChip(text: state)
+                                    .accessibilityIdentifier("ios.session.state")
+                            }
+                            if let hostName, hostName != task.hostId {
                                 VaporHostBadge(name: hostName)
                             }
                         }
                     }
                 }
 
-                VaporSessionSlot(.sessionDetailAttentionCard, task: task) {
-                    if let status = display.status, status != task.state.displayLabel {
-                        IOSGroup(title: "Status") {
-                            Text(verbatim: status)
-                                .font(IOSType.body)
-                                .foregroundStyle(VaporTheme.ink)
-                                .padding(14)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                }
+                IOSSessionActivityCard(store: store, activity: activity, needsYou: current && task.needsYou)
+                    #if DEBUG && targetEnvironment(simulator)
+                    .task(id: task.hostIdentity) { await IOSPreview.playActivity(in: store, for: task) }
+                    #endif
+                if current { VaporSessionSlot(.sessionDetailAttentionCard, task: task) }
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: { id in
                     if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
                 })
 
-                if let distinctPrompt {
-                    VaporSubmittedPrompt(distinctPrompt) { UIPasteboard.general.string = $0 }
+                if hasPrompt {
+                    VaporSubmittedPrompt(task.prompt, isTitle: distinctPrompt == nil) { UIPasteboard.general.string = $0 }
                         .id(task.hostIdentity)
                 }
 
@@ -1688,13 +1692,9 @@ private struct IOSSessionDetail: View {
                             copiedSession = true
                         }
                     }
-                    Text("In Rex, connect to \(mac) and select this session.")
-                        .fixedSize(horizontal: false, vertical: true)
-                        .font(IOSType.meta)
-                        .foregroundStyle(VaporTheme.inkMuted)
-                        .padding(.horizontal, 4)
-                } else if task.isTerminalSession {
-                    Text("This session runs in a terminal on \(mac).")
+                }
+                if let location = activity.location {
+                    Text(verbatim: location)
                         .fixedSize(horizontal: false, vertical: true)
                         .font(IOSType.meta)
                         .foregroundStyle(VaporTheme.inkMuted)
@@ -1715,5 +1715,49 @@ private struct IOSSessionDetail: View {
             .padding(IOSMetric.gutter)
         }
         .background(VaporTheme.panelBg)
+    }
+}
+
+/// Keep the current request above the submitted prompt, including a prompt used as the title.
+private struct IOSSessionActivityCard: View {
+    let store: IOSPoolStore
+    let activity: IOSSessionActivity
+    let needsYou: Bool
+
+    var body: some View {
+        IOSGroup {
+            HStack(spacing: 6) {
+                Text(verbatim: activity.heading)
+                    .font(IOSType.headline)
+                    .foregroundStyle(needsYou ? VaporTheme.warn : VaporTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("ios.activity.heading")
+                Spacer(minLength: 0)
+                if let updated = activity.updatedAtSecs, updated <= store.nowSecs {
+                    let age = VaporTheme.relativeTime(since: updated, nowSecs: store.nowSecs)
+                    Text(verbatim: age == "now" ? "Updated now" : "Updated \(age) ago")
+                        .font(IOSType.meta).monospacedDigit()
+                        .foregroundStyle(VaporTheme.inkMuted)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 14)
+            .padding(.bottom, 8)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(verbatim: activity.message)
+                    .font(IOSType.body)
+                    .foregroundStyle(VaporTheme.ink)
+                    .accessibilityIdentifier("ios.activity.message")
+                if let guidance = activity.guidance {
+                    Text(verbatim: guidance)
+                        .font(IOSType.meta)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                        .accessibilityIdentifier("ios.activity.guidance")
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 14)
+        }
     }
 }

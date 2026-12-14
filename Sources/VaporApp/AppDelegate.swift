@@ -1098,7 +1098,8 @@ struct RootPopoverView: View {
                 .frame(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight, alignment: .topLeading)
         }
         .coordinateSpace(name: "vaporPanel")
-        .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil, hostId: store.state.selectedHostId)
+        .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil,
+                           hostId: store.state.selectedHostId, visible: store.isPopoverOpen)
         .frame(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight, alignment: .top)
         .clipped()
         .background(VaporTheme.panelBg)

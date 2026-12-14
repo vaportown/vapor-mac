@@ -1186,16 +1186,30 @@ struct SessionSlotLoader: ViewModifier {
     }
 
     let client: VaporClient?
-    let input: Input
+    let input: Input?
+
+    init(client: VaporClient?, hostId: String?, visible: Bool, tasks: () -> [VaporTask]) {
+        // The menu and window keep their hosting views when closed. A nil
+        // client alone requests local lens evaluation for offline previews.
+        let active = visible || client == nil
+        self.client = active ? client : nil
+        input = active ? Input(records: tasks(), mode: client?.mode, host: hostId) : nil
+    }
+
     @State private var publication = Publication()
     @State private var grantsRevision = 0
     func body(content: Content) -> some View {
-        let request = Request(input: input, grants: grantsRevision)
+        let request = input.map { Request(input: $0, grants: grantsRevision) }
         content
-            .environment(\.vaporSessionSlotProjection, publication.visible(request))
+            .environment(\.vaporSessionSlotProjection, request.map(publication.visible) ?? .init())
             .onReceive(NotificationCenter.default.publisher(for: .vaporDeviceExtensionsChanged)) { _ in grantsRevision &+= 1 }
             .task(id: request) {
                 guard !Task.isCancelled else { return }
+                guard let request else {
+                    publication = Publication()
+                    return
+                }
+                let input = request.input
                 var read = publication.start(request)
                 repeat {
                     let value = await VaporSessionSlotProjection.load(tasks: input.records, client: client, hostId: input.host,
@@ -1216,8 +1230,9 @@ struct SessionSlotLoader: ViewModifier {
 }
 
 public extension View {
-    func vaporSessionSlots(tasks: [VaporTask], client: VaporClient?, hostId: String? = nil) -> some View {
-        modifier(SessionSlotLoader(client: client, input: .init(records: tasks, mode: client?.mode, host: hostId)))
+    func vaporSessionSlots(tasks: @autoclosure () -> [VaporTask], client: VaporClient?,
+                           hostId: String? = nil, visible: Bool = true) -> some View {
+        modifier(SessionSlotLoader(client: client, hostId: hostId, visible: visible, tasks: tasks))
     }
 }
 

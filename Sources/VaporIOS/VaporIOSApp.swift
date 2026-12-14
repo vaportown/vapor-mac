@@ -193,8 +193,8 @@ private struct IOSOwnerWindow: View {
                     pane(store.selectedTab)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            IOSTabBar(selected: selected, sessions: store.state.filteredTasks.filter { $0.state.isActive }.count,
-                       needsYou: store.state.filteredTasks.filter(\.needsYou).count) { tab in
+            let counts = store.sessionActivity.counts
+            IOSTabBar(selected: selected, sessions: counts.sessions, needsYou: counts.needsYou) { tab in
                 let destination: CompanionTab = switch tab {
                 case .sessions: .tasks
                 case .pool: .pool
