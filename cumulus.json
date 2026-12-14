@@ -525,7 +525,14 @@
         {"path": "Sources/VaporMacCore/RexDistribution.swift", "range": {"start": "public enum SetupStep: String, CaseIterable, Sendable {", "end": "case harness"}},
         {"path": "Sources/VaporMacCore/RexDistribution.swift", "line": "public var next: SetupStep? { SetupStep.allCases.first { !isDone($0) } }"},
         {"path": "Tests/VaporMacCoreTests/RexDistributionTests.swift", "range": {"start": "func testChecklistOffersTheNextStepAndGatesDispatchOnRex() {", "end": "XCTAssertEqual(SetupChecklist(serviceReady: false, rexInstalled: true, harnessCount: 1).next, .service)"}},
-        {"path": "Sources/VaporApp/OnboardingWindow.swift", "range": {"start": "card(done: checklist.isDone(.harness), title: checklist.harnesses.title,", "end": "Button(store.accountSyncOperation == nil ? \"Find on this Mac\" : \"Looking…\") {"}}
+        {"path": "Sources/VaporApp/OnboardingWindow.swift", "range": {"start": "card(done: checklist.isDone(.harness), title: checklist.harnesses.title,", "end": "Button(store.accountSyncOperation == nil ? \"Find on this Mac\" : \"Looking…\") {"}},
+        {"path": "Sources/VaporApp/SetupSection.swift", "range": {"start": "Button(store.rexInstallPhase.label) { store.installRex() }", "end": ".accessibilityIdentifier(\"vapor.setup.installRex\")"}},
+        {"path": "Sources/VaporApp/OnboardingWindow.swift", "range": {"start": "card(done: checklist.rexInstalled, title: rexTitle(installed: checklist.rexInstalled),", "end": "Button(\"Download Page\") { store.openRexDownloadPage() }"}},
+        {"path": "Sources/VaporApp/PoolStore+Setup.swift", "range": {"start": "func installRex() {", "end": "let url = try await RexInstaller.install { phase in"}},
+        {"path": "Sources/VaporApp/RexInstaller.swift", "line": "case .idle: return \"Install Rex\""},
+        {"path": "Sources/VaporApp/RexInstaller.swift", "line": "try RexAppcast.verify(try Data(contentsOf: dmg, options: .mappedIfSafe), release: release)"},
+        {"path": "Sources/VaporApp/RexInstaller.swift", "range": {"start": "static func checkSignature(of app: URL) throws {", "end": "guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else {"}},
+        {"path": "Sources/VaporMacCore/RexDistribution.swift", "range": {"start": "public static func verify(_ archive: Data, release: RexRelease,", "end": "else { throw RexInstallError.badSignature }"}}
       ],
       "dependsOn": ["host.release"],
       "targets": [
@@ -687,7 +694,8 @@
         {"path": "Sources/VaporMacCore/RexDistribution.swift", "range": {"start": "case \"sparkle:minimumSystemVersion\": minimumSystemVersion = value", "end": "minimumSystemVersion: minimumSystemVersion, hardwareRequirements: hardware))"}},
         {"path": "Tests/VaporMacCoreTests/Fixtures/rex-stable-appcast.xml", "url": "https://dl.superlogical.com/public/rex-app/stable-arm64/appcast.xml"},
         {"path": "Tests/VaporMacCoreTests/RexDistributionTests.swift", "range": {"start": "func testReadsSuperlogicalsStableFeed() throws {", "end": "releases, os: OperatingSystemVersion(majorVersion: 14, minorVersion: 7, patchVersion: 0), isArm64: true))"}},
-        {"path": "Tests/VaporMacCoreTests/RexDistributionTests.swift", "range": {"start": "func testChecklistOffersTheNextStepAndGatesDispatchOnRex() {", "end": "XCTAssertEqual(SetupChecklist(serviceReady: false, rexInstalled: true, harnessCount: 1).next, .service)"}}
+        {"path": "Tests/VaporMacCoreTests/RexDistributionTests.swift", "range": {"start": "func testChecklistOffersTheNextStepAndGatesDispatchOnRex() {", "end": "XCTAssertEqual(SetupChecklist(serviceReady: false, rexInstalled: true, harnessCount: 1).next, .service)"}},
+        {"path": "Sources/VaporApp/RexInstaller.swift", "range": {"start": "static func install(session: URLSession = .shared,", "end": "else { throw RexInstallError.noCompatibleRelease }"}}
       ],
       "targets": [
         {"path": "README.md", "quote": "**From the menu bar on macOS", "context": "line"},
@@ -696,7 +704,7 @@
       ],
       "terms": ["macOS 15", "Rex needs", "minimumSystemVersion"],
       "maxAgeDays": 30,
-      "review": "Compare the version, build, minimum, and architecture in the stable feed with the test fixture. Run RexDistributionTests. Check the selection and diagnostic for macOS 14 and for Intel. Confirm that local dispatch needs Rex and the CLI works without it. Compare the two setup headings separately."
+      "review": "Compare the version, build, minimum, and architecture in the stable feed with the test fixture. Run RexDistributionTests. Check the selection and diagnostic for macOS 14 and for Intel. Confirm that local dispatch needs Rex and the CLI works without it. Compare the two setup headings separately. Trace the operating system and processor inputs from the installer to release selection."
     },
     "panel.controls": {
       "statement": "The menu bar panel keeps its own prompt controls and an Open App button. It lists Needs you, Working, and Ready above Harnesses. When the installed local service is offline the panel offers Start Daemon and Retry, and Open App stays available.",
@@ -770,7 +778,9 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/2/image", "equals": "86-dispatch-no-answer-panel.png"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/2/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/7/image", "equals": "98-dispatch-check-launch.png"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/7/action"}
+        {"path": "vlint.journeys.json", "pointer": "/journeys/dispatch-failure-recovery/steps/7/action"},
+        {"path": "Sources/VaporMacCore/VaporClient.swift", "range": {"start": "public func prepareDispatch(_ selection: SessionModelPreference, hostId: String?) async throws", "end": "return host"}},
+        {"path": "Sources/VaporMacCore/Models.swift", "range": {"start": "public func confirmsLaunch(on host: String?, allowMissingHost: Bool = false) -> Bool {", "end": "return !host.isEmpty && actual.utf8.elementsEqual(host.utf8)"}}
       ],
       "targets": [
         {"path": "README.md", "quote": "If a launch is unconfirmed,", "context": "line"},
@@ -788,7 +798,7 @@
       ],
       "terms": ["Check launch", "Send again", "unanswered launch", "lost the launch reply"],
       "maxAgeDays": 180,
-      "review": "Run ModelPickerTests and the pending dispatch tests. Use offscreen fixtures only. Compare the four menu checkpoint labels, both draft lines, the model, host, original request ID, and number of sends. Exercise refusal, timeout, restart, a mismatched receipt, and missing host support. Check the CLI arguments and the pinned daemon’s lookup before it starts a session. Follow a queued row through restoration, a connection change, and a failed write. Compare the panels with and without a receipt. Run the sequence, file, and timeout tests."
+      "review": "Run ModelPickerTests and the pending dispatch tests. Use offscreen fixtures only. Compare the four menu checkpoint labels, both draft lines, the model, host, original request ID, and number of sends. Exercise refusal, timeout, restart, a mismatched receipt, and missing host support. Check the CLI arguments and the pinned daemon’s lookup before it starts a session. Follow a queued row through restoration, a connection change, and a failed write. Compare the panels with and without a receipt. Run the sequence, file, and timeout tests. Check both advertised receipt capabilities, the local endpoint, and a reply from another host."
     },
     "share.draft": {
       "statement": "Save to Vapor stages a web link. The iPhone app waits for Add to draft before it appends the link. Reopening the prompt after a relaunch keeps the original writing and one copy of the link.",
@@ -806,7 +816,11 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/run", "equals": ["bash", "scripts/replay-ios.sh", "share"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/sources", "equals": ["ios/Share/ShareViewController.swift", "Sources/VaporIOS/IOSSharedPromptReview.swift", "Sources/VaporMacCore/PromptShareTransfer.swift", "ios/UITests/PromptShareTests.swift"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps", "each": "/image", "equals": ["ios-share-extension.png", "ios-share-review.png", "ios-share-restored.png"]},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps", "each": "/action"}
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/steps", "each": "/action"},
+        {"path": "Sources/VaporIOS/IOSTasksView.swift", "range": {"start": "sharedContent", "end": "editor(height: height)"}},
+        {"path": "Sources/VaporIOS/IOSTasksView.swift", "range": {"start": "if let inbox = store.promptShareInbox {", "end": "IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)"}},
+        {"path": "scripts/replay-ios-share.py", "line": "selected = list(journeys.values()) if journey == \"ci\" else [journeys[journey]]"},
+        {"path": ".github/workflows/ci.yml", "line": "run: bash scripts/replay-ios.sh ci"}
       ],
       "targets": [
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/start", "quote": "A fresh iPhone simulator"},
@@ -816,7 +830,7 @@
       ],
       "terms": ["Save to Vapor", "Add to draft", "one copy of the link", "ios-share-to-prompt"],
       "maxAgeDays": 180,
-      "review": "Inspect the three captures in PromptShareTests and their order in the runner and the journey map. Run the share inbox tests and the draft recovery cases on Mac. Interrupt transfer before and after the draft write, retry a failed save, and check another pairing. Leave the system share sheet replay to the dedicated iPhone simulator runner."
+      "review": "Inspect the three captures in PromptShareTests and their order in the runner and the journey map. Run the share inbox tests and the draft recovery cases on Mac. Interrupt transfer before and after the draft write, retry a failed save, and check another pairing. Leave the system share sheet replay to the dedicated iPhone simulator runner. Trace the share review from the inbox into the composer and check its position relative to the editor."
     },
     "shortcut.notation": {
       "statement": "KeyChord writes Command, Control, Option, and Shift in that order before the key. A recorded shortcut uses the same order in keycaps, symbols, and speech. Repository verification rejects reversed pairs and modifier symbols in Swift code under Sources outside the catalog.",

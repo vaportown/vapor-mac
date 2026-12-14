@@ -1297,7 +1297,8 @@
       "path": "scripts/replay-ios-share.py",
       "before": "list(journeys.values())",
       "after": "list(journeys.values())[:1]",
-      "expect": ["journeys.replay"]
+      "expect": ["journeys.replay", "share.draft"],
+      "expectBroken": ["share.draft"]
     },
     "replay.target-architecture": {
       "path": "scripts/replay-ios-share.py",
@@ -3026,6 +3027,139 @@
       "after": "The composer binding.",
       "expect": [],
       "expectBroken": []
+    },
+    "recovery.local-feature": {
+      "path": "Sources/VaporMacCore/VaporClient.swift",
+      "before": "features?.features.contains(\"local-dispatch-receipts-v1\") == true",
+      "after": "false",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "recovery.provider-feature": {
+      "path": "Sources/VaporMacCore/VaporClient.swift",
+      "before": "features?.features.contains(\"local-dispatch-provider-receipts-v1\") == true",
+      "after": "true",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "recovery.local-endpoint": {
+      "path": "Sources/VaporMacCore/VaporClient.swift",
+      "before": "endpoint == .defaultLocal,\n              features?",
+      "after": "endpoint != .defaultLocal,\n              features?",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": []
+    },
+    "recovery.reply-host": {
+      "path": "Sources/VaporMacCore/Models.swift",
+      "before": "actual.utf8.elementsEqual(host.utf8)",
+      "after": "true",
+      "expect": ["dispatch.recovery"],
+      "expectBroken": ["dispatch.recovery"]
+    },
+    "recovery.hosts-neighbor": {
+      "path": "Sources/VaporMacCore/VaporClient.swift",
+      "before": "public func fetchHosts()",
+      "after": "public func listHosts()",
+      "expect": [],
+      "expectBroken": []
+    },
+    "share.review-view": {
+      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "before": "IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)",
+      "after": "EmptyView()",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.review-position": {
+      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "before": "            sharedContent\n            editor(height: height)",
+      "after": "            editor(height: height)\n            sharedContent",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "share.preview-neighbor": {
+      "path": "Sources/VaporIOS/IOSTasksView.swift",
+      "before": "A note from the share sheet.",
+      "after": "A shared note.",
+      "expect": [],
+      "expectBroken": []
+    },
+    "rex.installer": {
+      "path": "Sources/VaporApp/PoolStore+Setup.swift",
+      "before": "let url = try await RexInstaller.install { phase in",
+      "after": "let url = try await AnotherInstaller.install { phase in",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "rex.device": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "os: ProcessInfo.processInfo.operatingSystemVersion, isArm64: arm64",
+      "after": "os: OperatingSystemVersion(majorVersion: 15, minorVersion: 0, patchVersion: 0), isArm64: true",
+      "expect": ["rex.requirements"],
+      "expectBroken": []
+    },
+    "rex.architecture": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "#if arch(arm64)",
+      "after": "#if arch(x86_64)",
+      "expect": ["rex.requirements"],
+      "expectBroken": []
+    },
+    "rex.progress-neighbor": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "await progress(.downloading(version: release.shortVersion, fraction: 0))",
+      "after": "await progress(.checking)",
+      "expect": [],
+      "expectBroken": []
+    },
+    "rex.setup-install": {
+      "path": "Sources/VaporApp/SetupSection.swift",
+      "before": "Button(store.rexInstallPhase.label) { store.installRex() }",
+      "after": "EmptyView()",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "rex.welcome-install": {
+      "path": "Sources/VaporApp/OnboardingWindow.swift",
+      "before": "Button(store.rexInstallPhase.label) { store.installRex() }",
+      "after": "EmptyView()",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": []
+    },
+    "rex.setup-label": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "case .idle: return \"Install Rex\"",
+      "after": "case .idle: return \"Get Rex\"",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "rex.image-check": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "try RexAppcast.verify(try Data(contentsOf: dmg, options: .mappedIfSafe), release: release)",
+      "after": "return destination",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "rex.signature": {
+      "path": "Sources/VaporMacCore/RexDistribution.swift",
+      "before": "key.isValidSignature(signature, for: archive)",
+      "after": "false",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": []
+    },
+    "rex.app-signature": {
+      "path": "Sources/VaporApp/RexInstaller.swift",
+      "before": "guard SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess else {",
+      "after": "guard false else {",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "share.ci-step": {
+      "path": ".github/workflows/ci.yml",
+      "before": "run: bash scripts/replay-ios.sh ci",
+      "after": "run: bash scripts/replay-ios.sh writing",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
     }
   }
 }

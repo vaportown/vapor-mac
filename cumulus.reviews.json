@@ -32,14 +32,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "On ce54fbb6, both diagrams and the text alternative distinguish a menu launch from a terminal session. The Mac uses Command-Shift-V, Command-O, and Command-Return, and Sparkle checks for releases. Setup offers the service, Rex, and Find on this Mac in order. Welcome can offer discovery earlier. RexInstaller verifies the image and app, then opens Finder if it cannot write to Applications. In the 0.7.34 candidate 64f92679, Rex looks for room in a matching tab before it tries an exited pane. The default is four panes. A terminal session can run without Rex. All 27 shortcut and seven Rex distribution tests passed.",
-    "fingerprint": "a79bbc74b5b17df10a53ab12dc62cbb64247dd1fcd85467f512e4ced08181338"
+    "evidence": "On 974ea71 both SVGs and the README alternative distinguish the menu from a terminal session. The handlers match Command-Shift-V, Command-O, and Command-Return. AppDelegate starts Sparkle. The Set up and welcome buttons call installRex. RexInstaller verifies the disk image, checks the app before and after copying, and opens the image in Finder if Applications cannot be written. The 7 distribution tests include changed bytes and a wrong key. The 18 setup tests include a blocked send. At host v0.7.34 (8a466c6), dispatch.rs defaults to four panes and looks for room before reusing a finished pane. The terminal commands can run without Rex.",
+    "fingerprint": "3c60d7bc830ebd53721abb84897185a42c617419fc1bb4ca8df045c347d5d058"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "At 974ea71 all 24 ModelPicker tests, 19 DispatchTimeout tests, and 71 pending dispatch store, file, sequence, and ledger tests passed. The four offscreen menu captures covered a refusal, a lost response, Check launch, and the recovered session. Both draft lines and Astra survived refusal. The check reused the second request ID on the same Mac with --check-receipt. Compared 86, 98, and 99 for a timeout, a receipt, and an unknown connection. At host v0.7.34 (8a466c6) only a start may proceed past a missing receipt.",
-    "fingerprint": "817430fc47dd4298c4edfc4691f25df6a4043bd9161ed57570c9b02463adb122"
+    "evidence": "At 974ea71 all 24 ModelPicker tests, 19 DispatchTimeout tests, and 71 pending dispatch store, file, sequence, and ledger tests passed. The four offscreen menu captures covered a refusal, a lost response, Check launch, and the recovered session. Both draft lines and Astra survived refusal. The check reused the second request ID on the same Mac with --check-receipt. Compared 86, 98, and 99 for a timeout, a receipt, and an unknown connection. At host v0.7.34 (8a466c6) only a start may proceed past a missing receipt. Matched both capability checks with the default local endpoint and the host comparison in confirmsLaunch. The provider receipt test passed after reopening the queue. The model tests rejected missing and mismatched hosts.",
+    "fingerprint": "17324f9b5d479715f30c6dee7770340d5d8c9887385bd04c89b227a471763f07"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -110,8 +110,8 @@
   "rex.requirements": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "At 974ea71 RexDistributionTests passed with the stable feed fixture for build 2275. The public arm64 appcast on 2026-12-14 also listed Rex 1.0.0 build 2275 with minimum 15.0 and arm64. The selector rejected macOS 14.7 and Intel. The setup checklist and the 18 RexSetup tests gate local dispatch on Rex. The v0.7.34 terminal commands do not require it.",
-    "fingerprint": "d6f4cd86125c669582216acbe5caf229ddabdc8b2f0571725e3e4d2ea24d8410"
+    "evidence": "At 974ea71 RexDistributionTests passed with the stable feed fixture for build 2275. The public arm64 appcast on 2026-12-14 also listed Rex 1.0.0 build 2275 with minimum 15.0 and arm64. The selector rejected macOS 14.7 and Intel. The setup checklist and the 18 RexSetup tests gate local dispatch on Rex. The v0.7.34 terminal commands do not require it. Followed installRex into RexInstaller. It passes the running system version and the compiled architecture to newestInstallable before downloading.",
+    "fingerprint": "d60086e938101affdde71362fd838f154f23dbdd8a81acfdc782c63f7da48c54"
   },
   "rotation.handoff": {
     "assessment": "supported",
@@ -134,8 +134,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "At 974ea71 the signed vlint 0.9.3 map listed the three captures in the same order as the share runner and PromptShareTests. The UI test asserts the original text after Save, then one copy of the link after Add to draft and relaunch. The two PromptShareInbox cases and three share cases in CurrentPromptDraftTests passed for invalid input, pairing, interrupted transfer, preserved edits, and failed writes. This local review covered the test assertions and Mac fixtures. The system share sheet runs on the dedicated simulator in CI.",
-    "fingerprint": "71325636a685625d5c9bb3fd28a2e7e9541ae922b1ed8890f033e8598974cba3"
+    "evidence": "At 974ea71 the signed vlint 0.9.3 map listed the three captures in the same order as the share runner and PromptShareTests. The UI test asserts the original text after Save, then one copy of the link after Add to draft and relaunch. The two PromptShareInbox cases and three share cases in CurrentPromptDraftTests passed for invalid input, pairing, interrupted transfer, preserved edits, and failed writes. The composer places the inbox review above the editor. The CI step selects the share suite with the writing and recovery checks. Local tests use Mac fixtures. The share sheet needs the iPhone simulator.",
+    "fingerprint": "495df04593e25da7ceb2f681fd076aab0a0ea85337bf137bd25f320d1998ed5a"
   },
   "shortcut.notation": {
     "assessment": "supported",
