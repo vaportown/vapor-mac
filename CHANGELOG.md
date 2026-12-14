@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.42
+
+- In Mac Health, open Codex turn time to compare pending tool calls, message output, their overlap, and other time across turns with both measurements.
+- If Vapor closes before your iPhone receives a launch reply, reopen the draft and choose **Check Sessions** before sending another copy.
+
 ## 0.14.41
 
 - Session details show the current chapter title even when the local host can’t provide it for the session list.
