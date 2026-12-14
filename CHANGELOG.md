@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.34
+
+- Search Recent prompts on iPhone with the keyboard open. Preview a match without replacing your draft.
+- Scroll through Missions and sessions with even spacing between cards and fewer delays as agents report progress.
+- Choose Plex Sans or Plex Mono under Typefaces on Mac or iPhone. Vapor uses the selected font for that role.
+- Create an app on your device, add items, and share the design with a friend. Open a friend's app, suggest edits, or accept a new version while keeping your items and favorites. On iPhone and iPad, tap Open Apps to start without signing in.
+
 ## 0.14.33
 
 - Place Keep unlocked on the right side of the Keep awake row in the menu bar panel, with a fade and short horizontal glide when Keep awake turns on or off.

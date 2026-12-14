@@ -1,2 +1,0 @@
-- Scroll through Missions and sessions with even spacing between cards and fewer delays as agents report progress.
-- Choose Plex Sans or Plex Mono under Typefaces on Mac or iPhone. Vapor uses the selected font for that role.
