@@ -4,6 +4,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 import XCTest
 import VaporMacCore
 @testable import VaporUI
@@ -14,6 +15,45 @@ import VaporMacCore
 @MainActor
 private final class SessionMeasurementWindow: NSWindow {
     override var occlusionState: NSWindow.OcclusionState { [.visible] }
+}
+
+@MainActor
+private final class MissionDragFixture: NSObject, NSDraggingInfo {
+    let draggingPasteboard = NSPasteboard.withUniqueName()
+    let draggingDestinationWindow: NSWindow?
+    let draggingLocation: NSPoint
+    let draggingSourceOperationMask = NSDragOperation.every
+    let draggingSequenceNumber: Int
+    var draggedImageLocation: NSPoint { draggingLocation }
+    nonisolated var draggedImage: NSImage? { nil }
+    var draggingSource: Any? { nil }
+    var draggingFormation: NSDraggingFormation = .none
+    var animatesToDestination = false
+    var numberOfValidItemsForDrop = 1
+    var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+    func resetSpringLoading() {}
+    func slideDraggedImage(to screenPoint: NSPoint) {}
+    override nonisolated func namesOfPromisedFilesDropped(atDestination url: URL) -> [String]? { nil }
+
+    init(_ window: NSWindow, at location: NSPoint, source: MissionGridDrag, serial: Int) throws {
+        draggingDestinationWindow = window
+        draggingLocation = location
+        draggingSequenceNumber = serial
+        super.init()
+        let type = NSPasteboard.PasteboardType(MissionGridDrag.contentType.identifier)
+        let data = try JSONEncoder().encode(source)
+        XCTAssertTrue(draggingPasteboard.setData(data, forType: type))
+    }
+
+    func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
+                                searchOptions: [NSPasteboard.ReadingOptionKey: Any] = [:],
+                                using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void) {
+        var stop = ObjCBool(false)
+        for (index, item) in (draggingPasteboard.pasteboardItems ?? []).enumerated() {
+            block(NSDraggingItem(pasteboardWriter: item), index, &stop)
+            if stop.boolValue { break }
+        }
+    }
 }
 
 @MainActor
@@ -225,6 +265,9 @@ final class SessionRenderTests: XCTestCase {
                 }
             }
         }
+        func dropTargets(_ view: NSView) -> Int {
+            view.subviews.reduce(view.registeredDraggedTypes.isEmpty ? 0 : 1) { $0 + dropTargets($1) }
+        }
         let missionIDs = missions.map { "vapor.grid.mission." + $0.host + "." + $0.id }
         let sessionIDs = sessions.map { "vapor.grid.cell." + $0.hostIdentity }
         let targetID = try XCTUnwrap(sessionIDs.last)
@@ -236,6 +279,7 @@ final class SessionRenderTests: XCTestCase {
             let scroll = try XCTUnwrap(viewport(host))
             let clip = scroll.contentView
             let document = try XCTUnwrap(scroll.documentView)
+            XCTAssertEqual(dropTargets(document), 3, "One destination for Missions, one for sessions, and one for the session header")
             let height = document.frame.height
             let bar = try XCTUnwrap(scroll.verticalScroller as? VaporOverlayScroller)
             XCTAssertEqual(bar.convert(bar.rect(for: .knob), to: host).maxX, host.bounds.maxX, accuracy: 0.5)
@@ -293,6 +337,41 @@ final class SessionRenderTests: XCTestCase {
         store.state.tasks[index] = tasks[index]
         await layout()
         XCTAssertTrue(try needsYou())
+
+        // Removing the hovered Mission cannot move the source onto the card that takes its place.
+        // A fresh drag to the same point can target that card.
+        let section = model.missionGrid
+        let source = MissionGridDrag(window: section.dragScope, subject: missions[2].gridKey.subject)
+        let replacement = try missionPage("desk", ids: missions.dropFirst().map(\.id), running: true)
+        let node = try XCTUnwrap(gridButtons(in: host)[missionIDs[0]])
+        let rect = window.convertFromScreen(try XCTUnwrap((node as AnyObject).accessibilityFrame?()))
+        let point = CGPoint(x: rect.midX, y: rect.midY)
+        func receiver(_ view: NSView) -> NSView? {
+            guard view.bounds.contains(view.convert(point, from: nil)) else { return nil }
+            for child in view.subviews {
+                if let target = receiver(child) { return target }
+            }
+            return view.registeredDraggedTypes.isEmpty ? nil : view
+        }
+        for attempt in 1...2 {
+            let target = try XCTUnwrap(receiver(host))
+            let drag = try MissionDragFixture(window, at: point, source: source, serial: attempt)
+            defer { drag.draggingPasteboard.releaseGlobally() }
+            XCTAssertFalse(target.draggingEntered(drag).isEmpty)
+            await layout()
+            if attempt == 1 {
+                await section.load(MissionGridScope(store)) { _, _ in replacement }
+                await layout()
+                XCTAssertEqual(section.rows.first?.id, missions[1].id)
+            }
+            _ = target.draggingUpdated(drag)
+            XCTAssertTrue(target.prepareForDragOperation(drag))
+            XCTAssertTrue(target.performDragOperation(drag))
+            target.concludeDragOperation(drag)
+            await layout()
+            XCTAssertEqual(section.rows.first?.id, missions[attempt].id)
+        }
+
         XCTAssertFalse(window.isVisible)
         XCTAssertFalse(store.allowConnections)
     }

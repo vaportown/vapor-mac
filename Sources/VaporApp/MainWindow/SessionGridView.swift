@@ -70,6 +70,8 @@ private struct SessionGridDocument: View {
     @State private var renderWindow = SessionRenderWindow()
     /// Lets a cell slide between sections (pin, unpin) instead of fading.
     @Namespace private var cellSpace
+    @State private var canDropMission = false
+    @Environment(\.layoutDirection) private var direction
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -152,6 +154,7 @@ private struct SessionGridDocument: View {
     private func missionSection(_ missions: [VaporMission]) -> some View {
         let grid = model.missionGrid
         let actionScope = grid.dragScope
+        let layout = MissionDropLayout(keys: missions.map(\.gridKey), columns: columns, size: cellSize, direction: direction)
         let isLocal = !store.connectionMode.isCloudRelay
         return VStack(alignment: .leading, spacing: 6) {
             VaporSectionHeader("Missions") {
@@ -173,6 +176,14 @@ private struct SessionGridDocument: View {
                                     store: store, model: model, overlayCoordinator: overlayCoordinator)
                 }
             }
+            .dropDestination(for: MissionGridDrag.self) { dragged, point in
+                guard canDropMission, let first = dragged.first, let key = layout.target(at: point) else { return false }
+                return grid.drop(first, on: key)
+            } isTargeted: { hovering in
+                // AppKit ends the hover before it delivers the payload.
+                if hovering { canDropMission = true }
+            }
+            .onChange(of: layout) { _, _ in canDropMission = false }
             if !grid.more.isEmpty {
                 Button("Show more Missions") { loadMoreMissions() }
                     .buttonStyle(.plain).disabled(grid.busy)
@@ -467,6 +478,20 @@ struct FixedCellGrid: Layout {
     }
 }
 
+private struct MissionDropLayout: Equatable {
+    let keys: [MissionGridKey]
+    let columns: Int
+    let size: CGSize
+    let direction: LayoutDirection
+
+    func target(at point: CGPoint) -> MissionGridKey? {
+        let layout = SessionGridBand.Document(ids: keys.map(\.subject), columns: columns, size: size,
+                                              gap: CGFloat(GridDensity.gap), keep: [])
+        guard let subject = layout.key(at: point, direction: direction) else { return nil }
+        return keys.first { $0.subject == subject }
+    }
+}
+
 /// A headline change only reaches a Mission when it changes what the cell shows.
 private struct MissionGridCell: View {
     let mission: VaporMission
@@ -487,10 +512,6 @@ private struct MissionGridCell: View {
             model.request(.pane(.mission(key)), store: store)
         }
         .draggable(MissionGridDrag(window: scope, subject: key.subject))
-        .dropDestination(for: MissionGridDrag.self) { dragged, _ in
-            guard let first = dragged.first else { return false }
-            return grid.drop(first, on: key)
-        }
         .vaporContextMenu(id: key.subject, coordinator: overlayCoordinator, minWidth: 170) {
             missionActions(key)
         }

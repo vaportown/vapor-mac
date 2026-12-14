@@ -385,8 +385,9 @@ class CaptureEntryTests(unittest.TestCase):
             share.write_bytes((ROOT / "ios/Share/Info.plist").read_bytes())
             bundle = root / "scripts/bundle-app.sh"
             source = bundle.read_text()
-            bundle.write_text(source.replace("<string>public.data</string>", "<string>public.audio</string>"))
-            self.assertIn("Mac exported types: expected only the Mission grid drag value", entries.scan_plists(root))
+            exported = "<key>UTExportedTypeDeclarations</key><array/>"
+            bundle.write_text(source.replace("<key>CFBundleName</key>", exported + "<key>CFBundleName</key>"))
+            self.assertIn("Mac Info.plist keys: UTExportedTypeDeclarations is not listed", entries.scan_plists(root))
             bundle.write_text(source)
             service = entries.plistlib.loads((root / entries.SERVICE_PLIST).read_bytes())
             service["CFBundleURLTypes"] = [{"CFBundleURLSchemes": ["vapor-speech"]}]
