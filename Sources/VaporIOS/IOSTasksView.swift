@@ -820,6 +820,37 @@ private struct IOSNewTaskSheet: View {
     }
 
     var body: some View {
+        composer
+            .overlay { VaporMenuOverlayHost(coordinator: menus) }
+            .coordinateSpace(name: "vaporPanel")
+            .alert("Send this prompt again?", isPresented: Binding(
+                get: { pendingRepeat != nil }, set: { if !$0 { pendingRepeat = nil } }
+            ), presenting: pendingRepeat) { review in
+                Button("Check Sessions") {
+                    guard stillCurrent(review) else { return }
+                    sheetActive = false
+                    endAttachmentVisit()
+                    // Auto may have landed on a different Mac, including one that has since disconnected.
+                    checkSessions(selectedHostId)
+                    onClose()
+                }
+                Button("Send again", role: .destructive) { reviewAndSend(review) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("The original session may already be running. Sending again can start a second session.")
+            }
+            .alert(item: $pendingReview) { review in
+                Alert(title: Text("Share with this session?"), message: Text(verbatim: review.disclosure),
+                      primaryButton: .default(Text("Share and send")) { send(review) },
+                      secondaryButton: .cancel())
+            }
+    }
+
+    private var sendFailure: String? {
+        dispatchError ?? (store.launchUnconfirmed ? IOSPoolStore.unconfirmedMessage : nil)
+    }
+
+    private var composer: some View {
         VStack(spacing: 0) {
             IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: {
                 sheetActive = false
@@ -836,7 +867,7 @@ private struct IOSNewTaskSheet: View {
             GeometryReader { geometry in
                 VaporSmoothScrollView(scrollToTopTrigger: returnToTop, controller: historyScroll) {
                     VStack(alignment: .leading, spacing: 12) {
-                    if let message = dispatchError ?? (store.launchUnconfirmed ? IOSPoolStore.unconfirmedMessage : nil) {
+                    if let message = sendFailure {
                         Text(verbatim: message).font(IOSType.body).foregroundStyle(VaporTheme.err)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -1036,51 +1067,32 @@ private struct IOSNewTaskSheet: View {
                 }
             }
             #if DEBUG
-            .task {
-                if store.isPreview, IOSPreviewScenario.current == .composerKeyboard {
-                    for _ in 0..<30 {
-                        if IOSPreview.keyboardVisible { break }
-                        try? await Task.sleep(for: .milliseconds(100))
-                    }
-                    IOSPreview.writeCheckpoint(store, voiceComposerReady: modelAvailable && !canDispatch)
-                } else if store.isPreview, IOSPreviewScenario.current == .voiceComposer {
-                    let ready = modelAvailable && prompt.isEmpty && !voiceBusy && !dictation.isRecording
-                    IOSPreview.writeCheckpoint(store, voiceComposerReady: ready)
-                } else if store.isPreview, IOSPreviewScenario.current == .transcriptDocument {
-                    expanded = true
-                    await IOSPreview.prepareDocument(in: store.currentDraft)
-                    let segments = store.currentDraft.transcripts
-                    let ready = expanded && canDispatch && !dictation.isRecording && segments.count == 2
-                        && segments.last?.action == .summarize && prompt.hasSuffix("Use two bullet points.")
-                    IOSPreview.writeCheckpoint(store, voiceComposerReady: ready)
-                }
-            }
+            .task { await preparePreview() }
             #endif
         }
-        .overlay { VaporMenuOverlayHost(coordinator: menus) }
-        .coordinateSpace(name: "vaporPanel")
-        .alert("Send this prompt again?", isPresented: Binding(
-            get: { pendingRepeat != nil }, set: { if !$0 { pendingRepeat = nil } }
-        ), presenting: pendingRepeat) { review in
-            Button("Check Sessions") {
-                guard stillCurrent(review) else { return }
-                sheetActive = false
-                endAttachmentVisit()
-                // Auto may have landed on a different Mac, including one that has since disconnected.
-                checkSessions(selectedHostId)
-                onClose()
+    }
+
+    #if DEBUG
+    private func preparePreview() async {
+        if store.isPreview, IOSPreviewScenario.current == .composerKeyboard {
+            for _ in 0..<30 {
+                if IOSPreview.keyboardVisible { break }
+                try? await Task.sleep(for: .milliseconds(100))
             }
-            Button("Send again", role: .destructive) { reviewAndSend(review) }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("The original session may already be running. Sending again can start a second session.")
-        }
-        .alert(item: $pendingReview) { review in
-            Alert(title: Text("Share with this session?"), message: Text(verbatim: review.disclosure),
-                  primaryButton: .default(Text("Share and send")) { send(review) },
-                  secondaryButton: .cancel())
+            IOSPreview.writeCheckpoint(store, voiceComposerReady: modelAvailable && !canDispatch)
+        } else if store.isPreview, IOSPreviewScenario.current == .voiceComposer {
+            let ready = modelAvailable && prompt.isEmpty && !voiceBusy && !dictation.isRecording
+            IOSPreview.writeCheckpoint(store, voiceComposerReady: ready)
+        } else if store.isPreview, IOSPreviewScenario.current == .transcriptDocument {
+            expanded = true
+            await IOSPreview.prepareDocument(in: store.currentDraft)
+            let segments = store.currentDraft.transcripts
+            let summarized = segments.count == 2 && segments.last?.action == .summarize
+            let ready = expanded && canDispatch && !dictation.isRecording && summarized && prompt.hasSuffix("Use two bullet points.")
+            IOSPreview.writeCheckpoint(store, voiceComposerReady: ready)
         }
     }
+    #endif
 
     private func selectDestination(_ host: String?) {
         guard store.currentDraft.body.destination == nil || !SessionIdentity.same(host, selectedHostId) else { return }

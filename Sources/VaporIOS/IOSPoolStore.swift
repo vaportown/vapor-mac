@@ -933,7 +933,15 @@ final class IOSPoolStore {
              VaporClientError.httpError(500, _), VaporClientError.httpError(502, _):
             return true
         case let failure as VaporClientError: return failure.isGatewayTimeout
-        case let failure as URLError: return [.networkConnectionLost, .cancelled, .timedOut].contains(failure.code)
+        case let failure as URLError:
+            // A malformed or interrupted response can follow a successful POST.
+            // Allow a direct retry only when the request could not leave the phone.
+            switch failure.code {
+            case .badURL, .unsupportedURL, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost,
+                 .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive,
+                 .appTransportSecurityRequiresSecureConnection: return false
+            default: return true
+            }
         default: return false
         }
     }

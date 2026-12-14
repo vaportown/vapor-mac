@@ -5,11 +5,12 @@ import XCTest
 
 @MainActor
 final class PromptDraftRecoveryTests: XCTestCase {
-    private func newSession(automatic: Bool = false) -> XCUIApplication {
+    private func newSession(automatic: Bool = false, malformedReply: Bool = false) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
+        if malformedReply { app.launchEnvironment["VAPOR_IOS_DRAFT_MALFORMED_REPLY"] = "1" }
         app.launch()
         let newSession = app.buttons["New session"]
         XCTAssertTrue(newSession.waitForExistence(timeout: 10))
@@ -99,6 +100,19 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(failure.waitForNonExistence(timeout: 5))
         XCTAssertEqual(prompt.value as? String, "sample2")
         app.buttons["ios.prompt.send"].tap()
+        XCTAssertTrue(app.buttons["vapor.sessions.row.studio:confirmed-repeat"].waitForExistence(timeout: 8))
+    }
+
+    // spec[verify compose.send.observed-revision]
+    func testUnreadableResponseRequiresConfirmationOnlyAfterDispatch() {
+        let app = newSession(malformedReply: true)
+        // Losing the capability GET does not start work. The next tap can make the first POST.
+        _ = send(in: app, expecting: URLError(.cannotParseResponse).localizedDescription)
+        _ = send(in: app, expecting: "Launch unconfirmed. Check Sessions before sending again.")
+        app.buttons["ios.prompt.send"].tap()
+        let again = app.alerts.firstMatch.buttons["Send again"]
+        XCTAssertTrue(again.waitForExistence(timeout: 5))
+        again.tap()
         XCTAssertTrue(app.buttons["vapor.sessions.row.studio:confirmed-repeat"].waitForExistence(timeout: 8))
     }
 

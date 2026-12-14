@@ -354,8 +354,25 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         #if targetEnvironment(simulator)
-        if IOSPreviewScenario.current == .sessionRowActions, IOSPreviewScenario.draftTestID != nil,
-           request.httpMethod == "POST", let url = request.url, url.path == "/api/relay/v1/dispatch" {
+        let draft = IOSPreviewScenario.current == .sessionRowActions && IOSPreviewScenario.draftTestID != nil
+        let malformed = draft && ProcessInfo.processInfo.environment["VAPOR_IOS_DRAFT_MALFORMED_REPLY"] == "1"
+        if malformed, request.httpMethod == "GET", let url = request.url, url.path == "/api/relay/v2/meta",
+           let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) {
+            let first = Self.counter.lock.withLock {
+                Self.counter.checks += 1
+                return Self.counter.checks == 1
+            }
+            if first {
+                client?.urlProtocol(self, didFailWithError: URLError(.cannotParseResponse))
+            } else {
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: Data(#"{"host":"studio","features":[{"name":"dispatch-model-selection","levels":[]}]}"#.utf8))
+                client?.urlProtocolDidFinishLoading(self)
+            }
+            return
+        }
+        if draft, request.httpMethod == "POST", let url = request.url,
+           url.path == (malformed ? "/api/relay/v2/dispatch" : "/api/relay/v1/dispatch") {
             let attempt = Self.counter.lock.withLock {
                 Self.counter.value += 1
                 Self.counter.launches += 1
@@ -371,7 +388,7 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
                 client?.urlProtocol(self, didLoad: data)
                 client?.urlProtocolDidFinishLoading(self)
             } else {
-                client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+                client?.urlProtocol(self, didFailWithError: URLError(malformed ? .cannotParseResponse : .timedOut))
             }
             return
         }
