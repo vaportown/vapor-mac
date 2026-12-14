@@ -1,1 +1,0 @@
-- Open Timing and outcomes in Health to see when the Mac recorded zero failed dispatches, switches, or sign-in changes. Counts cover confirmed outcomes. Missing results stay separate.

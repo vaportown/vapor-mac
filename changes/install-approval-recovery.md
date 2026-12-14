@@ -1,1 +1,0 @@
-- Mac setup installs Vapor 0.7.34. When a reviewer reports an error and stops reading the question, Vapor can try the next reviewer or return the request to you without waiting for the timeout.
