@@ -41,6 +41,76 @@ final class DocumentScrollTests: XCTestCase {
         XCTAssertEqual(view.documentMeasurements, measured)
     }
 
+    func testFiniteViewportDoesNotMeasureNativeSubviews() throws {
+        final class Child: NSView {
+            var reads = 0
+            override var intrinsicContentSize: NSSize {
+                reads += 1
+                return NSSize(width: 180, height: 120)
+            }
+        }
+        _ = NSApplication.shared
+        let host = NSHostingController(rootView: VaporSmoothScrollView { Color.clear.frame(height: 1_200) })
+        host.sizingOptions = []
+        host.view.frame = NSRect(x: 0, y: 0, width: 320, height: 210)
+        host.view.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(viewport(host.view))
+        let child = Child()
+        child.translatesAutoresizingMaskIntoConstraints = false
+        scroll.addSubview(child)
+        NSLayoutConstraint.activate([
+            child.widthAnchor.constraint(equalTo: scroll.widthAnchor),
+            child.heightAnchor.constraint(equalTo: scroll.heightAnchor),
+        ])
+
+        // A default AppKit fit must reach the probe for this test to detect one.
+        child.invalidateIntrinsicContentSize()
+        child.reads = 0
+        _ = scroll.fittingSize
+        XCTAssertGreaterThan(child.reads, 0)
+        child.invalidateIntrinsicContentSize()
+        scroll.invalidateIntrinsicContentSize()
+        child.reads = 0
+        let offered = NSSize(width: 240, height: 160)
+        XCTAssertEqual(host.sizeThatFits(in: offered), offered)
+        XCTAssertEqual(child.reads, 0)
+    }
+
+    func testViewportUsesTheSpaceLeftByChangingControls() async throws {
+        _ = NSApplication.shared
+        func page(header: CGFloat, height: CGFloat) -> some View {
+            VStack(spacing: 0) {
+                if header > 0 { Color.clear.frame(height: header) }
+                VaporSmoothScrollView { Color.clear.frame(height: height) }
+                Color.clear.frame(height: 36)
+            }
+        }
+        let host = NSHostingView(rootView: page(header: 0, height: 800))
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 390, height: 300),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+
+        let cases: [(CGFloat, CGFloat, CGFloat, CGFloat)] = [
+            (390, 300, 0, 800), (320, 160, 52, 1_500), (280, 78, 36, 500), (520, 220, 0, 42),
+        ]
+        for (width, height, header, content) in cases {
+            window.setContentSize(NSSize(width: width, height: height))
+            host.rootView = page(header: header, height: content)
+            await settle(host)
+            let scroll = try XCTUnwrap(viewport(host))
+            let frame = scroll.convert(scroll.bounds, to: host)
+            XCTAssertEqual(frame.minY, header, accuracy: 0.5)
+            XCTAssertEqual(frame.maxY, height - 36, accuracy: 0.5)
+            XCTAssertEqual(frame.width, width, accuracy: 0.5)
+            let document = try XCTUnwrap(scroll.documentView)
+            XCTAssertEqual(document.frame.width, width, accuracy: 0.5)
+            XCTAssertEqual(document.frame.height, content, accuracy: 0.5)
+        }
+    }
+
     func testDocumentStartsAtTheTopDuringGrowthAndCollapse() async throws {
         struct Landmark: NSViewRepresentable {
             let label: NSView
