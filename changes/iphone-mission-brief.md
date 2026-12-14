@@ -1,0 +1,1 @@
+- On iPhone, choose an online Mac in New session and tap Draft Mission brief… to review a text prompt as a Mission. Back returns to your unsent prompt.

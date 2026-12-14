@@ -355,6 +355,14 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         #if targetEnvironment(simulator)
         let draft = IOSPreviewScenario.current == .sessionRowActions && IOSPreviewScenario.draftTestID != nil
+        if draft, request.httpMethod == "GET", let url = request.url, url.path == "/api/relay/v1/missions",
+           URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter({ $0.name == "host_id" }).map(\.value) == ["studio"],
+           let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) {
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"host":"studio","missions":[],"next_cursor":null}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
         let malformed = draft && ProcessInfo.processInfo.environment["VAPOR_IOS_DRAFT_MALFORMED_REPLY"] == "1"
         if malformed, request.httpMethod == "GET", let url = request.url, url.path == "/api/relay/v2/meta",
            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) {

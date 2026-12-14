@@ -43,6 +43,29 @@ extension MissionWake {
     static let eventGuidance = "Use 1 to 128 letters (A to Z or a to z), digits, hyphens, underscores, periods, or colons."
 }
 
+/// The source of a one-time review. The prompt remains in its editor while the Mac answers.
+/// spec[impl list.create-target]
+public struct MissionPromptReview: Equatable {
+    public let host: String
+    private let directory: String
+    private let document: UUID
+    private let revision: UInt64
+
+    @MainActor public init?(_ prompt: CurrentPromptDraft, projects: [ProjectInfo]) {
+        guard let host = prompt.body.destination?.host, !host.isEmpty,
+              let brief = MissionWorkspaceModel.briefFromPrompt(prompt, projects: projects, host: host, local: false) else { return nil }
+        self.host = host
+        directory = brief.cwd
+        document = prompt.editorState.documentID
+        revision = prompt.revision
+    }
+
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.document == rhs.document && lhs.revision == rhs.revision
+            && SessionIdentity.same(lhs.host, rhs.host) && SessionIdentity.same(lhs.directory, rhs.directory)
+    }
+}
+
 @MainActor
 @Observable
 final class MissionWorkspaceModel {
@@ -572,6 +595,11 @@ final class MissionWorkspaceModel {
     // spec[impl list.create-target]
     /// Copy only a complete text prompt. A Mission brief cannot carry a file or a pending capture.
     func briefFromPrompt(_ prompt: CurrentPromptDraft, projects: [ProjectInfo]) -> MissionDraft? {
+        Self.briefFromPrompt(prompt, projects: projects, host: host, local: !client.mode.isCloudRelay)
+    }
+
+    fileprivate static func briefFromPrompt(_ prompt: CurrentPromptDraft, projects: [ProjectInfo],
+                                            host: String?, local: Bool) -> MissionDraft? {
         let body = prompt.body
         guard !prompt.hasMarkedText, !prompt.hasUnfinishedSpeech, prompt.appliedShareID == nil,
               body.capture == nil, body.attachments.isEmpty,
@@ -583,7 +611,7 @@ final class MissionWorkspaceModel {
         if let name = body.destination?.project {
             let matches = projects.filter {
                 SessionIdentity.same($0.name, name) &&
-                    (SessionIdentity.same($0.hostId, host) || (!client.mode.isCloudRelay && $0.hostId == nil))
+                    (SessionIdentity.same($0.hostId, host) || (local && $0.hostId == nil))
             }
             guard matches.count == 1 else { return nil }
             project = matches.first
@@ -591,6 +619,12 @@ final class MissionWorkspaceModel {
         var brief = MissionDraft(project: project)
         brief.instructions = body.text
         return brief
+    }
+
+    func beginBrief(_ review: MissionPromptReview, prompt: CurrentPromptDraft, projects: [ProjectInfo]) {
+        guard SessionIdentity.same(host, review.host), review == MissionPromptReview(prompt, projects: projects),
+              let brief = briefFromPrompt(prompt, projects: projects) else { return }
+        beginBrief(brief)
     }
 
     func beginBrief(_ brief: MissionDraft) {

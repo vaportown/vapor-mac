@@ -852,7 +852,9 @@
         {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"},
         {"action": "Press Send while the keyboard is open and the connection fails.", "expect": "The error appears above the keyboard. Cancel and reopen the composer to see the same draft without the old error.", "image": "ios-send-failure.png"},
         {"action": "Choose Auto for the Mac, send a prompt, and lose the launch reply.", "expect": "Vapor asks you to check Sessions before sending again. Editing the draft clears the warning.", "image": "ios-send-unconfirmed.png"},
-        {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"}
+        {"action": "After a lost reply, tap Send again without changing the draft.", "expect": "Check Sessions keeps the draft. Only Send again starts a second request.", "image": "ios-send-repeat.png"},
+        {"action": "Write a prompt and choose an online Mac.", "expect": "Draft Mission brief… appears for the chosen Mac.", "image": "ios-mission-action.png"},
+        {"action": "Tap Draft Mission brief… and edit the title. Go back and discard the edit.", "expect": "New Mission opens with the prompt as its brief. Back returns to the same unsent draft.", "image": "ios-prompt-brief.png"}
       ],
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -918,6 +920,13 @@
       "path": "vlint.journeys.json",
       "before": "The error appears above the keyboard.",
       "after": "The error appears behind the keyboard.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.ios-prompt-brief": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "before": "Back returns to the same unsent draft.",
+      "after": "Back discards the prompt.",
       "expect": ["journeys.replay"]
     },
     "replay.ios-repeat-send": {

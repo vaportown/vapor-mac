@@ -62,8 +62,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "The three Send tests passed on the isolated iPhone 16 simulator from 749807c. An attachment probe based on ce54fbb6 held the first request through reopening and verified sharing review on repeat. The changes on c9ace4da add offline, timeout, and explicit repeat captures. Verified vlint 0.9.3 map, summary, and version 2 refusal, all 30 journeys and their runners, VLINT_WALK_DIR, compact and iPhone output paths, and 17 expected combined images across four suites. All 307 Cumulus cases passed, including an added step, a missing action, and a note.",
-    "fingerprint": "7a285de34514241b9e9a58e9a8df35375591f9caa568afc1b08f1f06fa0a8018"
+    "evidence": "Eight writing tests on an isolated iPhone 16 simulator produced all eight images. With the 668c063c composer, c7f1d4ed scrolling, and touch selection, Auto and offline choices withheld the Mission action. Mac Studio opened the exact prompt as a brief. Discarding title edits returned to the unsent text. A failed capability check allowed review and an unanswered launch blocked it. Verified vlint 0.9.3 map, summary, version 2 refusal, VLINT_WALK_DIR, the compact and iPhone paths, and 19 expected combined images across four suites. All 308 Cumulus cases passed, including an added step, a missing action, and a note.",
+    "fingerprint": "18ce245bdb1215c3628365aeb4efda9b9359eee749548951e788dd504681bc15"
   },
   "mac.minimum": {
     "assessment": "supported",

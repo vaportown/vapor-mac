@@ -59,6 +59,51 @@ final class PromptDraftRecoveryTests: XCTestCase {
         return failure
     }
 
+    // spec[verify list.create-target] spec[verify compose.draft.recover]
+    func testReviewPromptAsMissionAndReturnToNewSession() {
+        let app = newSession(automatic: true)
+        app.buttons["Hide keyboard"].tap()
+        let review = app.buttons["vapor.session.draftBrief"]
+        // Auto can route a session, but it cannot choose which Mac owns a Mission.
+        XCTAssertFalse(review.exists)
+        app.buttons["Cancel"].tap()
+        app.buttons["MacBook"].tap()
+        app.buttons["New session"].tap()
+        let chooser = app.buttons["ios.target.mac"]
+        if !chooser.isHittable { app.swipeUp() }
+        chooser.tap()
+        app.buttons["ios.target.host.laptop"].tap()
+        XCTAssertFalse(review.exists)
+        chooser.tap()
+        app.buttons["ios.target.host.studio"].tap()
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
+        let tabs = app.buttons["vapor.compact.tab.sessions"]
+        if !review.isHittable || review.frame.maxY > tabs.frame.minY { app.swipeUp() }
+        XCTAssertTrue(review.isHittable)
+        XCTAssertLessThanOrEqual(review.frame.maxY, tabs.frame.minY)
+        assertTapTarget(review)
+        capture("ios-mission-action", in: app)
+        review.tap()
+        XCTAssertTrue(app.staticTexts["New Mission"].waitForExistence(timeout: 8))
+        let brief = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@ AND value == %@", "Brief", "sample")).firstMatch
+        XCTAssertTrue(brief.waitForExistence(timeout: 5))
+        let title = app.textFields["Title"]
+        XCTAssertTrue(title.exists)
+        XCTAssertEqual(title.value as? String ?? "", "")
+        capture("ios-prompt-brief", in: app)
+        title.tap()
+        title.typeText("Review")
+        XCTAssertEqual(title.value as? String, "Review")
+        app.buttons["Back"].tap()
+        let discard = app.alerts.firstMatch.buttons["Discard edits"]
+        XCTAssertTrue(discard.waitForExistence(timeout: 5))
+        discard.tap()
+        let prompt = app.textViews["vapor.compose.prompt"]
+        XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+        XCTAssertEqual(prompt.value as? String, "sample")
+        XCTAssertTrue(app.buttons["ios.prompt.send"].isEnabled)
+    }
+
     // spec[verify writing.send.draft-only] spec[verify compose.draft.recover]
     func testEditingUndoRedoRefusedSendAndOrdinaryRelaunch() {
         let app = newSession()
@@ -108,7 +153,10 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let app = newSession(malformedReply: true)
         // Losing the capability GET does not start work. The next tap can make the first POST.
         _ = send(in: app, expecting: URLError(.cannotParseResponse).localizedDescription)
+        let review = app.buttons["vapor.session.draftBrief"]
+        XCTAssertTrue(review.waitForExistence(timeout: 5))
         _ = send(in: app, expecting: "Launch unconfirmed. Check Sessions before sending again.")
+        XCTAssertTrue(review.waitForNonExistence(timeout: 5))
         app.buttons["ios.prompt.send"].tap()
         let again = app.alerts.firstMatch.buttons["Send again"]
         XCTAssertTrue(again.waitForExistence(timeout: 5))

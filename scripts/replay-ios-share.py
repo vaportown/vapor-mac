@@ -25,7 +25,7 @@ journeys = {
 # prevent the other suites from running and reporting their own failures.
 selected = list(journeys.values()) if journey == "ci" else [journeys[journey]]
 if journey in ("ci", "writing"):
-    selected.append(("PromptDraftRecoveryTests", ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat")))
+    selected.append(("PromptDraftRecoveryTests", ("ios-send-failure", "ios-send-unconfirmed", "ios-send-repeat", "ios-mission-action", "ios-prompt-brief")))
 suites = ["-only-testing:VaporIOSUITests/" + suite for suite, _ in selected]
 checkpoints = [name for _, names in selected for name in names]
 with tempfile.TemporaryDirectory() as temp:
