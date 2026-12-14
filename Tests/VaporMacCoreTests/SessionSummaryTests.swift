@@ -290,6 +290,32 @@ final class SessionSummaryTests: XCTestCase {
         XCTAssertEqual(SessionDisplay(task(headline: "unverified text")).activity, "Working")
         for label in ["Thinking", "Reading files", "Editing files", "Running commands", "Searching", "Calling tools", "Working"] {
             XCTAssertEqual(SessionDisplay(task(headline: label)).activity, label)
+            XCTAssertNil(SessionDisplay(task(headline: label)).status)
         }
+    }
+
+    // spec[verify session.grid.activity] spec[verify session.summary.older-daemon]
+    func testResumingWithoutNewActivityDoesNotRepeatAnAnsweredQuestion() throws {
+        // A wrapper that reports working without detail can leave its last question in the headline.
+        for headline in ["Allow running tests?", "Ready", "Reading files /private/example", "Running on codex:other"] {
+            let resumed = task(headline: headline, account: "codex:work")
+            XCTAssertEqual(SessionDisplay(resumed).activity, "Working")
+            XCTAssertNil(SessionDisplay(resumed).status)
+            XCTAssertNil(TaskPresentation.statusText(resumed))
+        }
+        for headline in ["Running on codex:work", "Continued on codex:work"] {
+            XCTAssertEqual(SessionDisplay(task(headline: headline, account: "codex:work")).status, headline)
+            XCTAssertEqual(SessionDisplay(task(headline: headline)).status, headline)
+        }
+        for headline in ["Running on codex:", "Running on claude:work", "Continued on codex:work?", "Running on codex:work with changes"] {
+            XCTAssertNil(SessionDisplay(task(headline: headline)).status)
+        }
+        XCTAssertEqual(SessionDisplay(task(headline: "Switching harness: limit reached")).status, "Switching harness")
+
+        let resumed = task(headline: "Which branch?")
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [resumed], features: features, local: true))
+        let summary = try XCTUnwrap(request.read(response([row])).first)
+        XCTAssertEqual(SessionDisplay(resumed, summary: summary).status, "Summarizing · Test run")
+        XCTAssertEqual(SessionDisplay(resumed, summary: summary.withoutPreview()).status, summary.latest.summary)
     }
 }
