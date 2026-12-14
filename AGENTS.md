@@ -248,8 +248,17 @@ The offline Forum checkpoints use a fixture SQLite database in the fresh simulat
 
 The New session checkpoints open the real composer on a clean simulator, check that dictation is ready with the microphone idle, then focus the UIKit editor and verify the visible keyboard strip. The empty prompt cannot dispatch.
 
+## Mac scroll timing
 
-The visible scroll timing test uses 100 synthetic sessions in the real compact Mac window. It puts a window in front, so never run it on the owner's active screen; run it in CI instead with `env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer VAPOR_SCROLL_RECEIPT=dist/scroll-performance.json bash scripts/check-apple.sh release VaporAppTests.DisplayScrollTests`. It measures main-thread display-link callback intervals during actual scrolling. The receipt records the display’s maximum refresh rate, how far the content scrolled, visibility and timing samples. It runs up to 120 Hz at the reported display rate. The list scrolls down and back with unchanged rows, then down the same path with 16 headline updates. Compare the two downward passes at the same requested rate. The receipt lists the changed rows and the zero-based sample index for each update. A runner without a reported display rate records that fact and skips the measurement.
+Run this test only on a CI Mac. It brings a window to the front, so never run it on the owner’s active screen. Use Debug, as CI does, because the speech tests require capture controls that Release omits.
+
+```bash
+env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer VAPOR_SCROLL_RECEIPT=dist/scroll-performance.json bash scripts/check-apple.sh debug VaporAppTests.DisplayScrollTests
+```
+
+The compact window scrolls through 100 synthetic sessions at the display’s reported rate, up to 120 Hz. Compare the two downward passes at the same rate. The first keeps rows unchanged. After scrolling back, the second updates 16 headlines.
+
+The receipt records main-thread display-link intervals, the maximum refresh rate, distance, visibility, changed rows, and each update’s zero-based sample index. These timings apply to Debug builds. A runner without a reported rate records that condition and skips the measurement.
 
 ## Rust SDK parity
 
