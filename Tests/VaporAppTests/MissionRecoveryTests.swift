@@ -237,6 +237,49 @@ final class MissionRecoveryTests: XCTestCase {
         XCTAssertTrue(model.hasUnsentInput)
     }
 
+    // spec[verify list.create-target] spec[verify compose.send.observed-revision]
+    func testPromptReviewRequiresTheSameDraftAndProjectAfterLoadingMissions() throws {
+        let prompt = CurrentPromptDraft()
+        prompt.edit(text: "Review the sample.")
+        let project = ProjectInfo(name: "Letters", path: "/work/café", activeRexSession: false, hostId: "studio")
+        let moved = ProjectInfo(name: "Letters", path: "/work/cafe\u{301}", activeRexSession: false, hostId: "studio")
+        prompt.setDestination(host: nil, project: project.name)
+        XCTAssertNil(MissionPromptReview(prompt, projects: [project]))
+        prompt.setDestination(host: "studio", project: project.name)
+        XCTAssertNil(MissionPromptReview(prompt, projects: [project, project]))
+        let review = try XCTUnwrap(MissionPromptReview(prompt, projects: [project]))
+        let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal)), host: "studio")
+        func open(_ projects: [ProjectInfo]) {
+            model.beginBrief(review, prompt: prompt, projects: projects)
+        }
+        open([project])
+        XCTAssertEqual(model.screen, .list)
+        model.loaded = true
+        model.pending = .init(missionId: "welcome", host: "studio", expectedRevision: 4, action: .init(.pause))
+        open([project])
+        XCTAssertEqual(model.screen, .list)
+        model.pending = nil
+        model.host = "other"
+        open([project])
+        XCTAssertEqual(model.screen, .list)
+        model.host = "studio"
+        open([moved])
+        XCTAssertEqual(model.screen, .list)
+        prompt.edit(text: "Another request.")
+        prompt.edit(text: "Review the sample.")
+        open([project])
+        XCTAssertEqual(model.screen, .list)
+        let latest = try XCTUnwrap(MissionPromptReview(prompt, projects: [project]))
+        model.beginBrief(latest, prompt: prompt, projects: [project])
+        XCTAssertEqual(model.screen, .editor)
+        XCTAssertTrue(model.draft.cwd.utf8.elementsEqual(project.path.utf8))
+        XCTAssertEqual(model.draft.instructions, prompt.body.text)
+        XCTAssertNil(model.pending)
+        XCTAssertFalse(model.hasUnsentInput)
+        prompt.edit(capture: ReviewedCapture(kind: .text, data: Data("private".utf8)))
+        XCTAssertNil(MissionPromptReview(prompt, projects: [project]))
+    }
+
     func testOnlyCompleteTextCanBecomeABriefAndTheProjectIsNeverGuessed() throws {
         let client = VaporClient(mode: .local(.defaultLocal), session: .shared)
         let model = MissionWorkspaceModel(client: client, host: "studio")

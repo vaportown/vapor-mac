@@ -33,6 +33,7 @@ struct IOSTasksView: View {
     @State private var archive: CompanionArchiveController
     private var mission: UUID? { store.navigation.mission }
     @State private var missionSeed: TaskRecord?
+    @State private var missionPrompt: MissionPromptReview?
     @State private var missionHasInput = false
     @State private var departure: MissionDeparture?
     @State private var openingInterview: UUID?
@@ -320,7 +321,7 @@ struct IOSTasksView: View {
             })
             VaporMissionWorkspace(client: store.client, hosts: store.macChoices.hosts, host: store.state.selectedHostId,
                                   projects: store.state.projects, online: missionsOnline, allowFieldReads: !store.isPreview,
-                                  seed: missionSeed, prompt: store.currentDraft,
+                                  seed: missionSeed, prompt: store.currentDraft, promptReview: $missionPrompt,
                                   close: { requestDeparture(.back) }) { task in
                 requestDeparture(.interview(task))
             }
@@ -351,6 +352,7 @@ struct IOSTasksView: View {
     private func disarmMissionActions() {
         guard mission != nil else { return }
         store.navigation.invalidateDecision()
+        missionPrompt = nil
         departure = nil
         openingInterview = nil
     }
@@ -362,6 +364,7 @@ struct IOSTasksView: View {
 
     private func clearMissionEditor() {
         missionSeed = nil
+        missionPrompt = nil
         missionHasInput = false
         openingInterview = nil
         departure = nil
@@ -431,7 +434,12 @@ struct IOSTasksView: View {
     }
 
     private var newSessionSheet: some View {
-        IOSNewTaskSheet(store: store, projectSlot: projectSlot, checkSessions: { host in
+        IOSNewTaskSheet(store: store, projectSlot: projectSlot, reviewMission: { review in
+            store.selectHost(review.host)
+            missionSeed = nil
+            missionPrompt = review
+            store.beginMission()
+        }, checkSessions: { host in
             query = ""
             store.inspectedTaskIdentity = nil
             store.selectHost(host)
@@ -742,6 +750,7 @@ private struct IOSNewTaskSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     let store: IOSPoolStore
     let projectSlot: (String) -> Int?
+    let reviewMission: (MissionPromptReview) -> Void
     let checkSessions: (String?) -> Void
     let onClose: () -> Void
     private var prompt: String {
@@ -959,6 +968,7 @@ private struct IOSNewTaskSheet: View {
             }
             if !expanded {
                 target
+                missionAction
                 recentPrompts
             }
         }
@@ -1131,6 +1141,28 @@ private struct IOSNewTaskSheet: View {
         }
     }
     #endif
+
+    // spec[impl list.create-target]
+    private var eligibleMission: MissionPromptReview? {
+        guard sheetActive, scenePhase == .active, store.isSignedIn, !store.state.subscriptionRequired, !store.updateRequired,
+              !sending, !store.isBusy, !store.launchUnconfirmed, pendingReview == nil, pendingRepeat == nil,
+              !needsReview, !voiceBusy, !attachmentLoading, !showsAttachments,
+              let host = selectedHostId, store.macChoices.permits(host) else { return nil }
+        return MissionPromptReview(store.currentDraft, projects: availableProjects)
+    }
+
+    @ViewBuilder private var missionAction: some View {
+        if let review = eligibleMission {
+            let visit = store.accountVisit
+            VaporSubmittedPrompt.draftBrief(hasPrompt: true) {
+                guard !menus.isMenuOpen, visit == store.accountVisit, review == eligibleMission else { return }
+                sheetActive = false
+                endAttachmentVisit()
+                reviewMission(review)
+            }
+            .buttonStyle(.ios(.secondary, fill: true))
+        }
+    }
 
     private func selectDestination(_ host: String?) {
         guard store.currentDraft.body.destination == nil || !SessionIdentity.same(host, selectedHostId) else { return }
