@@ -222,6 +222,8 @@ public final class CurrentPromptDraft {
     }
 
     public func previous(_ kind: Previous) -> Preview? {
+        // A refused send can return this exact draft. Keep the copy for the next edit.
+        if kind == .submitted, submitted == body { return nil }
         let candidate = kind == .unsent ? entries.cleared.last : submitted
         return candidate.map { Preview(document: documentID, revision: revision, kind: kind, body: $0) }
     }

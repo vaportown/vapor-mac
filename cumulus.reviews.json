@@ -109,9 +109,9 @@
   },
   "session.prompts": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "Vapor for Mac 0.14.33 and the README revision use identical app and test sources. Compared the key map, search fields, and grid page size with the labels in VaporDraftHistory. Use draft restores cleared writing and Use a copy loads the submitted prompt into the editor. Neither action dispatches. Ran 29 CurrentPromptDraftTests, 12 MainWindowKeysTests, 32 SessionGridTests, and the submitted prompt and history tests. Changed filters, unfinished input, and missing destinations stayed separate from sending.",
-    "fingerprint": "59c98031004cc16538028fa8878ab0071fb4ab0a778b4a39c9e204cc4cd329db"
+    "date": "2026-12-14",
+    "evidence": "On the revision based on 54d4047e, CurrentPromptDraftTests and SessionGridTests pass for changed filters, missing destinations, preserved writing, local pins, archive order, and 24 recent sessions per page. KeyChord, SessionBrowser, and SessionGrid confirm the shortcuts and search fields. The menu replay returns a refused prompt to the editor. Last sent hides only the identical draft. A text, file, or destination change makes Use a copy available for editing without sending.",
+    "fingerprint": "4b6285a877261d46d0d4d64772e709739ad5f1c3782e4490e93aa78c5c9c0b66"
   },
   "spec.pin": {
     "assessment": "supported",

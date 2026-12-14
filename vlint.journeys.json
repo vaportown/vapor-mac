@@ -842,6 +842,42 @@
         "Tests/VaporMacCoreTests/MainWindowKeysTests.swift"
       ]
     },
+    "send-from-menu": {
+      "title": "Send from the menu bar and check a launch after a lost reply",
+      "start": "On a Mac, exercise the menu and session window offscreen. The fixture answers for one local Mac. No provider runs.",
+      "steps": [
+        {
+          "action": "Write a two-line prompt, pick Astra under Frontier, and press Send. The Mac refuses the request.",
+          "expect": "The menu shows why the request failed. The editor keeps both lines and Astra stays selected. Recent prompts omits the duplicate copy.",
+          "image": "menu-model-refused.png"
+        },
+        {
+          "action": "Dismiss the notice and press Send again. The Mac accepts the request, but its reply times out.",
+          "expect": "The editor clears. One unanswered launch appears in the menu.",
+          "image": "menu-launch-unconfirmed.png"
+        },
+        {
+          "action": "Open the unanswered launch.",
+          "expect": "The session window shows the prompt and offers Check launch.",
+          "image": "menu-check-launch.png"
+        },
+        {
+          "action": "Press Check launch and return to the menu.",
+          "expect": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch without another send.",
+          "image": "menu-launch-found.png"
+        }
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.ModelPickerTests/testMenuSendChecksOriginalLaunch"],
+      "sources": [
+        "Sources/VaporApp/DispatchBar.swift",
+        "Sources/VaporApp/SessionListMotion.swift",
+        "Sources/VaporApp/PoolStore.swift",
+        "Sources/VaporApp/NativeModelDispatch.swift",
+        "Sources/VaporMacCore/CurrentPromptDraft.swift",
+        "Sources/VaporApp/MainWindow/PendingDispatchDetailView.swift",
+        "Tests/VaporAppTests/ModelPickerTests.swift"
+      ]
+    },
     "dispatch-failure-recovery": {
       "title": "Recover a prompt the daemon was slow to answer, and resize the session column",
       "start": "macOS 14+ and full Xcode. The real menu bar and main window views render offscreen with synthetic sessions and prompts held in memory; nothing is ordered on screen, no daemon is contacted, and no pending-dispatches file is read or written. PendingDispatchTests, PendingDispatchFileTests, TransportFailureTests, and PaneSplitTests cover the row's states, the late session, which session a prompt may take, the file's fields, the error wording, and the divider's limits. DispatchTimeoutTests, PendingDispatchStoreTests, CloudExpiryTests, and SessionGridAppTests run a timed-out dispatch, a relaunch, an unreadable file, a 401 from the relay, and the arrow keys over prompt cells against a mock URLSession. Hover, clicks, the drag itself, and the resize cursor need a live run.",
