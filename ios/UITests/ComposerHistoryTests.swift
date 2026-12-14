@@ -172,11 +172,12 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertFalse(context.exists)
         attach.tap()
         XCTAssertTrue(context.waitForExistence(timeout: 5))
-        for name in ["Camera…", "Files…"] {
+        XCTAssertTrue(context.isEnabled)
+        for name in ["Photos…", "Camera…", "Files…"] {
             let choice = app.buttons[name]
             XCTAssertTrue(choice.exists)
             assertTapTarget(choice)
-            XCTAssertFalse(choice.isEnabled)
+            XCTAssertFalse(choice.isEnabled, name)
         }
         reveal(context, in: app)
         context.tap()
