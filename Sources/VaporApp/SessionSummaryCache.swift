@@ -112,6 +112,12 @@ final class SessionSummaryCache {
         self.sleepUntil = sleepUntil
     }
 
+    // The CLI can finish after a scroll has cancelled its request.
+    @concurrent static func decode(_ data: Data, for request: SessionSummaryRequest) async throws -> [SessionSummary] {
+        try Task.checkCancellation()
+        return try request.read(data)
+    }
+
     private static func readBatch(_ request: SessionSummaryRequest) async throws -> Data {
         try await CloudHostLinker.runInstalledCLI(arguments: ["history", "session-summaries", "--query-stdin"],
             input: try JSONEncoder().encode(request), endpoint: .defaultLocal, timeout: .seconds(45))
@@ -256,7 +262,8 @@ final class SessionSummaryCache {
                     let deadline = now().advanced(by: Self.lifetime)
                     let loaded: [SessionSummary]
                     do {
-                        loaded = try request.read(await read(request))
+                        let data = try await read(request)
+                        loaded = try await Self.decode(data, for: request)
                     } catch {
                         // Failed refreshes cannot leave a previously permitted excerpt visible.
                         loaded = []

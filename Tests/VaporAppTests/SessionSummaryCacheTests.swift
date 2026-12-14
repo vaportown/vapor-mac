@@ -60,6 +60,18 @@ final class SessionSummaryCacheTests: XCTestCase {
         return try JSONSerialization.data(withJSONObject: ["host_id": request.hostID, "sessions": rows])
     }
 
+    // spec[verify session.grid.activity]
+    func testCancelledBatchSkipsDecodingALateReply() async throws {
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task("old")], features: features, local: true))
+        // The CLI can finish with a partial reply after its row has scrolled away.
+        let batch = Task { try await SessionSummaryCache.decode(Data("{".utf8), for: request) }
+        batch.cancel()
+        do {
+            _ = try await batch.value
+            XCTFail("The cancelled batch returned rows")
+        } catch is CancellationError {}
+    }
+
     // spec[verify session.grid.activity] spec[verify session.summary.one]
     func testVisibleSurfacesShareBatchesWithoutPollingEachSession() async throws {
         var reads: [SessionSummaryRequest] = []
