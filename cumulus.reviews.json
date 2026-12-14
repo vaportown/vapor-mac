@@ -14,8 +14,8 @@
   "apps.spaces": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "Against 749807c, NativeAppsPage enters Spaces and SpacesView requires review to invite or join. SpaceItems copies one item and SpaceReview shows recipients and content. SpacesModel stores view preferences locally, signs a design before sending it, and retries stored request bytes. SpaceService encodes the selected fields. All 16 SpacesFlowTests passed, including sign-out, signed design installation, and removing a note before a lost-reply retry. README lines 202 to 208 describe those paths.",
-    "fingerprint": "7937ea60ab4e01db099d51f0aa3c450d851e475124d7f6e2acb94eee99e064e7"
+    "evidence": "At 5c7629b with the test cleanup change, NativeAppsPage and SpacesView open the reviewed invitation flow. SpaceItems, SpaceReview, SpacesModel, and SpaceService restrict sharing to the reviewed copy or signed design and keep view choices local. All 16 SpacesFlowTests and 3 SpaceServiceTests passed, including sign-out, installation, and exact retry bytes.",
+    "fingerprint": "9eaef5254dfc230240b2c34987e63fffe94747bc043eb66d18eec9aa7189844c"
   },
   "browser.bundle": {
     "assessment": "supported",

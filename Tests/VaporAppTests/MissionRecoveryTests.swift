@@ -276,8 +276,7 @@ final class MissionRecoveryTests: XCTestCase {
         let prompt = CurrentPromptDraft()
         prompt.edit(text: "Check the installation guide.")
         let walk = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"].map { URL(fileURLWithPath: $0) }
-        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: scratch) }
+        let scratch = temporarySnapshotURL()
         for (width, copy) in [(320, true), (780, false)] {
             let file = walk?.appendingPathComponent(copy ? "prompt-brief.png" : "blank-brief.png") ?? scratch
             let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal)), host: "studio")
