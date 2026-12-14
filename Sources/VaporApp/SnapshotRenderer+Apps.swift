@@ -32,11 +32,14 @@ extension SnapshotRenderer {
         let design = folder.appendingPathComponent("apps-design.png")
         let share = folder.appendingPathComponent("apps-share.png")
         try renderPNG(view: view, to: empty, size: MainWindowMetrics.minimumSize) { host in
-            _ = try element(in: host, id: "vapor.apps.new", inScroll: true)
+            _ = try element(in: host, id: "vapor.apps.new", inScroll: true, enabled: true)
             _ = try element(in: host, id: "vapor.apps.open", inScroll: true)
             try check(.empty)
         }
         try renderPNG(view: view, to: items, size: MainWindowMetrics.defaultSize) { host in
+            // The second window reloads the library. A busy library skips population.
+            _ = try element(in: host, id: "vapor.apps.new", inScroll: true, enabled: true)
+            try check(.empty)
             let task = Task { await journey.populate() }
             defer { task.cancel() }
             try press("row", in: host, inScroll: true)
