@@ -224,7 +224,109 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(note("unknown", 0, 100))
     }
 
-    private func matched(_ comparisons: [Object], previous: Int? = 32) throws -> LocalHealthReport {
+    // spec[verify health.review.outcomes] spec[verify health.development.revisions]
+    func testWithdrawalsUseClosedAutoRequestsAndStagesCoverEveryMode() throws {
+        let rate: Object = ["metric": "auto_review_withdrawal", "unit": "withdrawal_percent",
+                            "per_build": 20, "previous": 80, "current": 10, "signal": "improved"]
+        let sample = try matched([rate]) { a in
+            // Two of the 20 closed Auto requests and one request in Review were withdrawn.
+            a["review"] = 1
+            a["reviewing"] = 1
+            a["answered"] = 4
+            a["withdrawn"] = 3
+            a["withdrawal"] = ["numerator": 2, "denominator": 20]
+            a["withdrawn_at"] = ["after_write": 2, "after_handoff": 1]
+        }
+        for scope in [LocalHealthContext.Target.mac, .session("selected")] {
+            let data = try XCTUnwrap(LocalHealthReport.ApprovalTiming(sample.development.current, for: scope))
+            XCTAssertEqual(data.withdrawals, .init("Withdrawn in Auto", "2 of 20 closed · 10%"))
+            XCTAssertTrue(data.observations.contains(.init("Withdrawals across all modes", "2 after Enter · 1 after handoff")))
+            let draft = try XCTUnwrap(sample.draft(for: scope))
+            XCTAssertFalse(draft.contains("after Enter"))
+            XCTAssertFalse(draft.contains("Withdrawn in Auto"))
+        }
+        XCTAssertEqual(sample.development.comparisonNotes, [
+            .init("Withdrawn in Auto", "Improved · 80% to 10% · 20 per build")
+        ])
+        XCTAssertTrue(try matched([rate]).development.comparisonNotes.isEmpty)
+    }
+
+    // spec[verify health.review.outcomes] spec[verify health.development.revisions]
+    func testWithdrawalComparisonsRequireMeasuredAndConsistentClosures() throws {
+        let rate: Object = ["metric": "auto_review_withdrawal", "unit": "withdrawal_percent",
+                            "per_build": 20, "previous": 95, "current": 0, "signal": "improved"]
+        func fixture(_ edit: (inout Object) -> Void = { _ in }, change: Object = [:]) throws -> LocalHealthReport.Development {
+            try matched([rate.merging(change) { _, new in new }]) { a in
+                a["answered"] = 6
+                a["withdrawal"] = ["numerator": 0, "denominator": 20]
+                edit(&a)
+            }.development
+        }
+        let zero = try fixture()
+        let timing = try XCTUnwrap(LocalHealthReport.ApprovalTiming(zero.current, for: .mac))
+        XCTAssertEqual(timing.withdrawals, .init("Withdrawn in Auto", "0 of 20 closed · 0%"))
+        XCTAssertEqual(zero.comparisonNotes.count, 1)
+        for bad in [
+            try fixture { $0["withdrawal"] = ["numerator": 0, "denominator": 21] },
+            try fixture { $0["withdrawal"] = ["numerator": 1, "denominator": 20] },
+            try fixture { $0["approved"] = UInt64.max },
+            try fixture { $0["waiting"] = 2 },
+            try fixture { $0["withdrawal"] = nil }
+        ] {
+            XCTAssertNil(LocalHealthReport.ApprovalTiming(bad.current, for: .mac)?.withdrawals)
+            XCTAssertTrue(bad.comparisonNotes.isEmpty)
+        }
+        for change: Object in [
+            ["unit": "intervention_percent"], ["per_build": 21], ["signal": "review"], ["current": 101]
+        ] {
+            XCTAssertTrue(try fixture(change: change).comparisonNotes.isEmpty)
+        }
+    }
+
+    // spec[verify health.review.outcomes] spec[verify health.sample.evidence]
+    func testUnknownOrInconsistentWithdrawalStagesDoNotBecomeEvidence() throws {
+        for stages: [String: UInt64] in [
+            ["private content": 1], ["after_write": 2], ["after_write": 1, "after_verdict": .max],
+            ["in_review": 1, "private content": 1], [:]
+        ] {
+            let sample = try matched([]) { a in
+                a["withdrawn"] = 1
+                a["withdrawn_at"] = stages
+            }
+            let data = try XCTUnwrap(LocalHealthReport.ApprovalTiming(sample.development.current, for: .mac))
+            XCTAssertFalse(data.observations.contains { $0.label == "Withdrawals across all modes" })
+            XCTAssertFalse(try XCTUnwrap(sample.draft(for: .mac)).contains("private content"))
+        }
+    }
+
+    // spec[verify health.development.revisions] spec[verify health.review.outcomes]
+    func testMatchedRatesMustBePossibleSubsetsOfMeasuredDecisions() throws {
+        func notes(_ count: Int, _ before: Double, _ after: Double, handoff: Bool = false) throws -> [LocalHealthReport.Row] {
+            let rate: Object = ["metric": handoff ? "auto_review_intervention" : "auto_review_withdrawal",
+                                "unit": handoff ? "intervention_percent" : "withdrawal_percent",
+                                "per_build": count, "previous": before, "current": after,
+                                "signal": count < 20 ? "too_few" : "overlap"]
+            return try matched([rate]) { a in
+                // Six of 24 closed requests were withdrawn. Six of 20 decisions reached the person.
+                a["auto"] = 24
+                a["answered"] = 4
+                a["withdrawn"] = 6
+                a["withdrawal"] = ["numerator": 6, "denominator": 24]
+            }.development.comparisonNotes
+        }
+        XCTAssertEqual(try notes(20, 10, 10).count, 1)
+        XCTAssertEqual(try notes(20, 30, 30).count, 1)
+        XCTAssertEqual(try notes(24, 100.0 * 2.0 / 24.0, 25).count, 1)
+        XCTAssertTrue(try notes(20, 10, 5).isEmpty)
+        XCTAssertTrue(try notes(20, 20, 35).isEmpty)
+        XCTAssertTrue(try notes(20, 10, 12.5).isEmpty)
+        XCTAssertTrue(try notes(20, 12.5, 10).isEmpty)
+        XCTAssertTrue(try notes(20, 30, 100, handoff: true).isEmpty)
+        XCTAssertEqual(try notes(10, 100, 60, handoff: true).count, 1)
+    }
+
+    private func matched(_ comparisons: [Object], previous: Int? = 32,
+                         _ edit: (inout Object) -> Void = { _ in }) throws -> LocalHealthReport {
         var root = try XCTUnwrap(JSONSerialization.jsonObject(with: LocalHealthExample.data) as? Object)
         var dev = try XCTUnwrap(root["development"] as? Object)
         var current = try XCTUnwrap(dev["current"] as? Object)
@@ -235,6 +337,7 @@ final class ApprovalHealthTests: XCTestCase, @unchecked Sendable {
         approvals["reached_person"] = 6
         approvals["autonomy"] = ["numerator": 14, "denominator": 20]
         approvals["intervention"] = ["numerator": 6, "denominator": 20]
+        edit(&approvals)
         current["observations"] = 32
         current["approvals"] = approvals
         dev["current"] = current

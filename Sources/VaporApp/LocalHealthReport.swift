@@ -78,7 +78,8 @@ struct LocalHealthReport: Decodable {
         let reviewMs, personMs: Distribution
 
         // Older Health reports have the overall review and person times only.
-        let intervention: Fraction?
+        let intervention, withdrawal: Fraction?
+        let withdrawnAt: [String: UInt64]?
         let oldestReviewAgeSecs, oldestWaitAgeSecs, untimed, answerExpired: UInt64?
         let autoReviewMs, queueMs, lookupMs, judgeMs, verdictDeliveryMs: Distribution?
         let verdictToWriteMs, requestToWriteMs, acceptanceMs, withdrawnMs: Distribution?
@@ -90,6 +91,28 @@ struct LocalHealthReport: Decodable {
                   share.numerator <= reachedPerson,
                   share.denominator - share.numerator == autonomy.numerator else { return nil }
             return share
+        }
+
+        // The last observed stage covers withdrawals in every mode. Never display a
+        // partial breakdown or use the name of an unknown stage as a label.
+        // spec[impl health.review.outcomes]
+        func withdrawalStages(total: UInt64) -> Row? {
+            guard let withdrawnAt, withdrawn > 0, withdrawn <= total else { return nil }
+            let labels = [
+                ("before_lookup", "before lookup"), ("in_review", "in review"),
+                ("after_verdict", "after verdict"), ("after_write", "after Enter"),
+                ("after_handoff", "after handoff"), ("unmeasured", "without a measured stage")
+            ]
+            var remaining = withdrawn
+            var parts: [String] = []
+            for (key, label) in labels {
+                guard let count = withdrawnAt[key], count > 0 else { continue }
+                guard count <= remaining else { return nil }
+                remaining -= count
+                parts.append("\(count) \(label)")
+            }
+            guard remaining == 0, parts.count == withdrawnAt.count else { return nil }
+            return Row("Withdrawals across all modes", parts.joined(separator: " · "))
         }
 
         // Only these labels, never an arbitrary key from the CLI, may enter a draft.
@@ -112,7 +135,7 @@ struct LocalHealthReport: Decodable {
 
     // spec[impl health.review.outcomes] spec[impl health.sample.evidence]
     struct ApprovalTiming {
-        let handoffs: Row?
+        let handoffs, withdrawals: Row?
         let reviewTime: Row?
         let untimed: Row?
         let observations: [Row]
@@ -124,16 +147,16 @@ struct LocalHealthReport: Decodable {
             case .harness, .mission: return nil
             }
             let a = window.approvals
-            guard a.auto <= window.observations, a.review <= window.observations - a.auto,
-                  a.off <= window.observations - a.auto - a.review else { return nil }
-            let total = a.auto + a.review + a.off
-            guard total > 0 else { return nil }
+            guard let total = window.approvalCount, total > 0 else { return nil }
 
             // The denominator is approved automatically + reached a person in Auto.
             // Review, Off, and outstanding requests do not belong in the fraction.
             if let share = a.autoHandoffs, let count = share.evidence, let percent = share.percentage {
                 handoffs = Row("Handed to you in Auto", "\(count) · \(percent)")
             } else { handoffs = nil }
+            if let share = window.autoWithdrawals, let count = share.evidence, let percent = share.percentage {
+                withdrawals = Row("Withdrawn in Auto", "\(count) closed · \(percent)")
+            } else { withdrawals = nil }
 
             func time(_ title: String, _ value: Distribution?, limit: UInt64) -> Row? {
                 guard let value, value.count <= limit, let timing = value.timing else { return nil }
@@ -149,6 +172,7 @@ struct LocalHealthReport: Decodable {
             if let expired = a.answerExpired, expired > 0, expired <= total {
                 status.append(Row("Expired before Enter", String(expired)))
             }
+            if let row = a.withdrawalStages(total: total) { status.append(row) }
             observations = status
             let recorded = a.untimed.map { $0 <= total && a.reviewMs.count == total - $0 } ?? true
             if recorded, let missing = a.untimed, missing > 0 {
@@ -168,7 +192,7 @@ struct LocalHealthReport: Decodable {
             ].compactMap { $0 }
             reviewTime = time("Review time", a.reviewMs, limit: reviews)
             intervals = stages + [time("Handoff to answer", a.personMs, limit: min(a.reachedPerson, total))].compactMap { $0 }
-            guard handoffs != nil || a.untimed != nil || !observations.isEmpty || !stages.isEmpty else { return nil }
+            guard handoffs != nil || withdrawals != nil || a.untimed != nil || !observations.isEmpty || !stages.isEmpty else { return nil }
         }
     }
 
@@ -240,6 +264,33 @@ struct LocalHealthReport: Decodable {
         let output: Output
         let work: Work
         let fuel: Fuel
+
+        // spec[impl health.review.outcomes]
+        var approvalCount: UInt64? {
+            let a = approvals
+            guard a.auto <= observations, a.review <= observations - a.auto,
+                  a.off <= observations - a.auto - a.review else { return nil }
+            return a.auto + a.review + a.off
+        }
+
+        // Auto includes open requests. The withdrawal rate counts only closed requests.
+        // Check the subset against the host's totals before using it in either view.
+        // spec[impl health.review.outcomes]
+        var autoWithdrawals: Fraction? {
+            let a = approvals
+            guard let total = approvalCount, let share = a.withdrawal,
+                  share.numerator <= share.denominator, share.denominator <= a.auto,
+                  share.numerator <= a.withdrawn, a.withdrawn <= total,
+                  a.approved <= total, a.answered <= total, a.declined <= total else { return nil }
+            // The decoder limits each window to 8,192 observations.
+            let answered = a.approved + a.answered + a.declined
+            let closed = answered + a.withdrawn
+            let answeredInAuto = share.denominator - share.numerator
+            guard closed <= total, a.waiting <= total - closed, (a.reviewing ?? 0) <= total - closed - a.waiting,
+                  answeredInAuto <= answered, a.autonomy.numerator <= answeredInAuto,
+                  closed - share.denominator <= total - a.auto else { return nil }
+            return share
+        }
 
         // spec[impl health.delivery.outcomes] spec[impl health.review.outcomes]
         var attention: [Row] {
@@ -344,9 +395,25 @@ struct LocalHealthReport: Decodable {
     // spec[impl health.development.revisions] spec[impl health.review.outcomes]
     struct Comparison: Decodable {
         static let handoffMetric = "auto_review_intervention"
+        static let withdrawalMetric = "auto_review_withdrawal"
         let metric, signal, unit: String
         let perBuild: UInt64
         let previous, current: Double
+
+        // A matched sample can omit both successes and failures. It cannot
+        // contain more of either than the current window measured.
+        // spec[impl health.development.revisions]
+        func fits(_ share: Fraction) -> Bool {
+            func count(_ percent: Double) -> UInt64? {
+                let n = percent * Double(perBuild) / 100
+                // The host sends the unrounded percentage. Allow for a floating-point round trip.
+                guard abs(n - n.rounded()) < 1e-8 else { return nil }
+                return UInt64(exactly: n.rounded())
+            }
+            guard perBuild <= share.denominator, share.numerator <= share.denominator,
+                  count(previous) != nil, let included = count(current), included <= perBuild else { return false }
+            return included <= share.numerator && perBuild - included <= share.denominator - share.numerator
+        }
 
         var note: Row? {
             let names = [
@@ -354,16 +421,21 @@ struct LocalHealthReport: Decodable {
                 "account_latency": "Verified sign-in change", "account_failure": "Sign-in change failures",
                 "dispatch_admission": "Dispatch admission", "dispatch_wrapper": "Wrapper attachment",
                 "dispatch_failure": "Dispatch failures", "auto_review_failure": "Automatic review errors",
-                "auto_review_latency": "Approved in Auto", Self.handoffMetric: "Handed to you in Auto"
+                "auto_review_latency": "Approved in Auto", Self.handoffMetric: "Handed to you in Auto",
+                Self.withdrawalMetric: "Withdrawn in Auto"
             ]
-            let handoffs = metric == Self.handoffMetric
-            let percentage = handoffs || metric.hasSuffix("_failure")
-            let rateUnit = handoffs ? "intervention_percent" : "failure_percent"
+            let approvalRate = metric == Self.handoffMetric || metric == Self.withdrawalMetric
+            let percentage = approvalRate || metric.hasSuffix("_failure")
+            let rateUnit = switch metric {
+            case Self.handoffMetric: "intervention_percent"
+            case Self.withdrawalMetric: "withdrawal_percent"
+            default: "failure_percent"
+            }
             guard let title = names[metric], perBuild > 0,
                   unit == (percentage ? rateUnit : "median_ms"),
                   previous.isFinite, current.isFinite, previous >= 0, current >= 0,
                   !percentage || (previous <= 100 && current <= 100) else { return nil }
-            if handoffs {
+            if approvalRate {
                 guard (signal == "too_few") == (perBuild < 20),
                       signal != "improved" || current < previous,
                       signal != "review" || current > previous else { return nil }
@@ -390,12 +462,14 @@ struct LocalHealthReport: Decodable {
         var comparisonNotes: [Row] {
             guard let previous else { return [] }
             return comparisons.compactMap { comparison in
-                if comparison.metric == Comparison.handoffMetric {
-                    guard let share = current.approvals.autoHandoffs,
-                          current.approvals.auto <= current.observations,
-                          comparison.perBuild <= share.denominator,
-                          comparison.perBuild <= previous.observations else { return nil }
+                let share: Fraction?
+                switch comparison.metric {
+                case Comparison.handoffMetric: share = current.approvals.autoHandoffs
+                case Comparison.withdrawalMetric: share = current.autoWithdrawals
+                default: return comparison.note
                 }
+                guard let share, current.approvals.auto <= current.observations,
+                      comparison.perBuild <= previous.observations, comparison.fits(share) else { return nil }
                 return comparison.note
             }
         }
