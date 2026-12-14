@@ -44,7 +44,8 @@ struct SessionDetailView: View {
                     SessionApprovalControl(mount: mount, decisions: activity.compactMap {
                         if case .approval(let record) = $0.kind { return record }
                         return nil
-                    }, current: { approvalMount == mount }).id(mount)
+                    }, nowSecs: activity.isEmpty ? nil : store.nowSecs,
+                       current: { approvalMount == mount }).id(mount)
                 }
                 if !activity.isEmpty {
                     SessionActivityView(

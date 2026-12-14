@@ -32,8 +32,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "Both diagram themes and the README match Command-Shift-V, Command-O, Command-Return, local events, and Sparkle. At b54c833a Rex fills matching tabs up to four panes by default, then considers untracked finished panes. Terminal commands can run without Rex. Setup offers the service, Rex, then Find on this Mac. The welcome window can offer discovery earlier. RexInstaller verifies the image and app signatures and opens Finder when Applications is unwritable.",
-    "fingerprint": "d2eb0413c4a05d5787555e3c15363b3edfcac4a916142427e74d2acec3edf39f"
+    "evidence": "On b921a882, both themes and the text alternative match Command-Shift-V, Command-O, Command-Return, local events, and Sparkle. At host 070ef016, Rex looks for space in a matching tab with a default limit of four panes, then considers an exited pane. A terminal can run a session without Rex. Setup offers the service, Rex, and Find on this Mac in order. Welcome can offer discovery earlier. RexInstaller checks both signatures and opens Finder if it cannot write to Applications. All 27 shortcut and seven Rex distribution tests passed.",
+    "fingerprint": "8ec1ffbeca16bafab780ce8f2e5ce189d124662e7279faf615536b0adf751a9a"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -44,20 +44,20 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "On 544c09d with the v0.7.29 pin, the README command installs the app alone. The 17 passing scripts/test-host-install.py tests used temporary directories and stub downloads. --with-vapor added the host, --start-new-host requested startup on fresh setup, and the service and package-manager checks protected managed installations.",
-    "fingerprint": "2477ffdb5d06be2f48f6dcccbfb2729a64208d74dcee3ac3f21c86cc18c58e21"
+    "evidence": "The 17 installer tests passed with the v0.7.33 pin on b921a882. Temporary homes and stub downloads separated app-only setup from --with-vapor. Only --start-new-host requested startup after a fresh install. The installer left package manager installations and active hosts in place.",
+    "fingerprint": "f0653c20ba5244296a2a5145cee41b1b1add8ff5546acdb8828b70dada2d1760"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "On 544c09d with the installer change, scripts/install.sh and LocalDaemonDiscovery default to v0.7.29. Both launch modes passed the bundled and fallback installer argument checks. All 17 installer tests and 625 VaporMacCore tests passed.",
-    "fingerprint": "d8e08a728c342fcfae28b5ec2dfbe8314d99c9b28447beef87240a370fa25b6f"
+    "evidence": "At b921a882 with the setup change, scripts/install.sh and LocalDaemonDiscovery both select v0.7.33. The 11 onboarding tests covered the bundled and fallback commands for setup and updates. Those tests and all 17 installer cases passed.",
+    "fingerprint": "accf04776bc8208a6aef2fa7a7f1af162cbb93d384f04a98bc9c91243f613590"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "On 544c09d with the installer update, PoolStore opens the bundled script in Terminal with the pinned host version. All 17 installer tests passed. A loaded service, running process, or occupied port blocked replacement. Matching 0.7.29 and newer pairs stayed in place. All 625 VaporMacCore tests passed, including the older host prompt, pending updates, and advertised capabilities.",
-    "fingerprint": "b573c901213622f6f9631b71fd875b433ad0521d0aa28926fd2a74144191aa8e"
+    "evidence": "On b921a882 with the setup change, PoolStore opens the bundled installer in Terminal for a local update to v0.7.33. Tests covered a loaded service, running process, occupied port, and matching and newer pairs. All seven daemon feature tests and 17 installer cases passed.",
+    "fingerprint": "aecbfecf0fb65ed6848b22e4c89313234ed8f82c14c92a61c4deae8e13db9ea4"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -98,14 +98,14 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "At b54c833a, swap.rs rechecks replacement readiness, the original limit, progress, and transcript before switching in the same pane. Claude Code and Codex select up to 20 public turns. The bundle can carry screen output and the original transcript path. Managed Codex omits that path. An Antigravity quota report cannot trigger a switch.",
-    "fingerprint": "a035d96ebf3b18bc9fdae7d85592c4540bebd0dede0f389b9ba106c01b4bae6f"
+    "evidence": "At host 070ef016, swap.rs verifies the replacement, then checks the original limit, pending output, progress, input, and transcript before it redirects the pane. The extended PTY suite passed on the same source tree. Claude Code and Codex select up to 20 public turns. A handoff can include terminal output and the source transcript path. Managed Codex omits that path. An Antigravity quota report does not trigger a switch.",
+    "fingerprint": "b6730648c642ea2c1322ef8f51a3cca6bf5a5159014617f50031ebe42df68799"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-14",
-    "evidence": "The Mac handler on 544c09d requires a selected session for Command-Delete and leaves typing alone. Working sessions offer Stop. The host at b54c833a checks the session, unanswered requests, and pane ownership. Only Closed on the same binding records the mark. Unarchive clears it locally. The unchanged SessionGridAppTests and MainWindowKeysTests passed on 6ce11bef.",
-    "fingerprint": "a959cc880dcf19e7820d74b2ff821a7926dd504783084fd289eb8261bf159da1"
+    "evidence": "On b921a882 with the setup change, the 32 session grid app tests and 12 main window key tests passed. Command-Delete respects typing and needs a selection. Working sessions offer Stop. At host 070ef016, state/archive.rs checks the selection, open questions, and pane ownership. The Mac waits for confirmation from the selected host before marking an archive. Unarchive changes the local grid.",
+    "fingerprint": "b57e4ca366fd3a89be3bcc2147154ca481f2e58870d85f79d4060921d084d609"
   },
   "session.prompts": {
     "assessment": "supported",

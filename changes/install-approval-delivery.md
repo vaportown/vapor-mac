@@ -1,0 +1,2 @@
+- Mac setup installs Vapor 0.7.33. Auto can answer while a client keeps redrawing the same question. It waits for a complete frame and checks the question and selected choice again before sending a key.
+- Open **Show recent decisions** in a session to see how long a review took. If a request closed without a confirmed answer, Vapor shows the last reason the host recorded.

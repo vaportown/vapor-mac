@@ -58,7 +58,7 @@ public enum ApprovalState: Equatable, Hashable, Sendable, Codable {
     case escalated
     /// A person answered the request in the client.
     case answered
-    /// The request left the screen before anyone answered it.
+    /// The request closed before Vapor could confirm an answer.
     case withdrawn
     case other(String)
 
@@ -428,16 +428,47 @@ public enum ApprovalPresentation {
         return String(flat.prefix(max(1, limit - 1))) + "…"
     }
 
-    /// What happened, without the request itself: "Vapor approved", "Needs you".
-    public static func outcome(_ record: ApprovalRecord) -> String {
+    /// The host reports whole seconds. Only an automatic approval gives
+    /// us an end time that excludes the wait for a person.
+    /// spec[impl approval-request.review-not-needs-you]
+    public static func outcome(_ record: ApprovalRecord, nowSecs: UInt64? = nil) -> String {
+        func elapsed(until end: UInt64?) -> String? {
+            guard let end, record.requestedAtSecs > 0, end > record.requestedAtSecs else { return nil }
+            return DurationFormatter.formatElapsed(since: record.requestedAtSecs, nowSecs: end)
+        }
+
         switch record.state {
-        case .reviewing: return "Vapor is reviewing"
-        case .approved: return "Vapor approved"
+        case .reviewing:
+            guard let age = elapsed(until: nowSecs) else { return "Vapor is reviewing" }
+            return "In review for \(age)"
+        case .approved:
+            guard let duration = elapsed(until: record.decidedAtSecs) else { return "Vapor approved" }
+            return "Vapor approved in \(duration)"
         case .escalated: return "Needs you"
         case .answered: return "You answered"
-        case .withdrawn: return "Withdrawn"
+        case .withdrawn: return "No answer confirmed"
         case .other(let raw): return raw.capitalized
         }
+    }
+
+    /// The host can keep an earlier handoff instruction after the request closes.
+    /// Quote it as history in the activity details and in recent decisions.
+    /// spec[impl approval-request.left-needs-you]
+    public static func reviewMessage(_ record: ApprovalRecord, characterLimit: Int? = nil) -> String? {
+        guard let rationale = record.rationale else { return nil }
+        let message = characterLimit.map { oneLine(rationale, limit: $0) }
+            ?? rationale.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { return nil }
+        if record.state == .withdrawn || record.state == .answered {
+            return "Vapor last reported “\(message)”"
+        }
+        return message
+    }
+
+    /// Leave the full review and the client's reason for asking in the activity details.
+    public static func lastReason(_ record: ApprovalRecord, limit: Int = 160) -> String? {
+        guard record.state == .withdrawn || record.state == .escalated else { return nil }
+        return reviewMessage(record, characterLimit: limit)
     }
 
     /// "Approve to run" and so on, for the request a person is asked to answer.

@@ -120,8 +120,8 @@ struct SessionActivityView: View {
             if let judge = record.judge {
                 fact("Judged by", ApprovalPresentation.judgeLine(judge))
             }
-            if let rationale = record.rationale, !rationale.isEmpty {
-                fact("Why", rationale)
+            if let message = ApprovalPresentation.reviewMessage(record) {
+                fact(record.state == .withdrawn || record.state == .answered ? "Review" : "Why", message)
             }
             if let reason = record.clientReason, !reason.isEmpty {
                 fact("Client said", reason)

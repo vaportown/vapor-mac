@@ -515,11 +515,39 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertEqual(model.status?.revision, 1)
     }
 
-    private func mounted(_ model: SessionApprovalModel, decisions: [ApprovalRecord] = []) -> (NSWindow, NSView) {
+    func testRecentDecisionsExplainAnUnconfirmedAnswerAtBothWidths() async throws {
+        let current = try response(revision: 1, enabled: true, applied: true)
+        let closed = ApprovalRecord(approvalId: "closed", sessionId: subject.sessionID, provider: .codex,
+                                    accountId: "fixture", kind: .edit, summary: "Update notes",
+                                    clientReason: "Client request", cwd: "/fixture", state: .withdrawn,
+                                    rationale: "Choose an answer in the terminal.",
+                                    requestedAtSecs: 18, decidedAtSecs: 26)
+        for width: CGFloat in [248, 600] {
+            let model = SessionApprovalModel { args, _, _ in
+                XCTAssertEqual(args[2], "read")
+                return current
+            }
+            let (window, host) = mounted(model, decisions: [closed], size: NSSize(width: width, height: 420))
+            defer { window.contentView = nil }
+            let expand = try await element("vapor.session.approve.decisions", in: host)
+            XCTAssertEqual(expand.accessibilityPerformPress?(), true)
+            let row = try await element("vapor.session.approve.decision.closed", in: host)
+            let label = try XCTUnwrap(row.accessibilityLabel?())
+            XCTAssertTrue(label.contains("No answer confirmed"))
+            XCTAssertTrue(label.contains("Update notes"))
+            XCTAssertTrue(label.contains("Vapor last reported “Choose an answer in the terminal.”"))
+            XCTAssertFalse(label.contains("Client request"))
+            XCTAssertFalse(window.isVisible)
+            XCTAssertEqual(model.status?.revision, 1)
+        }
+    }
+
+    private func mounted(_ model: SessionApprovalModel, decisions: [ApprovalRecord] = [],
+                         size: NSSize = NSSize(width: 320, height: 140)) -> (NSWindow, NSView) {
         let control = SessionApprovalControl(mount: mount, decisions: decisions, current: { true }, model: model)
             .environment(\.scenePhase, .active).environment(\.accessibilityEnabled, true)
         let host = NSHostingView(rootView: control)
-        let frame = NSRect(x: 0, y: 0, width: 320, height: 140)
+        let frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
         host.frame = frame
