@@ -1,0 +1,1 @@
+- Mac setup installs Vapor 0.7.30. Auto waits for the selection to move before sending another arrow in an approval menu.
