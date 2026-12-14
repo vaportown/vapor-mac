@@ -103,6 +103,9 @@ final class SessionSummaryCacheTests: XCTestCase {
             XCTAssertEqual(retry.accessibilityPerformPress?(), true)
             _ = try SnapshotRenderer.element(in: host, text: "Chapter summaries")
             _ = try SnapshotRenderer.element(in: host, text: "The packages passed.")
+            XCTAssertEqual(SessionDisplay(self.task("book"), summary: compact).title, "Check build book")
+            _ = try SnapshotRenderer.element(in: host, text: "Current chapter · Turns 1–3", enabled: true)
+            try SnapshotRenderer.rejectChapterText(["Check build book"], in: host)
             XCTAssertEqual(attempt, 2)
         }
     }
@@ -128,8 +131,13 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
 
     // spec[verify session.summary.older-daemon] spec[verify summary.pending.original]
+    // spec[verify session.timeline.chapter-reader]
     func testLegacyBatchSupportLeavesVerifiedDetailButNoOriginal() throws {
-        let host = DaemonFeatures(version: "0.7.34", features: ["history-chapters-v1", "history-session-summaries-v1"], host: "studio")
+        for version in ["0.7.33", "0.7.34"] { try checkLocalDetail(version: version) }
+    }
+
+    private func checkLocalDetail(version: String) throws {
+        let host = DaemonFeatures(version: version, features: ["history-chapters-v1", "history-session-summaries-v1"], host: "studio")
         let row = task("book")
         let request = try XCTUnwrap(SessionChapterRequest(task: row, features: host, local: true))
         var time = ContinuousClock.now
@@ -140,7 +148,8 @@ final class SessionSummaryCacheTests: XCTestCase {
         cache.update(local: true, features: host, tasks: [row])
         XCTAssertNil(cache.refresh)
         var attempts = 0
-        let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: nil) { query in
+        let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: nil,
+                                        fallbackTitle: TaskPresentation.title(row)) { query in
             attempts += 1
             if attempts == 2 { throw URLError(.timedOut) }
             if attempts == 3 { return nil }
@@ -148,7 +157,7 @@ final class SessionSummaryCacheTests: XCTestCase {
             let page: [String: Any] = [
                 "host_id": "studio", "task_id": "book", "state": "ready", "source": "supplied_digests",
                 "trail_session_id": "codex:22635b11502532f4bbc60355",
-                "chapters": [["first_turn": 1, "last_turn": 1, "summary": "Read the release notes."]],
+                "chapters": [["first_turn": 1, "last_turn": 1, "title": "Release readiness", "summary": "Read the release notes."]],
                 "latest_turn": ["turn": 1, "exchange_id": "e1", "summary": "Verified the release."],
                 "pending_from": 2, "pending_turn": ["turn": 2, "exchange_id": "e2", "request": "Private request", "response": ""]
             ]
@@ -157,6 +166,9 @@ final class SessionSummaryCacheTests: XCTestCase {
         let visit = Visit()
         try inspect(Reader(visit: visit, panel: panel, cache: cache, id: row.hostIdentity)) { view in
             _ = try SnapshotRenderer.element(in: view, text: "Verified the release.")
+            XCTAssertNoThrow(try SnapshotRenderer.element(in: view, text: "Release readiness · Turn 1"), "Vapor \(version)")
+            XCTAssertNil(cache.chapterTitle(row))
+            XCTAssertNil(cache.summary(row))
             try SnapshotRenderer.rejectChapterText(["Private request"], in: view)
             time += .seconds(19)
             cache.recheckIfDue { true }
@@ -166,10 +178,13 @@ final class SessionSummaryCacheTests: XCTestCase {
             XCTAssertFalse(cache.readerCheck(for: row.hostIdentity, active: false).eligible)
             cache.recheckIfDue { true }
             _ = try SnapshotRenderer.element(in: view, text: "Couldn’t load chapter history.")
-            try SnapshotRenderer.rejectChapterText(["Verified the release.", "Private request"], in: view)
+            let withdrawn = ["Release readiness", "Verified the release.", "Private request"]
+            try SnapshotRenderer.rejectChapterText(withdrawn, in: view)
             time += .seconds(20)
             cache.recheckIfDue { true }
             _ = try SnapshotRenderer.element(in: view, text: "Chapter history is unavailable for this session.")
+            try SnapshotRenderer.rejectChapterText(withdrawn, in: view)
+            XCTAssertNil(cache.chapterTitle(row))
             XCTAssertEqual(attempts, 3)
             // The panel can lag keyboard navigation. A return to the same
             // row must not replay a clock tick from a different selection.
@@ -224,9 +239,10 @@ final class SessionSummaryCacheTests: XCTestCase {
         for activity in [false, true] {
             let title = activity ? "2 finished turns" : "Reviewed the release notes."
             let latest = activity ? "Interrupted." : "Found a missing example."
-            let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: nil) { query in
+            let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: nil, fallbackTitle: "Check the build") { query in
                 let turn: [String: Any] = ["turn": activity ? 2 : 1, "exchange_id": "end", "summary": latest]
                 var chapter: [String: Any] = ["first_turn": 1, "last_turn": activity ? 2 : 1, "summary": title]
+                chapter["title"] = activity ? "Activity only" : "Check the build"
                 var page: [String: Any] = ["state": "ready", "host_id": "studio", "task_id": "book",
                     "trail_session_id": "codex:22635b11502532f4bbc60355", "source": activity ? "indexed_activity" : "supplied_digests"]
                 if query.expand == 1 {
@@ -245,6 +261,8 @@ final class SessionSummaryCacheTests: XCTestCase {
                     XCTAssertEqual(button.accessibilityPerformPress?(), true)
                     _ = try SnapshotRenderer.element(in: host, text: "Completed.")
                     _ = try SnapshotRenderer.element(in: host, text: latest)
+                } else {
+                    _ = try SnapshotRenderer.element(in: host, text: "Current chapter · Turn 1")
                 }
             }
         }

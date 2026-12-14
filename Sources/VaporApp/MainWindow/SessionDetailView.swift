@@ -37,7 +37,8 @@ struct SessionDetailView: View {
                     let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
                     let check = selected && !scope.tracksSummary
                         ? store.summaries.readerCheck(for: task.hostIdentity, active: NSApp?.isActive == true) : nil
-                    SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary, check: check)
+                    SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary, check: check,
+                                        fallbackTitle: scope.tracksSummary ? nil : TaskPresentation.title(task))
                         .id(scope)
                 } else if let summary, summary.hasDigest || summary.pendingTurn != nil {
                     CurrentChapterText(display: SessionChapterDisplay(summary: summary))
