@@ -154,8 +154,7 @@ struct IOSTasksView: View {
                 } else if regular {
                     regularLayout(width: width)
                 } else if showNewTaskSheet {
-                    IOSNewTaskSheet(store: store, projectSlot: projectSlot) { showNewTaskSheet = false }
-                        .id(ObjectIdentifier(store.currentDraft))
+                    newSessionSheet
                 } else if let task = inspectedTask {
                     detailPane(task, closeTitle: "Back")
                         .vaporBackSwipe(width: width) {
@@ -295,8 +294,7 @@ struct IOSTasksView: View {
                 Group {
                     switch panel {
                     case .none: EmptyView()
-                    case .newSession: IOSNewTaskSheet(store: store, projectSlot: projectSlot) { showNewTaskSheet = false }
-                        .id(ObjectIdentifier(store.currentDraft))
+                    case .newSession: newSessionSheet
                     case .session:
                         if let task = inspectedTask { detailPane(task, closeTitle: "Close") }
                     case .pane(let tab): otherPane(tab)
@@ -430,6 +428,16 @@ struct IOSTasksView: View {
         showNewTaskSheet = false
         store.sessionSelection.open(task)
         store.inspectedTaskIdentity = task.hostIdentity
+    }
+
+    private var newSessionSheet: some View {
+        IOSNewTaskSheet(store: store, projectSlot: projectSlot, checkSessions: { host in
+            query = ""
+            store.inspectedTaskIdentity = nil
+            store.selectHost(host)
+            store.refreshAll()
+        }) { showNewTaskSheet = false }
+            .id(ObjectIdentifier(store.currentDraft))
     }
 
     private func startNewSession() {
@@ -734,6 +742,7 @@ private struct IOSNewTaskSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     let store: IOSPoolStore
     let projectSlot: (String) -> Int?
+    let checkSessions: (String?) -> Void
     let onClose: () -> Void
     private var prompt: String {
         get { store.currentDraft.body.text }
@@ -755,7 +764,7 @@ private struct IOSNewTaskSheet: View {
     @State private var sending = false
     @State private var dispatchError: String?
     @State private var showsHistory = false
-    @State private var historyReturn = 0
+    @State private var returnToTop = 0
     @State private var historyScroll = VaporScrollController()
     @State private var historyFrames = VaporHistoryFrame.defaultValue
     @State private var showsAttachments = false
@@ -763,6 +772,7 @@ private struct IOSNewTaskSheet: View {
     @State private var attachmentLoading = false
     @State private var phoneContext: String?
     @State private var pendingReview: Review?
+    @State private var pendingRepeat: Review?
 
     // Switching away and back must not revive a picker or a review. Typing in
     // the same document, however, should not interrupt an attachment import.
@@ -791,6 +801,7 @@ private struct IOSNewTaskSheet: View {
         let route: SessionModelPreference
         let context: String?
         let capture: ReviewedCapture?
+        let isRepeat: Bool
 
         var disclosure: String {
             var message = "Cloud Relay sends your prompt to \(hostName) (\(host ?? "")). "
@@ -823,8 +834,12 @@ private struct IOSNewTaskSheet: View {
                     .keyboardShortcut(.return, modifiers: .command)
             }
             GeometryReader { geometry in
-                VaporSmoothScrollView(scrollToTopTrigger: historyReturn, controller: historyScroll) {
+                VaporSmoothScrollView(scrollToTopTrigger: returnToTop, controller: historyScroll) {
                     VStack(alignment: .leading, spacing: 12) {
+                    if let message = dispatchError ?? (store.launchUnconfirmed ? IOSPoolStore.unconfirmedMessage : nil) {
+                        Text(verbatim: message).font(IOSType.body).foregroundStyle(VaporTheme.err)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     #if DEBUG && targetEnvironment(simulator)
                     if store.isPreview, !store.currentDraft.hadSavedState, let id = IOSPreviewScenario.shareTestID {
                         ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString)!)
@@ -898,7 +913,6 @@ private struct IOSNewTaskSheet: View {
                     }
 
                     if store.currentDraft.storageUnavailable { Text("Draft recovery is unavailable on this device. Copy your prompt before leaving.").font(IOSType.meta) }
-                    if let dispatchError { Text(dispatchError).font(IOSType.body).foregroundStyle(VaporTheme.ink) }
                     if store.state.subscriptionRequired {
                         IOSAccessRecovery(store: store, offersSettings: false)
                     } else if !hasOnlineDestination {
@@ -977,11 +991,14 @@ private struct IOSNewTaskSheet: View {
             .background(VaporTheme.panelBg)
             .onChange(of: store.macChoices.hosts.map(\.identityKey)) { _, _ in menus.dismiss() }
             .onChange(of: store.macChoices.isCurrent) { _, _ in menus.dismiss() }
+            .onChange(of: store.currentDraft.revision) { dispatchError = nil }
+            .onChange(of: store.modelPreference) { dispatchError = nil }
+            .onChange(of: phoneContext) { dispatchError = nil }
             .onChange(of: store.currentDraft.editorState.documentID) { _, _ in
                 clearPhoneContext()
                 if showsHistory {
                     showsHistory = false
-                    historyReturn += 1
+                    returnToTop += 1
                 }
             }
             .onChange(of: attachmentScope.host) { _, _ in clearPhoneContext() }
@@ -991,6 +1008,7 @@ private struct IOSNewTaskSheet: View {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .background {
                     pendingReview = nil
+                    pendingRepeat = nil
                     phoneContext = nil
                     if !recording.mayContinueInBackground { stopMicrophone() }
                     store.currentDraft.flush()
@@ -1041,6 +1059,22 @@ private struct IOSNewTaskSheet: View {
         }
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .coordinateSpace(name: "vaporPanel")
+        .alert("Send this prompt again?", isPresented: Binding(
+            get: { pendingRepeat != nil }, set: { if !$0 { pendingRepeat = nil } }
+        ), presenting: pendingRepeat) { review in
+            Button("Check Sessions") {
+                guard stillCurrent(review) else { return }
+                sheetActive = false
+                endAttachmentVisit()
+                // Auto may have landed on a different Mac, including one that has since disconnected.
+                checkSessions(selectedHostId)
+                onClose()
+            }
+            Button("Send again", role: .destructive) { reviewAndSend(review) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The original session may already be running. Sending again can start a second session.")
+        }
         .alert(item: $pendingReview) { review in
             Alert(title: Text("Share with this session?"), message: Text(verbatim: review.disclosure),
                   primaryButton: .default(Text("Share and send")) { send(review) },
@@ -1059,9 +1093,11 @@ private struct IOSNewTaskSheet: View {
         showsAttachments = false
         attachmentLoading = false
         pendingReview = nil
+        pendingRepeat = nil
     }
 
     private func clearPhoneContext() {
+        dispatchError = nil
         endAttachmentVisit()
         phoneContext = nil
     }
@@ -1237,16 +1273,24 @@ private struct IOSNewTaskSheet: View {
     }
     private var canDispatch: Bool { sendDisabledReason == nil }
     private var sendAction: VaporActionLabel {
-        .sendPrompt(disabledReason: sendDisabledReason, hint: needsReview ? "Review what you’ll share before sending." : nil)
+        let hint = store.launchUnconfirmed ? "Check Sessions or confirm sending another copy."
+            : needsReview ? "Review what you’ll share before sending." : nil
+        return .sendPrompt(disabledReason: sendDisabledReason, hint: hint)
     }
 
     private func dispatch() {
-        guard canDispatch else { return }
+        guard canDispatch, pendingRepeat == nil, pendingReview == nil else { return }
         let review = Review(owner: store.currentDraft, scope: attachmentScope,
                             accountVisit: store.accountVisit, revision: store.currentDraft.revision,
                             host: destination, hostName: store.state.hostName(for: destination) ?? "Mac",
                             project: selectedProject, route: store.modelPreference,
-                            context: phoneContext, capture: store.currentDraft.body.capture)
+                            context: phoneContext, capture: store.currentDraft.body.capture, isRepeat: store.launchUnconfirmed)
+        if review.isRepeat { pendingRepeat = review }
+        else { reviewAndSend(review) }
+    }
+
+    private func reviewAndSend(_ review: Review) {
+        guard canDispatch, stillCurrent(review) else { return }
         if needsReview {
             pendingReview = review
         } else {
@@ -1262,9 +1306,16 @@ private struct IOSNewTaskSheet: View {
             && SessionIdentity.same(review.context, phoneContext)
     }
 
+    // spec[impl writing.send.draft-only]
+    private func showDispatchError(_ message: String) {
+        dispatchError = message
+        returnToTop += 1
+        UIAccessibility.post(notification: .announcement, argument: message)
+    }
+
     private func send(_ review: Review) {
         guard canDispatch, stillCurrent(review) else {
-            dispatchError = "The draft or destination changed. Review the session and send again."
+            showDispatchError("The draft or destination changed. Review the session and send again.")
             return
         }
         sending = true
@@ -1274,7 +1325,7 @@ private struct IOSNewTaskSheet: View {
             defer { sending = false }
             if await store.dispatchTask(prompt: draft, project: review.project, hostId: review.host, route: review.route,
                                         capture: review.capture, context: review.context, owner: review.owner, revision: review.revision,
-                                        stillCurrent: { stillCurrent(review) }) {
+                                        confirmedRepeat: review.isRepeat, stillCurrent: { stillCurrent(review) }) {
                 let close = stillCurrent(review)
                 guard store.currentDraft === review.owner, !review.owner.hasMarkedText,
                       review.owner.consume(revision: review.revision) else { return }
@@ -1283,7 +1334,7 @@ private struct IOSNewTaskSheet: View {
                     onClose()
                 }
             } else if stillCurrent(review) {
-                dispatchError = store.errorMessage ?? "Check the session list before sending this prompt again."
+                showDispatchError(store.errorMessage ?? "Check the session list before sending this prompt again.")
             }
         }
     }

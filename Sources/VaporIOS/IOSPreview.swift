@@ -346,6 +346,7 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
         let lock = NSLock()
         var value = 0
         var checks = 0
+        var launches = 0
     }
     private static let counter = Counter()
     static var requestCount: Int { counter.lock.withLock { counter.value } }
@@ -353,6 +354,27 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         #if targetEnvironment(simulator)
+        if IOSPreviewScenario.current == .sessionRowActions, IOSPreviewScenario.draftTestID != nil,
+           request.httpMethod == "POST", let url = request.url, url.path == "/api/relay/v1/dispatch" {
+            let attempt = Self.counter.lock.withLock {
+                Self.counter.value += 1
+                Self.counter.launches += 1
+                return Self.counter.launches
+            }
+            // Only the second POST succeeds. An accidental retry consumes this reply.
+            let task = TaskRecord(id: "confirmed-repeat", prompt: "sample", title: "Sample", provider: .codex,
+                                  cwd: "/home/dev/src/vapor", project: "vapor", rexSession: "vapor", state: .working,
+                                  headline: "Working", createdAtSecs: 1_765_000_600, updatedAtSecs: 1_765_000_600, hostId: "studio")
+            if attempt == 2, let data = try? JSONEncoder().encode(DispatchResponse(task: task)),
+               let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) {
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: data)
+                client?.urlProtocolDidFinishLoading(self)
+            } else {
+                client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+            }
+            return
+        }
         if IOSPreviewScenario.current == .accessRetry, request.httpMethod == "GET",
            let url = request.url, url.path == "/api/billing/status",
            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) {
