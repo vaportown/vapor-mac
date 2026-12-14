@@ -1,0 +1,1 @@
+- Scrolling past Missions takes less work on Mac. If the grid changes under a drag, drop the card again to place it.
