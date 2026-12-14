@@ -11,7 +11,7 @@ import VaporUI
 
 @MainActor
 final class SessionSummaryCacheTests: XCTestCase {
-    private let features = DaemonFeatures(version: "fixture", features: ["history-session-summaries-v1"], host: "studio")
+    private let features = DaemonFeatures(version: "fixture", features: ["history-session-summaries-v2"], host: "studio")
 
     // spec[verify summary.pending.accessible]
     func testTheChapterReaderDrawsTextInStaticCaptures() throws {
@@ -60,15 +60,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         }
     }
 
-    private func book() -> TaskRecord {
-        var row = task("book")
-        row.facets["vapor.native_session"] = .object([
-            "provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")
-        ])
-        return row
-    }
-
-    private func inspect(_ panel: SessionChapterPanel, width: CGFloat = 320, _ verify: @escaping (NSView) throws -> Void) throws {
+    private func inspect<Panel: View>(_ panel: Panel, width: CGFloat = 320, _ verify: @escaping (NSView) throws -> Void) throws {
         _ = NSApplication.shared
         VaporFonts.register()
         let size = CGSize(width: width, height: 400)
@@ -81,10 +73,10 @@ final class SessionSummaryCacheTests: XCTestCase {
 
     // spec[verify session.timeline.from-trail] spec[verify summary.pending.original]
     func testTheReaderWithdrawsUnverifiedTextUntilRetryConfirmsTheConversation() throws {
-        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v1"], host: "studio")
-        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [book()], features: host, local: true))
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2"], host: "studio")
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [task("book")], features: host, local: true))
         let compact = try XCTUnwrap(batch.read(data(batch, pending: true, preview: true)).first)
-        let request = try XCTUnwrap(SessionChapterRequest(task: book(), features: host, local: true))
+        let request = try XCTUnwrap(SessionChapterRequest(task: task("book"), features: host, local: true))
         // An ordinary read timeout gives no evidence of a conversation change.
         let timeout = SessionChapterPanel(request: request, updatedAt: 1, summary: compact) { _ in throw URLError(.timedOut) }
         try inspect(timeout, width: 560) { host in
@@ -115,11 +107,96 @@ final class SessionSummaryCacheTests: XCTestCase {
         }
     }
 
+    @Observable fileprivate final class Visit {
+        var selected = true
+    }
+
+    private struct Reader: View {
+        let visit: Visit
+        let panel: SessionChapterPanel
+        let cache: SessionSummaryCache
+        let id: String
+
+        var body: some View {
+            var reader = panel
+            reader.check = visit.selected ? cache.readerCheck(for: id, active: true) : nil
+            return VStack {
+                Text(visit.selected ? "Selected session" : "Changing selection")
+                reader
+            }
+        }
+    }
+
+    // spec[verify session.summary.older-daemon] spec[verify summary.pending.original]
+    func testLegacyBatchSupportLeavesVerifiedDetailButNoOriginal() throws {
+        let host = DaemonFeatures(version: "0.7.34", features: ["history-chapters-v1", "history-session-summaries-v1"], host: "studio")
+        let row = task("book")
+        let request = try XCTUnwrap(SessionChapterRequest(task: row, features: host, local: true))
+        var time = ContinuousClock.now
+        let cache = SessionSummaryCache(read: { _ in XCTFail("Unexpected compact read"); return Data() },
+                                        wait: { _ in }, now: { time })
+        let surface = UUID()
+        cache.setVisible([row.hostIdentity], in: surface)
+        cache.update(local: true, features: host, tasks: [row])
+        XCTAssertNil(cache.refresh)
+        var attempts = 0
+        let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: nil) { query in
+            attempts += 1
+            if attempts == 2 { throw URLError(.timedOut) }
+            if attempts == 3 { return nil }
+            XCTAssertEqual(attempts, 1, "A clock tick from another selection started a fresh read")
+            let page: [String: Any] = [
+                "host_id": "studio", "task_id": "book", "state": "ready", "source": "supplied_digests",
+                "trail_session_id": "codex:22635b11502532f4bbc60355",
+                "chapters": [["first_turn": 1, "last_turn": 1, "summary": "Read the release notes."]],
+                "latest_turn": ["turn": 1, "exchange_id": "e1", "summary": "Verified the release."],
+                "pending_from": 2, "pending_turn": ["turn": 2, "exchange_id": "e2", "request": "Private request", "response": ""]
+            ]
+            return try query.read(JSONSerialization.data(withJSONObject: page))
+        }
+        let visit = Visit()
+        try inspect(Reader(visit: visit, panel: panel, cache: cache, id: row.hostIdentity)) { view in
+            _ = try SnapshotRenderer.element(in: view, text: "Verified the release.")
+            try SnapshotRenderer.rejectChapterText(["Private request"], in: view)
+            time += .seconds(19)
+            cache.recheckIfDue { true }
+            time += .seconds(1)
+            cache.recheckIfDue { false }
+            XCTAssertEqual(cache.readerCheck(for: row.hostIdentity, active: true).revision, 0)
+            XCTAssertFalse(cache.readerCheck(for: row.hostIdentity, active: false).eligible)
+            cache.recheckIfDue { true }
+            _ = try SnapshotRenderer.element(in: view, text: "Couldn’t load chapter history.")
+            try SnapshotRenderer.rejectChapterText(["Verified the release.", "Private request"], in: view)
+            time += .seconds(20)
+            cache.recheckIfDue { true }
+            _ = try SnapshotRenderer.element(in: view, text: "Chapter history is unavailable for this session.")
+            XCTAssertEqual(attempts, 3)
+            // The panel can lag keyboard navigation. A return to the same
+            // row must not replay a clock tick from a different selection.
+            visit.selected = false
+            _ = try SnapshotRenderer.element(in: view, text: "Changing selection")
+            time += .seconds(20)
+            cache.recheckIfDue { true }
+            visit.selected = true
+            _ = try SnapshotRenderer.element(in: view, text: "Selected session")
+            _ = try SnapshotRenderer.element(in: view, text: "Chapter history is unavailable for this session.")
+            XCTAssertEqual(attempts, 3)
+        }
+        cache.setVisible(["other"], in: surface)
+        cache.update(local: true, features: host, tasks: [row])
+        XCTAssertFalse(cache.readerCheck(for: row.hostIdentity, active: true).eligible)
+        cache.setVisible([row.hostIdentity], in: surface)
+        cache.update(local: false, features: host, tasks: [row])
+        XCTAssertFalse(cache.readerCheck(for: row.hostIdentity, active: true).eligible)
+    }
+
     // spec[verify session.timeline.from-trail]
     func testMissionReloadKeepsTheFirstVerifiedReceipt() throws {
         let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
         let wrapper = "mission-" + String(repeating: "a", count: 32)
-        let request = try XCTUnwrap(SessionChapterRequest(task: task("book", session: wrapper), features: host, local: true))
+        var mission = task("book", session: wrapper)
+        mission.facets.removeValue(forKey: "vapor.native_session")
+        let request = try XCTUnwrap(SessionChapterRequest(task: mission, features: host, local: true))
         var attempt = 0
         let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: nil) { query in
             attempt += 1
@@ -143,7 +220,7 @@ final class SessionSummaryCacheTests: XCTestCase {
     // spec[verify session.timeline.chapter-reader] spec[verify session.summary.generated+2]
     func testOneGeneratedTurnKeepsItsChapterAndLongerActivityExpands() throws {
         let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
-        let request = try XCTUnwrap(SessionChapterRequest(task: book(), features: host, local: true))
+        let request = try XCTUnwrap(SessionChapterRequest(task: task("book"), features: host, local: true))
         for activity in [false, true] {
             let title = activity ? "2 finished turns" : "Reviewed the release notes."
             let latest = activity ? "Interrupted." : "Found a missing example."
@@ -177,11 +254,13 @@ final class SessionSummaryCacheTests: XCTestCase {
     private func task(_ id: String, session: String? = nil, updated: UInt64 = 2) -> TaskRecord {
         TaskRecord(id: id, prompt: "Check the build", title: "", provider: .codex, cwd: "/example",
                    project: "demo", rexSession: "shell", sessionId: session, state: .working, headline: "Reading files",
-                   createdAtSecs: 1, updatedAtSecs: updated)
+                   createdAtSecs: 1, updatedAtSecs: updated, facets: ["vapor.native_session": .object([
+                       "provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")
+                   ])])
     }
 
     private func data(_ request: SessionSummaryRequest, pending: Bool = false, preview: Bool = false,
-                      latest: Int = 3, indexed: Bool = false, exchange: String? = nil) throws -> Data {
+                      latest: Int = 3, indexed: Bool = false, exchange: String? = nil, wrongTrail: Bool = false) throws -> Data {
         let rows: [[String: Any]] = request.tasks.map { id in
             var row: [String: Any] = [
                 "task_id": id.taskID, "source": indexed ? "indexed_activity" : "supplied_digests",
@@ -189,11 +268,67 @@ final class SessionSummaryCacheTests: XCTestCase {
                 "latest_turn": ["turn": latest, "exchange_id": exchange ?? "e\(latest)", "summary": "The packages passed."]
             ]
             row["session_id"] = id.sessionID
+            row["trail_session_id"] = wrongTrail && id.taskID == "book" ? "codex:be091036101ef54cb90cfb22" : id.trailID
             if pending { row["pending_from"] = 4 }
             if preview { row["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Check signatures", "response": "One package"] }
             return row
         }
         return try JSONSerialization.data(withJSONObject: ["host_id": request.hostID, "sessions": rows])
+    }
+
+    // spec[verify session.grid.activity]
+    func testMixedRowsNeverDowngradeAConversationOrKeepAWrongReply() async throws {
+        let modern = DaemonFeatures(version: nil, features: ["history-session-summaries-v1", "history-session-summaries-v2"], host: "studio")
+        let legacy = DaemonFeatures(version: nil, features: ["history-session-summaries-v1"], host: "studio")
+        let selected = task("book")
+        var mission = task("pass", session: "mission-" + String(repeating: "b", count: 32))
+        var missing = task("unbound")
+        mission.facets.removeValue(forKey: "vapor.native_session")
+        missing.facets.removeValue(forKey: "vapor.native_session")
+        var reads: [[String]] = []
+        var wrong = false
+        var legacyCLI = false
+        let cache = SessionSummaryCache(read: { query in
+            reads.append(query.tasks.map(\.taskID))
+            if legacyCLI, query.tasks.contains(where: { $0.trailID != nil }) {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return try self.data(query, wrongTrail: wrong)
+        }, wait: { _ in })
+        let rows = [missing, selected, mission]
+        cache.setVisible(Set(rows.map(\.hostIdentity)), in: UUID())
+        cache.update(local: true, features: modern, tasks: rows)
+        await cache.refresh?.value
+        XCTAssertEqual(reads, [["book", "pass"]])
+        XCTAssertNil(cache.summary(missing))
+        XCTAssertNotNil(cache.summary(selected))
+        XCTAssertNotNil(cache.summary(mission))
+        wrong = true
+        cache.update(local: true, features: modern, tasks: rows, force: true)
+        await cache.refresh?.value
+        XCTAssertNil(cache.summary(selected))
+        XCTAssertNil(cache.chapterTitle(selected))
+        XCTAssertEqual(reads.count, 2, "A failed check cannot trigger a weaker retry")
+        wrong = false
+        cache.update(local: true, features: modern, tasks: rows, force: true)
+        await cache.refresh?.value
+        XCTAssertNotNil(cache.summary(selected))
+        // A newer host can advertise support before the CLI is updated.
+        legacyCLI = true
+        cache.update(local: true, features: modern, tasks: rows, force: true)
+        await cache.refresh?.value
+        XCTAssertNil(cache.summary(selected))
+        XCTAssertNil(cache.chapterTitle(selected))
+        XCTAssertNil(cache.summary(mission))
+        XCTAssertEqual(reads, Array(repeating: ["book", "pass"], count: 4))
+        cache.update(local: true, features: legacy, tasks: rows)
+        XCTAssertNil(cache.summary(selected))
+        await cache.refresh?.value
+        XCTAssertEqual(reads.last, ["pass"])
+        XCTAssertNotNil(cache.summary(mission))
+        cache.update(local: false, features: modern, tasks: rows)
+        XCTAssertNil(cache.summary(mission))
+        XCTAssertNil(cache.refresh)
     }
 
     // spec[verify session.grid.activity]
@@ -284,7 +419,7 @@ final class SessionSummaryCacheTests: XCTestCase {
     func testTitleSearchIsBoundedAndEndsOnDetachDisconnectOrHostChange() async {
         let tasks = (0...SessionSummaryRequest.limit).map { task("row\($0)") }
         let grid = UUID()
-        let other = DaemonFeatures(version: "fixture", features: ["history-session-summaries-v1"], host: "other")
+        let other = DaemonFeatures(version: "fixture", features: ["history-session-summaries-v2"], host: "other")
         let cache = SessionSummaryCache(read: { try self.data($0) }, wait: { _ in })
         func update(_ visible: Set<String>, filtering: Bool) async {
             cache.setVisible(visible, in: grid, grid: .init(archived: false, filtering: filtering))
@@ -357,11 +492,9 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
 
     func testSameWrapperDropsOriginalAndLateRepliesAcrossNativeSwitchAndReturn() async throws {
-        let empty = task("build", session: "same-wrapper")
-        var original = empty
-        original.facets["vapor.native_session"] = .object([
-            "provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")
-        ])
+        let original = task("build", session: "same-wrapper")
+        var empty = original
+        empty.facets.removeValue(forKey: "vapor.native_session")
         var other = original
         other.facets["vapor.native_session"] = .object([
             "provider": .string("codex"), "id": .string("22222222-2222-2222-2222-222222222222")
@@ -729,7 +862,7 @@ final class SessionSummaryCacheTests: XCTestCase {
 
     func testLatePublicationCannotCrossAnAccessOrHostChange() async {
         let row = task("build")
-        let other = DaemonFeatures(version: "fixture", features: ["history-session-summaries-v1"], host: "other")
+        let other = DaemonFeatures(version: "fixture", features: ["history-session-summaries-v2"], host: "other")
         for disconnect in [true, false] {
             var move: (() -> Void)?
             var reads = 0

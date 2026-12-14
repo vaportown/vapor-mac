@@ -131,6 +131,7 @@ extension SnapshotRenderer {
 
     /// Exercise the real batch decoder with synthetic chapter and turn text.
     static func installChapterExamples(in store: PoolStore) {
+        guard !store.allowConnections else { return }
         let examples: [String: (title: String, chapter: String, latest: String)] = [
             "grid-0": ("Release archive checksums",
                        "The release build signs the archive before computing its checksum. The published hash must describe those same bytes.",
@@ -154,26 +155,35 @@ extension SnapshotRenderer {
                           "A short delay keeps a session in place when its status changes. Sessions waiting for a reply move to the top immediately.",
                           "Three quick updates produce one move.")
         ]
-        let tasks = store.state.tasks.filter { examples[$0.id] != nil }
+        var all = store.state.tasks
+        for i in all.indices where examples[all[i].id] != nil {
+            let native = String(format: "11111111-1111-1111-1111-%012lld", Int64(i))
+            all[i].facets["vapor.native_session"] = .object(["provider": .string(all[i].provider.rawValue), "id": .string(native)])
+        }
+        let tasks = all.filter { examples[$0.id] != nil }
         guard !tasks.isEmpty else { return }
-        let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v1"], host: "demo")
-        let rows = tasks.compactMap { task -> [String: Any]? in
-            guard let example = examples[task.id] else { return nil }
+        store.state.tasks = all
+        let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v2"], host: "demo")
+        guard let request = SessionSummaryRequest(tasks: tasks, features: features, local: true) else {
+            preconditionFailure("Invalid example conversation")
+        }
+        let rows = request.tasks.compactMap { task -> [String: Any]? in
+            guard let example = examples[task.taskID] else { return nil }
             var row: [String: Any] = [
-                "task_id": task.id, "source": "supplied_digests",
+                "task_id": task.taskID, "source": "supplied_digests",
                 "chapter": ["first_turn": 1, "last_turn": 3, "title": example.title, "summary": example.chapter],
                 "latest_turn": ["turn": 3, "exchange_id": "turn3", "summary": example.latest]
             ]
-            row["session_id"] = task.sessionId
-            if task.id == "grid-5" {
+            row["session_id"] = task.sessionID
+            row["trail_session_id"] = task.trailID
+            if task.taskID == "grid-5" {
                 row["pending_from"] = 4
                 row["pending_turn"] = ["turn": 4, "exchange_id": "turn4", "request": "Check an empty file.",
                                        "response": "The importer skipped the empty file."]
             }
             return row
         }
-        guard let request = SessionSummaryRequest(tasks: tasks, features: features, local: true),
-              let data = try? JSONSerialization.data(withJSONObject: ["host_id": "demo", "sessions": rows]),
+        guard let data = try? JSONSerialization.data(withJSONObject: ["host_id": "demo", "sessions": rows]),
               let summaries = try? request.read(data) else { preconditionFailure("Invalid example summary") }
         store.summaries.installFixture(summaries, store: store)
     }

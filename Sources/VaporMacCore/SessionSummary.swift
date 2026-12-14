@@ -7,13 +7,15 @@ import Foundation
 /// prompt, title, folder, or any other part of the conversation in its request.
 public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
     public static let limit = 32
-    static let feature = "history-session-summaries-v1"
+    package static let boundFeature = "history-session-summaries-v2"
     public struct Selection: Encodable, Hashable, Sendable {
         public let taskID: String
         public let sessionID: String?
         // A wrapper can reattach in the same second under a different login,
-        // provider, or native conversation. These fields are local cache keys.
-        // Only the two IDs above belong in the CLI request.
+        // provider, or native conversation. Only the opaque Trail ID goes
+        // on the wire alongside the task and wrapper.
+        // Health can identify a wrapper before it can request chapters.
+        let source: ChapterSource?
         private let created: UInt64
         private let provider: ProviderKind
         private let account: Data?
@@ -24,6 +26,7 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
         public init?(_ task: TaskRecord, host: String) {
             guard task.hostId == nil || task.hostId?.utf8.elementsEqual(host.utf8) == true, SessionSummaryRequest.validID(task.id),
                   task.sessionId.map(SessionSummaryRequest.validID) ?? true else { return nil }
+            source = ChapterSource(task)
             taskID = task.id
             sessionID = task.sessionId
             created = task.createdAtSecs
@@ -34,7 +37,27 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
             project = Data(task.project.utf8)
         }
 
-        enum CodingKeys: String, CodingKey { case taskID = "task_id", sessionID = "session_id" }
+        // spec[impl naming.compat.features] spec[impl session.timeline.from-trail]
+        package func canReadBatch(on features: DaemonFeatures) -> Bool {
+            guard let source else { return false }
+            if features.features.contains(SessionSummaryRequest.boundFeature) { return true }
+            // A Mission can have a pass receipt without a native conversation
+            // on the task. Only that case can use the older request.
+            guard case .mission = source else { return false }
+            return features.features.contains("history-session-summaries-v1")
+        }
+
+        package var trailID: String? { source?.trailID }
+
+        enum CodingKeys: String, CodingKey { case taskID = "task_id", sessionID = "session_id", trailID = "trail_session_id" }
+
+        public func encode(to encoder: Encoder) throws {
+            guard let source else { throw CocoaError(.coderInvalidValue) }
+            var fields = encoder.container(keyedBy: CodingKeys.self)
+            try fields.encode(taskID, forKey: .taskID)
+            try fields.encodeIfPresent(sessionID, forKey: .sessionID)
+            try fields.encodeIfPresent(source.trailID, forKey: .trailID)
+        }
     }
 
     public let hostID: String
@@ -42,12 +65,12 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey { case hostID = "host_id", tasks }
 
     public init?(tasks: [TaskRecord], features: DaemonFeatures?, local: Bool) {
-        guard local, let features, features.features.contains(Self.feature),
+        guard local, let features,
               let host = features.host, Self.validID(host), (1...Self.limit).contains(tasks.count),
               Set(tasks.map(\.id)).count == tasks.count else { return nil }
         hostID = host
         self.tasks = tasks.compactMap { Selection($0, host: host) }
-        guard self.tasks.count == tasks.count else { return nil }
+        guard self.tasks.count == tasks.count, self.tasks.allSatisfy({ $0.canReadBatch(on: features) }) else { return nil }
     }
 
     // Match the CLI's ASCII identifier grammar before comparing echoed IDs.
@@ -76,6 +99,7 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
             guard Self.validID(row.taskID), row.sessionID.map(Self.validID) ?? true,
                   seen.insert(row.taskID).inserted,
                   let selection = tasks.first(where: { $0.taskID == row.taskID && $0.sessionID == row.sessionID }),
+                  SessionIdentity.same(selection.trailID, row.trailID),
                   row.chapter.valid, row.chapter.turns == nil, row.latest.valid, row.latest.turn == row.chapter.last,
                   SessionChapters.validPending(source: row.source, last: row.latest.turn,
                                                from: row.pendingFrom, preview: row.pendingTurn)
@@ -91,13 +115,14 @@ public struct SessionSummary: Sendable, Equatable {
     fileprivate struct Row: Decodable, Equatable, Sendable {
         let taskID: String
         let sessionID: String?
+        let trailID: String?
         let source: SessionChapters.Source
         let chapter: SessionChapters.Chapter
         let latest: SessionChapters.Turn
         let pendingFrom: Int?
         var pendingTurn: SessionChapters.PendingTurn?
         enum CodingKeys: String, CodingKey {
-            case taskID = "task_id", sessionID = "session_id", source, chapter, latest = "latest_turn"
+            case taskID = "task_id", sessionID = "session_id", trailID = "trail_session_id", source, chapter, latest = "latest_turn"
             case pendingFrom = "pending_from", pendingTurn = "pending_turn"
         }
     }
