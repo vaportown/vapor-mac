@@ -37,9 +37,30 @@ All coding and writing agents must read and obey synced [`WRITING.md`](WRITING.m
 ## Names and required behaviour (`vapor-spec`)
 
 - [`vaportown/vapor-spec`](https://github.com/vaportown/vapor-spec) defines the name of each Vapor concept and the behaviour Vapor for Mac and Vapor for iOS must show. `.spec/` pins one commit of it. Use the glossary's words in new code, interface text, and documents: a harness is one AI subscription set up on a machine, a session is one conversation with a harness, a trail is the portable record of a session, and fuel is the normalized cost.
-- CI runs the spec check on every pull request. It fails when a change adds a use of a name the glossary retired (the counts in `.spec/ledger.json` may only fall), cites a statement that does not exist, or edits the pinned copy. Run it before pushing, with a clone of vapor-spec beside this repository: `VAPOR_SPEC_DIR=../vapor-spec sh ../vapor-spec/tool/ci-check.sh origin/main`.
-- Cite the statement a change implements or tests with a marker comment. The vapor-spec README shows the form, and `python3 ../vapor-spec/tool/vapor_spec show <id>` prints a statement or a term.
+- CI checks each pull request. The spec check rejects new uses of retired names, unknown statement IDs, and an index that differs from the locked commit.
+- Cite the statement a change implements or tests with a marker comment. The vapor-spec README shows the syntax.
 - Never edit `.spec/index.json` or `.spec/lock.json` by hand, and never raise a count in `.spec/ledger.json`. An exception in `.spec/repo.json` needs a reason a reviewer would accept.
+
+<!-- claim[spec.pin] -->
+Read the Field panel rule for narrow screens at this product’s pinned revision with [Cumulus](https://github.com/vaportown/cumulus) 0.13. Run these commands from the repository root with a trusted vapor-spec clone beside it. The clone must contain the commit in `.spec/lock.json`.
+
+<!-- watch[spec.pin] -->
+```sh
+cumulus spec show field.panel.bottom-when-narrow
+cumulus spec check --verify-pin ../vapor-spec --diff-base origin/main
+VAPOR_SPEC_DIR=../vapor-spec sh ../vapor-spec/tool/ci-check.sh origin/main
+```
+
+<!-- watch[spec.pin] -->
+The native check compares `.spec/index.json` with the index at the locked commit. Run the last command before pushing. It uses the checker from that commit.
+
+<!-- watch[spec.pin] -->
+Try a conflicting rule in memory. Only `spec.pin` should reopen. A date edit in the lock file leaves the claim alone.
+
+<!-- watch[spec.pin] -->
+```sh
+cumulus probe .spec/index.json --pointer /statements/field.panel.bottom-when-narrow/text --value '"Keep three columns on a phone."' --json
+```
 
 ## Releases
 
@@ -126,7 +147,7 @@ python3 scripts/scenario-server.py --self-test
 
 ## Review the Mac instructions
 
-Use [Cumulus](https://github.com/vaportown/cumulus) 0.11 or later to trace host, browser, and app changes to the instructions they affect. Run these commands from the repository root.
+Use [Cumulus](https://github.com/vaportown/cumulus) 0.13 or later to trace host, browser, and app changes to the instructions they affect. Run these commands from the repository root.
 
 <!-- watch[review.scope] -->
 ```sh
@@ -166,7 +187,7 @@ Cloud fixtures use an injected cloud connection mode with a fixture token while 
 Read [the journey map](vlint.journeys.json) with the pinned release. The map lists the steps without launching an app. The runners write checkpoints to `VLINT_WALK_DIR` during a replay.
 
 ```bash
-vlint_package=https://github.com/vaportown/vlint/releases/download/v0.9.2/vaportown-vlint-0.9.2.tgz
+vlint_package=https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz
 bunx --package "$vlint_package" vlint map
 ```
 
@@ -207,7 +228,7 @@ The browser journey uses the shipping Home view with synthetic open tabs, an emp
 The `menu-bar-click-recovery` journey presses the registered status button while Vapor is hidden and the daemon is offline. It checks the panel on its display, dismisses it with a second click and Escape, then checks main-window recovery if the panel cannot stay ordered. It brings the panel in front, so never run it on the owner's active screen; CI runs the journey against the packaged debug app:
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.2/vaportown-vlint-0.9.2.tgz vlint walk menu-bar-click-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk menu-bar-click-recovery
 ```
 
 ## iOS view journey
@@ -215,8 +236,8 @@ bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.2/vapor
 Use the dedicated simulator runner to replay the companion screens, access recovery, host selection, and the share extension with synthetic input.
 
 ```bash
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.2/vaportown-vlint-0.9.2.tgz vlint walk ios-cloud-state-recovery
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.2/vaportown-vlint-0.9.2.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-cloud-state-recovery
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-share-to-prompt ios-access-and-hosts ios-prompt-history
 ```
 
 The writing replay searches Recent prompts, reopens a draft after relaunch, and checks that pressing and holding Add attachment shows a hint without opening the picker.
