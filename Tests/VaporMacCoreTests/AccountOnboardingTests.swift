@@ -112,14 +112,15 @@ final class AccountOnboardingTests: XCTestCase {
             "0.7.31", "0.7.31+build.1",
             "0.7.32-rc.1", "0.7.32-local.1.gabcdef",
             "0.7.32", "0.7.32+build.1", "0.7.33-rc.1", "0.7.33-local.1.gabcdef",
+            "0.7.33", "0.7.33+build.1", "0.7.34-rc.1", "0.7.34-local.1.gabcdef",
         ]
         for version in older {
             XCTAssertTrue(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             let advice = LocalDaemonDiscovery.updateMessage(for: version)
-            XCTAssertTrue(advice?.contains("from \(version) to v0.7.33") == true, version)
+            XCTAssertTrue(advice?.contains("from \(version) to v0.7.34") == true, version)
             XCTAssertTrue(advice?.contains("Finish active sessions and jobs") == true, version)
         }
-        for version in ["0.7.33", "0.7.33+build.1", "0.7.34"] {
+        for version in ["0.7.34", "0.7.34+build.1", "0.7.35"] {
             XCTAssertFalse(LocalDaemonDiscovery.needsAccountDiscoveryUpdate(version), version)
             XCTAssertNil(LocalDaemonDiscovery.updateMessage(for: version), version)
         }
@@ -139,10 +140,10 @@ final class AccountOnboardingTests: XCTestCase {
         process.standardOutput = output
         XCTAssertEqual(try runToExit(process), 0)
         XCTAssertEqual(String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self),
-                       "--host-only\n--vapor-version\nv0.7.33\n")
+                       "--host-only\n--vapor-version\nv0.7.34\n")
         let fallback = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: nil)
         XCTAssertTrue(fallback.contains("vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"))
-        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.33"))
+        XCTAssertTrue(fallback.contains("--host-only --vapor-version v0.7.34"))
         let update = LocalDaemonDiscovery.installScript(updating: true)
         XCTAssertTrue(update.contains(LocalDaemonDiscovery.installCommand))
         XCTAssertTrue(update.contains("After stopping the local host"))
