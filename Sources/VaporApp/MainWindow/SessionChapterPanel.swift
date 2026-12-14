@@ -11,6 +11,7 @@ struct SessionChapterPanel: View {
     let updatedAt: UInt64
     let summary: SessionSummary?
     var check: SessionSummaryCache.ReaderCheck?
+    var fallbackTitle: String?
     var load: (SessionChapterRequest) async throws -> SessionChapters? = Self.read
     @State private var result: SessionChapters?
     @State private var confirmedTrail: String?
@@ -47,11 +48,22 @@ struct SessionChapterPanel: View {
         SessionChapterDisplay(summary: summary, history: page, displayedHead: head, request: request)
     }
 
+    // spec[impl session.timeline.chapter-reader]
+    // A verified batch puts the title in the session header. When only
+    // the detail read can verify the conversation, keep its title here.
+    private func currentTitle(in page: SessionChapters) -> String? {
+        guard !request.tracksSummary, page.source == .summaries,
+              let title = page.current?.title.map(TaskPresentation.oneLine),
+              title != fallbackTitle.map(TaskPresentation.oneLine) else { return nil }
+        return title
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let display = project(result, head: displayedHead)
             if let history = display.history {
-                SessionChapterList(result: history, expanded: $expanded, preview: display.preview, refresh: { retry += 1 })
+                SessionChapterList(result: history, expanded: $expanded, preview: display.preview,
+                                   currentTitle: currentTitle(in: history), refresh: { retry += 1 })
             } else if !conversationChanged && (display.chapter != nil || display.preview != nil) {
                 CurrentChapterText(display: display)
             }
@@ -123,6 +135,7 @@ struct SessionChapterList: View {
     let result: SessionChapters
     @Binding var expanded: Int?
     let preview: SessionChapters.PendingTurn?
+    var currentTitle: String?
     var refresh: (() -> Void)?
 
     var body: some View {
@@ -209,7 +222,8 @@ struct SessionChapterList: View {
 
     private func chapterLabel(_ chapter: SessionChapters.Chapter, current: Bool) -> String {
         let range = chapter.first == chapter.last ? "Turn \(chapter.first)" : "Turns \(chapter.first)–\(chapter.last)"
-        return current ? "Current chapter · " + range : [chapter.title, range].compactMap { $0 }.joined(separator: " · ")
+        let title = current ? currentTitle ?? "Current chapter" : chapter.title
+        return [title, range].compactMap { $0 }.joined(separator: " · ")
     }
 }
 
