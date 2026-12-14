@@ -619,6 +619,14 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
         return scrollView
     }
 
+    // The viewport fills the offered space. Only the document needs a height
+    // measurement. Let AppKit handle an unspecified or unbounded proposal.
+    public func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSScrollView, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height,
+              width.isFinite, height.isFinite, width >= 0, height >= 0 else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
     public func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let scrollView = nsView as? VaporHostingScrollView<Content> else { return }
         controller?.attach(scrollView)

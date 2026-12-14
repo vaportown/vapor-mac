@@ -1,0 +1,1 @@
+- Scrolling past long lists takes less work on Mac. When the window gives the list a width and height, Vapor uses that space without measuring each control inside it.
