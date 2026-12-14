@@ -4,6 +4,7 @@
 import AppKit
 import Observation
 import SwiftUI
+import UniformTypeIdentifiers
 import XCTest
 import VaporMacCore
 @testable import VaporUI
@@ -39,7 +40,7 @@ private final class MissionDragFixture: NSObject, NSDraggingInfo {
         draggingLocation = location
         draggingSequenceNumber = serial
         super.init()
-        let type = NSPasteboard.PasteboardType("town.vapor.mission-grid-placement")
+        let type = NSPasteboard.PasteboardType(MissionGridDrag.contentType.identifier)
         let data = try JSONEncoder().encode(source)
         XCTAssertTrue(draggingPasteboard.setData(data, forType: type))
     }

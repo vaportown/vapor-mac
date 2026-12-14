@@ -29,8 +29,11 @@ struct MissionGridDrag: Codable, Transferable {
     let window: UUID
     let subject: String
 
+    // Only this process reads the payload. Derive its type without registering a file type on the Mac.
+    static let contentType = UTType(tag: "application/vnd.vapor.mission-grid-placement", tagClass: .mimeType, conformingTo: .data)!
+
     static var transferRepresentation: some TransferRepresentation {
-        CodableRepresentation(contentType: UTType(exportedAs: "town.vapor.mission-grid-placement")).visibility(.ownProcess)
+        CodableRepresentation(contentType: contentType).visibility(.ownProcess)
     }
 }
 
