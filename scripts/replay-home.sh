@@ -10,7 +10,7 @@ mkdir -p "$OUT_DIR"
 binary="${1:-}"
 if [[ -z "$binary" ]]; then
   source "$ROOT_DIR/scripts/apple-toolchain.sh"
-  vapor_swift_build --package-path "$ROOT_DIR" -c debug --disable-sandbox
+  vapor_swift_test_build -c debug
   PRODUCT_DIR="$(vapor_development_products --package-path "$ROOT_DIR" -c debug)"
   binary="$PRODUCT_DIR/Vapor"
 fi

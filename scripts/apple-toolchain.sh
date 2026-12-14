@@ -39,6 +39,11 @@ vapor_swift_build() {
   fi
 }
 
+# Switching compiler flags between a test and a replay rebuilds their shared modules.
+vapor_swift_test_build() {
+  vapor_swift_build --package-path "$ROOT_DIR" --disable-sandbox -Xswiftc -enable-testing "$@"
+}
+
 # SwiftBuild processes the binary framework for linking, but Xcode versions
 # differ on whether a bare XCTest or executable can find it at launch. Populate
 # its existing development rpath from the same SwiftPM artifact as the app.
