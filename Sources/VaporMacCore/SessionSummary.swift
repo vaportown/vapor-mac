@@ -7,6 +7,7 @@ import Foundation
 /// prompt, title, folder, or any other part of the conversation in its request.
 public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
     public static let limit = 32
+    static let feature = "history-session-summaries-v1"
     public struct Selection: Encodable, Hashable, Sendable {
         public let taskID: String
         public let sessionID: String?
@@ -41,7 +42,7 @@ public struct SessionSummaryRequest: Encodable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey { case hostID = "host_id", tasks }
 
     public init?(tasks: [TaskRecord], features: DaemonFeatures?, local: Bool) {
-        guard local, let features, features.features.contains("history-session-summaries-v1"),
+        guard local, let features, features.features.contains(Self.feature),
               let host = features.host, Self.validID(host), (1...Self.limit).contains(tasks.count),
               Set(tasks.map(\.id)).count == tasks.count else { return nil }
         hostID = host
@@ -123,6 +124,15 @@ public struct SessionSummary: Sendable, Equatable {
         SessionSummaryRequest.Selection(task, host: hostID) == selection
     }
 
+    /// Expanding a chapter includes its turns. Compare the parts shared with
+    /// the grid, including corrections that keep the same exchange ID.
+    fileprivate func matches(_ page: SessionChapters) -> Bool {
+        guard let current = page.current else { return false }
+        return row.source == page.source && latest == page.latestTurn
+            && chapter.first == current.first && chapter.last == current.last
+            && chapter.title == current.title && chapter.summary == current.summary
+    }
+
     /// A correction or redaction can preserve every ID. Compare the full
     /// in-memory value without adding any text or digest to a request.
     public struct Head: Equatable, Sendable {
@@ -141,8 +151,16 @@ public struct SessionChapterDisplay: Sendable {
     public let latest: SessionChapters.Turn?
     public let preview: SessionChapters.PendingTurn?
 
-    public init(summary: SessionSummary?, history: SessionChapters? = nil, displayedHead: SessionSummary.Head? = nil) {
-        self.history = displayedHead == summary?.head ? history : nil
+    public init(summary: SessionSummary?, history: SessionChapters? = nil, displayedHead: SessionSummary.Head? = nil,
+                request: SessionChapterRequest? = nil) {
+        // Two missing heads do not authorize a delayed digest after an empty
+        // batch. Older hosts and activity-only pages have no batch to match.
+        if let history, displayedHead == summary?.head,
+           summary?.matches(history) ?? (history.source == .activity || request?.tracksSummary == false) {
+            self.history = history
+        } else {
+            self.history = nil
+        }
         let fallback = self.history == nil && summary?.hasDigest == true ? summary : nil
         chapter = fallback?.chapter
         latest = fallback?.latest

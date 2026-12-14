@@ -74,6 +74,7 @@ final class SessionSummaryCache {
 
     @ObservationIgnored private var surfaces: [UUID: Surface] = [:]
     @ObservationIgnored private var plan: Plan?
+    @ObservationIgnored private var recheckAt: Instant?
     @ObservationIgnored private(set) var refresh: Task<Void, Never>?
     @ObservationIgnored private let read: Read
     @ObservationIgnored private let wait: Wait
@@ -193,8 +194,15 @@ final class SessionSummaryCache {
                tasks: store.state.filteredTasks, force: force)
     }
 
-    /// Recheck on connection, visibility, or session changes. Ordinary clock and
-    /// usage updates do not schedule work. Follow only a witnessed live preview through publication.
+    // spec[impl session.grid.activity] spec[impl session.summary.generated+2]
+    /// A host can publish or withdraw a chapter without changing its session.
+    /// Reuse the foreground clock and visible batches, including prior misses.
+    func recheckIfDue(while active: @escaping () -> Bool) {
+        guard let recheckAt, now() >= recheckAt, let plan, !plan.visible.isEmpty, active() else { return }
+        load(plan, while: active)
+    }
+
+    /// Recheck on connection, visibility, or session changes.
     func update(local: Bool, features: DaemonFeatures?, tasks: [TaskRecord], force: Bool = false) {
         let visible = Set(surfaces.values.flatMap(\.visible))
         let candidates = Set(surfaces.values.flatMap(\.candidates))
@@ -229,6 +237,7 @@ final class SessionSummaryCache {
         guard force || next != plan else { return }
         refresh?.cancel()
         refresh = nil
+        recheckAt = nil
         expiry?.cancel()
         expiry = nil
         expire()
@@ -249,14 +258,24 @@ final class SessionSummaryCache {
         if retained != titles { titles = retained }
         let shown = rows.filter { next.visible.contains($0.key) && retained[$0.key] != nil }
         if shown != rows { rows = shown }
+        load(next)
+    }
+
+    private func load(_ next: Plan, while allowed: @escaping () -> Bool = { true }) {
+        recheckAt = nil
         refresh = Task { [weak self, read, wait, now] in
+            // Match the terminal's interval after all batches and preview reads
+            // settle. A cancelled read must never arm a replacement visit.
+            defer {
+                if !Task.isCancelled { self?.recheckAt = now().advanced(by: .seconds(20)) }
+            }
             typealias Batch = (request: SessionSummaryRequest, witnessed: [String: Publication], publicationOnly: Bool)
             var batch = next.requests.map { Batch($0, [:], false) }
             for attempt in 0..<Self.maxReads {
                 do { try await wait(attempt == 0 ? .milliseconds(140) : .seconds(2)) } catch { return }
                 var pending: [Batch] = []
                 for (request, witnessed, publicationOnly) in batch {
-                    guard !Task.isCancelled, self?.plan == next else { return }
+                    guard !Task.isCancelled, self?.plan == next, allowed() else { return }
                     // Start the clock at issue time. A slow response cannot
                     // renew permission for a preview the host has withdrawn.
                     let deadline = now().advanced(by: Self.lifetime)

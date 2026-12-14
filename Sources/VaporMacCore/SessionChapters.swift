@@ -11,6 +11,7 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
     public var expand: Int?
     // The panel's SwiftUI identity follows the same local binding as the grid.
     private let selection: SessionSummaryRequest.Selection
+    let tracksSummary: Bool
 
     public init?(task: TaskRecord, features: DaemonFeatures?, local: Bool) {
         guard local, let features, features.features.contains("history-chapters-v1"),
@@ -20,6 +21,7 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
         taskID = task.id
         sessionID = task.sessionId
         self.selection = selection
+        tracksSummary = features.features.contains(SessionSummaryRequest.feature)
     }
 
     enum CodingKeys: String, CodingKey {

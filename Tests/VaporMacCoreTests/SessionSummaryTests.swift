@@ -156,6 +156,37 @@ final class SessionSummaryTests: XCTestCase {
         let withdrawn = SessionChapterDisplay(summary: nil, history: page, displayedHead: summary.head)
         XCTAssertNil(withdrawn.history)
         XCTAssertNil(withdrawn.preview)
+
+        // A delayed detail reply can arrive after the first batch returned no row.
+        let missed = SessionChapterDisplay(summary: nil, history: page, displayedHead: nil, request: request)
+        XCTAssertNil(missed.history)
+        let activityOnly = SessionChapterDisplay(summary: first, history: page, displayedHead: first.head)
+        XCTAssertNil(activityOnly.history)
+
+        // The host may replace text without changing the turn or its exchange.
+        var corrected = row
+        corrected["chapter"] = current.merging(["summary": "Revised chapter."]) { _, new in new }
+        let replacement = try XCTUnwrap(query.read(self.response([corrected])).first)
+        let stale = SessionChapterDisplay(summary: replacement, history: page, displayedHead: replacement.head)
+        XCTAssertNil(stale.history)
+        XCTAssertEqual(stale.chapter, replacement.chapter)
+
+        var expanded = request
+        expanded.expand = 2
+        var detail = response
+        var chapters = try XCTUnwrap(detail["chapters"] as? [[String: Any]])
+        let last = try XCTUnwrap(detail.removeValue(forKey: "latest_turn"))
+        chapters[1]["turns"] = [["turn": 2, "exchange_id": "e2", "summary": "A second test."], last]
+        detail["chapters"] = chapters
+        let full = try XCTUnwrap(expanded.read(JSONSerialization.data(withJSONObject: detail)))
+        XCTAssertNotNil(SessionChapterDisplay(summary: summary, history: full, displayedHead: summary.head).history)
+
+        let old = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
+        let legacy = try XCTUnwrap(SessionChapterRequest(task: task(), features: old, local: true))
+        XCTAssertNotNil(SessionChapterDisplay(summary: nil, history: page, request: legacy).history)
+        response["source"] = "indexed_activity"
+        let activity = try XCTUnwrap(request.read(JSONSerialization.data(withJSONObject: response)))
+        XCTAssertNotNil(SessionChapterDisplay(summary: nil, history: activity, request: request).history)
     }
 
     // spec[verify session.summary.older-daemon]

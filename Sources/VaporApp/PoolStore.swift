@@ -3778,6 +3778,9 @@ final class PoolStore {
                 self.nowSecs = UInt64(Date().timeIntervalSince1970)
                 self.lapseSlowDaemonNote(nowSecs: self.nowSecs)
                 if self.isPopoverOpen || self.isMainWindowOpen {
+                    self.summaries.recheckIfDue { [weak self] in
+                        NSApp?.isActive == true && self?.canReadLocalChapters == true
+                    }
                     self.maybeAutoSyncUsage(maxAgeSecs: 90, minAttemptGapSecs: 60)
                 }
             }
