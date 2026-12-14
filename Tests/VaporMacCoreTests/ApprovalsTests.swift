@@ -181,6 +181,50 @@ final class ApprovalsTests: XCTestCase {
 
     // MARK: - Words
 
+    func testClosedRequestAndConfirmedApprovalHaveDistinctOutcomes() {
+        let closed = record(state: .withdrawn, decidedAt: 1_006)
+        XCTAssertEqual(ApprovalPresentation.outcome(closed), "No answer confirmed")
+        XCTAssertEqual(ApprovalPresentation.outcome(record(state: .approved, decidedAt: 1_006)),
+                       "Vapor approved in 6s")
+        XCTAssertEqual(ApprovalPresentation.outcome(record(state: .approved, decidedAt: 1_077)),
+                       "Vapor approved in 1m")
+        XCTAssertEqual(ApprovalPresentation.outcome(record(state: .answered, decidedAt: 1_006)),
+                       "You answered")
+    }
+
+    // spec[verify approval-request.review-not-needs-you]
+    func testReviewAgeStopsAtTheHostDecision() {
+        let reviewing = record(state: .reviewing)
+        XCTAssertEqual(ApprovalPresentation.outcome(reviewing, nowSecs: 1_014), "In review for 14s")
+        XCTAssertEqual(ApprovalPresentation.outcome(reviewing, nowSecs: 999), "Vapor is reviewing")
+        XCTAssertEqual(ApprovalPresentation.outcome(record(state: .approved, decidedAt: 1_002), nowSecs: 1_014),
+                       "Vapor approved in 2s")
+        XCTAssertEqual(ApprovalPresentation.outcome(record(state: .escalated), nowSecs: 1_014), "Needs you")
+    }
+
+    // spec[verify approval-request.left-needs-you]
+    func testOnlyUnconfirmedAndOpenHandoffsShowTheirLastReason() {
+        for state in [ApprovalState.withdrawn, .escalated] {
+            let request = record(state: state, rationale: "  First line\n another line ")
+            XCTAssertEqual(ApprovalPresentation.lastReason(request), "First line another line")
+            XCTAssertEqual(ApprovalPresentation.lastReason(request, limit: 6), "First…")
+            XCTAssertNil(ApprovalPresentation.lastReason(record(state: state)))
+            XCTAssertNil(ApprovalPresentation.lastReason(record(state: state, rationale: " \n ")))
+        }
+        for state in [ApprovalState.reviewing, .approved, .answered, .other("unknown")] {
+            XCTAssertNil(ApprovalPresentation.lastReason(record(state: state, rationale: "Earlier decision")))
+        }
+    }
+
+    func testApprovalTimeNeedsTwoDistinctOrderedTimestamps() {
+        for (start, end): (UInt64, UInt64?) in [
+            (0, 1_000), (999, nil), (1_000, 1_000), (.max, 1),
+        ] {
+            let approval = record(state: .approved, requestedAt: start, decidedAt: end)
+            XCTAssertEqual(ApprovalPresentation.outcome(approval), "Vapor approved")
+        }
+    }
+
     func testRowsSayWhatHappenedAndCutLongCommands() {
         XCTAssertEqual(ApprovalPresentation.outcome(record(state: .approved)), "Vapor approved")
         XCTAssertEqual(ApprovalPresentation.outcome(record(state: .escalated)), "Needs you")

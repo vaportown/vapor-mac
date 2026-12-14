@@ -161,6 +161,7 @@ final class SessionApprovalModel {
 struct SessionApprovalControl: View {
     let mount: SessionApprovalMount
     let decisions: [ApprovalRecord]
+    let nowSecs: UInt64?
     let current: @MainActor () -> Bool
     @Environment(\.scenePhase) private var phase
     @State private var model: SessionApprovalModel
@@ -169,10 +170,11 @@ struct SessionApprovalControl: View {
     @State private var refresh = 0
     @State private var exhausted = false
 
-    init(mount: SessionApprovalMount, decisions: [ApprovalRecord],
+    init(mount: SessionApprovalMount, decisions: [ApprovalRecord], nowSecs: UInt64? = nil,
          current: @escaping @MainActor () -> Bool, model: SessionApprovalModel = SessionApprovalModel()) {
         self.mount = mount
         self.decisions = decisions
+        self.nowSecs = nowSecs
         self.current = current
         _model = State(initialValue: model)
     }
@@ -215,13 +217,22 @@ struct SessionApprovalControl: View {
                     .accessibilityValue(showDecisions ? "Expanded" : "Collapsed")
                     if showDecisions {
                         ForEach(Array(decisions.prefix(5)), id: \.approvalId) { decision in
+                            let outcome = ApprovalPresentation.outcome(decision, nowSecs: nowSecs)
+                            let summary = ApprovalPresentation.summaryLine(decision)
+                            let reason = ApprovalPresentation.lastReason(decision)
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(ApprovalPresentation.outcome(decision)).font(VaporFont.regular(12))
-                                Text(ApprovalPresentation.summaryLine(decision)).font(VaporFont.regular(11))
+                                Text(outcome).font(VaporFont.regular(12))
+                                Text(summary).font(VaporFont.regular(11))
                                     .foregroundStyle(VaporTheme.inkMuted)
                                     .fixedSize(horizontal: false, vertical: true)
+                                if let reason {
+                                    Text(reason).font(VaporFont.regular(11))
+                                        .foregroundStyle(VaporTheme.inkMuted)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
-                            .accessibilityElement(children: .combine)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel([outcome, summary, reason].compactMap { $0 }.joined(separator: ". "))
                             .accessibilityIdentifier("vapor.session.approve.decision." + decision.approvalId)
                         }
                     }
