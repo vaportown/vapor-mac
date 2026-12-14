@@ -301,10 +301,121 @@
       "after": "\ncumulus scan\n",
       "expect": ["review.scope"]
     },
+    "spec.commit": {
+      "path": ".spec/lock.json",
+      "pointer": "/commit",
+      "value": "1111111111111111111111111111111111111111",
+      "expect": ["spec.pin"],
+      "expectBroken": []
+    },
+    "spec.digest": {
+      "path": ".spec/lock.json",
+      "pointer": "/sha256",
+      "value": "2222222222222222222222222222222222222222222222222222222222222222",
+      "expect": ["spec.pin"],
+      "expectBroken": []
+    },
+    "spec.date": {
+      "path": ".spec/lock.json",
+      "pointer": "/date",
+      "value": "2000-01-01",
+      "expect": [],
+      "expectBroken": []
+    },
+    "spec.rule": {
+      "path": ".spec/index.json",
+      "pointer": "/statements/field.panel.bottom-when-narrow/text",
+      "value": "Keep three columns on a phone.",
+      "expect": ["spec.pin"],
+      "expectBroken": []
+    },
+    "spec.scope": {
+      "path": ".spec/index.json",
+      "pointer": "/statements/field.panel.bottom-when-narrow/applies",
+      "value": ["core"],
+      "expect": ["spec.pin"],
+      "expectBroken": []
+    },
+    "spec.line": {
+      "path": ".spec/index.json",
+      "pointer": "/statements/field.panel.bottom-when-narrow/line",
+      "value": 1,
+      "expect": [],
+      "expectBroken": []
+    },
+    "spec.action": {
+      "path": ".github/workflows/ci.yml",
+      "before": "uses: vaportown/vapor-spec@",
+      "after": "uses: vaportown/other@",
+      "expect": ["spec.pin"]
+    },
+    "docs.spec.version": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "pinned revision with [Cumulus](https://github.com/vaportown/cumulus) 0.13.",
+      "after": "pinned revision with [Cumulus](https://github.com/vaportown/cumulus) 0.12.",
+      "expect": ["spec.pin"]
+    },
+    "docs.spec.show": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "cumulus spec show field.panel.bottom-when-narrow",
+      "after": "cumulus spec show missing.rule",
+      "expect": ["spec.pin"]
+    },
+    "docs.spec.verify": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "--verify-pin ../vapor-spec",
+      "after": "",
+      "expect": ["spec.pin"]
+    },
+    "docs.spec.historical": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "sh ../vapor-spec/tool/ci-check.sh",
+      "after": "sh ./tool/ci-check.sh",
+      "expect": ["spec.pin"]
+    },
+    "docs.spec.probe": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "--pointer /statements/field.panel.bottom-when-narrow/text",
+      "after": "--pointer /statements/field.panel.bottom-when-narrow/line",
+      "expect": ["spec.pin"]
+    },
+    "docs.spec.result": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "Only `spec.pin` should reopen.",
+      "after": "No review should reopen.",
+      "expect": ["spec.pin"]
+    },
+    "docs.spec.heading": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "## Names and required behaviour",
+      "after": "## Terminology and required behaviour",
+      "expect": []
+    },
+    "replay.map-version": {
+      "path": "vlint.journeys.json",
+      "pointer": "/version",
+      "value": 2,
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "docs.replay.package": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "vlint_package=https://github.com/vaportown/vlint/releases/download/v0.9.3/",
+      "after": "vlint_package=https://github.com/vaportown/vlint/releases/download/v0.8.0/",
+      "expect": ["journeys.replay"]
+    },
     "docs.review-minimum": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "0.11 or later",
+      "before": "0.13 or later",
       "after": "0.10 or later",
       "expect": ["review.scope"]
     },
@@ -347,7 +458,7 @@
       "path": ".github/workflows/ci.yml",
       "before": "uses: vaportown/cumulus@",
       "after": "uses: vaportown/cumulus@0",
-      "expect": ["review.scope"],
+      "expect": ["review.scope", "spec.pin"],
       "expectBroken": []
     },
     "docs.review-redirect": {
@@ -1554,7 +1665,7 @@
     "docs.replay.command": {
       "kind": "document",
       "path": "README.md",
-      "before": "vaportown-vlint-0.9.2.tgz vlint map --summary",
+      "before": "vaportown-vlint-0.9.3.tgz vlint map --summary",
       "after": "vaportown-vlint-0.8.0.tgz vlint map --summary",
       "expect": ["journeys.replay"]
     },

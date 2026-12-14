@@ -337,7 +337,7 @@ bash scripts/render-marketing.sh     # regenerate docs/images/*.png from the app
 List the `vlint` visual journeys and their screenshot counts without running the app.
 
 ```sh
-bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.2/vaportown-vlint-0.9.2.tgz vlint map --summary
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint map --summary
 ```
 
 See [`AGENTS.md`](AGENTS.md) for the Mac and iPhone replay commands, Rex-native 120 Hz UI rules, and release checks.
