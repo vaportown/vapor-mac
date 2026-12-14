@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 import VaporMacCore
 import VaporUI
@@ -37,6 +38,69 @@ final class SessionSummaryCacheTests: XCTestCase {
             XCTAssertGreaterThan(light, 20, "Missing chapter text in half \(half)")
         }
     }
+
+    #if DEBUG
+    // spec[verify summary.pending.original] spec[verify summary.pending.accessible]
+    func testCompactChapterReaderReplacesPendingAndWithdrawnText() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let paths = try SnapshotRenderer.renderChapterChanges(to: folder)
+        XCTAssertEqual(paths, ["pending", "complete", "withdrawn", "rebound"].map {
+            folder.appendingPathComponent("session-chapters-" + $0 + ".png").path
+        })
+        var screens = Set<Data>()
+        for path in paths {
+            let bytes = try Data(contentsOf: URL(fileURLWithPath: path))
+            XCTAssertTrue(screens.insert(bytes).inserted, "The reader did not change at " + path)
+            let image = try XCTUnwrap(NSBitmapImageRep(data: bytes))
+            XCTAssertEqual(image.pixelsWide, 640)
+            XCTAssertEqual(image.pixelsHigh, 800)
+        }
+    }
+
+    // spec[verify session.timeline.chapter-reader] spec[verify session.summary.generated+2]
+    func testOneGeneratedTurnKeepsItsChapterAndLongerActivityExpands() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
+        let request = try XCTUnwrap(SessionChapterRequest(task: task("book"), features: host, local: true))
+        for activity in [false, true] {
+            let title = activity ? "2 finished turns" : "Reviewed the release notes."
+            let latest = activity ? "Interrupted." : "Found a missing example."
+            let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: nil) { query in
+                let turn: [String: Any] = ["turn": activity ? 2 : 1, "exchange_id": "end", "summary": latest]
+                var chapter: [String: Any] = ["first_turn": 1, "last_turn": activity ? 2 : 1, "summary": title]
+                var page: [String: Any] = ["state": "ready", "host_id": "studio", "task_id": "book",
+                    "trail_session_id": "demo", "source": activity ? "indexed_activity" : "supplied_digests"]
+                if query.expand == 1 {
+                    chapter["turns"] = [["turn": 1, "exchange_id": "first", "summary": "Completed."], turn]
+                } else {
+                    page["latest_turn"] = turn
+                }
+                page["chapters"] = [chapter]
+                return try query.read(JSONSerialization.data(withJSONObject: page))
+            }
+            let size = CGSize(width: 320, height: 400)
+            let view = panel.frame(width: size.width, height: size.height, alignment: .topLeading)
+                .environment(\.accessibilityEnabled, true)
+            try SnapshotRenderer.renderPNG(view: view, to: url, size: size) { host in
+                _ = try SnapshotRenderer.element(in: host, text: title)
+                _ = try SnapshotRenderer.element(in: host, text: latest)
+                if activity {
+                    let button = try SnapshotRenderer.element(in: host, text: "Current chapter · Turns 1–2", enabled: true)
+                    XCTAssertEqual(button.accessibilityPerformPress?(), true)
+                    _ = try SnapshotRenderer.element(in: host, text: "Completed.")
+                    _ = try SnapshotRenderer.element(in: host, text: latest)
+                }
+            }
+        }
+    }
+    #endif
 
     private func task(_ id: String, session: String? = nil, updated: UInt64 = 2) -> TaskRecord {
         TaskRecord(id: id, prompt: "Check the build", title: "", provider: .codex, cwd: "/example",

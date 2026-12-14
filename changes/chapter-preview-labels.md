@@ -1,0 +1,2 @@
+- The Mac session reader labels the request and response separately for VoiceOver while Vapor summarizes a turn.
+- For a single finished turn, Recorded activity shows the outcome and counts once.
