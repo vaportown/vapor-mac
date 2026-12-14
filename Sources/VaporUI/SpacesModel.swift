@@ -392,7 +392,7 @@ final class SpacesModel {
                     ? "Space or request limit reached. Check capacity or try later."
                     : "Check the field lengths, date, and HTTPS link before reviewing again."
             default:
-                message = "Vapor could not confirm the change. Retry this request to check it without sending a duplicate."
+                message = "No confirmation yet. Retrying checks the same request."
             }
             scroll &+= 1
         }

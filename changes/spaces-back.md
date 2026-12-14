@@ -1,0 +1,1 @@
+- If a reply goes missing in Spaces, retry the same request or leave without retrying. The Back button stays disabled while the outcome is unknown.

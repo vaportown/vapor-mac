@@ -228,6 +228,65 @@ final class SpacesFlowTests: XCTestCase {
         let writes = await service.writes
         XCTAssertTrue(writes.isEmpty)
     }
+
+    // spec[verify shared-space.post.preview] spec[verify shared-space.access]
+    func testRetryPostsOnlyTheReviewedCopyAfterGoingBackToRemoveANote() async throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let service = ScriptedSpaces([index, detail(withFriend: true), .failure(.retry), receipt, detail(withFriend: true)])
+        let model = SpacesModel(account: account, service: service)
+        await model.open()
+        await model.open(space: space)
+        var fields = NativeAppValues()
+        fields.title = "One book"
+        fields.note = "Personal book notes"
+        model.copy(fields)
+        let page = SpacesView(model: model, apps: NativeAppsModel(), close: {})
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: page)
+        host.sizingOptions = []
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 720),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        @MainActor func settle(_ ready: () -> Bool) async {
+            let end = ContinuousClock.now + .seconds(2)
+            while !ready(), ContinuousClock.now < end { await Task.yield() }
+            XCTAssertTrue(ready())
+            host.layoutSubtreeIfNeeded()
+        }
+        @MainActor func press(_ id: String, _ title: String? = nil) throws {
+            let button = try SnapshotRenderer.element(in: host, id: "vapor.spaces." + id, text: title,
+                                                      inScroll: id != "back", enabled: true)
+            XCTAssertEqual(button.accessibilityPerformPress?(), true)
+        }
+        try press("review")
+        _ = try SnapshotRenderer.element(in: host, text: fields.note, inScroll: true)
+        try press("back")
+        XCTAssertNil(model.review)
+        XCTAssertEqual(model.draft, fields)
+        model.draft.note = ""
+        try press("review")
+        for text in ["Shelf", "Kim (you) · Owner", "Sam", fields.title] {
+            _ = try SnapshotRenderer.element(in: host, text: text, inScroll: true)
+        }
+        let bytes = try XCTUnwrap(model.review).bytes()
+        try press("confirm", "Post item")
+        await settle { model.message != nil && !model.busy }
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.spaces.message", inScroll: true)
+        let back = try SnapshotRenderer.element(in: host, id: "vapor.spaces.back")
+        XCTAssertEqual(back.isAccessibilityEnabled?(), false)
+        XCTAssertEqual(model.uncertain, bytes)
+        try press("confirm", "Retry same request")
+        await settle { model.page == .list && !model.busy }
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.spaces.item", inScroll: true, enabled: true)
+        XCTAssertNil(model.uncertain)
+        XCTAssertNil(model.review)
+        let writes = await service.writes
+        XCTAssertEqual(writes, [bytes, bytes])
+        XCTAssertTrue(String(decoding: bytes, as: UTF8.self).contains(fields.title))
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains(fields.note))
+    }
     #endif
 
     // spec[verify shared-space.access] spec[verify shared-space.post.preview]
