@@ -863,7 +863,7 @@
         },
         {
           "action": "Press Check launch and return to the menu.",
-          "expect": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch without another send.",
+          "expect": "Vapor checks the original request on the same Mac. One session replaces the unanswered launch without another send. The row says Requested Astra and the picker keeps Astra selected.",
           "image": "menu-launch-found.png"
         }
       ],
@@ -873,6 +873,7 @@
         "Sources/VaporApp/SessionListMotion.swift",
         "Sources/VaporApp/PoolStore.swift",
         "Sources/VaporApp/NativeModelDispatch.swift",
+        "Sources/VaporMacCore/SessionModelChoice.swift",
         "Sources/VaporMacCore/CurrentPromptDraft.swift",
         "Sources/VaporApp/MainWindow/PendingDispatchDetailView.swift",
         "Tests/VaporAppTests/ModelPickerTests.swift"
