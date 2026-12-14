@@ -5,17 +5,76 @@ import Foundation
 import XCTest
 @testable import VaporApp
 
-final class LocalHealthMetricsTests: XCTestCase {
-    private typealias Object = [String: Any]
+private typealias Object = [String: Any]
 
-    private func report(_ edit: (inout Object) throws -> Void) throws -> LocalHealthReport {
-        var root = try XCTUnwrap(JSONSerialization.jsonObject(with: LocalHealthExample.data) as? Object)
-        var development = try XCTUnwrap(root["development"] as? Object)
-        var current = try XCTUnwrap(development["current"] as? Object)
-        try edit(&current)
-        development["current"] = current
-        root["development"] = development
-        return try LocalHealthReport.read(JSONSerialization.data(withJSONObject: root))
+private func report(_ edit: (inout Object) throws -> Void) throws -> LocalHealthReport {
+    var root = try XCTUnwrap(JSONSerialization.jsonObject(with: LocalHealthExample.data) as? Object)
+    var development = try XCTUnwrap(root["development"] as? Object)
+    var current = try XCTUnwrap(development["current"] as? Object)
+    try edit(&current)
+    development["current"] = current
+    root["development"] = development
+    return try LocalHealthReport.read(JSONSerialization.data(withJSONObject: root))
+}
+
+extension LocalHealthExample {
+    static let turn = ["count": 1, "tool_only_ms": 650, "message_only_ms": 250, "overlap_ms": 550, "other_ms": 900]
+
+    static func codexReport(_ turns: Any? = turn, samples: Int = 1) throws -> LocalHealthReport {
+        try report { window in
+            var output = try XCTUnwrap(window["output"] as? Object)
+            output["tokens_per_second"] = ["count": samples, "p50": 50, "p95": 50]
+            output["generation_ms"] = 800 * samples
+            output["output_tokens"] = 40 * samples
+            output["codex_turns"] = turns
+            window["output"] = output
+        }
+    }
+}
+
+final class LocalHealthMetricsTests: XCTestCase {
+    // spec[verify health.session.work] spec[verify health.sample.evidence] spec[verify health.measurement.content]
+    func testCodexTurnTimeKeepsOverlapSeparateAndUsesOnlyMeasuredTurns() throws {
+        var turns: Object = LocalHealthExample.turn
+        turns["name"] = "private-tool"
+        let value = try LocalHealthExample.codexReport(turns, samples: 3)
+        let draft = try XCTUnwrap(value.draft(for: .session("private-session")))
+        for line in ["Codex turns with timed calls · 1 of 3 with measured output",
+                     "Matched turn time · 2350 ms", "Calls pending only · 650 ms · 27.7%",
+                     "Message output only · 250 ms · 10.6%", "Calls and output together · 550 ms · 23.4%",
+                     "Other turn time · 900 ms · 38.3%", "Pending calls can include approval waits. Model time remains unknown."] {
+            XCTAssertEqual(draft.split(separator: "\n").filter { $0 == line }.count, 1, line)
+        }
+        XCTAssertFalse(draft.contains("private-"))
+        XCTAssertTrue(draft.contains("Reported activity · 5s tools"))
+        let together = try LocalHealthExample.codexReport(["count": 1, "tool_only_ms": 0, "message_only_ms": 0,
+                                                         "overlap_ms": 800, "other_ms": 0])
+        let shared = try XCTUnwrap(together.draft(for: .mac))
+        XCTAssertTrue(shared.contains("Calls pending only · 0 ms · 0%"))
+        XCTAssertTrue(shared.contains("Calls and output together · 800 ms · 100%"))
+    }
+
+    // spec[verify health.sample.evidence]
+    func testMissingOrInconsistentTurnTimeLeavesOtherMeasurementsIntact() throws {
+        let original = try LocalHealthReport.read(LocalHealthExample.data)
+        XCTAssertFalse(try XCTUnwrap(original.draft(for: .mac)).contains("Codex turns"))
+        let two = try LocalHealthExample.codexReport(["count": 2, "tool_only_ms": 1, "message_only_ms": 1600,
+                                                      "overlap_ms": 0, "other_ms": 0], samples: 2)
+        XCTAssertTrue(two.development.current.codexTurnTime.isEmpty)
+        var partial = LocalHealthExample.turn
+        partial["other_ms"] = nil
+        let invalid: [Any?] = [nil, NSNull(), partial, "unexpected",
+                               LocalHealthExample.turn.merging(["count": 0]) { $1 },
+                               LocalHealthExample.turn.merging(["count": 2]) { $1 },
+                               LocalHealthExample.turn.merging(["overlap_ms": 0, "tool_only_ms": 0]) { $1 },
+                               LocalHealthExample.turn.merging(["message_only_ms": 251]) { $1 },
+                               ["count": 1, "tool_only_ms": 1, "message_only_ms": 800, "overlap_ms": 0, "other_ms": UInt64.max]]
+        for turns in invalid {
+            let draft = try XCTUnwrap(LocalHealthExample.codexReport(turns).draft(for: .mac))
+            XCTAssertFalse(draft.contains("Codex turns"), String(describing: turns))
+            XCTAssertFalse(draft.contains("Calls pending"))
+            XCTAssertTrue(draft.contains("Message output · 50 tokens/s · 1 sample"))
+        }
     }
 
     // spec[verify health.sample.evidence] spec[verify health.delivery.outcomes]

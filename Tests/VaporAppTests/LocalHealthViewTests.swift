@@ -188,10 +188,8 @@ final class LocalHealthViewTests: XCTestCase {
     }
 
     #if DEBUG
-    // spec[verify health.sample.evidence] spec[verify health.delivery.outcomes]
-    func testConfirmedOutcomesFitCompactHealthDetails() throws {
+    private func compactHealth(_ report: LocalHealthReport, check: (NSView) throws -> Void) throws {
         _ = NSApplication.shared
-        let report = try LocalHealthReport.read(LocalHealthExample.data)
         let size = NSSize(width: 288, height: 1_600)
         let content = LocalHealthContent(report: report, target: .mac) { XCTFail("Unexpected refresh") }
             .environment(\.accessibilityEnabled, true)
@@ -203,11 +201,33 @@ final class LocalHealthViewTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = host
         defer { window.close() }
-        let toggle = try SnapshotRenderer.element(in: host, text: "Timing and outcomes", enabled: true)
-        XCTAssertEqual(toggle.accessibilityPerformPress?(), true)
-        for label in ["Failed dispatches, 0 of 1 confirmed outcome", "Failed switches, 0 of 1 confirmed outcome",
-                      "Sign-in changes, 0 of 1 failed or used the wrong sign-in"] {
-            _ = try SnapshotRenderer.element(in: host, text: label)
+        try check(host)
+    }
+
+    // spec[verify health.sample.evidence] spec[verify health.session.work]
+    func testCompactHealthOpensCodexTurnTimeOnlyForMatchedCalls() throws {
+        try compactHealth(LocalHealthExample.codexReport()) { host in
+            let turns = try SnapshotRenderer.element(in: host, text: "Codex turn time", enabled: true)
+            XCTAssertEqual(turns.accessibilityPerformPress?(), true)
+            for label in ["Codex turns with timed calls, 1 of 1 with measured output", "Matched turn time, 2350 ms",
+                          "Calls pending only, 650 ms · 27.7%", "Message output only, 250 ms · 10.6%",
+                          "Calls and output together, 550 ms · 23.4%", "Other turn time, 900 ms · 38.3%",
+                          "Pending calls can include approval waits. Model time remains unknown."] {
+                _ = try SnapshotRenderer.element(in: host, text: label)
+            }
+        }
+    }
+
+    // spec[verify health.sample.evidence] spec[verify health.delivery.outcomes]
+    func testConfirmedOutcomesFitCompactHealthDetails() throws {
+        try compactHealth(LocalHealthReport.read(LocalHealthExample.data)) { host in
+            let toggle = try SnapshotRenderer.element(in: host, text: "Timing and outcomes", enabled: true)
+            XCTAssertNil(element(host, "vapor.health.codexTurns"))
+            XCTAssertEqual(toggle.accessibilityPerformPress?(), true)
+            for label in ["Failed dispatches, 0 of 1 confirmed outcome", "Failed switches, 0 of 1 confirmed outcome",
+                          "Sign-in changes, 0 of 1 failed or used the wrong sign-in"] {
+                _ = try SnapshotRenderer.element(in: host, text: label)
+            }
         }
     }
     #endif

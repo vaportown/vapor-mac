@@ -83,6 +83,87 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
     }
 
     #if canImport(CryptoKit)
+    // spec[verify compose.draft.recover] spec[verify compose.send.observed-revision]
+    func testPairedDraftNeedsConfirmationEvenIfTheAppQuitsBeforeTheReply() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let origin = try XCTUnwrap(URL(string: "https://example.test"))
+        let mode = RelayConnectionMode.cloudRelay(baseURL: origin, token: "fixture")
+        func open() -> CurrentPromptDraft { CurrentPromptDraft(paired: mode, root: root) }
+        let draft = open()
+        draft.setDestination(host: "studio", project: "Flight")
+        draft.edit(text: "Sample")
+        draft.edit(capture: try XCTUnwrap(ReviewedCapture(kind: .text, data: Data("attachment".utf8))))
+        let sent = draft.revision
+        XCTAssertTrue(draft.prepareLaunch(revision: sent, confirmedRepeat: false))
+        XCTAssertEqual(draft.revision, sent)
+
+        // No background notification, flush, or reply between dispatch and reopening.
+        let restored = open()
+        restored.prepareDestination(host: "laptop")
+        XCTAssertEqual(restored.body, draft.body)
+        XCTAssertTrue(restored.launchUnconfirmed)
+        XCTAssertFalse(restored.prepareLaunch(revision: restored.revision, confirmedRepeat: false))
+        let other = CurrentPromptDraft(paired: .cloudRelay(baseURL: origin, token: "other"), root: root)
+        XCTAssertTrue(other.body.isEmpty)
+        XCTAssertFalse(other.launchUnconfirmed)
+        XCTAssertTrue(restored.prepareLaunch(revision: restored.revision, confirmedRepeat: true))
+        XCTAssertTrue(restored.consume(revision: restored.revision))
+        XCTAssertTrue(restored.flush())
+        XCTAssertFalse(open().launchUnconfirmed)
+        XCTAssertTrue(open().body.isEmpty)
+    }
+
+    // spec[verify compose.send.observed-revision]
+    func testFinishingAnInterruptedShareKeepsTheLaunchWarning() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://example.test")!, token: "fixture")
+        let draft = CurrentPromptDraft(paired: mode, root: root)
+        draft.prepareDestination(host: nil)
+        let item = UUID()
+        XCTAssertTrue(draft.appendSharedText("Sample", id: item))
+        XCTAssertTrue(draft.prepareLaunch(revision: draft.revision, confirmedRepeat: false))
+        let restored = CurrentPromptDraft(paired: mode, root: root)
+        XCTAssertTrue(restored.appendSharedText("Sample", id: item))
+        restored.acknowledgeSharedText(id: item)
+        XCTAssertTrue(restored.flush())
+        XCTAssertEqual(restored.body.text, "Sample")
+        XCTAssertTrue(CurrentPromptDraft(paired: mode, root: root).launchUnconfirmed)
+    }
+
+    // spec[verify compose.send.observed-revision]
+    func testRejectedLaunchAndNewEditsDoNotRequireConfirmation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let mode = RelayConnectionMode.cloudRelay(baseURL: URL(string: "https://example.test")!, token: "fixture")
+        let draft = CurrentPromptDraft(paired: mode, root: root)
+        draft.prepareDestination(host: nil)
+        draft.edit(text: "Sample")
+        let first = draft.revision
+        XCTAssertTrue(draft.prepareLaunch(revision: first, confirmedRepeat: false))
+        draft.rejectLaunch(revision: first)
+        XCTAssertFalse(CurrentPromptDraft(paired: mode, root: root).launchUnconfirmed)
+        XCTAssertTrue(draft.prepareLaunch(revision: first, confirmedRepeat: false))
+        draft.edit(text: "Edited")
+        draft.edit(text: "Sample")
+        XCTAssertFalse(draft.launchUnconfirmed)
+        XCTAssertFalse(draft.prepareLaunch(revision: first, confirmedRepeat: false))
+        XCTAssertTrue(draft.prepareLaunch(revision: draft.revision, confirmedRepeat: false))
+        draft.rejectLaunch(revision: first)
+        XCTAssertTrue(draft.launchUnconfirmed)
+        draft.setDestination(host: "studio", project: nil)
+        XCTAssertTrue(draft.flush())
+        XCTAssertFalse(CurrentPromptDraft(paired: mode, root: root).launchUnconfirmed)
+        try FileManager.default.removeItem(at: root)
+        try Data().write(to: root)
+        XCTAssertFalse(draft.prepareLaunch(revision: draft.revision, confirmedRepeat: false))
+        XCTAssertTrue(draft.storageUnavailable)
+        XCTAssertTrue(draft.canRetrySave)
+        XCTAssertFalse(draft.launchUnconfirmed)
+        XCTAssertEqual(draft.body.text, "Sample")
+    }
+
     func testAChosenDestinationReopensWithThePairedDraftAndSharedItem() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -341,6 +422,7 @@ final class CurrentPromptDraftTests: XCTestCase, @unchecked Sendable {
         try SessionMarksFile.writePrivately(unreadable, to: file)
         let draft = CurrentPromptDraft(file: file)
         XCTAssertTrue(draft.storageUnavailable)
+        XCTAssertFalse(draft.canRetrySave)
         draft.edit(text: "fresh fixture")
         XCTAssertFalse(draft.flush())
         XCTAssertEqual(draft.body.text, "fresh fixture")
@@ -472,10 +554,13 @@ extension CurrentPromptDraftTests {
         XCTAssertTrue(CurrentPromptDraft(file: localFile).body.text == text)
         let pairedRoot = root.appendingPathComponent("paired")
         let paired = CurrentPromptDraft(paired: owner, root: pairedRoot)
+        paired.prepareDestination(host: nil)
         paired.edit(text: text)
         XCTAssertTrue(paired.flush())
+        XCTAssertTrue(paired.prepareLaunch(revision: paired.revision, confirmedRepeat: false))
         let recovered = CurrentPromptDraft(paired: owner, root: pairedRoot)
         XCTAssertTrue(recovered.body.text == text)
+        XCTAssertTrue(recovered.launchUnconfirmed)
         XCTAssertTrue(CurrentPromptDraft(paired: other, root: pairedRoot).body.isEmpty)
 
         let files = try FileManager.default.subpathsOfDirectory(atPath: pairedRoot.path)

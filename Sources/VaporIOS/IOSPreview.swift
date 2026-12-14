@@ -346,7 +346,6 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
         let lock = NSLock()
         var value = 0
         var checks = 0
-        var launches = 0
     }
     private static let counter = Counter()
     static var requestCount: Int { counter.lock.withLock { counter.value } }
@@ -379,12 +378,16 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
             }
             return
         }
-        if draft, request.httpMethod == "POST", let url = request.url,
+        if draft, let id = IOSPreviewScenario.draftTestID, request.httpMethod == "POST", let url = request.url,
            url.path == (malformed ? "/api/relay/v2/dispatch" : "/api/relay/v1/dispatch") {
-            let attempt = Self.counter.lock.withLock {
+            // Count POSTs across relaunches of this test's app without recording the request.
+            let attempt = Self.counter.lock.withLock { () -> UInt8 in
                 Self.counter.value += 1
-                Self.counter.launches += 1
-                return Self.counter.launches
+                let file = FileManager.default.temporaryDirectory.appendingPathComponent("launches-" + id.uuidString)
+                let count = min((try? Data(contentsOf: file))?.first ?? 0, 2) + 1
+                do { try Data([count]).write(to: file, options: .atomic) }
+                catch { return 0 }
+                return count
             }
             // Only the second POST succeeds. An accidental retry consumes this reply.
             let task = TaskRecord(id: "confirmed-repeat", prompt: "sample", title: "Sample", provider: .codex,

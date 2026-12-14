@@ -66,13 +66,7 @@ final class IOSPoolStore {
     @ObservationIgnored private let draftScopes = ActiveDraftScopes()
     private(set) var currentDraft = CurrentPromptDraft()
 
-    // Keep only the draft identity during this app run. A sheet can close before its reply arrives.
-    // spec[impl compose.send.observed-revision]
-    private var unanswered: (document: UUID, revision: UInt64)?
-    var launchUnconfirmed: Bool {
-        guard let unanswered else { return false }
-        return unanswered.document == currentDraft.editorState.documentID && unanswered.revision == currentDraft.revision
-    }
+    var launchUnconfirmed: Bool { currentDraft.launchUnconfirmed }
     static let unconfirmedMessage = "Launch unconfirmed. Check Sessions before sending again."
 
     /// Keep export available if the sheet closes before finalization or a failed write.
@@ -110,7 +104,6 @@ final class IOSPoolStore {
             sessionSelection.reset()
             inspectedTaskIdentity = nil
             currentDraft.flush()
-            unanswered = nil
             speechRecoveries.removeAll()
             let mode = client.mode
             currentDraft = isPreview ? CurrentPromptDraft() : draftScopes.draft(for: mode) { CurrentPromptDraft(paired: mode) }
@@ -890,9 +883,15 @@ final class IOSPoolStore {
                   !owner.hasMarkedText, launch.current(in: state, visit: accountVisit) else { return false }
             let body = prompt + (context.map { "\n\nPhone context\n" + $0 } ?? "")
             let req = DispatchRequest(prompt: body, project: project, hostId: host, route: selected, capture: capture)
+            // spec[impl compose.send.observed-revision]
+            guard owner.prepareLaunch(revision: revision, confirmedRepeat: confirmedRepeat) else {
+                errorMessage = owner.canRetrySave
+                    ? "Vapor couldn’t save your draft. Nothing was sent. Try again."
+                    : "Nothing was sent. Copy your prompt before reopening Vapor. Draft storage is unavailable."
+                return false
+            }
             attemptedLaunch = true
             let resp = try await target.dispatchTask(req)
-            if currentDraft === owner { unanswered = nil }
             // The host has accepted the prompt. Only the original visit can show its reply.
             if activeWorkspace() {
                 recordTaskMutation()
@@ -903,9 +902,7 @@ final class IOSPoolStore {
             return true
         } catch {
             let unconfirmed = attemptedLaunch && Self.mayHaveLaunched(error)
-            if unconfirmed, currentDraft === owner, owner.revision == revision, client.mode == target.mode {
-                unanswered = (owner.editorState.documentID, revision)
-            }
+            if attemptedLaunch, !unconfirmed, !confirmedRepeat { owner.rejectLaunch(revision: revision) }
             if !Task.isCancelled, activeWorkspace(), accountVisit == visit {
                 if stillCurrent() {
                     let message = unconfirmed ? Self.unconfirmedMessage : Self.dispatchAdvice(error)

@@ -238,7 +238,55 @@ struct LocalHealthReport: Decodable {
     struct Output: Decodable {
         let firstTokenMs, tokensPerSecond: Distribution
         let effectiveApiTokensPerSecond: Distribution?
+        let generationMs: UInt64?
+        let codexTurns: CodexTurns?
+
+        private enum CodingKeys: CodingKey {
+            case firstTokenMs, tokensPerSecond, effectiveApiTokensPerSecond, generationMs, codexTurns
+        }
+
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            firstTokenMs = try values.decode(Distribution.self, forKey: .firstTokenMs)
+            tokensPerSecond = try values.decode(Distribution.self, forKey: .tokensPerSecond)
+            effectiveApiTokensPerSecond = try values.decodeIfPresent(Distribution.self, forKey: .effectiveApiTokensPerSecond)
+            // A missing or incomplete optional breakdown leaves the rest of Health usable.
+            generationMs = try? values.decode(UInt64.self, forKey: .generationMs)
+            codexTurns = try? values.decode(CodexTurns.self, forKey: .codexTurns)
+        }
     }
+
+    // These durations partition matched Codex turns. Screen labels use a separate clock.
+    // spec[impl health.session.work] spec[impl health.sample.evidence]
+    struct CodexTurns: Decodable {
+        let count, toolOnlyMs, messageOnlyMs, overlapMs, otherMs: UInt64
+        static let note = "Pending calls can include approval waits. Model time remains unknown."
+
+        func rows(measured: UInt64, generationMs: UInt64) -> [Row] {
+            let (messages, overflow) = messageOnlyMs.addingReportingOverflow(overlapMs)
+            // Each measured turn contributes positive output time, including turns without timed calls.
+            guard count > 0, count <= measured, !overflow, messages >= count,
+                  messages <= generationMs, generationMs - messages >= measured - count,
+                  count < measured || messages == generationMs else { return [] }
+            let phases = [("Calls pending only", toolOnlyMs), ("Message output only", messageOnlyMs),
+                          ("Calls and output together", overlapMs), ("Other turn time", otherMs)]
+            var total: UInt64 = 0
+            for (_, duration) in phases {
+                guard duration <= UInt64.max - total else { return [] }
+                total += duration
+            }
+            // The checked sum includes both values. Each match has at least one millisecond of calls.
+            guard toolOnlyMs + overlapMs >= count else { return [] }
+            var rows = [Row("Codex turns with timed calls", "\(count) of \(measured) with measured output"),
+                        Row("Matched turn time", "\(total) ms")]
+            for (label, duration) in phases {
+                guard let share = Fraction(numerator: duration, denominator: total).percentage else { return [] }
+                rows.append(Row(label, "\(duration) ms · \(share)"))
+            }
+            return rows
+        }
+    }
+
     struct Work: Decodable {
         let toolMs, modelMs, unknownMs: UInt64
         let toolShare, modelShare: Fraction?
@@ -293,6 +341,12 @@ struct LocalHealthReport: Decodable {
         let output: Output
         let work: Work
         let fuel: Fuel
+
+        var codexTurnTime: [Row] {
+            let measured = output.tokensPerSecond.count
+            guard measured <= observations, let turns = output.codexTurns, let generation = output.generationMs else { return [] }
+            return turns.rows(measured: measured, generationMs: generation)
+        }
 
         // spec[impl health.review.outcomes]
         var approvalCount: UInt64? {
@@ -573,10 +627,12 @@ struct LocalHealthReport: Decodable {
     func draft(for target: LocalHealthContext.Target) -> String? {
         guard hasEvidence else { return nil }
         let window = development.current
-        let rows = window.attention + window.timing + window.details
+        let turns = window.codexTurnTime
+        let rows = window.attention + window.timing + window.details + turns
         guard !rows.isEmpty else { return nil }
         return (["Investigate these Vapor measurements and suggest one change I can verify. Ask before changing settings or routing.",
                  "\(target.label) · last 7 days · \(window.observations) \(window.observations == 1 ? "observation" : "observations") on this build"]
-            + rows.map { "\($0.label) · \($0.value)" }).joined(separator: "\n")
+            + rows.map { "\($0.label) · \($0.value)" }
+            + (turns.isEmpty ? [] : [CodexTurns.note])).joined(separator: "\n")
     }
 }
