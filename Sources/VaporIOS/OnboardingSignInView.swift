@@ -8,13 +8,14 @@ import VaporUI
 
 struct OnboardingSignInView: View {
     let store: IOSPoolStore
+    let openApps: () -> Void
     @State private var safariURL: URL?
 
     var body: some View {
         ZStack {
             VaporTheme.panelBg.ignoresSafeArea()
 
-            VStack(spacing: 28) {
+            VStack(spacing: 18) {
                 Spacer()
 
                 VStack(spacing: 12) {
@@ -34,7 +35,7 @@ struct OnboardingSignInView: View {
                         .font(VaporFont.bold(28))
                         .foregroundStyle(VaporTheme.ink)
 
-                    Text("Start and follow sessions on your Mac and get quota alerts.")
+                    Text("Use Apps on this device, or sign in to follow sessions and get quota alerts.")
                         .font(IOSType.body)
                         .foregroundStyle(VaporTheme.inkMuted)
                         .multilineTextAlignment(.center)
@@ -42,7 +43,11 @@ struct OnboardingSignInView: View {
                 }
 
                 if !store.isSigningIn {
-                    Text("Install Vapor on your Mac from vapor.town first.")
+                    Button("Open Apps", action: openApps)
+                        .buttonStyle(IOSButtonStyle(variant: .secondary, fill: true))
+                        .padding(.horizontal, 24)
+                        .accessibilityIdentifier("ios.onboarding.apps")
+                    Text("For sessions, install Vapor on your Mac or Linux computer first.")
                         .font(IOSType.body)
                         .foregroundStyle(VaporTheme.ink)
                         .multilineTextAlignment(.center)

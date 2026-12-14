@@ -1,8 +1,10 @@
 # Vapor for iOS: App Store submission
 
-Vapor for iOS is a free companion to Vapor for Mac. A person signs in with a vapor.town account and needs an active Vapor Pro entitlement for Cloud Relay. The app offers no in-app purchases. Where the US storefront and the vapor.town update policy both permit it, one link opens the billing portal in the browser.
+Vapor for iOS includes local Apps, which work without sign-in. Cloud Relay requires a vapor.town account and an active Vapor Pro entitlement. The app offers no in-app purchases. Where the US storefront and the vapor.town update policy both permit it, one link opens the billing portal in the browser.
 
 ## App Review notes (paste into App Store Connect)
+
+> To try Apps without signing in, tap Open Apps, choose New app, and name a reading list. Tap Add item, enter a title, and tap Save. Edit app changes the layout and fields. Share lets you review a signed design file before sending it. The file contains no entries or executable code. Open app previews a design from Files before adding an empty copy.
 
 > Vapor for iOS shows coding sessions and quotas from your own Macs. You can start sessions on a Mac through Cloud Relay. Install Vapor on your Mac and sign in there first. The first screen explains how to pair the phone.
 >

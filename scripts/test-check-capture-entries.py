@@ -108,6 +108,12 @@ class CaptureEntryTests(unittest.TestCase):
         found = problems_with(entries.DELEGATE, '\nlet planted = CommandLine.arguments.contains("--record-now")\n')
         self.assertEqual(found, ["launch flags: --record-now is not listed"])
 
+    def test_apps_reads_only_the_named_test_and_render_controls(self):
+        extra = '\nlet recording = CommandLine.arguments.contains("--record-now")\n'
+        extra += 'let path = ProcessInfo.processInfo.environment["VAPOR_RECORD"]\n'
+        self.assertCountEqual(problems_with(entries.APPS, extra),
+                              ["launch flags: --record-now is not listed", "environment names: VAPOR_RECORD is not listed"])
+
     def test_arguments_and_environment_through_process_info_are_caught(self):
         found = problems_with("Sources/VaporML/Planted.swift", 'let a = ProcessInfo.processInfo.arguments\n')
         self.assertIn("launch arguments: Sources/VaporML/Planted.swift is not listed", found)

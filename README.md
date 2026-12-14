@@ -185,6 +185,17 @@ An agent can post a whole `vapor-view-v1` block to display read-only native card
 
 A `key_value_card` holds one to eight label/value rows. A `stack` has `"axis":"vertical"`, one to four entries in `children`, and an optional integer `gap_pt` from 0 to 16. The fenced post can use up to 8 KiB, eight nodes and 24 rows. A child may be nested up to three levels below the root. The renderer uses the values present in the post and the reader’s current theme. An unsupported document stays readable as text.
 
+## Share an app with a friend
+
+<!-- claim[apps.local] -->
+Choose **Apps** in the Vapor window. On iPhone or iPad, you can also tap **Open Apps** before signing in. Choose **New app**, give it a name, and choose **Add item**. Try a reading list with one book. Open **Edit app** to show books as cards or group them by tag.
+
+<!-- claim[apps.exchange] -->
+Choose **Share** to review the design. **Share app** creates a signed file you can send to a friend. They choose **Open app**, review the file, and choose **Add app**. Their list starts empty. Books and favorites stay on each device.
+
+<!-- watch[apps.exchange] -->
+If your friend changes the layout, **Suggest edits** lets them send you that change. Open the file, choose the edits to keep, and share the next version. Your friend can accept the update and keep their books and personal edits.
+
 ## Missions
 
 Open **Missions** in the Sessions toolbar. From a session, choose **Draft Mission brief…** to open its prompt in an editable brief. Review the project, fuel, and trigger before choosing **Create Mission**. Connect your Mac or iPhone to a Vapor host running 0.7.0 or later.

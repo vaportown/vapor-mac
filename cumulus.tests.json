@@ -1,6 +1,77 @@
 {
   "version": 1,
   "cases": {
+    "apps.ios-access": {
+      "path": "Sources/VaporIOS/OnboardingSignInView.swift",
+      "before": "Button(\"Open Apps\", action: openApps)",
+      "after": "Button(\"Sign in\", action: openApps)",
+      "expect": [
+        "apps.local"
+      ],
+      "expectBroken": [
+        "apps.local"
+      ]
+    },
+    "apps.save": {
+      "path": "Sources/VaporUI/NativeAppEditors.swift",
+      "before": "model.apply(.save(app: app.id, id: id, values: values))",
+      "after": "model.apply(.save(app: app.id, id: id, values: .init()))",
+      "expect": [
+        "apps.local"
+      ],
+      "expectBroken": [
+        "apps.local"
+      ]
+    },
+    "apps.approved-bytes": {
+      "path": "Sources/VaporUI/NativeAppDocument.swift",
+      "before": "bytes = Data(file.utf8)",
+      "after": "bytes = Data()",
+      "expect": [
+        "apps.exchange"
+      ]
+    },
+    "apps.proposal": {
+      "path": "Sources/VaporUI/NativeAppsModel.swift",
+      "before": "selection: outgoingSelection",
+      "after": "selection: nil",
+      "expect": [
+        "apps.exchange"
+      ]
+    },
+    "apps.start": {
+      "path": "README.md",
+      "before": "before signing in. Choose **New app**",
+      "after": "after signing in. Choose **New app**",
+      "expect": [
+        "apps.local"
+      ],
+      "kind": "document"
+    },
+    "apps.contents": {
+      "path": "README.md",
+      "before": "Books and favorites stay on each device.",
+      "after": "Books and favorites travel with the file.",
+      "expect": [
+        "apps.exchange"
+      ],
+      "kind": "document"
+    },
+    "apps.screen": {
+      "path": "vlint.journeys.json",
+      "before": "The books and their notes stay out of the review.",
+      "after": "The review shows all private notes.",
+      "expect": [
+        "apps.exchange"
+      ],
+      "kind": "document"
+    },
+    "apps.control": {
+      "path": "Sources/VaporUI/NativeAppsPage.swift",
+      "before": "private var hitSize: CGFloat",
+      "after": "private var buttonSize: CGFloat",
+      "expect": []
+    },
     "archive.action": {
       "path": "Sources/VaporApp/SessionArchive.swift",
       "before": ".state == .launching",

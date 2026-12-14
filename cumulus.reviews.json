@@ -1,4 +1,16 @@
 {
+  "apps.exchange": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "On a1a0603 with the v0.7.28 SDK, NativeAppsFlowTests exchanged a signed design between two directories. The file omitted the first book. The recipient proposed only the layout. Opening version 2 kept the local name, book, and favorite. A stale save preserved the draft. The compact window and iPhone showed the design without either book in the sharing review.",
+    "fingerprint": "5e0523964e11e18dc294fce0efd2e83fda03ef5d462f7edefd2b125d101b7051"
+  },
+  "apps.local": {
+    "assessment": "supported",
+    "date": "2026-12-13",
+    "evidence": "On a1a0603 with the v0.7.28 SDK, AppsJourneyTests created an app and an item in a compact window and resumed a draft without overwriting a newer title. NativeAppsTests rejected unattended and session contexts. On iPhone the library opened before sign-in and grouped two books by tag without a host or a network request. The iPad preview also covered unpaired navigation.",
+    "fingerprint": "c378d62b1749e988bf73f77eff35312655158439ec9c125e592e47fd7afc7389"
+  },
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-13",
@@ -14,8 +26,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Compared both SVG label sets and the README image references with the 0.14.33 panel, keyboard handlers, update feed, and event URL. The two diagrams agree. The 0.7.27 host tries room in a matching tab before an exited pane, with four panes by default. Direct vapor claude and vapor codex runs need no Rex. Checked SetupSection’s stopped and empty states and both signature checks in RexInstaller, including the Finder handoff when Applications is unwritable. All 18 RexSetupTests passed. RexDistributionTests confirmed that the menu offers service, Rex, and harness actions in that order. The welcome card uses the connected inventory directly. Checked the local CLI path, import, and status against 0.7.27.",
-    "fingerprint": "9068b48671e3b7582ca63c1379ad7da0a1bea7e8fc1accf55b8f6a10f2d7df06"
+    "evidence": "On a1a0603 with host 0.7.28 (b9fcb28), both SVGs and README match the menu and window shortcuts, composer, Sparkle feed, and event URL. dispatch.rs and rex_client.rs use matching tabs and reusable panes with four panes by default. command.rs accepts direct terminal launches and harness import and status from the installer path. SetupSection and RexDistributionTests cover service, Rex, then harnesses. OnboardingWindow offers Find on this Mac for a connected empty list. RexInstaller checks the image and app signatures and opens the image in Finder if Applications is unwritable.",
+    "fingerprint": "f95e652983d6266f59e86c23d6bc9cf3b681783fccf06b1b950cd395cfecf277"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -26,26 +38,26 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At the v0.7.27 pin, eight temporary homes exercised all combinations of --with-vapor, --start-new-host, and a service file with stubbed downloads. Only a fresh host with both flags ran daemon install. App-only mode skipped the host, and a service file blocked a fresh install. All 11 installer tests passed.",
-    "fingerprint": "dbea1ca56161440cf2001a1459d71dcd68fab77394b7b52e112e3da738995033"
+    "evidence": "At 241ec50 with the v0.7.28 pin, eight isolated installs with a generated archive and stub host tools covered every combination of --with-vapor, --start-new-host, and a service file. Only a selected fresh host with startup requested ran daemon install. A ninth run updated a managed pair without starting it.",
+    "fingerprint": "084f28e7f0db8db0ba156eada77d2107e5dc68296c89bf842a21c64e1783155b"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At the Vapor v0.7.27 pin (9cbb130), scripts/install.sh and LocalDaemonDiscovery select the same version. The temporary installation received VAPOR_VERSION=v0.7.27. The Swift onboarding test exercised both launch modes with --host-only --vapor-version v0.7.27, including the fallback and the fresh host flag.",
-    "fingerprint": "7ebeec109b1ece5202e771436db6d2b1f01662d2b9830833b7f491e0ddb151bc"
+    "evidence": "At 988a429 with the host update, scripts/install.sh and LocalDaemonDiscovery select v0.7.28. The installer and onboarding tests verified the download URL, managed updates, and bundled and fallback command arguments. The stable release manifest and archive digests match the publication at b9fcb28.",
+    "fingerprint": "b0d0391aa306da5cf9eb89cca779b8152eab85e664273a49fab01104d5318b7f"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "The local update action and installLocalDaemon use the bundled installer through TerminalLauncher. The 11 tests against the v0.7.27 installer covered a loaded service, running process, occupied port, interrupted download, and equal or newer pairs. The onboarding and daemon tests distinguish a stopped host, pending work, and remote endpoints.",
-    "fingerprint": "f51a35c39b8a61d624fe4ced697869b7c8de032eba24c96a96e0083af39c3fdc"
+    "evidence": "With v0.7.28 on 988a429, the host update action passes the local version through PoolStore and TerminalLauncher to the bundled installer. The 11 installer tests, onboarding tests, and daemon capability tests cover a loaded job, running process, occupied port, earlier releases, prereleases, and current or newer pairs.",
+    "fingerprint": "7f82fa2563c181707140dafb15bfe50e8fd05d9dce0a5653b591d183cfa35e53"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "With the 0.7.27 SDK, vlint 0.9.2 map and map --summary list 26 journeys, six commands, 166 steps, 164 image references, and 160 distinct images. The documented commands match the registered runners. Traced VLINT_WALK_DIR through the Home, menu, and iPhone scripts. SnapshotRenderer+Compact waits for the device search results and verifies Search prompts in the expanded editor. replay-ios.sh and replay-ios-share.py collect 14 named writing, access, and sharing checkpoints. The offline runner supplies 23 separate views. The Swift 6 UI test sources typecheck with the Simulator SDK.",
-    "fingerprint": "4da5f4bf2f75af324262b7e4d00a5bbec5d83e0a5e73abdfbe46d3a84b53ade3"
+    "evidence": "At 241ec50 with the Apps journeys, vlint 0.9.2 map and map --summary list native-apps and ios-native-apps. The home and iOS runners write the four named Apps images under VLINT_WALK_DIR. AppsJourneyTests used the hidden Mac window. The simulator verified empty, grouped books, design, and share states without loading a keychain or contacting a host.",
+    "fingerprint": "df83f2d6a8c6f1807172898c2e239ad77ff94dc7323abaaa80c37794c1f6b7ef"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -80,14 +92,14 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "At v0.7.27 (9cbb130), swap.rs checks the replacement and then the original, input generation, and transcript progress before changing the pane destination. is_limit_state accepts Claude Code and Codex. Only Codex uses fresh_limit. Claude and Codex filter public turns, keep up to 20, and can include the source path. Verified the README privacy warning, terminal output, and Antigravity exception.",
-    "fingerprint": "9191306336fd1b0fa16cedef91b56ab80c32d5c349d7af0e2706eb17786ee1ab"
+    "evidence": "At vapor v0.7.28 (b9fcb289), swap.rs checks replacement readiness, verifies the original limit and transcript, and checks for new activity before a switch. The Claude Code and Codex readers select up to 20 public turns and an optional transcript. Antigravity quota reports do not match a switch trigger. The PTY cases for an unsent handoff and progress during admission passed on the same sources.",
+    "fingerprint": "6b17c08cae1f49ee9b3ae70621486235dcf21fbea1fd40a6cefa971a45d2dd1e"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-13",
-    "evidence": "Checked Vapor for Mac 0.14.33 with the 0.7.27 daemon’s state/archive.rs. Working and launching sessions offer Stop. When a session stops, the person requests Archive again. The host can close an owned pane and can require an original pane to be closed in Rex. The Mac records the local mark after closure and selection checks. Unarchive clears the mark. Five SessionGridAppTests and four CompanionArchiveTests passed, including a changed connection, a host that cannot confirm closure, and a closed session with a saved draft. Confirmed that a refused request needs a fresh archive action after the person resolves the outstanding request or pane.",
-    "fingerprint": "912ca4040670bf32f6abe6525d079b23dad73fe34481b921a0f86c7520792a0d"
+    "evidence": "On a1a0603 with the v0.7.28 host, state/archive.rs verifies ownership before closing a pane and can require a manual close in Rex. MainWindowKeys guards selection and typing. SessionArchive offers Stop on a working or launching session. A fresh Archive records a mark only after closure with an unchanged host and session. Unarchive clears the mark. SessionGridAppTests and CompanionArchiveTests passed, including an older host, changed connection, menu actions, and a closed session with a draft.",
+    "fingerprint": "c1d52fa7545bceb7fae599f4e042c524e83c4a3101ad55b7e5db1c2282e3f010"
   },
   "session.prompts": {
     "assessment": "supported",

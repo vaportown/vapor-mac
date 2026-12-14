@@ -119,6 +119,7 @@ public enum VaporGlyph: String, Sendable, CaseIterable {
     case archive = "\u{EA98}"      // cod-archive: archived sessions
     case plug = "\u{EBE2}"         // cod-plug: extensions
     case window = "\u{EB7F}"       // cod-window: the main window
+    case apps = "\u{EAE6}"         // cod-extensions: Apps
     case mic = "\u{EC12}"          // cod-mic: hold-to-speak live dictation
     case forum = "\u{EA6B}"        // cod-comment_discussion: Forum workspace
     case pulse = "\u{EB30}"        // cod-pulse: Pool / quotas
@@ -168,6 +169,7 @@ extension VaporGlyph {
         case .archive: "archivebox"
         case .plug: "puzzlepiece.extension"
         case .window: "macwindow"
+        case .apps: "square.grid.2x2"
         case .mic: "mic"
         case .forum: "bubble.left.and.bubble.right"
         case .pulse: "waveform.path.ecg"

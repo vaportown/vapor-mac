@@ -64,9 +64,8 @@ struct IOSTasksView: View {
     @FocusState private var listFocused: Bool
     @State private var menus = VaporOverlayCoordinator()
     @Environment(\.vaporSessionSlotProjection) private var slots
-    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Pool, Forum and Settings, shown beside the session list when the window is wide.
+    /// On wide screens the selected tab appears beside the session list.
     let otherPane: (CompanionTab) -> AnyView
 
     init(store: IOSPoolStore, otherPane: @escaping (CompanionTab) -> AnyView = { _ in AnyView(EmptyView()) }) {
@@ -159,15 +158,11 @@ struct IOSTasksView: View {
                         .id(ObjectIdentifier(store.currentDraft))
                 } else if let task = inspectedTask {
                     detailPane(task, closeTitle: "Back")
-                        .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded { drag in
-                            let rightToLeft = layoutDirection == .rightToLeft
-                            let edge = rightToLeft ? width - drag.startLocation.x : drag.startLocation.x
-                            let inward = rightToLeft ? -drag.translation.width : drag.translation.width
-                            if edge <= 24, inward >= 70, inward > abs(drag.translation.height) * 2,
-                               store.sessionSelection.detail?.matches(task) == true {
+                        .vaporBackSwipe(width: width) {
+                            if store.sessionSelection.detail?.matches(task) == true {
                                 store.inspectedTaskIdentity = nil
                             }
-                        })
+                        }
                 } else {
                     sessionList(width: width)
                 }

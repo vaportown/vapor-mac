@@ -20,7 +20,7 @@ final class SupportingInkTests: XCTestCase {
         let bold = VaporFontRegistry.isBoldAvailable
         defer { VaporFontRegistry.setAvailable(regular: regular, bold: bold) }
         VaporFontRegistry.setAvailable(regular: false, bold: false)
-        for glyph: VaporGlyph in [.mic, .pause, .check, .window, .chevronRight, .chevronDown] {
+        for glyph: VaporGlyph in [.mic, .pause, .check, .apps, .window, .chevronRight, .chevronDown] {
             let icon = NSHostingView(rootView: VaporGlyphIcon(glyph: glyph, size: 14))
             XCTAssertEqual(icon.fittingSize, CGSize(width: 14, height: 14), "\(glyph)")
         }

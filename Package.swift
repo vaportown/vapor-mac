@@ -15,8 +15,8 @@ var nativeFrameworks: [Target] = []
 // SwiftPM caches manifest evaluation without tracking files read by the manifest.
 nativeFrameworks = [
     .binaryTarget(name: "CVaporAppCore",
-                  url: "https://github.com/vaportown/vapor/releases/download/v0.7.27/VaporAppCore.xcframework.zip",
-                  checksum: "966c1bcb849aec43c648e43229770bb04c600f892ccdc10868b2ac0e7bd97e3d"),
+                  url: "https://github.com/vaportown/vapor/releases/download/v0.7.28/VaporAppCore.xcframework.zip",
+                  checksum: "f3b13be4d6ba822593a0bef5eab4153dae780b21e891ce8b0b85e6e064412995"),
     // The SDK includes its qualified SQLite engine. A separate system link can claim its symbols first.
     .target(name: "VaporCoreBindings", dependencies: ["CVaporAppCore"])
 ]

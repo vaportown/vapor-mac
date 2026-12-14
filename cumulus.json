@@ -2,6 +2,73 @@
   "version": 1,
   "documents": ["README.md", "AGENTS.md", "vlint.journeys.json"],
   "claims": {
+    "apps.local": {
+      "maxAgeDays": 365,
+      "statement": "Apps creates a private library on the device. A person can open it before signing in, name an app, save an item, and edit its layout.",
+      "sources": [
+        {"path": "Sources/VaporApp/MainWindow/MainSidebarView.swift", "line": "Button(\"Apps\") { model.request(.pane(.apps), store: store) }"},
+        {"path": "Sources/VaporIOS/OnboardingSignInView.swift", "line": "Button(\"Open Apps\", action: openApps)"},
+        {"path": "Sources/VaporIOS/VaporIOSApp.swift", "line": "NativeAppsPage(model: localApps) { showLocalApps = false }"},
+        {"path": "Sources/VaporIOS/VaporIOSApp.swift", "range": {"start": "let selected: VaporSurfaceTab = switch store.selectedTab {", "end": "store.navigate(.tab(destination))"}},
+        {"path": "Sources/VaporMacCore/NativeAppsClient.swift", "range": {"start": "static func personalDirectory(home: URL, arguments: [String], environment: [String: String]) -> URL? {", "end": "return try JSONDecoder().decode(NativeAppsSnapshot.self, from: Data(json.utf8))"}},
+        {"path": "Sources/VaporUI/NativeAppsPage.swift", "line": "Button(\"New app\", action: model.newApp)"},
+        {"path": "Sources/VaporUI/NativeAppsPage.swift", "line": "Button(\"Add item\") { model.editItem() }"},
+        {"path": "Sources/VaporUI/NativeAppsPage.swift", "line": "Button(\"Edit app\", action: model.editDesign)"},
+        {"path": "Sources/VaporUI/NativeAppEditors.swift", "line": "ForEach(NativeAppDesign.Layout.allCases, id: \\.self) { layout in"},
+        {"path": "Sources/VaporUI/NativeAppEditors.swift", "range": {"start": "func saveItem(_ app: NativeApp) {", "end": "Task { await model.apply(.save(app: app.id, id: id, values: values)) }"}},
+        {"path": "Sources/VaporUI/NativeAppsModel.swift", "line": "await apply(.edit(app: id, source: json))"},
+        {"path": "Sources/VaporUI/AppsJourney.swift", "range": {"start": "public func populate() async {", "end": "await model.reload()"}},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/0/image", "equals": "apps-empty.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/0/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/1/image", "equals": "apps-items.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/1/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/2/image", "equals": "apps-design.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/2/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/0/image", "equals": "ios-apps-empty.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/0/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/1/image", "equals": "ios-apps-items.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/1/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/2/image", "equals": "ios-apps-design.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/2/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/0/image", "equals": "01-ios-onboarding.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/0/action"}
+      ],
+      "targets": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/0/expect", "quote": "New app and Open app"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/1/expect", "quote": "The books appear"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/2/expect", "quote": "By tag is selected"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/0/expect", "quote": "The empty library"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/1/expect", "quote": "Night trains appears"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/2/expect", "quote": "The name, item name"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-cloud-state-recovery/steps/0/expect", "quote": "Open Apps is available"}
+      ],
+      "review": "Check Mac and iOS navigation with no sessions and confirm iOS can open Apps before sign-in. Create an app and add items. Reopen the library and compare grouping, title, and layout with the compact and wide screens."
+    },
+    "apps.exchange": {
+      "maxAgeDays": 365,
+      "statement": "You can review and exchange a signed design, return selected edits, and accept a new version while keeping private items and favorites.",
+      "sources": [
+        {"path": "Sources/VaporUI/NativeAppsPage.swift", "line": "Button(\"Open app\") { model.choosingFile = true }"},
+        {"path": "Sources/VaporUI/NativeAppsPage.swift", "line": "Button(\"Share\") { Task { await model.previewShare() } }"},
+        {"path": "Sources/VaporUI/NativeAppsPage.swift", "line": "Button(\"Suggest edits\", action: model.chooseChanges).buttonStyle(VaporActionButtonStyle())"},
+        {"path": "Sources/VaporUI/NativeAppsModel.swift", "range": {"start": "func previewShare(suggest: Bool = false) async {", "end": "self.export = NativeAppDocument(file: file, review: info)"}},
+        {"path": "Sources/VaporMacCore/NativeAppsClient.swift", "range": {"start": "public func preview(_ url: URL, revision: UInt64) throws -> (NativeAppsSnapshot, String) {", "end": "file.utf8.elementsEqual(bytes) else { throw refused }"}},
+        {"path": "Sources/VaporUI/NativeAppEditors.swift", "range": {"start": "@ViewBuilder func review(_ info: NativeAppReview) -> some View {", "end": "selectable(info.digest)"}},
+        {"path": "Sources/VaporUI/NativeAppDocument.swift", "range": {"start": "init(file: String, review: NativeAppReview) {", "end": "filename = \"\\(stem)-v\\(review.definition.version).\\(kind).json\""}},
+        {"path": "Sources/VaporUI/NativeAppDocument.swift", "line": ".fileExporter(isPresented: Binding("},
+        {"path": "Sources/VaporUI/NativeAppDocument.swift", "line": "provider.registerDataRepresentation(forTypeIdentifier: UTType.json.identifier, visibility: .all) { completion in"},
+        {"path": "Tests/VaporAppTests/NativeAppsFlowTests.swift", "range": {"start": "func testTwoPeopleCanEditOneDesignWhileKeepingTheirOwnEntries() async throws {", "end": "XCTAssertEqual(reopen.app?.edits, [.name])"}},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/3/image", "equals": "apps-share.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/3/action"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/3/image", "equals": "ios-apps-share.png"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/3/action"}
+      ],
+      "targets": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/steps/3/expect", "quote": "The review shows the design"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/steps/3/expect", "quote": "The review identifies the design"}
+      ],
+      "review": "Use two independent libraries. Preview the file, verify that its contents omit the first item, and add it on the second device. Return one of two changes. Update the design and reopen the second library to verify its own item, favorite, and local name."
+    },
     "review.scope": {
       "statement": "The first Mac review command includes edits to tracked passages. CI requires evidence for every claim.",
       "sources": [
@@ -80,6 +147,11 @@
     "journeys.replay": {
       "statement": "The Mac and iOS journey commands use the vlint map and write checkpoints to the directory vlint supplies.",
       "sources": [
+        {"path": "vlint.journeys.json", "pointer": "/journeys/native-apps/run", "equals": ["bash", "scripts/replay-home.sh"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-native-apps/run", "equals": ["bash", "scripts/replay-ios.sh"]},
+        {"path": "Sources/VaporApp/SnapshotRenderer.swift", "line": "writtenPaths.append(contentsOf: try renderApps(to: dirURL, baseNow: baseNow))"},
+        {"path": "Sources/VaporApp/SnapshotRenderer+Apps.swift", "line": "return [empty.path, items.path, design.path, share.path]"},
+        {"path": "scripts/replay-ios.sh", "line": "'apps-share:ios-apps-share' \\"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/public-workflow-reference/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/run", "equals": ["bash", "scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/read-session-chapters/run", "equals": ["bash", "scripts/replay-home.sh"]},
