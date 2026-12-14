@@ -322,7 +322,8 @@ struct IOSTasksView: View {
             })
             VaporMissionWorkspace(client: store.client, hosts: store.macChoices.hosts, host: store.state.selectedHostId,
                                   projects: store.state.projects, online: missionsOnline, allowFieldReads: !store.isPreview,
-                                  seed: missionSeed, close: { requestDeparture(.back) }) { task in
+                                  seed: missionSeed, prompt: store.currentDraft,
+                                  close: { requestDeparture(.back) }) { task in
                 requestDeparture(.interview(task))
             }
                 .disabled(openingInterview != nil)

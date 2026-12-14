@@ -1210,6 +1210,34 @@
         "Sources/VaporUI/MissionJourneyView.swift"
       ]
     },
+    "prompt-to-mission": {
+      "title": "Review a prompt as a Mission brief",
+      "start": "On a Mac, open the Mission list with an unsent text prompt in a synthetic workspace.",
+      "steps": [
+        {
+          "action": "Read the choices at 320 points wide.",
+          "expect": "Both New Mission from prompt and Start blank fit in the visible list.",
+          "image": "mission-choice.png"
+        },
+        {
+          "action": "Press New Mission from prompt.",
+          "expect": "The editor contains the prompt. The original text stays in the composer and the host receives no command.",
+          "image": "prompt-brief.png"
+        },
+        {
+          "action": "In a wider window, press Start blank with the same prompt in the composer.",
+          "expect": "The editor opens with an empty brief and the prompt stays in the composer.",
+          "image": "blank-brief.png"
+        }
+      ],
+      "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MissionRecoveryTests/testNewMissionActionsOpenTheEditorAtCompactAndWideWidths"],
+      "sources": [
+        "Sources/VaporApp/MainWindow/MainWindowView.swift",
+        "Sources/VaporUI/VaporMissionWorkspace.swift",
+        "Sources/VaporUI/MissionWorkspaceModel.swift",
+        "Tests/VaporAppTests/MissionRecoveryTests.swift"
+      ]
+    },
     "missions": {
       "title": "Inspect a Mission and recover an unconfirmed change",
       "start": "macOS 14+ and full Xcode. Actual shared Mission views render a synthetic host ledger. MissionWireTests verify request identity and scope.",
