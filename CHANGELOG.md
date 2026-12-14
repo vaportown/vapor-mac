@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.41
+
+- Session details show the current chapter title even when the local host can’t provide it for the session list.
+
 ## 0.14.40
 
 - The Mac grid and menu check which conversation a summary belongs to. If your host supports chapter history but can’t verify a list of summaries, select a session to read its chapters.

@@ -1,1 +1,0 @@
-- Session details show the current chapter title even when the local host can’t provide it for the session list.
