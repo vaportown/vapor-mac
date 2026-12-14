@@ -124,9 +124,13 @@ class CIScopeTests(unittest.TestCase):
         ios_lines = {line.strip() for line in self.jobs["ios-compile"].splitlines()}
         self.assertIn("if: needs.detect-mac-changes.outputs.run_ios == 'true'", ios_lines)
 
+        journey_lines = {line.strip() for line in self.jobs["ios-journey"].splitlines()}
+        self.assertIn("if: needs.detect-mac-changes.outputs.run_ios == 'true'", journey_lines)
+
         required_lines = {line.strip() for line in self.jobs["required"].splitlines()}
         self.assertIn("RUN_MAC: ${{ needs.detect-mac-changes.outputs.run_mac }}", required_lines)
         self.assertIn("RUN_IOS: ${{ needs.detect-mac-changes.outputs.run_ios }}", required_lines)
+        self.assertIn("IOS_JOURNEY: ${{ needs.ios-journey.result }}", required_lines)
 
     def test_ios_paths_cover_every_ios_project_source_and_script_input(self):
         for entry in self.ios_paths:
@@ -327,7 +331,10 @@ class CIScopeTests(unittest.TestCase):
             script_file.write_text(self.required_script, encoding="utf-8")
 
             def run_required(core="success", long_run="success", detect="success",
-                             run_mac="true", mac="success", run_ios="true", ios="success"):
+                             run_mac="true", mac="success", run_ios="true", ios="success",
+                             ios_journey=None):
+                if ios_journey is None:
+                    ios_journey = ios
                 env = os.environ.copy()
                 env.update({
                     "CORE": core,
@@ -337,6 +344,7 @@ class CIScopeTests(unittest.TestCase):
                     "MAC": mac,
                     "RUN_IOS": run_ios,
                     "IOS": ios,
+                    "IOS_JOURNEY": ios_journey,
                 })
                 return subprocess.run(
                     ["bash", str(script_file)],
@@ -371,6 +379,9 @@ class CIScopeTests(unittest.TestCase):
                     self.assertNotEqual(run_required(run_mac=bad_flag, mac=bad_result), 0)
                 with self.subTest(ios_pair=(bad_flag, bad_result)):
                     self.assertNotEqual(run_required(run_ios=bad_flag, ios=bad_result), 0)
+            self.assertNotEqual(run_required(run_ios="true", ios="success", ios_journey="failure"), 0)
+            self.assertNotEqual(run_required(run_ios="true", ios="success", ios_journey="skipped"), 0)
+            self.assertNotEqual(run_required(run_ios="false", ios="skipped", ios_journey="success"), 0)
 
 
 if __name__ == "__main__":

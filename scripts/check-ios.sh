@@ -7,6 +7,15 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$ROOT_DIR/scripts/apple-toolchain.sh"
 CONFIGURATION="${1:-Debug}"
 TARGET="${2:-simulator}"
+BUILD_ACTION="build"
+SIGNING_FLAGS=("CODE_SIGNING_ALLOWED=NO")
+if [[ "${3:-}" == "--for-testing" ]]; then
+  BUILD_ACTION="build-for-testing"
+  SIGNING_FLAGS=("CODE_SIGN_IDENTITY=-" "CODE_SIGNING_REQUIRED=NO")
+elif [[ -n "${3:-}" ]]; then
+  echo "Unexpected third argument: ${3}" >&2
+  exit 2
+fi
 case "$CONFIGURATION" in Debug|Release) ;; *) echo "Expected Debug or Release" >&2; exit 2 ;; esac
 case "$TARGET" in
   # Every Mac that runs these journeys is arm64; a generic build also compiles x86_64.
@@ -35,7 +44,7 @@ mkdir -p VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
 cp "$ROOT_DIR/Package.resolved" VaporIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -project VaporIOS.xcodeproj -scheme VaporIOS \
   -configuration "$CONFIGURATION" -destination "generic/platform=$PLATFORM" \
-  -derivedDataPath "$BUILD_DIR" ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build
+  -derivedDataPath "$BUILD_DIR" ARCHS=arm64 "${SIGNING_FLAGS[@]}" "$BUILD_ACTION"
 cmp "$ROOT_DIR/Resources/Builtins/VaporSwift-NOTICES.txt" "$PRODUCT/VaporSwift-NOTICES.txt"
 cmp "$ROOT_DIR/Resources/Builtins/VaporAppCore-NOTICES.txt" "$PRODUCT/VaporAppCore-NOTICES.txt"
 python3 "$ROOT_DIR/scripts/check-apple-sqlite.py" "$PRODUCT" "$SDK"
