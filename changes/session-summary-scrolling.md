@@ -1,1 +1,0 @@
-- On Mac, scrolling can continue while Vapor decodes session summaries. Vapor skips replies that arrive after it cancels a request.

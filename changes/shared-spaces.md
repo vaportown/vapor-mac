@@ -1,1 +1,0 @@
-- Open **Apps** → **Spaces** to start a shared list. Invite friends by code, review each post, and choose your own view on Mac, iPhone, or iPad.
