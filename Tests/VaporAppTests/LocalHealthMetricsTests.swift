@@ -146,6 +146,20 @@ final class LocalHealthMetricsTests: XCTestCase {
         XCTAssertTrue(draft.contains("2 reached a person"))
     }
 
+    // spec[verify health.session.work]
+    func testUnclassifiedTimeKeepsItsShareWithoutReportingAnUnseenPhase() throws {
+        let value = try report { window in
+            window["work"] = [
+                "tool_ms": 220_000, "model_ms": 0, "unknown_ms": 10_000_000,
+                "tool_share": ["numerator": 220_000, "denominator": 10_220_000],
+                "model_share": ["numerator": 0, "denominator": 10_220_000],
+            ] as Object
+        }
+        let activity = value.development.current.work.activity
+        XCTAssertEqual(activity, "3m 40s tools (2.2%) · 2h 47m unclassified (97.8%)")
+        XCTAssertFalse(activity.contains("thinking"))
+    }
+
     // spec[verify health.session.work] spec[verify health.fuel.purpose] spec[verify health.inference.throughput]
     func testObservedWorkMeasuredFuelAndTwoDistinctOutputClocks() throws {
         let value = try report { window in
@@ -155,7 +169,7 @@ final class LocalHealthMetricsTests: XCTestCase {
             window["output"] = output
         }
         let rows = Dictionary(uniqueKeysWithValues: value.development.current.details.map { ($0.label, $0.value) })
-        XCTAssertTrue(rows["Reported activity"]?.contains("23300 ms thinking") == true)
+        XCTAssertTrue(rows["Reported activity"]?.contains("23.3s thinking") == true)
         XCTAssertTrue(rows["Measured microfuel"]?.contains("12300 Mission work · 500 summaries") == true)
         XCTAssertEqual(rows["Message output"], "35 tokens/s · 1 sample")
         XCTAssertEqual(rows["Summary API output"], "0 tokens/s · 1 sample")
@@ -171,7 +185,7 @@ final class LocalHealthMetricsTests: XCTestCase {
         }
         let rows = Dictionary(uniqueKeysWithValues: value.development.current.details.map { ($0.label, $0.value) })
         XCTAssertEqual(rows["Autonomy in Auto"], "50% · 1 approved automatically · 1 reached a person")
-        XCTAssertEqual(rows["Reported activity"], "5000 ms tools (16.9%) · 23300 ms thinking (78.7%) · 1324 ms unclassified")
+        XCTAssertEqual(rows["Reported activity"], "5s tools (16.9%) · 23.3s thinking (78.7%) · 1.324s unclassified (4.5%)")
         XCTAssertEqual(rows["System share of classified Fuel"], "3.9% · 500 of 12800 microfuel")
         XCTAssertEqual(rows["Measured microfuel"], "12300 Mission work · 500 summaries · 12800 unclassified")
     }
@@ -189,7 +203,7 @@ final class LocalHealthMetricsTests: XCTestCase {
         }
         let rows = Dictionary(uniqueKeysWithValues: value.development.current.details.map { ($0.label, $0.value) })
         XCTAssertNil(rows["System share of classified Fuel"])
-        XCTAssertEqual(rows["Reported activity"], "5000 ms tools · 23300 ms thinking · 1324 ms unclassified")
+        XCTAssertEqual(rows["Reported activity"], "5s tools · 23.3s thinking · 1.324s unclassified")
         typealias Ratio = LocalHealthReport.Fraction
         XCTAssertNil(Ratio(numerator: 0, denominator: 0).percentage)
         XCTAssertNil(Ratio(numerator: 2, denominator: 1).percentage)
