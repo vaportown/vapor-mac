@@ -38,15 +38,15 @@ final class InterfaceWordsTests: XCTestCase {
     // Compiled once: the scan checks many strings.
     static let retiredPattern = try! NSRegularExpression(pattern: retired)
 
-    // Include every spelling in retiredPattern. Removing an interpolation or escape
-    // can join fragments of a word. Triple quotes change which lines we read.
-    private static let quote = Data("\"".utf8)
-    private static let newline = Data("\n".utf8)
-    private static let candidates = [
-        "\"\"\"", "\\", "account", "Account", "ACCOUNT", "task", "Task", "TASK", "seat", "Seat", "SEAT",
-    ].map { Data($0.utf8) }
+    // A single-line literal must have a quote before the word. In a
+    // multiline literal the opening quote may be on an earlier line.
+    // In either case, removing an interpolation can join parts of a word.
+    static let quoted = try! NSRegularExpression(
+        pattern: #"\"[^\"\r\n]*(?:account|task|seat|\\)"#, options: [.caseInsensitive])
+    static let multiline = try! NSRegularExpression(
+        pattern: #"\"\"\"|account|task|seat|\\"#, options: [.caseInsensitive])
 
-    func testInterfaceTextSaysHarnessAndSession() throws {
+    func testInterfaceTextSaysHarnessAndSession() async throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let prefixLength = root.standardizedFileURL.path.count + 1
@@ -54,6 +54,27 @@ final class InterfaceWordsTests: XCTestCase {
         let files = FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil)?
             .compactMap { $0 as? URL }
             .filter { $0.pathExtension == "swift" } ?? []
+        // Each file has its own multiline state. Read whole files in four batches
+        // and report failures in a stable order on the test’s task.
+        let workers = 4
+        var scanned = 0
+        var found: [String] = []
+        try await withThrowingTaskGroup(of: (Int, [String]).self) { group in
+            for first in 0..<workers {
+                let batch = stride(from: first, to: files.count, by: workers).map { files[$0] }
+                group.addTask { try Self.scan(batch, prefixLength: prefixLength) }
+            }
+            for try await (count, lines) in group {
+                scanned += count
+                found += lines
+            }
+        }
+        found.sort()
+        XCTAssertGreaterThan(scanned, 50, "The scan must read the app's sources.")
+        XCTAssertEqual(found, [], "Interface text uses a retired word for a harness or a session.")
+    }
+
+    private static func scan(_ files: [URL], prefixLength: Int) throws -> (Int, [String]) {
         var scanned = 0
         var found: [String] = []
         for file in files {
@@ -65,8 +86,7 @@ final class InterfaceWordsTests: XCTestCase {
                 found.append("\(path):\(line): \(text)")
             }
         }
-        XCTAssertGreaterThan(scanned, 50, "The scan must read the app's sources.")
-        XCTAssertEqual(found, [], "Interface text uses a retired word for a harness or a session.")
+        return (scanned, found)
     }
 
     func testSummaryAndFactsSayHarness() {
@@ -185,23 +205,24 @@ final class InterfaceWordsTests: XCTestCase {
     /// It gives what `readableText` filtered by `usesRetiredWord` gives, and reads closely
     /// only candidate lines, so a scan of every source file stays cheap.
     static func retiredUses(in source: String) -> [(Int, String)] {
-        let bytes = Data(source.utf8)
+        let whole = NSString(string: source)
         var results: [(Int, String)] = []
         var inBlock = false
         var next = 0
-        while next < bytes.count {
-            // Outside a multiline literal, jump to the next line with a quote.
-            guard let first = inBlock ? next : bytes.range(of: quote, in: next..<bytes.count)?.lowerBound else { break }
-            let end = bytes.range(of: newline, in: first..<bytes.count)?.lowerBound ?? bytes.count
-            defer { next = end + 1 }
-            guard inBlock || candidates.contains(where: { bytes.range(of: $0, in: first..<end) != nil }) else { continue }
-            let start = bytes.range(of: newline, options: .backwards, in: next..<first)?.upperBound ?? next
-            // The delimiters are UTF-8 boundaries. Handle other line breaks within this slice.
-            String(decoding: bytes[start..<end], as: UTF8.self).enumerateLines { line, _ in
-                for text in read(line: line, inBlock: &inBlock) where usesRetiredWord(text) {
-                    let number = bytes.prefix(start).count { $0 == UInt8(ascii: "\n") } + 1
-                    results.append((number, text))
-                }
+        let hasBlock = whole.range(of: "\"\"\"", options: .literal).location != NSNotFound
+        let candidates = hasBlock ? multiline : quoted
+        for match in candidates.matches(in: source, range: NSRange(location: 0, length: whole.length)) {
+            // Several matches on one line read that line once.
+            guard match.range.location >= next else { continue }
+            let range = whole.lineRange(for: match.range)
+            next = range.location + range.length
+            // A line of declarations can mention many session identifiers.
+            // Outside a multiline literal only a double quote can start copy.
+            if hasBlock && !inBlock && whole.range(of: "\"", options: .literal, range: range).location == NSNotFound { continue }
+            let line = whole.substring(with: range).trimmingCharacters(in: .newlines)
+            for text in read(line: line, inBlock: &inBlock) where usesRetiredWord(text) {
+                let number = whole.substring(to: range.location).components(separatedBy: "\n").count
+                results.append((number, text))
             }
         }
         return results
