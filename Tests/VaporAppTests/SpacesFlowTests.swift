@@ -168,8 +168,7 @@ final class SpacesFlowTests: XCTestCase {
         XCTAssertEqual(model.review?.confirmLabel, "Leave and delete space")
         let page = SpacesView(model: model, apps: NativeAppsModel(), close: {})
             .environment(\.accessibilityEnabled, true)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = temporarySnapshotURL()
         try SnapshotRenderer.renderPNG(view: page, to: url, size: CGSize(width: 320, height: 540)) { host in
             _ = try SnapshotRenderer.element(in: host, text: "You are the last member.", inScroll: true)
             _ = try SnapshotRenderer.element(in: host,
@@ -188,8 +187,7 @@ final class SpacesFlowTests: XCTestCase {
         let journey = try AppsJourney()
         defer { try? journey.close() }
         let page = NativeAppsPage(model: journey.model).environment(\.accessibilityEnabled, true)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = temporarySnapshotURL()
         try SnapshotRenderer.renderPNG(view: page, to: url, size: CGSize(width: 320, height: 540)) { host in
             let entry = try SnapshotRenderer.element(in: host, id: "vapor.apps.spaces", inScroll: true, enabled: true)
             XCTAssertEqual(entry.accessibilityPerformPress?(), true)
@@ -214,8 +212,7 @@ final class SpacesFlowTests: XCTestCase {
         model.copy(fields)
         let page = SpacesView(model: model, apps: NativeAppsModel(), close: {})
             .environment(\.accessibilityEnabled, true)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = temporarySnapshotURL()
         try SnapshotRenderer.renderPNG(view: page, to: url, size: CGSize(width: 320, height: 540)) { host in
             let review = try SnapshotRenderer.element(in: host, id: "vapor.spaces.review", inScroll: true, enabled: true)
             XCTAssertEqual(review.accessibilityPerformPress?(), true)
@@ -407,8 +404,7 @@ final class SpacesFlowTests: XCTestCase {
         await model.resume()
         let page = SpacesView(model: model, apps: NativeAppsModel(), close: {})
             .environment(\.accessibilityEnabled, true)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = temporarySnapshotURL()
         try SnapshotRenderer.renderPNG(view: page, to: url, size: CGSize(width: 320, height: 540)) { host in
             _ = try SnapshotRenderer.element(in: host, id: "vapor.spaces.checkAccess", enabled: true)
             _ = try SnapshotRenderer.element(in: host, id: "vapor.spaces.discard", enabled: true)
@@ -428,8 +424,7 @@ final class SpacesFlowTests: XCTestCase {
         await model.refresh()
         let page = SpacesView(model: model, apps: NativeAppsModel(), close: {})
             .environment(\.accessibilityEnabled, true)
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = temporarySnapshotURL()
         try SnapshotRenderer.renderPNG(view: page, to: url, size: CGSize(width: 320, height: 540)) { host in
             _ = try SnapshotRenderer.element(in: host, text: "Search", inScroll: true)
             _ = try SnapshotRenderer.element(in: host, text: "No matching items.", inScroll: true)

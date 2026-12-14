@@ -18,8 +18,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         _ = NSApplication.shared
         VaporFonts.register()
         let example = SnapshotRenderer.chapterExample()
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = temporarySnapshotURL()
         try SnapshotRenderer.renderPNG(view: example.makeView(), to: url, size: example.size)
         let image = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: url)))
         // A window expanded by a minimum-width probe captured only the

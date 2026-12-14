@@ -70,8 +70,7 @@ final class AppsJourneyTests: XCTestCase {
         let journey = try AppsJourney()
         defer { try? journey.close() }
         let model = journey.model
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let url = temporarySnapshotURL()
         let page = NativeAppsPage(model: model).environment(\.accessibilityEnabled, true)
         try SnapshotRenderer.renderPNG(view: page, to: url, size: CGSize(width: 320, height: 420)) { host in
             @MainActor func press(_ id: String, header: Bool = false) throws {

@@ -11,8 +11,7 @@ final class SurfaceTabTests: XCTestCase {
     func testDisabledActionsKeepTheirLabelVisible() throws {
         _ = NSApplication.shared
         VaporFonts.register()
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
-        defer { try? FileManager.default.removeItem(at: file) }
+        let file = temporarySnapshotURL()
         let size = CGSize(width: 108, height: 48)
         let send = VaporActionLabel(.send, disabledReason: "Write a prompt.")
         let view = send.button {}.buttonStyle(VaporActionButtonStyle(variant: send.variant(primary: .send)))
