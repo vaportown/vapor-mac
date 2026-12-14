@@ -1058,9 +1058,9 @@ final class SessionRenderTests: XCTestCase {
     // spec[verify session.grid.activity] spec[verify summary.pending.original]
     func testSummaryPublicationAndWithdrawalRefreshOnlyTheirRow() throws {
         let now: UInt64 = 1_799_222_400
-        let tasks = SnapshotRenderer.gridTasks(count: 6, nowSecs: now)
-        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: SnapshotRenderer.gridTasks(count: 6, nowSecs: now))
         SnapshotRenderer.installChapterExamples(in: store)
+        let tasks = store.state.tasks
         let stable = tasks[0], changed = tasks[5]
         let rows = tasks.compactMap { store.summaries.summary($0) }
         XCTAssertTrue(store.display(changed).showingPreview)

@@ -6,7 +6,7 @@ import Foundation
 /// A wrapper can change native conversations before its update reaches the app.
 /// The daemon resolves Mission passes without a native facet from its local receipts.
 /// spec[impl session.timeline.from-trail]
-private enum ChapterSource: Hashable, Sendable {
+enum ChapterSource: Hashable, Sendable {
     case conversation(provider: String, id: String)
     case mission(provider: String)
 
@@ -27,18 +27,19 @@ private enum ChapterSource: Hashable, Sendable {
         self = .conversation(provider: provider, id: id)
     }
 
+    /// Hash the original UUID spelling only when encoding or checking a reply.
+    var trailID: String? {
+        guard case let .conversation(provider, id) = self else { return nil }
+        let digest = TelemetryHash.sha256(Array("\(provider):\(id)".utf8))
+        return "\(provider):\(TelemetryHash.hex(Array(digest.prefix(12))))"
+    }
+
     func accepts(_ trail: String) -> Bool {
-        switch self {
-        case let .conversation(provider, id):
-            // Match Vapor Trail on the original bytes, including the case of UUID digits.
-            let digest = TelemetryHash.sha256(Array("\(provider):\(id)".utf8))
-            return trail == "\(provider):\(TelemetryHash.hex(Array(digest.prefix(12))))"
-        case let .mission(provider):
-            let prefix = provider + ":"
-            let suffix = trail.utf8.dropFirst(prefix.utf8.count)
-            return trail.hasPrefix(prefix) && suffix.count == 24
-                && suffix.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
-        }
+        guard case let .mission(provider) = self else { return SessionIdentity.same(trailID, trail) }
+        let prefix = provider + ":"
+        let suffix = trail.utf8.dropFirst(prefix.utf8.count)
+        return trail.hasPrefix(prefix) && suffix.count == 24
+            && suffix.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 }
 
@@ -50,22 +51,19 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
     public var expand: Int?
     // The panel's SwiftUI identity follows the same local binding as the grid.
     private let selection: SessionSummaryRequest.Selection
-    private let source: ChapterSource
-    let tracksSummary: Bool
+    package let tracksSummary: Bool
 
     package enum ReadFailure: Error { case conversationChanged }
 
     public init?(task: TaskRecord, features: DaemonFeatures?, local: Bool) {
         guard local, let features, features.features.contains("history-chapters-v1"),
               let host = features.host, SessionSummaryRequest.validID(host),
-              let selection = SessionSummaryRequest.Selection(task, host: host),
-              let source = ChapterSource(task) else { return nil }
+              let selection = SessionSummaryRequest.Selection(task, host: host), selection.source != nil else { return nil }
         hostID = host
         taskID = task.id
         sessionID = task.sessionId
         self.selection = selection
-        self.source = source
-        tracksSummary = features.features.contains(SessionSummaryRequest.feature)
+        tracksSummary = selection.canReadBatch(on: features)
     }
 
     enum CodingKeys: String, CodingKey {
@@ -82,7 +80,7 @@ public struct SessionChapterRequest: Encodable, Hashable, Sendable {
         guard result.hostID.utf8.elementsEqual(hostID.utf8), result.taskID.utf8.elementsEqual(taskID.utf8),
               result.sessionID == sessionID, result.sessionID.map(SessionSummaryRequest.validID) ?? true,
               result.valid else { throw CocoaError(.fileReadCorruptFile) }
-        guard source.accepts(result.trailSessionID) else { throw ReadFailure.conversationChanged }
+        guard selection.source?.accepts(result.trailSessionID) == true else { throw ReadFailure.conversationChanged }
         let expanded = result.chapters.filter { $0.turns != nil }.map(\.first)
         guard expanded == expand.map({ [$0] }) ?? [] else { throw CocoaError(.fileReadCorruptFile) }
         return result

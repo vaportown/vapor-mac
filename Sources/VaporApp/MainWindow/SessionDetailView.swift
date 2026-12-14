@@ -34,7 +34,10 @@ struct SessionDetailView: View {
                 let local = store.canReadLocalChapters && store.isMainWindowOpen
                 let summary = local || !store.allowConnections ? store.summaries.summary(task) : nil
                 if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
-                    SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary)
+                    let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
+                    let check = selected && !scope.tracksSummary
+                        ? store.summaries.readerCheck(for: task.hostIdentity, active: NSApp?.isActive == true) : nil
+                    SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary, check: check)
                         .id(scope)
                 } else if let summary, summary.hasDigest || summary.pendingTurn != nil {
                     CurrentChapterText(display: SessionChapterDisplay(summary: summary))

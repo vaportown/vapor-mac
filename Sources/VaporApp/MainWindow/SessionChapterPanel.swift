@@ -10,6 +10,7 @@ struct SessionChapterPanel: View {
     let request: SessionChapterRequest
     let updatedAt: UInt64
     let summary: SessionSummary?
+    var check: SessionSummaryCache.ReaderCheck?
     var load: (SessionChapterRequest) async throws -> SessionChapters? = Self.read
     @State private var result: SessionChapters?
     @State private var confirmedTrail: String?
@@ -19,6 +20,7 @@ struct SessionChapterPanel: View {
     @State private var failed = false
     @State private var unavailable = false
     @State private var retry = 0
+    @State private var reading = false
 
     private struct ReadKey: Equatable {
         let request: SessionChapterRequest
@@ -27,9 +29,11 @@ struct SessionChapterPanel: View {
         let head: SessionSummary.Head?
     }
 
-    private static func read(_ request: SessionChapterRequest) async throws -> SessionChapters? {
+    @concurrent private static func read(_ request: SessionChapterRequest) async throws -> SessionChapters? {
+        try Task.checkCancellation()
         let bytes = try await CloudHostLinker.runInstalledCLI(arguments: ["history", "chapters", "--query-stdin"],
             input: try JSONEncoder().encode(request), endpoint: .defaultLocal, timeout: .seconds(45))
+        try Task.checkCancellation()
         return try request.read(bytes)
     }
 
@@ -60,8 +64,14 @@ struct SessionChapterPanel: View {
         }
         .foregroundStyle(VaporTheme.ink)
         .privacySensitive()
+        // Returning to a row must not replay a tick that happened elsewhere.
+        .onChange(of: check?.revision) { previous, _ in
+            if previous != nil, check?.eligible == true, !reading { retry &+= 1 }
+        }
         .task(id: key) {
             let read = key
+            reading = true
+            defer { if key == read { reading = false } }
             let priorTurn = result?.pendingTurn?.turn
             if displayedHead != read.head {
                 result = nil
@@ -95,8 +105,8 @@ struct SessionChapterPanel: View {
                 }
             } catch {
                 if !Task.isCancelled, key == read {
-                    // A compact v1 row has no Trail ID to resolve a mismatch.
-                    // Wait for a confirmed page or a new selection before reusing it.
+                    // Wait for a confirmed page or a new selection before
+                    // reusing the compact row after a conversation change.
                     if case SessionChapterRequest.ReadFailure.conversationChanged = error {
                         conversationChanged = true
                     }

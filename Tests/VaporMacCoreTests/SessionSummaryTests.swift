@@ -5,17 +5,18 @@ import XCTest
 @testable import VaporMacCore
 
 final class SessionSummaryTests: XCTestCase {
-    private let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v1", "history-chapters-v1"], host: "studio")
+    private let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-chapters-v1"], host: "studio")
     private func task(_ id: String = "build", host: String? = nil, session: String? = "wrapper",
                       headline: String = "Reading files", provider: ProviderKind = .codex,
                       account: String? = nil, created: UInt64 = 1) -> TaskRecord {
-        TaskRecord(id: id, prompt: "Build the editor", title: "", provider: provider, cwd: "/example",
-                   project: "sample", rexSession: "example", accountId: account, sessionId: session,
-                   state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host)
+        bound(TaskRecord(id: id, prompt: "Build the editor", title: "", provider: provider, cwd: "/example",
+                         project: "sample", rexSession: "example", accountId: account, sessionId: session,
+                         state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host))
     }
 
     private let row: [String: Any] = [
         "task_id": "build", "session_id": "wrapper", "source": "supplied_digests",
+        "trail_session_id": "codex:22635b11502532f4bbc60355",
         "chapter": ["first_turn": 2, "last_turn": 3, "title": "Editor layout", "summary": "The editor keeps the cursor in view."],
         "latest_turn": ["turn": 3, "exchange_id": "e3", "summary": "The resize tests passed."],
         "pending_from": 4, "pending_turn": ["turn": 4, "exchange_id": "e4", "request": "Try again", "response": "Test run"]
@@ -34,27 +35,82 @@ final class SessionSummaryTests: XCTestCase {
         return value
     }
 
+    // spec[verify session.timeline.from-trail] spec[verify naming.compat.features]
+    func testCompactReadRequiresTheObservedConversationOnTheFirstReply() throws {
+        let modern = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v1",
+                                                           "history-session-summaries-v2"], host: "studio")
+        let legacy = DaemonFeatures(version: "0.7.34", features: ["history-chapters-v1", "history-session-summaries-v1"], host: "studio")
+        let source = task()
+        XCTAssertNil(SessionSummaryRequest(tasks: [source], features: legacy, local: true))
+        XCTAssertFalse(try XCTUnwrap(SessionChapterRequest(task: source, features: legacy, local: true)).tracksSummary)
+        XCTAssertTrue(try XCTUnwrap(SessionChapterRequest(task: source, features: modern, local: true)).tracksSummary)
+        let query = try XCTUnwrap(SessionSummaryRequest(tasks: [source], features: modern, local: true))
+        let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(query)) as? [String: Any])
+        let trail = "codex:22635b11502532f4bbc60355"
+        XCTAssertEqual(wire["tasks"] as? [[String: String]], [["task_id": "build", "session_id": "wrapper", "trail_session_id": trail]])
+        var reply = row
+        reply["trail_session_id"] = trail
+        XCTAssertEqual(try query.read(response([reply])).first?.chapter.title, "Editor layout")
+        for other in [nil, "", "codex:be091036101ef54cb90cfb22", "claude:82ad9c90e8efc1122ff0194a", trail.uppercased()] {
+            reply["trail_session_id"] = other
+            XCTAssertThrowsError(try query.read(response([reply])))
+        }
+        XCTAssertTrue(try query.read(response([])).isEmpty)
+    }
+
+    // spec[verify session.timeline.from-trail] spec[verify session.summary.older-daemon]
+    func testOnlyAMissionWithLocalReceiptsCanRequestAnUnboundBatch() throws {
+        let wrapper = "mission-" + String(repeating: "a", count: 32)
+        var mission = task(session: wrapper)
+        mission.facets.removeValue(forKey: "vapor.native_session")
+        var ordinary = task()
+        ordinary.facets.removeValue(forKey: "vapor.native_session")
+        // Health can follow a wrapper before it has a native conversation.
+        let localKey = try XCTUnwrap(SessionSummaryRequest.Selection(ordinary, host: "studio"))
+        XCTAssertThrowsError(try JSONEncoder().encode(localKey))
+        XCTAssertNil(SessionChapterRequest(task: ordinary, features: features, local: true))
+        for names in [["history-session-summaries-v1"], ["history-session-summaries-v2"]] {
+            let host = DaemonFeatures(version: nil, features: names, host: "studio")
+            XCTAssertNil(SessionSummaryRequest(tasks: [ordinary], features: host, local: true))
+            XCTAssertNil(SessionSummaryRequest(tasks: [bound(mission, id: "bad")], features: host, local: true))
+            XCTAssertNil(SessionSummaryRequest(tasks: [mission], features: host, local: false))
+            let query = try XCTUnwrap(SessionSummaryRequest(tasks: [mission], features: host, local: true))
+            let wire = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(query)) as? [String: Any])
+            XCTAssertEqual(wire["tasks"] as? [[String: String]], [["task_id": "build", "session_id": wrapper]])
+            var reply = row
+            reply["session_id"] = wrapper
+            reply["trail_session_id"] = nil
+            XCTAssertEqual(try query.read(response([reply])).count, 1)
+            reply["trail_session_id"] = "codex:22635b11502532f4bbc60355"
+            XCTAssertThrowsError(try query.read(response([reply])))
+        }
+    }
+
     // The wrapper can re-register on another harness in the same second.
     func testPrivateSummaryAndChapterIdentityFollowTheNativeConversationWithoutSendingIt() throws {
-        let original = bound(task(account: "work"))
+        let original = task(account: "work")
         let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [original], features: features, local: true))
         let details = try XCTUnwrap(SessionChapterRequest(task: original, features: features, local: true))
         let summary = try XCTUnwrap(batch.read(response([row])).first)
         XCTAssertNotNil(summary.pendingTurn)
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
-        let unbound = [task(account: "work"), bound(original, provider: "claude"), bound(task(provider: .claude, account: "work"))]
+        var missing = original
+        missing.facets.removeValue(forKey: "vapor.native_session")
+        let unbound = [missing, bound(original, provider: "claude"), task(provider: .claude, account: "work")]
+        let moved = bound(original, id: "22222222-2222-2222-2222-222222222222")
         for next in unbound + [
-            bound(original, id: "22222222-2222-2222-2222-222222222222"), bound(original, account: "personal"),
-            bound(task(account: "personal")), bound(task(account: "work", created: 2))
+            moved, bound(original, account: "personal"), task(account: "personal"), task(account: "work", created: 2)
         ] {
-            let query = try XCTUnwrap(SessionSummaryRequest(tasks: [next], features: features, local: true))
+            let batchRequest = SessionSummaryRequest(tasks: [next], features: features, local: true)
             let chapter = SessionChapterRequest(task: next, features: features, local: true)
-            XCTAssertNotEqual(batch, query)
-            XCTAssertEqual(try encoder.encode(batch), try encoder.encode(query))
             if unbound.contains(next) {
+                XCTAssertNil(batchRequest)
                 XCTAssertNil(chapter)
             } else {
+                let query = try XCTUnwrap(batchRequest)
+                XCTAssertNotEqual(batch, query)
+                XCTAssertEqual(try encoder.encode(batch) != encoder.encode(query), next == moved)
                 let request = try XCTUnwrap(chapter)
                 XCTAssertNotEqual(details, request)
                 XCTAssertEqual(try encoder.encode(details), try encoder.encode(request))
@@ -64,13 +120,15 @@ final class SessionSummaryTests: XCTestCase {
             XCTAssertNil(display.pending)
             XCTAssertNil(display.latestTurn)
         }
-        for (a, b) in [(bound(original, id: "café"), bound(original, id: "cafe\u{301}")),
-                       (bound(original, account: "café"), bound(original, account: "cafe\u{301}"))] {
-            let first = try XCTUnwrap(SessionSummaryRequest(tasks: [a], features: features, local: true))
-            let second = try XCTUnwrap(SessionSummaryRequest(tasks: [b], features: features, local: true))
-            XCTAssertNotEqual(first, second)
-            XCTAssertFalse(try XCTUnwrap(first.read(response([row])).first).matches(b))
-            XCTAssertEqual(try encoder.encode(first), try encoder.encode(second))
+        let a = bound(original, account: "café")
+        let b = bound(original, account: "cafe\u{301}")
+        let first = try XCTUnwrap(SessionSummaryRequest(tasks: [a], features: features, local: true))
+        let second = try XCTUnwrap(SessionSummaryRequest(tasks: [b], features: features, local: true))
+        XCTAssertNotEqual(first, second)
+        XCTAssertFalse(try XCTUnwrap(first.read(response([row])).first).matches(b))
+        XCTAssertEqual(try encoder.encode(first), try encoder.encode(second))
+        for id in ["café", "cafe\u{301}"] {
+            XCTAssertNil(SessionSummaryRequest(tasks: [bound(original, id: id)], features: features, local: true))
         }
         var unrelated = original
         unrelated.facets["session-art"] = .string("new icon")
@@ -215,7 +273,8 @@ final class SessionSummaryTests: XCTestCase {
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
         XCTAssertEqual(Set(json.keys), ["host_id", "tasks"])
         XCTAssertEqual(json["host_id"] as? String, "studio")
-        XCTAssertEqual(json["tasks"] as? [[String: String]], [["session_id": "wrapper", "task_id": "build"]])
+        XCTAssertEqual(json["tasks"] as? [[String: String]], [["session_id": "wrapper", "task_id": "build",
+                                                            "trail_session_id": "codex:22635b11502532f4bbc60355"]])
     }
 
     func testResponseOmitsUnavailableRowsButNeverSubstitutesIdentities() throws {

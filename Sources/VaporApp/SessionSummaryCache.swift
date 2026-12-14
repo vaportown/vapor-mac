@@ -14,6 +14,7 @@ final class SessionSummaryCache {
     typealias Wait = (Duration) async throws -> Void
     typealias Instant = ContinuousClock.Instant
     private static let lifetime: Duration = .seconds(4)
+    private static let interval: Duration = .seconds(20)
     private static let maxReads = 16
 
     struct Grid: Equatable {
@@ -75,6 +76,8 @@ final class SessionSummaryCache {
     @ObservationIgnored private var surfaces: [UUID: Surface] = [:]
     @ObservationIgnored private var plan: Plan?
     @ObservationIgnored private var recheckAt: Instant?
+    @ObservationIgnored private var readerCheckAt: Instant?
+    private var readerRevision: UInt64 = 0
     @ObservationIgnored private(set) var refresh: Task<Void, Never>?
     @ObservationIgnored private let read: Read
     @ObservationIgnored private let wait: Wait
@@ -119,9 +122,13 @@ final class SessionSummaryCache {
         return try request.read(data)
     }
 
-    private static func readBatch(_ request: SessionSummaryRequest) async throws -> Data {
-        try await CloudHostLinker.runInstalledCLI(arguments: ["history", "session-summaries", "--query-stdin"],
-            input: try JSONEncoder().encode(request), endpoint: .defaultLocal, timeout: .seconds(45))
+    // Keep the per-conversation hashes off the main actor in both directions.
+    @concurrent private static func readBatch(_ request: SessionSummaryRequest) async throws -> Data {
+        try Task.checkCancellation()
+        let input = try JSONEncoder().encode(request)
+        try Task.checkCancellation()
+        return try await CloudHostLinker.runInstalledCLI(arguments: ["history", "session-summaries", "--query-stdin"],
+            input: input, endpoint: .defaultLocal, timeout: .seconds(45))
     }
 
     func summary(_ task: TaskRecord) -> SessionSummary? {
@@ -189,15 +196,31 @@ final class SessionSummaryCache {
         let current = AccessScope(available: store.isConnected && !store.state.subscriptionRequired,
                                   selected: store.state.selectedHostId.map { Data($0.utf8) })
         if accessScope != current { accessScope = current }
-        guard !surfaces.isEmpty || plan != nil else { return }
+        guard !surfaces.isEmpty || plan != nil || readerCheckAt != nil else { return }
         update(local: store.canReadLocalChapters, features: store.daemonFeatures,
                tasks: store.state.filteredTasks, force: force)
+    }
+
+    /// Only the open reader observes this clock when an older host cannot
+    /// bind compact replies. Hidden sessions do not launch history reads.
+    struct ReaderCheck {
+        let revision: UInt64
+        let eligible: Bool
+    }
+
+    func readerCheck(for id: String, active: Bool) -> ReaderCheck {
+        ReaderCheck(revision: readerRevision, eligible: active && readerCheckAt != nil &&
+            surfaces.values.contains { $0.visible.contains(id) })
     }
 
     // spec[impl session.grid.activity] spec[impl session.summary.generated+2]
     /// A host can publish or withdraw a chapter without changing its session.
     /// Reuse the foreground clock and visible batches, including prior misses.
     func recheckIfDue(while active: @escaping () -> Bool) {
+        if let readerCheckAt, now() >= readerCheckAt, active() {
+            self.readerCheckAt = now().advanced(by: Self.interval)
+            readerRevision &+= 1
+        }
         guard let recheckAt, now() >= recheckAt, let plan, !plan.visible.isEmpty, active() else { return }
         load(plan, while: active)
     }
@@ -206,15 +229,21 @@ final class SessionSummaryCache {
     func update(local: Bool, features: DaemonFeatures?, tasks: [TaskRecord], force: Bool = false) {
         let visible = Set(surfaces.values.flatMap(\.visible))
         let candidates = Set(surfaces.values.flatMap(\.candidates))
+        if local, !visible.isEmpty, let features, features.features.contains("history-chapters-v1"),
+           !features.features.contains(SessionSummaryRequest.boundFeature) {
+            if readerCheckAt == nil { readerCheckAt = now().advanced(by: Self.interval) }
+        } else {
+            readerCheckAt = nil
+        }
         let next: Plan? = {
             guard local, let features, let host = features.host else { return nil }
             let selected = tasks.filter { task in
                 if visible.contains(task.hostIdentity) {
-                    return SessionSummaryRequest.Selection(task, host: host) != nil
+                    return SessionSummaryRequest.Selection(task, host: host)?.canReadBatch(on: features) == true
                 }
                 // A reference cannot grant access to a new host, wrapper, or conversation.
                 guard candidates.contains(task.hostIdentity), let title = titles[task.id] else { return false }
-                return title.host == host && title.text != nil && title.matches(task)
+                return title.host == host && title.text != nil && title.selection.canReadBatch(on: features) && title.matches(task)
             }
             guard !selected.isEmpty, Set(selected.map(\.id)).count == selected.count else { return nil }
             let limit = SessionSummaryRequest.limit
@@ -267,7 +296,7 @@ final class SessionSummaryCache {
             // Match the terminal's interval after all batches and preview reads
             // settle. A cancelled read must never arm a replacement visit.
             defer {
-                if !Task.isCancelled { self?.recheckAt = now().advanced(by: .seconds(20)) }
+                if !Task.isCancelled { self?.recheckAt = now().advanced(by: Self.interval) }
             }
             typealias Batch = (request: SessionSummaryRequest, witnessed: [String: Publication], publicationOnly: Bool)
             var batch = next.requests.map { Batch($0, [:], false) }

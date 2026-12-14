@@ -20,8 +20,9 @@ extension SnapshotRenderer {
         let task = conversation("11111111-1111-1111-1111-111111111111")
         let other = conversation("22222222-2222-2222-2222-222222222222")
         let store = makeStore(nowSecs: 1_765_000_600, page: .pool, tasks: [task])
-        let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v1"], host: "demo")
+        let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2"], host: "demo")
         guard let request = SessionSummaryRequest(tasks: [task], features: features, local: true),
+              let replacement = SessionSummaryRequest(tasks: [other], features: features, local: true),
               let original = SessionChapterRequest(task: task, features: features, local: true) else {
             throw CocoaError(.fileReadCorruptFile)
         }
@@ -32,7 +33,7 @@ extension SnapshotRenderer {
                                         latest: "Confirmed the release signature.")
         let activity = "1 finished turn with 1 usage record and 2 tool actions recorded."
         let outcome = "Completed. Recorded 1 usage record and 2 tool actions."
-        let rebound = try ChapterSample(request, turn: 1, chapter: activity, latest: outcome, activity: true)
+        let rebound = try ChapterSample(replacement, turn: 1, chapter: activity, latest: outcome, activity: true)
         store.summaries.installFixture(pending.rows, store: store)
         let size = CGSize(width: 320, height: 400)
         let view = ChapterReader(store: store, features: features) { scope, summary in
@@ -150,11 +151,11 @@ private struct ChapterSample {
             row["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Check the signature too.",
                                    "response": "The signature matches the release key."]
         }
+        row["trail_session_id"] = request.tasks.first?.trailID
         rows = try request.read(JSONSerialization.data(withJSONObject: ["host_id": "demo", "sessions": [row]]))
         row["chapter"] = nil
         row["state"] = "ready"
         row["host_id"] = "demo"
-        row["trail_session_id"] = activity ? "codex:be091036101ef54cb90cfb22" : "codex:22635b11502532f4bbc60355"
         row["chapters"] = [current]
         page = try JSONSerialization.data(withJSONObject: row)
     }
