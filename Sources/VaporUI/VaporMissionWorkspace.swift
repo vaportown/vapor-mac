@@ -26,6 +26,7 @@ public struct VaporMissionWorkspace: View {
     private let allowFieldReads: Bool
     private let online: Bool
     private let seed: TaskRecord?
+    private let prompt: CurrentPromptDraft?
     private let initialMission: String?
     private let changed: @MainActor () -> Void
     private let close: () -> Void
@@ -42,13 +43,14 @@ public struct VaporMissionWorkspace: View {
     }
 
     public init(client: VaporClient, hosts: [HostSummary], host: String?, projects: [ProjectInfo], online: Bool, allowFieldReads: Bool = true,
-                seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
+                seed: TaskRecord?, prompt: CurrentPromptDraft? = nil, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, close: @escaping () -> Void, openSession: @escaping (TaskRecord) -> Void) {
         self.client = client
         self.hosts = hosts
         self.projects = projects
         self.allowFieldReads = allowFieldReads
         self.online = online
         self.seed = seed
+        self.prompt = prompt
         self.initialMission = initialMission
         self.changed = changed
         self.close = close
@@ -89,7 +91,7 @@ public struct VaporMissionWorkspace: View {
             } else {
                 MissionPageView(client: client, host: target, projects: projects.filter {
                     SessionIdentity.same($0.hostId, target) || (!client.mode.isCloudRelay && $0.hostId == nil)
-                }, allowFieldReads: allowFieldReads, seed: seed, initialMission: initialMission,
+                }, allowFieldReads: allowFieldReads, seed: seed, prompt: prompt, initialMission: initialMission,
                    changed: changed, openSession: openSession, hostName: selected?.name, close: close, interrupted: interrupted)
                 .id(ForumConnection(mode: client.mode, hostId: target))
             }
@@ -113,6 +115,7 @@ struct MissionPageView: View {
     private let interrupted: MissionWorkspaceModel.Interruption
     let projects: [ProjectInfo]
     let seed: TaskRecord?
+    var prompt: CurrentPromptDraft?
     var initialMission: String?
     let openSession: (TaskRecord) -> Void
     var fieldClient: VaporClient?
@@ -128,7 +131,7 @@ struct MissionPageView: View {
     @Environment(\.vaporQuoteRecovery) private var quoteRecovery
     #endif
 
-    init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void,
+    init(client: VaporClient, host: String?, projects: [ProjectInfo], allowFieldReads: Bool = true, seed: TaskRecord?, prompt: CurrentPromptDraft? = nil, initialMission: String? = nil, changed: @escaping @MainActor () -> Void = {}, openSession: @escaping (TaskRecord) -> Void,
          hostName: String? = nil, close: (() -> Void)? = nil, interrupted: MissionWorkspaceModel.Interruption = .init()) {
         self.interrupted = interrupted
         self.hostName = hostName
@@ -138,6 +141,7 @@ struct MissionPageView: View {
         self._model = State(initialValue: MissionWorkspaceModel(client: client, host: host, changed: changed))
         self.projects = projects
         self.seed = seed
+        self.prompt = prompt
         self.initialMission = initialMission
         self.openSession = openSession
     }
@@ -305,7 +309,19 @@ struct MissionPageView: View {
                      : "No Missions on this page.")
                     .font(VaporFont.reading(14)).foregroundStyle(VaporTheme.secondaryInk)
             }
-            action("New Mission", primary: true) { model.edit(nil, seed: nil, project: projects.first) }
+            if let prompt, let brief = model.briefFromPrompt(prompt, projects: projects) {
+                let revision = prompt.revision
+                VaporActionRow {
+                    action("New Mission from prompt", primary: true) {
+                        guard prompt.revision == revision, model.briefFromPrompt(prompt, projects: projects) == brief else { return }
+                        model.beginBrief(brief)
+                    }
+                    .accessibilityHint("Copy your current prompt into a brief to review before saving.")
+                    action("Start blank") { model.beginBrief(MissionDraft(project: projects.first)) }
+                }
+            } else {
+                action("New Mission", primary: true) { model.beginBrief(MissionDraft(project: projects.first)) }
+            }
             ForEach(model.rows) { mission in
                 Button {
                     model.work { try await model.open(mission.id) }

@@ -142,7 +142,8 @@ struct MainWindowView: View {
                 if model.showsMissions {
                     VaporMissionWorkspace(client: store.client, hosts: store.missionHosts, host: store.state.selectedHostId,
                                           projects: store.state.projects, online: workspaceOnline, allowFieldReads: store.allowConnections,
-                                          seed: model.missionSeed, close: { model.request(.closeMissions, store: store) }) { task in
+                                          seed: model.missionSeed, prompt: store.isChoosingFiles || store.dictationHoldsRelaunch ? nil : store.currentDraft,
+                                          close: { model.request(.closeMissions, store: store) }) { task in
                         Task { await store.focusTask(task) }
                     }.waiting(waitingView)
                         .padding(.top, model.titlebarHeight)

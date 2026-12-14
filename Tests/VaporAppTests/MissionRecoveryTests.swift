@@ -7,6 +7,9 @@ import SwiftUI
 import XCTest
 import VaporMacCore
 @testable import VaporUI
+#if DEBUG
+@testable import VaporApp
+#endif
 
 private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
     final class Host: @unchecked Sendable {
@@ -199,6 +202,106 @@ private final class MissionTestProtocol: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class MissionRecoveryTests: XCTestCase {
+    // spec[verify list.create-target]
+    func testPromptStartsAnUnsentBriefOnTheSelectedHostAndProject() throws {
+        let client = VaporClient(mode: .cloudRelay(baseURL: URL(string: "https://relay.example")!, token: "preview"), session: .shared)
+        let model = MissionWorkspaceModel(client: client, host: "studio")
+        model.loaded = true
+        let prompt = CurrentPromptDraft()
+        let text = "  Review cafe\u{301}.\nKeep the accents.\n"
+        prompt.edit(text: text)
+        let other = ProjectInfo(name: "Archive", path: "/work/a", activeRexSession: false, hostId: "studio")
+        let selected = ProjectInfo(name: "Letters", path: "/work/b", activeRexSession: false, hostId: "studio")
+        let projects = [other, selected]
+        prompt.setDestination(host: "other", project: selected.name)
+        XCTAssertNil(model.briefFromPrompt(prompt, projects: projects))
+        prompt.setDestination(host: "studio", project: selected.name)
+        XCTAssertNil(model.briefFromPrompt(prompt, projects: [other]))
+        XCTAssertNil(model.briefFromPrompt(prompt, projects: [selected, selected]))
+        let revision = prompt.revision
+        let brief = try XCTUnwrap(model.briefFromPrompt(prompt, projects: projects))
+        model.beginBrief(brief)
+        XCTAssertEqual(model.screen, .editor)
+        XCTAssertTrue(model.draft.instructions.utf8.elementsEqual(text.utf8))
+        XCTAssertEqual(model.draft.project, selected.name)
+        XCTAssertEqual(model.draft.cwd, selected.path)
+        XCTAssertEqual(model.draft.wake, .manual)
+        XCTAssertNil(model.draft.sourceTaskId)
+        XCTAssertNil(model.pending)
+        XCTAssertTrue(model.draft.title.isEmpty && model.draft.daily.isEmpty)
+        XCTAssertTrue(prompt.body.text.utf8.elementsEqual(text.utf8))
+        XCTAssertEqual(prompt.revision, revision)
+        model.draft.instructions = "Revised"
+        model.beginBrief(brief)
+        XCTAssertEqual(model.draft.instructions, "Revised")
+        XCTAssertTrue(model.hasUnsentInput)
+    }
+
+    func testOnlyCompleteTextCanBecomeABriefAndTheProjectIsNeverGuessed() throws {
+        let client = VaporClient(mode: .local(.defaultLocal), session: .shared)
+        let model = MissionWorkspaceModel(client: client, host: "studio")
+        model.loaded = true
+        let projects = ["One", "Two"].map { ProjectInfo(name: $0, path: "/work/" + $0, activeRexSession: false) }
+        let prompt = CurrentPromptDraft()
+        func brief() -> MissionDraft? { model.briefFromPrompt(prompt, projects: projects) }
+        prompt.edit(text: " \n")
+        XCTAssertNil(brief())
+        prompt.edit(text: "@other Check the installation guide.")
+        let unscoped = try XCTUnwrap(model.briefFromPrompt(prompt, projects: [projects[0]]))
+        XCTAssertEqual(unscoped.project, "")
+        XCTAssertEqual(unscoped.cwd, "")
+        let editor = UUID()
+        prompt.compositionChanged(editor, active: true)
+        XCTAssertNil(brief())
+        prompt.compositionChanged(editor, active: false)
+        prompt.edit(attachments: [ComposerAttachment(kind: .text, path: "/work/note")])
+        XCTAssertNil(brief())
+        prompt.edit(attachments: [])
+        let draft = try XCTUnwrap(brief())
+        XCTAssertEqual(draft.project, "")
+        XCTAssertEqual(draft.cwd, "")
+        model.busy = true
+        model.beginBrief(draft)
+        XCTAssertEqual(model.screen, .list)
+        model.busy = false
+        prompt.beginSpeech(UUID(), at: nil)
+        XCTAssertNil(brief())
+    }
+
+    #if DEBUG
+    // spec[verify list.create-target]
+    func testNewMissionActionsOpenTheEditorAtCompactAndWideWidths() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let prompt = CurrentPromptDraft()
+        prompt.edit(text: "Check the installation guide.")
+        let walk = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"].map { URL(fileURLWithPath: $0) }
+        let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        for (width, copy) in [(320, true), (780, false)] {
+            let file = walk?.appendingPathComponent(copy ? "prompt-brief.png" : "blank-brief.png") ?? scratch
+            let model = MissionWorkspaceModel(client: VaporClient(mode: .local(.defaultLocal)), host: "studio")
+            model.loaded = true
+            var page = MissionPageView(journey: model)
+            page.prompt = prompt
+            let view = page.foregroundStyle(VaporTheme.ink).background(VaporTheme.panelBg)
+                .preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+            try SnapshotRenderer.renderPNG(view: view, to: file, size: CGSize(width: width, height: 540)) { host in
+                let reuse = try SnapshotRenderer.element(in: host, text: "New Mission from prompt", inScroll: true, enabled: true)
+                let blank = try SnapshotRenderer.element(in: host, text: "Start blank", inScroll: true, enabled: true)
+                if copy, let walk {
+                    try SnapshotRenderer.writePNG(host, to: walk.appendingPathComponent("mission-choice.png"), size: host.bounds.size)
+                }
+                XCTAssertEqual((copy ? reuse : blank).accessibilityPerformPress?(), true)
+                _ = try SnapshotRenderer.element(in: host, text: "New Mission", inScroll: true)
+            }
+            XCTAssertEqual(model.screen, .editor)
+            XCTAssertEqual(model.draft.instructions, copy ? prompt.body.text : "")
+            XCTAssertEqual(prompt.body.text, "Check the installation guide.")
+        }
+    }
+    #endif
+
     // spec[verify field.forum.discussions]
     func testConfirmedAnswerSurvivesRedactionAndRefreshLossButNotAChangedQuestion() async throws {
         let config = URLSessionConfiguration.ephemeral

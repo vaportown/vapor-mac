@@ -569,10 +569,43 @@ final class MissionWorkspaceModel {
         passCursor = after
     }
 
+    // spec[impl list.create-target]
+    /// Copy only a complete text prompt. A Mission brief cannot carry a file or a pending capture.
+    func briefFromPrompt(_ prompt: CurrentPromptDraft, projects: [ProjectInfo]) -> MissionDraft? {
+        let body = prompt.body
+        guard !prompt.hasMarkedText, !prompt.hasUnfinishedSpeech, prompt.appliedShareID == nil,
+              body.capture == nil, body.attachments.isEmpty,
+              !body.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        if let target = body.destination?.host, !SessionIdentity.same(target, host) { return nil }
+
+        // The editor requires a directory. Only an explicit picker choice identifies one.
+        var project: ProjectInfo?
+        if let name = body.destination?.project {
+            let matches = projects.filter {
+                SessionIdentity.same($0.name, name) &&
+                    (SessionIdentity.same($0.hostId, host) || (!client.mode.isCloudRelay && $0.hostId == nil))
+            }
+            guard matches.count == 1 else { return nil }
+            project = matches.first
+        }
+        var brief = MissionDraft(project: project)
+        brief.instructions = body.text
+        return brief
+    }
+
+    func beginBrief(_ brief: MissionDraft) {
+        guard loaded, screen == .list, canRefresh else { return }
+        edit(nil, draft: brief)
+    }
+
     func edit(_ record: VaporMission?, seed: TaskRecord?, project: ProjectInfo?) {
+        edit(record, draft: MissionDraft(record: record, seed: seed, project: project))
+    }
+
+    private func edit(_ record: VaporMission?, draft: MissionDraft) {
         clearInteraction()
         current = record
-        draft = MissionDraft(record: record, seed: seed, project: project)
+        self.draft = draft
         editorOrigin = draft
         screen = .editor
         alert = nil
