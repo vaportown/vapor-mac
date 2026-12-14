@@ -61,9 +61,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "At 241ec50 with the Apps journeys, vlint 0.9.2 map and map --summary list native-apps and ios-native-apps. The home and iOS runners write the four named Apps images under VLINT_WALK_DIR. AppsJourneyTests used the hidden Mac window. The simulator verified empty, grouped books, design, and share states without loading a keychain or contacting a host.",
-    "fingerprint": "df83f2d6a8c6f1807172898c2e239ad77ff94dc7323abaaa80c37794c1f6b7ef"
+    "date": "2026-12-14",
+    "evidence": "At 7d4d048, vlint 0.9.2 map and map --summary listed 28 journeys and six commands. Of 174 steps, 172 name images. The compact renderer and iOS exports matched all 14 selected images in map order. Each runner uses VLINT_WALK_DIR. Cumulus 0.11.0 flagged extra and reordered steps and missing actions. Editing an action reopened review. Adding a note had no effect.",
+    "fingerprint": "87492ff6f1c2a416b3cfdcae545b73e577f764fdbde9fb1165554b6bc2a1a6c1"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -91,9 +91,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-13",
-    "evidence": "At Vapor for Mac a739700, Cumulus 0.7.0 reopened only review.scope for edits to all seven command occurrences, the minimum version, and the redirect. The heading stayed quiet. `cumulus record` preserved the input. Qualifying the README shortcut or aging its review reopened dispatch.diagram in the full report alone. Both reports flagged selector 2 for a change to ShortcutBinding.default.",
-    "fingerprint": "16c3a58ba0eb0d19f9292ee365dbc0e98693aeea46bbda347a58108324c29ff8"
+    "date": "2026-12-14",
+    "evidence": "At 7d4d048 with action 4892c11, Cumulus 0.11.0 matched the documented minimum. Edits to the commands, version, and redirect reopened review.scope. The action probe reached only journeys.replay. A README qualifier and an expired review reached dispatch.diagram only in the full report. Both reports caught a changed default shortcut. The nearby heading had no effect. Writing the review to a separate file preserved the input.",
+    "fingerprint": "cfb360ff72478b8bc18d6995e32941046add5bc0fa2ad679651eb99ee3f22383"
   },
   "rotation.handoff": {
     "assessment": "supported",

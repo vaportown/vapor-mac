@@ -126,7 +126,7 @@ python3 scripts/scenario-server.py --self-test
 
 ## Review the Mac instructions
 
-Use [Cumulus](https://github.com/vaportown/cumulus) 0.7 or later to trace host, browser, and app changes to the instructions they affect. Run these commands from the repository root.
+Use [Cumulus](https://github.com/vaportown/cumulus) 0.11 or later to trace host, browser, and app changes to the instructions they affect. Run these commands from the repository root.
 
 <!-- watch[review.scope] -->
 ```sh
@@ -139,9 +139,18 @@ Read `cumulus explain ID` for each result. Match each entry in `sourceFindings` 
 
 Add `--changes-only` to `affected` to isolate source changes and their dependents. The filter skips edits to the text alone. Changing the Accessibility requirement beside “global shortcut works” in the README reopens `dispatch.diagram` even when the shortcut code stays the same.
 
-Test the implementation and the instructions separately in [the regression cases](cumulus.tests.json). Copy paths from `git ls-files`. Use `"kind":"document"` to change a qualifier beside a quote. Keep the quote intact and list every claim that should reopen, including dependents. Pair the edit with a nearby change that should leave the claims alone. For a journey, change the image name to test the identity check. Include the claim in `expectBroken`. A change to the step description alone can need review with `"expectBroken":[]`.
+Test the implementation and the instructions separately in [the regression cases](cumulus.tests.json). Copy paths from `git ls-files`. Use `"kind":"document"` to change a qualifier beside a quote. Keep the quote intact and list every claim that should reopen, including dependents. Pair the edit with a nearby change that should leave the claims alone.
 
-For a journey, match the image with `equals`, watch the action, and target the expected result with a quote and JSON pointer. Check both the action and the result against the code. A passing case shows which claims reopen. Verify the behavior before approving the text.
+<!-- watch[review.scope] -->
+For a complete list of checkpoints, point to the journey’s `steps` array. Use `"each":"/image"` with the ordered filenames in `equals` to catch added, missing, or reordered images. Watch `"each":"/action"` separately. Keep individual pointers for partial lists and a quote on each result you describe. Compare the actions and results with the runner and tests.
+
+<!-- watch[review.scope] -->
+Try the `replay.writing-action` case in memory. Only `journeys.replay` should reopen, with an empty `broken` list. Use `"expectBroken":[]` for this edit. Include `journeys.replay` in `expectBroken` when an image differs from the ordered list.
+
+<!-- watch[review.scope] -->
+```sh
+cumulus probe vlint.journeys.json --pointer /journeys/compose-above-sessions/steps/2/action --value '"Use the earlier draft."' --json
+```
 
 Save `cumulus record ID supported --evidence 'Source, revision, and result' > review.next.json` after verification. Inspect the diff before replacing `cumulus.reviews.json`. The `affected` report keeps source changes in view after review. Run `cumulus check --require-reviews` before pushing to find unresolved claims. CI requires evidence for every claim.
 

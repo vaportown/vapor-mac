@@ -304,8 +304,22 @@
     "docs.review-minimum": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "0.7 or later",
-      "after": "0.6 or later",
+      "before": "0.11 or later",
+      "after": "0.10 or later",
+      "expect": ["review.scope"]
+    },
+    "docs.review-probe": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "--pointer /journeys/compose-above-sessions/steps/2/action",
+      "after": "--pointer /journeys/compose-above-sessions/steps/2/image",
+      "expect": ["review.scope"]
+    },
+    "docs.review-each": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "\"each\":\"/action\"",
+      "after": "\"each\":\"/expect\"",
       "expect": ["review.scope"]
     },
     "docs.review-explain": {
@@ -706,9 +720,63 @@
     },
     "replay.writing-action": {
       "path": "vlint.journeys.json",
-      "before": "Open Recent prompts and preview the earlier draft.",
-      "after": "Use the earlier draft.",
-      "expect": ["journeys.replay"]
+      "pointer": "/journeys/compose-above-sessions/steps/2/action",
+      "value": "Use the earlier draft.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
+    "replay.writing-append": {
+      "path": "vlint.journeys.json",
+      "before": "\"image\": \"compact-prompt-history.png\"\n        }",
+      "after": "\"image\": \"compact-prompt-history.png\"\n        },\n        {\"action\": \"Close the history.\", \"expect\": \"The draft keeps its text.\", \"image\": \"compact-prompt-restored.png\"}",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-writing-reorder": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-prompt-history/steps",
+      "value": [
+        {"action": "Replace One with Two, relaunch, and preview the earlier draft.", "expect": "The editor keeps Two while the preview offers Use draft for One.", "image": "ios-recent-preview.png"},
+        {"action": "Enter a draft, open Recent prompts, and search with the typo \"realy\".", "expect": "Review relay changes appears and the draft keeps its text.", "image": "ios-recent-search.png"},
+        {"action": "Touch and hold the attachment button.", "expect": "Add attachment appears as a hint. The picker stays closed.", "image": "ios-attach-hint.png"}
+      ],
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-access-missing-action": {
+      "path": "vlint.journeys.json",
+      "before": "\"action\": \"Open Connected Macs.\", ",
+      "after": "",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.ios-access-note": {
+      "path": "vlint.journeys.json",
+      "before": "\"image\": \"ios-saved-macs.png\"",
+      "after": "\"image\": \"ios-saved-macs.png\", \"note\": \"Simulated connection\"",
+      "expect": [],
+      "expectBroken": []
+    },
+    "replay.ios-access-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-access-and-hosts/steps/7/action",
+      "value": "Open Pool and choose Mac Studio.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
+    "replay.ios-writing-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-prompt-history/steps/2/action",
+      "value": "Tap the attachment button.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
+    "replay.ios-writing-result-source": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/ios-prompt-history/steps/2/expect",
+      "value": "Add attachment appears as a hint. The picker opens.",
+      "expect": [],
+      "expectBroken": []
     },
     "replay.review-outcome": {
       "kind": "document",

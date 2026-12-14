@@ -83,7 +83,7 @@ jobs:
         uses: vaportown/vapor-spec@4545ec6b1b192fe811a389765d75593b23bbc619 # main 2026-12-08
 
       - name: Install Cumulus
-        uses: vaportown/cumulus@b884d19e71ff6d456b3a3a2b00d5d14f363adf6c # v0.7.0
+        uses: vaportown/cumulus@4892c11f949795c309e0a183dca5e97fe36f8241 # v0.11.0
 
       - name: Check documentation against the Mac sources and journey runners
         run: |
