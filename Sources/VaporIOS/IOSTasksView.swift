@@ -852,224 +852,262 @@ private struct IOSNewTaskSheet: View {
 
     private var composer: some View {
         VStack(spacing: 0) {
-            IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: {
-                sheetActive = false
-                endAttachmentVisit()
-                onClose()
-            }) {
-                let send = sendAction
-                let primary = VaporAction.primary([(.send, send.isEnabled)])
-                send.button(perform: dispatch)
-                    .accessibilityIdentifier("ios.prompt.send")
-                    .buttonStyle(.ios(primary == .send ? .primary : .secondary))
-                    .keyboardShortcut(.return, modifiers: .command)
-            }
-            GeometryReader { geometry in
-                VaporSmoothScrollView(scrollToTopTrigger: returnToTop, controller: historyScroll) {
-                    VStack(alignment: .leading, spacing: 12) {
-                    if let message = sendFailure {
-                        Text(verbatim: message).font(IOSType.body).foregroundStyle(VaporTheme.err)
-                            .fixedSize(horizontal: false, vertical: true)
+            header
+            promptDocument
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .background {
+                        pendingReview = nil
+                        pendingRepeat = nil
+                        phoneContext = nil
+                        if !recording.mayContinueInBackground { stopMicrophone() }
+                        store.currentDraft.flush()
                     }
-                    #if DEBUG && targetEnvironment(simulator)
-                    if store.isPreview, !store.currentDraft.hadSavedState, let id = IOSPreviewScenario.shareTestID {
-                        ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString)!)
-                            .accessibilityIdentifier("vapor.fixture.share-link")
-                        ShareLink("Share sample text", item: "A note from the share sheet.")
-                            .accessibilityIdentifier("vapor.fixture.share-text")
-                    }
-                    #endif
-                    if let inbox = store.promptShareInbox {
-                        IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)
-                            .id(ObjectIdentifier(store.currentDraft))
-                    }
-                    VaporSessionSlot(.composerChips, task: nil)
-                    VaporSessionSlot(.composerTools, task: nil)
-                    VaporSessionSlot(.composerTextTransforms, onAction: { action in
-                        if let transform = ComposerTextTransform(rawValue: action) {
-                            let replacement = transform.apply(to: prompt)
-                            if !replacement.utf8.elementsEqual(prompt.utf8) { store.currentDraft.checkpointBeforeReplacement(); prompt = replacement }
-                        }
-                    })
-                    VaporFormGroup {
-                        HStack(spacing: 4) {
-                            IOSIconButton(glyph: showsAttachments ? .close : .add,
-                                          label: showsAttachments ? "Close attachment options" : "Add attachment") {
-                                if showsAttachments { endAttachmentVisit() }
-                                else { showsAttachments = true }
-                            }
-                            .accessibilityIdentifier("ios.prompt.attach")
-                            .accessibilityHint(showsAttachments ? "Keeps the items you added." : "Choose a photo, file, or phone context to review.")
-                            .disabled(sending || attachmentLoading || (!showsAttachments && phoneContext != nil && store.currentDraft.body.capture != nil))
-                            Spacer(minLength: 0)
-                            IOSMediaPreviewButton()
-                                .disabled(voiceBusy)
-                            Button(expanded ? "Collapse" : "Expand") { expanded.toggle() }
-                                .buttonStyle(.ios(.secondary))
-                                .accessibilityLabel(expanded ? "Collapse prompt" : "Expand prompt")
-                                .accessibilityIdentifier("vapor.prompt.expand")
-                        }
-                        IOSPromptEditor(selection: selection, draft: store.currentDraft,
-                                        beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, sendAction: sendAction,
-                                        voiceAvailable: modelAvailable && recording.mode != .handsFree && finishingTake == nil,
-                                        onVoice: holdMicrophone, onDispatch: dispatch)
-                            .id(ObjectIdentifier(store.currentDraft))
-                            .padding(.bottom, dictation.isRecording ? (expanded ? 74 : 42) : 0)
-                            .frame(height: expanded ? max(154, geometry.size.height - (store.currentDraft.transcripts.isEmpty ? 224 : 336)) : 100)
-                            .overlay(alignment: .topLeading) {
-                                if prompt.isEmpty, !voiceBusy {
-                                    Text(TranscriptActions.recordingHint)
-                                        .font(IOSType.body)
-                                        .lineSpacing(3)
-                                        .foregroundStyle(VaporTheme.inkMuted)
-                                        .padding(.horizontal, 6).padding(.top, 8)
-                                        .allowsHitTesting(false)
-                                }
-                            }
-                            .overlay(alignment: .bottomLeading) {
-                                if dictation.isRecording {
-                                    Text(verbatim: dictation.uncommittedPreview.isEmpty ? "Listening…" :
-                                        String(dictation.uncommittedPreview.suffix(expanded ? 200 : 90)))
-                                        .font(IOSType.body).foregroundStyle(VaporTheme.inkMuted)
-                                        .lineLimit(expanded ? 4 : 2).truncationMode(.head)
-                                        .padding(.horizontal, 5)
-                                        .allowsHitTesting(false)
-                                        .accessibilityHidden(true)
-                                        .accessibilityIdentifier("vapor.prompt.live")
-                                }
-                            }
-                        voiceControls
-                        TranscriptActions(draft: store.currentDraft, recording: recording.id ?? finishingTake)
-                        attachmentOptions
-                    }
-
-                    if store.currentDraft.storageUnavailable { Text("Draft recovery is unavailable on this device. Copy your prompt before leaving.").font(IOSType.meta) }
-                    if store.state.subscriptionRequired {
-                        IOSAccessRecovery(store: store, offersSettings: false)
-                    } else if !hasOnlineDestination {
-                        Text(verbatim: destinationHelp)
-                            .font(IOSType.meta)
-                            .foregroundStyle(VaporTheme.inkMuted)
-                    }
-                    if !expanded {
-                    VaporFormGroup("Target") {
-                        let choices = store.macChoices
-                        if !choices.hosts.isEmpty {
-                            let scope = attachmentScope
-                            let chosen = store.currentDraft.body.destination != nil
-                            let name = choices.host(selectedHostId)?.name ?? (selectedHostId == nil ? "Auto" : "Unavailable")
-                            chooser("Mac", value: chosen ? name : "Choose a Mac", accessibilityId: "ios.target.mac") {
-                                [VaporMenuItem(id: "auto", title: "Auto", isSelected: chosen && selectedHostId == nil,
-                                               accessibilityId: "ios.target.auto") {
-                                    if sheetActive && scope == attachmentScope { selectDestination(nil) }
-                                }] +
-                                choices.hosts.map { host in
-                                    VaporMenuItem(id: "host:" + host.identityKey, title: host.name,
-                                                  detail: choices.isCurrent ? (host.online ? nil : "Offline") : "Saved",
-                                                  isSelected: SessionIdentity.same(selectedHostId, host.hostId),
-                                                  accessibilityId: "ios.target.host." + host.identityKey) {
-                                        guard sheetActive, scope == attachmentScope,
-                                              store.macChoices.host(host.hostId) != nil else { return }
-                                        selectDestination(host.hostId)
-                                    }
-                                }
-                            }
-                        }
-                        chooser("Project", value: selectedProject ?? "Auto", search: VaporMenuSearch(
-                            placeholder: "Find a project", emptyText: "No matching projects", items: projectItems
-                        )) { projectItems("") }
-                        .disabled(store.currentDraft.body.destination == nil)
-                        Button {
-                            let destination = store.client
-                            let host = self.destination
-                            menus.showModelPicker(preference: Binding(get: { store.modelPreference }, set: { store.modelPreference = $0 })) {
-                                guard !store.isPreview, let host, store.macChoices.permits(host) else { return nil }
-                                do {
-                                    let meta = try await destination.fetchFeatures(hostId: host)
-                                    guard SessionIdentity.same(host, self.destination), store.macChoices.permits(host),
-                                          destination.mode == store.client.mode else { return nil }
-                                    return meta?.features.contains("dispatch-model-selection") == true
-                                } catch { return nil }
-                            }
-                        } label: {
-                            HStack {
-                                Text("Model")
-                                Spacer()
-                                if let provider = store.modelPreference.choice.provider {
-                                    VaporProviderIcon(provider: provider, size: 16, tint: VaporTheme.providerColor(provider))
-                                }
-                                Text(store.modelPreference.label).foregroundStyle(VaporTheme.inkMuted)
-                                VaporGlyphIcon(glyph: .chevronDown, size: IOSMetric.iconSize(.chevronDown)).accessibilityHidden(true)
-                            }.font(IOSType.body).frame(minHeight: IOSMetric.touch).contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .keyboardShortcut("/", modifiers: .command)
-                        .accessibilityIdentifier("vapor.dispatch.model")
-                    }
-                    recentPrompts
-                    }
-                    }.padding(IOSMetric.gutter)
-                        .coordinateSpace(name: "iosPromptDocument")
-                        .onPreferenceChange(VaporHistoryFrame.self) { historyFrames = $0 }
                 }
-                .onChange(of: Set(historyFrames.keys)) { old, current in
-                    if let opened = current.subtracting(old).first { revealHistory(opened, in: geometry.size.height) }
+                .onChange(of: ObjectIdentifier(store.currentDraft)) { _, _ in
+                    clearPhoneContext()
+                    speechStatus = ""
+                    stopMicrophone()
                 }
-                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                    revealHistory(.search, in: geometry.size.height)
+                .onChange(of: store.isSignedIn) { _, signedIn in
+                    if !signedIn { stopMicrophone() }
                 }
-            }
-            .background(VaporTheme.panelBg)
-            .onChange(of: store.macChoices.hosts.map(\.identityKey)) { _, _ in menus.dismiss() }
-            .onChange(of: store.macChoices.isCurrent) { _, _ in menus.dismiss() }
-            .onChange(of: store.currentDraft.revision) { dispatchError = nil }
-            .onChange(of: store.modelPreference) { dispatchError = nil }
-            .onChange(of: phoneContext) { dispatchError = nil }
-            .onChange(of: store.currentDraft.editorState.documentID) { _, _ in
-                clearPhoneContext()
-                if showsHistory {
-                    showsHistory = false
-                    returnToTop += 1
-                }
-            }
-            .onChange(of: attachmentScope.host) { _, _ in clearPhoneContext() }
-            .onChange(of: selectedHostId.map(SessionIdentity.component)) { _, _ in
-                menus.dismiss()
-            }
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background {
-                    pendingReview = nil
-                    pendingRepeat = nil
-                    phoneContext = nil
-                    if !recording.mayContinueInBackground { stopMicrophone() }
+                .onDisappear {
+                    sheetActive = false
+                    stopMicrophone()
                     store.currentDraft.flush()
                 }
+                .onAppear(perform: openDocument)
+                #if DEBUG
+                .task { await preparePreview() }
+                #endif
+        }
+    }
+
+    private func openDocument() {
+        sheetActive = true
+        guard !initializedHost else { return }
+        let hosts = store.state.hosts
+        let sole = hosts.count == 1 ? hosts.first?.hostId : nil
+        store.currentDraft.prepareDestination(host: store.state.selectedHostId ?? sole)
+        initializedHost = true
+    }
+
+    private var header: some View {
+        IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: {
+            sheetActive = false
+            endAttachmentVisit()
+            onClose()
+        }) {
+            let send = sendAction
+            let primary = VaporAction.primary([(.send, send.isEnabled)])
+            send.button(perform: dispatch)
+                .accessibilityIdentifier("ios.prompt.send")
+                .buttonStyle(.ios(primary == .send ? .primary : .secondary))
+                .keyboardShortcut(.return, modifiers: .command)
+        }
+    }
+
+    private var promptDocument: some View {
+        GeometryReader { geometry in
+            VaporSmoothScrollView(scrollToTopTrigger: returnToTop, controller: historyScroll) {
+                documentContent(height: geometry.size.height)
+                    .padding(IOSMetric.gutter)
+                    .coordinateSpace(name: "iosPromptDocument")
+                    .onPreferenceChange(VaporHistoryFrame.self) { historyFrames = $0 }
             }
-            .onChange(of: ObjectIdentifier(store.currentDraft)) { _, _ in
-                clearPhoneContext()
-                speechStatus = ""
-                stopMicrophone()
+            .onChange(of: Set(historyFrames.keys)) { old, current in
+                if let opened = current.subtracting(old).first { revealHistory(opened, in: geometry.size.height) }
             }
-            .onChange(of: store.isSignedIn) { _, signedIn in
-                if !signedIn { stopMicrophone() }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                revealHistory(.search, in: geometry.size.height)
             }
-            .onDisappear {
-                sheetActive = false
-                stopMicrophone()
-                store.currentDraft.flush()
+        }
+        .background(VaporTheme.panelBg)
+        .onChange(of: store.macChoices.hosts.map(\.identityKey)) { _, _ in menus.dismiss() }
+        .onChange(of: store.macChoices.isCurrent) { _, _ in menus.dismiss() }
+        .onChange(of: store.currentDraft.revision) { dispatchError = nil }
+        .onChange(of: store.modelPreference) { dispatchError = nil }
+        .onChange(of: phoneContext) { dispatchError = nil }
+        .onChange(of: store.currentDraft.editorState.documentID) { _, _ in
+            clearPhoneContext()
+            if showsHistory {
+                showsHistory = false
+                returnToTop += 1
             }
-            .onAppear {
-                sheetActive = true
-                if !initializedHost {
-                    let sole = store.state.hosts.count == 1 ? store.state.hosts.first?.hostId : nil
-                    store.currentDraft.prepareDestination(host: store.state.selectedHostId ?? sole)
-                    initializedHost = true
+        }
+        .onChange(of: attachmentScope.host) { _, _ in clearPhoneContext() }
+        .onChange(of: selectedHostId.map(SessionIdentity.component)) { _, _ in
+            menus.dismiss()
+        }
+    }
+
+    private func documentContent(height: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let message = sendFailure {
+                Text(verbatim: message).font(IOSType.body).foregroundStyle(VaporTheme.err)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            sharedContent
+            editor(height: height)
+            if store.currentDraft.storageUnavailable { Text("Draft recovery is unavailable on this device. Copy your prompt before leaving.").font(IOSType.meta) }
+            if store.state.subscriptionRequired {
+                IOSAccessRecovery(store: store, offersSettings: false)
+            } else if !hasOnlineDestination {
+                Text(verbatim: destinationHelp)
+                    .font(IOSType.meta)
+                    .foregroundStyle(VaporTheme.inkMuted)
+            }
+            if !expanded {
+                target
+                recentPrompts
+            }
+        }
+    }
+
+    @ViewBuilder private var sharedContent: some View {
+        #if DEBUG && targetEnvironment(simulator)
+        if store.isPreview, !store.currentDraft.hadSavedState, let id = IOSPreviewScenario.shareTestID {
+            ShareLink("Share sample link", item: URL(string: "https://example.test/" + id.uuidString)!)
+                .accessibilityIdentifier("vapor.fixture.share-link")
+            ShareLink("Share sample text", item: "A note from the share sheet.")
+                .accessibilityIdentifier("vapor.fixture.share-text")
+        }
+        #endif
+        if let inbox = store.promptShareInbox {
+            IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)
+                .id(ObjectIdentifier(store.currentDraft))
+        }
+        VaporSessionSlot(.composerChips, task: nil)
+        VaporSessionSlot(.composerTools, task: nil)
+        VaporSessionSlot(.composerTextTransforms, onAction: { action in
+            if let transform = ComposerTextTransform(rawValue: action) {
+                let replacement = transform.apply(to: prompt)
+                if !replacement.utf8.elementsEqual(prompt.utf8) { store.currentDraft.checkpointBeforeReplacement(); prompt = replacement }
+            }
+        })
+    }
+
+    private func editor(height: CGFloat) -> some View {
+        VaporFormGroup {
+            editorToolbar
+            IOSPromptEditor(selection: selection, draft: store.currentDraft,
+                            beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, sendAction: sendAction,
+                            voiceAvailable: modelAvailable && recording.mode != .handsFree && finishingTake == nil,
+                            onVoice: holdMicrophone, onDispatch: dispatch)
+                .id(ObjectIdentifier(store.currentDraft))
+                .padding(.bottom, dictation.isRecording ? (expanded ? 74 : 42) : 0)
+                .frame(height: expanded ? max(154, height - (store.currentDraft.transcripts.isEmpty ? 224 : 336)) : 100)
+                .overlay(alignment: .topLeading) {
+                    if prompt.isEmpty, !voiceBusy {
+                        Text(TranscriptActions.recordingHint)
+                            .font(IOSType.body)
+                            .lineSpacing(3)
+                            .foregroundStyle(VaporTheme.inkMuted)
+                            .padding(.horizontal, 6).padding(.top, 8)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    if dictation.isRecording {
+                        Text(verbatim: dictation.uncommittedPreview.isEmpty ? "Listening…" :
+                            String(dictation.uncommittedPreview.suffix(expanded ? 200 : 90)))
+                            .font(IOSType.body).foregroundStyle(VaporTheme.inkMuted)
+                            .lineLimit(expanded ? 4 : 2).truncationMode(.head)
+                            .padding(.horizontal, 5)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            .accessibilityIdentifier("vapor.prompt.live")
+                    }
+                }
+            voiceControls
+            TranscriptActions(draft: store.currentDraft, recording: recording.id ?? finishingTake)
+            attachmentOptions
+        }
+    }
+
+    private var editorToolbar: some View {
+        HStack(spacing: 4) {
+            IOSIconButton(glyph: showsAttachments ? .close : .add,
+                          label: showsAttachments ? "Close attachment options" : "Add attachment") {
+                if showsAttachments { endAttachmentVisit() }
+                else { showsAttachments = true }
+            }
+            .accessibilityIdentifier("ios.prompt.attach")
+            .accessibilityHint(showsAttachments ? "Keeps the items you added." : "Choose a photo, file, or phone context to review.")
+            .disabled(sending || attachmentLoading || (!showsAttachments && phoneContext != nil && store.currentDraft.body.capture != nil))
+            Spacer(minLength: 0)
+            IOSMediaPreviewButton()
+                .disabled(voiceBusy)
+            Button(expanded ? "Collapse" : "Expand") { expanded.toggle() }
+                .buttonStyle(.ios(.secondary))
+                .accessibilityLabel(expanded ? "Collapse prompt" : "Expand prompt")
+                .accessibilityIdentifier("vapor.prompt.expand")
+        }
+    }
+
+    private var target: some View {
+        VaporFormGroup("Target") {
+            macChooser
+            chooser("Project", value: selectedProject ?? "Auto", search: VaporMenuSearch(
+                placeholder: "Find a project", emptyText: "No matching projects", items: projectItems
+            )) { projectItems("") }
+            .disabled(store.currentDraft.body.destination == nil)
+            modelChooser
+        }
+    }
+
+    @ViewBuilder private var macChooser: some View {
+        let choices = store.macChoices
+        if !choices.hosts.isEmpty {
+            let scope = attachmentScope
+            let chosen = store.currentDraft.body.destination != nil
+            let name = choices.host(selectedHostId)?.name ?? (selectedHostId == nil ? "Auto" : "Unavailable")
+            chooser("Mac", value: chosen ? name : "Choose a Mac", accessibilityId: "ios.target.mac") {
+                [VaporMenuItem(id: "auto", title: "Auto", isSelected: chosen && selectedHostId == nil,
+                               accessibilityId: "ios.target.auto") {
+                    if sheetActive && scope == attachmentScope { selectDestination(nil) }
+                }] +
+                choices.hosts.map { host in
+                    VaporMenuItem(id: "host:" + host.identityKey, title: host.name,
+                                  detail: choices.isCurrent ? (host.online ? nil : "Offline") : "Saved",
+                                  isSelected: SessionIdentity.same(selectedHostId, host.hostId),
+                                  accessibilityId: "ios.target.host." + host.identityKey) {
+                        guard sheetActive, scope == attachmentScope,
+                              store.macChoices.host(host.hostId) != nil else { return }
+                        selectDestination(host.hostId)
+                    }
                 }
             }
-            #if DEBUG
-            .task { await preparePreview() }
-            #endif
         }
+    }
+
+    private var modelChooser: some View {
+        Button {
+            let destination = store.client
+            let host = self.destination
+            menus.showModelPicker(preference: Binding(get: { store.modelPreference }, set: { store.modelPreference = $0 })) {
+                guard !store.isPreview, let host, store.macChoices.permits(host) else { return nil }
+                do {
+                    let meta = try await destination.fetchFeatures(hostId: host)
+                    guard SessionIdentity.same(host, self.destination), store.macChoices.permits(host),
+                          destination.mode == store.client.mode else { return nil }
+                    return meta?.features.contains("dispatch-model-selection") == true
+                } catch { return nil }
+            }
+        } label: {
+            HStack {
+                Text("Model")
+                Spacer()
+                if let provider = store.modelPreference.choice.provider {
+                    VaporProviderIcon(provider: provider, size: 16, tint: VaporTheme.providerColor(provider))
+                }
+                Text(store.modelPreference.label).foregroundStyle(VaporTheme.inkMuted)
+                VaporGlyphIcon(glyph: .chevronDown, size: IOSMetric.iconSize(.chevronDown)).accessibilityHidden(true)
+            }.font(IOSType.body).frame(minHeight: IOSMetric.touch).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("/", modifiers: .command)
+        .accessibilityIdentifier("vapor.dispatch.model")
     }
 
     #if DEBUG
