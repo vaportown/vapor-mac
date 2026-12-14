@@ -206,14 +206,34 @@ final class ApprovalsTests: XCTestCase {
     func testOnlyUnconfirmedAndOpenHandoffsShowTheirLastReason() {
         for state in [ApprovalState.withdrawn, .escalated] {
             let request = record(state: state, rationale: "  First line\n another line ")
-            XCTAssertEqual(ApprovalPresentation.lastReason(request), "First line another line")
-            XCTAssertEqual(ApprovalPresentation.lastReason(request, limit: 6), "First…")
+            if state == .withdrawn {
+                XCTAssertEqual(ApprovalPresentation.lastReason(request), "Vapor last reported “First line another line”")
+                XCTAssertEqual(ApprovalPresentation.lastReason(request, limit: 6), "Vapor last reported “First…”")
+            } else {
+                XCTAssertEqual(ApprovalPresentation.lastReason(request), "First line another line")
+                XCTAssertEqual(ApprovalPresentation.lastReason(request, limit: 6), "First…")
+            }
             XCTAssertNil(ApprovalPresentation.lastReason(record(state: state)))
             XCTAssertNil(ApprovalPresentation.lastReason(record(state: state, rationale: " \n ")))
         }
         for state in [ApprovalState.reviewing, .approved, .answered, .other("unknown")] {
             XCTAssertNil(ApprovalPresentation.lastReason(record(state: state, rationale: "Earlier decision")))
         }
+    }
+
+    // spec[verify approval-request.left-needs-you]
+    func testEarlierHandoffIsHistoryWhenTheRequestCloses() {
+        let instruction = "Choose an answer in the terminal."
+        let open = record(state: .escalated, rationale: instruction)
+        let closed = record(state: .withdrawn, rationale: instruction)
+        XCTAssertEqual(ApprovalPresentation.lastReason(open), instruction)
+        XCTAssertEqual(ApprovalPresentation.lastReason(closed), "Vapor last reported “Choose an answer in the terminal.”")
+        XCTAssertEqual(ApprovalPresentation.reviewMessage(open), instruction)
+        XCTAssertEqual(ApprovalPresentation.reviewMessage(closed), ApprovalPresentation.lastReason(closed))
+        let answered = record(state: .answered, rationale: "First line\nChoose an answer in the terminal.")
+        XCTAssertEqual(ApprovalPresentation.reviewMessage(answered),
+                       "Vapor last reported “First line\nChoose an answer in the terminal.”")
+        XCTAssertNil(ApprovalPresentation.lastReason(answered))
     }
 
     func testApprovalTimeNeedsTwoDistinctOrderedTimestamps() {

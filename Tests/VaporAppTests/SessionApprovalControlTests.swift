@@ -520,7 +520,7 @@ final class SessionApprovalControlTests: XCTestCase {
         let closed = ApprovalRecord(approvalId: "closed", sessionId: subject.sessionID, provider: .codex,
                                     accountId: "fixture", kind: .edit, summary: "Update notes",
                                     clientReason: "Client request", cwd: "/fixture", state: .withdrawn,
-                                    rationale: "The client exited before an answer was confirmed.",
+                                    rationale: "Choose an answer in the terminal.",
                                     requestedAtSecs: 18, decidedAtSecs: 26)
         for width: CGFloat in [248, 600] {
             let model = SessionApprovalModel { args, _, _ in
@@ -535,7 +535,7 @@ final class SessionApprovalControlTests: XCTestCase {
             let label = try XCTUnwrap(row.accessibilityLabel?())
             XCTAssertTrue(label.contains("No answer confirmed"))
             XCTAssertTrue(label.contains("Update notes"))
-            XCTAssertTrue(label.contains("The client exited before an answer was confirmed."))
+            XCTAssertTrue(label.contains("Vapor last reported “Choose an answer in the terminal.”"))
             XCTAssertFalse(label.contains("Client request"))
             XCTAssertFalse(window.isVisible)
             XCTAssertEqual(model.status?.revision, 1)

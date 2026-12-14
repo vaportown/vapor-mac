@@ -451,14 +451,24 @@ public enum ApprovalPresentation {
         }
     }
 
-    /// The last recorded explanation can predate the prompt closing.
-    /// The client's reason for asking belongs in the activity details.
+    /// The host can keep an earlier handoff instruction after the request closes.
+    /// Quote it as history in the activity details and in recent decisions.
     /// spec[impl approval-request.left-needs-you]
+    public static func reviewMessage(_ record: ApprovalRecord, characterLimit: Int? = nil) -> String? {
+        guard let rationale = record.rationale else { return nil }
+        let message = characterLimit.map { oneLine(rationale, limit: $0) }
+            ?? rationale.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !message.isEmpty else { return nil }
+        if record.state == .withdrawn || record.state == .answered {
+            return "Vapor last reported “\(message)”"
+        }
+        return message
+    }
+
+    /// Leave the full review and the client's reason for asking in the activity details.
     public static func lastReason(_ record: ApprovalRecord, limit: Int = 160) -> String? {
-        guard record.state == .withdrawn || record.state == .escalated,
-              let rationale = record.rationale else { return nil }
-        let line = oneLine(rationale, limit: limit)
-        return line.isEmpty ? nil : line
+        guard record.state == .withdrawn || record.state == .escalated else { return nil }
+        return reviewMessage(record, characterLimit: limit)
     }
 
     /// "Approve to run" and so on, for the request a person is asked to answer.
