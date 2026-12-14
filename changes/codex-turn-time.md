@@ -1,1 +1,0 @@
-- In Mac Health, open Codex turn time to compare pending tool calls, message output, their overlap, and other time across turns with both measurements.

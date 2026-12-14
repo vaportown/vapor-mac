@@ -1,1 +1,0 @@
-- If Vapor closes before your iPhone receives a launch reply, reopen the draft and choose **Check Sessions** before sending another copy.
