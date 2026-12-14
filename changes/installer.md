@@ -1,3 +1,0 @@
-- The Mac installer keeps your app in place if the new copy fails and tells you when to reopen Vapor.
-- History on Mac and iPhone uses the session prompt when an older host marks a title as manually edited.
-- Session icons show when a question needs your answer as soon as it arrives. Other session cards keep their place while you scroll.

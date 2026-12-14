@@ -2,6 +2,15 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.35
+
+- Open Health to see how often Auto requests closed without a confirmed answer. Expand Approval details to see the last measured stage across all modes, or compare withdrawal rates between builds.
+- Mac setup installs Vapor 0.7.29. When an older host reports only its version, setup shows the installed and target versions before you update.
+- The Mac installer keeps your app in place if the new copy fails and tells you when to reopen Vapor.
+- History on Mac and iPhone uses the session prompt when an older host marks a title as manually edited.
+- Session icons show when a question needs your answer as soon as it arrives. Other session cards keep their place while you scroll.
+- Scrolling past long lists takes less work on Mac. When the window gives the list a width and height, Vapor uses that space without measuring each control inside it.
+
 ## 0.14.34
 
 - Search Recent prompts on iPhone with the keyboard open. Preview a match without replacing your draft.
