@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.36
+
+- Scrolling past Missions takes less work on Mac. If the grid changes under a drag, drop the card again to place it.
+
 ## 0.14.35
 
 - Open Health to see how often Auto requests closed without a confirmed answer. Expand Approval details to see the last measured stage across all modes, or compare withdrawal rates between builds.
