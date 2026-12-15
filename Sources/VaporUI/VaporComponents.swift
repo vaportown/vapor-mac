@@ -138,9 +138,13 @@ public struct VaporHostFilterBar: View {
 extension SessionDisplay {
     // spec[impl markdown.rich.shared]
     @MainActor @ViewBuilder
-    package func rowText(_ value: String) -> some View {
-        if statusIsProse {
-            VaporMarkdownPreview(value)
+    package func rowText(_ value: String, task: TaskRecord, labelQuestion: Bool = true) -> some View {
+        // Parse the authored blocks before flattening. A label before a heading changes its meaning.
+        if statusIsProse, task.needsYou, let question = task.attention,
+           question.kind == .question, value != question.kind.label {
+            VaporMarkdownPreview(question.message, prefix: labelQuestion ? question.kind.label + ": " : "")
+        } else if statusIsProse, !task.needsYou, let latestTurn {
+            VaporMarkdownPreview(latestTurn)
         } else {
             Text(verbatim: value)
         }
@@ -279,7 +283,7 @@ public struct VaporTaskRowContent: View {
                     }
 
                     if !callout.body.isEmpty && callout.body != callout.label {
-                        display.rowText(callout.body)
+                        display.rowText(callout.body, task: task, labelQuestion: false)
                             .font(VaporFont.regular(compact ? 11.5 : 12))
                             .foregroundStyle(VaporTheme.ink.opacity(0.88))
                             .lineLimit(2)

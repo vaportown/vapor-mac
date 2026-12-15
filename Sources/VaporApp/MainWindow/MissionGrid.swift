@@ -48,10 +48,10 @@ extension PoolStore {
     }
 
     var canReadMissions: Bool {
-        guard state.hasCurrentHosts else { return false }
+        guard gridPresentation.hasCurrentHosts else { return false }
         if connectionMode.isCloudRelay { return true }
-        guard state.hosts.count == 1, let host = state.uniqueHost(state.hosts[0].hostId), host.online else { return false }
-        return state.selectedHostId == nil || SessionIdentity.same(state.selectedHostId, host.hostId)
+        guard gridPresentation.hosts.count == 1, let host = gridPresentation.uniqueHost(gridPresentation.hosts[0].hostId), host.online else { return false }
+        return gridPresentation.selectedHostId == nil || SessionIdentity.same(gridPresentation.selectedHostId, host.hostId)
     }
 
     /// The first list binds the waiting editor. A replacement Mac ends the visit.
@@ -63,15 +63,15 @@ extension PoolStore {
     var missionVisit: ForumConnection {
         let mode = connectionMode
         let local = !mode.isCloudRelay && missionHosts.count == 1 ? missionHosts[0].hostId : nil
-        return ForumConnection(mode: mode, hostId: state.selectedHostId ?? local,
-                               online: !state.subscriptionRequired, visit: workspaceGeneration)
+        return ForumConnection(mode: mode, hostId: gridPresentation.selectedHostId ?? local,
+                               online: !gridPresentation.subscriptionRequired, visit: workspaceGeneration)
     }
 
     /// Keep the interrupted editor's Mac until the next list confirms or withdraws it.
     var missionHosts: [HostSummary] {
-        guard !state.subscriptionRequired else { return [] }
-        if let wakeHosts, !state.hasCurrentHosts { return wakeHosts }
-        return connectionMode.isCloudRelay && state.hasCurrentHosts ? state.currentMacChoices : state.hosts
+        guard !gridPresentation.subscriptionRequired else { return [] }
+        if let wakeHosts, !gridPresentation.hasCurrentHosts { return wakeHosts }
+        return connectionMode.isCloudRelay && gridPresentation.hasCurrentHosts ? gridPresentation.currentMacChoices : gridPresentation.hosts
     }
 }
 

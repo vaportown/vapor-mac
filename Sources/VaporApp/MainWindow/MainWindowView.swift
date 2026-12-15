@@ -109,8 +109,8 @@ struct MainWindowView: View {
         guard store.usesManagedHostEndpoint, store.allowConnections, workspaceOnline,
               let features = store.daemonFeatures,
               features.features.contains("local-field-fuel-marks-v1"), let host = features.host,
-              store.state.hosts.count == 1, store.state.hosts[0].online,
-              store.state.hosts[0].hostId.utf8.elementsEqual(host.utf8) else { return nil }
+              store.gridPresentation.hosts.count == 1, store.gridPresentation.hosts[0].online,
+              store.gridPresentation.hosts[0].hostId.utf8.elementsEqual(host.utf8) else { return nil }
         return SavedFuelAccess(host: host, field: ScopedSessionsWindowContent.localField)
     }
 
@@ -118,8 +118,8 @@ struct MainWindowView: View {
         guard store.usesManagedHostEndpoint, store.allowConnections, workspaceOnline,
               let features = store.daemonFeatures,
               features.features.contains("local-forum-quotes-v1"), let host = features.host,
-              store.state.hosts.count == 1, store.state.hosts[0].online,
-              store.state.hosts[0].hostId.utf8.elementsEqual(host.utf8) else { return nil }
+              store.gridPresentation.hosts.count == 1, store.gridPresentation.hosts[0].online,
+              store.gridPresentation.hosts[0].hostId.utf8.elementsEqual(host.utf8) else { return nil }
         let visit = store.workspaceGeneration
         let connection = store.connectionGeneration
         return FieldQuoteAccess(host: host, supportsOriginSession: features.features.contains("local-forum-quotes-origin-session-v1"),
@@ -204,8 +204,7 @@ struct MainWindowView: View {
             alignment: .topLeading
         )
         .background(VaporTheme.panelBg)
-        .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil,
-                           hostId: store.state.selectedHostId, visible: store.isMainWindowOpen)
+        .modifier(SessionUpdates(store: store))
         .environment(overlayCoordinator)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
         .environment(\.vaporQuoteRecovery, quoteRecovery)
@@ -216,7 +215,7 @@ struct MainWindowView: View {
                                                            state: store.state, daemonHost: store.daemonFeatures?.host) else { return nil }
             return AnyView(LocalHealthSection(context: context, visible: store.allowConnections && store.isMainWindowOpen))
         })
-        .environment(\.vaporBlobSource, store.allowConnections && store.isConnected ? VaporBlobSource(client: store.client, hostId: store.state.selectedHostId) : nil)
+        .environment(\.vaporBlobSource, store.allowConnections && store.isConnected ? VaporBlobSource(client: store.client, hostId: store.gridPresentation.selectedHostId) : nil)
         .ignoresSafeArea()
         .onAppear { model.syncSelection(store) }
         .task(id: model.missionGridRead(on: missionScope)) {
@@ -227,7 +226,7 @@ struct MainWindowView: View {
         .onChange(of: store.wakeHosts == nil) { _, finished in
             if finished { model.syncSelection(store) }
         }
-        .onChange(of: model.ordered(store).map(\.hostIdentity)) { _, _ in
+        .onChange(of: model.selectionOrder(store)) { _, _ in
             model.syncSelection(store)
         }
         .onChange(of: model.filter) { _, _ in
@@ -278,7 +277,7 @@ struct MainWindowView: View {
         return HStack(spacing: 0) {
             if !compact || !panel {
                 VStack(spacing: 0) {
-                    let accounts = store.state.filteredAccounts
+                    let accounts = store.gridPresentation.filteredAccounts
                     MainSidebarView(store: store, model: model, overlayCoordinator: overlayCoordinator,
                                     isCompact: compact, route: store.promptRoute, composerID: composerID,
                                     needsSetup: !accounts.contains { !$0.isPreviousLogin },
@@ -319,7 +318,7 @@ struct MainWindowView: View {
             }
         }
         .environment(\.vaporProjectLabels, SessionGridView.projectLabels(
-            store.state, marks: store.marks.lookup, archived: model.showsArchive, window: width, grid: grid
+            store.gridPresentation, marks: store.marks.lookup, archived: model.showsArchive, window: width, grid: grid
         ))
         .animation(reduceMotion ? nil : SessionListMotion.spring, value: panel)
     }
@@ -449,11 +448,21 @@ struct MainWindowView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
-    private var compactModeBar: some View {
-        let tasks = store.state.filteredTasks
-        return CompactModeBar(store: store, model: model, sessions: tasks.filter { $0.state.isActive }.count,
-                              needsYou: tasks.filter(\.needsYou).count,
-                              questions: store.forumSnapshot.unansweredOwnerQuestions.count)
+    private var compactModeBar: some View { BadgeCounts(store: store, model: model) }
+
+    private struct BadgeCounts: View {
+        let store: PoolStore
+        let model: MainWindowModel
+
+        var body: some View {
+            var active = 0, waiting = 0
+            for task in store.state.filteredTasks where task.state.isActive {
+                active += 1
+                if task.needsYou { waiting += 1 }
+            }
+            return CompactModeBar(store: store, model: model, sessions: active, needsYou: waiting,
+                                  questions: store.forumSnapshot.unansweredOwnerQuestions.count)
+        }
     }
 
     /// A headline can change without changing a badge or the selected tab.
@@ -819,5 +828,16 @@ struct MainFlowLayout: Layout {
             rows.append(current)
         }
         return rows
+    }
+}
+
+
+private struct SessionUpdates: ViewModifier {
+    let store: PoolStore
+
+    func body(content: Content) -> some View {
+        content
+            .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil,
+                               hostId: store.state.selectedHostId, visible: store.isMainWindowOpen)
     }
 }

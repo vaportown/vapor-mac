@@ -63,6 +63,28 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(next.exists)
         XCTAssertEqual(rexInstructions.count, 0)
         XCTAssertTrue(app.buttons["Copy session info"].isHittable)
+
+        app.terminate()
+        checkQuestionWhileReadingALongPrompt(in: app)
+    }
+
+    private func checkQuestionWhileReadingALongPrompt(in app: XCUIApplication) {
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "scrolled"
+        app.launch()
+        let row = app.descendants(matching: .any).matching(identifier: "vapor.sessions.row.studio:studio-build").firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.tap()
+        let heading = app.staticTexts["ios.activity.heading"]
+        XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        app.swipeUp()
+        XCTAssertTrue(heading.wait(for: \.isHittable, toEqual: false, timeout: 5))
+        app.buttons["ios.preview.next"].tap()
+        let question = app.descendants(matching: .any)["ios.activity.question"]
+        let text = question.descendants(matching: .staticText).firstMatch
+        XCTAssertTrue(text.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(text.label, "Run the tests again?")
+        XCTAssertTrue(app.buttons["Copy session info"].isHittable)
+        XCTAssertFalse(app.buttons["Answer in Mission"].exists)
     }
 
     // spec[verify ui.action.primary] spec[verify session.archive.stop-before-close]

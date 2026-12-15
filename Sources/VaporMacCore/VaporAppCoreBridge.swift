@@ -583,6 +583,10 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
                     } else if words.allSatisfy({ haystack.contains($0) }) {
                         if key == "open_questions", snapshot.questions.contains(where: { $0.id == id && $0.isUnansweredOwnerQuestion }) {
                             rows.append(.statusBanner(tone: .warn, title: name, message: subtitle, actionLabel: questionAction, actionId: "forum.question." + id))
+                        } else if key == "kept_decisions" {
+                            rows.append(.forumEntry(title: name, body: subtitle, byline: nil))
+                        } else if key == "open_questions" {
+                            rows.append(.forumEntry(title: name, body: nil, byline: subtitle))
                         } else {
                             rows.append(.keyValueCard(title: nil, rows: [VaporKeyValueRow(id: id, label: name, value: subtitle, monospace: false)]))
                         }
@@ -618,15 +622,15 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
 
         let keptDecisions = snapshot.decisions.filter { d in d.status == .kept && words.allSatisfy { (d.title + " " + d.rationale + " " + d.project).lowercased().contains($0) } }
         if !keptDecisions.isEmpty {
-            let rows = keptDecisions.prefix(6).map { d in
-                VaporKeyValueRow(id: d.id, label: d.project, value: "\(d.title) — \(d.rationale)", monospace: false)
+            let rows = keptDecisions.prefix(6).map { decision in
+                VaporViewNode.forumEntry(title: decision.title, body: decision.rationale, byline: decision.project)
             }
             sections.append(
                 VaporViewSection(
                     id: "forum.decisions",
                     title: keptDecisions.count > 1 ? "Kept decisions · \(keptDecisions.count)" : "Kept decisions",
                     dotTone: .ok,
-                    rows: [.keyValueCard(title: nil, rows: Array(rows))]
+                    rows: rows
                 )
             )
         }

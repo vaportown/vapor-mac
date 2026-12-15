@@ -154,7 +154,8 @@ private struct MenuSessionRow: View {
             if let mount, store.sessionInputs.expanded == mount {
                 SessionInputControl(editor: store.sessionInputs.editor(mount), accepting: task.acceptsSessionInput,
                                     visible: true, state: task.state,
-                                    current: { store.sessionInputs.expanded == mount && store.inputMount(task) == mount })
+                                    current: { store.sessionInputs.expanded == mount && store.inputMount(task) == mount },
+                                    openInRex: canFocus ? { openInRex() } : nil)
                     .id(mount)
                     .transition(VaporMotion.inlineReveal(reduceMotion: reduceMotion))
                     .padding(.horizontal, 8)
@@ -224,7 +225,7 @@ private struct MenuSessionRow: View {
                                 if reportsLanding {
                                     LandingMetaLine(segments: segments, isStuck: mark == .failed)
                                 } else {
-                                    display.rowText(meta)
+                                    display.rowText(meta, task: task)
                                         .font(VaporFont.regular(10.5))
                                         .foregroundStyle(
                                             mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted

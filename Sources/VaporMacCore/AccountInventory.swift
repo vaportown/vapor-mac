@@ -122,6 +122,9 @@ public enum AccountAvailability {
         case .signedOut: return guidance(for: "signed_out")
         case .held(let reason), .limited(_, let reason):
             if reason == "Local login unavailable" { return guidance(for: "signed_out") }
+            if reason == "Claude sign-in unverified" {
+                return "Run Claude Code or sign in on the Mac that runs your sessions to verify this login."
+            }
             if reason == "Local seat identity unavailable" { return guidance(for: "identity_unverified") }
             if reason == "Duplicate provider seat" || reason == "Managed profile: duplicate" {
                 return guidance(for: "duplicate")

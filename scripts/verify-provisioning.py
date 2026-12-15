@@ -47,13 +47,46 @@ class ProvisioningError(ValueError):
 def decode_profile(path):
     """Return the property list signed inside a provisioning profile (CMS SignedData)."""
     path = pathlib.Path(path)
-    if shutil.which("security") and sys.platform == "darwin":
-        command = ["security", "cms", "-D", "-i", str(path)]
-    elif shutil.which("openssl"):
-        command = ["openssl", "cms", "-verify", "-noverify", "-inform", "DER", "-in", str(path)]
+    if shutil.which("openssl"):
+        result = subprocess.run(
+            ["openssl", "cms", "-verify", "-noverify", "-inform", "DER", "-in", str(path)],
+            capture_output=True,
+        )
+    elif shutil.which("security") and sys.platform == "darwin":
+        # Decode against a disposable keychain so `security cms -D` never imports
+        # signer certificates into the user's login keychain.
+        with tempfile.TemporaryDirectory() as scratch:
+            temp_keychain = pathlib.Path(scratch) / "decode.keychain-db"
+            created = subprocess.run(
+                ["security", "create-keychain", "-p", "", str(temp_keychain)],
+                capture_output=True,
+            )
+            if created.returncode != 0:
+                raise ProvisioningError(
+                    f"cannot create temporary keychain to decode {path}: "
+                    f"{created.stderr.decode(errors='replace').strip()}"
+                )
+            try:
+                unlocked = subprocess.run(
+                    ["security", "unlock-keychain", "-p", "", str(temp_keychain)],
+                    capture_output=True,
+                )
+                if unlocked.returncode != 0:
+                    raise ProvisioningError(
+                        f"cannot unlock temporary keychain to decode {path}: "
+                        f"{unlocked.stderr.decode(errors='replace').strip()}"
+                    )
+                result = subprocess.run(
+                    ["security", "cms", "-D", "-k", str(temp_keychain), "-i", str(path)],
+                    capture_output=True,
+                )
+            finally:
+                subprocess.run(
+                    ["security", "delete-keychain", str(temp_keychain)],
+                    capture_output=True,
+                )
     else:
-        raise ProvisioningError("decoding a provisioning profile needs `security` or `openssl`")
-    result = subprocess.run(command, capture_output=True)
+        raise ProvisioningError("decoding a provisioning profile needs `openssl` or `security`")
     if result.returncode != 0 or not result.stdout:
         raise ProvisioningError(f"cannot decode {path}: {result.stderr.decode(errors='replace').strip()}")
     try:

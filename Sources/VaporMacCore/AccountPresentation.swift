@@ -29,8 +29,41 @@ public enum AccountPresentation {
         public var id: String { label }
     }
 
+    private static func normalizedGroupName(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private static func isGeminiGroup(_ normalized: String) -> Bool {
+        normalized == "gemini"
+            || normalized.hasPrefix("gemini ")
+            || normalized.hasPrefix("gemini-")
+            || normalized.hasPrefix("gemini_")
+    }
+
+    /// Orders provider quota groups with the primary model family first.
+    public static func orderedGroups(for usage: UsageSnapshot, provider: ProviderKind) -> [QuotaGroup] {
+        guard provider == .antigravity else { return usage.groups }
+        return usage.groups.enumerated().sorted { lhs, rhs in
+            let leftName = normalizedGroupName(lhs.element.name)
+            let rightName = normalizedGroupName(rhs.element.name)
+            let leftRank = isGeminiGroup(leftName) ? 0 : (leftName == "3p" ? 2 : 1)
+            let rightRank = isGeminiGroup(rightName) ? 0 : (rightName == "3p" ? 2 : 1)
+            if leftRank != rightRank { return leftRank < rightRank }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    /// Distinguishes Antigravity's third-party model quota from native Claude Code harnesses.
+    public static func groupDisplayName(for group: QuotaGroup) -> String {
+        let trimmed = group.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.lowercased() == "3p" else { return trimmed.capitalized }
+        let includesClaude = group.models.isEmpty
+            || group.models.contains { $0.localizedCaseInsensitiveContains("claude") }
+        return includesClaude ? "3P Claude" : "3P"
+    }
+
     /// One line per quota window, including per-model groups, for the hover card.
-    public static func lines(for usage: UsageSnapshot, now: UInt64) -> [Line] {
+    public static func lines(for usage: UsageSnapshot, now: UInt64, provider: ProviderKind = .antigravity) -> [Line] {
         var lines: [Line] = []
         func add(_ label: String, _ window: QuotaWindow?) {
             guard let window else { return }
@@ -44,8 +77,8 @@ public enum AccountPresentation {
         }
         add("5-hour", usage.fiveHour)
         add("Weekly", usage.weekly)
-        for group in usage.groups {
-            let name = group.name == "3p" ? "Claude" : group.name.capitalized
+        for group in orderedGroups(for: usage, provider: provider) {
+            let name = groupDisplayName(for: group)
             add("\(name) 5-hour", group.fiveHour)
             add("\(name) weekly", group.weekly)
         }
@@ -111,6 +144,18 @@ public enum AccountPresentation {
             if reason == "Local login unavailable" {
                 return ReadinessBadge(tone: .err, text: "signed out")
             }
+            if reason == "Claude sign-in unverified" {
+                return ReadinessBadge(tone: .warn, text: "unverified")
+            }
+            if reason.hasPrefix("Held until "), !usedUp {
+                let text: String
+                if let resetsAtSecs, resetsAtSecs > now {
+                    text = "paused " + DurationFormatter.formatResetCountdown(resetsAtSecs: resetsAtSecs, nowSecs: now)
+                } else {
+                    text = "paused"
+                }
+                return ReadinessBadge(tone: .subtle, text: text)
+            }
             if reason == "Usage limit reached in a session", !usedUp {
                 let text: String
                 if let resetsAtSecs, resetsAtSecs > now {
@@ -121,10 +166,11 @@ public enum AccountPresentation {
                 return ReadinessBadge(tone: .warn, text: text)
             }
             let text: String?
-            if hasUsage {
+            if let resetsAtSecs, resetsAtSecs > now, (!usedUp || !hasUsage) {
+                let countdown = DurationFormatter.formatResetCountdown(resetsAtSecs: resetsAtSecs, nowSecs: now)
+                text = hasUsage ? "limited \(countdown)" : countdown
+            } else if hasUsage {
                 text = nil
-            } else if let resetsAtSecs, resetsAtSecs > now {
-                text = DurationFormatter.formatResetCountdown(resetsAtSecs: resetsAtSecs, nowSecs: now)
             } else {
                 text = "limited"
             }
