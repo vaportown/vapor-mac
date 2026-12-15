@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.50
+
+- Keep `Keep awake` and `Keep unlocked` active across Vapor update relaunches and restore dropped assertions after wake.
+
 ## 0.14.49
 
 - Vapor leaves paste shortcuts free by default. Open the panel from the menu bar, or choose Option-Space or a custom shortcut in **Settings → General → Shortcut**. Updates keep your choice.
