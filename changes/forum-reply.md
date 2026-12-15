@@ -1,1 +1,0 @@
-- Forum shows when a reply is saved on your device. If you start another reply before the first one sends, the confirmation stays off your new draft.
