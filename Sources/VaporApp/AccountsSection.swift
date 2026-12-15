@@ -394,7 +394,7 @@ struct AccountsSection: View {
             .fixedSize(horizontal: false, vertical: true)
             .help("Usage comes from \(account.provider.displayName) on \(host). Reset times use your Mac’s time zone.")
 
-            AccountMeters(meters: reading.meters, detailed: detailed, fresh: reading.fresh)
+            AccountMeters(reading, detailed: detailed)
                 .equatable()
                 .contentShape(Rectangle())
                 .onHover { inside in
@@ -581,71 +581,6 @@ struct AccountsSection: View {
     }
 }
 
-private struct AccountMeters: View, Equatable {
-    let meters: [AccountReading.Meter]
-    let detailed: Bool
-    let fresh: Bool
-
-    var body: some View {
-        Group {
-            if meters.isEmpty {
-                Text("Usage unavailable")
-            } else if !detailed {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 12)], alignment: .leading, spacing: 4) {
-                    rows
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 4) { rows }
-            }
-        }
-        .font(VaporFont.regular(11.5))
-        .monospacedDigit()
-        .foregroundStyle(VaporTheme.inkMuted)
-        .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var rows: some View {
-        ForEach(Array(meters.enumerated()), id: \.offset) { _, meter in
-            if detailed {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        value(meter)
-                        Text(meter.reset).fixedSize().frame(minWidth: 170, alignment: .leading)
-                    }
-                    VStack(alignment: .leading, spacing: 3) {
-                        value(meter)
-                        Text(meter.reset)
-                    }
-                }
-            } else {
-                value(meter)
-            }
-        }
-    }
-
-    private func value(_ meter: AccountReading.Meter) -> some View {
-        HStack(spacing: 6) {
-            Text(meter.label).frame(minWidth: 15, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-            if !meter.expired && meter.window.used <= 10_000 {
-                let used = meter.window.clampedFractionUsed
-                GeometryReader { geometry in
-                    Capsule().fill(VaporTheme.rule)
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(fresh ? VaporTheme.quotaColor(for: used) : VaporTheme.inkMuted)
-                                .frame(width: geometry.size.width * (1 - used))
-                        }
-                }
-                .frame(minWidth: 28, idealWidth: 36, maxWidth: .infinity, minHeight: 5, maxHeight: 5)
-                .accessibilityHidden(true)
-            }
-            Text(meter.remaining)
-                .frame(minWidth: 64, alignment: .trailing)
-                .foregroundStyle(fresh ? VaporTheme.ink : VaporTheme.inkMuted)
-                .fixedSize()
-        }
-    }
-}
-
 struct AccountHoverCard: View {
     let account: AccountRecord
     let title: String
@@ -661,7 +596,7 @@ struct AccountHoverCard: View {
             Text(heading).font(VaporFont.bold(12))
             if title != account.provider.displayName { Text(title) }
             Text(reading.status).foregroundStyle(VaporTheme.inkMuted)
-            AccountMeters(meters: reading.meters, detailed: true, fresh: reading.fresh)
+            AccountMeters(reading, detailed: true)
             if let age = reading.age { Text(age).foregroundStyle(VaporTheme.inkMuted) }
         }
         .font(VaporFont.regular(11.5))

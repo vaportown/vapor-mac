@@ -8,8 +8,8 @@
   "apps.local": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a7a9c5f with the Mac navigation changes, MainSettingsView opens the local library from Tools without a host check. The iOS sign-in and workspace routes both open NativeAppsPage. AppsJourney and NativeApps tests cover creation and reopening. The empty library offers New app, the reading list groups its books by tag, and the compact Edit app view shows Cards and By tag.",
-    "fingerprint": "8461a0ae86ab45476bac044008e4e803fbcdaac1452692c00aa197d17abd6064"
+    "evidence": "Reviewed the navigation and device-only library on dd9ad4b6 with these changes. MainSettingsView.swift opens the local library in Tools. The Mac replay rendered Reading list with two items under Next and Read and By tag selected at compact width. On an iPhone 16 simulator, the signed-out screen exposed Open Apps. The interaction test opened Settings, Apps on this device, and the library. The empty, item, design, and sharing captures matched the fixture. The iPhone SE showed the same signed-out entry and the grouping controls.",
+    "fingerprint": "6fc5620c31ebae2278ed4dfabd11ba857d42431226834873fe620a904c45f0a2"
   },
   "apps.spaces": {
     "assessment": "supported",
@@ -68,8 +68,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On a7a9c5f7, replay-ios.sh keeps writing for vlint walk ios-prompt-history and routes composer-history and draft-recovery to their two suites and eight PNG captures. Preview, access, and share retain all 27 synthetic checkpoints and 19 UI attachments. All four scope tests and 463 Cumulus cases passed.",
-    "fingerprint": "00db41b41805ed7f7ac5f05c2037712edbe53ee6d35447a78e7c9f7eeccdf6c0"
+    "evidence": "Ran the pinned vlint 0.9.3 map and map --summary on dd9ad4b6 with the revised iOS access route. The 30 journeys use eight commands. All 127 Home images matched the output directory. Checked the menu, two native tests, and iOS screenshot names against their runners. All 11 access images were present on iPhone 16. Version 2 and a missing action failed. An extra valid step and a note both parsed.",
+    "fingerprint": "f05b35d177189e37eab0507231de66c1e0ba39411504e9c25e6dcd7e73a7f807"
   },
   "mac.minimum": {
     "assessment": "supported",

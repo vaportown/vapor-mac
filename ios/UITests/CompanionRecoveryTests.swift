@@ -126,7 +126,7 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Mac Studio"].exists)
         XCTAssertTrue(app.staticTexts["MacBook"].exists)
         XCTAssertFalse(app.buttons["ios.harness.laptop:%" + harness].exists)
-        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Hold")).count, 1)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Pause routing")).count, 1)
         capture("ios-pool-owners")
     }
 

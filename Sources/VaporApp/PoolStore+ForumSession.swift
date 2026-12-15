@@ -56,15 +56,40 @@ struct ForumSessionConfirmation: Equatable {
     let target: ForumSessionTarget
 }
 
+/// A start receipt identifies a post, never its contents. Only the current
+/// connection's snapshot can supply the body shown beside a session.
+struct ForumStart {
+    let created: UInt64
+    let post: String
+    let thread: String
+    let project: String
+    let folder: String
+}
+
 extension PoolStore {
+    // spec[impl forum.human.starts-session]
+    func forumSource(for task: TaskRecord) -> ForumPost? {
+        guard let start = forumStarts[task.hostIdentity], start.created == task.createdAtSecs,
+              SessionIdentity.same(start.project, task.project), SessionIdentity.same(start.folder, task.cwd),
+              forumConnection == currentForumConnection, forumReadState == .ready,
+              SessionIdentity.same(currentForumConnection.hostId, task.hostId) else { return nil }
+        guard let post = uniqueForumPost(start.post), SessionIdentity.same(post.threadId, start.thread),
+              SessionIdentity.same(post.project, task.project) else { return nil }
+        return post
+    }
+
+    private func uniqueForumPost(_ postID: String) -> ForumPost? {
+        let matches = forumSnapshot.posts.filter { SessionIdentity.same($0.id, postID) }
+        guard matches.count == 1, let post = matches.first, !post.project.isEmpty else { return nil }
+        let threads = forumSnapshot.threads.filter { SessionIdentity.same($0.id, post.threadId) }
+        guard threads.count == 1, let thread = threads.first, SessionIdentity.same(thread.project, post.project) else { return nil }
+        return post
+    }
+
     private func forumSessionTarget(postID: String, projects: [ProjectInfo]) -> ForumSessionTarget? {
         guard allowConnections, isConnected, !state.subscriptionRequired, forumConnection == currentForumConnection,
               ForumPostReference.accepts(postID) else { return nil }
-        let matches = forumSnapshot.posts.filter { $0.id == postID }
-        guard matches.count == 1, let post = matches.first, SessionIdentity.same(post.threadId, selectedForumThreadId) else { return nil }
-        let threads = forumSnapshot.threads.filter { $0.id == post.threadId }
-        guard threads.count == 1, let thread = threads.first, SessionIdentity.same(thread.id, post.threadId),
-              SessionIdentity.same(thread.project, post.project), !post.project.isEmpty else { return nil }
+        guard let post = uniqueForumPost(postID), SessionIdentity.same(post.threadId, selectedForumThreadId) else { return nil }
         let local = connectionMode.isLocalLoopback
         guard local || state.selectedHostId != nil, let host = currentForumConnection.hostId,
               state.uniqueHost(host)?.online == true else { return nil }
@@ -144,6 +169,8 @@ extension PoolStore {
                 return
             }
             task.hostId = target.host
+            forumStarts[task.hostIdentity] = ForumStart(created: task.createdAtSecs, post: target.postID,
+                                                       thread: target.threadID, project: target.project, folder: target.cwd)
             acceptDispatchedTask(task, hostId: target.host)
             refreshTasksAndProjects()
             showNotice(VaporNotice(tone: .success, message: "Started a session in \(target.project)."))

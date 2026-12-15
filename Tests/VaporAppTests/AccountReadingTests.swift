@@ -14,10 +14,14 @@ final class AccountReadingTests: XCTestCase {
         of: Date(timeIntervalSince1970: 1_799_222_400))!.timeIntervalSince1970)
 
     private func screen(_ store: PoolStore, width: CGFloat, detailed: Bool) -> String {
+        labels(AccountsSection(store: store, overlayCoordinator: VaporOverlayCoordinator(),
+                               detailed: detailed, openBrowserSettings: {}), width: width)
+    }
+
+    private func labels(_ view: some View, width: CGFloat, inspect: ((String, NSRect) -> Void)? = nil) -> String {
         let bounds = NSRect(x: 0, y: 0, width: width, height: 760)
         let host = NSHostingView(rootView:
-            AccountsSection(store: store, overlayCoordinator: VaporOverlayCoordinator(),
-                            detailed: detailed, openBrowserSettings: {})
+            view
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .background(VaporTheme.panelBg)
                 .environment(\.accessibilityEnabled, true))
@@ -33,6 +37,7 @@ final class AccountReadingTests: XCTestCase {
                 let selector = NSSelectorFromString(name)
                 if node.responds(to: selector), let text = node.perform(selector)?.takeUnretainedValue() as? String {
                     labels.append(text)
+                    if let inspect, let frame = (node as AnyObject).accessibilityFrame?() { inspect(text, frame) }
                 }
             }
             guard node.responds(to: children),
@@ -60,6 +65,42 @@ final class AccountReadingTests: XCTestCase {
             XCTAssertTrue(text.contains("Import from Mac"))
             XCTAssertTrue(text.contains("Add login"))
             XCTAssertFalse(text.contains("Trail estimate unavailable"))
+        }
+    }
+
+    // spec[verify harness.provider.grouping-everywhere]
+    func testPhoneWidthShowsTheSameRemainingAmountAsMac() throws {
+        _ = NSApplication.shared
+        let store = SnapshotRenderer.makeStore(nowSecs: now, page: .pool, tasks: [])
+        let row = try XCTUnwrap(store.state.accounts.first)
+        let window = try XCTUnwrap(row.usage?.fiveHour)
+        XCTAssertEqual(window.used, 3_400)
+        let meter = AccountMeters(AccountReading(row, now: now), detailed: true)
+        let text = labels(meter, width: 248)
+        XCTAssertTrue(text.contains("66% left"), text)
+        XCTAssertFalse(text.contains("34%"), text)
+        XCTAssertTrue(text.contains("Resets "), text)
+    }
+
+    func testResetLengthsCannotPutTheTwoPercentagesInDifferentColumns() throws {
+        _ = NSApplication.shared
+        let row = AccountRecord(id: "work", label: "Work", provider: .codex, readiness: .ready,
+            usage: UsageSnapshot(observedAtSecs: now,
+                fiveHour: QuotaWindow(used: 3_400, resetsAtSecs: now + 300, windowSecs: 18_000),
+                weekly: QuotaWindow(used: 5_800, resetsAtSecs: now + 40_000_000, windowSecs: 604_800)))
+        let meter = AccountMeters(AccountReading(row, now: now), detailed: true)
+        let other = AccountRecord(id: "other", label: "Personal", provider: .claude, readiness: .ready,
+            usage: UsageSnapshot(observedAtSecs: now,
+                fiveHour: QuotaWindow(used: 500, resetsAtSecs: now + 300, windowSecs: 18_000)))
+        let secondLogin = AccountMeters(AccountReading(other, now: now), detailed: true)
+        for width: CGFloat in [248, 310, 320, 330, 340, 360, 415, 560] {
+            var right: [String: CGFloat] = [:]
+            _ = labels(meter, width: width) { text, frame in right[text] = frame.maxX }
+            _ = labels(secondLogin, width: width) { text, frame in right[text] = frame.maxX }
+            let first = try XCTUnwrap(right["66% left"])
+            XCTAssertEqual(first, try XCTUnwrap(right["95% left"]), accuracy: 1, "Use the same scale across logins")
+            let second = try XCTUnwrap(right["42% left"])
+            XCTAssertEqual(first, second, accuracy: 1, "The same bar width must mean the same amount at \(width) pt")
         }
     }
 

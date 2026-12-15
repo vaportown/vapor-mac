@@ -34,8 +34,14 @@ private struct NotificationFormContent: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let record = display.record {
                     Text(record.title).font(VaporFont.bold(18)).accessibilityAddTraits(.isHeader)
-                    if let body = record.body, !body.isEmpty { Text(body) }
-                    if let detail = record.detail, !detail.isEmpty { Text(detail).foregroundStyle(VaporTheme.secondaryInk) }
+                    // Format the question. Keep terminal actions and submitted values exact.
+                    let narrative = record.request?.answer_path == "mailbox" && record.request?.answer != nil
+                    if let body = record.body, !body.isEmpty {
+                        if narrative { VaporMarkdown(body) } else { Text(verbatim: body) }
+                    }
+                    if let detail = record.detail, !detail.isEmpty {
+                        if narrative { VaporMarkdown(detail) } else { Text(verbatim: detail).foregroundStyle(VaporTheme.secondaryInk) }
+                    }
                     if let resolution = record.resolution {
                         Text(resolution.reason == "answered" ? "Answered" : resolution.reason.capitalized)
                             .font(VaporFont.bold(14)).accessibilityIdentifier("notification-form-disposition")

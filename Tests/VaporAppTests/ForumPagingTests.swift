@@ -40,9 +40,9 @@ private final class ThreadTransport: URLProtocol, @unchecked Sendable {
 
 @MainActor
 final class ForumPagingTests: XCTestCase {
-    private func reader(posts: [[String: Any]], client: VaporClient? = nil) throws -> NSWindow {
+    private func reader(posts: [[String: Any]], client: VaporClient? = nil, questions: [[String: Any]] = []) throws -> NSWindow {
         let data = try JSONSerialization.data(withJSONObject: [
-            "tasks": [], "questions": [], "decisions": [], "posts": posts,
+            "tasks": [], "questions": questions, "decisions": [], "posts": posts,
             "threads": [["id": "t", "project": "demo", "title": "Build report", "status": "open",
                          "created_by": "Agent", "created_at_secs": 1, "updated_at_secs": 30]]
         ])
@@ -76,6 +76,24 @@ final class ForumPagingTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         } while Date() < deadline
         return try XCTUnwrap(find(id, in: view), id)
+    }
+
+    // spec[verify field.forum.discussions] spec[verify markdown.rich.shared]
+    func testThreadOpensOnItsPostsAndKeepsProjectQuestionsSeparate() throws {
+        let window = try reader(posts: [
+            ["id": "p", "thread_id": "t", "project": "demo", "author": "On the build",
+             "created_at_secs": 1, "body": "Upload **done**."]
+        ], questions: [
+            ["id": "q", "project": "demo", "audience": "owner", "author": "Agent",
+             "question": "Check **release**?", "answer": "Check the `log`.", "created_at_secs": 1, "updated_at_secs": 2]
+        ])
+        defer { window.close() }
+        let view = try XCTUnwrap(window.contentView)
+        _ = try waitFor("On the build", in: view)
+        XCTAssertNil(find("Question · demo", in: view))
+        XCTAssertTrue(try waitFor("vapor.forum.projectContext", in: view).accessibilityPerformPress?() == true)
+        _ = try waitFor("Check release?", in: view)
+        _ = try waitFor("Check the log.", in: view)
     }
 
     // spec[verify forum.view.documents]

@@ -7,11 +7,15 @@ import FoundationNetworking
 #endif
 
 extension ForumSnapshot {
-    /// Keep a saved post whole so selections and embedded panels refer to its original bytes.
-    public func postPages(for thread: ForumThread) -> [[ForumPost]] {
-        let posts = posts.filter {
+    func posts(in thread: ForumThread, from candidates: [ForumPost]? = nil) -> [ForumPost] {
+        (candidates ?? posts).filter {
             $0.threadId.utf8.elementsEqual(thread.id.utf8) && $0.project.utf8.elementsEqual(thread.project.utf8)
         }.sorted { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    }
+
+    /// Keep a saved post whole so selections and embedded panels refer to its original bytes.
+    public func postPages(for thread: ForumThread) -> [[ForumPost]] {
+        let posts = posts(in: thread)
         var pages: [[ForumPost]] = []
         var size = 0
         for post in posts {

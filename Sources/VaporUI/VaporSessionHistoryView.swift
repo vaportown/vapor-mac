@@ -59,11 +59,19 @@ public struct VaporSessionHistoryView: View {
                         let title = displayed.displayTitle
                         Text(verbatim: title).font(VaporFont.bold(16)).textSelection(.enabled)
                         if let state = displayed.state { Text(state.displayLabel).font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted) }
-                        if browser.page?.previewIds.contains(where: { SessionIdentity.same($0, displayed.id) }) == true { Text("Large record · abbreviated preview").font(VaporFont.regular(11)) }
+                        let abbreviated = browser.page?.previewIds.contains(where: { SessionIdentity.same($0, displayed.id) }) == true
+                        if abbreviated { Text("Large record · abbreviated preview").font(VaporFont.regular(11)) }
                         if !displayed.prompt.isEmpty, !displayed.prompt.utf8.elementsEqual(title.utf8) {
-                            Text(verbatim: displayed.prompt).font(VaporFont.reading(14)).textSelection(.enabled)
+                            if abbreviated {
+                                Text(verbatim: displayed.prompt).font(VaporFont.reading(14)).textSelection(.enabled)
+                            } else {
+                                VaporMarkdown(displayed.prompt)
+                            }
                         }
-                        if let headline = displayed.headline, !headline.isEmpty { Text(headline).font(VaporFont.regular(12)) }
+                        if let headline = displayed.headline, !headline.isEmpty {
+                            if abbreviated { Text(verbatim: headline).font(VaporFont.regular(12)) }
+                            else { VaporMarkdown(headline, size: 12) }
+                        }
                     }.frame(maxWidth: .infinity, alignment: .leading).vaporPageMargin()
                 }
             } else {

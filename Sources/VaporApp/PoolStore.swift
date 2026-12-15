@@ -462,7 +462,10 @@ final class PoolStore {
     var isLoadingPlugins = false
 
     // MARK: - `@vapor/forum` Workspace & Hold-to-Speak Live Dictation State
+    // Leaving the page keeps replies in memory only for this Forum connection.
+    private(set) var forumDrafts = ForumDrafts()
     var forumSnapshot = ForumSnapshot()
+    var forumStarts: [String: ForumStart] = [:]
     var selectedForumThreadId: String?
     var forumFilter = ""
     private enum DictationPermission: Equatable {
@@ -3981,6 +3984,8 @@ final class PoolStore {
         forumActionVisit &+= 1
         if editor == nil {
             forumVisit &+= 1
+            forumDrafts = ForumDrafts()
+            forumStarts.removeAll()
             selectedForumThreadId = nil
             forumFilter = ""
             forumWrite = nil

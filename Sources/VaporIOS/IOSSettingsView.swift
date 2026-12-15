@@ -24,6 +24,9 @@ struct IOSSettingsView: View {
                         IOSActionRow(title: "Connected Macs", chevron: true) { store.navigate(.tab(.hosts)) }
                             .accessibilityIdentifier("ios.settings.macs")
                         IOSRowDivider()
+                        IOSActionRow(title: "Apps on this device", chevron: true) { store.navigate(.tab(.apps)) }
+                            .accessibilityIdentifier("ios.settings.apps")
+                        IOSRowDivider()
                         IOSActionRow(title: "Open reviewed Sessions view", chevron: true) {
                             guard !store.isPreview else { return }
                             if IOSPlaceMonitor.shared.rules.isEmpty { openReviewedSessions() }

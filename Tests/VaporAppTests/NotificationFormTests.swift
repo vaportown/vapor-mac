@@ -11,11 +11,12 @@ import XCTest
 private let requestID = "ntf_fixture1"
 private struct FormFixture {
     static func record(id: String = requestID, generation: Int = 0, resolved: String? = nil,
-                       surface: [String] = [], path: String = "mailbox") throws -> NotificationFormRecord {
+                       surface: [String] = [], path: String = "mailbox", body: String? = nil) throws -> NotificationFormRecord {
         var json: [String: Any] = ["id": id, "title": "Select a synthetic target", "state": resolved == nil ? "open" : "resolved",
             "updated": "2026-12-11T00:00:0\(generation).000Z", "session_id": "existing-session", "mission_id": "fixture-mission",
             "request": ["answer_path": path, "actions": [["id": "choose", "label": "Choose target", "surfaces": surface]],
                         "answer": ["kind": "choice", "options": ["Storage", "Renderer"]]]]
+        json["body"] = body
         if let resolved { json["resolution"] = ["reason": "answered", "action": "choose", "value": resolved] }
         return try JSONDecoder().decode(NotificationFormRecord.self, from: JSONSerialization.data(withJSONObject: json))
     }
@@ -124,7 +125,10 @@ final class NotificationFormTests: XCTestCase {
             var seen = Set<ObjectIdentifier>()
             func visit(_ item: NSObject) -> NSObject? {
                 guard seen.count < 512, seen.insert(ObjectIdentifier(item)).inserted else { return nil }
-                if (item as AnyObject).accessibilityIdentifier?() == identifier { return item }
+                if (item as AnyObject).accessibilityIdentifier?() == identifier ||
+                    (item as AnyObject).accessibilityLabel?() == identifier { return item }
+                if item.responds(to: NSSelectorFromString("accessibilityValue")),
+                   item.value(forKey: "accessibilityValue") as? String == identifier { return item }
                 for name in ["accessibilityChildrenInNavigationOrder", "accessibilityChildren"] {
                     let selector = NSSelectorFromString(name)
                     guard item.responds(to: selector), let children = item.perform(selector)?.takeUnretainedValue() as? NSArray else { continue }
@@ -141,6 +145,30 @@ final class NotificationFormTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(20))
         }
         return try XCTUnwrap(find(identifier), identifier)
+    }
+
+    // spec[verify markdown.rich.shared]
+    func testSessionDetailFormatsAQuestionButKeepsThePermissionLiteral() async throws {
+        let message = "Review **one** target."
+        for kind in [AttentionKind.permission, .question] {
+            let task = TaskRecord(id: "task", prompt: "Check a file", title: "Review", provider: .codex, cwd: "/test", project: "reader",
+                                  rexSession: "", rexWindow: "", rexBlock: "", accountId: "fixture", sessionId: "s",
+                                  state: .waiting, headline: "Waiting", createdAtSecs: 1, updatedAtSecs: 2,
+                                  attention: TaskAttention(kind: kind, message: message, sinceSecs: 2))
+            let store = SnapshotRenderer.makeStore(nowSecs: 1_000, page: .pool, tasks: [task])
+            let view = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+                model.compactLayout = true
+                model.select(task.hostIdentity, store: store, pushCompactDetail: true)
+            }
+            let rect = NSRect(x: 0, y: 0, width: 400, height: 640)
+            let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+            let hosting = NSHostingView(rootView: view.environment(\.accessibilityEnabled, true))
+            hosting.sizingOptions = []
+            window.contentView = hosting
+            hosting.frame = rect
+            defer { window.contentView = nil }
+            _ = try await control(kind == .question ? "Review one target." : message, in: hosting)
+        }
     }
 
     func testMountedListOpensOlderHostPageWithItsStableCursor() async throws {
@@ -166,7 +194,7 @@ final class NotificationFormTests: XCTestCase {
     }
 
     func testMountedMacFormReviewsExactMissionThenConfirmsOneAnswer() async throws {
-        let fixture = try FormFixtureHost(FormFixture.record())
+        let fixture = try FormFixtureHost(FormFixture.record(body: "Review **one** target."))
         let root = NotificationFormView(access: fixture.access(), notificationID: requestID)
             .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
         let rect = NSRect(x: 0, y: 0, width: 395, height: 570)
@@ -175,6 +203,7 @@ final class NotificationFormTests: XCTestCase {
         window.contentView = hosting
         hosting.frame = rect
         defer { window.contentView = nil }
+        _ = try await control("Review one target.", in: hosting)
         for id in ["notification-form-option-0", "notification-form-choose"] {
             let control = try await control(id, in: hosting)
             XCTAssertTrue((control as AnyObject).accessibilityPerformPress?() == true)

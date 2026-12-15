@@ -19,7 +19,12 @@ final class IOSPoolStore {
         let hosts: [HostSummary]
         let confirmedAt: UInt64
     }
-    private(set) var forumSelection = CompanionForumSelection()
+    var forumDrafts = ForumDrafts()
+    private(set) var forumSelection = CompanionForumSelection() {
+        didSet {
+            if oldValue.visit != forumSelection.visit { forumDrafts = ForumDrafts() }
+        }
+    }
     private(set) var accountVisit = UUID()
     var state = PoolState() {
         didSet {
