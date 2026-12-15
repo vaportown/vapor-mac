@@ -36,15 +36,34 @@ public struct NotificationFormAccess: Sendable {
     /// A terminal attention label alone never grants an answer.
     public func question(_ item: NotificationFormList.Item, taskID: String,
                          isCurrent: @escaping @Sendable () async -> Bool) -> Self? {
+        scoped(item, taskID: taskID, includeApproval: false, isCurrent: isCurrent)
+    }
+
+    /// Only the local Requests reader can open a declared one-time approval.
+    /// The session detail checks the live task again before sending an answer.
+    // spec[impl notification.needs-you.declared] spec[impl notification.answer.seen-version]
+    public func sessionRequest(_ item: NotificationFormList.Item, taskID: String,
+                               isCurrent: @escaping @Sendable () async -> Bool) -> Self? {
+        scoped(item, taskID: taskID, includeApproval: true, isCurrent: isCurrent)
+    }
+
+    private func scoped(_ item: NotificationFormList.Item, taskID: String, includeApproval: Bool,
+                        isCurrent: @escaping @Sendable () async -> Bool) -> Self? {
         guard surface == "mac", list != nil, NotificationFormRecord.validID(item.id),
               item.session_id?.utf8.elementsEqual(taskID.utf8) == true else { return nil }
         let base = self
         @Sendable func verify(_ record: NotificationFormRecord) throws -> NotificationFormRecord {
-            guard record.id == item.id, record.session_id?.utf8.elementsEqual(taskID.utf8) == true,
-                  record.resolution != nil || (record.updated == item.updated && record.actions(for: base.surface)
-                    .allSatisfy({ ["reply", "choose", "choose_many", "dismiss"].contains($0.id) })) else {
+            guard record.id == item.id, record.session_id?.utf8.elementsEqual(taskID.utf8) == true else {
                 throw CocoaError(.fileReadCorruptFile)
             }
+            if record.resolution != nil { return record }
+            let actions = record.actions(for: base.surface)
+            let approval = record.request?.answer?.kind == "approval"
+            let allowed = approval ? ["allow_once", "reject_once", "approve", "decline", "dismiss"]
+                                   : ["reply", "choose", "choose_many", "dismiss"]
+            guard record.updated == item.updated, !actions.isEmpty,
+                  !approval || includeApproval, actions.allSatisfy({ allowed.contains($0.id) }),
+                  Set(actions.map(\.id)).count == actions.count else { throw CocoaError(.fileReadCorruptFile) }
             return record
         }
         @Sendable func current(_ id: String) async throws -> NotificationFormRecord {
@@ -56,7 +75,7 @@ public struct NotificationFormAccess: Sendable {
         return Self(host: host, mountID: mountID, surface: surface, receiptKey: receiptKey,
                     show: current, answer: { id, submission in
             let fresh = try await current(id)
-            guard fresh.updated == submission.seen_updated,
+            guard fresh.updated == submission.seen_updated, submission.matchesApproval(fresh),
                   fresh.actions(for: base.surface).contains(where: { $0.id == submission.action }),
                   !Task.isCancelled, await isCurrent() else { throw CocoaError(.fileReadCorruptFile) }
             return try verify(await base.answer(id, submission))
@@ -202,6 +221,7 @@ public struct NotificationFormSubmission: Encodable, Sendable {
     // These local bindings prevent a reviewed answer moving between requests or
     // connections. The host receives the record ID in the route, not the body.
     private let identity: [Data]
+    private let reviewedApproval: [Data?]?
     private enum CodingKeys: String, CodingKey { case host_id, request_id, seen_updated, action, value, text }
     public let host_id: String
     public let request_id: String
@@ -212,6 +232,19 @@ public struct NotificationFormSubmission: Encodable, Sendable {
 
     public func matches(_ id: String, access: NotificationFormAccess) -> Bool {
         identity == access.identity(for: id)
+    }
+
+    // Keep the command and the decision byte-exact, even if an invalid host
+    // response reuses a revision. These fields never enter the answer payload.
+    private static func approval(_ record: NotificationFormRecord, action: String) -> [Data?]? {
+        guard record.request?.answer?.kind == "approval" else { return nil }
+        let label = record.request?.actions.first { $0.id == action }?.label
+        return [record.mission_id, record.title, record.body, record.detail, label, record.request?.expires]
+            .map { $0.map { Data($0.utf8) } }
+    }
+
+    fileprivate func matchesApproval(_ record: NotificationFormRecord) -> Bool {
+        reviewedApproval == Self.approval(record, action: action)
     }
 
     public init?(record: NotificationFormRecord, access: NotificationFormAccess, action: String,
@@ -230,6 +263,7 @@ public struct NotificationFormSubmission: Encodable, Sendable {
         default: return nil
         }
         identity = access.identity(for: record.id)
+        reviewedApproval = Self.approval(record, action: action)
         host_id = access.host
         let key = access.requestID(record: record, action: action, value: value, text: text)
         guard key.utf8.count == 32, key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
