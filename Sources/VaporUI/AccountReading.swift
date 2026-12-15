@@ -78,8 +78,8 @@ public struct AccountReading {
             add(usage.fiveHour)
             add(usage.weekly)
         }
-        for group in usage.groups {
-            let name = group.name == "3p" ? "Claude" : group.name.capitalized
+        for group in AccountPresentation.orderedGroups(for: usage, provider: account.provider) {
+            let name = AccountPresentation.groupDisplayName(for: group)
             add(group.fiveHour, group: name)
             add(group.weekly, group: name)
         }
@@ -95,7 +95,7 @@ public struct AccountReading {
         case .held: return "Paused"
         case .signedOut: return account.isPreviousLogin ? "Previous login" : "Signed out"
         case .unknown: return "Unverified"
-        case .limited:
+        case .limited(_, let reason):
             if let reason = AccountAvailability.managedReason(for: account) {
                 switch reason {
                 case "busy": return "In use"
@@ -107,6 +107,8 @@ public struct AccountReading {
                 default: return "Unavailable"
                 }
             }
+            if reason == "Local login unavailable" { return "Signed out" }
+            if reason == "Claude sign-in unverified" { return "Unverified" }
             if exhausted { return "Limit reached" }
             let badge = AccountPresentation.readinessBadge(for: account, usedUp: false, hasUsage: true, now: now)
             return badge.text.map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? "Limited"
