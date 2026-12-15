@@ -2,6 +2,15 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.44
+
+- The sidebar counts logins that can start work on the selected Mac. Open Logins to see remaining usage and reset times. Offline Macs show their last reading.
+- Cancel dictation with Escape while macOS checks the microphone. A cancelled start leaves the microphone closed.
+- Find Missions and session history in Workspace. Find local Apps, Vapor Browser, and extensions under Tools in Settings. The menu bar shows open browser tabs when you have them.
+- Hover over a session and choose the three dots for Open in Rex, Stop, or Close in Rex. The same menu opens on right-click.
+- See the menu bar shortcut in the empty prompt. Open Requests beside Open App to review a question.
+- Scroll the session grid without recalculating every card position on each move.
+
 ## 0.14.43
 
 - Open General settings or Welcome while macOS checks microphone access or login items. Each permission updates as its answer arrives.

@@ -1,1 +1,0 @@
-- Open Logins for usage and reset times. The sidebar counts only harnesses that can take work on the selected Mac.
