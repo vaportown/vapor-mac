@@ -1,4 +1,0 @@
-- On Mac, open a session from the grid or menu bar to answer a Vapor question. With a local host that supports replies, send a line to the empty prompt or queue it for the next one. Check delivery after a restart and cancel a message before the agent picks it up.
-- On iPhone and iPad, follow tool activity and see when a session needs an answer. When a Mac disconnects, its saved sessions move to Updates paused and leave the alert count.
-- On Mac, closing the window and menu stops requests for extra session controls. Reopening either one refreshes its controls.
-- Open a session beside the grid to see the same project names in both panes. Archiving another project keeps hidden names out of the calculation.

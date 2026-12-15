@@ -1,2 +1,0 @@
-- In Logins, choose Find on this Mac to find Claude Code, Codex, and Antigravity logins on your Mac, or Add login to sign in. The menu scrolls to show the sign-in controls.
-- A previous Codex login can show running sessions without counting toward the logins available for new work.

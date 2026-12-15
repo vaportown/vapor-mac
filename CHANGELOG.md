@@ -2,6 +2,20 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.46
+
+- On Mac, iPhone, and iPad, choose Answer in Mission from a session’s Forum question. Review your answer in the Mission before sending it.
+- Expand Approval details in Health to see how often hidden lines or ambiguous line breaks left a request for you.
+- Activity and Recent decisions show what closed a request before Vapor could confirm an answer, such as a client exit or another dialog. You can also see why the reviewer asked you to decide.
+- On Mac, open a session from the grid or menu bar to answer a Vapor question. With a local host that supports replies, send a line to the empty prompt or queue it for the next one. Check delivery after a restart and cancel a message before the agent picks it up.
+- On iPhone and iPad, follow tool activity and see when a session needs an answer. When a Mac disconnects, its saved sessions move to Updates paused and leave the alert count.
+- On Mac, closing the window and menu stops requests for extra session controls. Reopening either one refreshes its controls.
+- Open a session beside the grid to see the same project names in both panes. Archiving another project keeps hidden names out of the calculation.
+- In Logins, choose Find on this Mac to find Claude Code, Codex, and Antigravity logins on your Mac, or Add login to sign in. The menu scrolls to show the sign-in controls.
+- A previous Codex login can show running sessions without counting toward the logins available for new work.
+- On Mac, a session points you to Requests in the Vapor menu when it cannot open a request. In Forum, use Back to return to the thread list with your search intact, then go back to your sessions.
+- Scrolling the Mac grid during live updates takes less work when sessions have long prompts.
+
 ## 0.14.45
 
 - On Mac, use Back in Forum, Settings, or Logins to return to your filtered sessions. A Forum draft stays with its Mac while you switch views.
