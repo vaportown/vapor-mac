@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: FSL-1.1-MIT
 
 import importlib.util
+import os
 from pathlib import Path
 import plistlib
 import tarfile
@@ -77,6 +78,40 @@ class MusicSigningTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "rejected"):
                 music.notarize("archive", self.root / music.APP, "key", "fixture")
             self.assertEqual(submit.call_count, 1)
+
+    def test_codesign_searches_the_imported_identity_and_restores_the_list_on_failure(self):
+        keychain = self.root / "signing.keychain-db"
+        original = ("/tmp/first chain", "/tmp/second")
+        fingerprint = "A" * 40
+        commands = []
+
+        def capture(*args, **kwargs):
+            commands.append(args)
+            if args == ("security", "list-keychains", "-d", "user"):
+                return "".join(f'    "{name}"\n' for name in original)
+            if args[:2] == ("security", "find-identity"):
+                return f'1) {fingerprint} "Developer ID Application: Fixture ({music.TEAM})"'
+            if args[0] == "codesign":
+                raise InterruptedError
+
+        fixture = {
+            "APPLE_TEAM_ID": music.TEAM, "APPLE_DEVELOPER_ID_P12_BASE64": "",
+            "APPLE_DEVELOPER_ID_P12_PASSWORD": "", "APPLE_NOTARY_KEY_ID": "", "APPLE_NOTARY_KEY_P8": "",
+        }
+        with patch.dict(os.environ, fixture, clear=True), patch.object(music, "run", side_effect=capture), \
+                patch.object(music.secrets, "token_urlsafe", return_value="fixture"):
+            with self.assertRaises(InterruptedError):
+                music.sign_release(self.root / music.APP, self.root)
+        search = ("security", "list-keychains", "-d", "user")
+        self.assertEqual(commands[0], search)
+        self.assertIn((*search, "-s", keychain, *original), commands[:-3])
+        imported = next(args for args in commands if args[:2] == ("security", "import"))
+        self.assertNotIn("-A", imported)
+        self.assertEqual(imported[imported.index("-T") + 1], "/usr/bin/codesign")
+        signing = commands[-3]
+        self.assertNotIn("--keychain", signing)
+        self.assertEqual(signing[signing.index("--sign") + 1], fingerprint)
+        self.assertEqual(commands[-2:], [(*search, "-s", *original), ("security", "delete-keychain", keychain)])
 
 
 if __name__ == "__main__":
