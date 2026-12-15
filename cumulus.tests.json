@@ -531,6 +531,47 @@
       "after": "The filter includes edits to the text alone.",
       "expect": ["review.scope"]
     },
+    "shortcut.default": {
+      "path": "Sources/VaporMacCore/PanelShortcut.swift",
+      "before": "public static let `default` = PanelShortcutSetting.off",
+      "after": "public static let `default` = PanelShortcutSetting.suggested",
+      "expect": ["dispatch.diagram", "panel.controls"],
+      "expectBroken": ["dispatch.diagram", "panel.controls"]
+    },
+    "shortcut.suggestion": {
+      "path": "Sources/VaporMacCore/PanelShortcut.swift",
+      "before": "ShortcutBinding(keyCode: ShortcutKeys.space, modifiers: [.option])",
+      "after": "ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: [.command, .shift])",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": ["dispatch.diagram"]
+    },
+    "shortcut.welcome": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/onboarding-first-run/steps/10/expect",
+      "value": "The page explains how to open the menu and send a first prompt. A shortcut is required.",
+      "expect": ["dispatch.diagram"]
+    },
+    "shortcut.saved": {
+      "path": "Sources/VaporApp/PanelShortcutController.swift",
+      "before": "defaults.set(state.setting.encoded(), forKey: PanelShortcutSetting.defaultsKey)",
+      "after": "defaults.removeObject(forKey: PanelShortcutSetting.defaultsKey)",
+      "expect": ["dispatch.diagram"],
+      "expectBroken": []
+    },
+    "shortcut.unavailable": {
+      "path": "Sources/VaporMacCore/PanelShortcut.swift",
+      "before": "if failure != nil, active == nil { return nil }",
+      "after": "if active == nil { return nil }",
+      "expect": ["panel.controls"],
+      "expectBroken": []
+    },
+    "shortcut.label-control": {
+      "path": "Sources/VaporMacCore/PanelShortcut.swift",
+      "before": "The binding's spoken name, Command first.",
+      "after": "The spoken shortcut starts with Command.",
+      "expect": []
+    },
     "shortcut.permission": {
       "kind": "document",
       "path": "README.md",
@@ -548,15 +589,15 @@
     "shortcut.native": {
       "kind": "document",
       "path": "README.md",
-      "before": "`⌘⇧V` global shortcut works",
-      "after": "`⌘⇧X` global shortcut works",
+      "before": "Your global shortcut works",
+      "after": "The required global shortcut works",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.headline": {
       "kind": "document",
       "path": "README.md",
-      "before": "<code>⌘⇧V</code>",
-      "after": "<code>⌘⇧E</code>",
+      "before": "sessions from the menu bar,",
+      "after": "sessions with Command-Shift-V,",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.rank": {
@@ -590,8 +631,8 @@
     "shortcut.global": {
       "kind": "document",
       "path": "README.md",
-      "before": "`⌘⇧V` global shortcut** opens",
-      "after": "`⌘⇧H` global shortcut** opens",
+      "before": "choose **Use ⌥Space**",
+      "after": "choose **Use ⌘⇧H**",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.remote": {
@@ -618,8 +659,8 @@
     "mac.faq-shortcut": {
       "kind": "document",
       "path": "README.md",
-      "before": "Press `⌘⇧V` from any macOS app",
-      "after": "Press `⌘⇧X` from any macOS app",
+      "before": "Click Vapor in the menu bar to open the panel.",
+      "after": "Press Command-Shift-V to open the panel.",
       "expect": ["dispatch.diagram"]
     },
     "mac.login-choice": {
@@ -2453,11 +2494,25 @@
       "expect": ["panel.controls"],
       "expectBroken": []
     },
+    "docs.panel.typed": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/steps/5/expect",
+      "value": "All three lines fit above the controls. The shortcut covers the prompt.",
+      "expect": ["panel.controls"]
+    },
+    "docs.panel.compose": {
+      "kind": "document",
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/compose-a-prompt/steps/0/expect",
+      "value": "All three lines fit above the controls. The shortcut covers the prompt.",
+      "expect": ["panel.controls"]
+    },
     "docs.panel.waiting": {
       "kind": "document",
       "path": "vlint.journeys.json",
       "pointer": "/journeys/home-harnesses-and-sessions/steps/4/expect",
-      "value": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt shows the active shortcut when it fits. The default is Command-Shift-X. Typing hides the shortcut.",
+      "value": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt offers Set shortcut even after you turn the shortcut off. It shows the active shortcut when it fits. Typing hides both.",
       "expect": ["panel.controls"]
     },
     "panel.offline.image": {

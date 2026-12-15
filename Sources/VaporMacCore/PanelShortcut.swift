@@ -23,8 +23,7 @@ public struct ShortcutModifiers: OptionSet, Hashable, Sendable, Codable {
 }
 
 /// One key plus modifiers. Carbon identifies the shortcut by `keyCode` and `modifiers`
-/// alone; `key` is only the label shown on the keycap. The app derives it from the
-/// keyboard layout, so the same physical key can carry different labels over time.
+/// alone. The keycap and app shortcut warnings use the keyboard layout’s label.
 public struct ShortcutBinding: Hashable, Sendable, Codable {
     /// A Carbon virtual key code (`kVK_*`).
     public var keyCode: UInt32
@@ -67,8 +66,13 @@ public struct ShortcutBinding: Hashable, Sendable, Codable {
         ShortcutBinding(keyCode: keyCode, modifiers: modifiers, key: label)
     }
 
-    /// Command-Shift-V.
-    public static let `default` = ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: [.command, .shift], key: "V")
+    // spec[impl onboarding.shortcut.suggestion]
+    public static let suggested = ShortcutBinding(keyCode: ShortcutKeys.space, modifiers: [.option])
+
+    /// The original Command-Shift-V binding, retained for callers that request it explicitly.
+    /// The panel starts with no binding unless the person saved one.
+    @available(*, deprecated, message: "Use PanelShortcutSetting.default at startup or ShortcutBinding.suggested for an opt-in choice.")
+    public static let `default` = ShortcutBinding(keyCode: ShortcutKeys.v, modifiers: [.command, .shift])
 
     /// The binding's symbols, Command first. `KeyChord` writes them.
     public var displayString: String { chord.symbols }
@@ -77,12 +81,14 @@ public struct ShortcutBinding: Hashable, Sendable, Codable {
     public var spokenName: String { chord.spoken }
 }
 
-/// The stored setting: a binding, or the person turned the shortcut off.
+/// The shortcut can be off or bound to a key combination.
 public enum PanelShortcutSetting: Hashable, Sendable {
     case binding(ShortcutBinding)
     case off
 
-    public static let `default` = PanelShortcutSetting.binding(.default)
+    // spec[impl onboarding.shortcut.default+2] spec[impl onboarding.shortcut.launcher]
+    public static let `default` = PanelShortcutSetting.off
+    public static let suggested = PanelShortcutSetting.binding(.suggested)
 
     /// The user defaults key. The version suffix lets a later encoding move to a new key
     /// without misreading this one.
@@ -124,7 +130,7 @@ public enum PanelShortcutSetting: Hashable, Sendable {
     }
 
     /// The stored setting, or `nil` when nothing usable is stored: the caller then uses
-    /// the default. A stored binding with no Command, Control, or Option, a modifier key
+    /// the menu bar alone. A stored binding with no Command, Control, or Option, a modifier key
     /// as its key, or a key code above 0x7F is unusable. The label is the US-layout one;
     /// the app relabels it for the current layout.
     public static func decode(_ data: Data?) -> PanelShortcutSetting? {
@@ -204,7 +210,7 @@ public enum ShortcutRecorder {
         case cancel
         /// Refuse the press and say why.
         case rejected(Rejection)
-        /// Ask before using it: macOS or most apps already use it.
+        /// Ask before taking a shortcut used by macOS or another app.
         case confirmReserved(ShortcutBinding, ReservedShortcut)
         /// Use it.
         case accept(ShortcutBinding)
@@ -244,7 +250,7 @@ public enum ShortcutRecorder {
     }
 }
 
-/// A shortcut that macOS or nearly every app already uses. The recorder asks before
+/// A shortcut that macOS or other apps use. The recorder asks before
 /// taking one, because a global shortcut takes the keys away from every other app.
 public struct ReservedShortcut: Hashable, Sendable {
     public enum Owner: Hashable, Sendable {
@@ -265,14 +271,22 @@ public struct ReservedShortcut: Hashable, Sendable {
         case .macOS:
             return "macOS uses \(binding.displayString) for \(purpose). Use it for Vapor anyway?"
         case .apps:
-            return "Most apps use \(binding.displayString) for \(purpose), and Vapor would take it from all of them. Use it for Vapor anyway?"
+            return "Other apps use \(binding.displayString) for \(purpose). Use it for Vapor instead?"
         case .vapor:
             return "Vapor uses \(binding.displayString) for \(purpose). As the panel shortcut it would open the panel instead, in every app. Use it anyway?"
         }
     }
 
     public static func match(_ binding: ShortcutBinding) -> ReservedShortcut? {
-        all.first { $0.keyCode == binding.keyCode && $0.modifiers == binding.modifiers }
+        all.first { reserved in
+            guard reserved.modifiers == binding.modifiers else { return false }
+            // App commands follow the recorded letter. ShortcutBinding supplies the
+            // US label when the layout has none. System shortcuts keep their key codes.
+            if reserved.owner == .apps {
+                return binding.key == ShortcutKeys.label(for: reserved.keyCode)
+            }
+            return reserved.keyCode == binding.keyCode
+        }
     }
 
     private static func entry(_ keyCode: UInt32, _ modifiers: ShortcutModifiers, _ owner: Owner, _ purpose: String) -> ReservedShortcut {
@@ -302,7 +316,9 @@ public struct ReservedShortcut: Hashable, Sendable {
         entry(0x04, [.command], .apps, "Hide"),
         entry(0x2E, [.command], .apps, "Minimize"),
         entry(0x08, [.command], .apps, "Copy"),
-        entry(0x09, [.command], .apps, "Paste"),
+        entry(ShortcutKeys.v, [.command], .apps, "Paste"),
+        entry(ShortcutKeys.v, [.command, .shift], .apps, "Paste without formatting"),
+        entry(ShortcutKeys.v, [.command, .option, .shift], .apps, "Paste and Match Style"),
         entry(0x07, [.command], .apps, "Cut"),
         entry(0x06, [.command], .apps, "Undo"),
         entry(0x06, [.command, .shift], .apps, "Redo"),
@@ -391,6 +407,13 @@ public struct PanelShortcutState: Hashable, Sendable {
     /// The binding interface copy names: the working one, else the stored one.
     public var shownBinding: ShortcutBinding? { active ?? setting.binding }
 
+    /// Onboarding and the prompt only teach keys that can open the panel.
+    public var openingChord: KeyChord? {
+        if failure != nil, active == nil { return nil }
+        return shownBinding?.chord
+    }
+
+    // spec[impl onboarding.shortcut.failure+3]
     /// Apply a setting. `replace` registers a binding in place of the active one and must
     /// leave the active one registered when it fails; `clear` unregisters everything.
     ///

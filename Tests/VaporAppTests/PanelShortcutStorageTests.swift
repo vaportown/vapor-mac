@@ -4,6 +4,7 @@
 import AppKit
 import Carbon
 import Foundation
+import SwiftUI
 import XCTest
 import VaporMacCore
 @testable import VaporApp
@@ -36,11 +37,49 @@ final class PanelShortcutStorageTests: XCTestCase {
         XCTAssertFalse(ShortcutKeys.isModifierKey(UInt32(kVK_F17)))
     }
 
-    func testAFreshInstallUsesCommandShiftV() {
+    // spec[verify onboarding.shortcut.default+2] spec[verify onboarding.shortcut.launcher]
+    func testUnconfiguredAndUnreadablePreferencesLeaveAllKeysFree() {
+        let defaults = makeDefaults()
+        for data: Data? in [nil, Data("invalid".utf8)] {
+            defaults.set(data, forKey: PanelShortcutSetting.defaultsKey)
+            let controller = PanelShortcutController(defaults: defaults)
+            XCTAssertEqual(controller.state.setting, .off)
+            XCTAssertFalse(controller.hasSavedChoice)
+            XCTAssertNil(controller.state.openingChord)
+            XCTAssertEqual(defaults.data(forKey: PanelShortcutSetting.defaultsKey), data)
+        }
+    }
+
+    func testTurningOffAnUnconfiguredShortcutPersistsMenuOnly() {
         let defaults = makeDefaults()
         let controller = PanelShortcutController(defaults: defaults)
-        // Same keys as Command-Shift-V; the label follows this Mac's keyboard layout.
-        XCTAssertTrue(controller.shownBinding?.sameKeys(as: .default) == true)
+        controller.set(.off)
+        XCTAssertTrue(PanelShortcutController(defaults: defaults).hasSavedChoice)
+        XCTAssertEqual(defaults.data(forKey: PanelShortcutSetting.defaultsKey), PanelShortcutSetting.off.encoded())
+        XCTAssertEqual(PanelShortcutController(defaults: defaults).state.setting, .off)
+    }
+
+    // spec[verify onboarding.shortcut.suggestion]
+    func testOptionSpaceRequiresAChoiceAndSurvivesRelaunch() {
+        let defaults = makeDefaults()
+        let controller = PanelShortcutController(defaults: defaults)
+        let binding = ShortcutBinding(keyCode: UInt32(kVK_Space), modifiers: [.option])
+        XCTAssertNil(controller.state.openingChord)
+        controller.set(.suggested)
+        XCTAssertEqual(PanelShortcutController(defaults: defaults).state.openingChord, binding.chord)
+    }
+
+    func testAStoredBindingUsingThePreviousKeysRemainsAnOverrideUntilChanged() {
+        let defaults = makeDefaults()
+        let data = Data(#"{"display":"⌘⇧V","keyCode":9,"modifiers":768}"#.utf8)
+        defaults.set(data, forKey: "vapor.shortcut.openPanel.v1")
+        let controller = PanelShortcutController(defaults: defaults)
+        let previous = ShortcutBinding(keyCode: UInt32(kVK_ANSI_V), modifiers: [.command, .shift])
+        XCTAssertTrue(controller.shownBinding?.sameKeys(as: previous) == true)
+        XCTAssertEqual(defaults.data(forKey: PanelShortcutSetting.defaultsKey), data)
+        XCTAssertTrue(controller.hasSavedChoice)
+        controller.set(.suggested)
+        XCTAssertEqual(PanelShortcutController(defaults: defaults).shownBinding, .suggested)
     }
 
     func testAChosenShortcutIsStoredUnderTheVersionedKey() throws {
@@ -54,9 +93,64 @@ final class PanelShortcutStorageTests: XCTestCase {
 
         controller.set(.off)
         XCTAssertEqual(PanelShortcutController(defaults: defaults).state.setting, .off)
-        controller.restoreDefault()
-        XCTAssertTrue(PanelShortcutController(defaults: defaults).shownBinding?.sameKeys(as: .default) == true)
+        controller.set(.suggested)
+        XCTAssertTrue(PanelShortcutController(defaults: defaults).shownBinding?.sameKeys(as: .suggested) == true)
     }
+
+    #if DEBUG
+    // spec[verify onboarding.shortcut.suggestion] spec[verify onboarding.end.menu-bar]
+    func testWelcomeLetsThePersonChooseSpaceOrUseTheMenuOnly() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let defaults = makeDefaults()
+        let controller = PanelShortcutController(defaults: defaults)
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [])
+        let model = OnboardingModel()
+        model.page = .ready
+        var finished = false
+        let view = OnboardingView(store: store, model: model, permissions: PermissionCenter.shared,
+                                  onFinish: { finished = true }, shortcutController: controller)
+            .environment(\.accessibilityEnabled, true)
+        let frame = NSRect(x: 0, y: 0, width: 640, height: 520)
+        let host = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        host.frame = frame
+        func press(_ id: String) throws {
+            let button = try SnapshotRenderer.element(in: host, id: id, enabled: true)
+            XCTAssertEqual(button.accessibilityPerformPress?(), true, id)
+        }
+        XCTAssertFalse(window.isVisible)
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.settings.shortcut.record", enabled: true)
+        XCTAssertNil(controller.state.openingChord)
+        try press("vapor.settings.shortcut.suggested")
+        XCTAssertEqual(controller.state.openingChord, VaporShortcut.suggestedPanel)
+        try press("vapor.settings.shortcut.off")
+        XCTAssertNil(controller.state.openingChord)
+
+        // spec[verify onboarding.shortcut.failure+3]
+        // After an explicit Off, a refused shortcut should let the person choose
+        // the menu bar again and dismiss the error without recording other keys.
+        let held = ShortcutBinding(keyCode: UInt32(kVK_F19), modifiers: ShortcutModifiers.all)
+        let holder = GlobalHotkey(onTrigger: {})
+        defer { holder.unregister() }
+        XCTAssertNil(holder.rebind(held))
+        controller.start(onTrigger: {})
+        defer { controller.stop() }
+        controller.set(.binding(held))
+        XCTAssertEqual(controller.state.failure?.reason, .inUse)
+        XCTAssertEqual(controller.state.setting, .off)
+        try press("vapor.settings.shortcut.off")
+        XCTAssertNil(controller.state.failure)
+        XCTAssertNil(controller.state.openingChord)
+
+        try press("vapor.onboarding.continue")
+        XCTAssertTrue(finished)
+        XCTAssertEqual(PanelShortcutController(defaults: defaults).state.setting, .off)
+    }
+    #endif
 
     func testLeavingVaporEndsRecording() {
         let center = NotificationCenter()
@@ -90,14 +184,13 @@ final class PanelShortcutStorageTests: XCTestCase {
     }
 
     func testEveryChosenShortcutTakesTheLayoutLabel() {
-        // A layout where the V key types "м": Restore default shows it without a relaunch.
+        // A letter follows layout changes. Space has the same label on every layout.
         let controller = PanelShortcutController(
             defaults: makeDefaults(), notificationCenter: NotificationCenter(), label: { _ in "м" }
         )
-        XCTAssertEqual(controller.shownBinding?.key, "М")
-        controller.set(.off)
-        controller.restoreDefault()
-        XCTAssertEqual(controller.shownBinding?.key, "М")
+        XCTAssertNil(controller.shownBinding)
+        controller.set(.suggested)
+        XCTAssertEqual(controller.shownBinding?.key, "Space")
         controller.set(.binding(ShortcutBinding(keyCode: UInt32(kVK_ANSI_K), modifiers: [.option, .command], key: "K")))
         XCTAssertEqual(controller.shownBinding?.key, "М")
     }
@@ -111,7 +204,7 @@ final class PanelShortcutStorageTests: XCTestCase {
     func testKeycapsFollowTheBinding() {
         let binding = ShortcutBinding(keyCode: UInt32(kVK_ANSI_K), modifiers: [.control, .option, .command], key: "K")
         XCTAssertEqual(binding.chord.caps, [.command, .control, .option, .key("K")])
-        XCTAssertEqual(ShortcutBinding.default.chord.caps, [.command, .shift, .key("V")])
+        XCTAssertEqual(ShortcutBinding.suggested.chord.caps, [.option, .key("Space")])
     }
 
     func testAppKitModifierFlagsConvert() {

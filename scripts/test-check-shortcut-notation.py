@@ -64,7 +64,7 @@ class ShortcutNotationTests(unittest.TestCase):
         self.assertEqual(problems(VIEW, 'let url = "https://vapor.town" // ⌘O opens it\n'), [])
         self.assertEqual(problems("Tests/VaporMacCoreTests/Planted.swift", 'XCTAssertEqual(chord.symbols, "⌘⇧C")\n'), [])
         self.assertEqual(problems(notation.CATALOG, '(.command, .command, "⌘", "Command"),\n'), [])
-        self.assertEqual(problems("README.md", "Press `⌘⇧V` from any app."), [])
+        self.assertEqual(problems("README.md", "Press `⌘⇧C` to dictate."), [])
 
     def test_a_comment_marker_inside_a_string_does_not_hide_what_follows(self):
         self.assertEqual(len(problems(VIEW, 'let a = "//"; let b = "⌘K"\n')), 1)

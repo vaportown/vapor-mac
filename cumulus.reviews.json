@@ -32,8 +32,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "Compared both diagrams and their text alternative with the shortcuts and menu handlers on 0eec7e43 with the menu patch. The same patch on 90ecba9 passed the two-login draft test. Both logins for each provider kept the text and attachment and queued no send. MainWindowModel and PoolStore pass the provider. The host review at 90295b96 confirmed four panes, free space before a finished pane, and direct terminal starts without Rex.",
-    "fingerprint": "dd9e0149410d350154d6396cabf61cd1d20ee69693be966b67f595602c48b244"
+    "evidence": "On ca60691 with the recovery fix, both diagrams and their text alternative match the menu click, optional Option-Space, Command-O, Command-Return, and Sparkle feed. The offscreen welcome test chose menu-only access after a refused binding and finished onboarding. HarnessReplyTests opened the same unsent draft with attachments for two ready logins. RexSetupTests and onboarding covered missing service, Rex, and logins. RexInstaller verifies the image and app before copying or opening Finder. Vapor v0.7.35 at 90295b9 checks for room in a matching tab, then an exited pane, with four panes by default. The CLI accepts claude, codex, and agy directly.",
+    "fingerprint": "343fabb3fc71874ab8714ced1762d550fba53467bcd798805e50a4aadd037035"
   },
   "dispatch.recovery": {
     "assessment": "supported",
@@ -80,8 +80,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-15",
-    "evidence": "On aa4893e2 with the login changes, PoolView kept Open App and the prompt visible in the Home replays. Needs you came before Working, Ready, and provider logins. The stopped service offered Start Daemon and Retry. Setup offers Install in Terminal for a missing service. The window showed six sessions and two requests. All 27 panel shortcut and 12 window key tests passed.",
-    "fingerprint": "1e81f4bf4feed1e0cefc832490f782d8bcb676ca812e63aba7a0a2786d91edf4"
+    "evidence": "On aaa512a with the optional shortcut, 17-home-needs-you showed Set shortcut, Needs you, Working, Ready, Provider logins, and Open App. Typing hid Set shortcut. 07-home-offline offered Start Daemon and Retry. 10-onboarding-no-daemon offered Install in Terminal. 30-main-needs-you showed six sessions. PromptToolbarTests exercised widths from 300 to 620 points. All 30 PanelShortcutTests and 12 MainWindowKeysTests passed.",
+    "fingerprint": "bc2d6ba3299760384a81c28768b7d6a69a57833292e6267ed32a923115813aaa"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -139,14 +139,14 @@
   },
   "shortcut.notation": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 974ea71 KeyChord, ShortcutBinding.chord, and VaporKeycapGroup follow the same modifier list. All 6 KeyChordTests passed, including a recorded binding, spoken names, and the default panel shortcut. The verify-repo scan passed, as did all 8 notation tests with reversed pairs, symbols in Swift views, and comment controls.",
-    "fingerprint": "c13580f4616001aa82a77519b0f4695e18f88520a08932c00d304cb74428e92b"
+    "date": "2026-12-15",
+    "evidence": "On aaa512a with the optional shortcut, all six KeyChordTests passed. The suggested Option-Space and a recorded Command-Option-K use the same keycap order as their symbols and spoken names. The tooltip follows the same order. scripts/verify-repo.sh ran the repository scan and all eight notation tests, including reversed modifiers and a symbol outside the catalog.",
+    "fingerprint": "6b5faa0de2e7582e004519e29f6311a55b41e3e327fd499c9bd6ded2cebeb4cc"
   },
   "spec.pin": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "Cumulus 0.16.0 and the checker loaded from vapor-spec bafa013e passed for the Mac checkout based on 974ea71. The narrow Field rule matched behaviour/vapor-app.md at line 224. In a disposable copy both rejected an altered index even after its local digest was recalculated. An edit to the rule text reopened spec.pin and a date-only edit left it alone.",
-    "fingerprint": "0e4760492bb43ec635abe6c6d66da5daa64600e4afad13ccecccf210f83dbc63"
+    "date": "2026-12-15",
+    "evidence": "Cumulus 0.16.0 showed the narrow Field rule at 7122a2a3f092. Its native pin check and the CI checker at that commit accepted the matching index and rejected the parent index with a matching local digest. Only spec.pin reopened for the rule probe. The date probe affected no claims.",
+    "fingerprint": "f34a794ef3a8ac31c8f04a865a457c9f1abaa5e19d076caf5f844ea513e91b8a"
   }
 }
