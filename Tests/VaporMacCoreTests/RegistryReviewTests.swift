@@ -15,6 +15,11 @@ final class RegistryReviewTests: XCTestCase {
         "added_ml": [], "added_network": ["api.example"], "added_ui_slots": []
     ]
 
+    func testPackageChangesPointBackToReview() {
+        XCTAssertEqual(RegistryError.mismatchedPackage.errorDescription,
+                       "The package changed. Review the latest version.")
+    }
+
     func testUpgradeShowsAddedAndPreviouslyGrantedAccess() throws {
         let preview = RegistryPreview(id: "review", version: "2", publisher: "publisher", sha256: "digest",
                                       requestedPermissions: permissions, addedPermissions: added, approvalToken: "exact")

@@ -173,7 +173,11 @@ public struct SignedRegistryView: View {
                 try VaporAppCoreBridge.deviceRuntime(for: client.mode).installReviewedLocalPackage(candidate)
             } else { try await client.installApprovedPackage(candidate, hostId: hostId) }
             status = candidate.id + " " + candidate.version + " installed on " + hostName + "."
-        } catch { status = error.localizedDescription + " Review the package again before installing." }
+        } catch RegistryError.mismatchedPackage {
+            status = RegistryError.mismatchedPackage.errorDescription
+        } catch {
+            status = error.localizedDescription + " Review the package again before installing."
+        }
     }
 }
 

@@ -163,12 +163,13 @@ struct MainSettingsView: View {
                 ExtensionsSection(store: store)
                     .padding(.horizontal, VaporTheme.horizontalMargin)
                 SignedRegistryView(client: store.client, hostId: store.state.selectedHostId,
-                                   hostName: store.state.hostName(for: store.state.selectedHostId), enabled: store.isConnected)
+                                   hostName: store.state.hostName(for: store.state.selectedHostId),
+                                   enabled: store.isMainWindowOpen && store.isConnected)
                     .id(ForumConnection(mode: store.connectionMode, hostId: store.state.selectedHostId))
                     .padding(VaporTheme.horizontalMargin)
                 if store.connectionMode.isCloudRelay {
                     SignedRegistryView(client: store.client, hostId: store.state.selectedHostId, hostName: nil,
-                                       enabled: store.allowConnections, onDevice: true)
+                                       enabled: store.isMainWindowOpen && store.allowConnections, onDevice: true)
                         .id(ForumConnection(mode: store.connectionMode, hostId: store.state.selectedHostId))
                         .padding(VaporTheme.horizontalMargin)
                 }
