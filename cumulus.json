@@ -820,7 +820,9 @@
         {"path": "Sources/VaporIOS/IOSTasksView.swift", "range": {"start": "sharedContent", "end": "editor(height: height)"}},
         {"path": "Sources/VaporIOS/IOSTasksView.swift", "range": {"start": "if let inbox = store.promptShareInbox {", "end": "IOSSharedPromptReview(store: store, draft: store.currentDraft, inbox: inbox)"}},
         {"path": "scripts/replay-ios-share.py", "line": "selected = list(journeys.values()) if journey == \"ci\" else [journeys[journey]]"},
-        {"path": ".github/workflows/ci.yml", "line": "run: bash scripts/replay-ios.sh ci"}
+        {"path": "scripts/replay-ios.sh", "line": "python3 \"$ROOT_DIR/scripts/replay-ios-share.py\" \"$TASK_DEVICE\" \"$OUT_DIR\" \"$1\""},
+        {"path": ".github/workflows/ci.yml", "line": "journey: [writing, access, share]"},
+        {"path": ".github/workflows/ci.yml", "line": "run: bash scripts/replay-ios.sh \"${{ matrix.journey }}\""}
       ],
       "targets": [
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-share-to-prompt/start", "quote": "A fresh iPhone simulator"},
