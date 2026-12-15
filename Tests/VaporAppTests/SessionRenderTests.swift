@@ -900,6 +900,26 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertFalse(store.allowConnections)
     }
 
+    // spec[verify session.grid.activity]
+    func testConnectionMetadataLeavesTheGridAlone() throws {
+        let now: UInt64 = 1_799_222_400
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: SnapshotRenderer.gridTasks(count: 6, nowSecs: now))
+        let model = MainWindowModel(defaults: nil)
+        func receive(_ json: String) throws -> Int {
+            let frame = try JSONDecoder().decode(SurfaceFrame.self, from: Data(json.utf8))
+            nonisolated(unsafe) var changes = 0
+            withObservationTracking { _ = model.layout(store) } onChange: { changes += 1 }
+            store.receive(frame)
+            return changes
+        }
+        XCTAssertEqual(try receive(#"{"kind":"http","sequence":1,"resource":"tasks","status":0}"#), 0)
+        XCTAssertEqual(try receive(#"{"kind":"event","sequence":2,"body":{"type":"sync_delta","serverSeq":5}}"#), 0)
+        XCTAssertEqual(try receive(#"{"kind":"http","sequence":3,"resource":"health","status":200,"body":{"status":"ok","version":"1.2.3"}}"#), 0)
+        XCTAssertEqual(store.daemonVersion, "1.2.3")
+        XCTAssertEqual(try receive(#"{"kind":"http","sequence":4,"resource":"tasks","status":200,"body":[]}"#), 1)
+        XCTAssertTrue(model.layout(store).isEmpty)
+    }
+
     // spec[verify session.grid.activity] spec[verify session.archive.list]
     func testCachedGridRechecksTitlesMarksArchiveAndTasks() throws {
         let now: UInt64 = 1_799_222_400

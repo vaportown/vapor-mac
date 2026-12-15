@@ -812,7 +812,8 @@ final class IOSPoolStore {
     }
 
     private func receive(_ frame: SurfaceFrame) async {
-        let update = feed.apply(frame, state: &state, now: nowSecs)
+        let update = feed.metadata(frame, state: state)
+            ?? feed.apply(frame, state: &state, now: nowSecs)
         if update.confirmedHosts { liveHostsReceived = true }
         if update.confirmedCatalog, case .projects = frame.change { liveProjectsReceived = true }
         if update.confirmedTasks { VaporAppCoreBridge.shared.discardSessionProjections() }
